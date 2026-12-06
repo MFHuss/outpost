@@ -13,10 +13,12 @@ export function NeighbourhoodField({
   value,
   onChange,
   error,
+  label = t('onboarding.area.label'),
 }: {
   value: string;
   onChange: (v: string) => void;
   error?: string;
+  label?: string;
 }) {
   const [query, setQuery] = useState(value);
   const matches = useMemo(() => {
@@ -28,7 +30,7 @@ export function NeighbourhoodField({
   return (
     <View style={styles.field}>
       <TextField
-        label={t('onboarding.area.label')}
+        label={label}
         placeholder={t('onboarding.area.placeholder')}
         value={query}
         onChangeText={(v) => {

@@ -105,3 +105,23 @@ export function eventShareUrl(
     event.visibility === 'invite_link' && event.inviteLinkToken ? event.inviteLinkToken : invite;
   return `${base}/e/${encodeURIComponent(event.slug)}${token ? `?invite=${encodeURIComponent(token)}` : ''}`;
 }
+
+/**
+ * The social panels on the event page (same rules as apps/web's event page).
+ * Invites (4.10) are for the host, or guests when the host allows it, before
+ * the event starts. The after-event panel (4.13, 7.2) is for people who were there.
+ */
+export function socialState(event: Detail, signedIn: boolean, now = new Date()) {
+  const live = event.status === 'open' || event.status === 'confirmed';
+  const started = new Date(event.startsAt) <= now;
+  const joinable = live && !started;
+  const hosting = event.viewer.role === 'host';
+  const status = event.viewer.participationStatus ?? null;
+  const going = status === 'going';
+  const ended = event.status === 'completed' || (live && new Date(event.endsAt) <= now);
+  return {
+    canInvite: signedIn && joinable && (hosting || (going && event.guestsCanInvite)),
+    wasThere: signedIn && ended && (status === 'going' || status === 'attended'),
+    canGoQuietly: signedIn && going && !hosting && !ended,
+  };
+}

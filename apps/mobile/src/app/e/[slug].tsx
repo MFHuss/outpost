@@ -12,7 +12,10 @@ import {
 import { Linking, Pressable, Share, StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
 import { PersonChip } from '@/components/avatar';
+import { AfterEvent } from '@/components/after-event';
 import { Button } from '@/components/button';
+import { GoQuietly } from '@/components/go-quietly';
+import { InvitePanel } from '@/components/invite-panel';
 import { FilterChip } from '@/components/chip';
 import { JoinPanel } from '@/components/join-panel';
 import { Notice } from '@/components/notice';
@@ -22,7 +25,7 @@ import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { ApiRequestError } from '@/lib/api';
 import { config } from '@/lib/config';
-import { eventShareUrl, eventState } from '@/lib/event-state';
+import { eventShareUrl, eventState, socialState } from '@/lib/event-state';
 import { eventDay, eventTimes } from '@/lib/format';
 import { useEvent } from '@/lib/queries';
 import { useSessionStatus } from '@/lib/session';
@@ -82,6 +85,7 @@ export default function EventPage() {
 
   const event = query.data;
   const s = eventState(event, signedIn);
+  const social = socialState(event, signedIn);
   const shareUrl = eventShareUrl(config.webUrl, event, invite);
   const shareText = t('event.shareText', { title: event.title });
 
@@ -106,6 +110,8 @@ export default function EventPage() {
         <Text variant="display">{event.title}</Text>
         <Text tone="muted">{t('event.hostedBy', { name: event.host.displayName })}</Text>
       </View>
+
+      {social.wasThere && <AfterEvent eventId={event.id} />}
 
       <View style={styles.facts}>
         <View style={styles.fact}>
@@ -170,6 +176,10 @@ export default function EventPage() {
           </Text>
         )}
         <JoinPanel event={event} state={s.panel} invite={invite} shareUrl={shareUrl} />
+        {social.canGoQuietly && (
+          <GoQuietly eventId={event.id} visibility={event.attendanceVisibility ?? 'friends'} />
+        )}
+        {social.canInvite && <InvitePanel eventId={event.id} />}
       </View>
 
       {event.description ? (

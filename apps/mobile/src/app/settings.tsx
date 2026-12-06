@@ -10,17 +10,23 @@ import { Text } from '@/components/text';
 import { ToggleRow } from '@/components/toggle-row';
 import { signOut } from '@/lib/auth';
 import { permissionState, requestAndRegister, type PermissionState } from '@/lib/push';
+import { PrivacyCards } from '@/components/privacy-cards';
 import { useMe, useSetEmailPref, useSettings } from '@/lib/queries';
 import { colors, radius, shadows, space } from '@/lib/theme';
 
+/** Keys match NOTIFICATION_KINDS in @outpost/validation and the worker's prefs, as on the web. */
 const PREFS: { key: string; label: MessageKey }[] = [
   { key: 'join_requests', label: 'you.prefJoinRequests' },
   { key: 'request_results', label: 'you.prefRequestResults' },
   { key: 'event_changes', label: 'you.prefEventChanges' },
   { key: 'reminders', label: 'you.prefReminders' },
+  { key: 'invites', label: 'you.prefInvites' },
+  { key: 'social', label: 'you.prefSocial' },
+  { key: 'community_events', label: 'you.prefCommunityEvents' },
+  { key: 'after_event', label: 'you.prefAfterEvent' },
 ];
 
-/** Screens 9.3 and 9.8. Account deletion arrives with the retention work. */
+/** Screens 9.2 privacy, 9.3 notifications, 9.7 blocked and muted, 9.8 account. Account deletion arrives with the retention work. */
 export default function Settings() {
   const qc = useQueryClient();
   const me = useMe();
@@ -40,6 +46,8 @@ export default function Settings() {
 
   return (
     <Screen edges={['bottom']}>
+      <PrivacyCards />
+
       <View style={styles.card}>
         <Text variant="heading">{t('you.notificationsTitle')}</Text>
         <Text variant="small" tone="muted">
