@@ -37,3 +37,8 @@ output "security_group_id" {
   description = "Database security group ID."
   value       = aws_security_group.this.id
 }
+
+output "resource_id" {
+  description = "Immutable DbiResourceId (db-XXXX), used in rds-db:connect ARNs."
+  value       = aws_db_instance.this.resource_id
+}

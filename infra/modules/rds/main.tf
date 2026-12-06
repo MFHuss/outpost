@@ -92,6 +92,11 @@ resource "aws_db_instance" "this" {
   # or new connections will fail after a rotation.
   manage_master_user_password = true
 
+  # Lets the app sign in with short-lived IAM tokens instead of a password
+  # (ADR 0022). Needs an `outpost_app` database role granted rds_iam, which
+  # the deploy creates after migrations. Harmless while unused.
+  iam_database_authentication_enabled = true
+
   db_subnet_group_name   = aws_db_subnet_group.this.name
   vpc_security_group_ids = [aws_security_group.this.id]
   publicly_accessible    = false

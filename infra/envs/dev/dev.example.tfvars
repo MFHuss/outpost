@@ -43,6 +43,13 @@ cognito_logout_urls   = ["http://localhost:3000/"]
 # certificate_arn = "arn:aws:acm:ca-west-1:<account-id>:certificate/<id>"
 enable_waf = false
 
+# Own database role with IAM auth (ADR 0022). Keep "master" until the deployed
+# API supports DB_AUTH=iam and a migrate run has created the role.
+db_auth = "master"
+
+# Self-hosted map tiles; then run scripts/maps/publish-calgary-tiles.sh.
+enable_map_tiles = false
+
 # alert_email = "alerts@example.com"
 
 # App email through SES (needs a verified identity), and where report alerts go:

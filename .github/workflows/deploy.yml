@@ -112,6 +112,7 @@ jobs:
     outputs:
       snapshot_id: ${{ steps.snapshot.outputs.snapshot_id }}
       api_url: ${{ steps.outputs.outputs.api_url }}
+      map_style_url: ${{ steps.outputs.outputs.map_style_url }}
     env:
       ENVIRONMENT: ${{ needs.resolve.outputs.environment }}
       GIT_SHA: ${{ needs.resolve.outputs.sha }}
@@ -187,6 +188,8 @@ jobs:
             echo "cognito_user_pool_id=$(terraform output -raw cognito_user_pool_id)"
             echo "cognito_client_id=$(terraform output -raw cognito_web_client_id)"
             echo "migrate_task=$(terraform output -json migrate_task | jq -c .)"
+            # Empty when map tiles are off in this environment.
+            echo "map_style_url=$(terraform output -json map_style_url | jq -r '. // ""')"
           } >> "$GITHUB_OUTPUT"
 
       # ---------------------------------------------------------------------
@@ -197,32 +200,37 @@ jobs:
         with:
           mask-password: 'true'
 
-      # Tags are immutable in ECR, so a re-run or a redeploy of the same commit
-      # reuses the image already pushed.
-      - name: Check for an existing image
+      # Each release is two images under one tag (apps/api/Dockerfile): the API
+      # and worker (<sha>) and the migration and seed task, which adds the
+      # Prisma CLI (<sha>-migrate). Tags are immutable in ECR, so a re-run or a
+      # redeploy of the same commit reuses the images already pushed.
+      - name: Check for existing images
         id: image
         env:
           REPO_URL: ${{ steps.outputs.outputs.ecr_repository_url }}
         run: |
           repo_name=${REPO_URL#*/}
-          if aws ecr describe-images --repository-name "$repo_name" \
-               --image-ids imageTag="$GIT_SHA" > /dev/null 2>&1; then
-            echo "Image $GIT_SHA already in ECR; skipping the build."
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
+          for target in runtime migrate; do
+            if [ "$target" = runtime ]; then tag=$GIT_SHA; else tag="$GIT_SHA-migrate"; fi
+            if aws ecr describe-images --repository-name "$repo_name"                  --image-ids imageTag="$tag" > /dev/null 2>&1; then
+              echo "Image $tag already in ECR; skipping its build."
+              echo "$target=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$target=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
 
       - uses: docker/setup-qemu-action@v3
-        if: steps.image.outputs.exists != 'true'
+        if: steps.image.outputs.runtime != 'true' || steps.image.outputs.migrate != 'true'
       - uses: docker/setup-buildx-action@v3
-        if: steps.image.outputs.exists != 'true'
+        if: steps.image.outputs.runtime != 'true' || steps.image.outputs.migrate != 'true'
       - name: Build and push the API image (linux/arm64)
-        if: steps.image.outputs.exists != 'true'
+        if: steps.image.outputs.runtime != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/api/Dockerfile
+          target: runtime
           platforms: linux/arm64 # ECS tasks run on Graviton
           push: true
           tags: ${{ steps.outputs.outputs.ecr_repository_url }}:${{ env.GIT_SHA }}
@@ -230,8 +238,22 @@ jobs:
           # ECR lifecycle policy to treat as untagged.
           provenance: false
           sbom: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=api-runtime
+          cache-to: type=gha,mode=max,scope=api-runtime
+      - name: Build and push the migration image (linux/arm64)
+        if: steps.image.outputs.migrate != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: migrate
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.outputs.outputs.ecr_repository_url }}:${{ env.GIT_SHA }}-migrate
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=api-migrate
+          cache-to: type=gha,mode=max,scope=api-migrate
 
       # ---------------------------------------------------------------------
       # Restore point (staging and prod): manual RDS snapshot before
@@ -269,6 +291,9 @@ jobs:
           -var="image_tag=$GIT_SHA"
           -target=module.outpost.module.migrate.aws_ecs_task_definition.this
 
+      # Runs as the master user (the only task that does), applies the
+      # migrations, then creates or updates the app's own database role
+      # (scripts/deploy/ensure-app-role.sql, ADR 0022).
       - name: Run database migrations
         env:
           MIGRATE_TASK: ${{ steps.outputs.outputs.migrate_task }}
@@ -440,8 +465,17 @@ jobs:
         if: steps.config.outputs.enabled == 'true'
         env:
           PROD_FLAG: ${{ steps.config.outputs.prod_flag }}
+          # The self-hosted tiles style (empty when map tiles are off, which
+          # leaves the Explore quadrant fallback). Next.js inlines it at build
+          # time. Whether `vercel build` lets this override a value pulled from
+          # the Vercel project is UNVERIFIED; if not, set the variable there.
+          MAP_STYLE_URL: ${{ needs.deploy.outputs.map_style_url }}
         # PROD_FLAG is either empty or --prod, so it is left unquoted.
-        run: npx --yes "$VERCEL_CLI" build $PROD_FLAG --token="$VERCEL_TOKEN"
+        run: |
+          if [ -n "$MAP_STYLE_URL" ]; then
+            export NEXT_PUBLIC_MAP_STYLE_URL="$MAP_STYLE_URL"
+          fi
+          npx --yes "$VERCEL_CLI" build $PROD_FLAG --token="$VERCEL_TOKEN"
 
       - name: vercel deploy
         if: steps.config.outputs.enabled == 'true'

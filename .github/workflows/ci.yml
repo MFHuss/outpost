@@ -116,24 +116,54 @@ jobs:
       - uses: actions/checkout@v5
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
-      - name: Build (deploy.yml pushes to ECR)
+      - name: Build the API image (deploy.yml pushes it to ECR)
         uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/api/Dockerfile
+          target: runtime
           platforms: linux/arm64
           load: true
           tags: outpost-api:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: Report image size
+          cache-from: type=gha,scope=api-runtime
+          cache-to: type=gha,mode=max,scope=api-runtime
+      - name: Build the migration image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: migrate
+          platforms: linux/arm64
+          load: true
+          tags: outpost-api:ci-migrate
+          cache-from: type=gha,scope=api-migrate
+          cache-to: type=gha,mode=max,scope=api-migrate
+      - name: Smoke test the images
         run: |
-          bytes=$(docker image inspect outpost-api:ci --format '{{.Size}}')
-          echo "outpost-api (linux/arm64): $((bytes / 1000000)) MB uncompressed ($bytes bytes)"
+          # With no configuration the API must stop at env validation. A
+          # module that the slimmed image lost would fail earlier, on import.
+          set +e
+          docker run --rm outpost-api:ci node dist/main.js > api.log 2>&1
+          set -e
+          cat api.log
+          if grep -q -E 'ERR_MODULE_NOT_FOUND|Cannot find (module|package)' api.log; then
+            echo "::error::The runtime image is missing a module."
+            exit 1
+          fi
+          grep -q 'DATABASE_URL' api.log || { echo "::error::Expected an env validation error."; exit 1; }
+          # The runtime image must not carry the Prisma CLI.
+          docker run --rm --entrypoint sh outpost-api:ci -c '! test -e node_modules/prisma && ! ls node_modules/.pnpm | grep -q "^prisma@"'
+          # The migration image runs the CLI and has the SQL and migrations.
+          docker run --rm --entrypoint sh outpost-api:ci-migrate -c             '/opt/migrate/node_modules/.bin/prisma --version && test -f /opt/migrate/ensure-app-role.sql && ls /opt/migrate/prisma/migrations | head -3 && test -f dist/seed.js'
+      - name: Report image sizes
+        run: |
           {
-            echo '### API image size'
+            echo '### API image sizes (linux/arm64, uncompressed)'
             echo
-            echo "| image | uncompressed |"
-            echo "| --- | --- |"
-            echo "| outpost-api | $((bytes / 1000000)) MB |"
-          } >> "$GITHUB_STEP_SUMMARY"
+            echo '| image | size |'
+            echo '| --- | --- |'
+            for tag in ci ci-migrate; do
+              bytes=$(docker image inspect "outpost-api:$tag" --format '{{.Size}}')
+              echo "| outpost-api:$tag | $((bytes / 1000000)) MB |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
