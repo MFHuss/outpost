@@ -32,6 +32,8 @@ export function setup() {
 }
 
 export default function (data) {
-  const res = api('GET', `/v1/events/by-slug/${pick(data.slugs)}`, undefined, null, { name: 'event_page' });
+  const res = api('GET', `/v1/events/by-slug/${pick(data.slugs)}`, undefined, null, {
+    name: 'event_page',
+  });
   expectOk(res, 'event page');
 }

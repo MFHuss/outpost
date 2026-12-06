@@ -62,7 +62,10 @@ export function seedUser(email, displayName) {
   seedCall(
     'PUT',
     '/v1/me/profile',
-    { displayName, username: `lt_${displayName.toLowerCase()}_${Math.random().toString(36).slice(2, 9)}` },
+    {
+      displayName,
+      username: `lt_${displayName.toLowerCase()}_${Math.random().toString(36).slice(2, 9)}`,
+    },
     token,
     200,
   );
@@ -82,14 +85,16 @@ export function seedReferenceData(token) {
   if (!venues.length || !tagIds.soccer) {
     fail('No Calgary reference data. Run: pnpm --filter @outpost/api db:seed --dev');
   }
-  const venueIds = venues.map((v) => seedCall('POST', '/v1/venues', { placeId: v.placeId }, token, 201).id);
+  const venueIds = venues.map(
+    (v) => seedCall('POST', '/v1/venues', { placeId: v.placeId }, token, 201).id,
+  );
   return { tagIds, venueIds };
 }
 
 const TITLES = [
   'Thursday pickup soccer at Shouldice',
   'Board games at the Central Library',
-  'Sunday river walk, Prince\'s Island',
+  "Sunday river walk, Prince's Island",
   'Beginner climbing night',
   'Pottery drop-in, Inglewood',
   'Run club, Bow River pathway',
@@ -110,7 +115,10 @@ export function publishEvent(hostToken, ref, i, overrides) {
     maxSpots: 14,
     visibility: 'open',
     locationReveal: 'public',
-    tagIds: [ref.tagIds[tagSlugs[i % tagSlugs.length]], ref.tagIds[tagSlugs[(i + 3) % tagSlugs.length]]],
+    tagIds: [
+      ref.tagIds[tagSlugs[i % tagSlugs.length]],
+      ref.tagIds[tagSlugs[(i + 3) % tagSlugs.length]],
+    ],
     repeat: 'none',
     ...overrides,
   };

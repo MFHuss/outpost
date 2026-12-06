@@ -35,7 +35,11 @@ export const options = {
 export function setup() {
   const host = seedUser(`lt-host-race-${Date.now()}@example.com`, 'Maya');
   const ref = seedReferenceData(host);
-  const event = publishEvent(host, ref, 0, { maxSpots: SPOTS, minSpots: 1, title: 'Sunday river walk, Prince\'s Island' });
+  const event = publishEvent(host, ref, 0, {
+    maxSpots: SPOTS,
+    minSpots: 1,
+    title: "Sunday river walk, Prince's Island",
+  });
   return { event, startAt: Date.now() + PROVISION_WINDOW_S * 1000 };
 }
 
@@ -53,11 +57,15 @@ export default function (data) {
     unexpected.add(1);
     console.error(`join -> ${res.status} ${String(res.body).slice(0, 160)}`);
   }
-  check(res, { 'join: answered 200 or 409 (never 5xx or 429)': (r) => r.status === 200 || r.status === 409 });
+  check(res, {
+    'join: answered 200 or 409 (never 5xx or 429)': (r) => r.status === 200 || r.status === 409,
+  });
 }
 
 export function teardown(data) {
-  const page = api('GET', `/v1/events/by-slug/${data.event.slug}`, undefined, null, { phase: 'verify' });
+  const page = api('GET', `/v1/events/by-slug/${data.event.slug}`, undefined, null, {
+    phase: 'verify',
+  });
   const taken = page.json('spots.taken');
   console.log(`event page says ${taken} of ${SPOTS} spots taken`);
   if (taken !== SPOTS) throw new Error(`spots.taken is ${taken}, expected exactly ${SPOTS}`);
