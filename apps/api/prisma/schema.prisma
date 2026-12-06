@@ -404,7 +404,7 @@ model Event {
   coverMedia     Media?          @relation(fields: [coverMediaId], references: [id], onDelete: SetNull)
   invites        EventInvite[]
   city           City            @relation(fields: [cityId], references: [id])
-  venue          Venue?          @relation(fields: [venueId], references: [id])
+  venue          Venue?          @relation(fields: [venueId], references: [id], onDelete: Restrict)
   privatePlace   EventPrivatePlace?
   tags           EventTag[]
   cohosts        EventCohost[]
