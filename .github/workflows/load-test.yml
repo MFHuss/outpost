@@ -3,7 +3,6 @@ name: load-test
 # Manual only. Runs the k6 scripts in load-tests/ against the API on the runner,
 # with a throwaway Postgres service. It never touches a deployed environment.
 on:
-  push: {branches: [claude/k6-writeup-c84347], paths: [.github/workflows/load-test.yml]} # TEMP
   workflow_dispatch:
     inputs:
       scripts:
@@ -66,8 +65,8 @@ jobs:
       - uses: grafana/setup-k6-action@v1
       - name: Run k6
         env:
-          SCRIPTS: ${{ inputs.scripts || 'home' }}
-          HOLD: ${{ inputs.hold || '1m' }}
+          SCRIPTS: ${{ inputs.scripts || 'all' }}
+          HOLD: ${{ inputs.hold || '2m' }}
         run: |
           mkdir -p results
           {

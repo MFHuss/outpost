@@ -110,7 +110,7 @@ sequenceDiagram
 
 ### What the race test checks
 
-[load-tests/join-race.js](../../load-tests/join-race.js) fires 200 sign-ups at a 20-spot event at the same moment and fails the run unless exactly 20 get `going`, the rest get `409 event_full`, and the public event page then reports 20 taken. That test is the executable form of hop 7. See [load-tests/README.md](../../load-tests/README.md).
+[load-tests/join-race.js](../../load-tests/join-race.js) fires 200 sign-ups at a 20-spot event at the same moment and fails the run unless exactly 20 get `going`, the rest get `409 event_full`, and the public event page then reports 20 taken. That test is the executable form of hop 7. On 2026-12-06 it passed on a GitHub-hosted runner: 20 going, 180 `event_full`, join p95 1.29 s (details and caveats in the [results log](../../load-tests/README.md#results-log)). See [load-tests/README.md](../../load-tests/README.md).
 
 ### The same path, other entry points
 
