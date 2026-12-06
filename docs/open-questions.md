@@ -70,7 +70,6 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Rekognition region and thresholds.** Availability in ca-west-1 is UNVERIFIED; the blocking categories and the 80% confidence are a first guess.
 - [ ] **Map tiles.** The Explore map only appears when `NEXT_PUBLIC_MAP_STYLE_URL` is set; otherwise Explore groups events by Calgary quadrant. Host a style and tiles (S3 + CloudFront with PMTiles was the plan) or use a hosted style?
 - [ ] **Account deletion keeps moderation records.** Needs a sentence in the privacy policy, and a retention period.
-- [ ] **Mobile has no M4 screens.** People, communities, Home feed and settings for privacy are web only; the app's inbox shows those notifications but opens nothing for them. Build them in the app before beta, or link out to the web?
 - [ ] **Community slugs** get a random suffix like events (`bow-river-run-club-k3m9qa`). Readable custom slugs for communities?
 - [ ] **Starting a community event.** Hosts pick the community in the event form; the community page's "Create event" button doesn't preselect it yet.
 
@@ -87,6 +86,7 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
 - [ ] OQ-9: Are usernames permanent after onboarding, and which names are reserved?
 
 ## Resolved
+- 2026-12-06: **the M4 social screens are built in the app**, not linked out to the web. Fahad approved; easy to undo ([ADR 0021](adr/0021-mobile-m4-screens-in-the-app.md), proposed).
 - 2026-09-29: the two state machines are defined once, in `data-model.md`; go/no-go counts successful holds; a `user_roles` table is added ([data-model.md](architecture/data-model.md#state-machines)).
 - 2026-09-29: **the 18+ gate is enforced in the API** during onboarding, not in a Cognito trigger ([ADR 0011](adr/0011-age-gate-in-the-api.md)).
 - 2026-09-29: **workers run on Fargate**; Lambda only for work with no database access; no NAT gateway ([ADR 0012](adr/0012-workers-on-fargate.md)).
