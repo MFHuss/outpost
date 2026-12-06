@@ -60,7 +60,7 @@ variable "worker_command" {
 variable "migrate_command" {
   description = "Migration task command, run in the -migrate image (apps/api/Dockerfile, target migrate), which carries the Prisma CLI under /opt/migrate. Applies the migrations, then runs ensure-app-role.sql so the app's database role exists and holds the right privileges. The Prisma config builds the database URL from the DB_* variables."
   type        = list(string)
-  default = [
+  default     = [
     "sh", "-c",
     "set -e; p=/opt/migrate; prisma=\"$p/node_modules/.bin/prisma --config $p/prisma.config.ts\"; $prisma migrate deploy; sed \"s/__APP_DB_USER__/$APP_DB_USER/g\" $p/ensure-app-role.sql > /tmp/ensure-app-role.sql; $prisma db execute --file /tmp/ensure-app-role.sql",
   ]
