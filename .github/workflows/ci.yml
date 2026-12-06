@@ -49,7 +49,66 @@ jobs:
     runs-on: ubuntu-latest
     services:
       db:
-        image:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_USER: outpost
+          POSTGRES_PASSWORD: outpost
+          POSTGRES_DB: outpost
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U outpost"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://outpost:outpost@localhost:5432/outpost
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@outpost/api...
+      - run: pnpm --filter @outpost/api db:deploy
+      - run: pnpm --filter @outpost/api db:seed
+      - name: Prisma schema matches the migrations
+        working-directory: apps/api
+        run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - run: pnpm --filter @outpost/api test:e2e
+
+  vale:
+    name: Prose lint (Vale)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          # package.json has packageManager: pnpm, which makes setup-node try to cache
+          # with pnpm. This job never installs pnpm.
+          package-manager-cache: false
+      - run: node scripts/extract-copy.mjs
+      - uses: errata-ai/vale-action@v2
+        with:
+          files: .vale-out
+          fail_on_error: true
+          filter_mode: nofilter
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # gitleaks lists the PR's commits
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  image:
     name: API image (linux/arm64)
     runs-on: ubuntu-latest
     needs: [checks, api-e2e]
