@@ -1,0 +1,197 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  HttpCode,
+  Inject,
+  Injectable,
+  Module,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Get,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
+import { CurrentUser } from '../auth/decorators.js';
+import { ZodBody } from '../common/zod-body.pipe.js';
+import { ENV, type Env } from '../config/env.js';
+import type { Media, MediaPurpose, User } from '../generated/prisma/client.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import {
+  ALLOWED_IMAGE_TYPES,
+  extensionFor,
+  MAX_UPLOAD_BYTES,
+  MEDIA_STORAGE,
+  MediaStorage,
+} from './storage.js';
+
+const PURPOSES = ['avatar', 'event_cover', 'community_cover'] as const;
+
+const createUploadSchema = z.object({
+  purpose: z.enum(PURPOSES),
+  contentType: z.enum(ALLOWED_IMAGE_TYPES, 'errors.media.type'),
+  byteSize: z.number().int().min(1).max(MAX_UPLOAD_BYTES, 'errors.media.tooBig'),
+});
+
+class CreateUploadDto {
+  @ApiProperty({ enum: PURPOSES }) purpose!: (typeof PURPOSES)[number];
+  @ApiProperty({ enum: ALLOWED_IMAGE_TYPES }) contentType!: (typeof ALLOWED_IMAGE_TYPES)[number];
+  @ApiProperty({ maximum: MAX_UPLOAD_BYTES }) byteSize!: number;
+}
+
+class UploadTicketDto {
+  @ApiProperty({ format: 'uuid' }) mediaId!: string;
+  @ApiProperty({ description: 'PUT the file here within 10 minutes, with the same Content-Type.' })
+  uploadUrl!: string;
+}
+
+export class MediaDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ enum: ['awaiting_upload', 'pending', 'approved', 'rejected'] })
+  status!: 'awaiting_upload' | 'pending' | 'approved' | 'rejected';
+  @ApiProperty({ type: String, nullable: true, description: 'Set once approved.' })
+  url!: string | null;
+}
+
+/** Public URL for approved media; nothing for anything still being checked. */
+@Injectable()
+export class MediaUrls {
+  constructor(@Inject(ENV) private readonly env: Env) {}
+
+  url(media: Pick<Media, 'id' | 'mime' | 'moderationStatus'> | null | undefined): string | null {
+    if (!media || media.moderationStatus !== 'approved') return null;
+    return `${this.env.MEDIA_PUBLIC_BASE_URL.replace(/\/$/, '')}/${media.id}.${extensionFor(media.mime)}`;
+  }
+
+  dto(media: Media): MediaDto {
+    return { id: media.id, status: media.moderationStatus, url: this.url(media) };
+  }
+}
+
+@Injectable()
+export class MediaService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+    @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage,
+    private readonly urls: MediaUrls,
+  ) {}
+
+  async createUpload(
+    user: User,
+    input: z.infer<typeof createUploadSchema>,
+  ): Promise<UploadTicketDto> {
+    const media = await this.prisma.media.create({
+      data: {
+        ownerId: user.id,
+        purpose: input.purpose,
+        mime: input.contentType,
+        byteSize: input.byteSize,
+        s3Key: '',
+      },
+    });
+    await this.prisma.media.update({
+      where: { id: media.id },
+      data: { s3Key: `uploads/${media.id}` },
+    });
+    return {
+      mediaId: media.id,
+      uploadUrl: await this.storage.presignUpload(media.id, input.contentType, input.byteSize),
+    };
+  }
+
+  /** The browser finished its PUT: check it, then queue moderation. */
+  async complete(user: User, id: string): Promise<MediaDto> {
+    const media = await this.prisma.media.findUnique({ where: { id } });
+    if (!media || media.ownerId !== user.id)
+      throw new NotFoundException({ code: 'media_not_found' });
+    if (media.moderationStatus !== 'awaiting_upload') return this.urls.dto(media);
+    const size = await this.storage.uploadedSize(id);
+    if (size === null) throw new ConflictException({ code: 'upload_missing' });
+    if (size > MAX_UPLOAD_BYTES) {
+      await this.storage.discardUpload(id);
+      throw new BadRequestException({ code: 'upload_too_big' });
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const m = await tx.media.update({
+        where: { id },
+        data: { moderationStatus: 'pending', byteSize: size },
+      });
+      await this.outbox.add(tx, 'platform.media_moderate', { type: 'media', id }, { mediaId: id });
+      return m;
+    });
+    return this.urls.dto(updated);
+  }
+
+  async get(user: User, id: string): Promise<MediaDto> {
+    const media = await this.prisma.media.findUnique({ where: { id } });
+    if (!media || media.ownerId !== user.id)
+      throw new NotFoundException({ code: 'media_not_found' });
+    return this.urls.dto(media);
+  }
+
+  /** For attaching to a profile, event or community: theirs, the right kind, uploaded. */
+  async assertAttachable(
+    client: Tx | PrismaService,
+    userId: string,
+    mediaId: string,
+    purpose: MediaPurpose,
+  ): Promise<void> {
+    const media = await client.media.findUnique({ where: { id: mediaId } });
+    if (
+      !media ||
+      media.ownerId !== userId ||
+      media.purpose !== purpose ||
+      !['pending', 'approved'].includes(media.moderationStatus)
+    ) {
+      throw new BadRequestException({ code: 'media_not_attachable' });
+    }
+  }
+}
+
+@ApiTags('media')
+@ApiBearerAuth()
+@Controller('v1/media')
+export class MediaController {
+  constructor(private readonly media: MediaService) {}
+
+  /** Step 1 of an upload: get a URL to PUT the image to. */
+  @Post()
+  @ApiOkResponse({ type: UploadTicketDto })
+  create(
+    @CurrentUser() user: User,
+    @Body(new ZodBody(createUploadSchema)) body: CreateUploadDto,
+  ): Promise<UploadTicketDto> {
+    return this.media.createUpload(user, body);
+  }
+
+  /** Step 2: the PUT is done. Moderation runs in the worker; poll GET until approved. */
+  @Post(':id/complete')
+  @HttpCode(200)
+  @ApiOkResponse({ type: MediaDto })
+  complete(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string): Promise<MediaDto> {
+    return this.media.complete(user, id);
+  }
+
+  @Get(':id')
+  @HttpCode(200)
+  @ApiOkResponse({ type: MediaDto })
+  status(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string): Promise<MediaDto> {
+    return this.media.get(user, id);
+  }
+}
+
+@Module({
+  controllers: [MediaController],
+  providers: [
+    MediaService,
+    MediaUrls,
+    { provide: MEDIA_STORAGE, inject: [ENV], useFactory: (env: Env) => new MediaStorage(env) },
+  ],
+  exports: [MediaService, MediaUrls, MEDIA_STORAGE],
+})
+export class MediaModule {}

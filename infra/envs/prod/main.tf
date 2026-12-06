@@ -1,0 +1,60 @@
+# prod: live environment (Stripe live mode).
+# NOT APPLIED YET: the environment strategy is an open question
+# (docs/open-questions.md). Only dev is expected to be always on at first.
+
+locals {
+  environment = "prod"
+
+  # Fixed settings for this environment. staging and prod differ only here.
+  settings = {
+    vpc_cidr_block                 = "10.42.0.0/16"
+    deletion_protection            = true
+    force_destroy                  = false
+    db_skip_final_snapshot         = false
+    db_backup_retention_days       = 14
+    db_multi_az                    = false # revisit before launch (about double the DB cost)
+    secret_recovery_window_days    = 30
+    log_level                      = "info"
+    log_retention_days             = 90
+    enable_execute_command         = false
+    field_key_deletion_window_days = 30
+  }
+}
+
+module "outpost" {
+  source = "../../modules/environment"
+
+  environment    = local.environment
+  vpc_cidr_block = local.settings.vpc_cidr_block
+
+  image_tag            = var.image_tag
+  api_desired_count    = var.api_desired_count
+  worker_desired_count = var.worker_desired_count
+
+  cors_origins    = var.cors_origins
+  certificate_arn = var.certificate_arn
+  enable_waf      = var.enable_waf
+
+  cognito_domain_prefix    = var.cognito_domain_prefix
+  cognito_callback_urls    = var.cognito_callback_urls
+  cognito_logout_urls      = var.cognito_logout_urls
+  cognito_ses_email        = var.cognito_ses_email
+  app_url                  = var.app_url
+  email_from               = var.email_from
+  ops_email                = var.ops_email
+  google_identity_provider = var.google_identity_provider
+  apple_identity_provider  = var.apple_identity_provider
+
+  deletion_protection            = local.settings.deletion_protection
+  force_destroy                  = local.settings.force_destroy
+  db_skip_final_snapshot         = local.settings.db_skip_final_snapshot
+  db_backup_retention_days       = local.settings.db_backup_retention_days
+  db_multi_az                    = local.settings.db_multi_az
+  secret_recovery_window_days    = local.settings.secret_recovery_window_days
+  log_level                      = local.settings.log_level
+  log_retention_days             = local.settings.log_retention_days
+  enable_execute_command         = local.settings.enable_execute_command
+  field_key_deletion_window_days = local.settings.field_key_deletion_window_days
+
+  alert_email = var.alert_email
+}

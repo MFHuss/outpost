@@ -1,0 +1,26 @@
+# Architecture Decision Records
+
+One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decision / Consequences / Alternatives considered. Accepted ADRs are never edited in substance. To change one, write a new ADR that supersedes it and link the two.
+
+| # | Title | Status |
+|---|---|---|
+| [0001](0001-aws-and-terraform.md) | AWS as the cloud, Terraform for infrastructure as code | Accepted |
+| [0002](0002-client-stack.md) | Client stack: Next.js + Expo in a Turborepo monorepo | Accepted |
+| [0003](0003-backend-stack.md) | Backend: NestJS on Fargate, RDS Postgres + PostGIS, Prisma | Accepted |
+| [0004](0004-auth-cognito.md) | Amazon Cognito for authentication | Accepted |
+| [0005](0005-payments-model.md) | Payments: commit → hold → charge at go/no-go | Accepted (design) |
+| [0006](0006-async-and-scheduling.md) | Outbox → SQS, EventBridge Scheduler | Accepted |
+| [0007](0007-launch-scope.md) | Launch in Calgary, 18+ only, under-18s phased in later | Accepted |
+| [0008](0008-identity-tags-and-sensitive-data.md) | Identity tags, eligibility rules and sensitive data handling | Accepted (eligibility gated on legal review) |
+| [0009](0009-ui-foundation.md) | UI foundation: unstyled primitives, shared tokens, enforced copy rules | Accepted |
+| [0010](0010-web-first-through-m3.md) | Build web first through M3; mobile follows | Accepted |
+| [0011](0011-age-gate-in-the-api.md) | The 18+ gate is enforced in the API during onboarding | Accepted (supersedes part of 0007 and 0004) |
+| [0012](0012-workers-on-fargate.md) | Workers run on Fargate; Lambda only for work with no database access | Accepted (refines 0003 and 0006) |
+| [0013](0013-sign-in-methods-at-launch.md) | Sign-in methods at launch: email code, Google, Apple | Accepted (supersedes part of 0004) |
+| [0014](0014-host-payout-timing.md) | Host payout timing: capped early payout for trusted hosts | Accepted (design; refines 0005) |
+| [0015](0015-public-repository.md) | The repository is public, all rights reserved | Accepted |
+| [0016](0016-web-session-handling.md) | Web sessions: server-held tokens in httpOnly cookies, Cognito managed login | Proposed |
+| [0017](0017-scheduled-jobs.md) | Scheduled jobs: a table as the source of truth, one-off EventBridge schedules, a catch-up poller | Proposed (refines 0006 and 0012) |
+| [0018](0018-photo-uploads-and-moderation.md) | Photo uploads: presigned PUT to a quarantine prefix, moderated before anyone sees them | Proposed |
+| [0019](0019-reports-moderation-and-account-deletion.md) | Reports, moderation roles and account deletion | Proposed |
+| [0020](0020-home-feed-computed-on-read.md) | The Home feed is computed when it is read | Proposed |

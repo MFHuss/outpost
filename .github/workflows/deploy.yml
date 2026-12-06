@@ -1,0 +1,452 @@
+name: deploy
+
+# Deploys one environment: API image to ECR, restore point (staging and prod),
+# database migrations and reference seed, terraform apply with the new image
+# tag, a wait for the ECS services, a smoke test, then the web app on Vercel.
+# See "Deploying" in infra/README.md for the settings it needs.
+#
+# Everything is inert until configured:
+# - automatic deploys after ci on main run only when the repository variable
+#   AUTO_DEPLOY_ENVIRONMENT names an environment (dev at first);
+# - the Vercel job runs only when VERCEL_ORG_ID, VERCEL_PROJECT_ID and the
+#   VERCEL_TOKEN secret are set.
+#
+# workflow_run (rather than a reusable workflow called from ci.yml) keeps
+# deploys out of pull request runs and out of ci.yml's permissions, and lets a
+# deploy be re-run on its own. It always runs this file from the default
+# branch and checks out the exact commit ci tested.
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy the current commit to
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+
+permissions: {}
+
+# One deploy per environment at a time. Never cancel a running deploy: it
+# could stop half way through a migration or a terraform apply.
+concurrency:
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.environment || vars.AUTO_DEPLOY_ENVIRONMENT || 'none' }}
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: '1.16.4'
+  TF_IN_AUTOMATION: 'true'
+  TF_INPUT: 'false'
+
+jobs:
+  resolve:
+    name: resolve target
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.AUTO_DEPLOY_ENVIRONMENT != '' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read # to check that ci passed for a manually deployed commit
+    outputs:
+      environment: ${{ steps.target.outputs.environment }}
+      sha: ${{ steps.target.outputs.sha }}
+    steps:
+      - id: target
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+          AUTO_ENVIRONMENT: ${{ vars.AUTO_DEPLOY_ENVIRONMENT }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+          DISPATCH_REF: ${{ github.ref }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            environment=$INPUT_ENVIRONMENT
+            sha=$DISPATCH_SHA
+            if [ "$DISPATCH_REF" != "refs/heads/main" ]; then
+              echo "::error::Deploys run from main only (got $DISPATCH_REF)."
+              exit 1
+            fi
+            # Only deploy commits that passed ci.
+            conclusion=$(gh run list --workflow ci.yml --commit "$sha" --event push \
+              --limit 1 --json conclusion --jq '.[0].conclusion // ""')
+            if [ "$conclusion" != "success" ]; then
+              echo "::error::ci has not passed for $sha (latest conclusion: '${conclusion:-none}')."
+              exit 1
+            fi
+          else
+            environment=$AUTO_ENVIRONMENT
+            sha=$RUN_SHA
+          fi
+          case "$environment" in
+            dev|staging|prod) ;;
+            *) echo "::error::Unknown environment '$environment'."; exit 1 ;;
+          esac
+          echo "environment=$environment" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Deploying $sha to $environment" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: deploy API (${{ needs.resolve.outputs.environment }})
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Required reviewers and the main-only branch rule live on the GitHub
+    # environment. The apply role trusts only this environment.
+    environment:
+      name: ${{ needs.resolve.outputs.environment }}
+      url: ${{ steps.outputs.outputs.api_url }}
+    permissions:
+      contents: read
+      id-token: write # OIDC token for the AWS apply role
+    outputs:
+      snapshot_id: ${{ steps.snapshot.outputs.snapshot_id }}
+      api_url: ${{ steps.outputs.outputs.api_url }}
+    env:
+      ENVIRONMENT: ${{ needs.resolve.outputs.environment }}
+      GIT_SHA: ${{ needs.resolve.outputs.sha }}
+      TF_DIR: infra/envs/${{ needs.resolve.outputs.environment }}
+    steps:
+      - name: Check configuration
+        env:
+          AWS_APPLY_ROLE_ARN: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          missing=""
+          [ -n "$AWS_APPLY_ROLE_ARN" ] || missing="$missing AWS_APPLY_ROLE_ARN"
+          [ -n "$TF_STATE_BUCKET" ] || missing="$missing TF_STATE_BUCKET"
+          [ -n "$AWS_REGION" ] || missing="$missing AWS_REGION"
+          if [ -n "$missing" ]; then
+            echo "::error::Set these variables on the '$ENVIRONMENT' environment (or the repository):$missing. See infra/README.md, Deploying."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.GIT_SHA }}
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: deploy-${{ needs.resolve.outputs.environment }}-${{ github.run_id }}
+          mask-aws-account-id: true # logs of a public repository are public
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      # Environment settings (desired counts, CORS origins, Cognito URLs, ...)
+      # come from the TFVARS environment variable: the contents of the
+      # <env>.tfvars file, which is never committed. image_tag is set below
+      # and overrides any value in it.
+      - name: Write deploy.tfvars
+        working-directory: ${{ env.TF_DIR }}
+        env:
+          TFVARS: ${{ vars.TFVARS }}
+        run: printf '%s\n' "$TFVARS" > deploy.tfvars
+
+      - name: terraform init
+        working-directory: ${{ env.TF_DIR }}
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: >-
+          terraform init -lockfile=readonly
+          -backend-config="bucket=$TF_STATE_BUCKET"
+          -backend-config="region=$AWS_REGION"
+
+      - name: Read environment outputs
+        id: outputs
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          if ! terraform output -json migrate_task > /dev/null 2>&1; then
+            echo "::error::No migrate_task output in the $ENVIRONMENT state. Apply infra/envs/$ENVIRONMENT once by hand first (infra/README.md, Deploying)."
+            exit 1
+          fi
+          {
+            echo "ecr_repository_url=$(terraform output -raw ecr_repository_url)"
+            echo "api_url=$(terraform output -raw api_url)"
+            echo "cluster=$(terraform output -raw cluster_name)"
+            echo "api_service=$(terraform output -raw api_service_name)"
+            echo "worker_service=$(terraform output -raw worker_service_name)"
+            echo "db_instance=$(terraform output -raw db_instance_identifier)"
+            echo "cognito_user_pool_id=$(terraform output -raw cognito_user_pool_id)"
+            echo "cognito_client_id=$(terraform output -raw cognito_web_client_id)"
+            echo "migrate_task=$(terraform output -json migrate_task | jq -c .)"
+          } >> "$GITHUB_OUTPUT"
+
+      # ---------------------------------------------------------------------
+      # Image
+      # ---------------------------------------------------------------------
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+        with:
+          mask-password: 'true'
+
+      # Tags are immutable in ECR, so a re-run or a redeploy of the same commit
+      # reuses the image already pushed.
+      - name: Check for an existing image
+        id: image
+        env:
+          REPO_URL: ${{ steps.outputs.outputs.ecr_repository_url }}
+        run: |
+          repo_name=${REPO_URL#*/}
+          if aws ecr describe-images --repository-name "$repo_name" \
+               --image-ids imageTag="$GIT_SHA" > /dev/null 2>&1; then
+            echo "Image $GIT_SHA already in ECR; skipping the build."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-qemu-action@v3
+        if: steps.image.outputs.exists != 'true'
+      - uses: docker/setup-buildx-action@v3
+        if: steps.image.outputs.exists != 'true'
+      - name: Build and push the API image (linux/arm64)
+        if: steps.image.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          platforms: linux/arm64 # ECS tasks run on Graviton
+          push: true
+          tags: ${{ steps.outputs.outputs.ecr_repository_url }}:${{ env.GIT_SHA }}
+          # A plain single-platform image: no attestation manifests for the
+          # ECR lifecycle policy to treat as untagged.
+          provenance: false
+          sbom: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # ---------------------------------------------------------------------
+      # Restore point (staging and prod): manual RDS snapshot before
+      # migrations. The matching git tag is pushed by the restore-point-tag
+      # job, which keeps contents: write out of this job.
+      # ---------------------------------------------------------------------
+      - name: RDS snapshot
+        id: snapshot
+        if: env.ENVIRONMENT != 'dev'
+        env:
+          DB_INSTANCE: ${{ steps.outputs.outputs.db_instance }}
+        run: |
+          snapshot_id="deploy-$ENVIRONMENT-${GIT_SHA:0:12}-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          aws rds create-db-snapshot \
+            --db-instance-identifier "$DB_INSTANCE" \
+            --db-snapshot-identifier "$snapshot_id" \
+            --tags Key=GitSha,Value="$GIT_SHA" Key=CreatedBy,Value=deploy-workflow > /dev/null
+          echo "snapshot_id=$snapshot_id" >> "$GITHUB_OUTPUT"
+          echo "Waiting for snapshot $snapshot_id"
+          aws rds wait db-snapshot-available --db-snapshot-identifier "$snapshot_id"
+          echo "Restore point: RDS snapshot \`$snapshot_id\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # ---------------------------------------------------------------------
+      # Migrations, then the reference-data seed, before any service rolls.
+      # The migrate task definition is updated alone first (a targeted apply)
+      # so it runs the new image while the services still run the old one.
+      # Migrations must therefore be backwards compatible with the release
+      # that is still serving (expand, deploy, then contract later).
+      # ---------------------------------------------------------------------
+      - name: Point the migrate task at the new image
+        working-directory: ${{ env.TF_DIR }}
+        run: >-
+          terraform apply -auto-approve -no-color
+          -var-file=deploy.tfvars
+          -var="image_tag=$GIT_SHA"
+          -target=module.outpost.module.migrate.aws_ecs_task_definition.this
+
+      - name: Run database migrations
+        env:
+          MIGRATE_TASK: ${{ steps.outputs.outputs.migrate_task }}
+        run: bash scripts/deploy/run-one-off-task.sh "$MIGRATE_TASK"
+
+      - name: Seed reference data
+        env:
+          MIGRATE_TASK: ${{ steps.outputs.outputs.migrate_task }}
+          COGNITO_USER_POOL_ID: ${{ steps.outputs.outputs.cognito_user_pool_id }}
+          COGNITO_CLIENT_ID: ${{ steps.outputs.outputs.cognito_client_id }}
+        # The seed loads the app's full config, which requires AUTH_MODE and,
+        # for cognito, the pool and client IDs; the migrate task does not set
+        # them. No --dev: reference data only.
+        run: >-
+          bash scripts/deploy/run-one-off-task.sh "$MIGRATE_TASK"
+          AUTH_MODE=cognito
+          "COGNITO_USER_POOL_ID=$COGNITO_USER_POOL_ID"
+          "COGNITO_CLIENT_ID=$COGNITO_CLIENT_ID"
+          -- node dist/seed.js
+
+      # ---------------------------------------------------------------------
+      # Roll out
+      # ---------------------------------------------------------------------
+      - name: terraform plan
+        working-directory: ${{ env.TF_DIR }}
+        run: >-
+          terraform plan -no-color -out=tfplan
+          -var-file=deploy.tfvars
+          -var="image_tag=$GIT_SHA"
+
+      - name: terraform apply
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform apply -no-color tfplan
+
+      - name: Wait for the ECS services
+        env:
+          CLUSTER: ${{ steps.outputs.outputs.cluster }}
+          API_SERVICE: ${{ steps.outputs.outputs.api_service }}
+          WORKER_SERVICE: ${{ steps.outputs.outputs.worker_service }}
+          CONTAINER: ${{ fromJSON(steps.outputs.outputs.migrate_task).container_name }}
+        run: |
+          # The waiter gives up after about 10 minutes (UNVERIFIED), so allow
+          # three rounds.
+          for attempt in 1 2 3; do
+            if aws ecs wait services-stable --cluster "$CLUSTER" --services "$API_SERVICE" "$WORKER_SERVICE"; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              echo "::error::Services did not become stable."
+              exit 1
+            fi
+          done
+          # The deployment circuit breaker rolls a failed release back, and a
+          # rolled-back service is also "stable". Check that the new image is
+          # what each service now runs.
+          for service in "$API_SERVICE" "$WORKER_SERVICE"; do
+            task_def=$(aws ecs describe-services --cluster "$CLUSTER" --services "$service" \
+              --query 'services[0].deployments[?status==`PRIMARY`] | [0].taskDefinition' --output text)
+            image=$(aws ecs describe-task-definition --task-definition "$task_def" \
+              --query "taskDefinition.containerDefinitions[?name=='$CONTAINER'] | [0].image" --output text)
+            if [ "${image##*:}" != "$GIT_SHA" ]; then
+              echo "::error::$service runs image tag ${image##*:}, expected $GIT_SHA (rolled back?)."
+              exit 1
+            fi
+          done
+
+      - name: Smoke test
+        env:
+          API_URL: ${{ steps.outputs.outputs.api_url }}
+          CLUSTER: ${{ steps.outputs.outputs.cluster }}
+          API_SERVICE: ${{ steps.outputs.outputs.api_service }}
+        run: |
+          desired=$(aws ecs describe-services --cluster "$CLUSTER" --services "$API_SERVICE" \
+            --query 'services[0].desiredCount' --output text)
+          if [ "$desired" = "0" ]; then
+            echo "::warning::api_desired_count is 0 in $ENVIRONMENT; skipping the smoke test. Set it in TFVARS to run the API."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 10 \
+            --retry 10 --retry-delay 6 --retry-all-errors \
+            "$API_URL/health"
+          echo
+          echo "Smoke test passed: $API_URL/health" >> "$GITHUB_STEP_SUMMARY"
+
+  restore-point-tag:
+    name: restore point tag
+    needs: [resolve, deploy]
+    # Runs even if the deploy failed after the snapshot, so the snapshot and
+    # the commit it belongs to can be found together.
+    if: always() && needs.deploy.outputs.snapshot_id != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the tag
+    env:
+      ENVIRONMENT: ${{ needs.resolve.outputs.environment }}
+      GIT_SHA: ${{ needs.resolve.outputs.sha }}
+      SNAPSHOT_ID: ${{ needs.deploy.outputs.snapshot_id }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.GIT_SHA }}
+      - name: Tag deploy-<env>-<sha>
+        run: |
+          tag="deploy-$ENVIRONMENT-$GIT_SHA"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "Tag $tag already exists (an earlier deploy of this commit); snapshot $SNAPSHOT_ID is the newer restore point."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "Restore point before deploying to $ENVIRONMENT. RDS snapshot: $SNAPSHOT_ID" "$GIT_SHA"
+          git push origin "refs/tags/$tag"
+
+  web:
+    name: deploy web (Vercel, ${{ needs.resolve.outputs.environment }})
+    needs: [resolve, deploy]
+    if: vars.VERCEL_ORG_ID != '' && vars.VERCEL_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      ENVIRONMENT: ${{ needs.resolve.outputs.environment }}
+      GIT_SHA: ${{ needs.resolve.outputs.sha }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      # Pinned major. UNVERIFIED: check the current major when the Vercel
+      # project is created.
+      VERCEL_CLI: vercel@44
+    steps:
+      - name: Check configuration
+        id: config
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::notice::VERCEL_TOKEN secret not set; skipping the web deploy."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+          # prod is Vercel's production target; dev and staging are previews.
+          if [ "$ENVIRONMENT" = "prod" ]; then
+            echo "target=production" >> "$GITHUB_OUTPUT"
+            echo "prod_flag=--prod" >> "$GITHUB_OUTPUT"
+          else
+            echo "target=preview" >> "$GITHUB_OUTPUT"
+            echo "prod_flag=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.config.outputs.enabled == 'true'
+        with:
+          ref: ${{ env.GIT_SHA }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        if: steps.config.outputs.enabled == 'true'
+      - uses: actions/setup-node@v5
+        if: steps.config.outputs.enabled == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: vercel pull
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          TARGET: ${{ steps.config.outputs.target }}
+        run: npx --yes "$VERCEL_CLI" pull --yes --environment="$TARGET" --token="$VERCEL_TOKEN"
+
+      - name: vercel build
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          PROD_FLAG: ${{ steps.config.outputs.prod_flag }}
+        # PROD_FLAG is either empty or --prod, so it is left unquoted.
+        run: npx --yes "$VERCEL_CLI" build $PROD_FLAG --token="$VERCEL_TOKEN"
+
+      - name: vercel deploy
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          PROD_FLAG: ${{ steps.config.outputs.prod_flag }}
+        run: |
+          url=$(npx --yes "$VERCEL_CLI" deploy --prebuilt $PROD_FLAG --token="$VERCEL_TOKEN")
+          echo "Web ($ENVIRONMENT): $url" >> "$GITHUB_STEP_SUMMARY"

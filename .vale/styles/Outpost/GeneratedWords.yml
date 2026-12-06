@@ -1,0 +1,19 @@
+extends: existence
+message: "'%s' reads as generated copy. Say the specific thing instead."
+level: error
+ignorecase: true
+tokens:
+  - seamless(ly)?
+  - elevate[sd]?
+  - unlock(s|ed)?
+  - empower(s|ed|ing)?
+  - effortless(ly)?
+  - delve[sd]?
+  - journey
+  - curated
+  - game-changer
+  - revolutioni[sz]e
+  - supercharge[sd]?
+  - leverag(e|es|ed|ing)
+  - robust
+  - cutting-edge

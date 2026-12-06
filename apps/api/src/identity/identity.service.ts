@@ -1,0 +1,210 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ageOn,
+  MINIMUM_AGE,
+  todayIn,
+  type NotificationSettingsInput,
+  type ProfileSetupInput,
+  type ProfileUpdateInput,
+} from '@outpost/validation';
+import { Prisma, type User } from '../generated/prisma/client.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type { VerifiedIdentity } from '../auth/token-verifier.js';
+
+/** Calgary only at launch. Becomes the user's city time zone when cities arrive (M2). */
+const LAUNCH_TIME_ZONE = 'America/Edmonton';
+
+/** Bump when the waitlist consent wording changes. */
+export const AGE_WAITLIST_POLICY_VERSION = '2026-09-30';
+
+export type DateOfBirthOutcome = { status: 'active' } | { status: 'not_yet' };
+
+function isUniqueViolation(error: unknown, field: string): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+    return false;
+  }
+  // The target shape differs between drivers; match on the text.
+  return JSON.stringify(error.meta ?? {}).includes(field);
+}
+
+@Injectable()
+export class IdentityService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+  ) {}
+
+  /** First authenticated request creates the row as pending_onboarding (ADR 0011). */
+  async findOrCreate(identity: VerifiedIdentity): Promise<User> {
+    const existing = await this.prisma.user.findUnique({ where: { cognitoSub: identity.sub } });
+    if (existing) return existing;
+    try {
+      return await this.prisma.user.upsert({
+        where: { cognitoSub: identity.sub },
+        update: {},
+        create: { cognitoSub: identity.sub, email: identity.email },
+      });
+    } catch (error) {
+      // Same email, different sign-in method (e.g. Google after email code).
+      // Cognito keeps them as separate users until accounts are linked.
+      if (isUniqueViolation(error, 'email')) {
+        throw new ConflictException({ code: 'email_in_use_other_method' });
+      }
+      throw error;
+    }
+  }
+
+  async submitDateOfBirth(
+    user: User,
+    identity: VerifiedIdentity,
+    dateOfBirth: string,
+    now = new Date(),
+  ): Promise<DateOfBirthOutcome> {
+    if (user.status !== 'pending_onboarding') {
+      throw new ConflictException({ code: 'already_onboarded' });
+    }
+
+    if (ageOn(dateOfBirth, todayIn(LAUNCH_TIME_ZONE, now)) >= MINIMUM_AGE) {
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { dateOfBirth: new Date(`${dateOfBirth}T00:00:00Z`), status: 'active' },
+      });
+      return { status: 'active' };
+    }
+
+    // Under 18: remove the account. The date of birth is not kept anywhere.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.delete({ where: { id: user.id } });
+      await this.outbox.add(
+        tx,
+        'identity.user_rejected_underage',
+        { type: 'user', id: user.id },
+        { cognitoUsername: identity.username },
+      );
+      await tx.auditLogEntry.create({
+        data: { action: 'user.rejected_underage', subjectType: 'user', subjectId: user.id },
+      });
+    });
+    return { status: 'not_yet' };
+  }
+
+  /** Always succeeds from the caller's view, so it can't be used to test emails. */
+  async joinAgeWaitlist(email: string): Promise<void> {
+    await this.prisma.ageWaitlistEntry.upsert({
+      where: { email },
+      update: {},
+      create: { email, policyVersion: AGE_WAITLIST_POLICY_VERSION },
+    });
+  }
+
+  async getMe(user: User) {
+    return this.prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      include: {
+        profile: { include: { avatarMedia: true } },
+        interests: { select: { tagId: true } },
+        roles: { select: { role: true } },
+      },
+    });
+  }
+
+  async updateProfile(user: User, input: ProfileUpdateInput) {
+    const existing = await this.prisma.profile.findUnique({ where: { userId: user.id } });
+    if (!existing) throw new NotFoundException({ code: 'profile_not_set_up' });
+    const blankToNull = (v: string | undefined) => (v === undefined ? undefined : v || null);
+    if (input.avatarMediaId) {
+      const media = await this.prisma.media.findUnique({ where: { id: input.avatarMediaId } });
+      if (
+        !media ||
+        media.ownerId !== user.id ||
+        media.purpose !== 'avatar' ||
+        !['pending', 'approved'].includes(media.moderationStatus)
+      ) {
+        throw new BadRequestException({ code: 'media_not_attachable' });
+      }
+    }
+    return this.prisma.profile.update({
+      where: { userId: user.id },
+      data: {
+        displayName: input.displayName,
+        bio: blankToNull(input.bio),
+        pronouns: blankToNull(input.pronouns),
+        neighbourhood: blankToNull(input.neighbourhood),
+        avatarMediaId: input.avatarMediaId,
+        newToCitySince:
+          input.newToCity === undefined
+            ? undefined
+            : input.newToCity
+              ? (existing.newToCitySince ?? new Date())
+              : null,
+      },
+      include: { avatarMedia: true },
+    });
+  }
+
+  /** Public interests only. Sensitive tags need consent and their own table (ADR 0008, M4). */
+  async setInterests(user: User, tagIds: string[]): Promise<string[]> {
+    const unique = [...new Set(tagIds)];
+    const tags = await this.prisma.tag.findMany({
+      where: { id: { in: unique }, status: 'active' },
+      select: { id: true, isSensitive: true, category: true },
+    });
+    if (tags.length !== unique.length) throw new BadRequestException({ code: 'tag_not_found' });
+    if (tags.some((t) => t.isSensitive || !['activity', 'life_stage'].includes(t.category))) {
+      throw new BadRequestException({ code: 'interest_not_public' });
+    }
+    await this.prisma.$transaction([
+      this.prisma.userInterest.deleteMany({ where: { userId: user.id } }),
+      this.prisma.userInterest.createMany({
+        data: unique.map((tagId) => ({ userId: user.id, tagId })),
+      }),
+    ]);
+    return unique;
+  }
+
+  async settings(user: User) {
+    const s = await this.prisma.userSettings.upsert({
+      where: { userId: user.id },
+      update: {},
+      create: { userId: user.id },
+    });
+    return {
+      notificationPrefs: s.notificationPrefs as Record<string, boolean>,
+      weeklyDigestOptIn: s.weeklyDigestOptIn,
+    };
+  }
+
+  async updateSettings(user: User, input: NotificationSettingsInput) {
+    const current = await this.settings(user);
+    await this.prisma.userSettings.update({
+      where: { userId: user.id },
+      data: {
+        notificationPrefs: { ...current.notificationPrefs, ...input.notificationPrefs },
+        weeklyDigestOptIn: input.weeklyDigestOptIn,
+      },
+    });
+    return this.settings(user);
+  }
+
+  async setupProfile(user: User, input: ProfileSetupInput) {
+    try {
+      return await this.prisma.profile.upsert({
+        where: { userId: user.id },
+        update: { displayName: input.displayName, username: input.username },
+        create: { userId: user.id, displayName: input.displayName, username: input.username },
+        include: { avatarMedia: true },
+      });
+    } catch (error) {
+      if (isUniqueViolation(error, 'username')) {
+        throw new ConflictException({ code: 'username_taken' });
+      }
+      throw error;
+    }
+  }
+}

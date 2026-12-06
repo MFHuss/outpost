@@ -1,0 +1,34 @@
+output "arn" {
+  description = "ALB ARN (for WAF association)."
+  value       = aws_lb.this.arn
+}
+
+output "dns_name" {
+  description = "ALB DNS name."
+  value       = aws_lb.this.dns_name
+}
+
+output "zone_id" {
+  description = "ALB hosted zone ID (for a Route 53 alias record later)."
+  value       = aws_lb.this.zone_id
+}
+
+output "url" {
+  description = "Base URL of the API through the ALB."
+  value       = "${local.https_enabled ? "https" : "http"}://${aws_lb.this.dns_name}"
+}
+
+output "security_group_id" {
+  description = "ALB security group ID (allow it into the API tasks)."
+  value       = aws_security_group.this.id
+}
+
+output "target_group_arn" {
+  description = "API target group ARN."
+  value       = aws_lb_target_group.api.arn
+}
+
+output "https_enabled" {
+  description = "Whether an HTTPS listener exists."
+  value       = local.https_enabled
+}

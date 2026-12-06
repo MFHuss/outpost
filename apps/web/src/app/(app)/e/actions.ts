@@ -1,0 +1,128 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { joinEventSchema, seriesUpdateSchema } from '@outpost/validation';
+import { errorKey, serverApi } from '@/lib/api';
+
+export interface ActionState {
+  error?: string;
+  done?: boolean;
+}
+
+const refresh = (slug: string) => {
+  revalidatePath(`/e/${slug}`);
+  revalidatePath(`/e/${slug}/manage`);
+};
+
+/** "Count me in" or "Send request" (screens 4.1 and 4.4). */
+export async function joinEvent(
+  ids: { eventId: string; slug: string; invite?: string },
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const parsed = joinEventSchema.safeParse({
+    note: (formData.get('note') as string | null) || undefined,
+    invite: ids.invite,
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'errors.generic' };
+  const api = await serverApi();
+  const { error, response } = await api.POST('/v1/events/{id}/participation', {
+    params: { path: { id: ids.eventId } },
+    body: parsed.data,
+  });
+  if (response.status === 401) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
+  if (error) return { error: errorKey(error) };
+  refresh(ids.slug);
+  return { done: true };
+}
+
+export async function leaveEvent(ids: { eventId: string; slug: string }): Promise<ActionState> {
+  const api = await serverApi();
+  const { error } = await api.DELETE('/v1/events/{id}/participation', {
+    params: { path: { id: ids.eventId } },
+  });
+  if (error) return { error: errorKey(error) };
+  refresh(ids.slug);
+  return { done: true };
+}
+
+export async function decideRequest(
+  ids: { eventId: string; slug: string; participationId: string },
+  approve: boolean,
+): Promise<ActionState> {
+  const api = await serverApi();
+  const path = { id: ids.eventId, participationId: ids.participationId };
+  const { error } = approve
+    ? await api.POST('/v1/events/{id}/requests/{participationId}/approve', { params: { path } })
+    : await api.POST('/v1/events/{id}/requests/{participationId}/decline', { params: { path } });
+  if (error) return { error: errorKey(error) };
+  refresh(ids.slug);
+  return { done: true };
+}
+
+export async function publishEvent(ids: { eventId: string; slug: string }): Promise<ActionState> {
+  const api = await serverApi();
+  const { error } = await api.POST('/v1/events/{id}/publish', {
+    params: { path: { id: ids.eventId } },
+  });
+  if (error) return { error: errorKey(error) };
+  refresh(ids.slug);
+  redirect(`/e/${ids.slug}/manage?published=1`);
+}
+
+export async function cancelEvent(
+  ids: { eventId: string; slug: string; isDraft: boolean },
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const reason = ((formData.get('reason') as string | null) ?? '').trim().slice(0, 500);
+  const api = await serverApi();
+  const { error, response } = await api.POST('/v1/events/{id}/cancel', {
+    params: { path: { id: ids.eventId } },
+    body: reason ? { reason } : {},
+  });
+  // Cancelling a draft deletes it.
+  if (ids.isDraft && response.status === 404) redirect('/plans?tab=hosting');
+  if (error) return { error: errorKey(error) };
+  refresh(ids.slug);
+  redirect(`/e/${ids.slug}`);
+}
+
+export async function rotateInviteLink(ids: { eventId: string; slug: string }): Promise<void> {
+  const api = await serverApi();
+  await api.POST('/v1/events/{id}/invite-link', { params: { path: { id: ids.eventId } } });
+  refresh(ids.slug);
+}
+
+export async function setSeriesPaused(
+  ids: { seriesId: string; slug: string },
+  paused: boolean,
+): Promise<void> {
+  const api = await serverApi();
+  const path = { id: ids.seriesId };
+  if (paused) await api.POST('/v1/series/{id}/pause', { params: { path } });
+  else await api.POST('/v1/series/{id}/resume', { params: { path } });
+  refresh(ids.slug);
+}
+
+/** Screen 5.12: move the start time or length of every upcoming date in a series. */
+export async function updateSeries(
+  ids: { seriesId: string; slug: string },
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const parsed = seriesUpdateSchema.safeParse({
+    startTime: (formData.get('startTime') as string | null) || undefined,
+    durationMinutes: (formData.get('durationMinutes') as string | null) || undefined,
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'errors.generic' };
+  const api = await serverApi();
+  const { error, response } = await api.PATCH('/v1/series/{id}', {
+    params: { path: { id: ids.seriesId } },
+    body: parsed.data,
+  });
+  if (!response.ok) return { error: errorKey(error) };
+  refresh(ids.slug);
+  return { done: true };
+}

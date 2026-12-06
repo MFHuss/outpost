@@ -1,0 +1,29 @@
+{
+  "font": {
+    "$type": "fontFamily",
+    "wordmark": { "$value": ["Outfit", "system-ui", "sans-serif"] },
+    "heading": {
+      "$value": ["Bricolage Grotesque", "system-ui", "sans-serif"],
+      "$description": "Candidate. Fraunces is the other option; pick on screen (design-system.md)."
+    },
+    "body": { "$value": ["DM Sans", "system-ui", "sans-serif"] }
+  },
+  "text": {
+    "$type": "dimension",
+    "xs": { "$value": "0.75rem" },
+    "sm": { "$value": "0.875rem" },
+    "base": { "$value": "1rem" },
+    "lg": { "$value": "1.125rem" },
+    "xl": { "$value": "1.375rem" },
+    "2xl": { "$value": "1.75rem" },
+    "3xl": { "$value": "2.25rem" },
+    "4xl": { "$value": "3rem" }
+  },
+  "weight": {
+    "$type": "fontWeight",
+    "regular": { "$value": 400 },
+    "medium": { "$value": 500 },
+    "semibold": { "$value": 600 },
+    "bold": { "$value": 700 }
+  }
+}

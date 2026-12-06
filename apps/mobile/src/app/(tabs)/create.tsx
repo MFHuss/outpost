@@ -1,0 +1,430 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import { MapPin } from 'phosphor-react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import type { Schemas } from '@outpost/api-client';
+import { t, tDynamic } from '@outpost/i18n';
+import { EVENT_DESCRIPTION_MAX, EVENT_TAGS_MAX, EVENT_TITLE_MAX } from '@outpost/validation';
+import { Button } from '@/components/button';
+import { FilterChip, ToggleTag } from '@/components/chip';
+import { DateTimeField } from '@/components/date-time-field';
+import { Notice } from '@/components/notice';
+import { Screen } from '@/components/screen';
+import { Text } from '@/components/text';
+import { TextField } from '@/components/text-field';
+import { api, errorKey, unwrap } from '@/lib/api';
+import { config } from '@/lib/config';
+import { DURATIONS, emptyDraft, toEventInput, type CreateDraft } from '@/lib/create-event';
+import { keys, useTags } from '@/lib/queries';
+import { colors, radius, shadows, space } from '@/lib/theme';
+
+type Venue = Schemas['VenueDto'];
+
+const dayLabel = (d: Date) =>
+  new Intl.DateTimeFormat('en-CA', { weekday: 'short', month: 'short', day: 'numeric' }).format(d);
+const timeLabel = (d: Date) =>
+  new Intl.DateTimeFormat('en-CA', { hour: 'numeric', minute: '2-digit' }).format(d);
+
+/**
+ * Screens 5.1 to 5.6, simplified for the phone: one-off events that anyone or
+ * approved people can join. Repeats, invite links, hidden places and editing
+ * stay on the web for now (docs/architecture/mobile.md).
+ */
+export default function Create() {
+  const router = useRouter();
+  const qc = useQueryClient();
+  const tags = useTags();
+  const [draft, setDraft] = useState<CreateDraft>(emptyDraft);
+  const [dayValue, setDayValue] = useState<Date | null>(null);
+  const [timeValue, setTimeValue] = useState<Date | null>(null);
+  const [venue, setVenue] = useState<Venue | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<'draft' | 'publish' | null>(null);
+  const set = (change: Partial<CreateDraft>) => setDraft((d) => ({ ...d, ...change }));
+  const activityTags = (tags.data ?? []).filter(
+    (tag) => tag.category === 'activity' && tag.parentSlug,
+  );
+  const inclusionTags = (tags.data ?? []).filter((tag) => tag.category === 'inclusion');
+
+  async function save(intent: 'draft' | 'publish') {
+    const input = toEventInput(draft);
+    if (!input.ok) {
+      setErrors(Object.fromEntries(Object.entries(input.errors).map(([k, v]) => [k, tDynamic(v)])));
+      setError(null);
+      return;
+    }
+    setErrors({});
+    setError(null);
+    setPending(intent);
+    try {
+      const created = await unwrap(api.POST('/v1/events', { body: input.value }));
+      if (intent === 'publish') {
+        await unwrap(api.POST('/v1/events/{id}/publish', { params: { path: { id: created.id } } }));
+      }
+      await qc.invalidateQueries({ queryKey: keys.plans });
+      setDraft(emptyDraft());
+      setDayValue(null);
+      setTimeValue(null);
+      setVenue(null);
+      router.push({ pathname: '/e/[slug]', params: { slug: created.slug } });
+    } catch (e) {
+      setError(tDynamic(errorKey(e)));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  const toggleTag = (id: string) =>
+    set({
+      tagIds: draft.tagIds.includes(id)
+        ? draft.tagIds.filter((x) => x !== id)
+        : [...draft.tagIds, id].slice(0, EVENT_TAGS_MAX),
+    });
+
+  return (
+    <Screen
+      edges={[]}
+      footer={
+        <View style={styles.footer}>
+          <Button
+            tone="secondary"
+            label={t('create.saveDraft')}
+            loading={pending === 'draft'}
+            disabled={!!pending}
+            onPress={() => save('draft')}
+          />
+          <View style={styles.flex}>
+            <Button
+              block
+              label={t('create.publish')}
+              loading={pending === 'publish'}
+              disabled={!!pending}
+              onPress={() => save('publish')}
+            />
+          </View>
+        </View>
+      }
+    >
+      <Notice tone="danger" message={error} />
+
+      <Section title={t('create.basics')}>
+        <TextField
+          label={t('create.titleLabel')}
+          placeholder={t('create.titlePlaceholder')}
+          value={draft.title}
+          onChangeText={(title) => set({ title })}
+          error={errors.title}
+          maxLength={EVENT_TITLE_MAX}
+        />
+        <TextField
+          label={t('create.descriptionLabel')}
+          help={t('create.descriptionHelp')}
+          value={draft.description}
+          onChangeText={(description) => set({ description })}
+          error={errors.description}
+          maxLength={EVENT_DESCRIPTION_MAX}
+          multiline
+        />
+        {(activityTags.length > 0 || inclusionTags.length > 0) && (
+          <View style={styles.group}>
+            <Text variant="smallStrong">{t('create.tagsLabel')}</Text>
+            <Text variant="small" tone="muted">
+              {t('create.tagsHelp')}
+            </Text>
+            {errors.tagIds ? (
+              <Text variant="smallStrong" tone="danger">
+                {errors.tagIds}
+              </Text>
+            ) : null}
+            <Text variant="smallStrong" tone="muted">
+              {t('create.tagGroupActivity')}
+            </Text>
+            <View style={styles.wrap}>
+              {activityTags.map((tag) => (
+                <ToggleTag
+                  key={tag.id}
+                  label={tag.label}
+                  selected={draft.tagIds.includes(tag.id)}
+                  onPress={() => toggleTag(tag.id)}
+                />
+              ))}
+            </View>
+            <Text variant="smallStrong" tone="muted">
+              {t('create.tagGroupInclusion')}
+            </Text>
+            <View style={styles.wrap}>
+              {inclusionTags.map((tag) => (
+                <ToggleTag
+                  key={tag.id}
+                  label={tag.label}
+                  selected={draft.tagIds.includes(tag.id)}
+                  onPress={() => toggleTag(tag.id)}
+                />
+              ))}
+            </View>
+          </View>
+        )}
+      </Section>
+
+      <Section title={t('create.whenWhere')}>
+        <View style={styles.row}>
+          <DateTimeField
+            label={t('create.dateLabel')}
+            mode="date"
+            value={dayValue}
+            placeholder={t('create.pickDate')}
+            display={dayLabel}
+            minimumDate={new Date()}
+            error={errors.startsAt}
+            onChange={(d) => {
+              setDayValue(d);
+              set({ day: { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() } });
+            }}
+          />
+          <DateTimeField
+            label={t('create.timeLabel')}
+            mode="time"
+            value={timeValue}
+            placeholder={t('create.pickTime')}
+            display={timeLabel}
+            onChange={(d) => {
+              setTimeValue(d);
+              set({ time: { hour: d.getHours(), minute: d.getMinutes() } });
+            }}
+          />
+        </View>
+        <View style={styles.group}>
+          <Text variant="smallStrong">{t('create.durationLabel')}</Text>
+          <View style={styles.wrap}>
+            {DURATIONS.map((m) => (
+              <FilterChip
+                key={m}
+                label={
+                  m % 60 === 0
+                    ? t('create.duration', { count: m / 60 })
+                    : t('create.durationMinutes', { count: m })
+                }
+                selected={draft.durationMinutes === m}
+                onPress={() => set({ durationMinutes: m })}
+              />
+            ))}
+          </View>
+        </View>
+        <VenueSearch
+          venue={venue}
+          error={errors.venueId}
+          onPick={(v) => {
+            setVenue(v);
+            set({ venueId: v?.id ?? null });
+          }}
+        />
+      </Section>
+
+      <Section title={t('create.spots')}>
+        <View style={styles.row}>
+          <View style={styles.flex}>
+            <TextField
+              label={t('create.minLabel')}
+              value={draft.minSpots}
+              onChangeText={(v) => set({ minSpots: v.replace(/\D/g, '') })}
+              error={errors.minSpots}
+              keyboardType="number-pad"
+              maxLength={3}
+            />
+          </View>
+          <View style={styles.flex}>
+            <TextField
+              label={t('create.maxLabel')}
+              value={draft.maxSpots}
+              onChangeText={(v) => set({ maxSpots: v.replace(/\D/g, '') })}
+              error={errors.maxSpots}
+              keyboardType="number-pad"
+              maxLength={3}
+            />
+          </View>
+        </View>
+        <Text variant="small" tone="muted">
+          {t('create.spotsHelp')}
+        </Text>
+      </Section>
+
+      <Section title={t('create.whoCanJoin')}>
+        {(['open', 'approval'] as const).map((v) => (
+          <Pressable
+            key={v}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: draft.visibility === v }}
+            onPress={() => set({ visibility: v })}
+            style={[styles.option, draft.visibility === v && styles.optionOn]}
+          >
+            <Text variant="bodyStrong">
+              {v === 'open' ? t('create.visibilityOpen') : t('create.visibilityApproval')}
+            </Text>
+            <Text variant="small" tone="muted">
+              {v === 'open' ? t('create.visibilityOpenHelp') : t('create.visibilityApprovalHelp')}
+            </Text>
+          </Pressable>
+        ))}
+      </Section>
+
+      <View style={styles.web}>
+        <Text variant="subheading">{t('create.onWebTitle')}</Text>
+        <Text variant="small" tone="muted">
+          {t('create.onWebBody')}
+        </Text>
+        <Button
+          tone="secondary"
+          label={t('create.openWeb')}
+          onPress={() => void WebBrowser.openBrowserAsync(`${config.webUrl}/create`)}
+        />
+      </View>
+    </Screen>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <Text variant="heading">{title}</Text>
+      {children}
+    </View>
+  );
+}
+
+/** Screen 5.2 place search. The API searches Google Places once its key is set (seed venues locally). */
+function VenueSearch({
+  venue,
+  error,
+  onPick,
+}: {
+  venue: Venue | null;
+  error?: string;
+  onPick: (v: Venue | null) => void;
+}) {
+  const [query, setQuery] = useState(venue?.name ?? '');
+  const [results, setResults] = useState<Schemas['PlaceCandidateDto'][]>([]);
+  const [loading, setLoading] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const searching = query.trim().length >= 2 && query !== venue?.name;
+
+  useEffect(() => {
+    if (!searching) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const found = await unwrap(
+          api.GET('/v1/venues/search', { params: { query: { q: query.trim() } } }),
+        );
+        if (!cancelled) setResults(found);
+      } catch {
+        if (!cancelled) setResults([]);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, searching]);
+
+  async function pick(placeId: string, name: string) {
+    setPicking(true);
+    try {
+      const v = await unwrap(api.POST('/v1/venues', { body: { placeId } }));
+      setQuery(v.name || name);
+      onPick(v);
+    } finally {
+      setPicking(false);
+    }
+  }
+
+  return (
+    <View style={styles.group}>
+      <TextField
+        label={t('create.venueLabel')}
+        placeholder={t('create.venuePlaceholder')}
+        help={venue ? undefined : t('create.venueHelp')}
+        value={query}
+        onChangeText={(v) => {
+          setQuery(v);
+          if (venue && v !== venue.name) onPick(null);
+        }}
+        error={error}
+        autoCorrect={false}
+      />
+      {venue && (
+        <View style={styles.inline}>
+          <MapPin size={16} weight="fill" color={colors.accent} />
+          <Text variant="small" tone="muted">
+            {venue.address}
+          </Text>
+        </View>
+      )}
+      {(loading || picking) && <ActivityIndicator color={colors.accent} />}
+      {searching && !loading && results.length === 0 && (
+        <Text variant="small" tone="muted">
+          {t('create.venueEmpty')}
+        </Text>
+      )}
+      {searching && results.length > 0 && (
+        <View style={styles.results}>
+          {results.map((r) => (
+            <Pressable
+              key={r.placeId}
+              accessibilityRole="button"
+              onPress={() => void pick(r.placeId, r.name)}
+              style={({ pressed }) => [
+                styles.result,
+                pressed && { backgroundColor: colors.peach100 },
+              ]}
+            >
+              <Text variant="bodyStrong">{r.name}</Text>
+              <Text variant="small" tone="muted">
+                {r.address}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { gap: space[4] },
+  group: { gap: space[2] },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  row: { flexDirection: 'row', gap: space[3] },
+  flex: { flex: 1 },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
+  footer: { flexDirection: 'row', gap: space[3], alignItems: 'center' },
+  option: {
+    gap: space[1],
+    padding: space[4],
+    borderRadius: radius.md,
+    borderWidth: 2,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  optionOn: { borderColor: colors.accent, backgroundColor: colors.peach100 },
+  results: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    overflow: 'hidden',
+    ...shadows.card,
+  },
+  result: { padding: space[3], gap: 2 },
+  web: {
+    gap: space[3],
+    padding: space[5],
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceMuted,
+  },
+});

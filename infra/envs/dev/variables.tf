@@ -1,0 +1,116 @@
+# Inputs that differ per deployment or hold account-specific values. Fixed
+# per-environment settings live in the locals block in main.tf.
+
+variable "region" {
+  description = "AWS region. ca-west-1 (Calgary) is preferred; ca-central-1 is the fallback."
+  type        = string
+  default     = "ca-west-1"
+}
+
+variable "image_tag" {
+  description = "Backend image tag in ECR. CI sets it to the git SHA. The placeholder is fine while desired counts are 0."
+  type        = string
+  default     = "not-built-yet"
+}
+
+variable "api_desired_count" {
+  description = "API tasks. Keep 0 until an image is pushed and the app secrets have values, then set 1."
+  type        = number
+  default     = 0
+}
+
+variable "worker_desired_count" {
+  description = "Worker tasks. Keep 0 until an image is pushed and the app secrets have values, then set 1."
+  type        = number
+  default     = 0
+}
+
+variable "cors_origins" {
+  description = "Web origins allowed by the API and for media uploads."
+  type        = list(string)
+  default     = ["http://localhost:3000"]
+}
+
+variable "cognito_callback_urls" {
+  description = "OAuth redirect URLs for the web client."
+  type        = list(string)
+  default     = ["http://localhost:3000/auth/callback"]
+}
+
+variable "cognito_logout_urls" {
+  description = "Sign-out redirect URLs."
+  type        = list(string)
+  default     = ["http://localhost:3000/"]
+}
+
+variable "cognito_domain_prefix" {
+  description = "Cognito hosted domain prefix, unique per region. null skips it (Google and Apple sign-in need it)."
+  type        = string
+  default     = null
+}
+
+variable "cognito_ses_email" {
+  description = "Verified SES identity for Cognito email. Enables EMAIL_OTP. null until SES is set up."
+  type = object({
+    identity_arn     = string
+    from_address     = string
+    reply_to_address = optional(string)
+  })
+  default = null
+}
+
+variable "google_identity_provider" {
+  description = "Google sign-in (client ID and the ARN of a secret holding the client secret). null until it exists."
+  type = object({
+    client_id         = string
+    client_secret_arn = string
+  })
+  default = null
+}
+
+variable "apple_identity_provider" {
+  description = "Sign in with Apple (services ID, team ID, key ID and the ARN of a secret holding the .p8 key). null until it exists."
+  type = object({
+    services_id            = string
+    team_id                = string
+    key_id                 = string
+    private_key_secret_arn = string
+  })
+  default = null
+}
+
+variable "certificate_arn" {
+  description = "ACM certificate for the API domain. null serves HTTP only."
+  type        = string
+  default     = null
+}
+
+variable "enable_waf" {
+  description = "Attach AWS WAF to the ALB (availability in ca-west-1 UNVERIFIED)."
+  type        = bool
+  default     = false
+}
+
+variable "alert_email" {
+  description = "Email for alarm notifications. null for none."
+  type        = string
+  default     = null
+}
+
+variable "app_url" {
+  description = "Public origin of the web app, used for links in emails."
+  type        = string
+  default     = null
+}
+
+variable "email_from" {
+  description = "Verified SES sender for app email. null: the worker logs emails instead of sending."
+  type        = string
+  default     = null
+}
+
+variable "ops_email" {
+  description = "Inbox for operator alerts such as new reports (needs email_from). null: alerts are only logged."
+  type        = string
+  default     = null
+}

@@ -1,0 +1,15 @@
+{
+  "extends": "@outpost/config/tsconfig.node.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "declaration": false,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "strictPropertyInitialization": false,
+    "incremental": true,
+    "removeComments": true,
+    "types": ["vitest/globals", "node"]
+  },
+  "include": ["src"]
+}

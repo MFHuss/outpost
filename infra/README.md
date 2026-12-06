@@ -1,0 +1,192 @@
+# Infrastructure
+
+Terraform for Outpost's AWS infrastructure ([ADR 0001](../docs/adr/0001-aws-and-terraform.md)). *As of 2026-09-30 nothing here has been applied: there is no AWS account yet. Every root passes `terraform validate`, and the offline tests pass with a mocked provider.*
+
+## Layout
+
+```
+infra/
+  bootstrap/            once per AWS account: state bucket, GitHub OIDC, CI roles (local state first)
+  envs/
+    dev/                the shared development environment (built out fully)
+    staging/            same modules, not applied yet
+    prod/               same modules, not applied yet
+  modules/
+    environment/        one whole environment, composed from the modules below
+    network/            VPC, 2 AZs, public + private subnets, S3 gateway endpoint, no NAT
+    ecr/                image repository (scan on push, lifecycle policy)
+    ecs-cluster/        ECS cluster (Fargate, Fargate Spot)
+    ecs-service/        generic Fargate service or one-off task (API, worker, migrate)
+    alb/                internet-facing ALB (HTTP until a certificate exists)
+    waf/                optional AWS WAF web ACL for the ALB
+    rds/                Postgres 17 (PostGIS enabled by migration)
+    cognito/            user pool, optional Google and Apple, public web client
+    queues/             SQS queues with DLQs and alarms
+    scheduler/          EventBridge Scheduler group and delivery role
+    s3-media/           media bucket, CORS uploads, optional CloudFront
+    github-oidc/        GitHub Actions OIDC provider and plan/apply roles
+  .tflint.hcl
+```
+
+The three environment roots are thin: each calls `modules/environment` and differs only in a `locals.settings` block and its variables. State for each root lives in the S3 bucket of the account it deploys to, with S3-native locking (`use_lockfile`, Terraform 1.10 or later).
+
+## Versions
+
+- Terraform `>= 1.10` (CI pins 1.16.4).
+- AWS provider `~> 6.0`, locked to 6.66.0 on 2026-09-30. Lock files in `bootstrap/` and `envs/*` hold hashes for linux (amd64, arm64), windows (amd64) and macOS (amd64, arm64).
+
+## Design choices
+
+- **No NAT gateway** ([ADR 0012](../docs/adr/0012-workers-on-fargate.md)). API and worker tasks run in public subnets with public IPs. The API security group accepts traffic only from the ALB; the worker accepts none. RDS sits in private subnets with no internet route and accepts only the API and worker security groups. Interface VPC endpoints are skipped because, at about US$7 to 8 per AZ per month each (UNVERIFIED), the set the tasks need would cost more than a NAT gateway. The S3 gateway endpoint is free and is created.
+- **One image, three uses.** The API (`node dist/main.js`), the worker (`node dist/worker.js`) and the one-off migration task (`prisma migrate deploy`) share the image in ECR.
+- **Secrets never in code.** Terraform creates empty Secrets Manager secrets (`outpost/<env>/app/...`); values are set by hand. RDS generates and stores its own master password. Non-secret config is written to SSM Parameter Store under `/outpost/<env>/config/` and passed to the containers as plain environment variables.
+- **Deploys go through Terraform.** A release sets `image_tag` (the git SHA) and runs `terraform apply`, so the task definition in state always matches what runs.
+- **Tags.** Every resource gets `Project=outpost`, `Environment=<env>` and `ManagedBy=terraform` from the provider's `default_tags`.
+- **Photos are moderated before they are served.** Browsers upload to `uploads/<id>` in the media bucket with a presigned `PUT` URL from the API. The worker checks each upload with Amazon Rekognition, copies approved ones to `public/<id>.<ext>` and deletes the upload. CloudFront's origin path is `/public` and the bucket policy lets it read only `public/*`, so nothing unmoderated can be served. See [modules/s3-media](modules/s3-media/README.md).
+- **Sensitive fields are encrypted in the app** with a customer managed KMS key per environment (`alias/outpost-<env>-fields`, automatic rotation on), for private identity interests ([ADR 0008](../docs/adr/0008-identity-tags-and-sensitive-data.md)). Only the API task role may use it, and only with the encryption context `purpose=sensitive_interests`. Scheduling the key for deletion makes that data unreadable once the window (`field_key_deletion_window_days`: 7 in dev and staging, 30 in prod) ends.
+- **ARM64 tasks** (Graviton), which cost less per vCPU (UNVERIFIED). CI must build `linux/arm64` images, or set `cpu_architecture = "X86_64"`.
+
+## First-time setup (once the AWS account exists)
+
+1. **AWS Organization and accounts.** In a new management account, create an AWS Organization and member accounts `outpost-dev` (and `outpost-staging`, `outpost-prod` when the [environment strategy](../docs/open-questions.md) says so). Turn on IAM Identity Center, create an administrator permission set, and require MFA. Organization-wide CloudTrail and GuardDuty are set up here too; they are not in these roots yet.
+2. **Check the region.** Cognito and EventBridge Scheduler were checked as available in ca-west-1 on 2026-09-29. SES, WAF and Rekognition are **UNVERIFIED** there. Photo uploads depend on Rekognition (`media_moderation = "rekognition"` is the only value the app accepts outside a developer machine), and Rekognition must be in the same region as the media bucket (UNVERIFIED). If a needed service is missing, use `region = "ca-central-1"` everywhere.
+3. **Bootstrap each account** with your Identity Center credentials, using local state for the first apply. Follow [bootstrap/README.md](bootstrap/README.md).
+4. **Migrate the bootstrap state** into the bucket it created (same README).
+5. **Configure GitHub.**
+   - Repository variables: `AWS_PLAN_ROLE_ARN`, `TF_STATE_BUCKET`, `AWS_REGION` (from the bootstrap outputs). The plan job in `.github/workflows/terraform.yml` stays skipped until `AWS_PLAN_ROLE_ARN` is set.
+   - Environments `dev`, `staging`, `prod`, each limited to `main`, with required reviewers on staging and prod, and `AWS_APPLY_ROLE_ARN` set on each.
+   - Secret scanning and push protection on ([ADR 0015](../docs/adr/0015-public-repository.md)).
+6. **Apply dev** (desired counts stay 0, so no image is needed yet). See [envs/dev/README.md](envs/dev/README.md).
+7. **Fill in the app secrets** listed in the `app_secret_names` output, if any. None are declared by default; add each one to `app_secrets` when its milestone needs it. A task will not start while a secret it references has no value. `EXPO_ACCESS_TOKEN` (worker, push notifications) is optional and only needed if push security is turned on for the Expo project; [modules/environment](modules/environment/README.md#container-environment) shows how to declare it.
+8. **Push the first image, run migrations and scale up** with the deploy workflow (see [Deploying](#deploying)), or by hand:
+   - build the backend image for `linux/arm64`, tag it with the git SHA and push it to `ecr_repository_url`;
+   - set `image_tag` and apply, then run the command in the `migrate_run_task_command` output;
+   - set `api_desired_count = 1` and `worker_desired_count = 1`, apply, then check `<api_url>/health`.
+9. **Later, as accounts and domains appear:**
+    - domain in Route 53 and an ACM certificate: set `certificate_arn` (the ALB then serves HTTPS and redirects HTTP);
+    - SES identity verified: set `cognito_ses_email` (turns on email one-time codes), `email_from` (app email from the worker) and `ops_email` (where the worker sends report alerts; it needs `email_from`);
+    - Google OAuth client or Apple developer account: store the secret in Secrets Manager under `outpost/<env>/idp/...` and set `google_identity_provider` / `apple_identity_provider`, plus `cognito_domain_prefix`;
+    - WAF verified in the region: `enable_waf = true`.
+
+## Deploying
+
+*As of 2026-09-30 the workflow has never run: no AWS account, GitHub environment or Vercel project exists yet.*
+
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) deploys one environment at a time. It does nothing until the settings below exist, so ci never fails because of it.
+
+### When it runs
+
+- **Automatically** after the `ci` workflow succeeds on a push to `main`, to the environment named in the repository variable `AUTO_DEPLOY_ENVIRONMENT` (normally `dev`). Unset: no automatic deploys. It uses `workflow_run` rather than a reusable workflow called from `ci.yml`, so pull request runs never get deploy permissions and a deploy can be re-run on its own. `workflow_run` always runs the copy of `deploy.yml` on `main` and checks out the commit that `ci` tested.
+- **By hand** with *Run workflow* (`workflow_dispatch`), choosing `dev`, `staging` or `prod`. It deploys the head of `main`, and refuses if `ci` did not pass for that commit.
+- One deploy per environment at a time (`concurrency`, never cancelled mid-run). A newer queued deploy replaces an older queued one.
+
+### What a deploy does
+
+1. Reads the environment's Terraform outputs (ECR URL, cluster, services, `migrate_task`, `api_url`, database identifier).
+2. Builds the API image for `linux/arm64` and pushes it to the environment's ECR repository, tagged with the git SHA. ECR tags are immutable, so an image that is already there is reused. The ECR URL comes from the Terraform output rather than a GitHub variable, so there is one source of truth and no repository name in GitHub settings.
+3. **Restore point** (staging and prod only): a manual RDS snapshot `deploy-<env>-<sha12>-<run id>-<attempt>`, waited on until available, then the git tag `deploy-<env>-<sha>` (pushed by a separate job, so the job holding AWS credentials has no write access to the repository). Manual snapshots are kept until deleted by hand and cost storage (UNVERIFIED pricing).
+4. **Migrations before rollout:** a targeted `terraform apply` updates only the migrate task definition to the new image (`-target=module.outpost.module.migrate.aws_ecs_task_definition.this`), then [`scripts/deploy/run-one-off-task.sh`](../scripts/deploy/run-one-off-task.sh) runs it with `aws ecs run-task`, waits for it to stop, and fails the deploy if the container exit code is not 0. The same script then runs `node dist/seed.js` (reference data only, never `--dev`) as a command override on the same task definition. The seed needs only the database settings, which is all the migrate task definition carries (`DB_HOST`, `DB_PORT`, `DB_NAME` and the injected `DB_USER` / `DB_PASSWORD`). Because the old release is still serving while the migration runs, **migrations must be backwards compatible** (expand first, contract in a later release).
+5. **Rollout:** `terraform plan` then `terraform apply` with `-var image_tag=<sha>` in `infra/envs/<env>`, so the task definitions in state match what runs. It then waits for both services with `aws ecs wait services-stable` and checks that each service's primary deployment runs the new tag (the deployment circuit breaker rolls a failed release back, and a rolled-back service also reports stable).
+6. **Smoke test:** `curl <api_url>/health` with retries. Skipped with a warning while `api_desired_count` is 0.
+7. **Web:** the Vercel CLI (`vercel pull`, `vercel build`, `vercel deploy --prebuilt`). `prod` deploys to Vercel's production target with `--prod`; `dev` and `staging` create preview deployments.
+
+Task logs stay in CloudWatch (the script prints the log group and stream). Set `PRINT_TASK_LOGS=true` in the step to copy them into the Actions log, which is public for this repository.
+
+### GitHub settings
+
+Names only; values come from the bootstrap and environment outputs and are never committed.
+
+| Name | Kind | Where | Value |
+|---|---|---|---|
+| `AUTO_DEPLOY_ENVIRONMENT` | variable | repository | `dev` to deploy after every green `ci` run on `main`; unset to turn automatic deploys off |
+| `AWS_APPLY_ROLE_ARN` | variable | each environment | bootstrap output `github_apply_role_arn` for that environment's account |
+| `TF_STATE_BUCKET` | variable | each environment (or repository, while there is one account) | bootstrap output `state_bucket_name` |
+| `AWS_REGION` | variable | each environment (or repository) | `ca-west-1` |
+| `TFVARS` | variable (multi-line) | each environment | the contents of that environment's `<env>.tfvars` (see `envs/<env>/<env>.example.tfvars`): desired counts, `cors_origins`, Cognito URLs, `app_url` and so on. Required for staging and prod, which have no defaults for the web origins. `image_tag` in it is ignored. |
+| `VERCEL_ORG_ID` | variable | repository | Vercel team (org) ID |
+| `VERCEL_PROJECT_ID` | variable | repository | Vercel project ID of the web app |
+| `VERCEL_TOKEN` | secret | repository | Vercel access token scoped to that team |
+
+An environment variable overrides a repository variable with the same name, so `TF_STATE_BUCKET` and `AWS_REGION` can start at repository level (they are already there for the plan job in `terraform.yml`) and move to the environments when staging and prod get their own accounts.
+
+**Environments** (Settings, Environments): create `dev`, `staging` and `prod`.
+
+- Deployment branches: `main` only, on all three. The apply roles trust `repo:<owner>/<repo>:environment:<env>` tokens, so this rule is what limits applies to `main`.
+- Required reviewers on `staging` and `prod` (Fahad). The deploy job waits for approval before it gets AWS credentials. Optionally turn on "Prevent self-review" once there is a second reviewer.
+- Optionally a wait timer on `prod`.
+
+**Tags:** if a tag ruleset is added later, allow `github-actions[bot]` to create `deploy-*` tags, or the restore point tag job fails (the snapshot is still taken).
+
+**Scaling** is a change to the `api_desired_count` and `worker_desired_count` lines in that environment's `TFVARS`, followed by a deploy.
+
+### Vercel
+
+- Create the project from `apps/web` (Root Directory `apps/web`, framework Next.js) and **turn off Vercel's own Git deployments**, so only this workflow deploys (UNVERIFIED: via the project's Git settings or `git.deploymentEnabled` in `vercel.json`). That keeps web releases in step with the API they need.
+- Environment variables, from [`apps/web/.env.example`](../apps/web/.env.example), set in the Vercel project for **Production** (prod values) and **Preview** (dev or staging values; Vercel has one Preview set unless custom environments are available on the plan, UNVERIFIED):
+
+| Name | Value |
+|---|---|
+| `API_URL` | the environment's `api_url` output (server side only) |
+| `APP_URL` | the web app's public origin |
+| `AUTH_MODE` | `cognito` |
+| `COGNITO_DOMAIN` | the `cognito_hosted_domain` output (needs `cognito_domain_prefix`) |
+| `COGNITO_CLIENT_ID` | the `cognito_web_client_id` output |
+
+`APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. Until a certificate exists, `api_url` is plain HTTP; do not point a production web app at it.
+
+### First deploy of an environment
+
+1. Bootstrap the account and set the GitHub settings above ([First-time setup](#first-time-setup-once-the-aws-account-exists), steps 1 to 5).
+2. Apply the environment once by hand with desired counts 0 (for example [envs/dev/README.md](envs/dev/README.md)). The workflow reads its outputs, so it cannot create an environment from nothing.
+3. Fill in any secrets in `app_secret_names`.
+4. Run the workflow by hand for that environment with desired counts still 0: it pushes the image, runs migrations and the seed, and applies. The smoke test is skipped.
+5. Set `api_desired_count = 1` and `worker_desired_count = 1` in `TFVARS` and run it again. The smoke test now runs.
+6. Create the Vercel project and its variables, set `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` and `VERCEL_TOKEN`, and run it again to deploy the web app.
+7. For dev, set `AUTO_DEPLOY_ENVIRONMENT = dev` so every green `main` deploys.
+
+### Rolling back
+
+Revert the commit on `main` and deploy again. The schema is not rolled back by a redeploy: if a migration must be undone, restore the matching `deploy-<env>-*` snapshot to a new instance (RDS restores never overwrite an instance) and point the environment at it, which is a manual Terraform change.
+
+## Before risky migrations
+
+Take a restore point: a manual RDS snapshot of `db_instance_identifier` plus a git tag. The deploy workflow does this for staging and prod (see [Deploying](#deploying)); for dev, or a migration run by hand, do it yourself.
+
+## Monthly cost per environment (rough, UNVERIFIED)
+
+| Item | USD/month |
+|---|---|
+| Fargate: 1 API + 1 worker task, 0.25 vCPU / 0.5 GB each, ARM64 | 15 to 25 |
+| ALB | 16 to 25 |
+| RDS db.t4g.micro, 20 GB gp3, single AZ | 15 to 25 |
+| Public IPv4 addresses (ALB and tasks) | 10 to 20 |
+| Secrets Manager (about 4 secrets), CloudWatch logs and alarms | 5 to 10 |
+| SQS, Scheduler, S3, CloudFront, Cognito (Essentials tier under its free threshold) at low volume | 0 to 10 |
+| KMS customer managed key for field encryption (about US$1 per key per month plus per-request charges, UNVERIFIED) | about 1 |
+| Rekognition image moderation, charged per image checked, one call per upload (per-image price UNVERIFIED) | 0 to 5 at early volume |
+| WAF (off by default) | 0, or about 10 when on |
+
+With `desired_count = 0` the Fargate line drops to zero; the ALB, RDS and IPv4 charges remain.
+
+## Known gaps and follow-ups
+
+- **RDS password rotation.** The RDS-managed master password rotates automatically (UNVERIFIED default: every 7 days). ECS injects `DB_PASSWORD` only at task start, so the app should re-read the secret (its task role may) when a new connection fails authentication, or use a separate app database user. The app also runs as the master user for now; a least-privilege app user should be created by migration.
+- **EMAIL_OTP needs SES.** Until `cognito_ses_email` is set, the user pool allows only `PASSWORD` as a first factor (see [modules/cognito](modules/cognito/README.md)).
+- **HTTP only** until a certificate exists. Do not send real tokens or personal data over it.
+- **CI role scope.** The apply role has `AdministratorAccess`, with deny rules that stop it changing the CI roles, the OIDC provider and the state bucket. It trusts only GitHub environments, so limiting apply to `main` relies on environment branch rules. The plan role has `ReadOnlyAccess`, which can also read S3 objects, including state. Both are candidates for narrowing once the resource set settles.
+- **Identity provider secrets in state.** The Google and Apple client secrets are read from Secrets Manager through data sources, so their values end up in Terraform state. The state bucket is encrypted and private; keep it that way.
+- **App egress** is limited to port 443 (anywhere) and 5432 (to the database). A vendor API on another port needs a new rule.
+- **One ECR repository per account.** Promoting the same image to staging and prod means pushing to each, or adding a shared registry later.
+- **Not built yet:** the image-resizing Lambda, the SES identity itself (app email and report alerts are wired through `email_from` and `ops_email`, but the sender must be verified by hand), Route 53 records, org-level CloudTrail and GuardDuty, and ALB/RDS alarms beyond the DLQ alarms.
+
+## Checking the code locally
+
+Terraform does not need to be installed; Docker is enough:
+
+```sh
+docker run --rm -v "$PWD/infra:/infra" -w /infra hashicorp/terraform:1.16.4 fmt -recursive
+docker run --rm -v "$PWD/infra:/infra" -w /infra/envs/dev hashicorp/terraform:1.16.4 init -backend=false
+docker run --rm -v "$PWD/infra:/infra" -w /infra/envs/dev hashicorp/terraform:1.16.4 validate
+docker run --rm -v "$PWD/infra:/infra" -w /infra/modules/environment --entrypoint sh hashicorp/terraform:1.16.4 -c "terraform init && terraform test"
+docker run --rm -v "$PWD/infra:/data" -w /data ghcr.io/terraform-linters/tflint:v0.64.0 --recursive --config /data/.tflint.hcl
+```

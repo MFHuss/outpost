@@ -1,0 +1,14 @@
+private/
+docs/
+infra/
+pnpm-lock.yaml
+**/dist/
+**/.next/
+**/generated/
+**/storybook-static/
+**/.vale
+.vale-out/
+**/src/schema.ts
+**/openapi.json
+**/tsconfig.tsbuildinfo
+*.md

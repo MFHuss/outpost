@@ -1,0 +1,92 @@
+import type { ReactNode } from 'react';
+import Link from 'next/link';
+import { t } from '@outpost/i18n';
+import { serverApi } from '@/lib/api';
+import { LinkButton } from './link-button';
+import { BellLink, SideNav, TabBar } from './nav';
+import { Wordmark } from './wordmark';
+
+/**
+ * Signed in: sidebar on wide screens, bottom tabs on phones. Signed out (a
+ * shared event link, or Explore): just the wordmark and a sign-in button.
+ */
+export async function AppShell({
+  signedIn,
+  signInNext,
+  children,
+}: {
+  signedIn: boolean;
+  signInNext?: string;
+  children: ReactNode;
+}) {
+  let unread = 0;
+  if (signedIn) {
+    const api = await serverApi();
+    unread = (await api.GET('/v1/notifications/unread-count')).data?.count ?? 0;
+  }
+  const signInHref = `/auth/sign-in${signInNext ? `?next=${encodeURIComponent(signInNext)}` : ''}`;
+
+  return (
+    <div className={`min-h-dvh ${signedIn ? 'md:grid md:grid-cols-[15rem_1fr]' : ''}`}>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-4 focus:py-2"
+      >
+        {t('nav.skipToContent')}
+      </a>
+
+      {signedIn && (
+        <aside className="sticky top-0 hidden h-dvh flex-col gap-8 border-r border-border px-4 py-6 md:flex">
+          <div className="flex items-center justify-between">
+            <Wordmark />
+            <BellLink unread={unread} />
+          </div>
+          <nav aria-label="Main">
+            <SideNav />
+          </nav>
+        </aside>
+      )}
+
+      <div className="flex min-h-dvh flex-col">
+        <header
+          className={`sticky top-0 z-10 flex items-center justify-between border-b border-border bg-canvas/95 px-4 py-2 backdrop-blur ${
+            signedIn ? 'md:hidden' : ''
+          }`}
+        >
+          <Wordmark />
+          {signedIn ? (
+            <BellLink unread={unread} />
+          ) : (
+            <LinkButton href={signInHref} tone="secondary" prefetch={false}>
+              {t('nav.signIn')}
+            </LinkButton>
+          )}
+        </header>
+
+        <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 pt-6 pb-8 md:px-8">
+          {children}
+        </main>
+
+        <footer
+          className={`mx-auto w-full max-w-3xl px-4 text-sm md:px-8 md:pb-12 ${signedIn ? 'pb-28' : 'pb-8'}`}
+        >
+          <Link
+            href="/help"
+            className="font-semibold text-text-muted underline-offset-4 hover:underline"
+          >
+            {t('help.title')}
+          </Link>
+        </footer>
+
+        {signedIn && (
+          <nav
+            aria-label="Main"
+            className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+          >
+            <TabBar />
+          </nav>
+        )}
+      </div>
+    </div>
+  );
+}

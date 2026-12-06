@@ -1,0 +1,33 @@
+import { buildIcs } from './ics.js';
+
+describe('buildIcs', () => {
+  const event = {
+    uid: 'abc@outpost',
+    title: 'Pickup soccer; bring water, cleats',
+    startsAt: new Date('2026-10-08T00:30:00Z'),
+    endsAt: new Date('2026-10-08T02:00:00Z'),
+    location: 'Shouldice Athletic Park, 1515 Home Rd NW',
+  };
+
+  it('writes UTC times and escapes text', () => {
+    const ics = buildIcs(event, new Date('2026-09-30T00:00:00Z'));
+    expect(ics).toContain('DTSTART:20261008T003000Z');
+    expect(ics).toContain('SUMMARY:Pickup soccer\\; bring water\\, cleats');
+    expect(ics).toContain('LOCATION:Shouldice Athletic Park\\, 1515 Home Rd NW');
+    expect(ics.split('\r\n').at(-1)).toBe('');
+  });
+
+  it('folds long lines at 75 octets', () => {
+    const ics = buildIcs({ ...event, description: 'x'.repeat(200) });
+    for (const line of ics.split('\r\n')) {
+      expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
+    }
+  });
+
+  it('marks cancellations', () => {
+    const ics = buildIcs({ ...event, cancelled: true, sequence: 2 });
+    expect(ics).toContain('METHOD:CANCEL');
+    expect(ics).toContain('STATUS:CANCELLED');
+    expect(ics).toContain('SEQUENCE:2');
+  });
+});

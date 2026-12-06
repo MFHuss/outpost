@@ -1,0 +1,256 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { JoinEventInput } from '@outpost/validation';
+import type { User } from '../generated/prisma/client.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import type { ParticipationResultDto } from './dto.js';
+
+interface LockedEvent {
+  id: string;
+  host_user_id: string;
+  status: string;
+  visibility: string;
+  invite_link_token: string | null;
+  starts_at: Date;
+  committed_count: number;
+  max_spots: number;
+}
+
+/**
+ * Free-event participation (M2). Every change runs in one transaction that
+ * locks the event row first, so two people can't take the last spot
+ * (data-model.md, "Capacity and concurrency").
+ */
+@Injectable()
+export class ParticipationService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+  ) {}
+
+  private async lockEvent(tx: Tx, eventId: string): Promise<LockedEvent> {
+    const [event] = await tx.$queryRaw<LockedEvent[]>`
+      SELECT id, host_user_id, status, visibility, invite_link_token, starts_at, committed_count, max_spots
+      FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
+    if (!event) throw new NotFoundException({ code: 'event_not_found' });
+    return event;
+  }
+
+  private async isManager(tx: Tx, event: LockedEvent, userId: string) {
+    if (event.host_user_id === userId) return true;
+    return (await tx.eventCohost.count({ where: { eventId: event.id, userId } })) > 0;
+  }
+
+  private async takeSpot(tx: Tx, event: LockedEvent) {
+    if (event.committed_count >= event.max_spots) {
+      throw new ConflictException({ code: 'event_full' });
+    }
+    await tx.event.update({
+      where: { id: event.id },
+      data: { committedCount: { increment: 1 } },
+    });
+  }
+
+  /**
+   * The person's default, made quiet when the event has a tag in a category
+   * they go to quietly (for example faith events; data-model.md, user_settings).
+   */
+  private async visibilityFor(tx: Tx, userId: string, eventId: string) {
+    const settings = await tx.userSettings.findUnique({ where: { userId } });
+    const quiet = (settings?.quietByTagCategory ?? {}) as Record<string, boolean>;
+    const categories = Object.keys(quiet).filter((k) => quiet[k]);
+    if (categories.length) {
+      const hit = await tx.eventTag.count({
+        where: { eventId, tag: { category: { in: categories as never[] } } },
+      });
+      if (hit) return 'quiet' as const;
+    }
+    return settings?.defaultAttendanceVisibility ?? 'friends';
+  }
+
+  /** "Count me in" (free) or "Ask to join" (approval events, screen 4.4). */
+  async join(user: User, eventId: string, input: JoinEventInput): Promise<ParticipationResultDto> {
+    return this.prisma.$transaction(async (tx) => {
+      const event = await this.lockEvent(tx, eventId);
+      if (!['open', 'confirmed'].includes(event.status) || event.starts_at <= new Date()) {
+        throw new ConflictException({ code: 'event_not_joinable' });
+      }
+      if (await this.isManager(tx, event, user.id)) {
+        throw new ConflictException({ code: 'host_cannot_join' });
+      }
+
+      const existing = await tx.participation.findUnique({
+        where: { eventId_userId: { eventId, userId: user.id } },
+      });
+      if (existing?.status === 'going' || existing?.status === 'requested') {
+        return { status: existing.status };
+      }
+      if (existing?.status === 'declined') {
+        throw new ConflictException({ code: 'request_declined' });
+      }
+      // A friend's invite opens an invite-link event too (social-model.md).
+      const invite = await tx.eventInvite.findFirst({
+        where: { eventId, toUserId: user.id, status: { in: ['sent', 'accepted'] } },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (
+        event.visibility === 'invite_link' &&
+        !existing &&
+        !invite &&
+        (!input.invite || input.invite !== event.invite_link_token)
+      ) {
+        throw new ForbiddenException({ code: 'invite_required' });
+      }
+      // Blocking prevents joining the same approval events (data-model.md, social).
+      if (
+        event.visibility === 'approval' &&
+        (await tx.block.count({
+          where: {
+            OR: [
+              { blockerId: user.id, blockedId: event.host_user_id },
+              { blockerId: event.host_user_id, blockedId: user.id },
+            ],
+          },
+        })) > 0
+      ) {
+        throw new ForbiddenException({ code: 'event_not_joinable' });
+      }
+
+      const attendanceVisibility = await this.visibilityFor(tx, user.id, eventId);
+      const invitedByUserId = invite?.fromUserId ?? null;
+      if (invite) {
+        await tx.eventInvite.updateMany({
+          where: { eventId, toUserId: user.id, status: 'sent' },
+          data: { status: 'accepted' },
+        });
+      }
+      const now = new Date();
+
+      if (event.visibility === 'approval') {
+        const p = await tx.participation.upsert({
+          where: { eventId_userId: { eventId, userId: user.id } },
+          update: {
+            status: 'requested',
+            requestNote: input.note ?? null,
+            requestedAt: now,
+            cancelledAt: null,
+          },
+          create: {
+            eventId,
+            userId: user.id,
+            status: 'requested',
+            requestNote: input.note ?? null,
+            requestedAt: now,
+            attendanceVisibility,
+            invitedByUserId,
+          },
+        });
+        await this.outbox.add(
+          tx,
+          'notifications.participation_requested',
+          { type: 'participation', id: p.id },
+          {
+            participationId: p.id,
+          },
+        );
+        return { status: 'requested' };
+      }
+
+      await this.takeSpot(tx, event);
+      const p = await tx.participation.upsert({
+        where: { eventId_userId: { eventId, userId: user.id } },
+        update: { status: 'going', committedAt: now, cancelledAt: null },
+        create: {
+          eventId,
+          userId: user.id,
+          status: 'going',
+          committedAt: now,
+          attendanceVisibility,
+          invitedByUserId,
+        },
+      });
+      await this.outbox.add(
+        tx,
+        'notifications.participation_joined',
+        { type: 'participation', id: p.id },
+        {
+          participationId: p.id,
+        },
+      );
+      return { status: 'going' };
+    });
+  }
+
+  /** Free events: leave any time before the start. Paid cancellation (4.9) is M3. */
+  async leave(user: User, eventId: string): Promise<ParticipationResultDto> {
+    return this.prisma.$transaction(async (tx) => {
+      const event = await this.lockEvent(tx, eventId);
+      const p = await tx.participation.findUnique({
+        where: { eventId_userId: { eventId, userId: user.id } },
+      });
+      if (!p || !['going', 'requested'].includes(p.status)) {
+        throw new NotFoundException({ code: 'not_participating' });
+      }
+      if (event.starts_at <= new Date()) throw new ConflictException({ code: 'event_started' });
+      if (p.status === 'going') {
+        await tx.event.update({
+          where: { id: eventId },
+          data: { committedCount: { decrement: 1 } },
+        });
+      }
+      await tx.participation.update({
+        where: { id: p.id },
+        data: { status: 'cancelled', cancelledAt: new Date() },
+      });
+      return { status: 'cancelled' };
+    });
+  }
+
+  /** Screen 5.9. */
+  async decide(
+    host: User,
+    eventId: string,
+    participationId: string,
+    approve: boolean,
+  ): Promise<ParticipationResultDto> {
+    return this.prisma.$transaction(async (tx) => {
+      const event = await this.lockEvent(tx, eventId);
+      if (!(await this.isManager(tx, event, host.id))) {
+        throw new ForbiddenException({ code: 'not_event_host' });
+      }
+      const p = await tx.participation.findUnique({ where: { id: participationId } });
+      if (!p || p.eventId !== eventId) throw new NotFoundException({ code: 'request_not_found' });
+      if (p.status !== 'requested')
+        throw new ConflictException({ code: 'request_already_decided' });
+
+      const now = new Date();
+      if (approve) {
+        await this.takeSpot(tx, event);
+        await tx.participation.update({
+          where: { id: p.id },
+          data: { status: 'going', decidedAt: now, committedAt: now },
+        });
+      } else {
+        await tx.participation.update({
+          where: { id: p.id },
+          data: { status: 'declined', decidedAt: now },
+        });
+      }
+      await this.outbox.add(
+        tx,
+        'notifications.participation_decided',
+        { type: 'participation', id: p.id },
+        {
+          participationId: p.id,
+          approved: approve,
+        },
+      );
+      return { status: approve ? 'going' : 'declined' };
+    });
+  }
+}

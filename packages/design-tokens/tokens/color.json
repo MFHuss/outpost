@@ -1,0 +1,69 @@
+{
+  "color": {
+    "$type": "color",
+    "peach": {
+      "50": { "$value": "#FFF8F4", "$description": "Canvas. The default page background." },
+      "100": { "$value": "#FFF0E8" },
+      "200": { "$value": "#FFE0D0", "$description": "Borders on peach surfaces." },
+      "300": { "$value": "#FFC6A8" },
+      "400": { "$value": "#FFAA80" },
+      "500": {
+        "$value": "#FF8050",
+        "$description": "Brand peach. Decorative only: fails contrast for text on canvas."
+      }
+    },
+    "ember": {
+      "500": { "$value": "#E8603A" },
+      "600": {
+        "$value": "#C84A26",
+        "$description": "Primary action fill. White text on it passes WCAG AA."
+      },
+      "700": { "$value": "#A63A1B", "$description": "Pressed state and ember text on canvas." }
+    },
+    "sand": {
+      "50": { "$value": "#FBF6F1" },
+      "100": { "$value": "#F2E8DE", "$description": "Warm neutral surface and dividers." },
+      "200": { "$value": "#E6D6C6" },
+      "300": {
+        "$value": "#C4A090",
+        "$description": "Disabled text and placeholder icons. Not for body text."
+      },
+      "500": { "$value": "#8A6A5A" },
+      "700": { "$value": "#7A4030", "$description": "Secondary text." },
+      "900": { "$value": "#2D1608", "$description": "Primary text." },
+      "950": { "$value": "#1C0F08", "$description": "Dusk. Dark mode canvas." }
+    },
+    "moss": {
+      "600": { "$value": "#2A7044", "$description": "Confirmed / it's happening." },
+      "100": { "$value": "#E3F1E6" }
+    },
+    "sky": {
+      "600": { "$value": "#2C6A9A", "$description": "Links and informational states." },
+      "100": { "$value": "#E2EEF7" }
+    },
+    "danger": {
+      "600": { "$value": "#B3261E" },
+      "100": { "$value": "#FBE4E1" }
+    },
+    "white": { "$value": "#FFFFFF" }
+  },
+  "role": {
+    "$type": "color",
+    "canvas": { "$value": "{color.peach.50}" },
+    "surface": { "$value": "{color.white}" },
+    "surface-muted": { "$value": "{color.sand.100}" },
+    "border": { "$value": "{color.sand.200}" },
+    "text": { "$value": "{color.sand.900}" },
+    "text-muted": { "$value": "{color.sand.700}" },
+    "text-disabled": { "$value": "{color.sand.300}" },
+    "accent": { "$value": "{color.ember.600}" },
+    "accent-pressed": { "$value": "{color.ember.700}" },
+    "on-accent": { "$value": "{color.white}" },
+    "brand": { "$value": "{color.peach.500}" },
+    "success": { "$value": "{color.moss.600}" },
+    "success-surface": { "$value": "{color.moss.100}" },
+    "info": { "$value": "{color.sky.600}" },
+    "danger": { "$value": "{color.danger.600}" },
+    "danger-surface": { "$value": "{color.danger.100}" }
+  }
+}

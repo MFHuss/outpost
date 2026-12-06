@@ -1,0 +1,121 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: build, lint, typecheck, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm build
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Copy rules (no em dashes, no generated-sounding words)
+        run: pnpm check:copy
+      - name: OpenAPI document matches the API
+        run: |
+          pnpm --filter @outpost/api openapi
+          git diff --exit-code packages/api-client/openapi.json \
+            || (echo "::error::packages/api-client/openapi.json is stale. Run 'pnpm --filter @outpost/api openapi' and commit it." && exit 1)
+      - name: Storybook builds
+        run: pnpm --filter @outpost/web build-storybook --quiet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: storybook-static
+          path: apps/web/storybook-static
+          retention-days: 14
+
+  api-e2e:
+    name: API end-to-end (Postgres)
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_USER: outpost
+          POSTGRES_PASSWORD: outpost
+          POSTGRES_DB: outpost
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U outpost"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://outpost:outpost@localhost:5432/outpost
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@outpost/api...
+      - run: pnpm --filter @outpost/api db:deploy
+      - run: pnpm --filter @outpost/api db:seed
+      - name: Prisma schema matches the migrations
+        working-directory: apps/api
+        run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - run: pnpm --filter @outpost/api test:e2e
+
+  vale:
+    name: Prose lint (Vale)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/extract-copy.mjs
+      - uses: errata-ai/vale-action@v2
+        with:
+          files: .vale-out
+          fail_on_error: true
+          filter_mode: nofilter
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  image:
+    name: API image (linux/arm64)
+    runs-on: ubuntu-latest
+    needs: [checks, api-e2e]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build only (deploy.yml pushes to ECR)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          platforms: linux/arm64
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

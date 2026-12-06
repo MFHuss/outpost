@@ -1,0 +1,79 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+
+/** Inbox kinds (screen 8.2). The web app renders each from its payload. */
+export type NotificationKind =
+  | 'join_request'
+  | 'request_approved'
+  | 'request_declined'
+  | 'event_cancelled'
+  | 'event_changed'
+  | 'reminder'
+  | 'saved_you'
+  | 'new_friend'
+  | 'invited'
+  | 'community_event'
+  | 'community_request'
+  | 'community_approved'
+  | 'after_event'
+  | 'warning';
+
+export interface NotificationPayload {
+  eventSlug?: string;
+  eventTitle?: string;
+  startsAt?: string;
+  personName?: string;
+  personUsername?: string;
+  communitySlug?: string;
+  communityName?: string;
+  when?: '24h' | '2h';
+}
+
+const PAGE = 30;
+
+@Injectable()
+export class NotificationsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  create(
+    client: Tx | PrismaService,
+    userId: string,
+    kind: NotificationKind,
+    payload: NotificationPayload,
+  ) {
+    return client.notification.create({
+      data: { userId, kind, payload: payload as unknown as Prisma.InputJsonValue },
+    });
+  }
+
+  async list(userId: string, before?: string) {
+    const rows = await this.prisma.notification.findMany({
+      where: { userId, ...(before && { createdAt: { lt: new Date(before) } }) },
+      orderBy: { createdAt: 'desc' },
+      take: PAGE + 1,
+    });
+    const items = rows.slice(0, PAGE);
+    return {
+      items: items.map((n) => ({
+        id: n.id,
+        kind: n.kind as NotificationKind,
+        payload: n.payload as unknown as NotificationPayload,
+        read: n.readAt !== null,
+        createdAt: n.createdAt.toISOString(),
+      })),
+      nextBefore: rows.length > PAGE ? items.at(-1)!.createdAt.toISOString() : null,
+    };
+  }
+
+  unreadCount(userId: string) {
+    return this.prisma.notification.count({ where: { userId, readAt: null } });
+  }
+
+  async markRead(userId: string, ids?: string[]) {
+    await this.prisma.notification.updateMany({
+      where: { userId, readAt: null, ...(ids && { id: { in: ids } }) },
+      data: { readAt: new Date() },
+    });
+  }
+}

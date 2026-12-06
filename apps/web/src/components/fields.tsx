@@ -1,0 +1,132 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import {
+  Checkbox as AriaCheckbox,
+  DateField as AriaDateField,
+  DateInput,
+  DateSegment,
+  FieldError,
+  Input,
+  Label,
+  Text,
+  TextField as AriaTextField,
+  type CheckboxProps,
+  type DateFieldProps,
+  type DateValue,
+  type TextFieldProps,
+} from 'react-aria-components';
+import { Check } from '@phosphor-icons/react/dist/ssr';
+
+const labelClass = 'text-sm font-semibold text-text';
+const helpClass = 'text-sm text-text-muted';
+const errorClass = 'text-sm font-medium text-danger';
+const boxClass = [
+  'min-h-12 w-full rounded-md border-2 border-border bg-surface px-4 text-base text-text',
+  'outline-none transition-colors',
+  'data-[focused]:border-info data-[focus-within]:border-info',
+  'data-[invalid]:border-danger',
+].join(' ');
+
+/**
+ * Server-side errors come from the parent <Form validationErrors={...}>, keyed by
+ * field name. React Aria shows them in FieldError and clears one as soon as the
+ * person edits that field, so the form can be submitted again.
+ */
+interface FieldExtras {
+  label: string;
+  description?: string;
+}
+
+export function TextField({
+  label,
+  description,
+  ...props
+}: TextFieldProps & FieldExtras & { autoComplete?: string }) {
+  return (
+    <AriaTextField {...props} className="flex flex-col gap-1.5">
+      <Label className={labelClass}>{label}</Label>
+      <Input className={boxClass} />
+      {description && (
+        <Text slot="description" className={helpClass}>
+          {description}
+        </Text>
+      )}
+      <FieldError className={errorClass} />
+    </AriaTextField>
+  );
+}
+
+/**
+ * Segmented date input (day, month, year typed separately). Easier than a
+ * calendar picker for a birthday decades back, and screen-reader friendly.
+ */
+export function DateField<T extends DateValue>({
+  label,
+  description,
+  ...props
+}: DateFieldProps<T> & FieldExtras) {
+  return (
+    <AriaDateField {...props} className="flex flex-col gap-1.5">
+      <Label className={labelClass}>{label}</Label>
+      <DateInput className={`${boxClass} flex items-center gap-1`}>
+        {(segment) => (
+          <DateSegment
+            segment={segment}
+            className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-peach-200 data-[placeholder]:text-sand-500"
+          />
+        )}
+      </DateInput>
+      {description && (
+        <Text slot="description" className={helpClass}>
+          {description}
+        </Text>
+      )}
+      <FieldError className={errorClass} />
+    </AriaDateField>
+  );
+}
+
+export function Checkbox({ children, ...props }: CheckboxProps & { children: ReactNode }) {
+  return (
+    <AriaCheckbox
+      {...props}
+      className="group flex min-h-11 cursor-pointer items-start gap-3 text-base"
+    >
+      <span
+        aria-hidden
+        className={[
+          'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm border-2 border-sand-500 bg-surface',
+          'group-data-[selected]:border-accent group-data-[selected]:bg-accent',
+          'group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info',
+        ].join(' ')}
+      >
+        <Check
+          weight="bold"
+          className="size-4 text-on-accent opacity-0 group-data-[selected]:opacity-100"
+        />
+      </span>
+      <span>{children}</span>
+    </AriaCheckbox>
+  );
+}
+
+/** Translates a map of field name to i18n key, for <Form validationErrors>. */
+export function translateErrors(
+  errors: Record<string, string> | undefined,
+  translate: (key: string) => string,
+): Record<string, string> {
+  return Object.fromEntries(Object.entries(errors ?? {}).map(([k, v]) => [k, translate(v)]));
+}
+
+export function FormError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <p
+      role="alert"
+      className="rounded-md bg-danger-surface px-4 py-3 text-sm font-medium text-danger"
+    >
+      {message}
+    </p>
+  );
+}

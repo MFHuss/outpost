@@ -1,0 +1,103 @@
+import Link from 'next/link';
+import { t, type MessageKey } from '@outpost/i18n';
+import { TagRequestForm } from '@/components/tag-request-form';
+import { LinkButton } from '@/components/link-button';
+import { hasSession } from '@/lib/api';
+
+export const metadata = { title: t('help.title') };
+
+const SAFETY = ['public', 'tell', 'travel', 'details', 'money', 'leave'] as const;
+const GO_NO_GO = ['spots', 'free', 'paid'] as const;
+const REPORTING = ['how', 'private', 'block', 'outcome'] as const;
+
+/**
+ * Screen 9.9. The go/no-go text follows vision.md and the free-event rule in
+ * open-questions.md (2026-09-30): payments aren't live, so nothing here
+ * promises charging behaviour beyond what the docs settle.
+ */
+export default async function HelpPage() {
+  const signedIn = await hasSession();
+
+  return (
+    <div className="flex flex-col gap-8">
+      <header className="flex flex-col gap-3">
+        <h1 className="text-3xl font-bold text-text">{t('help.title')}</h1>
+        <p className="text-lg text-text">{t('help.intro')}</p>
+        <p role="note" className="rounded-md bg-danger-surface px-4 py-3 font-semibold text-danger">
+          {t('help.emergency')}
+        </p>
+      </header>
+
+      <Section id="safety" title={t('help.safetyTitle')}>
+        <List keys={SAFETY.map((k) => `help.safety.${k}` as MessageKey)} />
+      </Section>
+
+      <Section id="go-no-go" title={t('help.goNoGoTitle')}>
+        <List keys={GO_NO_GO.map((k) => `help.goNoGo.${k}` as MessageKey)} />
+      </Section>
+
+      <Section id="report" title={t('help.reportTitle')}>
+        <List keys={REPORTING.map((k) => `help.report.${k}` as MessageKey)} />
+        <Link
+          href="/help/guidelines"
+          className="self-start font-semibold text-accent-pressed underline underline-offset-4"
+        >
+          {t('help.guidelinesLink')}
+        </Link>
+      </Section>
+
+      <Section id="tags" title={t('tagRequest.title')}>
+        <p className="text-text">{t('tagRequest.body')}</p>
+        {signedIn ? (
+          <TagRequestForm />
+        ) : (
+          <LinkButton
+            href="/auth/sign-in?next=%2Fhelp"
+            tone="secondary"
+            prefetch={false}
+            className="self-start"
+          >
+            {t('tagRequest.signIn')}
+          </LinkButton>
+        )}
+      </Section>
+
+      <Section id="contact" title={t('help.contactTitle')}>
+        <p className="text-text">{t('help.contact')}</p>
+      </Section>
+    </div>
+  );
+}
+
+function Section({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      aria-labelledby={`${id}-title`}
+      className="flex scroll-mt-20 flex-col gap-3 rounded-lg bg-surface p-5 shadow-card"
+    >
+      <h2 id={`${id}-title`} className="text-xl font-bold text-text">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function List({ keys }: { keys: MessageKey[] }) {
+  return (
+    <ul className="flex list-disc flex-col gap-2 pl-5 text-text marker:text-text-muted">
+      {keys.map((k) => (
+        <li key={k}>{t(k)}</li>
+      ))}
+    </ul>
+  );
+}

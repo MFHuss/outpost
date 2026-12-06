@@ -1,0 +1,227 @@
+import {
+  Body,
+  ConflictException,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  Injectable,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Post,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
+import { z } from 'zod';
+import { CurrentUser } from '../auth/decorators.js';
+import { ZodBody } from '../common/zod-body.pipe.js';
+import type { User } from '../generated/prisma/client.js';
+import { MediaUrls } from '../media/media.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { SocialGraph } from '../social/graph.js';
+import { personSelect, PersonDto, toPerson } from '../social/person.js';
+
+/** social-model.md: "a per-user daily cap (e.g. 30)". */
+export const INVITES_PER_DAY = 30;
+
+class InviteBody {
+  @ApiPropertyOptional({ type: [String] }) usernames?: string[];
+  @ApiPropertyOptional({ format: 'uuid', description: 'Invite a whole crew.' }) crewId?: string;
+}
+
+class InvitableDto {
+  @ApiProperty({ type: PersonDto }) person!: PersonDto;
+  @ApiProperty({ enum: ['can_invite', 'invited', 'going', 'muted_you'] })
+  state!: 'can_invite' | 'invited' | 'going' | 'muted_you';
+}
+
+class InviteResultDto {
+  @ApiProperty() sent!: number;
+  @ApiProperty({ description: 'Already invited, already going, or not reachable.' })
+  skipped!: number;
+  @ApiProperty() remainingToday!: number;
+}
+
+@Injectable()
+export class InvitesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly graph: SocialGraph,
+    private readonly outbox: OutboxService,
+    private readonly urls: MediaUrls,
+  ) {}
+
+  /** Host, or someone going when the host allows guests to invite. */
+  private async assertCanInvite(user: User, eventId: string) {
+    const event = await this.prisma.event.findUnique({
+      where: { id: eventId },
+      include: { cohosts: true },
+    });
+    if (!event || !['open', 'confirmed'].includes(event.status) || event.startsAt <= new Date()) {
+      throw new NotFoundException({ code: 'event_not_found' });
+    }
+    const manager = event.hostUserId === user.id || event.cohosts.some((c) => c.userId === user.id);
+    if (manager) return event;
+    const p = await this.prisma.participation.findUnique({
+      where: { eventId_userId: { eventId, userId: user.id } },
+    });
+    if (!p || p.status !== 'going') throw new ForbiddenException({ code: 'not_going' });
+    if (!event.guestsCanInvite) throw new ForbiddenException({ code: 'invites_off' });
+    return event;
+  }
+
+  private async sentToday(userId: string) {
+    return this.prisma.eventInvite.count({
+      where: { fromUserId: userId, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
+    });
+  }
+
+  /** Screen 4.10: friends, with whether each can still be invited. */
+  async invitable(user: User, eventId: string): Promise<InvitableDto[]> {
+    await this.assertCanInvite(user, eventId);
+    const friendIds = [...(await this.graph.friendIds(user.id))];
+    const [friends, invites, participations, mutes] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: friendIds }, status: 'active' },
+        select: { id: true, ...personSelect },
+      }),
+      this.prisma.eventInvite.findMany({ where: { eventId, fromUserId: user.id } }),
+      this.prisma.participation.findMany({
+        where: { eventId, userId: { in: friendIds }, status: { in: ['going', 'requested'] } },
+      }),
+      this.prisma.inviteMute.findMany({
+        where: { userId: { in: friendIds }, mutedUserId: user.id },
+      }),
+    ]);
+    const invited = new Set(invites.map((i) => i.toUserId));
+    const going = new Set(participations.map((p) => p.userId));
+    const muted = new Set(mutes.map((m) => m.userId));
+    return friends
+      .map((f) => ({
+        person: toPerson(f.profile, this.urls),
+        state: going.has(f.id)
+          ? ('going' as const)
+          : muted.has(f.id)
+            ? ('muted_you' as const)
+            : invited.has(f.id)
+              ? ('invited' as const)
+              : ('can_invite' as const),
+      }))
+      .sort((a, b) => a.person.displayName.localeCompare(b.person.displayName));
+  }
+
+  async invite(
+    user: User,
+    eventId: string,
+    input: { usernames?: string[]; crewId?: string },
+  ): Promise<InviteResultDto> {
+    await this.assertCanInvite(user, eventId);
+    let targets: string[] = [];
+    if (input.usernames?.length) {
+      const profiles = await this.prisma.profile.findMany({
+        where: { username: { in: input.usernames } },
+      });
+      targets.push(...profiles.map((p) => p.userId));
+    }
+    if (input.crewId) {
+      const crew = await this.prisma.crew.findUnique({
+        where: { id: input.crewId },
+        include: { members: true },
+      });
+      if (!crew || crew.ownerId !== user.id)
+        throw new NotFoundException({ code: 'crew_not_found' });
+      targets.push(...crew.members.map((m) => m.userId));
+    }
+    targets = [...new Set(targets)].filter((id) => id !== user.id);
+
+    const [friends, blocked, mutes, already] = await Promise.all([
+      this.graph.friendIds(user.id),
+      this.graph.blockedIds(user.id),
+      this.prisma.inviteMute.findMany({ where: { userId: { in: targets }, mutedUserId: user.id } }),
+      this.prisma.participation.findMany({
+        where: { eventId, userId: { in: targets }, status: { in: ['going', 'requested'] } },
+      }),
+    ]);
+    const muted = new Set(mutes.map((m) => m.userId));
+    const onList = new Set(already.map((p) => p.userId));
+    // Friends only, never blocked or muted, never someone already on the list.
+    const eligible = targets.filter(
+      (id) => friends.has(id) && !blocked.has(id) && !muted.has(id) && !onList.has(id),
+    );
+
+    const remaining = INVITES_PER_DAY - (await this.sentToday(user.id));
+    if (eligible.length > remaining) {
+      throw new ConflictException({
+        code: 'invite_cap_reached',
+        remaining: Math.max(remaining, 0),
+      });
+    }
+
+    let sent = 0;
+    await this.prisma.$transaction(async (tx) => {
+      for (const toUserId of eligible) {
+        const exists = await tx.eventInvite.findUnique({
+          where: { eventId_fromUserId_toUserId: { eventId, fromUserId: user.id, toUserId } },
+        });
+        if (exists) continue;
+        const invite = await tx.eventInvite.create({
+          data: { eventId, fromUserId: user.id, toUserId },
+        });
+        await this.outbox.add(
+          tx,
+          'notifications.invited',
+          { type: 'event_invite', id: invite.id },
+          {
+            inviteId: invite.id,
+          },
+        );
+        sent += 1;
+      }
+    });
+    return { sent, skipped: targets.length - sent, remainingToday: Math.max(remaining - sent, 0) };
+  }
+}
+
+@ApiTags('events')
+@ApiBearerAuth()
+@Controller('v1/events/:id')
+export class InvitesController {
+  constructor(private readonly invites: InvitesService) {}
+
+  @Get('invitable')
+  @ApiOkResponse({ type: [InvitableDto] })
+  invitable(
+    @CurrentUser() user: User,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<InvitableDto[]> {
+    return this.invites.invitable(user, id);
+  }
+
+  @Post('invites')
+  @HttpCode(200)
+  @ApiOkResponse({ type: InviteResultDto })
+  invite(
+    @CurrentUser() user: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(
+      new ZodBody(
+        z
+          .object({
+            usernames: z.array(z.string().max(40)).max(50).optional(),
+            crewId: z.uuid().optional(),
+          })
+          .refine((v) => v.usernames?.length || v.crewId, 'errors.invite.nobody'),
+      ),
+    )
+    body: InviteBody,
+  ): Promise<InviteResultDto> {
+    return this.invites.invite(user, id, body);
+  }
+}

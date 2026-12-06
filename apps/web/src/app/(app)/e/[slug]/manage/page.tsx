@@ -1,0 +1,205 @@
+import Link from 'next/link';
+import { notFound, redirect } from 'next/navigation';
+import { t } from '@outpost/i18n';
+import { wallTimeIn } from '@outpost/validation';
+import { LinkButton } from '@/components/link-button';
+import { PersonChip } from '@/components/person-chip';
+import { ShareButtons } from '@/components/share-buttons';
+import { SpotsBar } from '@/components/spots-bar';
+import { serverApi } from '@/lib/api';
+import { env } from '@/lib/env';
+import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
+import { getEvent } from '../data';
+import {
+  CancelEvent,
+  InviteLink,
+  PublishButton,
+  RequestActions,
+  SeriesEdit,
+  SeriesToggle,
+} from './controls';
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+export const metadata = { title: t('manage.title') };
+
+/** Screens 5.7 (just published), 5.8 (manage) and 5.9 (requests). */
+export default async function ManagePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ published?: string; saved?: string }>;
+}) {
+  const [{ slug }, sp] = await Promise.all([params, searchParams]);
+  const summary = await getEvent(slug);
+  if (!summary) notFound();
+  if (summary.viewer.role !== 'host') redirect(`/e/${slug}`);
+
+  const api = await serverApi();
+  const [{ data }, series] = await Promise.all([
+    api.GET('/v1/events/{id}/manage', { params: { path: { id: summary.id } } }),
+    summary.seriesId
+      ? api.GET('/v1/series/{id}', { params: { path: { id: summary.seriesId } } })
+      : Promise.resolve(null),
+  ]);
+  if (!data) notFound();
+  const { event, requests, attendees } = data;
+  const live = ['open', 'confirmed'].includes(event.status);
+  const isDraft = event.status === 'draft';
+  const base = env().APP_URL;
+  const publicUrl = new URL(`/e/${slug}`, base).toString();
+  const inviteUrl = event.inviteLinkToken
+    ? new URL(`/e/${slug}?invite=${event.inviteLinkToken}`, base).toString()
+    : publicUrl;
+  const shareUrl = event.visibility === 'invite_link' ? inviteUrl : publicUrl;
+  const notice =
+    sp.published === '1'
+      ? t('create.published')
+      : sp.saved === 'draft'
+        ? t('create.draftSaved')
+        : sp.saved === 'changes'
+          ? t('create.changesSaved')
+          : null;
+  const ids = { eventId: event.id, slug };
+  const wall = wallTimeIn(new Date(event.startsAt), event.timezone);
+  const startTime = `${pad(wall.hour)}:${pad(wall.minute)}`;
+
+  return (
+    <div className="flex flex-col gap-8">
+      {notice && (
+        <p
+          role="status"
+          className="rounded-md bg-success-surface px-4 py-3 font-semibold text-success"
+        >
+          {notice}
+        </p>
+      )}
+
+      <header className="flex flex-col gap-2">
+        <p className="text-sm font-semibold text-text-muted">{t('manage.title')}</p>
+        <h1 className="text-3xl font-bold text-text">
+          <Link href={`/e/${slug}`} className="hover:underline">
+            {event.title}
+          </Link>
+        </h1>
+        <p className="text-text-muted">
+          {eventDay(event.startsAt, event.timezone)},{' '}
+          {eventTimes(event.startsAt, event.endsAt, event.timezone)}
+        </p>
+        {(live || isDraft) && (
+          <LinkButton href={`/e/${slug}/edit`} tone="secondary" className="mt-2 self-start">
+            {t('event.edit')}
+          </LinkButton>
+        )}
+      </header>
+
+      {isDraft && <PublishButton {...ids} />}
+
+      {live && (
+        <section className="flex flex-col gap-3 rounded-lg bg-surface p-5 shadow-card">
+          <SpotsBar {...event.spots} mode="free" />
+          <ShareButtons url={shareUrl} title={event.title} />
+        </section>
+      )}
+
+      {event.visibility === 'approval' && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-xl font-bold text-text">
+            {t('manage.requests')} ({requests.length})
+          </h2>
+          {requests.length === 0 ? (
+            <p className="text-text-muted">{t('manage.noRequests')}</p>
+          ) : (
+            <ul className="flex flex-col gap-3">
+              {requests.map((r) => (
+                <li
+                  key={r.participationId}
+                  className="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-card"
+                >
+                  <Link
+                    href={`/u/${r.person.username}`}
+                    className="inline-flex self-start rounded-pill"
+                  >
+                    <PersonChip
+                      person={{
+                        name: r.person.displayName,
+                        avatarUrl: r.person.avatarUrl ?? undefined,
+                      }}
+                      detail={`@${r.person.username}`}
+                    />
+                  </Link>
+                  {r.note && <p className="text-text">&ldquo;{r.note}&rdquo;</p>}
+                  <RequestActions {...ids} participationId={r.participationId} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-xl font-bold text-text">
+          {t('manage.going')} ({attendees.length})
+        </h2>
+        {attendees.length === 0 ? (
+          <p className="text-text-muted">{t('manage.noOneYet')}</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {attendees.map((a) => (
+              <li
+                key={a.participationId}
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <Link href={`/u/${a.person.username}`} className="inline-flex rounded-pill">
+                  <PersonChip
+                    person={{
+                      name: a.person.displayName,
+                      avatarUrl: a.person.avatarUrl ?? undefined,
+                    }}
+                    detail={`@${a.person.username}`}
+                  />
+                </Link>
+                <span className="text-sm text-text-muted">
+                  {t('manage.joined', { when: shortDateTime(a.joinedAt, event.timezone) })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {event.visibility === 'invite_link' && live && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-xl font-bold text-text">{t('manage.inviteLink')}</h2>
+          <p className="text-sm text-text-muted">{t('manage.inviteLinkHelp')}</p>
+          <InviteLink {...ids} url={inviteUrl} />
+        </section>
+      )}
+
+      {series?.data && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-xl font-bold text-text">{t('manage.series')}</h2>
+          <p className="text-sm text-text-muted">
+            {series.data.paused ? t('manage.seriesPaused') : t('manage.seriesActive')}
+          </p>
+          <SeriesToggle seriesId={series.data.id} slug={slug} paused={series.data.paused} />
+          {series.data.upcoming.length > 0 && (
+            <SeriesEdit
+              seriesId={series.data.id}
+              slug={slug}
+              startTime={startTime}
+              durationMinutes={Math.round(
+                (Date.parse(event.endsAt) - Date.parse(event.startsAt)) / 60_000,
+              )}
+            />
+          )}
+        </section>
+      )}
+
+      {(live || isDraft) && (
+        <CancelEvent {...ids} title={event.title} going={attendees.length} isDraft={isDraft} />
+      )}
+    </div>
+  );
+}

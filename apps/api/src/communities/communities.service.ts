@@ -1,0 +1,531 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { CommunityInput, CommunityUpdate } from '@outpost/validation';
+import { eventSlug } from '../common/slug.js';
+import { EventsService } from '../events/events.service.js';
+import { summaryInclude } from '../events/event-view.js';
+import type { CommunityMember, Prisma, User } from '../generated/prisma/client.js';
+import { MediaService, MediaUrls } from '../media/media.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { SocialGraph } from '../social/graph.js';
+import { personSelect, toPerson } from '../social/person.js';
+import { TaxonomyService, toTagDto } from '../taxonomy/taxonomy.js';
+import type {
+  CommunityDetailDto,
+  CommunitySummaryDto,
+  CommunityViewerDto,
+  MembersDto,
+} from './communities.dto.js';
+
+/** "Regular" = 3 or more events attended (data-model.md: derived, not stored). */
+export const REGULAR_THRESHOLD = 3;
+
+const summaryCommunityInclude = {
+  tags: { include: { tag: { include: { parent: { select: { slug: true } } } } } },
+  coverMedia: { select: { id: true, mime: true, moderationStatus: true } },
+  _count: { select: { members: { where: { status: 'active' } } } },
+} satisfies Prisma.CommunityInclude;
+
+type SummaryCommunity = Prisma.CommunityGetPayload<{ include: typeof summaryCommunityInclude }>;
+
+const isHost = (m: CommunityMember | null | undefined) =>
+  !!m && m.status === 'active' && (m.role === 'owner' || m.role === 'host');
+
+@Injectable()
+export class CommunitiesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly graph: SocialGraph,
+    private readonly outbox: OutboxService,
+    private readonly urls: MediaUrls,
+    private readonly media: MediaService,
+    private readonly taxonomy: TaxonomyService,
+    private readonly events: EventsService,
+  ) {}
+
+  private async checkTags(tagIds?: string[]) {
+    if (!tagIds?.length) return;
+    const found = await this.prisma.tag.count({ where: { id: { in: tagIds }, status: 'active' } });
+    if (found !== new Set(tagIds).size) throw new BadRequestException({ code: 'tag_not_found' });
+  }
+
+  private async membership(communityId: string, userId?: string) {
+    if (!userId) return null;
+    return this.prisma.communityMember.findUnique({
+      where: { communityId_userId: { communityId, userId } },
+    });
+  }
+
+  private viewerOf(m: CommunityMember | null): CommunityViewerDto {
+    if (!m || m.status === 'removed') return { role: 'none', privateFollow: false };
+    if (m.status === 'pending') return { role: 'pending', privateFollow: m.privateFollow };
+    return { role: m.role, privateFollow: m.privateFollow };
+  }
+
+  async summaries(rows: SummaryCommunity[], user?: User): Promise<CommunitySummaryDto[]> {
+    const ids = rows.map((c) => c.id);
+    const [mine, friends, blocked] = await Promise.all([
+      user
+        ? this.prisma.communityMember.findMany({
+            where: { userId: user.id, communityId: { in: ids } },
+          })
+        : [],
+      user ? this.graph.friendIds(user.id) : new Set<string>(),
+      user ? this.graph.blockedIds(user.id) : new Set<string>(),
+    ]);
+    const friendMembers = friends.size
+      ? await this.prisma.communityMember.findMany({
+          where: {
+            communityId: { in: ids },
+            userId: { in: [...friends] },
+            status: 'active',
+            privateFollow: false,
+            community: { memberListVisibility: { not: 'hidden' } },
+          },
+          include: { user: { select: personSelect } },
+        })
+      : [];
+    const byId = new Map(mine.map((m) => [m.communityId, m]));
+    return rows.map((c) => ({
+      id: c.id,
+      slug: c.slug,
+      name: c.name,
+      description: c.description,
+      neighbourhood: c.neighbourhood,
+      coverUrl: this.urls.url(c.coverMedia),
+      tags: c.tags.map((t) => toTagDto(t.tag)),
+      joinPolicy: c.joinPolicy,
+      memberCount: c._count.members,
+      friendsInIt: friendMembers
+        .filter((f) => f.communityId === c.id && !blocked.has(f.userId))
+        .map((f) => toPerson(f.user.profile, this.urls)),
+      viewer: this.viewerOf(byId.get(c.id) ?? null),
+    }));
+  }
+
+  // Creating and managing (6.3, 6.4) ------------------------------------------
+
+  async create(user: User, input: CommunityInput): Promise<CommunityDetailDto> {
+    await this.checkTags(input.tagIds);
+    if (input.coverMediaId) {
+      await this.media.assertAttachable(
+        this.prisma,
+        user.id,
+        input.coverMediaId,
+        'community_cover',
+      );
+    }
+    const city = await this.taxonomy.defaultCity();
+    const c = await this.prisma.community.create({
+      data: {
+        slug: eventSlug(input.name),
+        name: input.name,
+        description: input.description,
+        neighbourhood: input.neighbourhood,
+        cityId: city.id,
+        joinPolicy: input.joinPolicy,
+        memberListVisibility: input.memberListVisibility,
+        chatLink: input.chatLink,
+        coverMediaId: input.coverMediaId ?? null,
+        createdById: user.id,
+        tags: { create: input.tagIds.map((tagId) => ({ tagId })) },
+        members: { create: { userId: user.id, role: 'owner' } },
+      },
+    });
+    return this.detail(c.slug, user);
+  }
+
+  private async hostedCommunity(slug: string, user: User) {
+    const c = await this.prisma.community.findUnique({ where: { slug } });
+    if (!c || c.status !== 'active') throw new NotFoundException({ code: 'community_not_found' });
+    const m = await this.membership(c.id, user.id);
+    if (!isHost(m)) throw new ForbiddenException({ code: 'not_community_host' });
+    return { community: c, member: m! };
+  }
+
+  async update(user: User, slug: string, input: CommunityUpdate): Promise<CommunityDetailDto> {
+    const { community } = await this.hostedCommunity(slug, user);
+    await this.checkTags(input.tagIds);
+    if (input.coverMediaId) {
+      await this.media.assertAttachable(
+        this.prisma,
+        user.id,
+        input.coverMediaId,
+        'community_cover',
+      );
+    }
+    await this.prisma.community.update({
+      where: { id: community.id },
+      data: {
+        name: input.name,
+        description: input.description,
+        neighbourhood: input.neighbourhood,
+        joinPolicy: input.joinPolicy,
+        memberListVisibility: input.memberListVisibility,
+        chatLink: input.chatLink,
+        coverMediaId: input.coverMediaId,
+        ...(input.tagIds && {
+          tags: { deleteMany: {}, create: input.tagIds.map((tagId) => ({ tagId })) },
+        }),
+      },
+    });
+    return this.detail(slug, user);
+  }
+
+  // Reading (6.1, 6.2, Explore) ------------------------------------------------
+
+  async detail(slug: string, user?: User): Promise<CommunityDetailDto> {
+    const c = await this.prisma.community.findUnique({
+      where: { slug },
+      include: summaryCommunityInclude,
+    });
+    if (!c || c.status === 'suspended')
+      throw new NotFoundException({ code: 'community_not_found' });
+    const mine = await this.membership(c.id, user?.id);
+    const host = isHost(mine);
+    const member = !!mine && mine.status === 'active';
+    const listVisible = this.listVisibleTo(c.memberListVisibility, member, host);
+
+    const [summary] = await this.summaries([c], user);
+    const [hostRows, upcoming, announcements, pendingRequests, regulars] = await Promise.all([
+      this.prisma.communityMember.findMany({
+        where: { communityId: c.id, status: 'active', role: { in: ['owner', 'host'] } },
+        include: { user: { select: personSelect } },
+      }),
+      this.prisma.event.findMany({
+        where: {
+          communityId: c.id,
+          status: { in: ['open', 'confirmed'] },
+          endsAt: { gte: new Date() },
+          visibility: { in: ['open', 'approval'] },
+        },
+        include: summaryInclude,
+        orderBy: { startsAt: 'asc' },
+        take: 20,
+      }),
+      this.prisma.communityAnnouncement.findMany({
+        where: { communityId: c.id, deletedAt: null },
+        include: { author: { select: personSelect } },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+      }),
+      host
+        ? this.prisma.communityMember.count({ where: { communityId: c.id, status: 'pending' } })
+        : 0,
+      listVisible ? this.regulars(c.id) : [],
+    ]);
+    const blocked = user ? await this.graph.blockedIds(user.id) : new Set<string>();
+
+    return {
+      ...summary!,
+      memberListVisibility: c.memberListVisibility,
+      chatLink: member ? c.chatLink : null,
+      hosts: hostRows
+        .filter((h) => !blocked.has(h.userId))
+        .map((h) => toPerson(h.user.profile, this.urls)),
+      regulars: regulars.filter((r) => !blocked.has(r.id)).map((r) => r.person),
+      upcoming: await this.events.summaries(upcoming, user),
+      announcements: announcements.map((a) => ({
+        id: a.id,
+        body: a.body,
+        author: toPerson(a.author.profile, this.urls),
+        createdAt: a.createdAt.toISOString(),
+      })),
+      pendingRequests,
+      status: c.status,
+      coverMediaId: host ? c.coverMediaId : null,
+    };
+  }
+
+  private listVisibleTo(visibility: string, member: boolean, host: boolean) {
+    return visibility === 'public' || (visibility === 'members' && member) || host;
+  }
+
+  /** Members who attended 3+ of the community's events, excluding private follows. */
+  private async regulars(communityId: string) {
+    const rows = await this.prisma.$queryRaw<{ user_id: string; n: bigint }[]>`
+      SELECT p.user_id, COUNT(*) AS n
+      FROM participations p
+      JOIN events e ON e.id = p.event_id
+      JOIN community_members m ON m.community_id = e.community_id AND m.user_id = p.user_id
+      WHERE e.community_id = ${communityId}::uuid AND p.status = 'attended'
+        AND m.status = 'active' AND m.private_follow = false
+      GROUP BY p.user_id
+      HAVING COUNT(*) >= ${REGULAR_THRESHOLD}
+      ORDER BY n DESC
+      LIMIT 12`;
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: rows.map((r) => r.user_id) }, status: 'active' },
+      select: { id: true, ...personSelect },
+    });
+    return users.map((u) => ({ id: u.id, person: toPerson(u.profile, this.urls) }));
+  }
+
+  /** Screen 6.2. Private follows are never listed; hidden lists show to hosts only. */
+  async members(slug: string, user: User): Promise<MembersDto> {
+    const c = await this.prisma.community.findUnique({ where: { slug } });
+    if (!c || c.status !== 'active') throw new NotFoundException({ code: 'community_not_found' });
+    const mine = await this.membership(c.id, user.id);
+    const host = isHost(mine);
+    const member = !!mine && mine.status === 'active';
+    const count = await this.prisma.communityMember.count({
+      where: { communityId: c.id, status: 'active' },
+    });
+    const pending = host
+      ? await this.prisma.communityMember.findMany({
+          where: { communityId: c.id, status: 'pending' },
+          include: { user: { select: personSelect } },
+          orderBy: { joinedAt: 'asc' },
+        })
+      : [];
+    if (!this.listVisibleTo(c.memberListVisibility, member, host)) {
+      return {
+        visible: false,
+        count,
+        members: [],
+        pending: pending.map((p) => toPerson(p.user.profile, this.urls)),
+      };
+    }
+    const [rows, friends, blocked] = await Promise.all([
+      this.prisma.communityMember.findMany({
+        where: {
+          communityId: c.id,
+          status: 'active',
+          OR: [{ privateFollow: false }, { userId: user.id }],
+        },
+        include: { user: { select: { status: true, ...personSelect } } },
+        orderBy: { joinedAt: 'asc' },
+        take: 200,
+      }),
+      this.graph.friendIds(user.id),
+      this.graph.blockedIds(user.id),
+    ]);
+    const order = { owner: 0, host: 1, member: 2 } as const;
+    return {
+      visible: true,
+      count,
+      members: rows
+        .filter((r) => !blocked.has(r.userId) && r.user.status === 'active')
+        .map((r) => ({
+          person: toPerson(r.user.profile, this.urls),
+          role: r.role,
+          friend: friends.has(r.userId),
+        }))
+        // Hosts first, then friends, then everyone else (social-model.md).
+        .sort((a, b) => order[a.role] - order[b.role] || Number(b.friend) - Number(a.friend)),
+      pending: pending.map((p) => toPerson(p.user.profile, this.urls)),
+    };
+  }
+
+  /** Explore's community browse, by tag (including child tags) or name. */
+  async list(query: { tag?: string; q?: string }, user?: User): Promise<CommunitySummaryDto[]> {
+    const rows = await this.prisma.community.findMany({
+      where: {
+        status: 'active',
+        ...(query.tag && {
+          tags: { some: { tag: { OR: [{ slug: query.tag }, { parent: { slug: query.tag } }] } } },
+        }),
+        ...(query.q && { name: { contains: query.q, mode: 'insensitive' } }),
+      },
+      include: summaryCommunityInclude,
+      orderBy: { name: 'asc' },
+      take: 50,
+    });
+    return this.summaries(rows, user);
+  }
+
+  /** Screen 3.6: "People in X also go to...", from co-membership, never private follows. */
+  async related(slug: string, user?: User): Promise<CommunitySummaryDto[]> {
+    const c = await this.prisma.community.findUnique({ where: { slug } });
+    if (!c) throw new NotFoundException({ code: 'community_not_found' });
+    const rows = await this.prisma.$queryRaw<{ community_id: string; shared: bigint }[]>`
+      SELECT other.community_id, COUNT(*) AS shared
+      FROM community_members mine
+      JOIN community_members other ON other.user_id = mine.user_id AND other.community_id <> mine.community_id
+      JOIN communities oc ON oc.id = other.community_id
+      WHERE mine.community_id = ${c.id}::uuid
+        AND mine.status = 'active' AND mine.private_follow = false
+        AND other.status = 'active' AND other.private_follow = false
+        AND oc.status = 'active'
+      GROUP BY other.community_id
+      HAVING COUNT(*) >= 2
+      ORDER BY shared DESC
+      LIMIT 6`;
+    const found = await this.prisma.community.findMany({
+      where: { id: { in: rows.map((r) => r.community_id) } },
+      include: summaryCommunityInclude,
+    });
+    const order = new Map(rows.map((r, i) => [r.community_id, i]));
+    found.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+    return this.summaries(found, user);
+  }
+
+  async mine(user: User): Promise<CommunitySummaryDto[]> {
+    const rows = await this.prisma.community.findMany({
+      where: {
+        status: 'active',
+        members: { some: { userId: user.id, status: { in: ['active', 'pending'] } } },
+      },
+      include: summaryCommunityInclude,
+      orderBy: { name: 'asc' },
+    });
+    return this.summaries(rows, user);
+  }
+
+  // Following (6.1) -------------------------------------------------------------
+
+  async follow(user: User, slug: string, privateFollow: boolean): Promise<CommunityViewerDto> {
+    const c = await this.prisma.community.findUnique({ where: { slug } });
+    if (!c || c.status !== 'active') throw new NotFoundException({ code: 'community_not_found' });
+    const existing = await this.membership(c.id, user.id);
+    if (existing?.status === 'active' || existing?.status === 'pending') {
+      const updated = await this.prisma.communityMember.update({
+        where: { communityId_userId: { communityId: c.id, userId: user.id } },
+        data: { privateFollow },
+      });
+      return this.viewerOf(updated);
+    }
+    if (existing?.status === 'removed')
+      throw new ForbiddenException({ code: 'removed_from_community' });
+    const status = c.joinPolicy === 'open' ? 'active' : 'pending';
+    const m = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.communityMember.create({
+        data: { communityId: c.id, userId: user.id, status, privateFollow },
+      });
+      if (status === 'pending') {
+        await this.outbox.add(
+          tx,
+          'notifications.community_requested',
+          { type: 'community', id: c.id },
+          {
+            communityId: c.id,
+            userId: user.id,
+          },
+        );
+      }
+      return row;
+    });
+    return this.viewerOf(m);
+  }
+
+  async leave(user: User, slug: string): Promise<CommunityViewerDto> {
+    const c = await this.prisma.community.findUnique({ where: { slug } });
+    if (!c) throw new NotFoundException({ code: 'community_not_found' });
+    const m = await this.membership(c.id, user.id);
+    if (m?.role === 'owner') {
+      const owners = await this.prisma.communityMember.count({
+        where: { communityId: c.id, role: 'owner', status: 'active' },
+      });
+      if (owners <= 1) throw new ConflictException({ code: 'last_owner' });
+    }
+    await this.prisma.communityMember.deleteMany({
+      where: { communityId: c.id, userId: user.id, status: { in: ['active', 'pending'] } },
+    });
+    return { role: 'none', privateFollow: false };
+  }
+
+  // Hosts (6.4, 6.5) ------------------------------------------------------------
+
+  private async memberByUsername(communityId: string, username: string) {
+    const profile = await this.prisma.profile.findUnique({ where: { username } });
+    if (!profile) throw new NotFoundException({ code: 'person_not_found' });
+    const m = await this.membership(communityId, profile.userId);
+    if (!m) throw new NotFoundException({ code: 'not_a_member' });
+    return m;
+  }
+
+  async decide(user: User, slug: string, username: string, approve: boolean) {
+    const { community } = await this.hostedCommunity(slug, user);
+    const m = await this.memberByUsername(community.id, username);
+    if (m.status !== 'pending') throw new ConflictException({ code: 'request_already_decided' });
+    await this.prisma.$transaction(async (tx) => {
+      if (approve) {
+        await tx.communityMember.update({
+          where: { communityId_userId: { communityId: community.id, userId: m.userId } },
+          data: { status: 'active', joinedAt: new Date() },
+        });
+        await this.outbox.add(
+          tx,
+          'notifications.community_approved',
+          { type: 'community', id: community.id },
+          {
+            communityId: community.id,
+            userId: m.userId,
+          },
+        );
+      } else {
+        await tx.communityMember.delete({
+          where: { communityId_userId: { communityId: community.id, userId: m.userId } },
+        });
+      }
+    });
+    return this.members(slug, user);
+  }
+
+  /** Owners can make or unmake hosts; hosts can remove members. */
+  async setRole(user: User, slug: string, username: string, role: 'host' | 'member') {
+    const { community, member } = await this.hostedCommunity(slug, user);
+    if (member.role !== 'owner') throw new ForbiddenException({ code: 'owner_only' });
+    const m = await this.memberByUsername(community.id, username);
+    if (m.role === 'owner' || m.status !== 'active')
+      throw new ConflictException({ code: 'cannot_change_role' });
+    await this.prisma.communityMember.update({
+      where: { communityId_userId: { communityId: community.id, userId: m.userId } },
+      data: { role },
+    });
+    return this.members(slug, user);
+  }
+
+  async remove(user: User, slug: string, username: string) {
+    const { community, member } = await this.hostedCommunity(slug, user);
+    const m = await this.memberByUsername(community.id, username);
+    if (m.role === 'owner' || (m.role === 'host' && member.role !== 'owner')) {
+      throw new ForbiddenException({ code: 'cannot_remove' });
+    }
+    await this.prisma.communityMember.update({
+      where: { communityId_userId: { communityId: community.id, userId: m.userId } },
+      data: { status: 'removed', role: 'member' },
+    });
+    return this.members(slug, user);
+  }
+
+  async announce(user: User, slug: string, body: string) {
+    const { community } = await this.hostedCommunity(slug, user);
+    await this.prisma.communityAnnouncement.create({
+      data: { communityId: community.id, authorId: user.id, body },
+    });
+    return this.detail(slug, user);
+  }
+
+  async deleteAnnouncement(user: User, slug: string, id: string) {
+    const { community } = await this.hostedCommunity(slug, user);
+    const a = await this.prisma.communityAnnouncement.findUnique({ where: { id } });
+    if (!a || a.communityId !== community.id)
+      throw new NotFoundException({ code: 'announcement_not_found' });
+    await this.prisma.communityAnnouncement.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
+    return this.detail(slug, user);
+  }
+
+  /** For the event form: communities this person can post events under. */
+  async hostedBy(user: User) {
+    const rows = await this.prisma.communityMember.findMany({
+      where: {
+        userId: user.id,
+        status: 'active',
+        role: { in: ['owner', 'host'] },
+        community: { status: 'active' },
+      },
+      include: { community: { select: { id: true, slug: true, name: true } } },
+    });
+    return rows.map((r) => r.community);
+  }
+}

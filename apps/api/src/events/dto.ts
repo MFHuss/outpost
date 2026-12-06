@@ -1,0 +1,238 @@
+// Classes for the OpenAPI document. Input validation uses the Zod schemas in
+// @outpost/validation (ZodBody); keep the two in step.
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PersonDto } from '../social/person.js';
+import { TagDto } from '../taxonomy/taxonomy.js';
+
+const STATUSES = [
+  'draft',
+  'open',
+  'confirmed',
+  'not_happening',
+  'cancelled_by_host',
+  'completed',
+  'paid_out',
+] as const;
+const VISIBILITIES = ['open', 'approval', 'invite_link'] as const;
+const REVEALS = ['public', 'after_approval'] as const;
+const PARTICIPATION = ['requested', 'going', 'declined', 'cancelled', 'attended'] as const;
+
+export type EventStatusValue = (typeof STATUSES)[number];
+export type ViewerParticipationStatus = (typeof PARTICIPATION)[number];
+
+export class EventInputDto {
+  @ApiProperty({ maxLength: 80 }) title!: string;
+  @ApiProperty({ maxLength: 2000 }) description!: string;
+  @ApiProperty({ format: 'uuid' }) venueId!: string;
+  @ApiProperty({ format: 'date-time', example: '2026-10-08T18:30:00-06:00' }) startsAt!: string;
+  @ApiProperty({ minimum: 15, maximum: 1440 }) durationMinutes!: number;
+  @ApiProperty({ minimum: 1 }) minSpots!: number;
+  @ApiProperty({ minimum: 1, maximum: 500 }) maxSpots!: number;
+  @ApiProperty({ enum: VISIBILITIES }) visibility!: (typeof VISIBILITIES)[number];
+  @ApiProperty({ enum: REVEALS }) locationReveal!: (typeof REVEALS)[number];
+  @ApiProperty({ type: [String], format: 'uuid' }) tagIds!: string[];
+  @ApiProperty({ enum: ['none', 'weekly', 'biweekly'] }) repeat!: 'none' | 'weekly' | 'biweekly';
+  @ApiPropertyOptional({ format: 'uuid', nullable: true, type: String }) communityId?:
+    string | null;
+  @ApiPropertyOptional({ format: 'uuid', nullable: true, type: String }) coverMediaId?:
+    string | null;
+  @ApiPropertyOptional() guestsCanInvite?: boolean;
+}
+
+export class EventUpdateDto {
+  @ApiPropertyOptional({ maxLength: 80 }) title?: string;
+  @ApiPropertyOptional({ maxLength: 2000 }) description?: string;
+  @ApiPropertyOptional({ format: 'uuid' }) venueId?: string;
+  @ApiPropertyOptional({ format: 'date-time' }) startsAt?: string;
+  @ApiPropertyOptional() durationMinutes?: number;
+  @ApiPropertyOptional() minSpots?: number;
+  @ApiPropertyOptional() maxSpots?: number;
+  @ApiPropertyOptional({ enum: VISIBILITIES }) visibility?: (typeof VISIBILITIES)[number];
+  @ApiPropertyOptional({ enum: REVEALS }) locationReveal?: (typeof REVEALS)[number];
+  @ApiPropertyOptional({ type: [String] }) tagIds?: string[];
+  @ApiPropertyOptional({ format: 'uuid', nullable: true, type: String }) communityId?:
+    string | null;
+  @ApiPropertyOptional({ format: 'uuid', nullable: true, type: String }) coverMediaId?:
+    string | null;
+  @ApiPropertyOptional() guestsCanInvite?: boolean;
+}
+
+export class CancelEventDto {
+  @ApiPropertyOptional({ maxLength: 500 }) reason?: string;
+}
+
+export class JoinEventDto {
+  @ApiPropertyOptional({ maxLength: 280 }) note?: string;
+  @ApiPropertyOptional({ description: 'Invite-link token, for invite-link events.' })
+  invite?: string;
+}
+
+export { PersonDto };
+
+export class CommunityRefDto {
+  @ApiProperty() slug!: string;
+  @ApiProperty() name!: string;
+}
+
+export class LatLngDto {
+  @ApiProperty() lat!: number;
+  @ApiProperty() lng!: number;
+}
+
+export class SpotsDto {
+  @ApiProperty() taken!: number;
+  @ApiProperty() min!: number;
+  @ApiProperty() max!: number;
+}
+
+export class EventPlaceDto {
+  @ApiProperty() name!: string;
+  @ApiProperty() address!: string;
+  @ApiProperty() lat!: number;
+  @ApiProperty() lng!: number;
+}
+
+export class ViewerDto {
+  @ApiProperty({ enum: ['host', 'participant', 'none'] }) role!: 'host' | 'participant' | 'none';
+  @ApiPropertyOptional({ enum: PARTICIPATION, nullable: true, type: String })
+  participationStatus!: ViewerParticipationStatus | null;
+}
+
+export class EventSummaryDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() slug!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty({ format: 'date-time' }) startsAt!: string;
+  @ApiProperty({ format: 'date-time' }) endsAt!: string;
+  @ApiProperty() timezone!: string;
+  @ApiProperty({ enum: STATUSES }) status!: EventStatusValue;
+  @ApiProperty({ enum: VISIBILITIES }) visibility!: (typeof VISIBILITIES)[number];
+  @ApiProperty({
+    description: 'The venue name, or null while the location is hidden.',
+    type: String,
+    nullable: true,
+  })
+  placeName!: string | null;
+  @ApiProperty() cityName!: string;
+  @ApiProperty({ type: SpotsDto }) spots!: SpotsDto;
+  @ApiProperty({ type: [TagDto] }) tags!: TagDto[];
+  @ApiProperty({ type: PersonDto }) host!: PersonDto;
+  @ApiProperty({ type: CommunityRefDto, nullable: true }) community!: CommunityRefDto | null;
+  @ApiProperty({ type: String, nullable: true }) coverUrl!: string | null;
+  @ApiProperty({
+    type: LatLngDto,
+    nullable: true,
+    description: 'For the map; null while the place is hidden.',
+  })
+  location!: LatLngDto | null;
+  @ApiProperty({
+    type: [PersonDto],
+    description: 'Friends of the viewer who are going and let friends see it.',
+  })
+  friendsGoing!: PersonDto[];
+  @ApiProperty({ description: 'Part of a recurring series.' }) recurring!: boolean;
+  @ApiProperty({ type: ViewerDto }) viewer!: ViewerDto;
+}
+
+export class GoingDto {
+  @ApiProperty({ description: 'Everyone going, including people who go quietly.' }) count!: number;
+  @ApiProperty({
+    type: [PersonDto],
+    description:
+      'People this viewer may see: public attendance, friends who share with friends, never quiet.',
+  })
+  named!: PersonDto[];
+}
+
+export class EventDetailDto extends EventSummaryDto {
+  @ApiProperty() description!: string;
+  @ApiProperty({ type: EventPlaceDto, nullable: true }) place!: EventPlaceDto | null;
+  @ApiProperty({ enum: REVEALS }) locationReveal!: (typeof REVEALS)[number];
+  @ApiProperty({ type: GoingDto }) going!: GoingDto;
+  @ApiPropertyOptional({ type: String, nullable: true }) cancelReason!: string | null;
+  @ApiProperty({ description: 'Host and co-hosts only.', type: String, nullable: true })
+  inviteLinkToken!: string | null;
+  @ApiProperty({ description: 'Host only: requests waiting for a decision.' })
+  pendingRequests!: number;
+  @ApiProperty({
+    description: 'Host only, for the edit form.',
+    type: String,
+    nullable: true,
+    format: 'uuid',
+  })
+  venueId!: string | null;
+  @ApiProperty({ type: String, nullable: true, format: 'uuid', description: 'Host only.' })
+  communityId!: string | null;
+  @ApiProperty({ type: String, nullable: true, format: 'uuid', description: 'Host only.' })
+  coverMediaId!: string | null;
+  @ApiProperty() guestsCanInvite!: boolean;
+  @ApiProperty({
+    enum: ['friends', 'quiet', 'public'],
+    nullable: true,
+    description: "The viewer's own attendance visibility for this event, if they're on the list.",
+  })
+  attendanceVisibility!: 'friends' | 'quiet' | 'public' | null;
+  @ApiPropertyOptional({ type: String, nullable: true, format: 'uuid' }) seriesId!: string | null;
+  @ApiProperty({ enum: ['none', 'weekly', 'biweekly'] }) repeat!: 'none' | 'weekly' | 'biweekly';
+}
+
+export class EventPageDto {
+  @ApiProperty({ type: [EventSummaryDto] }) items!: EventSummaryDto[];
+  @ApiPropertyOptional({ type: String, nullable: true }) nextCursor!: string | null;
+}
+
+export class JoinRequestDto {
+  @ApiProperty({ format: 'uuid' }) participationId!: string;
+  @ApiProperty({ type: PersonDto }) person!: PersonDto;
+  @ApiPropertyOptional({ type: String, nullable: true }) note!: string | null;
+  @ApiProperty({ format: 'date-time' }) requestedAt!: string;
+}
+
+export class AttendeeDto {
+  @ApiProperty({ format: 'uuid' }) participationId!: string;
+  @ApiProperty({ type: PersonDto }) person!: PersonDto;
+  @ApiProperty({ format: 'date-time' }) joinedAt!: string;
+  @ApiPropertyOptional({
+    type: PersonDto,
+    nullable: true,
+    description: 'Who invited them (social-model.md).',
+  })
+  invitedBy!: PersonDto | null;
+}
+
+export class ManageEventDto {
+  @ApiProperty({ type: EventDetailDto }) event!: EventDetailDto;
+  @ApiProperty({ type: [JoinRequestDto] }) requests!: JoinRequestDto[];
+  @ApiProperty({ type: [AttendeeDto] }) attendees!: AttendeeDto[];
+  @ApiProperty({
+    description: 'Fields that can no longer change because people have joined.',
+    type: [String],
+  })
+  lockedFields!: string[];
+}
+
+export class ParticipationResultDto {
+  @ApiProperty({ enum: PARTICIPATION }) status!: ViewerParticipationStatus;
+}
+
+export class SeriesDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ enum: ['weekly', 'biweekly'] }) repeat!: 'weekly' | 'biweekly';
+  @ApiProperty() paused!: boolean;
+  @ApiProperty({ type: [EventSummaryDto] }) upcoming!: EventSummaryDto[];
+}
+
+export class SeriesUpdateDto {
+  @ApiPropertyOptional({ maxLength: 80 }) title?: string;
+  @ApiPropertyOptional({ maxLength: 2000 }) description?: string;
+  @ApiPropertyOptional({ format: 'uuid' }) venueId?: string;
+  @ApiPropertyOptional({
+    example: '18:30',
+    description: '24-hour local time for every upcoming date.',
+  })
+  startTime?: string;
+  @ApiPropertyOptional() durationMinutes?: number;
+  @ApiPropertyOptional() minSpots?: number;
+  @ApiPropertyOptional() maxSpots?: number;
+  @ApiPropertyOptional({ type: [String] }) tagIds?: string[];
+}

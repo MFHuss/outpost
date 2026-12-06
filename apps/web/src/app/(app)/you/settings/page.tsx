@@ -1,0 +1,117 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { CaretRight } from '@phosphor-icons/react/dist/ssr';
+import { t } from '@outpost/i18n';
+import { ActionButton } from '@/components/action-button';
+import { Button } from '@/components/button';
+import { currentMe, serverApi } from '@/lib/api';
+import { setBlocked } from '../../social-actions';
+import { PeopleList, PersonRow } from '../person-row';
+import { DeleteAccount } from './delete-account';
+import { EmailPrefs } from './email-prefs';
+import { PrivacySettings, PrivateFollows } from './privacy-settings';
+
+export const metadata = { title: t('you.settings') };
+
+function Card({
+  title,
+  body,
+  children,
+}: {
+  title: string;
+  body?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-3 rounded-lg bg-surface p-5 shadow-card">
+      <h2 className="text-xl font-bold text-text">{title}</h2>
+      {body && <p className="text-sm text-text-muted">{body}</p>}
+      {children}
+    </section>
+  );
+}
+
+/** Screens 9.2 privacy, 9.3 notifications, 9.7 blocked and muted, 9.8 account. */
+export default async function SettingsPage() {
+  const me = await currentMe();
+  if (!me?.profile) redirect('/onboarding');
+  const api = await serverApi();
+  const [{ data: settings }, { data: privacy }, { data: communities }, { data: people }] =
+    await Promise.all([
+      api.GET('/v1/me/settings'),
+      api.GET('/v1/me/privacy'),
+      api.GET('/v1/communities/mine'),
+      api.GET('/v1/me/people'),
+    ]);
+  const following = (communities ?? []).filter((c) =>
+    ['owner', 'host', 'member'].includes(c.viewer.role),
+  );
+
+  return (
+    <div className="flex flex-col gap-8">
+      <h1 className="text-3xl font-bold text-text">{t('you.settings')}</h1>
+
+      <Card title={t('privacy.title')}>
+        {privacy && <PrivacySettings privacy={privacy} />}
+        <div className="flex flex-col gap-1 border-t border-border pt-4">
+          <h3 className="text-base font-semibold text-text">{t('privacy.privateFollowsLabel')}</h3>
+          <p className="text-sm text-text-muted">{t('privacy.privateFollowsHelp')}</p>
+          {communities && <PrivateFollows communities={following} />}
+        </div>
+        <Link
+          href="/you/settings/private-interests"
+          className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-none focus-visible:outline-3 focus-visible:outline-info"
+        >
+          <span className="flex flex-col">
+            <span className="font-semibold text-text">{t('privacy.privateInterestsLink')}</span>
+            <span className="text-sm text-text-muted">{t('privacy.privateInterestsHelp')}</span>
+          </span>
+          <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
+        </Link>
+      </Card>
+
+      <Card title={t('you.notificationsTitle')} body={t('you.notificationsBody')}>
+        <EmailPrefs prefs={settings?.notificationPrefs ?? {}} />
+      </Card>
+
+      <Card title={t('people.blockedAndMuted')} body={t('people.blockedAndMutedBody')}>
+        <h3 className="text-base font-semibold text-text">{t('people.blockedTab')}</h3>
+        {!people ? null : people.blocked.length === 0 ? (
+          <p className="text-sm text-text-muted">{t('people.noBlocked')}</p>
+        ) : (
+          <PeopleList>
+            {people.blocked.map((p) => (
+              <PersonRow key={p.username} person={p}>
+                <ActionButton action={setBlocked} args={[p.username, false]} tone="secondary">
+                  {t('people.unblock')}
+                </ActionButton>
+              </PersonRow>
+            ))}
+          </PeopleList>
+        )}
+        {people && (
+          <p className="border-t border-border pt-3 text-sm text-text-muted">
+            {people.mutedInviters > 0
+              ? t('people.mutedCount', { count: people.mutedInviters })
+              : t('people.noMuted')}
+          </p>
+        )}
+      </Card>
+
+      <Card title={t('you.account')}>
+        <p className="text-text">
+          <span className="text-sm text-text-muted">{t('you.email')}: </span>
+          {me.email}
+        </p>
+        <form action="/auth/sign-out" method="post">
+          <Button type="submit" tone="secondary">
+            {t('home.signOut')}
+          </Button>
+        </form>
+        <div className="flex flex-col gap-2 border-t border-border pt-4">
+          <DeleteAccount username={me.profile.username} />
+        </div>
+      </Card>
+    </div>
+  );
+}

@@ -1,0 +1,11 @@
+# Secret scanning config (ADR 0015). Extends the default rules.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Local-only development values that are not secrets"
+paths = [
+  '''docker-compose\.yml''',
+  '''\.env\.example$''',
+  '''pnpm-lock\.yaml''',
+]

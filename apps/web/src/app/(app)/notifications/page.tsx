@@ -1,0 +1,108 @@
+import Link from 'next/link';
+import type { Schemas } from '@outpost/api-client';
+import { t } from '@outpost/i18n';
+import { serverApi } from '@/lib/api';
+import { shortDateTime } from '@/lib/format';
+import { MarkAllRead } from './mark-all-read';
+
+export const metadata = { title: t('inbox.title') };
+
+type Notification = Schemas['NotificationPageDto']['items'][number];
+
+function text(n: Notification): string {
+  const p = n.payload;
+  const title = p.eventTitle ?? '';
+  const name = p.personName ?? '';
+  const community = p.communityName ?? '';
+  switch (n.kind) {
+    case 'join_request':
+      return t('inbox.joinRequest', { name, title });
+    case 'request_approved':
+      return t('inbox.requestApproved', { title });
+    case 'request_declined':
+      return t('inbox.requestDeclined', { title });
+    case 'event_cancelled':
+      return t('inbox.eventCancelled', { title });
+    case 'event_changed':
+      return t('inbox.eventChanged', { title });
+    case 'reminder':
+      return p.when === '2h' ? t('inbox.reminder2h', { title }) : t('inbox.reminder24h', { title });
+    case 'saved_you':
+      return t('inbox.savedYou', { name });
+    case 'new_friend':
+      return t('inbox.newFriend', { name });
+    case 'invited':
+      return t('inbox.invited', { name, title });
+    case 'community_event':
+      return t('inbox.communityEvent', { community, title });
+    case 'community_request':
+      return t('inbox.communityRequest', { name, community });
+    case 'community_approved':
+      return t('inbox.communityApproved', { community });
+    case 'after_event':
+      return t('inbox.afterEvent', { title });
+    case 'warning':
+      return t('inbox.warning');
+  }
+}
+
+function href(n: Notification): string {
+  const p = n.payload;
+  switch (n.kind) {
+    case 'join_request':
+      return `/e/${p.eventSlug}/manage`;
+    case 'saved_you':
+    case 'new_friend':
+      return p.personUsername ? `/u/${p.personUsername}` : '/you/people';
+    case 'community_request':
+      return `/c/${p.communitySlug}/members`;
+    case 'community_approved':
+      return `/c/${p.communitySlug}`;
+    case 'warning':
+      return '/help/guidelines';
+    default:
+      return p.eventSlug ? `/e/${p.eventSlug}` : '/notifications';
+  }
+}
+
+/** Screen 8.2. Chronological, no badges beyond "new". */
+export default async function NotificationsPage() {
+  const api = await serverApi();
+  const { data } = await api.GET('/v1/notifications');
+  const items = data?.items ?? [];
+  const unread = items.some((n) => !n.read);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold text-text">{t('inbox.title')}</h1>
+        {unread && <MarkAllRead />}
+      </div>
+      {items.length === 0 ? (
+        <p className="rounded-lg bg-surface p-6 text-text-muted shadow-card">{t('inbox.empty')}</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border rounded-lg bg-surface shadow-card">
+          {items.map((n) => (
+            <li key={n.id}>
+              <Link
+                href={href(n)}
+                className="flex items-start gap-3 px-4 py-4 hover:bg-surface-muted focus-visible:outline-3 focus-visible:outline-info"
+              >
+                <span
+                  aria-hidden
+                  className={`mt-2 size-2.5 shrink-0 rounded-pill ${n.read ? 'bg-transparent' : 'bg-accent'}`}
+                />
+                <span className="flex flex-col gap-0.5">
+                  <span className={n.read ? 'text-text' : 'font-semibold text-text'}>
+                    {text(n)}
+                  </span>
+                  <span className="text-sm text-text-muted">{shortDateTime(n.createdAt)}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

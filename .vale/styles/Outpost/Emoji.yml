@@ -1,0 +1,7 @@
+extends: existence
+message: 'No emoji in UI copy or headings. Use a Phosphor icon in the component instead.'
+level: error
+nonword: true
+tokens:
+  - '[\x{1F300}-\x{1FAFF}]'
+  - '[\x{2600}-\x{27BF}]'

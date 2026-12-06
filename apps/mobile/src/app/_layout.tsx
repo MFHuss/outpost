@@ -1,0 +1,90 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useFonts } from 'expo-font';
+import * as Notifications from 'expo-notifications';
+import { Stack, useRouter } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import * as WebBrowser from 'expo-web-browser';
+import { useEffect } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { t } from '@outpost/i18n';
+import { fontAssets } from '@/lib/fonts';
+import { pathFromPushData } from '@/lib/notification-text';
+import { registerIfPermitted } from '@/lib/push';
+import { restoreSession, useSessionStatus } from '@/lib/session';
+import { colors, fonts } from '@/lib/theme';
+
+void SplashScreen.preventAutoHideAsync();
+// Closes the auth browser if the app was reopened from the sign-in redirect.
+WebBrowser.maybeCompleteAuthSession();
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
+});
+
+/** Opens the screen a tapped push notification points at. */
+function useNotificationTaps(enabled: boolean) {
+  const router = useRouter();
+  const last = Notifications.useLastNotificationResponse();
+  useEffect(() => {
+    if (!enabled || !last) return;
+    const path = pathFromPushData(last.notification.request.content.data);
+    if (path) router.push(path as never);
+    void Notifications.clearLastNotificationResponseAsync();
+  }, [enabled, last, router]);
+}
+
+export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts(fontAssets);
+  const status = useSessionStatus();
+  const signedIn = status === 'signedIn';
+  const ready = (fontsLoaded || !!fontError) && status !== 'loading';
+
+  useEffect(() => {
+    void restoreSession();
+  }, []);
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync();
+  }, [ready]);
+  useEffect(() => {
+    if (signedIn) void registerIfPermitted().catch(() => {});
+  }, [signedIn]);
+  useNotificationTaps(ready && signedIn);
+
+  if (!ready) return null;
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <Stack
+          screenOptions={{
+            headerStyle: { backgroundColor: colors.canvas },
+            headerTintColor: colors.text,
+            headerTitleStyle: { fontFamily: fonts.headingSemibold, color: colors.text },
+            headerShadowVisible: false,
+            headerBackTitle: t('common.back'),
+            contentStyle: { backgroundColor: colors.canvas },
+          }}
+        >
+          <Stack.Protected guard={signedIn}>
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+            <Stack.Screen name="notifications" options={{ title: t('inbox.title') }} />
+            <Stack.Screen name="edit-profile" options={{ title: t('you.editProfile') }} />
+            <Stack.Screen name="settings" options={{ title: t('you.settings') }} />
+          </Stack.Protected>
+          <Stack.Protected guard={!signedIn}>
+            <Stack.Screen name="welcome" options={{ headerShown: false }} />
+            <Stack.Screen name="sign-in" options={{ title: t('nav.signIn') }} />
+          </Stack.Protected>
+          {/* Open to everyone: shared event links, and the under-18 screen after the account is gone. */}
+          <Stack.Screen name="e/[slug]" options={{ title: '' }} />
+          <Stack.Screen name="not-yet" options={{ headerShown: false }} />
+          <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
+          <Stack.Screen name="+not-found" options={{ title: '' }} />
+        </Stack>
+      </SafeAreaProvider>
+    </QueryClientProvider>
+  );
+}

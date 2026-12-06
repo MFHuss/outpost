@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import type { Schemas } from '@outpost/api-client';
+import { badgeFor, eventShareUrl, eventState, spotsStatus } from './event-state';
+
+type Detail = Schemas['EventDetailDto'];
+
+function event(overrides: Partial<Detail> = {}): Detail {
+  return {
+    id: 'e1',
+    slug: 'thursday-pickup-soccer-ab12',
+    title: 'Thursday pickup soccer',
+    startsAt: '2026-10-08T00:30:00Z',
+    endsAt: '2026-10-08T02:30:00Z',
+    timezone: 'America/Edmonton',
+    status: 'open',
+    visibility: 'open',
+    placeName: 'Shouldice Athletic Park',
+    cityName: 'Calgary',
+    spots: { taken: 6, min: 8, max: 14 },
+    tags: [],
+    host: { displayName: 'Priya', username: 'priya' },
+    recurring: false,
+    viewer: { role: 'none', participationStatus: null },
+    description: '',
+    place: null,
+    locationReveal: 'public',
+    going: { count: 6, named: [{ displayName: 'Sam', username: 'sam' }] },
+    cancelReason: null,
+    inviteLinkToken: null,
+    pendingRequests: 0,
+    venueId: null,
+    repeat: 'none',
+    ...overrides,
+  } as Detail;
+}
+
+const before = new Date('2026-10-07T12:00:00Z');
+
+describe('eventState', () => {
+  it('signed out on an open event: sign in to join', () => {
+    expect(eventState(event(), false, before).panel).toEqual({ kind: 'signInToJoin' });
+  });
+
+  it('signed in: join, or ask to join for approval events', () => {
+    expect(eventState(event(), true, before).panel).toEqual({ kind: 'join', mode: 'open' });
+    expect(eventState(event({ visibility: 'approval' }), true, before).panel).toEqual({
+      kind: 'join',
+      mode: 'approval',
+    });
+  });
+
+  it("shows the person's own state", () => {
+    const going = event({ viewer: { role: 'participant', participationStatus: 'going' } });
+    expect(eventState(going, true, before).panel.kind).toBe('going');
+    const requested = event({ viewer: { role: 'participant', participationStatus: 'requested' } });
+    expect(eventState(requested, true, before).panel.kind).toBe('requested');
+    expect(eventState(event({ viewer: { role: 'host' } }), true, before).panel.kind).toBe(
+      'hosting',
+    );
+  });
+
+  it('full events cannot be joined', () => {
+    const full = event({ spots: { taken: 14, min: 8, max: 14 } });
+    expect(eventState(full, true, before).panel.kind).toBe('full');
+  });
+
+  it('started and cancelled events get a banner and no join button', () => {
+    const after = new Date('2026-10-08T01:00:00Z');
+    const started = eventState(event(), true, after);
+    expect(started.banner).toBe('Already started');
+    expect(started.panel.kind).toBe('none');
+    const cancelled = eventState(event({ status: 'cancelled_by_host' }), true, before);
+    expect(cancelled.banner).toBe('Cancelled by the host');
+    expect(cancelled.panel.kind).toBe('none');
+  });
+
+  it('counts people going quietly', () => {
+    expect(eventState(event(), true, before).quietCount).toBe(5);
+  });
+});
+
+describe('spotsStatus', () => {
+  it('free events show room left, never a percentage', () => {
+    const s = spotsStatus({ taken: 6, min: 8, max: 8 });
+    expect(s.label).toBe('6 of 8 in');
+    expect(s.status).toBe('2 spots left');
+  });
+
+  it('threshold events say how many more are needed', () => {
+    expect(spotsStatus({ taken: 6, min: 8, max: 10 }, 'threshold').status).toBe(
+      'It happens if 2 more join',
+    );
+    expect(spotsStatus({ taken: 8, min: 8, max: 10 }, 'threshold').happening).toBe(true);
+    expect(spotsStatus({ taken: 10, min: 8, max: 10 }).status).toBe('Full, join the waitlist');
+  });
+});
+
+describe('badgeFor and share links', () => {
+  it('puts the most useful status on the card', () => {
+    expect(badgeFor(event({ viewer: { role: 'host' } }))?.label).toBe("You're hosting");
+    expect(badgeFor(event())).toBeNull();
+  });
+
+  it('adds the invite token for invite-only events', () => {
+    expect(eventShareUrl('https://outpost.example/', event())).toBe(
+      'https://outpost.example/e/thursday-pickup-soccer-ab12',
+    );
+    expect(
+      eventShareUrl(
+        'https://outpost.example',
+        event({ visibility: 'invite_link', inviteLinkToken: 'tok' }),
+      ),
+    ).toBe('https://outpost.example/e/thursday-pickup-soccer-ab12?invite=tok');
+  });
+});

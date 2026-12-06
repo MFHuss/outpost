@@ -1,0 +1,397 @@
+# Data model
+
+*Last updated 2026-09-30. Status: **partly built** (see "Built so far" at the end). Brings together the entities from [vision.md](../product/vision.md), [social-model.md](../product/social-model.md), [identity-communities.md](../product/identity-communities.md), [payments.md](payments.md), [vendor-integrations.md](vendor-integrations.md) and ADRs 0005–0008. It replaces the v1 schema in `private/reference/original/`.*
+
+## Conventions
+
+| Rule | Detail |
+|---|---|
+| Database | PostgreSQL + PostGIS on RDS; Prisma schema and migrations ([ADR 0003](../adr/0003-backend-stack.md)); spatial columns via raw SQL |
+| IDs | UUIDv7 (time-ordered), generated in the app. Public URLs use a short slug or ID, never a sequential number. |
+| Time | `timestamptz` everywhere; each event also stores its IANA `timezone` (`America/Edmonton`) |
+| Money | Integer **cents** + ISO `currency` (`CAD`). Never floats. |
+| Enums | Prisma enums backed by Postgres enums; every state machine below is one enum column |
+| Audit columns | `created_at`, `updated_at` on every table; `deleted_at` only where soft delete is needed (noted) |
+| Encryption | Columns marked 🔒 are encrypted at the application layer with a KMS data key ([ADR 0008](../adr/0008-identity-tags-and-sensitive-data.md)) |
+| Ownership | Each table belongs to one NestJS module. Modules read each other's data through services, not by joining across module tables in business logic (reporting views excepted). |
+
+## Modules and tables at a glance
+
+| Module | Tables |
+|---|---|
+| **identity** | `users`, `user_roles`, `consents` |
+| **profiles** | `profiles`, `user_settings`, `user_interests`, `user_sensitive_interests` |
+| **taxonomy** | `tags`, `tag_requests`, `cities` |
+| **social** | `person_saves`, `friendships`, `crews`, `crew_members`, `blocks`, `invite_mutes` |
+| **communities** | `communities`, `community_tags`, `community_members`, `community_announcements` |
+| **events** | `event_series`, `events`, `event_tags`, `event_cohosts`, `venues` |
+| **participation** | `participations`, `event_invites`, `eligibility_attestations`, `attendance_feedback` |
+| **recaps** | `recaps`, `recap_hidden_people`, `media` |
+| **payments** | `payment_customers`, `payment_accounts`, `payments`, `refunds`, `transfers`, `disputes`, `ledger_transactions`, `ledger_entries`, `identity_verifications` |
+| **vendors** | `vendors`, `vendor_connections`, `vendor_slots`, `vendor_bookings` |
+| **notifications** | `notifications`, `push_tokens` |
+| **moderation** | `reports`, `moderation_actions` |
+| **platform** | `outbox_messages`, `webhook_inbox`, `scheduled_jobs`, `audit_log` |
+
+## Core relationships
+
+```mermaid
+erDiagram
+  users ||--|| profiles : has
+  users ||--o{ person_saves : saves
+  users ||--o{ friendships : "is in"
+  users ||--o{ crew_members : "belongs to"
+  crews ||--o{ crew_members : has
+  users ||--o{ community_members : follows
+  communities ||--o{ community_members : has
+  communities ||--o{ community_announcements : posts
+  communities ||--o{ events : runs
+  event_series ||--o{ events : generates
+  users ||--o{ events : hosts
+  venues ||--o{ events : "held at"
+  events ||--o{ participations : has
+  users ||--o{ participations : makes
+  participations ||--o{ payments : "paid by"
+  events ||--o{ event_invites : has
+  events ||--o{ recaps : has
+  events ||--o| vendor_bookings : "booked via"
+  vendors ||--o{ vendor_bookings : fulfils
+  vendors ||--o{ vendor_slots : offers
+  tags ||--o{ event_tags : labels
+  tags ||--o{ community_tags : labels
+  ledger_transactions ||--|{ ledger_entries : "balanced by"
+```
+
+## Tables
+
+### identity
+
+**`users`**: the account. Kept separate from the public profile.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| cognito_sub | text unique | Link to Cognito ([ADR 0004](../adr/0004-auth-cognito.md)) |
+| email | citext unique | |
+| phone_e164 🔒 | text | Optional; never shown |
+| date_of_birth | date, nullable | Null until onboarding completes. The API enforces the 18+ gate ([ADR 0011](../adr/0011-age-gate-in-the-api.md)). Age is computed when needed, not stored. |
+| status | enum `pending_onboarding, active, suspended, deleted` | A `pending_onboarding` user can call only the onboarding endpoints |
+| locale | text | `en-CA` at launch; i18n-ready |
+| home_city_id | fk cities | |
+| deleted_at | timestamptz | Soft delete, then purge (see "Deletion and retention") |
+
+**`user_roles`**: `user_id, role (moderator, admin), granted_by, granted_at`. Roles live in the database, not in Cognito ([ADR 0004](../adr/0004-auth-cognito.md)). Most users have no row. Every grant is written to the audit log.
+
+**`consents`**: `id, user_id, purpose (enum: sensitive_interests, marketing_email, ...), policy_version, granted_at, withdrawn_at`.
+
+### profiles
+
+**`profiles`** (1:1 with users)
+
+| Column | Notes |
+|---|---|
+| user_id PK | |
+| username | unique, URL-safe |
+| display_name | First name or chosen name (required) |
+| full_name | Optional |
+| bio | ≤ 200 chars |
+| avatar_media_id | fk media; required before first commit |
+| neighbourhood | Free text or picked from a list of Calgary communities |
+| pronouns | Optional |
+| new_to_city_since | date, nullable ("New to Calgary" badge while recent) |
+| verification_status | enum `none, pending, verified, failed`; mirrors `identity_verifications` |
+| open_to_plans_text, open_to_plans_until | Status visible to all friends ([social-model.md](../product/social-model.md)) |
+
+**`user_settings`**: `user_id PK`, plus:
+- `default_attendance_visibility` (enum `friends, quiet, public`; default `friends`);
+- `quiet_by_tag_category` (jsonb, e.g. `{"faith": true}`);
+- `notification_prefs` (jsonb);
+- `weekly_digest_opt_in` (bool, default false).
+
+**`user_interests`**: `user_id, tag_id`. **Non-sensitive** tags only (activities, life stage). They can be shown on the profile.
+
+**`user_sensitive_interests`** 🔒: `id, user_id, tag_ciphertext, consent_id, created_at`.
+- For culture, faith, identity and language tags a user chose privately.
+- Read only by the Explore ranking service; every read is audit-logged.
+- Hard-deleted on removal ([ADR 0008](../adr/0008-identity-tags-and-sensitive-data.md)).
+
+### taxonomy
+
+**`tags`**
+
+| Column | Notes |
+|---|---|
+| id, slug | `nigerian`, `pottery`, `held-in-punjabi`, `beginner-friendly` |
+| category | enum `activity, culture_heritage, faith, language, identity, life_stage, inclusion, practice` |
+| parent_id | Hierarchy (Nigerian → African; Pickleball → Racket sports) |
+| label_i18n | jsonb `{ "en": "Nigerian" }` |
+| is_sensitive | true for culture, faith, identity and language. Drives privacy rules and the analytics scrubber. |
+| eligibility_allowed | false until legal review clears the tag for "only for" use |
+| status | enum `active, pending, retired` |
+
+**`tag_requests`**: `id, requested_by, proposed_label, category, reason, status, reviewed_by`.
+
+**`cities`**: `id, name, province, country, timezone, centre (geography point)`. Calgary only at launch; multi-city ready.
+
+### social
+
+**`person_saves`**: one-way "save this person".
+
+| Column | Notes |
+|---|---|
+| saver_id, saved_id | PK together; check saver ≠ saved |
+| met_at_event_id | Nullable: "You met Sam at Pottery Night" |
+| created_at | |
+
+When A saves B and B has saved A, the service creates a **`friendships`** row (`user_low_id, user_high_id, since`; the pair is ordered so each friendship appears once). If either removes their save, the friendship row is deleted. Saving someone from their profile notifies them. That's the "friend request".
+
+**`crews`**: `id, owner_id, name`. **`crew_members`**: `crew_id, user_id, added_at` (members must be friends of the owner).
+
+**`blocks`**: `blocker_id, blocked_id, created_at`. Blocking hides both users from each other everywhere, removes any friendship and prevents joining the same approval-required events.
+
+**`invite_mutes`**: `user_id, muted_user_id`. Stops event invites from that person.
+
+### communities
+
+**`communities`**
+
+| Column | Notes |
+|---|---|
+| id, slug, name, description | |
+| city_id, neighbourhood | |
+| cover_media_id | |
+| join_policy | enum `open, request` |
+| member_list_visibility | enum `public, members, hidden` |
+| status | enum `active, suspended, archived` |
+| created_by | |
+
+**`community_tags`**: `community_id, tag_id` ("focused on" tags).
+
+**`community_members`**
+
+| Column | Notes |
+|---|---|
+| community_id, user_id | PK |
+| role | enum `owner, host, member` |
+| status | enum `active, pending, removed` |
+| private_follow | bool: hides this membership from everyone but the user |
+| joined_at | |
+
+"Regular" (3+ events attended) is **derived** from participations, not stored.
+
+**`community_announcements`**: `id, community_id, author_id (must be owner or host), body (≤ 500), created_at, deleted_at`.
+
+### events
+
+**`venues`**: `id, name, address, city_id, location (geography point, GIST index), google_place_id, is_public_place, accessibility (jsonb: step_free, accessible_washroom, ...), vendor_id nullable`.
+
+**`event_series`**: recurring events (≥ 60% of launch supply is meant to be recurring).
+- Columns: `id, host_user_id, community_id, rrule (RFC 5545), template (jsonb of event fields), active_until`.
+- A scheduled job creates concrete `events` a few weeks ahead. Every occurrence is a normal event with its own spots, go/no-go and payments.
+
+**`events`**
+
+| Column | Notes |
+|---|---|
+| id, slug | |
+| host_user_id, community_id (nullable), series_id (nullable) | |
+| title (≤ 80), description (≤ 2,000), cover_media_id | |
+| city_id | |
+| venue_id **or** custom_location_name + custom_location 🔒 (point) + custom_address 🔒 | Exactly one of venue or custom (check constraint) |
+| location_reveal | enum `public, after_approval, after_confirm`. Events with strangers must use a public venue until confirmed ([vision.md](../product/vision.md#trust-and-safety-launch)). |
+| starts_at, ends_at, timezone | |
+| min_spots, max_spots | check `1 ≤ min ≤ max` |
+| go_no_go_at | Required for paid events with a minimum; optional for free |
+| commit_mode | enum `threshold, immediate` ([payments.md](payments.md)) |
+| price_cents, currency, fee_bps | `fee_bps` is the service fee in basis points |
+| all_in_price_cents | Computed at publish and frozen: the only price users see (drip-pricing rules) |
+| refund_policy | enum `none, half, full_until_48h` |
+| visibility | enum `open, approval, invite_link` |
+| invite_link_token | Random; rotating it invalidates old links |
+| guests_can_invite | bool; default true for `open`, false otherwise |
+| verified_only | bool |
+| age_category | enum `adults, all_ages` (only `adults` usable at launch; `teens` added later) |
+| eligibility_tag_id | Nullable fk tags; only usable when `tags.eligibility_allowed` ([ADR 0008](../adr/0008-identity-tags-and-sensitive-data.md)) |
+| status | See state machine below |
+| committed_count | Kept in the same transaction as participation changes (see "Capacity") |
+| published_at, confirmed_at, cancelled_at, cancel_reason | |
+
+**`event_tags`**: `event_id, tag_id` (activity, focus and inclusion tags).
+
+**`event_cohosts`**: `event_id, user_id`. Co-hosts can manage the event; the payout still goes to the host.
+
+### participation
+
+**`participations`**: one row per person per event (unique `event_id, user_id`).
+
+| Column | Notes |
+|---|---|
+| id, event_id, user_id | |
+| status | See state machine below |
+| invited_by_user_id | Nullable; host sees "Invited by Maya" |
+| attendance_visibility | enum `friends, quiet, public`; defaults from `user_settings`, plus the tag-category quiet rule |
+| waitlist_position, offer_expires_at | For waitlist offers |
+| stripe_payment_method_id | Saved at commit (SetupIntent) |
+| amount_cents | Frozen all-in price at commit |
+| requested_at, committed_at, cancelled_at | |
+
+**`event_invites`**: `id, event_id, from_user_id, to_user_id, status (sent, accepted, dismissed), created_at`.
+- Unique on `(event_id, from_user_id, to_user_id)`.
+- The service enforces: sender is host or participant, `guests_can_invite` is on, the two are friends, no mute, and the daily cap.
+
+**`eligibility_attestations`**: `id, user_id, event_id, tag_id, attested_at`. Written when committing to an "only for" event.
+
+**`attendance_feedback`**: `participation_id PK, would_go_again (bool), private_note`. Private; feeds host quality signals, never shown publicly.
+
+### recaps and media
+
+**`media`**: `id, owner_id, s3_key, mime, width, height, thumbhash, moderation_status (pending, approved, rejected), created_at`. Every upload (avatar, cover, recap) is checked before anyone else can see it.
+
+**`recaps`**: `id, event_id, uploader_id, media_id, caption, status (pending, visible, removed), removed_by, created_at`. The uploader must have attended.
+
+**`recap_hidden_people`**: `recap_id, user_id`. Self-untag: that user is hidden from the recap and it no longer shows on their profile or friends' Home.
+
+### payments ([payments.md](payments.md), [ADR 0005](../adr/0005-payments-model.md))
+
+| Table | Columns / notes |
+|---|---|
+| `payment_customers` | `user_id PK, stripe_customer_id` |
+| `payment_accounts` | `id, owner_type (user, vendor), owner_id, stripe_account_id, status (onboarding, restricted, active), payouts_enabled`. Stripe Connect Express accounts. |
+| `payments` | `id, participation_id, stripe_payment_intent_id, amount_cents, currency, status (requires_action, held, captured, canceled, failed), hold_expires_at, idempotency_key, created_at`. A participation can have several (a failed hold, then a retry). |
+| `refunds` | `id, payment_id, stripe_refund_id, amount_cents, reason, status` |
+| `transfers` | `id, event_id, payment_account_id, stripe_transfer_id, part (early, final), amount_cents, status, created_at`. `early` is the capped payout to trusted hosts at confirmation ([ADR 0014](../adr/0014-host-payout-timing.md)). |
+| `disputes` | `id, payment_id, stripe_dispute_id, amount_cents, status, reason, evidence_due_by` |
+| `ledger_transactions` | `id, kind (capture, refund, transfer, early_transfer, transfer_recovery, fee, dispute, adjustment), event_id, occurred_at, idempotency_key unique` |
+| `ledger_entries` | `id, transaction_id, account (text, e.g. payable:acct_123), amount_cents (signed), currency`. A deferred constraint trigger checks that each transaction's entries sum to zero. Append-only; corrections are new transactions. |
+| `identity_verifications` | `id, user_id, stripe_verification_session_id, status, verified_at`. Store no ID images or document data; Stripe keeps those. |
+
+### vendors ([vendor-integrations.md](vendor-integrations.md))
+
+| Table | Columns / notes |
+|---|---|
+| `vendors` | `id, name, status, commission_bps, payment_account_id, contact_email, contact_phone 🔒` |
+| `vendor_connections` | `id, vendor_id, connector_key (manual, square, bookeo, ...), credentials_secret_arn (Secrets Manager), status, last_synced_at` |
+| `vendor_slots` | `id, vendor_id, venue_id, starts_at, ends_at, min_party, max_party, price_cents, status (open, held, booked, expired)`. Group slots venues post. |
+| `vendor_bookings` | `id, event_id unique, vendor_id, connector_key, external_ref, status (requested, held, confirmed, declined, cancelled, mismatch), confirm_token_hash, last_reconciled_at` |
+
+### notifications
+
+**`notifications`**: `id, user_id, kind, payload (jsonb), read_at, created_at`. This is the in-app inbox. Push, email and SMS sends go through the outbox.
+
+**`push_tokens`**: `id, user_id, expo_push_token, platform, last_seen_at`.
+
+### moderation
+
+**`reports`**: `id, reporter_id, target_type (user, event, community, recap, announcement), target_id, reason (harassment, hate, spam, fraud, safety, tag_misuse, other), details, priority (derived; hate and safety first), status (open, in_review, actioned, dismissed), assigned_to, resolved_at`.
+
+**`moderation_actions`**: `id, target_type, target_id, action (warn, remove_content, suspend, ban, restore), actor_id, reason, created_at`.
+
+### platform ([ADR 0006](../adr/0006-async-and-scheduling.md))
+
+| Table | Columns / notes |
+|---|---|
+| `outbox_messages` | `id, aggregate_type, aggregate_id, message_type, payload, created_at, published_at, attempts`. Written in the same transaction as the change. |
+| `webhook_inbox` | `id, provider (stripe, square, ...), external_event_id, payload, received_at, processed_at, error`. Unique on `(provider, external_event_id)`. |
+| `scheduled_jobs` | `id, event_id, kind (hold_window, go_no_go, reminder_24h, reminder_2h, recap_prompt, early_payout, payout, series_materialize), schedule_name, run_at, status`. Mirrors EventBridge schedules so they can be updated or cancelled when a host edits times. |
+| `audit_log` | `id, actor_id, action, subject_type, subject_id, metadata, at`. Records sensitive reads, admin actions and money movements. Append-only. |
+
+## State machines
+
+**Event `status`**
+
+```
+draft ──publish──► open ──min met at go/no-go──► confirmed ──ends──► completed ──payouts done──► paid_out
+                    │                              │
+                    ├──min not met at go/no-go──► not_happening
+                    └──host cancels──► cancelled_by_host ◄──host cancels──┘
+```
+
+Free events without a go/no-go go `open → completed`. Immediate-mode events publish straight to `confirmed`.
+
+**Participation `status`**
+
+```
+requested ──host approves──► approved ──commit──► committed
+    └──host declines──► declined
+waitlisted ──spot offered and accepted──► committed
+
+committed ──hold window opens──► hold_pending ──hold succeeds──► held ──go──► captured ──(refund)──► refunded / partially_refunded
+                                     │                            └──no-go──► released
+                                     └──hold fails──► hold_failed ──fixed in time──► held
+                                                           └──not fixed──► released
+committed / hold_pending / held ──attendee cancels before go/no-go──► cancelled
+
+Free events: going ──► attended | cancelled | no_show
+```
+
+This is the single source for both state machines; [payments.md](payments.md) refers here.
+
+**Who may change state:**
+- **Transitions a user starts** (request, approve, commit, cancel, publish) run in the request's database transaction and write an outbox message.
+- **Transitions driven by time or by a provider** (hold, go/no-go, capture, release, payout, webhook results) run **only** in idempotent worker handlers keyed by `(aggregate_id, transition)`.
+- Short-notice events are the one overlap: the hold is placed during the commit request, while the customer is present, and the worker confirms the result from the webhook.
+
+**Go/no-go counts participants in `held`,** not `committed_count`. A person whose card failed does not count toward the minimum.
+
+## Capacity and concurrency
+
+- A commit runs in one transaction:
+  1. `SELECT ... FOR UPDATE` on the event row;
+  2. check capacity and status;
+  3. insert or update the participation;
+  4. increment `committed_count`;
+  5. write the outbox message.
+
+  This prevents overbooking without a distributed lock.
+- Waitlist offers expire via `scheduled_jobs`; the next person is offered the spot in the same way.
+
+## How Home and Explore are queried
+
+- **Home** is computed **when read** at MVP scale (no stored feed table):
+  - friends' participations in upcoming events, filtered by `attendance_visibility` and blocks;
+  - plus events and announcements from followed communities;
+  - ordered by time, cursor-paginated.
+
+  If it gets slow, add a `feed_items` table filled when content is written. That's a documented later step.
+- **Popular in Calgary this week** is a materialized view refreshed hourly: commits in the last 7 days plus repeat attendance, per city.
+- **Related communities** is a materialized view of co-membership counts, refreshed nightly, **excluding private follows**.
+- **Nearby** uses PostGIS `ST_DWithin` on venue or custom location, with a GIST index.
+
+## Key indexes
+
+- `events (city_id, status, starts_at)`
+- GIST on `venues.location` and `events.custom_location`
+- `participations (user_id, status)`
+- `participations (event_id, status)`
+- `community_members (user_id) WHERE status = 'active'`
+- `friendships (user_low_id)`, `friendships (user_high_id)`
+- `notifications (user_id, created_at DESC) WHERE read_at IS NULL`
+- `outbox_messages (created_at) WHERE published_at IS NULL`
+
+## Deletion and retention
+
+- **Account deletion:**
+  - the profile, sensitive interests, saves, friendships, crews, push tokens and media are purged;
+  - participations and recaps are anonymized (user shown as "Former member");
+  - **financial records** (payments, ledger, refunds, transfers) are kept with a pseudonymous reference for the legally required period. That's about 6 years for CRA records (UNVERIFIED; confirm with the accountant).
+- **Sensitive interests** are hard-deleted immediately on removal or when consent is withdrawn.
+- **Webhook inbox and outbox** rows older than 90 days are purged. The **audit log** is kept for 2 years (to confirm).
+
+## Open questions
+
+- **Tax.** No table has tax columns yet. Once the accountant settles who charges GST, add nullable `tax_cents` to `events`, `participations`, `payments` and `refunds`, and a `tax` ledger account. Decide before the first M3 migration so payment tables are not migrated twice.
+- Description length: 2,000 characters proposed.
+- Should a community require its own `payment_account`, so money goes to the club rather than an individual host? Useful for associations; proposed for after the MVP.
+- "No-show" tracking for free events: record it at all? It affects trust signals and could feel punitive.
+
+## Built so far
+
+*As of 2026-09-30.* The Prisma schema in `apps/api/prisma/schema.prisma` is the working copy. Differences from the design above:
+
+- **identity, profiles, taxonomy, events, participation, notifications and platform** exist. Communities, social, recaps, payments, vendors and moderation don't yet.
+- **Events have no payment columns** (price, fee, all-in price, refund policy, go/no-go). They arrive in M3, after the tax question.
+- **Events always use a venue.** `custom_location` and `custom_address` wait for the field encryption in ADR 0008.
+- **`location_reveal`** is `public` or `after_approval` in the API; `after_confirm` needs paid events.
+- **`scheduled_jobs`** gained `attempts` and `last_error`. Job kinds so far: `reminder_24h`, `reminder_2h`, `event_complete` ([ADR 0017](../adr/0017-scheduled-jobs.md)).
+- **`processed_messages`** (new): message ids the worker has handled, so a second SQS delivery is skipped. Purge after 90 days, like the outbox.
+- **`event_series`** stores `first_starts_at`, `duration_minutes`, `paused_at` and `materialized_until` alongside the rule and template.

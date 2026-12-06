@@ -1,0 +1,104 @@
+import type { Prisma } from '../generated/prisma/client.js';
+import type { MediaUrls } from '../media/media.js';
+import { personSelect, toPerson, type PersonDto } from '../social/person.js';
+import { toTagDto } from '../taxonomy/taxonomy.js';
+import type { EventSummaryDto, ViewerDto, ViewerParticipationStatus } from './dto.js';
+
+const mediaSelect = { select: { id: true, mime: true, moderationStatus: true } } as const;
+
+/** What every event card needs, in one query. */
+export const summaryInclude = {
+  venue: { select: { name: true } },
+  city: { select: { name: true } },
+  host: { select: personSelect },
+  tags: { include: { tag: { include: { parent: { select: { slug: true } } } } } },
+  cohosts: { select: { userId: true } },
+  community: { select: { slug: true, name: true, status: true } },
+  coverMedia: mediaSelect,
+} satisfies Prisma.EventInclude;
+
+export type SummaryEvent = Prisma.EventGetPayload<{ include: typeof summaryInclude }>;
+
+const VISIBLE_STATUSES: ViewerParticipationStatus[] = [
+  'requested',
+  'going',
+  'declined',
+  'cancelled',
+  'attended',
+];
+
+export function isManager(
+  event: { hostUserId: string; cohosts: { userId: string }[] },
+  userId?: string,
+) {
+  return (
+    !!userId && (event.hostUserId === userId || event.cohosts.some((c) => c.userId === userId))
+  );
+}
+
+export function viewerFor(
+  event: SummaryEvent,
+  userId: string | undefined,
+  participationStatus: string | undefined,
+): ViewerDto {
+  if (isManager(event, userId)) return { role: 'host', participationStatus: null };
+  const status = VISIBLE_STATUSES.includes(participationStatus as ViewerParticipationStatus)
+    ? (participationStatus as ViewerParticipationStatus)
+    : null;
+  return { role: status ? 'participant' : 'none', participationStatus: status };
+}
+
+/** The place is shown when it's public, to the hosts, and to people who are in. */
+export function canSeeLocation(event: { locationReveal: string }, viewer: ViewerDto): boolean {
+  return (
+    event.locationReveal === 'public' ||
+    viewer.role === 'host' ||
+    viewer.participationStatus === 'going' ||
+    viewer.participationStatus === 'attended'
+  );
+}
+
+export function toSummary(
+  event: SummaryEvent,
+  viewer: ViewerDto,
+  extras: {
+    urls: MediaUrls;
+    friendsGoing?: PersonDto[];
+    location?: { lat: number; lng: number } | null;
+  },
+): EventSummaryDto {
+  const placeVisible = canSeeLocation(event, viewer);
+  return {
+    id: event.id,
+    slug: event.slug,
+    title: event.title,
+    startsAt: event.startsAt.toISOString(),
+    endsAt: event.endsAt.toISOString(),
+    timezone: event.timezone,
+    status: event.status,
+    visibility: event.visibility,
+    placeName: placeVisible ? event.venue.name : null,
+    location: placeVisible ? (extras.location ?? null) : null,
+    cityName: event.city.name,
+    spots: { taken: event.committedCount, min: event.minSpots, max: event.maxSpots },
+    tags: event.tags.map((et) => toTagDto(et.tag)),
+    host: toPerson(event.host.profile, extras.urls),
+    community:
+      event.community && event.community.status === 'active'
+        ? { slug: event.community.slug, name: event.community.name }
+        : null,
+    coverUrl: extras.urls.url(event.coverMedia),
+    friendsGoing: extras.friendsGoing ?? [],
+    recurring: event.seriesId !== null,
+    viewer,
+  };
+}
+
+export function repeatFromRrule(rrule: string | undefined): 'none' | 'weekly' | 'biweekly' {
+  if (!rrule) return 'none';
+  return /INTERVAL=2/.test(rrule) ? 'biweekly' : 'weekly';
+}
+
+export function rruleFor(repeat: 'weekly' | 'biweekly'): string {
+  return repeat === 'weekly' ? 'FREQ=WEEKLY;INTERVAL=1' : 'FREQ=WEEKLY;INTERVAL=2';
+}

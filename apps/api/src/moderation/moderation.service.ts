@@ -1,0 +1,451 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type {
+  ModerationActionKind,
+  Prisma,
+  ReportReason,
+  ReportTarget,
+  TagCategory,
+  User,
+} from '../generated/prisma/client.js';
+import { JobScheduler } from '../platform/jobs.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import { MediaUrls } from '../media/media.js';
+import { personSelect, toPerson } from '../social/person.js';
+
+/** Hate and safety reports first (data-model.md, moderation). */
+export function priorityFor(reason: ReportReason): number {
+  if (reason === 'hate' || reason === 'safety') return 0;
+  if (reason === 'harassment' || reason === 'fraud') return 1;
+  return 2;
+}
+
+/** Daily cap per reporter, so the queue can't be flooded by one account. */
+const REPORTS_PER_DAY = 20;
+
+@Injectable()
+export class ModerationService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+    private readonly jobs: JobScheduler,
+    private readonly urls: MediaUrls,
+  ) {}
+
+  private async targetExists(type: ReportTarget, id: string) {
+    switch (type) {
+      case 'user':
+        return !!(await this.prisma.user.findUnique({ where: { id } }));
+      case 'event':
+        return !!(await this.prisma.event.findUnique({ where: { id } }));
+      case 'community':
+        return !!(await this.prisma.community.findUnique({ where: { id } }));
+      case 'announcement':
+        return !!(await this.prisma.communityAnnouncement.findUnique({ where: { id } }));
+    }
+  }
+
+  /** Screen 10.1. */
+  async report(
+    user: User,
+    input: { targetType: ReportTarget; targetId: string; reason: ReportReason; details?: string },
+  ) {
+    if (input.targetType === 'user' && input.targetId === user.id) {
+      throw new BadRequestException({ code: 'cannot_report_self' });
+    }
+    if (!(await this.targetExists(input.targetType, input.targetId))) {
+      throw new NotFoundException({ code: 'report_target_not_found' });
+    }
+    const today = await this.prisma.report.count({
+      where: { reporterId: user.id, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
+    });
+    if (today >= REPORTS_PER_DAY) throw new ConflictException({ code: 'report_cap_reached' });
+    const report = await this.prisma.$transaction(async (tx) => {
+      const r = await tx.report.create({
+        data: {
+          reporterId: user.id,
+          targetType: input.targetType,
+          targetId: input.targetId,
+          reason: input.reason,
+          details: input.details ?? null,
+          priority: priorityFor(input.reason),
+        },
+      });
+      await this.outbox.add(
+        tx,
+        'notifications.report_filed',
+        { type: 'report', id: r.id },
+        { reportId: r.id },
+      );
+      return r;
+    });
+    return { id: report.id };
+  }
+
+  // Admin console (screen 11.6) ---------------------------------------------------
+
+  /** A short, human description of what was reported, for the queue. */
+  private async describe(type: ReportTarget, id: string) {
+    switch (type) {
+      case 'user': {
+        const u = await this.prisma.user.findUnique({
+          where: { id },
+          select: { status: true, ...personSelect },
+        });
+        return {
+          label: u?.profile ? `${u.profile.displayName} (@${u.profile.username})` : 'Former member',
+          status: u?.status ?? 'deleted',
+          link: u?.profile ? `/u/${u.profile.username}` : null,
+        };
+      }
+      case 'event': {
+        const e = await this.prisma.event.findUnique({ where: { id } });
+        return {
+          label: e?.title ?? 'Deleted event',
+          status: e?.status ?? 'deleted',
+          link: e ? `/e/${e.slug}` : null,
+        };
+      }
+      case 'community': {
+        const c = await this.prisma.community.findUnique({ where: { id } });
+        return {
+          label: c?.name ?? 'Deleted community',
+          status: c?.status ?? 'deleted',
+          link: c ? `/c/${c.slug}` : null,
+        };
+      }
+      case 'announcement': {
+        const a = await this.prisma.communityAnnouncement.findUnique({
+          where: { id },
+          include: { community: true },
+        });
+        return {
+          label: a ? `${a.community.name}: "${a.body.slice(0, 80)}"` : 'Deleted announcement',
+          status: a?.deletedAt ? 'removed' : 'visible',
+          link: a ? `/c/${a.community.slug}` : null,
+        };
+      }
+    }
+  }
+
+  async queue(status: 'open' | 'in_review' | 'actioned' | 'dismissed' = 'open') {
+    const reports = await this.prisma.report.findMany({
+      where: { status },
+      include: { reporter: { select: personSelect } },
+      orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
+      take: 100,
+    });
+    const counts = await this.prisma.report.groupBy({
+      by: ['targetType', 'targetId'],
+      where: { targetId: { in: reports.map((r) => r.targetId) } },
+      _count: { _all: true },
+    });
+    const countFor = (r: { targetType: string; targetId: string }) =>
+      counts.find((c) => c.targetType === r.targetType && c.targetId === r.targetId)?._count._all ??
+      1;
+    return Promise.all(
+      reports.map(async (r) => ({
+        id: r.id,
+        targetType: r.targetType,
+        targetId: r.targetId,
+        target: await this.describe(r.targetType, r.targetId),
+        reason: r.reason,
+        details: r.details,
+        priority: r.priority,
+        status: r.status,
+        reportsOnTarget: countFor(r),
+        reporter: toPerson(r.reporter.profile, this.urls),
+        createdAt: r.createdAt.toISOString(),
+      })),
+    );
+  }
+
+  private async record(
+    tx: Tx,
+    actor: User,
+    input: {
+      reportId?: string;
+      targetType: ReportTarget;
+      targetId: string;
+      action: ModerationActionKind;
+      reason: string;
+    },
+  ) {
+    await tx.moderationAction.create({
+      data: {
+        reportId: input.reportId ?? null,
+        targetType: input.targetType,
+        targetId: input.targetId,
+        action: input.action,
+        actorId: actor.id,
+        reason: input.reason,
+      },
+    });
+    await tx.auditLogEntry.create({
+      data: {
+        actorId: actor.id,
+        action: `moderation.${input.action}`,
+        subjectType: input.targetType,
+        subjectId: input.targetId,
+        metadata: {
+          reportId: input.reportId ?? null,
+          reason: input.reason,
+        } as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  /** The owner of a piece of content, for "suspend the person behind this". */
+  private async ownerOf(type: ReportTarget, id: string): Promise<string | null> {
+    if (type === 'user') return id;
+    if (type === 'event')
+      return (await this.prisma.event.findUnique({ where: { id } }))?.hostUserId ?? null;
+    if (type === 'community')
+      return (await this.prisma.community.findUnique({ where: { id } }))?.createdById ?? null;
+    return (
+      (await this.prisma.communityAnnouncement.findUnique({ where: { id } }))?.authorId ?? null
+    );
+  }
+
+  async act(
+    actor: User,
+    reportId: string,
+    input: { action: ModerationActionKind; reason: string },
+  ) {
+    const report = await this.prisma.report.findUnique({ where: { id: reportId } });
+    if (!report) throw new NotFoundException({ code: 'report_not_found' });
+    const { targetType, targetId } = report;
+    await this.prisma.$transaction(async (tx) => {
+      switch (input.action) {
+        case 'dismiss':
+          break;
+        case 'warn': {
+          const owner = await this.ownerOf(targetType, targetId);
+          if (owner)
+            await this.outbox.add(
+              tx,
+              'notifications.warning',
+              { type: 'user', id: owner },
+              { userId: owner },
+            );
+          break;
+        }
+        case 'remove_content':
+          await this.removeContent(tx, targetType, targetId, input.reason);
+          break;
+        case 'suspend': {
+          const owner = await this.ownerOf(targetType, targetId);
+          if (owner) await this.suspendUser(tx, owner, input.reason);
+          break;
+        }
+        case 'restore':
+          await this.restore(tx, targetType, targetId);
+          break;
+      }
+      await this.record(tx, actor, { reportId, targetType, targetId, ...input });
+      // Every open report on the same target is resolved together.
+      await tx.report.updateMany({
+        where: { targetType, targetId, status: { in: ['open', 'in_review'] } },
+        data: {
+          status: input.action === 'dismiss' ? 'dismissed' : 'actioned',
+          resolvedAt: new Date(),
+          assignedTo: actor.id,
+        },
+      });
+    });
+    return { done: true };
+  }
+
+  private async removeContent(tx: Tx, type: ReportTarget, id: string, reason: string) {
+    if (type === 'event') {
+      const e = await tx.event.findUnique({ where: { id } });
+      if (e && ['open', 'confirmed', 'draft'].includes(e.status)) {
+        await tx.event.update({
+          where: { id },
+          data: {
+            status: 'cancelled_by_host',
+            cancelledAt: new Date(),
+            cancelReason: 'Removed by Outpost for breaking the community guidelines.',
+          },
+        });
+        await this.jobs.cancelEventJobs(tx, id);
+        await this.outbox.add(
+          tx,
+          'notifications.event_cancelled',
+          { type: 'event', id },
+          { eventId: id },
+        );
+      }
+    } else if (type === 'community') {
+      await tx.community.update({ where: { id }, data: { status: 'suspended' } });
+    } else if (type === 'announcement') {
+      await tx.communityAnnouncement.update({ where: { id }, data: { deletedAt: new Date() } });
+    } else {
+      throw new BadRequestException({ code: 'use_suspend_for_people' });
+    }
+    void reason;
+  }
+
+  /** Suspended people can't sign in; their upcoming hosted events are cancelled. */
+  private async suspendUser(tx: Tx, userId: string, reason: string) {
+    await tx.user.update({ where: { id: userId }, data: { status: 'suspended' } });
+    const upcoming = await tx.event.findMany({
+      where: {
+        hostUserId: userId,
+        status: { in: ['open', 'confirmed'] },
+        startsAt: { gt: new Date() },
+      },
+    });
+    for (const e of upcoming) {
+      await tx.event.update({
+        where: { id: e.id },
+        data: {
+          status: 'cancelled_by_host',
+          cancelledAt: new Date(),
+          cancelReason: 'The host is no longer available.',
+        },
+      });
+      await this.jobs.cancelEventJobs(tx, e.id);
+      await this.outbox.add(
+        tx,
+        'notifications.event_cancelled',
+        { type: 'event', id: e.id },
+        { eventId: e.id },
+      );
+    }
+    void reason;
+  }
+
+  private async restore(tx: Tx, type: ReportTarget, id: string) {
+    if (type === 'user') await tx.user.update({ where: { id }, data: { status: 'active' } });
+    else if (type === 'community')
+      await tx.community.update({ where: { id }, data: { status: 'active' } });
+    else if (type === 'announcement')
+      await tx.communityAnnouncement.update({ where: { id }, data: { deletedAt: null } });
+    // A cancelled event stays cancelled: people were told it's off.
+  }
+
+  /** User lookup by email or username. Every lookup is audited (data-model.md, audit_log). */
+  async lookup(actor: User, q: string) {
+    const users = await this.prisma.user.findMany({
+      where: {
+        OR: [
+          { email: { equals: q, mode: 'insensitive' } },
+          { profile: { username: { equals: q.replace(/^@/, ''), mode: 'insensitive' } } },
+        ],
+      },
+      include: { profile: { select: personSelect.profile.select }, roles: true },
+      take: 5,
+    });
+    await this.prisma.auditLogEntry.create({
+      data: {
+        actorId: actor.id,
+        action: 'admin.user_lookup',
+        subjectType: 'query',
+        subjectId: actor.id,
+        metadata: { q, results: users.length },
+      },
+    });
+    return Promise.all(
+      users.map(async (u) => ({
+        id: u.id,
+        email: u.email,
+        status: u.status,
+        roles: u.roles.map((r) => r.role),
+        person: toPerson(u.profile, this.urls),
+        createdAt: u.createdAt.toISOString(),
+        hosted: await this.prisma.event.count({ where: { hostUserId: u.id } }),
+        reportsAgainst: await this.prisma.report.count({
+          where: { targetType: 'user', targetId: u.id },
+        }),
+      })),
+    );
+  }
+
+  async setUserStatus(actor: User, userId: string, suspend: boolean, reason: string) {
+    const u = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!u || u.status === 'deleted') throw new NotFoundException({ code: 'person_not_found' });
+    await this.prisma.$transaction(async (tx) => {
+      if (suspend) await this.suspendUser(tx, userId, reason);
+      else await tx.user.update({ where: { id: userId }, data: { status: 'active' } });
+      await this.record(tx, actor, {
+        targetType: 'user',
+        targetId: userId,
+        action: suspend ? 'suspend' : 'restore',
+        reason,
+      });
+    });
+    return { status: suspend ? 'suspended' : 'active' };
+  }
+
+  // Tag requests (identity-communities.md: hosts request, Outpost reviews) --------
+
+  async requestTag(user: User, input: { label: string; category: TagCategory; reason?: string }) {
+    const r = await this.prisma.tagRequest.create({
+      data: {
+        requestedById: user.id,
+        proposedLabel: input.label,
+        category: input.category,
+        reason: input.reason ?? null,
+      },
+    });
+    return { id: r.id };
+  }
+
+  tagRequests() {
+    return this.prisma.tagRequest
+      .findMany({ where: { status: 'pending' }, orderBy: { createdAt: 'asc' } })
+      .then((rows) =>
+        rows.map((r) => ({
+          id: r.id,
+          label: r.proposedLabel,
+          category: r.category,
+          reason: r.reason,
+          createdAt: r.createdAt.toISOString(),
+        })),
+      );
+  }
+
+  async decideTag(actor: User, id: string, approve: boolean, slug?: string) {
+    const r = await this.prisma.tagRequest.findUnique({ where: { id } });
+    if (!r || r.status !== 'pending')
+      throw new NotFoundException({ code: 'tag_request_not_found' });
+    await this.prisma.$transaction(async (tx) => {
+      if (approve) {
+        const finalSlug = (slug ?? r.proposedLabel)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '');
+        if (await tx.tag.findUnique({ where: { slug: finalSlug } })) {
+          throw new ConflictException({ code: 'tag_exists' });
+        }
+        await tx.tag.create({
+          data: {
+            slug: finalSlug,
+            category: r.category,
+            labelI18n: { en: r.proposedLabel },
+            isSensitive: ['culture_heritage', 'faith', 'identity', 'language'].includes(r.category),
+          },
+        });
+      }
+      await tx.tagRequest.update({
+        where: { id },
+        data: { status: approve ? 'approved' : 'rejected', reviewedById: actor.id },
+      });
+      await tx.auditLogEntry.create({
+        data: {
+          actorId: actor.id,
+          action: approve ? 'tag.approved' : 'tag.rejected',
+          subjectType: 'tag_request',
+          subjectId: id,
+        },
+      });
+    });
+    return { done: true };
+  }
+}

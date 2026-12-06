@@ -1,0 +1,998 @@
+// Outpost database schema. The design lives in docs/architecture/data-model.md;
+// tables are added milestone by milestone. PostGIS columns are added through raw
+// SQL in migrations because Prisma has no geometry type (ADR 0003).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// identity
+// ---------------------------------------------------------------------------
+
+enum UserStatus {
+  pending_onboarding
+  active
+  suspended
+  deleted
+
+  @@map("user_status")
+}
+
+enum Role {
+  moderator
+  admin
+
+  @@map("role")
+}
+
+/// The account. Kept separate from the public profile.
+model User {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  cognitoSub  String     @unique @map("cognito_sub")
+  email       String     @unique @db.Citext
+  /// Null until onboarding completes. Age is computed when needed, never stored (ADR 0011).
+  dateOfBirth DateTime?  @map("date_of_birth") @db.Date
+  status      UserStatus @default(pending_onboarding)
+  locale      String     @default("en-CA")
+  homeCityId  String?    @map("home_city_id") @db.Uuid
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime?  @map("deleted_at") @db.Timestamptz(6)
+
+  profile        Profile?
+  settings       UserSettings?
+  roles          UserRole[]              @relation("roles")
+  homeCity       City?                   @relation(fields: [homeCityId], references: [id])
+  interests      UserInterest[]
+  hostedEvents   Event[]                 @relation("host")
+  participations Participation[]         @relation("participant")
+  notifications  Notification[]
+  media          Media[]                 @relation("mediaOwner")
+  savesMade      PersonSave[]            @relation("saver")
+  savesReceived  PersonSave[]            @relation("saved")
+  friendsLow     Friendship[]            @relation("friendLow")
+  friendsHigh    Friendship[]            @relation("friendHigh")
+  crewsOwned     Crew[]                  @relation("crewOwner")
+  crewMembership CrewMember[]            @relation("crewMember")
+  memberships    CommunityMember[]       @relation("communityMember")
+  announcements  CommunityAnnouncement[] @relation("announcementAuthor")
+  consents       Consent[]
+  sensitive      UserSensitiveInterest[]
+  reportsMade    Report[]                @relation("reporter")
+  pushTokens     PushToken[]
+
+  @@map("users")
+}
+
+/// Roles live in the database, not in Cognito (ADR 0004). Most users have no row.
+model UserRole {
+  userId    String   @map("user_id") @db.Uuid
+  role      Role
+  grantedBy String?  @map("granted_by") @db.Uuid
+  grantedAt DateTime @default(now()) @map("granted_at") @db.Timestamptz(6)
+
+  user User @relation("roles", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, role])
+  @@map("user_roles")
+}
+
+/// Screen 1.4, under-18 branch. Stored apart from users, with its own consent (ADR 0011).
+model AgeWaitlistEntry {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  email         String   @unique @db.Citext
+  policyVersion String   @map("policy_version")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("age_waitlist")
+}
+
+// ---------------------------------------------------------------------------
+// profiles
+// ---------------------------------------------------------------------------
+
+enum VerificationStatus {
+  none
+  pending
+  verified
+  failed
+
+  @@map("verification_status")
+}
+
+model Profile {
+  userId             String             @id @map("user_id") @db.Uuid
+  username           String             @unique @db.Citext
+  displayName        String             @map("display_name")
+  fullName           String?            @map("full_name")
+  bio                String?            @db.VarChar(200)
+  pronouns           String?
+  neighbourhood      String?
+  newToCitySince     DateTime?          @map("new_to_city_since") @db.Date
+  verificationStatus VerificationStatus @default(none) @map("verification_status")
+  avatarMediaId      String?            @map("avatar_media_id") @db.Uuid
+  /// "Free Sat, down for food or climbing". Visible to friends (social-model.md).
+  openToPlansText    String?            @map("open_to_plans_text") @db.VarChar(120)
+  openToPlansUntil   DateTime?          @map("open_to_plans_until") @db.Timestamptz(6)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  avatarMedia Media? @relation(fields: [avatarMediaId], references: [id], onDelete: SetNull)
+
+  @@map("profiles")
+}
+
+// ---------------------------------------------------------------------------
+// platform (ADR 0006)
+// ---------------------------------------------------------------------------
+
+/// Written in the same transaction as the change it describes. The worker's
+/// relay publishes unpublished rows to SQS.
+model OutboxMessage {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id")
+  messageType   String    @map("message_type")
+  payload       Json
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(6)
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error")
+
+  // Partial index on created_at WHERE published_at IS NULL is created in SQL.
+  @@map("outbox_messages")
+}
+
+/// Append-only. Records sensitive reads, admin actions and money movements.
+model AuditLogEntry {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  actorId     String?  @map("actor_id") @db.Uuid
+  action      String
+  subjectType String   @map("subject_type")
+  subjectId   String   @map("subject_id")
+  metadata    Json     @default("{}")
+  at          DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([subjectType, subjectId])
+  @@map("audit_log")
+}
+
+// ---------------------------------------------------------------------------
+// profiles (continued)
+// ---------------------------------------------------------------------------
+
+enum AttendanceVisibility {
+  friends
+  quiet
+  public
+
+  @@map("attendance_visibility")
+}
+
+model UserSettings {
+  userId                      String               @id @map("user_id") @db.Uuid
+  defaultAttendanceVisibility AttendanceVisibility @default(friends) @map("default_attendance_visibility")
+  /// e.g. { "faith": true }: go quietly to events with tags in these categories (M4).
+  quietByTagCategory          Json                 @default("{}") @map("quiet_by_tag_category")
+  /// Per-kind toggles, e.g. { "reminders": false }. Missing keys mean on.
+  notificationPrefs           Json                 @default("{}") @map("notification_prefs")
+  weeklyDigestOptIn           Boolean              @default(false) @map("weekly_digest_opt_in")
+  updatedAt                   DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
+/// Non-sensitive interests only (activities, life stage). Sensitive ones go to a
+/// separate encrypted table in M4 (ADR 0008).
+model UserInterest {
+  userId String @map("user_id") @db.Uuid
+  tagId  String @map("tag_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([userId, tagId])
+  @@map("user_interests")
+}
+
+// ---------------------------------------------------------------------------
+// taxonomy
+// ---------------------------------------------------------------------------
+
+enum TagCategory {
+  activity
+  culture_heritage
+  faith
+  language
+  identity
+  life_stage
+  inclusion
+  practice
+
+  @@map("tag_category")
+}
+
+enum TagStatus {
+  active
+  pending
+  retired
+
+  @@map("tag_status")
+}
+
+model Tag {
+  id                 String      @id @default(uuid(7)) @db.Uuid
+  slug               String      @unique
+  category           TagCategory
+  parentId           String?     @map("parent_id") @db.Uuid
+  /// { "en": "Pickleball" }
+  labelI18n          Json        @map("label_i18n")
+  /// Culture, faith, identity and language. Drives privacy rules (ADR 0008).
+  isSensitive        Boolean     @default(false) @map("is_sensitive")
+  /// False until legal review clears the tag for "only for" use.
+  eligibilityAllowed Boolean     @default(false) @map("eligibility_allowed")
+  status             TagStatus   @default(active)
+  sortOrder          Int         @default(0) @map("sort_order")
+
+  parent      Tag?           @relation("hierarchy", fields: [parentId], references: [id])
+  children    Tag[]          @relation("hierarchy")
+  interests   UserInterest[]
+  events      EventTag[]
+  communities CommunityTag[]
+
+  @@index([category, status])
+  @@map("tags")
+}
+
+model City {
+  id       String                                 @id @default(uuid(7)) @db.Uuid
+  slug     String                                 @unique
+  name     String
+  province String
+  country  String
+  timezone String
+  /// PostGIS point, written by raw SQL.
+  centre   Unsupported("geography(Point, 4326)")?
+
+  users  User[]
+  venues Venue[]
+  events Event[]
+
+  @@map("cities")
+}
+
+// ---------------------------------------------------------------------------
+// events
+// ---------------------------------------------------------------------------
+
+model Venue {
+  id            String                                @id @default(uuid(7)) @db.Uuid
+  name          String
+  address       String
+  cityId        String                                @map("city_id") @db.Uuid
+  /// PostGIS point with a GIST index, written by raw SQL.
+  location      Unsupported("geography(Point, 4326)")
+  googlePlaceId String?                               @unique @map("google_place_id")
+  isPublicPlace Boolean                               @default(true) @map("is_public_place")
+  /// { "stepFree": true, "accessibleWashroom": true }
+  accessibility Json                                  @default("{}")
+  createdById   String?                               @map("created_by") @db.Uuid
+  createdAt     DateTime                              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  city   City    @relation(fields: [cityId], references: [id])
+  events Event[]
+
+  @@index([location], map: "venues_location_gist", type: Gist)
+  @@map("venues")
+}
+
+enum EventStatus {
+  draft
+  open
+  confirmed
+  not_happening
+  cancelled_by_host
+  completed
+  paid_out
+
+  @@map("event_status")
+}
+
+enum CommitMode {
+  threshold
+  immediate
+
+  @@map("commit_mode")
+}
+
+enum EventVisibility {
+  open
+  approval
+  invite_link
+
+  @@map("event_visibility")
+}
+
+enum LocationReveal {
+  public
+  after_approval
+  after_confirm
+
+  @@map("location_reveal")
+}
+
+enum AgeCategory {
+  adults
+  all_ages
+
+  @@map("age_category")
+}
+
+/// A recurring event. A scheduled job turns it into concrete events a few weeks ahead.
+model EventSeries {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  hostUserId        String    @map("host_user_id") @db.Uuid
+  /// RFC 5545 recurrence rule, e.g. FREQ=WEEKLY;BYDAY=TH
+  rrule             String
+  /// The event fields every occurrence copies.
+  template          Json
+  timezone          String
+  firstStartsAt     DateTime  @map("first_starts_at") @db.Timestamptz(6)
+  durationMinutes   Int       @map("duration_minutes")
+  activeUntil       DateTime? @map("active_until") @db.Timestamptz(6)
+  pausedAt          DateTime? @map("paused_at") @db.Timestamptz(6)
+  materializedUntil DateTime  @map("materialized_until") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  events Event[]
+
+  @@map("event_series")
+}
+
+/// Payment columns (price, fee, all-in price, refund policy, go/no-go) arrive with
+/// M3, after the tax question is settled (data-model.md, open questions).
+model Event {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  slug            String          @unique
+  hostUserId      String          @map("host_user_id") @db.Uuid
+  seriesId        String?         @map("series_id") @db.Uuid
+  communityId     String?         @map("community_id") @db.Uuid
+  coverMediaId    String?         @map("cover_media_id") @db.Uuid
+  title           String          @db.VarChar(80)
+  description     String          @default("") @db.VarChar(2000)
+  cityId          String          @map("city_id") @db.Uuid
+  venueId         String          @map("venue_id") @db.Uuid
+  locationReveal  LocationReveal  @default(public) @map("location_reveal")
+  startsAt        DateTime        @map("starts_at") @db.Timestamptz(6)
+  endsAt          DateTime        @map("ends_at") @db.Timestamptz(6)
+  timezone        String
+  minSpots        Int             @default(1) @map("min_spots")
+  maxSpots        Int             @map("max_spots")
+  commitMode      CommitMode      @default(threshold) @map("commit_mode")
+  visibility      EventVisibility @default(open)
+  /// Random; rotating it invalidates old links.
+  inviteLinkToken String?         @unique @map("invite_link_token")
+  guestsCanInvite Boolean         @default(true) @map("guests_can_invite")
+  verifiedOnly    Boolean         @default(false) @map("verified_only")
+  ageCategory     AgeCategory     @default(adults) @map("age_category")
+  status          EventStatus     @default(draft)
+  /// Kept in the same transaction as participation changes (data-model.md, Capacity).
+  committedCount  Int             @default(0) @map("committed_count")
+  publishedAt     DateTime?       @map("published_at") @db.Timestamptz(6)
+  cancelledAt     DateTime?       @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason    String?         @map("cancel_reason") @db.VarChar(500)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  host           User            @relation("host", fields: [hostUserId], references: [id])
+  series         EventSeries?    @relation(fields: [seriesId], references: [id])
+  community      Community?      @relation(fields: [communityId], references: [id], onDelete: SetNull)
+  coverMedia     Media?          @relation(fields: [coverMediaId], references: [id], onDelete: SetNull)
+  invites        EventInvite[]
+  city           City            @relation(fields: [cityId], references: [id])
+  venue          Venue           @relation(fields: [venueId], references: [id])
+  tags           EventTag[]
+  cohosts        EventCohost[]
+  participations Participation[]
+  scheduledJobs  ScheduledJob[]
+
+  @@index([cityId, status, startsAt])
+  @@index([hostUserId, startsAt])
+  @@index([seriesId, startsAt])
+  @@index([communityId, startsAt])
+  @@map("events")
+}
+
+model EventTag {
+  eventId String @map("event_id") @db.Uuid
+  tagId   String @map("tag_id") @db.Uuid
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  tag   Tag   @relation(fields: [tagId], references: [id])
+
+  @@id([eventId, tagId])
+  @@index([tagId])
+  @@map("event_tags")
+}
+
+/// Co-hosts can manage the event; the payout still goes to the host.
+model EventCohost {
+  eventId String @map("event_id") @db.Uuid
+  userId  String @map("user_id") @db.Uuid
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, userId])
+  @@map("event_cohosts")
+}
+
+// ---------------------------------------------------------------------------
+// participation
+// ---------------------------------------------------------------------------
+
+/// One enum for the whole state machine in data-model.md. Free events use
+/// requested, declined, going, cancelled, attended and no_show; the rest are M3.
+enum ParticipationStatus {
+  requested
+  approved
+  declined
+  waitlisted
+  committed
+  hold_pending
+  held
+  hold_failed
+  captured
+  released
+  refunded
+  partially_refunded
+  cancelled
+  going
+  attended
+  no_show
+
+  @@map("participation_status")
+}
+
+model Participation {
+  id                   String               @id @default(uuid(7)) @db.Uuid
+  eventId              String               @map("event_id") @db.Uuid
+  userId               String               @map("user_id") @db.Uuid
+  status               ParticipationStatus
+  invitedByUserId      String?              @map("invited_by_user_id") @db.Uuid
+  attendanceVisibility AttendanceVisibility @default(friends) @map("attendance_visibility")
+  /// Optional note with a join request (screen 4.4).
+  requestNote          String?              @map("request_note") @db.VarChar(280)
+  requestedAt          DateTime?            @map("requested_at") @db.Timestamptz(6)
+  decidedAt            DateTime?            @map("decided_at") @db.Timestamptz(6)
+  committedAt          DateTime?            @map("committed_at") @db.Timestamptz(6)
+  cancelledAt          DateTime?            @map("cancelled_at") @db.Timestamptz(6)
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  event    Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user     User                @relation("participant", fields: [userId], references: [id], onDelete: Cascade)
+  feedback AttendanceFeedback?
+
+  @@unique([eventId, userId])
+  @@index([userId, status])
+  @@index([eventId, status])
+  @@map("participations")
+}
+
+// ---------------------------------------------------------------------------
+// notifications
+// ---------------------------------------------------------------------------
+
+/// The in-app inbox (screen 8.2). Push and email go through the outbox.
+model Notification {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  kind      String
+  payload   Json
+  readAt    DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+// ---------------------------------------------------------------------------
+// platform (continued)
+// ---------------------------------------------------------------------------
+
+enum ScheduledJobStatus {
+  scheduled
+  done
+  cancelled
+  failed
+
+  @@map("scheduled_job_status")
+}
+
+/// Mirrors EventBridge Scheduler schedules so they can be changed or cancelled
+/// when a host edits times (ADR 0006). Locally the worker runs due rows itself.
+model ScheduledJob {
+  id           String             @id @default(uuid(7)) @db.Uuid
+  eventId      String?            @map("event_id") @db.Uuid
+  kind         String
+  scheduleName String             @unique @map("schedule_name")
+  runAt        DateTime           @map("run_at") @db.Timestamptz(6)
+  payload      Json               @default("{}")
+  status       ScheduledJobStatus @default(scheduled)
+  attempts     Int                @default(0)
+  lastError    String?            @map("last_error")
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  event Event? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt])
+  @@map("scheduled_jobs")
+}
+
+/// Messages the worker has handled, so a second SQS delivery is skipped
+/// (handlers are keyed by message id; ADR 0006). Purged after 90 days.
+model ProcessedMessage {
+  id          String   @id @db.Uuid
+  type        String
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  @@map("processed_messages")
+}
+
+// ---------------------------------------------------------------------------
+// media
+// ---------------------------------------------------------------------------
+
+enum MediaPurpose {
+  avatar
+  event_cover
+  community_cover
+
+  @@map("media_purpose")
+}
+
+enum ModerationStatus {
+  awaiting_upload
+  pending
+  approved
+  rejected
+
+  @@map("moderation_status")
+}
+
+/// Every upload is checked before anyone else can see it (data-model.md, media).
+model Media {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  ownerId          String           @map("owner_id") @db.Uuid
+  purpose          MediaPurpose
+  s3Key            String           @unique @map("s3_key")
+  mime             String
+  byteSize         Int              @map("byte_size")
+  width            Int?
+  height           Int?
+  moderationStatus ModerationStatus @default(awaiting_upload) @map("moderation_status")
+  moderationLabels Json?            @map("moderation_labels")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  owner           User        @relation("mediaOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  profileAvatars  Profile[]
+  eventCovers     Event[]
+  communityCovers Community[]
+
+  @@index([ownerId])
+  @@map("media")
+}
+
+// ---------------------------------------------------------------------------
+// social
+// ---------------------------------------------------------------------------
+
+/// One-way "save this person". Two saves make a friendship (social-model.md).
+model PersonSave {
+  saverId      String   @map("saver_id") @db.Uuid
+  savedId      String   @map("saved_id") @db.Uuid
+  metAtEventId String?  @map("met_at_event_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  saver User @relation("saver", fields: [saverId], references: [id], onDelete: Cascade)
+  saved User @relation("saved", fields: [savedId], references: [id], onDelete: Cascade)
+
+  @@id([saverId, savedId])
+  @@index([savedId])
+  @@map("person_saves")
+}
+
+/// Stored once per pair, low id first.
+model Friendship {
+  userLowId  String   @map("user_low_id") @db.Uuid
+  userHighId String   @map("user_high_id") @db.Uuid
+  since      DateTime @default(now()) @db.Timestamptz(6)
+
+  userLow  User @relation("friendLow", fields: [userLowId], references: [id], onDelete: Cascade)
+  userHigh User @relation("friendHigh", fields: [userHighId], references: [id], onDelete: Cascade)
+
+  @@id([userLowId, userHighId])
+  @@index([userHighId])
+  @@map("friendships")
+}
+
+model Crew {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  name      String   @db.VarChar(40)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  owner   User         @relation("crewOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members CrewMember[]
+
+  @@index([ownerId])
+  @@map("crews")
+}
+
+model CrewMember {
+  crewId  String   @map("crew_id") @db.Uuid
+  userId  String   @map("user_id") @db.Uuid
+  addedAt DateTime @default(now()) @map("added_at") @db.Timestamptz(6)
+
+  crew Crew @relation(fields: [crewId], references: [id], onDelete: Cascade)
+  user User @relation("crewMember", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([crewId, userId])
+  @@map("crew_members")
+}
+
+/// Hides both people from each other everywhere and removes any friendship.
+model Block {
+  blockerId String   @map("blocker_id") @db.Uuid
+  blockedId String   @map("blocked_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("blocks")
+}
+
+/// Stops event invites from one person.
+model InviteMute {
+  userId      String   @map("user_id") @db.Uuid
+  mutedUserId String   @map("muted_user_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([userId, mutedUserId])
+  @@map("invite_mutes")
+}
+
+// ---------------------------------------------------------------------------
+// communities
+// ---------------------------------------------------------------------------
+
+enum JoinPolicy {
+  open
+  request
+
+  @@map("join_policy")
+}
+
+enum MemberListVisibility {
+  public
+  members
+  hidden
+
+  @@map("member_list_visibility")
+}
+
+enum CommunityStatus {
+  active
+  suspended
+  archived
+
+  @@map("community_status")
+}
+
+enum CommunityRole {
+  owner
+  host
+  member
+
+  @@map("community_role")
+}
+
+enum MembershipStatus {
+  active
+  pending
+  removed
+
+  @@map("membership_status")
+}
+
+model Community {
+  id                   String               @id @default(uuid(7)) @db.Uuid
+  slug                 String               @unique
+  name                 String               @db.VarChar(60)
+  description          String               @default("") @db.VarChar(1000)
+  cityId               String               @map("city_id") @db.Uuid
+  neighbourhood        String?
+  coverMediaId         String?              @map("cover_media_id") @db.Uuid
+  joinPolicy           JoinPolicy           @default(open) @map("join_policy")
+  memberListVisibility MemberListVisibility @default(members) @map("member_list_visibility")
+  /// A WhatsApp, Discord or similar link. Conversation happens there, not here.
+  chatLink             String?              @map("chat_link") @db.VarChar(300)
+  status               CommunityStatus      @default(active)
+  createdById          String               @map("created_by") @db.Uuid
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  coverMedia    Media?                  @relation(fields: [coverMediaId], references: [id], onDelete: SetNull)
+  tags          CommunityTag[]
+  members       CommunityMember[]
+  announcements CommunityAnnouncement[]
+  events        Event[]
+
+  @@index([cityId, status])
+  @@map("communities")
+}
+
+/// "Focused on" tags.
+model CommunityTag {
+  communityId String @map("community_id") @db.Uuid
+  tagId       String @map("tag_id") @db.Uuid
+
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  tag       Tag       @relation(fields: [tagId], references: [id])
+
+  @@id([communityId, tagId])
+  @@index([tagId])
+  @@map("community_tags")
+}
+
+model CommunityMember {
+  communityId   String           @map("community_id") @db.Uuid
+  userId        String           @map("user_id") @db.Uuid
+  role          CommunityRole    @default(member)
+  status        MembershipStatus @default(active)
+  /// Hides this membership from everyone but the member (identity-communities.md).
+  privateFollow Boolean          @default(false) @map("private_follow")
+  joinedAt      DateTime         @default(now()) @map("joined_at") @db.Timestamptz(6)
+
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  user      User      @relation("communityMember", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([communityId, userId])
+  @@index([userId, status])
+  @@map("community_members")
+}
+
+/// Hosts only, no replies (social-model.md).
+model CommunityAnnouncement {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  communityId String    @map("community_id") @db.Uuid
+  authorId    String    @map("author_id") @db.Uuid
+  body        String    @db.VarChar(500)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  author    User      @relation("announcementAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([communityId, createdAt(sort: Desc)])
+  @@map("community_announcements")
+}
+
+// ---------------------------------------------------------------------------
+// participation (continued)
+// ---------------------------------------------------------------------------
+
+enum InviteStatus {
+  sent
+  accepted
+  dismissed
+
+  @@map("invite_status")
+}
+
+/// Friend-to-friend invites (social-model.md, "Inviting friends to events").
+model EventInvite {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  eventId    String       @map("event_id") @db.Uuid
+  fromUserId String       @map("from_user_id") @db.Uuid
+  toUserId   String       @map("to_user_id") @db.Uuid
+  status     InviteStatus @default(sent)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, fromUserId, toUserId])
+  @@index([toUserId, status])
+  @@index([fromUserId, createdAt])
+  @@map("event_invites")
+}
+
+/// Private. Feeds host quality signals; never shown publicly.
+model AttendanceFeedback {
+  participationId String   @id @map("participation_id") @db.Uuid
+  wouldGoAgain    Boolean  @map("would_go_again")
+  privateNote     String?  @map("private_note") @db.VarChar(500)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  participation Participation @relation(fields: [participationId], references: [id], onDelete: Cascade)
+
+  @@map("attendance_feedback")
+}
+
+// ---------------------------------------------------------------------------
+// sensitive interests (ADR 0008)
+// ---------------------------------------------------------------------------
+
+enum ConsentPurpose {
+  sensitive_interests
+  marketing_email
+
+  @@map("consent_purpose")
+}
+
+model Consent {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  userId        String         @map("user_id") @db.Uuid
+  purpose       ConsentPurpose
+  policyVersion String         @map("policy_version")
+  grantedAt     DateTime       @default(now()) @map("granted_at") @db.Timestamptz(6)
+  withdrawnAt   DateTime?      @map("withdrawn_at") @db.Timestamptz(6)
+
+  user               User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sensitiveInterests UserSensitiveInterest[]
+
+  @@index([userId, purpose])
+  @@map("consents")
+}
+
+/// Culture, faith, identity and language interests chosen privately. The tag id
+/// is encrypted at the application layer; every read is audit-logged; rows are
+/// hard-deleted on removal or when consent is withdrawn.
+model UserSensitiveInterest {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  tagCiphertext String   @map("tag_ciphertext")
+  consentId     String   @map("consent_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  consent Consent @relation(fields: [consentId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_sensitive_interests")
+}
+
+// ---------------------------------------------------------------------------
+// moderation
+// ---------------------------------------------------------------------------
+
+enum ReportTarget {
+  user
+  event
+  community
+  announcement
+
+  @@map("report_target")
+}
+
+enum ReportReason {
+  harassment
+  hate
+  spam
+  fraud
+  safety
+  tag_misuse
+  other
+
+  @@map("report_reason")
+}
+
+enum ReportStatus {
+  open
+  in_review
+  actioned
+  dismissed
+
+  @@map("report_status")
+}
+
+model Report {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  reporterId String       @map("reporter_id") @db.Uuid
+  targetType ReportTarget @map("target_type")
+  targetId   String       @map("target_id") @db.Uuid
+  reason     ReportReason
+  details    String?      @db.VarChar(1000)
+  /// Lower runs first. Hate and safety are 0 (data-model.md, moderation).
+  priority   Int
+  status     ReportStatus @default(open)
+  assignedTo String?      @map("assigned_to") @db.Uuid
+  resolvedAt DateTime?    @map("resolved_at") @db.Timestamptz(6)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  reporter User @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([status, priority, createdAt])
+  @@map("reports")
+}
+
+enum ModerationActionKind {
+  warn
+  remove_content
+  suspend
+  restore
+  dismiss
+
+  @@map("moderation_action_kind")
+}
+
+model ModerationAction {
+  id         String               @id @default(uuid(7)) @db.Uuid
+  reportId   String?              @map("report_id") @db.Uuid
+  targetType ReportTarget         @map("target_type")
+  targetId   String               @map("target_id") @db.Uuid
+  action     ModerationActionKind
+  actorId    String               @map("actor_id") @db.Uuid
+  reason     String               @db.VarChar(1000)
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([targetType, targetId])
+  @@map("moderation_actions")
+}
+
+enum TagRequestStatus {
+  pending
+  approved
+  rejected
+
+  @@map("tag_request_status")
+}
+
+model TagRequest {
+  id            String           @id @default(uuid(7)) @db.Uuid
+  requestedById String           @map("requested_by") @db.Uuid
+  proposedLabel String           @map("proposed_label") @db.VarChar(60)
+  category      TagCategory
+  reason        String?          @db.VarChar(500)
+  status        TagRequestStatus @default(pending)
+  reviewedById  String?          @map("reviewed_by") @db.Uuid
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt])
+  @@map("tag_requests")
+}
+
+// ---------------------------------------------------------------------------
+// notifications (continued)
+// ---------------------------------------------------------------------------
+
+model PushToken {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  token      String   @unique
+  platform   String
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_tokens")
+}

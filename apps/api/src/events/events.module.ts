@@ -1,0 +1,17 @@
+import { Module } from '@nestjs/common';
+import { TaxonomyModule } from '../taxonomy/taxonomy.js';
+import { VenuesModule } from '../venues/venues.js';
+import { EventViews } from './event-views.js';
+import { EventsController } from './events.controller.js';
+import { EventsService } from './events.service.js';
+import { InvitesController, InvitesService } from './invites.js';
+import { ParticipationService } from './participation.service.js';
+import { SeriesMaterializer } from './series-materializer.js';
+
+@Module({
+  imports: [TaxonomyModule, VenuesModule],
+  controllers: [EventsController, InvitesController],
+  providers: [EventsService, EventViews, ParticipationService, SeriesMaterializer, InvitesService],
+  exports: [EventsService, EventViews, SeriesMaterializer],
+})
+export class EventsModule {}

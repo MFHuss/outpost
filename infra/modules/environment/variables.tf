@@ -1,0 +1,364 @@
+# ---------------------------------------------------------------------------
+# Identity of the environment
+# ---------------------------------------------------------------------------
+
+variable "environment" {
+  description = "Environment name. Resources are named outpost-<environment>."
+  type        = string
+
+  validation {
+    condition     = contains(["dev", "staging", "prod"], var.environment)
+    error_message = "environment must be dev, staging or prod."
+  }
+}
+
+variable "vpc_cidr_block" {
+  description = "VPC CIDR block."
+  type        = string
+  default     = "10.40.0.0/16"
+}
+
+# ---------------------------------------------------------------------------
+# App image and services
+# ---------------------------------------------------------------------------
+
+variable "image_tag" {
+  description = "Backend image tag in ECR (CI uses the git SHA)."
+  type        = string
+}
+
+variable "cpu_architecture" {
+  description = "ARM64 or X86_64. Must match how CI builds the image."
+  type        = string
+  default     = "ARM64"
+}
+
+variable "container_working_directory" {
+  description = "Working directory inside the backend image."
+  type        = string
+  default     = "/app/apps/api"
+}
+
+variable "api_port" {
+  description = "Port the API listens on (PORT)."
+  type        = number
+  default     = 3001
+}
+
+variable "api_command" {
+  description = "API container command."
+  type        = list(string)
+  default     = ["node", "dist/main.js"]
+}
+
+variable "worker_command" {
+  description = "Worker container command (SQS consumers and the outbox relay)."
+  type        = list(string)
+  default     = ["node", "dist/worker.js"]
+}
+
+variable "migrate_command" {
+  description = "Migration task command. Runs Prisma migrations; the Prisma config builds the database URL from the DB_* variables. Needs node and the Prisma CLI in the image."
+  type        = list(string)
+  # apps/api/prisma.config.ts builds the database URL from the DB_* variables.
+  default = ["npx", "prisma", "migrate", "deploy"]
+}
+
+variable "api_desired_count" {
+  description = "API task count. Keep 0 until an image exists in ECR and the app secrets have values."
+  type        = number
+  default     = 0
+}
+
+variable "worker_desired_count" {
+  description = "Worker task count. Keep 0 until an image exists in ECR and the app secrets have values."
+  type        = number
+  default     = 0
+}
+
+variable "api_cpu" {
+  description = "API task CPU units."
+  type        = number
+  default     = 256
+}
+
+variable "api_memory" {
+  description = "API task memory (MiB)."
+  type        = number
+  default     = 512
+}
+
+variable "worker_cpu" {
+  description = "Worker task CPU units."
+  type        = number
+  default     = 256
+}
+
+variable "worker_memory" {
+  description = "Worker task memory (MiB)."
+  type        = number
+  default     = 512
+}
+
+variable "log_level" {
+  description = "LOG_LEVEL for the app."
+  type        = string
+  default     = "info"
+}
+
+variable "log_retention_days" {
+  description = "CloudWatch log retention for the app."
+  type        = number
+  default     = 30
+}
+
+variable "container_insights" {
+  description = "Enable ECS Container Insights (extra cost)."
+  type        = bool
+  default     = false
+}
+
+variable "enable_otel_sidecar" {
+  description = "Run the ADOT collector next to the API and worker."
+  type        = bool
+  default     = false
+}
+
+variable "enable_execute_command" {
+  description = "Allow ECS Exec into running tasks."
+  type        = bool
+  default     = false
+}
+
+# ---------------------------------------------------------------------------
+# Edge
+# ---------------------------------------------------------------------------
+
+variable "certificate_arn" {
+  description = "ACM certificate for the API domain. null means HTTP only (no domain yet)."
+  type        = string
+  default     = null
+}
+
+variable "enable_waf" {
+  description = "Attach AWS WAF to the ALB. Off until WAF is verified in the region."
+  type        = bool
+  default     = false
+}
+
+variable "app_url" {
+  description = "Public origin of the web app (APP_URL), used for links in emails. null leaves it unset."
+  type        = string
+  default     = null
+}
+
+variable "email_from" {
+  description = "Verified SES sender for app email (EMAIL_FROM), e.g. hello@example.com. null disables SES sending; the worker then logs emails instead."
+  type        = string
+  default     = null
+}
+
+variable "ops_email" {
+  description = "Where the worker sends operator alerts such as new reports (OPS_EMAIL). Sent through SES from email_from, so it needs email_from too. null leaves it unset."
+  type        = string
+  default     = null
+}
+
+variable "cors_origins" {
+  description = "Web origins allowed by the API (CORS_ORIGINS) and for media uploads."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.cors_origins) > 0
+    error_message = "At least one CORS origin is required."
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Database
+# ---------------------------------------------------------------------------
+
+variable "db_instance_class" {
+  description = "RDS instance class."
+  type        = string
+  default     = "db.t4g.micro"
+}
+
+variable "db_multi_az" {
+  description = "Run a standby database in a second AZ."
+  type        = bool
+  default     = false
+}
+
+variable "db_backup_retention_days" {
+  description = "Automated backup and point-in-time recovery window."
+  type        = number
+  default     = 7
+}
+
+variable "db_skip_final_snapshot" {
+  description = "Skip the final snapshot when the database is destroyed."
+  type        = bool
+  default     = false
+}
+
+variable "db_performance_insights_enabled" {
+  description = "Enable RDS Performance Insights."
+  type        = bool
+  default     = false
+}
+
+# ---------------------------------------------------------------------------
+# Auth
+# ---------------------------------------------------------------------------
+
+variable "cognito_domain_prefix" {
+  description = "Cognito hosted domain prefix (unique per region). null skips the domain."
+  type        = string
+  default     = null
+}
+
+variable "cognito_callback_urls" {
+  description = "OAuth redirect URLs for the web client."
+  type        = list(string)
+}
+
+variable "cognito_logout_urls" {
+  description = "Sign-out redirect URLs."
+  type        = list(string)
+  default     = []
+}
+
+variable "cognito_ses_email" {
+  description = "Verified SES identity for Cognito email (enables EMAIL_OTP). null uses Cognito's built-in sender."
+  type = object({
+    identity_arn     = string
+    from_address     = string
+    reply_to_address = optional(string)
+  })
+  default = null
+}
+
+variable "google_identity_provider" {
+  description = "Google sign-in. null until a Google OAuth client exists."
+  type = object({
+    client_id         = string
+    client_secret_arn = string
+  })
+  default = null
+}
+
+variable "apple_identity_provider" {
+  description = "Sign in with Apple. null until an Apple developer account exists."
+  type = object({
+    services_id            = string
+    team_id                = string
+    key_id                 = string
+    private_key_secret_arn = string
+  })
+  default = null
+}
+
+# ---------------------------------------------------------------------------
+# Async
+# ---------------------------------------------------------------------------
+
+variable "standard_queues" {
+  description = "Standard SQS queues (env var SQS_QUEUE_URL_<NAME>)."
+  type        = list(string)
+  default     = ["identity", "notifications", "platform", "vendors"]
+}
+
+variable "fifo_queues" {
+  description = "FIFO SQS queues (env var SQS_QUEUE_URL_<NAME>)."
+  type        = list(string)
+  default     = ["payments"]
+}
+
+# ---------------------------------------------------------------------------
+# Media
+# ---------------------------------------------------------------------------
+
+variable "enable_media_cdn" {
+  description = "Serve approved media through CloudFront. Without it MEDIA_PUBLIC_BASE_URL is unset and photos cannot be shown."
+  type        = bool
+  default     = true
+}
+
+variable "media_moderation" {
+  description = "Image moderation provider (MEDIA_MODERATION). Only rekognition is valid in AWS; the app refuses none outside a developer machine. Rekognition availability in ca-west-1 is UNVERIFIED."
+  type        = string
+  default     = "rekognition"
+
+  validation {
+    condition     = contains(["rekognition"], var.media_moderation)
+    error_message = "media_moderation must be rekognition (none is only allowed on a developer machine)."
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Field encryption
+# ---------------------------------------------------------------------------
+
+variable "field_key_deletion_window_days" {
+  description = "Days a scheduled deletion of the field encryption KMS key can be cancelled (7 to 30). Data encrypted with a deleted key is lost."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.field_key_deletion_window_days >= 7 && var.field_key_deletion_window_days <= 30
+    error_message = "field_key_deletion_window_days must be between 7 and 30."
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Secrets
+# ---------------------------------------------------------------------------
+
+variable "app_secrets" {
+  description = "App secrets keyed by the env var name the containers read. Terraform creates each secret as outpost/<env>/app/<kebab-name> with no value; set values out of band. consumers lists which services get it (api, worker)."
+  type = map(object({
+    description = string
+    consumers   = list(string)
+  }))
+  # None until a milestone needs one: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET
+  # arrive in M3, SENTRY_DSN when Sentry is set up, EXPO_ACCESS_TOKEN (worker)
+  # if push security is turned on in Expo. An empty secret stops tasks from
+  # starting, so don't declare one before its value exists.
+  default = {}
+
+  validation {
+    condition = alltrue(flatten([
+      for s in values(var.app_secrets) : [for c in s.consumers : contains(["api", "worker"], c)]
+    ]))
+    error_message = "Secret consumers must be api or worker."
+  }
+}
+
+variable "secret_recovery_window_days" {
+  description = "Days a deleted secret can be restored (0 deletes immediately; 7 to 30 otherwise)."
+  type        = number
+  default     = 7
+}
+
+# ---------------------------------------------------------------------------
+# Safety and alerts
+# ---------------------------------------------------------------------------
+
+variable "deletion_protection" {
+  description = "Deletion protection on the database, user pool and load balancer."
+  type        = bool
+  default     = true
+}
+
+variable "force_destroy" {
+  description = "Allow destroying the ECR repository and media bucket with contents in them. Only for throwaway environments."
+  type        = bool
+  default     = false
+}
+
+variable "alert_email" {
+  description = "Email address subscribed to the alerts topic (needs confirming by email). null for none."
+  type        = string
+  default     = null
+}

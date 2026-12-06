@@ -1,0 +1,217 @@
+# Offline tests with a mocked AWS provider: no account or credentials needed.
+# They catch planning errors that `terraform validate` cannot (for example
+# for_each over values only known after apply) and check key wiring.
+#
+#   cd infra/modules/environment && terraform init && terraform test
+
+mock_provider "aws" {
+  mock_data "aws_availability_zones" {
+    defaults = {
+      names = ["ca-west-1a", "ca-west-1b", "ca-west-1c"]
+    }
+  }
+
+  mock_data "aws_region" {
+    defaults = {
+      region = "ca-west-1"
+    }
+  }
+
+  mock_data "aws_caller_identity" {
+    defaults = {
+      account_id = "123456789012"
+    }
+  }
+
+  mock_data "aws_partition" {
+    defaults = {
+      partition = "aws"
+    }
+  }
+
+  mock_data "aws_iam_policy_document" {
+    defaults = {
+      json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    }
+  }
+
+  # Mocks generate random strings; give ARN attributes a valid shape where the
+  # provider validates them.
+  mock_resource "aws_sns_topic" {
+    defaults = {
+      arn = "arn:aws:sns:ca-west-1:123456789012:outpost-test-alerts"
+    }
+  }
+
+  mock_resource "aws_kms_key" {
+    defaults = {
+      arn = "arn:aws:kms:ca-west-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+    }
+  }
+
+  mock_resource "aws_iam_role" {
+    defaults = {
+      arn = "arn:aws:iam::123456789012:role/outpost-test"
+    }
+  }
+
+  mock_resource "aws_lb" {
+    defaults = {
+      arn      = "arn:aws:elasticloadbalancing:ca-west-1:123456789012:loadbalancer/app/outpost-test/0123456789abcdef"
+      dns_name = "outpost-test-123.ca-west-1.elb.amazonaws.com"
+    }
+  }
+
+  mock_resource "aws_lb_target_group" {
+    defaults = {
+      arn = "arn:aws:elasticloadbalancing:ca-west-1:123456789012:targetgroup/outpost-test-api/0123456789abcdef"
+    }
+  }
+
+  mock_resource "aws_ecs_cluster" {
+    defaults = {
+      arn = "arn:aws:ecs:ca-west-1:123456789012:cluster/outpost-test"
+    }
+  }
+
+  mock_resource "aws_ecs_task_definition" {
+    defaults = {
+      arn = "arn:aws:ecs:ca-west-1:123456789012:task-definition/outpost-test:1"
+    }
+  }
+
+  mock_resource "aws_db_instance" {
+    defaults = {
+      address = "outpost-test.example.ca-west-1.rds.amazonaws.com"
+      port    = 5432
+      db_name = "outpost"
+      master_user_secret = [{
+        secret_arn    = "arn:aws:secretsmanager:ca-west-1:123456789012:secret:rds!db-test"
+        secret_status = "active"
+        kms_key_id    = "alias/aws/secretsmanager"
+      }]
+    }
+  }
+}
+
+variables {
+  environment           = "dev"
+  image_tag             = "test"
+  cors_origins          = ["http://localhost:3000"]
+  cognito_callback_urls = ["http://localhost:3000/auth/callback"]
+}
+
+# Plan with unknown values: fails if any count or for_each depends on
+# something only known after apply.
+run "plans_with_defaults" {
+  command = plan
+
+  assert {
+    condition     = length(module.queues.queue_urls) == 5
+    error_message = "Expected five queues (identity, notifications, platform, vendors, payments)."
+  }
+}
+
+run "plans_with_all_options" {
+  command = plan
+
+  variables {
+    certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
+    enable_waf            = true
+    enable_otel_sidecar   = true
+    cognito_domain_prefix = "outpost-test"
+    alert_email           = "alerts@example.com"
+    email_from            = "hello@example.com"
+    ops_email             = "ops@example.com"
+    cognito_ses_email = {
+      identity_arn = "arn:aws:ses:ca-west-1:123456789012:identity/example.com"
+      from_address = "no-reply@example.com"
+    }
+    google_identity_provider = {
+      client_id         = "test.apps.googleusercontent.com"
+      client_secret_arn = "arn:aws:secretsmanager:ca-west-1:123456789012:secret:outpost/dev/idp/google"
+    }
+    apple_identity_provider = {
+      services_id            = "com.example.outpost.signin"
+      team_id                = "TEAMID"
+      key_id                 = "KEYID"
+      private_key_secret_arn = "arn:aws:secretsmanager:ca-west-1:123456789012:secret:outpost/dev/idp/apple"
+    }
+  }
+
+  assert {
+    condition     = length(module.waf) == 1
+    error_message = "WAF should be created when enable_waf is true."
+  }
+
+  assert {
+    condition     = local.shared_config["OPS_EMAIL"] == "ops@example.com" && local.shared_config["EMAIL_FROM"] == "hello@example.com"
+    error_message = "OPS_EMAIL or EMAIL_FROM is not passed to the containers."
+  }
+}
+
+run "applies_and_wires_environment" {
+  command = apply
+
+  assert {
+    condition     = output.api_url == "http://${module.alb.dns_name}"
+    error_message = "Without a certificate the API URL should be plain HTTP."
+  }
+
+  assert {
+    condition     = contains(keys(local.shared_config), "SQS_QUEUE_URL_IDENTITY") && contains(keys(local.shared_config), "SQS_QUEUE_URL_PAYMENTS")
+    error_message = "Queue URL env vars are missing."
+  }
+
+  assert {
+    condition     = local.shared_config["AUTH_MODE"] == "cognito" && local.shared_config["APP_ENV"] == "dev"
+    error_message = "AUTH_MODE or APP_ENV is wrong."
+  }
+
+  assert {
+    condition     = length(module.waf) == 0
+    error_message = "WAF must be off by default."
+  }
+
+  assert {
+    condition     = !contains(keys(local.shared_config), "OPS_EMAIL") && !contains(keys(local.shared_config), "S3_ENDPOINT")
+    error_message = "OPS_EMAIL must be unset by default, and S3_ENDPOINT never set in AWS."
+  }
+
+  # Photos: served from CloudFront's root (origin path /public), moderated by Rekognition.
+  assert {
+    condition     = local.shared_config["MEDIA_PUBLIC_BASE_URL"] == "https://${module.media.cdn_domain_name}" && local.shared_config["MEDIA_MODERATION"] == "rekognition"
+    error_message = "MEDIA_PUBLIC_BASE_URL or MEDIA_MODERATION is wrong."
+  }
+
+  assert {
+    condition     = contains(flatten([for s in data.aws_iam_policy_document.worker.statement : tolist(s.actions)]), "rekognition:DetectModerationLabels")
+    error_message = "The worker policy must allow rekognition:DetectModerationLabels."
+  }
+
+  # Field encryption (ADR 0008).
+  assert {
+    condition     = aws_kms_key.fields.enable_key_rotation && aws_kms_alias.fields.name == "alias/outpost-dev-fields"
+    error_message = "The field encryption key must exist with rotation on and alias alias/outpost-dev-fields."
+  }
+
+  assert {
+    condition     = local.shared_config["FIELD_ENCRYPTION"] == "kms" && local.shared_config["FIELD_ENCRYPTION_KEY_ID"] == aws_kms_key.fields.arn
+    error_message = "FIELD_ENCRYPTION or FIELD_ENCRYPTION_KEY_ID is wrong."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.api.statement :
+      contains(tolist(s.actions), "kms:Decrypt") && contains(tolist(s.actions), "kms:Encrypt") && anytrue([
+        for c in s.condition : c.variable == "kms:EncryptionContext:purpose" && contains(tolist(c.values), "sensitive_interests")
+      ])
+    ])
+    error_message = "The API policy must allow kms:Encrypt and kms:Decrypt limited to the sensitive_interests encryption context."
+  }
+
+  assert {
+    condition     = !contains(flatten([for s in data.aws_iam_policy_document.worker.statement : tolist(s.actions)]), "kms:Decrypt")
+    error_message = "The worker must not be able to decrypt fields."
+  }
+}

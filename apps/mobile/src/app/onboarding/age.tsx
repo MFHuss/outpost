@@ -1,0 +1,143 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import { useRef, useState } from 'react';
+import { StyleSheet, TextInput, View } from 'react-native';
+import { t, tDynamic } from '@outpost/i18n';
+import { Button } from '@/components/button';
+import { Notice } from '@/components/notice';
+import { OnboardingShell } from '@/components/onboarding-shell';
+import { Text } from '@/components/text';
+import { TextField } from '@/components/text-field';
+import { api, errorCode, unwrap } from '@/lib/api';
+import { parseDob } from '@/lib/date-of-birth';
+import { keys } from '@/lib/queries';
+import { clearSession } from '@/lib/session';
+import { space } from '@/lib/theme';
+
+/** Screen 1.4. The API applies the 18+ rule (ADR 0011); under 18 removes the account. */
+export default function AgeStep() {
+  const router = useRouter();
+  const qc = useQueryClient();
+  const [year, setYear] = useState('');
+  const [month, setMonth] = useState('');
+  const [day, setDay] = useState('');
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const monthRef = useRef<TextInput>(null);
+  const dayRef = useRef<TextInput>(null);
+
+  async function submit() {
+    const dob = parseDob({ year, month, day });
+    if (!dob.ok) {
+      setFieldError(tDynamic(dob.error));
+      return;
+    }
+    setFieldError(null);
+    setError(null);
+    setPending(true);
+    try {
+      const result = await unwrap(
+        api.POST('/v1/onboarding/date-of-birth', { body: { dateOfBirth: dob.value } }),
+      );
+      if (result.status === 'not_yet') {
+        // The account is gone; leave for the public screen first, then drop the session.
+        router.replace('/not-yet');
+        await clearSession();
+        qc.clear();
+        return;
+      }
+      await qc.invalidateQueries({ queryKey: keys.me });
+      router.replace('/onboarding/profile');
+    } catch (e) {
+      if (errorCode(e) === 'already_onboarded') {
+        await qc.invalidateQueries({ queryKey: keys.me });
+        router.replace('/');
+        return;
+      }
+      setError(t('errors.generic'));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <OnboardingShell
+      step={1}
+      title={t('onboarding.age.title')}
+      body={t('onboarding.age.body')}
+      footer={
+        <Button
+          size="lg"
+          block
+          label={t('onboarding.age.submit')}
+          loading={pending}
+          onPress={submit}
+        />
+      }
+    >
+      <Notice tone="danger" message={error} />
+      <View accessibilityRole="none" style={styles.group}>
+        <Text variant="smallStrong">{t('onboarding.age.label')}</Text>
+        <View style={styles.row}>
+          <View style={styles.year}>
+            <TextField
+              label={t('onboarding.age.year')}
+              value={year}
+              onChangeText={(v) => {
+                setYear(v.replace(/\D/g, ''));
+                if (v.length === 4) monthRef.current?.focus();
+              }}
+              keyboardType="number-pad"
+              maxLength={4}
+              placeholder="1990"
+              autoComplete="birthdate-year"
+              autoFocus
+            />
+          </View>
+          <View style={styles.part}>
+            <TextField
+              ref={monthRef}
+              label={t('onboarding.age.month')}
+              value={month}
+              onChangeText={(v) => {
+                setMonth(v.replace(/\D/g, ''));
+                if (v.length === 2) dayRef.current?.focus();
+              }}
+              keyboardType="number-pad"
+              maxLength={2}
+              placeholder="MM"
+              autoComplete="birthdate-month"
+            />
+          </View>
+          <View style={styles.part}>
+            <TextField
+              ref={dayRef}
+              label={t('onboarding.age.day')}
+              value={day}
+              onChangeText={(v) => setDay(v.replace(/\D/g, ''))}
+              keyboardType="number-pad"
+              maxLength={2}
+              placeholder="DD"
+              autoComplete="birthdate-day"
+              returnKeyType="done"
+              onSubmitEditing={submit}
+            />
+          </View>
+        </View>
+        {fieldError ? (
+          <Text variant="smallStrong" tone="danger" accessibilityLiveRegion="polite">
+            {fieldError}
+          </Text>
+        ) : null}
+      </View>
+    </OnboardingShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  group: { gap: space[3] },
+  row: { flexDirection: 'row', gap: space[3] },
+  year: { flex: 1.4 },
+  part: { flex: 1 },
+});

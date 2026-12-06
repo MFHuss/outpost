@@ -1,0 +1,463 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { MessageKey } from '@outpost/i18n';
+import { buildIcs } from '../common/ics.js';
+import { ENV, type Env } from '../config/env.js';
+import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
+import { eventEmail, plainEmail } from '../notifications/email-templates.js';
+import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
+import { t } from '@outpost/i18n';
+import {
+  NotificationsService,
+  type NotificationKind,
+} from '../notifications/notifications.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+type Pref =
+  | 'join_requests'
+  | 'request_results'
+  | 'event_changes'
+  | 'reminders'
+  | 'invites'
+  | 'social'
+  | 'community_events'
+  | 'after_event'
+  | 'always';
+
+const eventWithPlace = {
+  venue: { select: { name: true, address: true } },
+} as const;
+
+type EventRow = Awaited<ReturnType<Notifier['loadEvent']>>;
+
+/**
+ * Turns domain messages into inbox items and emails (screen 8.2 and section 13
+ * of the screen inventory), plus push to the mobile app. One preference per
+ * kind covers email and push; the inbox always gets the item.
+ */
+@Injectable()
+export class Notifier {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+    @Inject(EMAIL_SENDER) private readonly email: EmailSender,
+    @Inject(ENV) private readonly env: Env,
+    @Inject(PUSH_SENDER) private readonly push: PushSender,
+  ) {}
+
+  loadEvent(eventId: string) {
+    return this.prisma.event.findUniqueOrThrow({ where: { id: eventId }, include: eventWithPlace });
+  }
+
+  private url(path: string) {
+    return new URL(path, this.env.APP_URL).toString();
+  }
+
+  private async wants(userId: string, pref: Pref) {
+    if (pref === 'always') return true;
+    const s = await this.prisma.userSettings.findUnique({ where: { userId } });
+    return (s?.notificationPrefs as Record<string, boolean> | undefined)?.[pref] !== false;
+  }
+
+  private ics(event: EventRow, opts: { withPlace: boolean; cancelled?: boolean }) {
+    return {
+      filename: 'event.ics',
+      contentType: 'text/calendar; method=' + (opts.cancelled ? 'CANCEL' : 'PUBLISH'),
+      content: buildIcs({
+        uid: `${event.id}@outpost`,
+        title: event.title,
+        startsAt: event.startsAt,
+        endsAt: event.endsAt,
+        location: opts.withPlace ? `${event.venue.name}, ${event.venue.address}` : undefined,
+        url: this.url(`/e/${event.slug}`),
+        sequence: Math.floor(event.updatedAt.getTime() / 1000),
+        cancelled: opts.cancelled,
+      }),
+    };
+  }
+
+  private async notify(opts: {
+    userId: string;
+    kind?: NotificationKind;
+    pref: Pref;
+    event: EventRow;
+    subjectKey: MessageKey;
+    bodyKeys: { key: MessageKey; vars?: Record<string, string> }[];
+    withPlace: boolean;
+    attachIcs?: 'publish' | 'cancel';
+    extra?: {
+      personName?: string;
+      when?: '24h' | '2h';
+      communitySlug?: string;
+      communityName?: string;
+    };
+    /** Inbox and push, no email (community posts, after-event prompts). */
+    pushOnly?: boolean;
+  }) {
+    const { event } = opts;
+    if (opts.kind) {
+      await this.notifications.create(this.prisma, opts.userId, opts.kind, {
+        eventSlug: event.slug,
+        eventTitle: event.title,
+        startsAt: event.startsAt.toISOString(),
+        ...opts.extra,
+      });
+    }
+    if (!(await this.wants(opts.userId, opts.pref))) return;
+    const user = await this.prisma.user.findUnique({ where: { id: opts.userId } });
+    if (!user || user.status !== 'active') return;
+    const vars = { title: event.title, ...opts.bodyKeys[0]?.vars };
+    await this.push.send(opts.userId, {
+      title: t(opts.subjectKey, vars),
+      body: opts.bodyKeys[0] ? t(opts.bodyKeys[0].key, vars) : '',
+      path: `/e/${event.slug}`,
+    });
+    if (opts.pushOnly) return;
+    await this.email.send(
+      eventEmail({
+        to: user.email,
+        subjectKey: opts.subjectKey,
+        bodyKeys: opts.bodyKeys,
+        event: {
+          title: event.title,
+          startsAt: event.startsAt,
+          timezone: event.timezone,
+          place: opts.withPlace ? `${event.venue.name}, ${event.venue.address}` : undefined,
+          url: this.url(`/e/${event.slug}`),
+        },
+        settingsUrl: this.url('/you/settings'),
+        attachments: opts.attachIcs
+          ? [this.ics(event, { withPlace: opts.withPlace, cancelled: opts.attachIcs === 'cancel' })]
+          : undefined,
+      }),
+    );
+  }
+
+  private placeVisibleTo(event: EventRow, status: string) {
+    return event.locationReveal === 'public' || status === 'going';
+  }
+
+  async participationRequested(participationId: string) {
+    const p = await this.prisma.participation.findUniqueOrThrow({
+      where: { id: participationId },
+      include: { user: { include: { profile: true } } },
+    });
+    if (p.status !== 'requested') return;
+    const event = await this.loadEvent(p.eventId);
+    const name = p.user.profile?.displayName ?? '';
+    await this.notify({
+      userId: event.hostUserId,
+      kind: 'join_request',
+      pref: 'join_requests',
+      event,
+      subjectKey: 'email.requestReceived.subject',
+      bodyKeys: [
+        { key: 'email.requestReceived.body', vars: { name } },
+        ...(p.requestNote
+          ? [{ key: 'email.requestReceived.note' as const, vars: { note: p.requestNote } }]
+          : []),
+      ],
+      withPlace: true,
+      extra: { personName: name },
+    });
+  }
+
+  async participationDecided(participationId: string, approved: boolean) {
+    const p = await this.prisma.participation.findUniqueOrThrow({ where: { id: participationId } });
+    const event = await this.loadEvent(p.eventId);
+    await this.notify({
+      userId: p.userId,
+      kind: approved ? 'request_approved' : 'request_declined',
+      pref: 'request_results',
+      event,
+      subjectKey: approved ? 'email.requestApproved.subject' : 'email.requestDeclined.subject',
+      bodyKeys: [{ key: approved ? 'email.requestApproved.body' : 'email.requestDeclined.body' }],
+      withPlace: approved,
+      attachIcs: approved ? 'publish' : undefined,
+    });
+  }
+
+  /** "You're in" with a calendar file. Always sent: it's the receipt for joining. */
+  async participationJoined(participationId: string) {
+    const p = await this.prisma.participation.findUniqueOrThrow({ where: { id: participationId } });
+    if (p.status !== 'going') return;
+    const event = await this.loadEvent(p.eventId);
+    await this.notify({
+      userId: p.userId,
+      pref: 'always',
+      event,
+      subjectKey: 'email.joined.subject',
+      bodyKeys: [{ key: 'email.joined.body' }, { key: 'email.joined.calendar' }],
+      withPlace: true,
+      attachIcs: 'publish',
+    });
+  }
+
+  async eventCancelled(eventId: string) {
+    const event = await this.loadEvent(eventId);
+    const people = await this.prisma.participation.findMany({
+      where: { eventId, status: { in: ['going', 'requested'] } },
+    });
+    for (const p of people) {
+      await this.notify({
+        userId: p.userId,
+        kind: 'event_cancelled',
+        pref: 'event_changes',
+        event,
+        subjectKey: 'email.eventCancelled.subject',
+        bodyKeys: [
+          { key: 'email.eventCancelled.body' },
+          ...(event.cancelReason
+            ? [
+                {
+                  key: 'email.eventCancelled.reason' as const,
+                  vars: { reason: event.cancelReason },
+                },
+              ]
+            : []),
+        ],
+        withPlace: this.placeVisibleTo(event, p.status),
+        attachIcs: p.status === 'going' ? 'cancel' : undefined,
+      });
+    }
+  }
+
+  async eventChanged(eventId: string) {
+    const event = await this.loadEvent(eventId);
+    const going = await this.prisma.participation.findMany({ where: { eventId, status: 'going' } });
+    for (const p of going) {
+      await this.notify({
+        userId: p.userId,
+        kind: 'event_changed',
+        pref: 'event_changes',
+        event,
+        subjectKey: 'email.eventChanged.subject',
+        bodyKeys: [{ key: 'email.eventChanged.body' }],
+        withPlace: true,
+        attachIcs: 'publish',
+      });
+    }
+  }
+
+  async reminder(eventId: string, when: '24h' | '2h') {
+    const event = await this.loadEvent(eventId);
+    if (!['open', 'confirmed'].includes(event.status)) return;
+    const going = await this.prisma.participation.findMany({ where: { eventId, status: 'going' } });
+    const key = when === '24h' ? 'reminder24h' : 'reminder2h';
+    for (const p of going) {
+      await this.notify({
+        userId: p.userId,
+        kind: 'reminder',
+        pref: 'reminders',
+        event,
+        subjectKey: `email.${key}.subject`,
+        bodyKeys: [{ key: `email.${key}.body` }],
+        withPlace: true,
+        extra: { when },
+      });
+    }
+  }
+
+  /** Notifications about people or communities rather than one event. */
+  private async notifyPlain(opts: {
+    userId: string;
+    kind: NotificationKind;
+    pref: Pref;
+    payload: {
+      personName?: string;
+      personUsername?: string;
+      communitySlug?: string;
+      communityName?: string;
+      eventSlug?: string;
+      eventTitle?: string;
+    };
+    subjectKey: MessageKey;
+    bodyKey: MessageKey;
+    vars: Record<string, string>;
+    link: { path: string; labelKey: MessageKey };
+    email?: boolean;
+  }) {
+    await this.notifications.create(this.prisma, opts.userId, opts.kind, opts.payload);
+    if (!(await this.wants(opts.userId, opts.pref))) return;
+    const user = await this.prisma.user.findUnique({ where: { id: opts.userId } });
+    if (!user || user.status !== 'active') return;
+    await this.push.send(opts.userId, {
+      title: t(opts.subjectKey, opts.vars),
+      body: t(opts.bodyKey, opts.vars),
+      path: opts.link.path,
+    });
+    if (opts.email === false) return;
+    await this.email.send(
+      plainEmail({
+        to: user.email,
+        subject: t(opts.subjectKey, opts.vars),
+        paragraphs: [t(opts.bodyKey, opts.vars)],
+        link: { label: t(opts.link.labelKey), url: this.url(opts.link.path) },
+        settingsUrl: this.url('/you/settings'),
+      }),
+    );
+  }
+
+  private async personName(userId: string) {
+    const p = await this.prisma.profile.findUnique({ where: { userId } });
+    return { name: p?.displayName ?? '', username: p?.username ?? '' };
+  }
+
+  /** "Sam saved you" (a friend request), or "You and Sam are now friends". */
+  async personSaved(saverId: string, savedId: string, friends: boolean) {
+    const saver = await this.personName(saverId);
+    await this.notifyPlain({
+      userId: savedId,
+      kind: friends ? 'new_friend' : 'saved_you',
+      pref: 'social',
+      payload: { personName: saver.name, personUsername: saver.username },
+      subjectKey: friends ? 'email.newFriend.subject' : 'email.savedYou.subject',
+      bodyKey: friends ? 'email.newFriend.body' : 'email.savedYou.body',
+      vars: { name: saver.name },
+      link: { path: `/u/${saver.username}`, labelKey: 'email.viewProfile' },
+    });
+    if (friends) {
+      const saved = await this.personName(savedId);
+      await this.notifications.create(this.prisma, saverId, 'new_friend', {
+        personName: saved.name,
+        personUsername: saved.username,
+      });
+    }
+  }
+
+  async invited(inviteId: string) {
+    const invite = await this.prisma.eventInvite.findUnique({ where: { id: inviteId } });
+    if (!invite || invite.status !== 'sent') return;
+    const from = await this.personName(invite.fromUserId);
+    const event = await this.loadEvent(invite.eventId);
+    if (!['open', 'confirmed'].includes(event.status)) return;
+    await this.notify({
+      userId: invite.toUserId,
+      kind: 'invited',
+      pref: 'invites',
+      event,
+      subjectKey: 'email.invited.subject',
+      bodyKeys: [{ key: 'email.invited.body', vars: { name: from.name } }],
+      withPlace: event.locationReveal === 'public',
+      extra: { personName: from.name },
+    });
+  }
+
+  /** New event from a community you follow: inbox and push, never email (screen-inventory.md, 13). */
+  async communityEvent(eventId: string) {
+    const event = await this.loadEvent(eventId);
+    if (!event.communityId || !['open', 'confirmed'].includes(event.status)) return;
+    const community = await this.prisma.community.findUnique({ where: { id: event.communityId } });
+    if (!community || community.status !== 'active') return;
+    const members = await this.prisma.communityMember.findMany({
+      where: { communityId: community.id, status: 'active', userId: { not: event.hostUserId } },
+    });
+    for (const m of members) {
+      await this.notify({
+        userId: m.userId,
+        kind: 'community_event',
+        pref: 'community_events',
+        event,
+        subjectKey: 'email.communityEvent.subject',
+        bodyKeys: [{ key: 'email.communityEvent.body', vars: { community: community.name } }],
+        withPlace: false,
+        extra: { communitySlug: community.slug, communityName: community.name },
+        pushOnly: true,
+      });
+    }
+  }
+
+  async communityRequested(communityId: string, userId: string) {
+    const community = await this.prisma.community.findUnique({ where: { id: communityId } });
+    if (!community) return;
+    const who = await this.personName(userId);
+    const hosts = await this.prisma.communityMember.findMany({
+      where: { communityId, status: 'active', role: { in: ['owner', 'host'] } },
+    });
+    for (const h of hosts) {
+      await this.notifyPlain({
+        userId: h.userId,
+        kind: 'community_request',
+        pref: 'join_requests',
+        payload: {
+          personName: who.name,
+          personUsername: who.username,
+          communitySlug: community.slug,
+          communityName: community.name,
+        },
+        subjectKey: 'email.communityRequest.subject',
+        bodyKey: 'email.communityRequest.body',
+        vars: { name: who.name, community: community.name },
+        link: { path: `/c/${community.slug}/members`, labelKey: 'email.viewCommunity' },
+      });
+    }
+  }
+
+  async communityApproved(communityId: string, userId: string) {
+    const community = await this.prisma.community.findUnique({ where: { id: communityId } });
+    if (!community) return;
+    await this.notifyPlain({
+      userId,
+      kind: 'community_approved',
+      pref: 'request_results',
+      payload: { communitySlug: community.slug, communityName: community.name },
+      subjectKey: 'email.communityApproved.subject',
+      bodyKey: 'email.communityApproved.body',
+      vars: { community: community.name },
+      link: { path: `/c/${community.slug}`, labelKey: 'email.viewCommunity' },
+    });
+  }
+
+  /** After an event: "Would you go again?" and "Save people you met" (screens 4.13, 7.2). */
+  async afterEvent(eventId: string) {
+    const event = await this.loadEvent(eventId);
+    const attendees = await this.prisma.participation.findMany({
+      where: { eventId, status: 'attended' },
+    });
+    for (const a of attendees) {
+      await this.notify({
+        userId: a.userId,
+        kind: 'after_event',
+        pref: 'after_event',
+        event,
+        subjectKey: 'email.afterEvent.subject',
+        bodyKeys: [{ key: 'email.afterEvent.body' }],
+        withPlace: false,
+        pushOnly: true,
+      });
+    }
+  }
+
+  async warning(userId: string) {
+    await this.notifyPlain({
+      userId,
+      kind: 'warning',
+      pref: 'always',
+      payload: {},
+      subjectKey: 'email.warning.subject',
+      bodyKey: 'email.warning.body',
+      vars: {},
+      link: { path: '/help/guidelines', labelKey: 'email.viewGuidelines' },
+    });
+  }
+
+  /** Operators hear about every report by email, so nothing waits on someone opening the console. */
+  async reportFiled(reportId: string) {
+    const report = await this.prisma.report.findUnique({ where: { id: reportId } });
+    if (!report || !this.env.OPS_EMAIL) return;
+    await this.email.send(
+      plainEmail({
+        to: this.env.OPS_EMAIL,
+        subject: t('email.reportFiled.subject', {
+          reason: report.reason,
+          target: report.targetType,
+        }),
+        paragraphs: [
+          t('email.reportFiled.body', { reason: report.reason, target: report.targetType }),
+          ...(report.details ? [report.details] : []),
+        ],
+        link: { label: t('email.viewQueue'), url: this.url('/admin') },
+        settingsUrl: this.url('/admin'),
+      }),
+    );
+  }
+}

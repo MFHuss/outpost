@@ -1,0 +1,52 @@
+import { StyleSheet, View } from 'react-native';
+import { colors, radius, space } from '@/lib/theme';
+import { Text } from './text';
+
+type Tone = 'danger' | 'neutral' | 'success';
+
+const surfaces: Record<Tone, string> = {
+  danger: colors.dangerSurface,
+  neutral: colors.surfaceMuted,
+  success: colors.successSurface,
+};
+
+/** A short status or error line. Announced to screen readers when it appears. */
+export function Notice({
+  message,
+  detail,
+  tone = 'neutral',
+}: {
+  message?: string | null;
+  detail?: string | null;
+  tone?: Tone;
+}) {
+  if (!message) return null;
+  return (
+    <View
+      accessibilityRole={tone === 'danger' ? 'alert' : 'text'}
+      accessibilityLiveRegion="polite"
+      style={[styles.box, { backgroundColor: surfaces[tone] }]}
+    >
+      <Text
+        variant="bodyStrong"
+        tone={tone === 'danger' ? 'danger' : tone === 'success' ? 'success' : 'default'}
+      >
+        {message}
+      </Text>
+      {detail ? (
+        <Text variant="small" tone="muted">
+          {detail}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  box: {
+    borderRadius: radius.md,
+    paddingHorizontal: space[4],
+    paddingVertical: space[3],
+    gap: space[1],
+  },
+});

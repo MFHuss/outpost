@@ -1,0 +1,132 @@
+# Build plan
+
+*Last updated 2026-09-30. Status: **M0, M1 and most of M2 written and running locally; nothing deployed yet** (see [Progress](#progress)).*
+
+## Before or alongside M0 (accounts that take time)
+
+- [ ] Stripe account with Connect enabled (platform review can take a while)
+- [ ] AWS Organization: `outpost-dev`, `outpost-staging`, `outpost-prod`; apply for AWS Activate credits (the self-serve tier is about US$1,000)
+- [ ] Apple Developer ($99/yr) and Google Play ($25); a company account needs a D-U-N-S number
+- [ ] Domain, plus a quick trademark search before the name is used publicly
+- [ ] **Public GitHub repo** ([ADR 0015](adr/0015-public-repository.md)): `.gitignore` keeps `private/` out (checked with `git check-ignore` on 2026-09-30); `LICENSE` (all rights reserved) and `SECURITY.md` written. Still to do: create the GitHub repository, make the first commit and push, turn on secret scanning, push protection and private vulnerability reporting (`SECURITY.md` points to it)
+- [ ] Vercel **Pro** plan (Hobby does not allow commercial use)
+- [ ] Verify in the AWS console: SES, WAF and Rekognition in **ca-west-1** (Cognito and EventBridge Scheduler verified 2026-09-29)
+- [ ] Verify: Stripe Connect requirements in Canada and how long captured funds take to become available (needed before M3; hold windows verified 2026-09-29)
+
+## Progress
+
+*As of 2026-09-30.* Everything below runs locally with no cloud accounts. Nothing is deployed.
+
+**M0 Foundations**
+- [x] Turborepo + pnpm monorepo; TypeScript 6 (7.0 is too new for typescript-eslint), ESLint 9 (10 is too new for the Next.js plugins), Prettier
+- [x] CI in `.github/workflows/ci.yml`: format, build, lint, typecheck, unit tests, API end-to-end tests on a Postgres service, copy check, OpenAPI drift check, Storybook build, Vale, gitleaks, and an arm64 image build (no push yet)
+- [x] Terraform in `infra/`: bootstrap (state bucket, GitHub OIDC roles), modules and dev / staging / prod roots. Passes `fmt`, `validate`, tflint and offline `terraform test` runs with a mocked provider. **Not applied:** it needs the AWS account. See [infra/README.md](../infra/README.md) for the first-time setup order.
+- [x] `design-tokens` (Style Dictionary): CSS variables, a Tailwind v4 theme and a JS object for NativeWind later. A test checks WCAG AA contrast for every text/background pair in use; it caught the green badge at 4.49:1, since fixed.
+- [x] Storybook with the event card, buttons, spots progress bar and person chip, using Calgary sample content
+- [ ] Storybook published (needs hosting; CI keeps each build as an artifact for now)
+- [ ] `terraform apply` builds dev from scratch (needs the AWS account)
+
+**M1 Walking skeleton (web)**
+- [x] NestJS API: Cognito JWT verification, users created as `pending_onboarding` on first request, 18+ check with account removal ([ADR 0011](adr/0011-age-gate-in-the-api.md)), profile set-up, age waitlist, health check, OpenAPI document
+- [x] Prisma schema and first migration: `users`, `user_roles`, `profiles`, `age_waitlist`, `outbox_messages`, `audit_log` (append-only by trigger); `citext` and PostGIS enabled
+- [x] Worker: outbox relay (`FOR UPDATE SKIP LOCKED`, retry with an attempt limit) and SQS consumers; deletes the Cognito user after a failed age check
+- [x] Web: screens 1.1, 1.4 (with the under-18 branch) and 1.5, plus a Home stub that greets the person by name. Session handling per [ADR 0016](adr/0016-web-session-handling.md) (proposed).
+- [x] OpenTelemetry wiring (off unless an OTLP endpoint is set); structured JSON logs with tokens redacted
+- [x] Container image (`apps/api/Dockerfile`), tested locally for the API and for `prisma migrate deploy`
+- [ ] Sentry (needs an account)
+- [ ] Screens 1.2 and 1.3 on Cognito managed login (needs the user pool)
+- [ ] Mobile shell: M1 lists web and mobile, but [ADR 0010](adr/0010-web-first-through-m3.md) puts mobile in M3b. Not started; see [open questions](open-questions.md).
+- [ ] Deployed to dev and signed up end to end on AWS
+
+**M2 Events core (web)**
+- [x] Data: cities, the draft tag taxonomy (107 tags), venues with PostGIS, events, series, participations, notifications, scheduled jobs; seed data for Calgary
+- [x] Hosting: create (5.1 to 5.6 on one page), edit (5.10), publish, cancel, manage with join requests (5.8, 5.9), invite links, weekly and every-2-weeks series with pause (5.12)
+- [x] Joining: "Count me in", ask to join with a note, leave; capacity checked under a row lock (an end-to-end test fires 6 joins at a 2-spot event)
+- [x] Event page (4.1, 11.2) signed in or out, with the place hidden until someone's in when the host asks; who's going (4.12); share (4.11); link-preview image; add to calendar
+- [x] Explore (3.1 to 3.4): search, date filters, near me, interest clusters, "Find your people"
+- [x] Plans (8.1), notifications inbox (8.2), onboarding steps 1.6 and 1.7, edit profile (9.1), email settings (9.3)
+- [x] Emails with calendar files (You're in, requests, changes, cancellations, reminders) through SES, or written to files locally
+- [x] Reminders and completion through scheduled jobs ([ADR 0017](adr/0017-scheduled-jobs.md), proposed); 17 end-to-end tests
+- [x] Photos (ADR 0018, proposed): avatars (1.5, 9.1), event and community covers; direct upload to S3 (MinIO locally), moderated by Rekognition in the worker before anyone sees them
+- [x] Series edits (5.12): change the time and length of all upcoming dates
+- [x] Account deletion (9.8): purges personal data, anonymises history, cancels upcoming hosted events (ADR 0019, proposed)
+- [x] Help and safety (9.9) and draft community guidelines; terms, privacy and refund policy still need a lawyer
+- [~] Map view (3.5): built with MapLibre, shown only when a map style URL is configured; otherwise Explore groups events by area
+- [ ] Private places (a home address) for events: the field encryption from ADR 0008 now exists (used for private interests), but private places aren't built
+- [ ] Google Places search (needs an API key; the interface and client are written) and SES sending (needs a verified sender)
+
+**M3 Payments**: not started. Needs the tax decision before its first migration, and a Stripe account.
+
+**M3b Mobile**
+- [x] Expo app (`apps/mobile`, [mobile.md](architecture/mobile.md)): onboarding, Home, Explore, event page with joining, Plans, inbox, profile and settings; push tokens registered with the API, sent through Expo's push service
+- [ ] Store builds, deep links on real domains, and the M3 and M4 screens
+
+**M4 Social** (API and web; mobile not yet)
+- [x] Saves and friendships, blocks, muted inviters, crews, "open to plans" (2.2, 7.1 to 7.4, 9.7, 10.2)
+- [x] Communities: create, follow (privately too), request to join, members, hosts, announcements, related communities (6.1 to 6.5, 3.6, 11.4)
+- [x] Home feed computed on read (2.1, [ADR 0020](adr/0020-home-feed-computed-on-read.md), proposed); popular this week and "for you" in Explore
+- [x] Invites to events with a daily cap (4.10); going quietly per event and per category; after-event feedback and saving people you met (4.13, 7.2)
+- [x] Private identity interests with consent, encrypted per field (1.8, [ADR 0008](adr/0008-identity-tags-and-sensitive-data.md)); privacy settings (9.2)
+- [ ] **The M4 database migration and end-to-end tests haven't run** (Docker stopped working; see [open questions](open-questions.md))
+
+**M5 Beta hardening (safety set)**
+- [x] Reports (10.1) with priority for hate and safety, admin console (11.6) with moderation actions, audited user lookup, tag requests; roles granted from the command line ([ADR 0019](adr/0019-reports-moderation-and-account-deletion.md), proposed)
+- [ ] Verification (9.5), venue dashboard (11.5), recaps (4.14), load test, security review
+
+**Deploying**
+- [x] `.github/workflows/deploy.yml`: after CI passes on `main`, builds and pushes images and runs migrations as a one-off task. It does nothing until the repository variables are set ([infra/README.md](../infra/README.md#deploying)).
+
+## Milestones
+
+Web first through M3 ([ADR 0010](adr/0010-web-first-through-m3.md)). Screen numbers refer to the [inventory](product/screen-inventory.md).
+
+| Milestone | Platforms | Scope | Done when | Screens |
+|---|---|---|---|---|
+| **M0 Foundations** | — | Turborepo monorepo; CI (lint, typecheck, test, Vale, em-dash check, secret scan); Terraform bootstrap (state bucket, GitHub OIDC, networking, RDS, ECR); `design-tokens` (Style Dictionary); Storybook with the event card, buttons, progress bar, person chip | `terraform apply` builds dev from scratch; CI green; Storybook published | — |
+| **M1 Walking skeleton** | Web + mobile | Cognito sign-up/in (email code, Google, Apple; [ADR 0013](adr/0013-sign-in-methods-at-launch.md)); NestJS API on Fargate; Prisma + first migration (`users`, `profiles`); web and mobile shells deployed to dev; OpenTelemetry + Sentry wired | A new user signs up on web and mobile and sees their name, served end to end on AWS | 1.1–1.5 |
+| **M2 Events core** | Web | Events, venues, series, participations (free), approval flow, share links with OG images, Explore basics, Plans, notifications inbox, reminders via the scheduler | A host creates a free recurring event, shares the link, and people join from the web | 1.6, 1.7, 3.x, 4.1, 4.4, 4.5, 4.11, 4.12, 5.x (free), 8.x, 9.1, 9.3, 9.8, 11.1, 11.2, 11.7 |
+| **M3 Payments** | Web | SetupIntents, holds, go/no-go, capture/release, waitlist, refunds, Connect payouts including the early payout ([ADR 0014](adr/0014-host-payout-timing.md)), ledger + nightly reconciliation (Stripe test mode) | The paid-event flows 1, 2, 4 and 5 pass end to end in staging | 4.2, 4.6–4.9, 5.4, 5.11, 9.4, 9.6, 11.3 |
+| **M3b Mobile catch-up** | Mobile | The M2 and M3 screens in the Expo app; push notifications; deep links | Flows 1 to 5 pass on iOS and Android test builds | 1.9 plus all M2 and M3 screens |
+| **M4 Social** | Web + mobile | Saves, friendships, communities, announcements, Home, invites, identity tags (focused on), privacy settings, blocks, after-event flow | Flows 6, 7 and 8 pass; privacy rules covered by tests | 1.8, 2.1, 4.10, 4.13, 6.x, 7.1–7.3, 9.2, 9.7, 10.2, 11.4 |
+| **M5 Beta hardening** | Web + mobile | Reports and admin console, verification, image moderation, venue dashboard, load test (k6), security review, App Store / Play builds | Founding hosts can use it for real events | 4.14, 9.5, 9.9, 10.1, 11.5, 11.6 |
+
+**Proposed to move out of the first build (not yet confirmed):** crews (7.4), "open to plans" (2.2), related communities (3.6), custom map tiles (a stock MapLibre style until then), Rive animations. Until Fahad confirms, [vision.md](product/vision.md#mvp-scope-first-build) is the authority on MVP scope, and it still includes crews and related communities.
+
+## Decide before M0 starts
+
+These shape the first Terraform and the token build, so they cannot wait:
+
+| Decision | Why it blocks |
+|---|---|
+| Region: confirm SES, WAF and Rekognition in ca-west-1 | Every Terraform root names a region |
+| Environment strategy: one always-on environment, or three | Sets what M0 builds and what it costs |
+| NativeWind v5 (release candidate) or Tailwind v3 on mobile | Sets what `design-tokens` generates |
+| Web session handling (before M1) | Sets how sign-in is built on the web |
+
+## Founding-host release (proposed)
+
+Real hosts will take real money after M3 on the web, but reporting, blocking and the admin console are in M4 and M5. That gap is not acceptable for events between strangers. Proposal: pull a minimum safety set into M3:
+- report a user or event (10.1), stored and emailed to the operator;
+- block a user (10.2);
+- suspend an account or cancel an event from an operator script, with an audit log entry;
+- terms, privacy policy and refund policy live (11.7).
+
+The first founding hosts then use the web app after M3. The original plan had them start in Q1 2027 on all platforms after M5, which the [plan review](plan-review-2026-09-29.md#51-size) found unrealistic.
+
+## Write-ups
+
+Each milestone ends with a published write-up, so the reasoning and the results are recorded while they are fresh.
+
+| When | Write-up |
+|---|---|
+| After M0 | Terraform modules, the pipeline with short-lived credentials, and a cost table from real bills |
+| After M1 | Architecture write-up: one request traced across every hop, with the live dev URL |
+| Connector spike | Case study: constraints, failure modes, reconciliation results |
+| Manual phase | Two or three short customer stories: what the host did before, what broke, what changed |
+| After M3 | Payment write-up with failure-injection tests (duplicate webhook, worker killed mid-capture, expired hold) and the reconciliation report |
+
+## In parallel
+
+**Manual validation (start now).** Run a handful of real events with Stripe Payment Links across 4+ interest clusters ([calgary-launch.md](product/calgary-launch.md)). It shows whether people use the commit mechanic before M3 is built, recruits the first founding hosts, and tests the early-payout limits in ADR 0014 by asking hosts when they pay their venues.
+
+**Vendor connector spike (proposed, alongside M2).** The connector interface, the manual connector and one sandbox connector, written up as a case study ([vendor-integrations.md](architecture/vendor-integrations.md)). Integrations carry the most technical risk, and they are otherwise not built until M5.

@@ -1,0 +1,98 @@
+# Open questions
+
+*Last updated 2026-09-30. Move each item to an ADR or doc once it's decided, and note the outcome here.*
+
+## Product
+- [ ] Launch clusters: are the 8 in [calgary-launch.md](product/calgary-launch.md) right? Which 4 go first in the manual phase?
+- [ ] Launch density bar (≥ 50 events/week, ≥ 5 recurring communities per cluster): tune after the manual phase.
+- [ ] Under-18 rollout: which stage comes first (e.g. 16–17 at all-ages events with verified hosts, or family accounts)? Needs legal review.
+- [ ] Default go/no-go time: 48 h before the event? Can hosts pick anything down to 2 h?
+- [ ] Ratings: private "would go again" only, or public stars later?
+- [ ] "First-timer buddy": build it for the MVP or later?
+- [ ] **Human-rights lawyer review** of "only for" eligibility events. Questions listed in [identity-communities.md](product/identity-communities.md#legal-questions-for-the-human-rights-lawyer-before-any-only-for-launch). This blocks the eligibility feature, not the MVP.
+- [ ] Identity tag taxonomy: refine the draft list with a community advisory group of trusted hosts.
+- [ ] Mobile tabs: Home · Explore · ＋ · Plans · You. Confirm ([screen-inventory.md](product/screen-inventory.md)).
+- [ ] Communities with their own payout account (money to the club, not a person): after the MVP? ([data-model.md](architecture/data-model.md#open-questions))
+- [ ] Track "no-show" for free events at all?
+- [ ] Event description limit: 2,000 characters?
+- [ ] Default for "Guests can invite friends": on for open events is proposed; confirm.
+
+## Business and legal
+Tracked privately, outside this repository ([ADR 0015](adr/0015-public-repository.md)).
+
+## Technical (to verify before building)
+- [ ] Service availability in **ca-west-1**: Cognito and EventBridge Scheduler verified 2026-09-29; **SES still to confirm in the console**, plus WAF, Rekognition and anything else used ([plan review](plan-review-2026-09-29.md#2-facts-checked-on-2026-09-29)).
+- [ ] Stripe: Connect platform requirements in Canada; Stripe Identity pricing in CAD. (Hold windows verified 2026-09-29: Visa merchant-initiated is 4 days 18 hours, all others 7 days.)
+- [ ] Stripe Issuing in Canada (only if virtual cards come back).
+- [ ] Bookeo / FareHarbor partner-API access terms. (Square checked 2026-09-29: works in Canada, but each seller needs a paid Appointments Plus or Premium plan.)
+- [ ] OpenSports: Calgary presence and feature overlap.
+- [ ] NativeWind v5 (release candidate, Tailwind v4) vs Tailwind v3 on mobile. Decide at M0.
+
+## From the plan review (2026-09-29)
+Details and recommendations in [plan-review-2026-09-29.md](plan-review-2026-09-29.md).
+- [ ] Early payout limits (50%, CAD 500 cap, 2 completed events are starting values): tune in the manual phase ([ADR 0014](adr/0014-host-payout-timing.md)).
+- [ ] Vendor connector spike alongside M2: confirm ([build-plan.md](build-plan.md#in-parallel)).
+- [ ] Which SMS provider sends transactional texts (decide in M3).
+- [ ] Tax columns in the payment tables: waits on the accountant; decide before the first M3 migration ([data-model.md](architecture/data-model.md#open-questions)).
+- [ ] **Before M0:** web session handling; environment strategy; region; NativeWind version ([build-plan.md](build-plan.md#decide-before-m0-starts)).
+
+## From the second audit (2026-09-29)
+Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit).
+- [ ] **Go/no-go timing vs early payout.** Funds settle about 3 business days after capture, so with the default 48-hour go/no-go the early payout arrives after the event. Should event creation ask when the venue must be paid? ([payments.md](architecture/payments.md#payout-timing))
+- [ ] Founding hosts start with zero completed events, so none qualifies for early payout. Mark them trusted by hand?
+- [ ] **Founding-host release:** pull report, block and operator suspend into M3 so real events are not run without them? ([build-plan.md](build-plan.md#founding-host-release-proposed))
+- [ ] Scope cuts (crews, "open to plans", related communities, custom map tiles, Rive): confirm or reject. Until then `vision.md` stands.
+- [ ] Rule for a capture that fails after an event is confirmed: confirm the proposal in [payments.md](architecture/payments.md#key-rules).
+- [ ] Redact the career-motive sentences in ADRs 0001 and 0005 before the first push?
+
+## From the first build (2026-09-30)
+- [ ] **Confirm [ADR 0016](adr/0016-web-session-handling.md)** (web sessions): tokens in httpOnly cookies on the Next.js server, Cognito managed login for screens 1.2 and 1.3 in M1, ID tokens to the API. It is implemented; it needs a yes or a change.
+- [ ] **Mobile in M1?** The build plan's M1 row says web and mobile; ADR 0010 says mobile waits for M3b. The code follows ADR 0010. Pick one and fix the other doc.
+- [ ] **Environment strategy:** the Terraform has dev, staging and prod roots, but only dev is meant to be applied at first. Confirm (this also settles the "before M0" item below).
+- [ ] **Region:** the Terraform defaults to ca-west-1. SES, WAF and Rekognition there are still unconfirmed; WAF is off by default and email one-time codes stay off until SES is set up.
+- [ ] **Database credentials:** the API connects as the RDS master user, whose password RDS rotates. ECS reads it only at task start, so a rotation can break connections until the next deploy. Options: an app-specific database user, or re-reading the secret on authentication failure. Decide before prod.
+- [ ] **Image size:** the API image is about 950 MB, mostly the Prisma CLI and the AWS SDK. Worth trimming before prod, not blocking.
+- [ ] **Terraform review points** (from writing it): the CI apply role has `AdministratorAccess` with deny rules around the CI roles and state bucket; Google and Apple client secrets end up in Terraform state; tasks run on ARM64 (Graviton); app egress is limited to ports 443 and 5432. Details in [infra/README.md](../infra/README.md).
+
+## From building M2 (2026-09-30)
+- [ ] **Free events and the minimum.** The code treats a free event's minimum as a hope: it shows "12 spots left", never "happens if 2 more join", and there is no go/no-go. The data model allows an optional go/no-go for free events. Keep it this way for the MVP?
+- [ ] **Confirm [ADR 0017](adr/0017-scheduled-jobs.md)** (scheduled jobs).
+- [ ] **Series edits.** Hosts can edit one date, pause the series, or (since 2026-09-30) change the start time and length of all upcoming dates from the manage page. The API also accepts title, description, venue, spots and tags for the whole series, but the web form doesn't offer them yet. Enough for the MVP?
+- [ ] **Neighbourhood list.** The picker has 48 Calgary communities plus 5 broad areas, not the city's full register. Import the full list from the City of Calgary's open data?
+- [ ] **Attendee names.** Default attendance is "friends", so strangers see counts and friends see names (friendships exist since M4, 2026-09-30). Fine as the default?
+- [ ] **Community guidelines are a draft (2026-09-30).** `/help/guidelines` (screen 11.7) was written by the build to match what moderation does today (report reasons; warn, remove content, suspend). Fahad needs to review the wording before launch, and decide whether there is an appeal route (none is built) and whether serious cases are passed to police.
+- [ ] **Support contact (2026-09-30).** The help page (9.9) says no support email is set up yet and sends people to the Report link. Pick an address (it needs SES or a mailbox) before launch.
+- [ ] **Link-preview image font.** It uses the default font; loading the brand fonts needs the font files bundled. Low priority.
+
+## From building M4 and M5 (2026-09-30)
+- [ ] **Not yet run against a database.** Docker Desktop stopped working during the build, so the M4 migration (`social_media_safety`) hasn't been created, the social end-to-end tests (`apps/api/test/social.e2e-spec.ts`) have never run, and the M4 Terraform changes (media bucket, KMS field key, Rekognition IAM) haven't been through `fmt`, `validate` or `terraform test`. Do these first when Docker works.
+- [ ] **Confirm ADRs [0018](adr/0018-photo-uploads-and-moderation.md) (photos), [0019](adr/0019-reports-moderation-and-account-deletion.md) (moderation and account deletion) and [0020](adr/0020-home-feed-computed-on-read.md) (Home feed).**
+- [ ] **Rekognition region and thresholds.** Availability in ca-west-1 is UNVERIFIED; the blocking categories and the 80% confidence are a first guess.
+- [ ] **Map tiles.** The Explore map only appears when `NEXT_PUBLIC_MAP_STYLE_URL` is set; otherwise Explore groups events by Calgary quadrant. Host a style and tiles (S3 + CloudFront with PMTiles was the plan) or use a hosted style?
+- [ ] **Account deletion keeps moderation records.** Needs a sentence in the privacy policy, and a retention period.
+- [ ] **Mobile has no M4 screens.** People, communities, Home feed and settings for privacy are web only; the app's inbox shows those notifications but opens nothing for them. Build them in the app before beta, or link out to the web?
+- [ ] **Community slugs** get a random suffix like events (`bow-river-run-club-k3m9qa`). Readable custom slugs for communities?
+- [ ] **Starting a community event.** Hosts pick the community in the event form; the community page's "Create event" button doesn't preselect it yet.
+
+## Resolved
+- 2026-09-29: the two state machines are defined once, in `data-model.md`; go/no-go counts successful holds; a `user_roles` table is added ([data-model.md](architecture/data-model.md#state-machines)).
+- 2026-09-29: **the 18+ gate is enforced in the API** during onboarding, not in a Cognito trigger ([ADR 0011](adr/0011-age-gate-in-the-api.md)).
+- 2026-09-29: **workers run on Fargate**; Lambda only for work with no database access; no NAT gateway ([ADR 0012](adr/0012-workers-on-fargate.md)).
+- 2026-09-29: business docs and the April 2026 source material are kept in a **separate private repository** ([ADR 0015](adr/0015-public-repository.md)).
+- 2026-09-29: **web first through M3**, mobile catch-up in M3b ([ADR 0010](adr/0010-web-first-through-m3.md)).
+- 2026-09-29: **capped early payout** for trusted hosts, remainder after the event ([ADR 0014](adr/0014-host-payout-timing.md)).
+- 2026-09-29: **no phone sign-in at launch**; email code, Google and Apple; one SMS provider for transactional texts ([ADR 0013](adr/0013-sign-in-methods-at-launch.md)).
+- 2026-09-29: **public repository, all rights reserved** ([ADR 0015](adr/0015-public-repository.md)).
+- 2026-09-29: each milestone ends with a published write-up ([build-plan.md](build-plan.md#write-ups)).
+- 2026-09-29: cloud = AWS + Terraform ([0001](adr/0001-aws-and-terraform.md)).
+- 2026-09-29: clients = Next.js + Expo ([0002](adr/0002-client-stack.md)).
+- 2026-09-29: auth = Cognito (the industry-standard, AWS-native pick) ([0004](adr/0004-auth-cognito.md)).
+- 2026-09-29: launch city = Calgary.
+- 2026-09-29: **no single-category wedge.** Interest-led community discovery across clusters, with frictionless commitment as the mechanic; sports is one cluster ([calgary-launch.md](product/calgary-launch.md)).
+- 2026-09-29: **18+ at launch,** under-18s phased in later ([ADR 0007](adr/0007-launch-scope.md)).
+- 2026-09-29: **social model = early Facebook (friends' plans) + Reddit (communities + discovery), pointed offline**; the unit is a plan, not a post; north star = outings per user per month; the friend feed moves into the MVP ([social-model.md](product/social-model.md)).
+- 2026-09-29: community announcements = hosts only; photo recaps = any attendee; "open to plans" = visible to all friends ([social-model.md](product/social-model.md)).
+- 2026-09-29: attendees and hosts can invite friends to an event when the host allows it ([social-model.md](product/social-model.md#inviting-friends-to-events)).
+- 2026-09-29: cultural, faith, language and identity communities are core. "Focused on" tags are in the MVP; "only for" eligibility is designed but waits for legal review; sensitive data is handled per [ADR 0008](adr/0008-identity-tags-and-sensitive-data.md).
+- 2026-09-29: discovery rules: user-chosen interests, followable Communities, no recommendation push notifications by default, no infinite feed ([vision.md](product/vision.md#discovery-without-pushing)).
+- 2026-09-29: no in-app chat; social layer = people you've met, crews, plans.

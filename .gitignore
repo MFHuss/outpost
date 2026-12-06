@@ -1,0 +1,72 @@
+# ---------------------------------------------------------------
+# Private: never published (ADR 0015)
+# ---------------------------------------------------------------
+# private/ is a separate private git repository nested in this
+# checkout. It must never be added to this one.
+/private/
+**/*.private.md
+# Safety net: the old locations of private material, in case a
+# file is ever restored to them.
+/docs/business/
+/reference/
+
+# ---------------------------------------------------------------
+# Secrets and credentials
+# ---------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+
+# ---------------------------------------------------------------
+# Terraform
+# ---------------------------------------------------------------
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# Variable files can hold account IDs and secrets; commit examples only.
+*.tfvars
+*.tfvars.json
+!*.example.tfvars
+
+# ---------------------------------------------------------------
+# Node, builds and tools
+# ---------------------------------------------------------------
+node_modules/
+.turbo/
+.next/
+.expo/
+.vercel/
+dist/
+build/
+out/
+coverage/
+storybook-static/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
+
+# ---------------------------------------------------------------
+# Editors, OS and local assistant settings
+# ---------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.claude/settings.local.json
+apps/api/src/generated/
+next-env.d.ts
+.vale-out/
+apps/api/.mail/

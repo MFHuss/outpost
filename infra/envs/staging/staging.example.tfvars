@@ -1,0 +1,31 @@
+# Copy to staging.tfvars (ignored by git) and fill in. This environment is not
+# applied yet; see README.md.
+
+region = "ca-west-1"
+
+image_tag            = "not-built-yet"
+api_desired_count    = 0
+worker_desired_count = 0
+
+# Required here (no localhost defaults outside dev).
+cors_origins          = ["https://staging.example.com"]
+cognito_callback_urls = ["https://staging.example.com/auth/callback"]
+cognito_logout_urls   = ["https://staging.example.com/"]
+
+# cognito_domain_prefix = "outpost-staging-<something-unique>"
+# cognito_ses_email = {
+#   identity_arn = "arn:aws:ses:ca-west-1:<account-id>:identity/example.com"
+#   from_address = "Outpost <no-reply@example.com>"
+# }
+# google_identity_provider = { client_id = "...", client_secret_arn = "arn:aws:secretsmanager:..." }
+# apple_identity_provider  = { services_id = "...", team_id = "...", key_id = "...", private_key_secret_arn = "arn:aws:secretsmanager:..." }
+
+# HTTPS should be on before real users touch this environment.
+# certificate_arn = "arn:aws:acm:ca-west-1:<account-id>:certificate/<id>"
+enable_waf = false
+
+# alert_email = "alerts@example.com"
+
+# App email through SES (needs a verified identity), and where report alerts go:
+# email_from = "hello@example.com"
+# ops_email  = "ops@example.com"

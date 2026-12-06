@@ -1,0 +1,567 @@
+// M4 and the safety set, end to end: friends, privacy, blocks, invites,
+// communities, Home, private interests, reports and moderation, account deletion.
+import type { INestApplication, INestApplicationContext } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import { randomBytes, randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { v7 as uuidv7 } from 'uuid';
+
+process.env.APP_ENV = 'local';
+process.env.AUTH_MODE = 'local';
+process.env.LOCAL_AUTH_SECRET ??= 'e2e-secret-that-is-at-least-32-characters';
+process.env.DATABASE_URL ??= 'postgresql://outpost:outpost@localhost:5434/outpost';
+process.env.LOG_LEVEL = 'error';
+process.env.EMAIL_FROM = '';
+process.env.MEDIA_MODERATION = 'none';
+process.env.FIELD_ENCRYPTION = 'local';
+process.env.LOCAL_FIELD_KEY = randomBytes(32).toString('base64');
+
+const { AppModule } = await import('../src/app.module.js');
+const { PrismaService } = await import('../src/prisma/prisma.service.js');
+const { WorkerModule } = await import('../src/worker/worker.module.js');
+const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
+const { JobPoller } = await import('../src/worker/jobs-runtime.js');
+
+const DAY = 86_400_000;
+type Auth = Record<string, string>;
+
+describe('M4 social and safety (e2e)', () => {
+  let app: INestApplication;
+  let worker: INestApplicationContext;
+  let prisma: InstanceType<typeof PrismaService>;
+  let venueId: string;
+  let tagIds: Record<string, string>;
+  const server = () => app.getHttpServer();
+
+  async function relay() {
+    const r = await worker.resolve(OutboxRelay);
+    for (let i = 0; i < 10 && (await r.relayBatch()) > 0; i++);
+  }
+
+  async function inbox(auth: Auth) {
+    await relay();
+    return (await request(server()).get('/v1/notifications').set(auth)).body.items as {
+      kind: string;
+      payload: Record<string, string>;
+    }[];
+  }
+
+  async function person(name: string) {
+    const email = `${randomUUID()}@example.com`;
+    const { body } = await request(server()).post('/local-auth/token').send({ email }).expect(200);
+    const auth = { authorization: `Bearer ${body.idToken}` };
+    await request(server()).get('/v1/me').set(auth).expect(200);
+    await request(server())
+      .post('/v1/onboarding/date-of-birth')
+      .set(auth)
+      .send({ dateOfBirth: '1990-03-03' });
+    const username = `u${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    await request(server())
+      .put('/v1/me/profile')
+      .set(auth)
+      .send({ displayName: name, username })
+      .expect(200);
+    const me = await request(server()).get('/v1/me').set(auth);
+    return { auth, username, id: me.body.id as string, email };
+  }
+
+  async function event(host: Auth, overrides: Record<string, unknown> = {}) {
+    const { body: draft } = await request(server())
+      .post('/v1/events')
+      .set(host)
+      .send({
+        title: 'Board games night',
+        description: 'Catan and friends.',
+        venueId,
+        startsAt: new Date(Date.now() + 3 * DAY).toISOString(),
+        durationMinutes: 120,
+        minSpots: 1,
+        maxSpots: 20,
+        visibility: 'open',
+        locationReveal: 'public',
+        tagIds: [tagIds['board-games']],
+        repeat: 'none',
+        ...overrides,
+      })
+      .expect(201);
+    const { body } = await request(server())
+      .post(`/v1/events/${draft.id}/publish`)
+      .set(host)
+      .expect(200);
+    return body as { id: string; slug: string };
+  }
+
+  async function befriend(
+    a: { auth: Auth; username: string },
+    b: { auth: Auth; username: string },
+  ) {
+    await request(server()).post(`/v1/people/${b.username}/save`).set(a.auth).send({}).expect(200);
+    const res = await request(server())
+      .post(`/v1/people/${a.username}/save`)
+      .set(b.auth)
+      .send({})
+      .expect(200);
+    expect(res.body).toEqual({ saved: true, friends: true });
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+    worker = await NestFactory.createApplicationContext(WorkerModule, { logger: false });
+    prisma = app.get(PrismaService);
+    const { body: tags } = await request(server()).get('/v1/tags').expect(200);
+    tagIds = Object.fromEntries(tags.map((t: { slug: string; id: string }) => [t.slug, t.id]));
+    const city = await prisma.city.findUniqueOrThrow({ where: { slug: 'calgary' } });
+    venueId = uuidv7();
+    await prisma.$executeRaw`
+      INSERT INTO venues (id, name, address, city_id, location, google_place_id)
+      VALUES (${venueId}::uuid, 'Social Test Hall', '2 Test Rd NE', ${city.id}::uuid,
+              ST_SetSRID(ST_MakePoint(-114.06, 51.05), 4326)::geography, ${`test:${venueId}`})`;
+  });
+
+  afterAll(async () => {
+    await worker.close();
+    await app.close();
+  });
+
+  it('makes friends from two saves, and only friends see friends-only plans', async () => {
+    const maya = await person('Maya');
+    const sam = await person('Sam');
+    const stranger = await person('Lee');
+    const host = await person('Host');
+
+    await request(server())
+      .post(`/v1/people/${sam.username}/save`)
+      .set(maya.auth)
+      .send({})
+      .expect(200, {
+        saved: true,
+        friends: false,
+      });
+    expect((await inbox(sam.auth))[0]).toMatchObject({
+      kind: 'saved_you',
+      payload: { personName: 'Maya' },
+    });
+    await befriend(sam, maya);
+    expect((await inbox(maya.auth)).map((n) => n.kind)).toContain('new_friend');
+
+    const e = await event(host.auth);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(sam.auth)
+      .send({})
+      .expect(200);
+
+    const asFriend = await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(maya.auth);
+    expect(asFriend.body.friendsGoing.map((p: { username: string }) => p.username)).toEqual([
+      sam.username,
+    ]);
+    expect(asFriend.body.going.named.map((p: { username: string }) => p.username)).toContain(
+      sam.username,
+    );
+    const asStranger = await request(server())
+      .get(`/v1/events/by-slug/${e.slug}`)
+      .set(stranger.auth);
+    expect(asStranger.body.going).toMatchObject({ count: 1, named: [] });
+
+    const profile = await request(server())
+      .get(`/v1/people/${sam.username}`)
+      .set(maya.auth)
+      .expect(200);
+    expect(profile.body.relationship.friends).toBe(true);
+    expect(profile.body.plans.map((p: { id: string }) => p.id)).toContain(e.id);
+    const strangerView = await request(server())
+      .get(`/v1/people/${sam.username}`)
+      .set(stranger.auth);
+    expect(strangerView.body.plans).toEqual([]);
+
+    // Going quietly hides it from friends too.
+    await request(server())
+      .patch(`/v1/events/${e.id}/participation`)
+      .set(sam.auth)
+      .send({ attendanceVisibility: 'quiet' })
+      .expect(200);
+    const quiet = await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(maya.auth);
+    expect(quiet.body.friendsGoing).toEqual([]);
+    expect(quiet.body.going).toMatchObject({ count: 1, named: [] });
+
+    const home = await request(server()).get('/v1/home').set(maya.auth).expect(200);
+    expect(home.body.newHere).toBe(false);
+  });
+
+  it('quiet categories make faith events quiet by default', async () => {
+    const amina = await person('Amina');
+    const host = await person('Host');
+    await request(server())
+      .patch('/v1/me/privacy')
+      .set(amina.auth)
+      .send({ quietByTagCategory: { faith: true } })
+      .expect(200);
+    const e = await event(host.auth, { tagIds: [tagIds.muslim] });
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(amina.auth)
+      .send({})
+      .expect(200);
+    const detail = await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(amina.auth);
+    expect(detail.body.attendanceVisibility).toBe('quiet');
+  });
+
+  it('blocking ends the friendship and hides each from the other', async () => {
+    const a = await person('Ana');
+    const b = await person('Ben');
+    await befriend(a, b);
+    await request(server()).post(`/v1/people/${b.username}/block`).set(a.auth).expect(200);
+    const people = await request(server()).get('/v1/me/people').set(a.auth);
+    expect(people.body.friends).toEqual([]);
+    expect(people.body.blocked.map((p: { username: string }) => p.username)).toEqual([b.username]);
+    await request(server()).get(`/v1/people/${a.username}`).set(b.auth).expect(404);
+    await request(server()).post(`/v1/people/${a.username}/save`).set(b.auth).send({}).expect(404);
+  });
+
+  it('lets friends invite friends, records who invited whom, and caps the day', async () => {
+    const host = await person('Host');
+    const maya = await person('Maya');
+    const jo = await person('Jo');
+    const notFriend = await person('Kim');
+    await befriend(maya, jo);
+    const e = await event(host.auth);
+
+    // Not going yet: can't invite.
+    await request(server())
+      .post(`/v1/events/${e.id}/invites`)
+      .set(maya.auth)
+      .send({ usernames: [jo.username] })
+      .expect(403);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(maya.auth)
+      .send({})
+      .expect(200);
+
+    const list = await request(server())
+      .get(`/v1/events/${e.id}/invitable`)
+      .set(maya.auth)
+      .expect(200);
+    expect(list.body).toEqual([expect.objectContaining({ state: 'can_invite' })]);
+    const sent = await request(server())
+      .post(`/v1/events/${e.id}/invites`)
+      .set(maya.auth)
+      .send({ usernames: [jo.username, notFriend.username] })
+      .expect(200);
+    expect(sent.body).toMatchObject({ sent: 1, skipped: 1 });
+    expect((await inbox(jo.auth))[0]).toMatchObject({
+      kind: 'invited',
+      payload: { personName: 'Maya' },
+    });
+
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(jo.auth)
+      .send({})
+      .expect(200);
+    const manage = await request(server()).get(`/v1/events/${e.id}/manage`).set(host.auth);
+    const joRow = manage.body.attendees.find(
+      (a: { person: { username: string } }) => a.person.username === jo.username,
+    );
+    expect(joRow.invitedBy.username).toBe(maya.username);
+
+    // Host turns guest invites off.
+    await request(server())
+      .patch(`/v1/events/${e.id}`)
+      .set(host.auth)
+      .send({ guestsCanInvite: false })
+      .expect(200);
+    await request(server()).get(`/v1/events/${e.id}/invitable`).set(maya.auth).expect(403);
+  });
+
+  it('runs a community: follow, request, private follow, announcements, events to members', async () => {
+    const owner = await person('Owner');
+    const fan = await person('Fan');
+    const shy = await person('Shy');
+    const { body: c } = await request(server())
+      .post('/v1/communities')
+      .set(owner.auth)
+      .send({
+        name: 'Bridgeland Board Gamers',
+        description: 'Weekly games at the hall.',
+        neighbourhood: 'Bridgeland',
+        tagIds: [tagIds['board-games']],
+        joinPolicy: 'open',
+        memberListVisibility: 'members',
+        chatLink: 'https://chat.whatsapp.com/example',
+      })
+      .expect(201);
+    expect(c.viewer.role).toBe('owner');
+
+    await request(server())
+      .post(`/v1/communities/${c.slug}/membership`)
+      .set(fan.auth)
+      .send({})
+      .expect(200, {
+        role: 'member',
+        privateFollow: false,
+      });
+    await request(server())
+      .post(`/v1/communities/${c.slug}/membership`)
+      .set(shy.auth)
+      .send({ privateFollow: true })
+      .expect(200);
+
+    const members = await request(server())
+      .get(`/v1/communities/${c.slug}/members`)
+      .set(fan.auth)
+      .expect(200);
+    expect(members.body.count).toBe(3);
+    expect(
+      members.body.members.map((m: { person: { username: string } }) => m.person.username),
+    ).not.toContain(shy.username);
+    const anon = await request(server()).get(`/v1/communities/${c.slug}`).expect(200);
+    expect(anon.body.chatLink).toBeNull();
+    const asMember = await request(server()).get(`/v1/communities/${c.slug}`).set(fan.auth);
+    expect(asMember.body.chatLink).toBe('https://chat.whatsapp.com/example');
+
+    await request(server())
+      .post(`/v1/communities/${c.slug}/announcements`)
+      .set(fan.auth)
+      .send({ body: 'hi' })
+      .expect(403);
+    await request(server())
+      .post(`/v1/communities/${c.slug}/announcements`)
+      .set(owner.auth)
+      .send({ body: 'Moving to the big room on Thursdays.' })
+      .expect(201);
+
+    const e = await event(owner.auth, { communityId: c.id, title: 'Catan Thursday' });
+    expect((await inbox(fan.auth))[0]).toMatchObject({
+      kind: 'community_event',
+      payload: { communitySlug: c.slug },
+    });
+    const home = await request(server()).get('/v1/home').set(fan.auth);
+    expect(home.body.events.map((x: { id: string }) => x.id)).toContain(e.id);
+    expect(home.body.announcements[0].body).toBe('Moving to the big room on Thursdays.');
+
+    // Someone who isn't a host can't post under the community.
+    await request(server())
+      .post('/v1/events')
+      .set(fan.auth)
+      .send({
+        title: 'Not mine',
+        description: '',
+        venueId,
+        startsAt: new Date(Date.now() + 2 * DAY).toISOString(),
+        durationMinutes: 60,
+        minSpots: 1,
+        maxSpots: 5,
+        visibility: 'open',
+        locationReveal: 'public',
+        tagIds: [],
+        repeat: 'none',
+        communityId: c.id,
+      })
+      .expect(403);
+  });
+
+  it('handles request-only communities', async () => {
+    const owner = await person('Owner');
+    const asker = await person('Asker');
+    const { body: c } = await request(server())
+      .post('/v1/communities')
+      .set(owner.auth)
+      .send({
+        name: 'Closed Book Club',
+        description: '',
+        tagIds: [],
+        joinPolicy: 'request',
+        memberListVisibility: 'hidden',
+      })
+      .expect(201);
+    await request(server())
+      .post(`/v1/communities/${c.slug}/membership`)
+      .set(asker.auth)
+      .send({})
+      .expect(200, {
+        role: 'pending',
+        privateFollow: false,
+      });
+    expect((await inbox(owner.auth))[0]).toMatchObject({ kind: 'community_request' });
+    await request(server())
+      .post(`/v1/communities/${c.slug}/requests/${asker.username}/approve`)
+      .set(owner.auth)
+      .expect(200);
+    expect((await inbox(asker.auth))[0]).toMatchObject({ kind: 'community_approved' });
+    const hidden = await request(server()).get(`/v1/communities/${c.slug}/members`).set(asker.auth);
+    expect(hidden.body).toMatchObject({ visible: false, members: [] });
+  });
+
+  it('keeps private interests encrypted and deletes them when consent is withdrawn', async () => {
+    const p = await person('Private');
+    await request(server())
+      .put('/v1/me/private-interests')
+      .set(p.auth)
+      .send({ tagIds: [tagIds['board-games']], consent: true })
+      .expect(400); // not a sensitive tag
+    await request(server())
+      .put('/v1/me/private-interests')
+      .set(p.auth)
+      .send({ tagIds: [tagIds.nigerian, tagIds['held-in-yoruba']], consent: true })
+      .expect(200);
+    const rows = await prisma.userSensitiveInterest.findMany({ where: { userId: p.id } });
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => !r.tagCiphertext.includes(tagIds.nigerian!))).toBe(true);
+    const read = await request(server()).get('/v1/me/private-interests').set(p.auth).expect(200);
+    expect(read.body.tagIds.sort()).toEqual([tagIds.nigerian, tagIds['held-in-yoruba']].sort());
+    expect(
+      await prisma.auditLogEntry.count({
+        where: { subjectId: p.id, action: 'sensitive_interests.read' },
+      }),
+    ).toBeGreaterThan(0);
+
+    await request(server()).delete('/v1/me/private-interests').set(p.auth).expect(204);
+    expect(await prisma.userSensitiveInterest.count({ where: { userId: p.id } })).toBe(0);
+  });
+
+  it('after an event: marks attendance, prompts, saves people met, takes feedback', async () => {
+    const host = await person('Host');
+    const a = await person('Ari');
+    const b = await person('Bo');
+    const e = await event(host.auth);
+    for (const p of [a, b]) {
+      await request(server())
+        .post(`/v1/events/${e.id}/participation`)
+        .set(p.auth)
+        .send({})
+        .expect(200);
+    }
+    const row = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
+    // The event ends: run due jobs as if it's an hour later.
+    const poller = await worker.resolve(JobPoller);
+    await relay();
+    await poller.pollOnce(new Date(row.endsAt.getTime() + 3600_000));
+    await prisma.event.update({
+      where: { id: e.id },
+      data: {
+        endsAt: new Date(Date.now() - 60_000),
+        startsAt: new Date(Date.now() - 3 * 3600_000),
+      },
+    });
+
+    expect(await prisma.participation.count({ where: { eventId: e.id, status: 'attended' } })).toBe(
+      2,
+    );
+    expect((await inbox(a.auth)).map((n) => n.kind)).toContain('after_event');
+
+    const people = await request(server()).get(`/v1/events/${e.id}/people`).set(a.auth).expect(200);
+    expect(
+      people.body.people.map((x: { person: { username: string } }) => x.person.username).sort(),
+    ).toEqual([b.username, host.username].sort());
+    await request(server())
+      .post(`/v1/people/${b.username}/save`)
+      .set(a.auth)
+      .send({ metAtEventId: e.id })
+      .expect(200);
+    const mine = await request(server()).get('/v1/me/people').set(a.auth);
+    expect(mine.body.metAt[0]).toMatchObject({ eventSlug: e.slug });
+    await request(server())
+      .put(`/v1/events/${e.id}/feedback`)
+      .set(a.auth)
+      .send({ wouldGoAgain: true })
+      .expect(200);
+  });
+
+  it('files reports, puts hate and safety first, and lets a moderator act', async () => {
+    const reporter = await person('Reporter');
+    const bad = await person('Bad');
+    const mod = await person('Mod');
+    const e = await event(bad.auth, { title: 'Sketchy meetup' });
+
+    await request(server())
+      .post('/v1/reports')
+      .set(reporter.auth)
+      .send({ targetType: 'event', targetId: e.id, reason: 'spam' })
+      .expect(201);
+    const { body: r2 } = await request(server())
+      .post('/v1/reports')
+      .set(reporter.auth)
+      .send({ targetType: 'user', targetId: bad.id, reason: 'safety', details: 'Asked for money.' })
+      .expect(201);
+
+    await request(server()).get('/v1/admin/reports').set(mod.auth).expect(403);
+    await prisma.userRole.create({ data: { userId: mod.id, role: 'moderator' } });
+    const queue = await request(server()).get('/v1/admin/reports').set(mod.auth).expect(200);
+    const ours = queue.body.filter((q: { targetId: string }) =>
+      [e.id, bad.id].includes(q.targetId),
+    );
+    expect(ours[0]).toMatchObject({ reason: 'safety', priority: 0 });
+
+    await request(server())
+      .post(`/v1/admin/reports/${r2.id}/actions`)
+      .set(mod.auth)
+      .send({ action: 'suspend', reason: 'Fraud attempt confirmed by two reports.' })
+      .expect(200);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: bad.id } });
+    expect(after.status).toBe('suspended');
+    const cancelled = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
+    expect(cancelled.status).toBe('cancelled_by_host');
+    await request(server()).get('/v1/me').set(bad.auth).expect(403);
+    expect(await prisma.moderationAction.count({ where: { targetId: bad.id } })).toBe(1);
+  });
+
+  it('deletes an account: purges personal data, keeps history anonymous', async () => {
+    const leaver = await person('Leaver');
+    const friend = await person('Friend');
+    const host = await person('Host');
+    await befriend(leaver, friend);
+    const hosted = await event(leaver.auth, { title: 'My last event' });
+    const joined = await event(host.auth);
+    await request(server())
+      .post(`/v1/events/${hosted.id}/participation`)
+      .set(friend.auth)
+      .send({})
+      .expect(200);
+    await request(server())
+      .post(`/v1/events/${joined.id}/participation`)
+      .set(leaver.auth)
+      .send({})
+      .expect(200);
+
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(leaver.auth)
+      .send({ confirm: true })
+      .expect(204);
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: leaver.id } });
+    expect(u).toMatchObject({ status: 'deleted', dateOfBirth: null });
+    expect(u.email).not.toBe(leaver.email);
+    expect(await prisma.profile.count({ where: { userId: leaver.id } })).toBe(0);
+    expect(
+      await prisma.friendship.count({
+        where: { OR: [{ userLowId: leaver.id }, { userHighId: leaver.id }] },
+      }),
+    ).toBe(0);
+    expect((await prisma.event.findUniqueOrThrow({ where: { id: hosted.id } })).status).toBe(
+      'cancelled_by_host',
+    );
+    expect(
+      (await prisma.event.findUniqueOrThrow({ where: { id: joined.id } })).committedCount,
+    ).toBe(0);
+    expect((await inbox(friend.auth)).map((n) => n.kind)).toContain('event_cancelled');
+  });
+
+  it('shows popular events by recent commits', async () => {
+    const host = await person('Host');
+    const e = await event(host.auth, { title: 'Very popular pickleball' });
+    for (let i = 0; i < 3; i++) {
+      const p = await person(`P${i}`);
+      await request(server())
+        .post(`/v1/events/${e.id}/participation`)
+        .set(p.auth)
+        .send({})
+        .expect(200);
+    }
+    const popular = await request(server()).get('/v1/explore/popular').expect(200);
+    expect(popular.body.map((x: { id: string }) => x.id)).toContain(e.id);
+  });
+});

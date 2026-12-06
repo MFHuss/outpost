@@ -1,0 +1,49 @@
+variable "environment" {
+  description = "Environment this AWS account hosts (dev, staging or prod). Also the GitHub environment allowed to assume the apply role."
+  type        = string
+
+  validation {
+    condition     = contains(["dev", "staging", "prod"], var.environment)
+    error_message = "environment must be dev, staging or prod."
+  }
+}
+
+variable "region" {
+  description = "Region for the state bucket. Use the same region as the environment."
+  type        = string
+  default     = "ca-west-1"
+}
+
+variable "github_owner" {
+  description = "GitHub user or organization that owns the repository."
+  type        = string
+}
+
+variable "github_repo" {
+  description = "GitHub repository name (without the owner)."
+  type        = string
+}
+
+variable "state_bucket_name" {
+  description = "Override the state bucket name. null uses outpost-tfstate-<account id>-<region>."
+  type        = string
+  default     = null
+}
+
+variable "state_version_retention_days" {
+  description = "Days to keep old state versions (the 20 most recent are always kept)."
+  type        = number
+  default     = 90
+}
+
+variable "create_oidc_provider" {
+  description = "Create the GitHub OIDC provider. Set false if the account already has one."
+  type        = bool
+  default     = true
+}
+
+variable "existing_oidc_provider_arn" {
+  description = "Existing GitHub OIDC provider ARN when create_oidc_provider is false."
+  type        = string
+  default     = null
+}

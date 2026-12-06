@@ -1,0 +1,217 @@
+# Cognito user pool for Outpost (ADR 0004, ADR 0011, ADR 0013).
+#
+# - Sign-in with email as the user name.
+# - Passwordless email one-time code (EMAIL_OTP) as a first factor, through
+#   choice-based sign-in (sign_in_policy), which needs the Essentials tier.
+# - Google and Sign in with Apple, created only when their credentials are
+#   supplied (both need developer accounts that do not exist yet).
+# - No Lambda triggers: the API creates the user row and runs the 18+ check
+#   (ADR 0011).
+# - Advanced security (threat protection) is off for cost.
+
+locals {
+  ses_email = var.ses_email != null
+
+  # Cognito requires PASSWORD in the allowed list (UNVERIFIED; it is how the
+  # API and console behave as of 2026-09). The app does not offer passwords at
+  # launch (ADR 0013); it uses EMAIL_OTP.
+  #
+  # EMAIL_OTP needs the pool to send email through Amazon SES in DEVELOPER
+  # mode (UNVERIFIED). Until an SES identity is verified, EMAIL_OTP is left out
+  # so the pool can still be created.
+  first_auth_factors = local.ses_email ? ["PASSWORD", "EMAIL_OTP"] : ["PASSWORD"]
+
+  google_enabled = var.google != null
+  apple_enabled  = var.apple != null
+}
+
+resource "aws_cognito_user_pool" "this" {
+  name                = var.name
+  deletion_protection = var.deletion_protection ? "ACTIVE" : "INACTIVE"
+  user_pool_tier      = var.user_pool_tier
+
+  username_attributes      = ["email"]
+  auto_verified_attributes = ["email"]
+
+  username_configuration {
+    case_sensitive = false
+  }
+
+  sign_in_policy {
+    allowed_first_auth_factors = local.first_auth_factors
+  }
+
+  # Applies only if passwords are ever used.
+  password_policy {
+    minimum_length                   = 12
+    require_lowercase                = false
+    require_uppercase                = false
+    require_numbers                  = false
+    require_symbols                  = false
+    temporary_password_validity_days = 3
+  }
+
+  mfa_configuration = "OFF"
+
+  account_recovery_setting {
+    recovery_mechanism {
+      name     = "verified_email"
+      priority = 1
+    }
+  }
+
+  admin_create_user_config {
+    allow_admin_create_user_only = false
+  }
+
+  # Profile data lives in Postgres, not in Cognito attributes (ADR 0004).
+  schema {
+    name                     = "email"
+    attribute_data_type      = "String"
+    required                 = true
+    mutable                  = true
+    developer_only_attribute = false
+
+    string_attribute_constraints {
+      min_length = 3
+      max_length = 254
+    }
+  }
+
+  email_configuration {
+    email_sending_account  = local.ses_email ? "DEVELOPER" : "COGNITO_DEFAULT"
+    source_arn             = local.ses_email ? var.ses_email.identity_arn : null
+    from_email_address     = local.ses_email ? var.ses_email.from_address : null
+    reply_to_email_address = local.ses_email ? var.ses_email.reply_to_address : null
+  }
+
+  user_pool_add_ons {
+    advanced_security_mode = "OFF"
+  }
+
+  lifecycle {
+    # Schema attributes cannot be changed after creation.
+    ignore_changes = [schema]
+  }
+}
+
+# Hosted domain for the OAuth endpoints. Federated sign-in (Google, Apple)
+# redirects through it even when the app has its own sign-in screens.
+resource "aws_cognito_user_pool_domain" "this" {
+  count = var.domain_prefix == null ? 0 : 1
+
+  domain       = var.domain_prefix
+  user_pool_id = aws_cognito_user_pool.this.id
+
+  # 1 = classic hosted UI. Version 2 (managed login) also needs a branding
+  # style resource; the app draws its own sign-in screens, so 1 is enough.
+  managed_login_version = 1
+}
+
+# ---------------------------------------------------------------------------
+# Federated identity providers (optional)
+#
+# Their secrets are stored in Secrets Manager out of band and read here, so the
+# value ends up in Terraform state (which is encrypted and private).
+# ---------------------------------------------------------------------------
+
+data "aws_secretsmanager_secret_version" "google_client_secret" {
+  count = local.google_enabled ? 1 : 0
+
+  secret_id = var.google.client_secret_arn
+}
+
+resource "aws_cognito_identity_provider" "google" {
+  count = local.google_enabled ? 1 : 0
+
+  user_pool_id  = aws_cognito_user_pool.this.id
+  provider_name = "Google"
+  provider_type = "Google"
+
+  provider_details = {
+    client_id        = var.google.client_id
+    client_secret    = data.aws_secretsmanager_secret_version.google_client_secret[0].secret_string
+    authorize_scopes = "openid email profile"
+  }
+
+  attribute_mapping = {
+    email          = "email"
+    email_verified = "email_verified"
+    username       = "sub"
+  }
+}
+
+data "aws_secretsmanager_secret_version" "apple_private_key" {
+  count = local.apple_enabled ? 1 : 0
+
+  secret_id = var.apple.private_key_secret_arn
+}
+
+resource "aws_cognito_identity_provider" "apple" {
+  count = local.apple_enabled ? 1 : 0
+
+  user_pool_id  = aws_cognito_user_pool.this.id
+  provider_name = "SignInWithApple"
+  provider_type = "SignInWithApple"
+
+  provider_details = {
+    client_id        = var.apple.services_id
+    team_id          = var.apple.team_id
+    key_id           = var.apple.key_id
+    private_key      = data.aws_secretsmanager_secret_version.apple_private_key[0].secret_string
+    authorize_scopes = "email name"
+  }
+
+  attribute_mapping = {
+    email    = "email"
+    username = "sub"
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Public app client for web (and later mobile): authorization code flow with
+# PKCE, no client secret. Cognito accepts PKCE on any code-flow request; it has
+# no setting to make PKCE mandatory per client (UNVERIFIED), so the clients
+# must always send a code_challenge.
+# ---------------------------------------------------------------------------
+
+resource "aws_cognito_user_pool_client" "web" {
+  name         = "${var.name}-web"
+  user_pool_id = aws_cognito_user_pool.this.id
+
+  generate_secret = false
+
+  # USER_AUTH is choice-based sign-in (EMAIL_OTP and others) from the app's
+  # own screens.
+  explicit_auth_flows = [
+    "ALLOW_USER_AUTH",
+    "ALLOW_REFRESH_TOKEN_AUTH",
+  ]
+
+  allowed_oauth_flows_user_pool_client = true
+  allowed_oauth_flows                  = ["code"]
+  allowed_oauth_scopes                 = ["openid", "email", "profile"]
+  callback_urls                        = var.callback_urls
+  logout_urls                          = var.logout_urls
+
+  supported_identity_providers = concat(
+    ["COGNITO"],
+    aws_cognito_identity_provider.google[*].provider_name,
+    aws_cognito_identity_provider.apple[*].provider_name,
+  )
+
+  prevent_user_existence_errors = "ENABLED"
+  enable_token_revocation       = true
+
+  access_token_validity  = 60
+  id_token_validity      = 60
+  refresh_token_validity = 30
+
+  token_validity_units {
+    access_token  = "minutes"
+    id_token      = "minutes"
+    refresh_token = "days"
+  }
+}
+
+data "aws_region" "current" {}

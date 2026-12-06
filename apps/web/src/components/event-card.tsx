@@ -1,0 +1,157 @@
+import Link from 'next/link';
+import { MapPin, UsersThree } from '@phosphor-icons/react/dist/ssr';
+import { t } from '@outpost/i18n';
+import { AvatarStack, type Person } from './person-chip';
+import { SpotsBar } from './spots-bar';
+
+export interface EventCardProps {
+  title: string;
+  startsAt: Date;
+  timeZone?: string;
+  place: string;
+  neighbourhood?: string;
+  spots: { taken: number; min: number; max: number };
+  /** All-in price in cents; null means free. */
+  priceCents: number | null;
+  currency?: string;
+  tags?: string[];
+  friendsGoing?: Person[];
+  comingSolo?: number;
+  /** Makes the whole card a link to the event page. */
+  href?: string;
+  /** A short status, e.g. "You're in" or "Cancelled by the host". */
+  badge?: { label: string; tone: 'success' | 'muted' | 'accent' };
+  /** An approved cover photo from our CDN. */
+  coverUrl?: string | null;
+  /** The community it's posted in. */
+  community?: string | null;
+}
+
+const BADGE_TONES = {
+  success: 'bg-success-surface text-success',
+  muted: 'bg-surface-muted text-text-muted',
+  accent: 'bg-peach-100 text-accent-pressed',
+};
+
+/**
+ * The hero element of the product (design-system.md, rule 1): date block, place,
+ * who's in, and friends' faces. Everything shown must be real data.
+ */
+export function EventCard({
+  title,
+  startsAt,
+  timeZone = 'America/Edmonton',
+  place,
+  neighbourhood,
+  spots,
+  priceCents,
+  currency = 'CAD',
+  tags = [],
+  friendsGoing = [],
+  comingSolo,
+  href,
+  badge,
+  coverUrl,
+  community,
+}: EventCardProps) {
+  const part = (opts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('en-CA', { timeZone, ...opts }).format(startsAt);
+  const price =
+    priceCents === null
+      ? t('event.free')
+      : new Intl.NumberFormat('en-CA', { style: 'currency', currency }).format(priceCents / 100);
+  const [firstFriend] = friendsGoing;
+
+  return (
+    <article className="relative flex w-full flex-col gap-4 rounded-lg bg-surface p-4 shadow-card has-[a:focus-visible]:outline-3 has-[a:focus-visible]:outline-info">
+      {coverUrl && (
+        // eslint-disable-next-line @next/next/no-img-element -- our CDN, already resized
+        <img
+          src={coverUrl}
+          alt=""
+          className="-mx-4 -mt-4 aspect-[16/9] w-[calc(100%+2rem)] max-w-none rounded-t-lg bg-surface-muted object-cover"
+        />
+      )}
+      <div className="flex gap-4">
+        <div className="flex w-16 shrink-0 flex-col items-center justify-center rounded-md bg-peach-100 py-2 text-sand-900">
+          <span className="text-xs font-semibold uppercase">{part({ weekday: 'short' })}</span>
+          <span className="font-heading text-2xl leading-none font-bold">
+            {part({ day: 'numeric' })}
+          </span>
+          <span className="text-xs">{part({ month: 'short' })}</span>
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          {badge && (
+            <span
+              className={`self-start rounded-pill px-2 py-0.5 text-xs font-semibold ${BADGE_TONES[badge.tone]}`}
+            >
+              {badge.label}
+            </span>
+          )}
+          <h3 className="text-lg leading-snug font-bold text-text">
+            {href ? (
+              // The link covers the card, so the whole card is one tap target.
+              <Link
+                href={href}
+                className="outline-none after:absolute after:inset-0 after:content-['']"
+              >
+                {title}
+              </Link>
+            ) : (
+              title
+            )}
+          </h3>
+          <p className="text-sm text-text-muted">
+            {part({ hour: 'numeric', minute: '2-digit' })} · {price}
+          </p>
+          <p className="flex items-center gap-1 text-sm text-text-muted">
+            <MapPin aria-hidden weight="fill" className="size-4 shrink-0 text-accent" />
+            <span className="truncate">
+              {place}
+              {neighbourhood && `, ${neighbourhood}`}
+            </span>
+          </p>
+          {community && (
+            <p className="truncate text-sm font-medium text-accent-pressed">
+              {t('event.inCommunity', { name: community })}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {tags.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5">
+          {tags.map((tag) => (
+            <li
+              key={tag}
+              className="rounded-pill bg-surface-muted px-2.5 py-1 text-xs font-medium text-text"
+            >
+              {tag}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <SpotsBar {...spots} mode={priceCents === null ? 'free' : 'threshold'} />
+
+      {(firstFriend || comingSolo) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-muted">
+          {firstFriend && (
+            <span className="flex items-center gap-2">
+              <AvatarStack people={friendsGoing} />
+              {t('event.friendsGoing', { name: firstFriend.name, count: friendsGoing.length - 1 })}
+            </span>
+          )}
+          {!!comingSolo && (
+            <span className="flex items-center gap-1">
+              <UsersThree aria-hidden className="size-4" />
+              {t('event.comingSolo', { count: comingSolo })}
+            </span>
+          )}
+        </div>
+      )}
+
+      {priceCents !== null && <p className="text-xs text-text-muted">{t('event.chargeNotice')}</p>}
+    </article>
+  );
+}

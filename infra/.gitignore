@@ -1,0 +1,15 @@
+# Local overrides (used for the first bootstrap run in a new account).
+*_override.tf
+*_override.tf.json
+
+# Real backend settings name the state bucket, which includes the account ID.
+# Commit only the examples.
+*.hcl
+!*.example.hcl
+!*.tftest.hcl
+!.tflint.hcl
+
+# Provider lock files are committed for roots (bootstrap, envs/*), not for
+# modules (running terraform test in a module creates one).
+!.terraform.lock.hcl
+modules/**/.terraform.lock.hcl

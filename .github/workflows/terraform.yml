@@ -1,0 +1,133 @@
+name: terraform
+
+on:
+  pull_request:
+    paths:
+      - 'infra/**'
+      - '.github/workflows/terraform.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'infra/**'
+      - '.github/workflows/terraform.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: '1.16.4'
+  TF_IN_AUTOMATION: 'true'
+  TF_INPUT: 'false'
+
+jobs:
+  fmt:
+    name: fmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff
+        working-directory: infra
+
+  validate:
+    name: validate (${{ matrix.root }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [bootstrap, envs/dev, envs/staging, envs/prod]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: init (no backend)
+        run: terraform init -backend=false -lockfile=readonly
+        working-directory: infra/${{ matrix.root }}
+      - run: terraform validate
+        working-directory: infra/${{ matrix.root }}
+
+  test:
+    name: test (${{ matrix.dir }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Offline tests with a mocked AWS provider; no credentials needed.
+        dir: [bootstrap, modules/environment]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - run: terraform init -backend=false
+        working-directory: infra/${{ matrix.dir }}
+      - run: terraform test
+        working-directory: infra/${{ matrix.dir }}
+
+  tflint:
+    name: tflint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.64.0
+      - run: tflint --init --config "$GITHUB_WORKSPACE/infra/.tflint.hcl"
+        working-directory: infra
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: tflint --recursive --config "$GITHUB_WORKSPACE/infra/.tflint.hcl"
+        working-directory: infra
+
+  # Runs only once the AWS account and bootstrap exist: set the repository
+  # variables AWS_PLAN_ROLE_ARN, TF_STATE_BUCKET and AWS_REGION (see
+  # infra/bootstrap/README.md). Skipped for pull requests from forks, which
+  # get no OIDC token anyway.
+  plan-dev:
+    name: plan (envs/dev)
+    needs: [fmt, validate]
+    if: >-
+      vars.AWS_PLAN_ROLE_ARN != '' &&
+      (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: terraform-plan-${{ github.run_id }}
+      - name: init
+        run: >-
+          terraform init -lockfile=readonly
+          -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          -backend-config="region=${{ vars.AWS_REGION }}"
+        working-directory: infra/envs/dev
+      - name: plan
+        shell: bash # -eo pipefail, so a failed plan fails the step despite tee
+        run: |
+          terraform plan -no-color -out=tfplan | tee plan.txt
+          {
+            echo '### terraform plan (envs/dev)'
+            echo '```'
+            tail -n 60 plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        working-directory: infra/envs/dev

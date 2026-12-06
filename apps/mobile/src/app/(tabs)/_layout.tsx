@@ -1,0 +1,132 @@
+import { Redirect, useRouter } from 'expo-router';
+import { Tabs } from 'expo-router/js-tabs';
+import {
+  CalendarBlank,
+  Compass,
+  House,
+  PlusCircle,
+  UserCircle,
+  type IconProps,
+} from 'phosphor-react-native';
+import { useEffect, type ComponentType } from 'react';
+import { StyleSheet, View, type ColorValue } from 'react-native';
+import { t } from '@outpost/i18n';
+import { BellButton } from '@/components/bell-button';
+import { ErrorState } from '@/components/states';
+import { Wordmark } from '@/components/wordmark';
+import { errorCode } from '@/lib/api';
+import { takePendingPath } from '@/lib/auth';
+import { useMe } from '@/lib/queries';
+import { clearSession } from '@/lib/session';
+import { colors, fonts, space } from '@/lib/theme';
+
+function tabIcon(Icon: ComponentType<IconProps>) {
+  function TabIcon({ color, focused }: { color: ColorValue; focused: boolean }) {
+    const tint = typeof color === 'string' ? color : colors.textMuted;
+    return <Icon size={26} color={tint} weight={focused ? 'fill' : 'regular'} />;
+  }
+  return TabIcon;
+}
+
+function BrandHeaderLeft() {
+  return (
+    <View style={styles.headerLeft}>
+      <Wordmark size={28} />
+    </View>
+  );
+}
+
+function BellHeaderRight() {
+  return (
+    <View style={styles.headerRight}>
+      <BellButton />
+    </View>
+  );
+}
+
+/**
+ * The signed-in app: Home, Explore, Create, Plans, You (screen-inventory.md,
+ * App structure). People who haven't finished onboarding are sent there first.
+ */
+export default function TabsLayout() {
+  const router = useRouter();
+  const me = useMe();
+  const active = me.data?.status === 'active' && !!me.data.profile;
+  const conflict = errorCode(me.error) === 'email_in_use_other_method';
+
+  useEffect(() => {
+    if (!conflict) return;
+    void clearSession().then(() => router.replace('/welcome?signIn=conflict'));
+  }, [conflict, router]);
+
+  // A link opened before sign-in (an event page) continues once the person is in.
+  useEffect(() => {
+    if (!active) return;
+    const pending = takePendingPath();
+    if (pending) router.push(pending as never);
+  }, [active, router]);
+
+  if (me.isPending || conflict) return <View style={styles.fill} />;
+  if (me.isError) {
+    return (
+      <View style={[styles.fill, styles.center]}>
+        <ErrorState onRetry={() => me.refetch()} />
+      </View>
+    );
+  }
+  if (me.data.status === 'pending_onboarding') return <Redirect href="/onboarding/age" />;
+  if (!me.data.profile) return <Redirect href="/onboarding/profile" />;
+
+  const brandHeader = {
+    headerTitle: '',
+    headerLeft: BrandHeaderLeft,
+    headerRight: BellHeaderRight,
+  };
+
+  return (
+    <Tabs
+      screenOptions={{
+        headerStyle: { backgroundColor: colors.canvas },
+        headerShadowVisible: false,
+        headerTitleStyle: { fontFamily: fonts.headingSemibold, color: colors.text },
+        sceneStyle: { backgroundColor: colors.canvas },
+        tabBarActiveTintColor: colors.accentPressed,
+        tabBarInactiveTintColor: colors.textMuted,
+        tabBarStyle: { backgroundColor: colors.canvas, borderTopColor: colors.border },
+        tabBarLabelStyle: { fontFamily: fonts.bodySemibold, fontSize: 12 },
+      }}
+    >
+      <Tabs.Screen
+        name="index"
+        options={{ title: t('nav.home'), tabBarIcon: tabIcon(House), ...brandHeader }}
+      />
+      <Tabs.Screen
+        name="explore"
+        options={{ title: t('nav.explore'), tabBarIcon: tabIcon(Compass), ...brandHeader }}
+      />
+      <Tabs.Screen
+        name="create"
+        options={{
+          title: t('create.title'),
+          tabBarLabel: t('nav.create'),
+          tabBarIcon: tabIcon(PlusCircle),
+        }}
+      />
+      <Tabs.Screen
+        name="plans"
+        options={{ title: t('plans.title'), tabBarIcon: tabIcon(CalendarBlank) }}
+      />
+      <Tabs.Screen
+        name="you"
+        options={{ title: t('you.title'), tabBarIcon: tabIcon(UserCircle) }}
+      />
+    </Tabs>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1, backgroundColor: colors.canvas },
+  center: { justifyContent: 'center', padding: space[5] },
+  headerLeft: { paddingLeft: space[4] },
+  headerRight: { paddingRight: space[2] },
+});

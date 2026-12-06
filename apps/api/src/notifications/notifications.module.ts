@@ -1,0 +1,101 @@
+import { Body, Controller, Get, HttpCode, Module, Post, Query } from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
+import { z } from 'zod';
+import { CurrentUser } from '../auth/decorators.js';
+import { ZodBody } from '../common/zod-body.pipe.js';
+import type { User } from '../generated/prisma/client.js';
+import { NotificationsService, type NotificationKind } from './notifications.service.js';
+
+const KINDS = [
+  'join_request',
+  'request_approved',
+  'request_declined',
+  'event_cancelled',
+  'event_changed',
+  'reminder',
+  'saved_you',
+  'new_friend',
+  'invited',
+  'community_event',
+  'community_request',
+  'community_approved',
+  'after_event',
+  'warning',
+] as const;
+
+class NotificationPayloadDto {
+  @ApiPropertyOptional() eventSlug?: string;
+  @ApiPropertyOptional() eventTitle?: string;
+  @ApiPropertyOptional() personUsername?: string;
+  @ApiPropertyOptional() communitySlug?: string;
+  @ApiPropertyOptional() communityName?: string;
+  @ApiPropertyOptional({ format: 'date-time' }) startsAt?: string;
+  @ApiPropertyOptional() personName?: string;
+  @ApiPropertyOptional({ enum: ['24h', '2h'] }) when?: '24h' | '2h';
+}
+
+class NotificationDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ enum: KINDS }) kind!: NotificationKind;
+  @ApiProperty({ type: NotificationPayloadDto }) payload!: NotificationPayloadDto;
+  @ApiProperty() read!: boolean;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+}
+
+class NotificationPageDto {
+  @ApiProperty({ type: [NotificationDto] }) items!: NotificationDto[];
+  @ApiPropertyOptional({ type: String, nullable: true }) nextBefore!: string | null;
+}
+
+class UnreadCountDto {
+  @ApiProperty() count!: number;
+}
+
+class MarkReadDto {
+  @ApiPropertyOptional({ type: [String], description: 'Omit to mark everything read.' })
+  ids?: string[];
+}
+
+@ApiTags('notifications')
+@ApiBearerAuth()
+@Controller('v1/notifications')
+export class NotificationsController {
+  constructor(private readonly notifications: NotificationsService) {}
+
+  /** Screen 8.2. */
+  @Get()
+  @ApiQuery({ name: 'before', required: false, type: String })
+  @ApiOkResponse({ type: NotificationPageDto })
+  list(@CurrentUser() user: User, @Query('before') before?: string): Promise<NotificationPageDto> {
+    return this.notifications.list(user.id, before);
+  }
+
+  @Get('unread-count')
+  @ApiOkResponse({ type: UnreadCountDto })
+  async unread(@CurrentUser() user: User): Promise<UnreadCountDto> {
+    return { count: await this.notifications.unreadCount(user.id) };
+  }
+
+  @Post('read')
+  @HttpCode(204)
+  async markRead(
+    @CurrentUser() user: User,
+    @Body(new ZodBody(z.object({ ids: z.array(z.uuid()).max(100).optional() }))) body: MarkReadDto,
+  ): Promise<void> {
+    await this.notifications.markRead(user.id, body.ids);
+  }
+}
+
+@Module({
+  controllers: [NotificationsController],
+  providers: [NotificationsService],
+  exports: [NotificationsService],
+})
+export class NotificationsModule {}

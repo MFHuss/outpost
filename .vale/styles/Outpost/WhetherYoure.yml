@@ -1,0 +1,7 @@
+extends: existence
+message: "Avoid the 'Whether you're X or Y' pattern. Talk to one person about one thing."
+level: warning
+ignorecase: true
+tokens:
+  - "whether you're"
+  - 'whether you are'

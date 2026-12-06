@@ -1,0 +1,243 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Module,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
+import { z } from 'zod';
+import { CurrentUser } from '../auth/decorators.js';
+import { ZodBody } from '../common/zod-body.pipe.js';
+import type { User } from '../generated/prisma/client.js';
+import { PersonDto } from '../social/person.js';
+import { ModerationService } from './moderation.service.js';
+import { Roles, RolesGuard } from './roles.guard.js';
+
+const TARGETS = ['user', 'event', 'community', 'announcement'] as const;
+const REASONS = ['harassment', 'hate', 'spam', 'fraud', 'safety', 'tag_misuse', 'other'] as const;
+const ACTIONS = ['dismiss', 'warn', 'remove_content', 'suspend', 'restore'] as const;
+const CATEGORIES = [
+  'activity',
+  'culture_heritage',
+  'faith',
+  'language',
+  'identity',
+  'life_stage',
+  'inclusion',
+  'practice',
+] as const;
+
+class ReportBody {
+  @ApiProperty({ enum: TARGETS }) targetType!: (typeof TARGETS)[number];
+  @ApiProperty({ format: 'uuid' }) targetId!: string;
+  @ApiProperty({ enum: REASONS }) reason!: (typeof REASONS)[number];
+  @ApiPropertyOptional({ maxLength: 1000 }) details?: string;
+}
+class IdDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+}
+class ReportTargetDto {
+  @ApiProperty() label!: string;
+  @ApiProperty() status!: string;
+  @ApiPropertyOptional({ type: String, nullable: true }) link!: string | null;
+}
+class ReportItemDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ enum: TARGETS }) targetType!: (typeof TARGETS)[number];
+  @ApiProperty({ format: 'uuid' }) targetId!: string;
+  @ApiProperty({ type: ReportTargetDto }) target!: ReportTargetDto;
+  @ApiProperty({ enum: REASONS }) reason!: (typeof REASONS)[number];
+  @ApiPropertyOptional({ type: String, nullable: true }) details!: string | null;
+  @ApiProperty() priority!: number;
+  @ApiProperty() status!: string;
+  @ApiProperty() reportsOnTarget!: number;
+  @ApiProperty({ type: PersonDto }) reporter!: PersonDto;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+}
+class ActionBody {
+  @ApiProperty({ enum: ACTIONS }) action!: (typeof ACTIONS)[number];
+  @ApiProperty({ maxLength: 1000, description: 'Kept in the audit log.' }) reason!: string;
+}
+class DoneDto {
+  @ApiProperty() done!: boolean;
+}
+class AdminUserDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() email!: string;
+  @ApiProperty() status!: string;
+  @ApiProperty({ type: [String] }) roles!: string[];
+  @ApiProperty({ type: PersonDto }) person!: PersonDto;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty() hosted!: number;
+  @ApiProperty() reportsAgainst!: number;
+}
+class StatusBody {
+  @ApiProperty({ maxLength: 1000 }) reason!: string;
+}
+class UserStatusDto {
+  @ApiProperty() status!: string;
+}
+class TagRequestBody {
+  @ApiProperty({ maxLength: 60 }) label!: string;
+  @ApiProperty({ enum: CATEGORIES }) category!: (typeof CATEGORIES)[number];
+  @ApiPropertyOptional({ maxLength: 500 }) reason?: string;
+}
+class TagRequestDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() label!: string;
+  @ApiProperty({ enum: CATEGORIES }) category!: (typeof CATEGORIES)[number];
+  @ApiPropertyOptional({ type: String, nullable: true }) reason!: string | null;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+}
+class TagDecisionBody {
+  @ApiProperty() approve!: boolean;
+  @ApiPropertyOptional({ description: 'URL-safe slug; defaults from the label.' }) slug?: string;
+}
+
+const reasonText = z.string().trim().min(3, 'errors.moderation.reason').max(1000);
+
+/** Screen 10.1, and tag requests from hosts. */
+@ApiTags('safety')
+@ApiBearerAuth()
+@Controller('v1')
+export class SafetyController {
+  constructor(private readonly moderation: ModerationService) {}
+
+  @Post('reports')
+  @ApiOkResponse({ type: IdDto })
+  report(
+    @CurrentUser() user: User,
+    @Body(
+      new ZodBody(
+        z.object({
+          targetType: z.enum(TARGETS),
+          targetId: z.uuid(),
+          reason: z.enum(REASONS),
+          details: z.string().trim().max(1000, 'errors.report.detailsLong').optional(),
+        }),
+      ),
+    )
+    body: ReportBody,
+  ): Promise<IdDto> {
+    return this.moderation.report(user, body);
+  }
+
+  @Post('tag-requests')
+  @ApiOkResponse({ type: IdDto })
+  requestTag(
+    @CurrentUser() user: User,
+    @Body(
+      new ZodBody(
+        z.object({
+          label: z.string().trim().min(2).max(60),
+          category: z.enum(CATEGORIES),
+          reason: z.string().trim().max(500).optional(),
+        }),
+      ),
+    )
+    body: TagRequestBody,
+  ): Promise<IdDto> {
+    return this.moderation.requestTag(user, body);
+  }
+}
+
+/** Screen 11.6. Moderators and admins only; every action is audit-logged. */
+@ApiTags('admin')
+@ApiBearerAuth()
+@Controller('v1/admin')
+@UseGuards(RolesGuard)
+@Roles('moderator')
+export class AdminController {
+  constructor(private readonly moderation: ModerationService) {}
+
+  @Get('reports')
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ['open', 'in_review', 'actioned', 'dismissed'],
+  })
+  @ApiOkResponse({ type: [ReportItemDto] })
+  queue(
+    @Query('status') status?: 'open' | 'in_review' | 'actioned' | 'dismissed',
+  ): Promise<ReportItemDto[]> {
+    return this.moderation.queue(status);
+  }
+
+  @Post('reports/:id/actions')
+  @HttpCode(200)
+  @ApiOkResponse({ type: DoneDto })
+  act(
+    @CurrentUser() user: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodBody(z.object({ action: z.enum(ACTIONS), reason: reasonText }))) body: ActionBody,
+  ): Promise<DoneDto> {
+    return this.moderation.act(user, id, body);
+  }
+
+  @Get('users')
+  @ApiQuery({ name: 'q', required: true, type: String })
+  @ApiOkResponse({ type: [AdminUserDto] })
+  lookup(@CurrentUser() user: User, @Query('q') q = ''): Promise<AdminUserDto[]> {
+    return this.moderation.lookup(user, q.trim().slice(0, 200));
+  }
+
+  @Post('users/:id/suspend')
+  @HttpCode(200)
+  @ApiOkResponse({ type: UserStatusDto })
+  suspend(
+    @CurrentUser() user: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodBody(z.object({ reason: reasonText }))) body: StatusBody,
+  ): Promise<UserStatusDto> {
+    return this.moderation.setUserStatus(user, id, true, body.reason);
+  }
+
+  @Post('users/:id/restore')
+  @HttpCode(200)
+  @ApiOkResponse({ type: UserStatusDto })
+  restore(
+    @CurrentUser() user: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodBody(z.object({ reason: reasonText }))) body: StatusBody,
+  ): Promise<UserStatusDto> {
+    return this.moderation.setUserStatus(user, id, false, body.reason);
+  }
+
+  @Get('tag-requests')
+  @ApiOkResponse({ type: [TagRequestDto] })
+  tagRequests(): Promise<TagRequestDto[]> {
+    return this.moderation.tagRequests();
+  }
+
+  @Post('tag-requests/:id')
+  @HttpCode(200)
+  @Roles('admin')
+  @ApiOkResponse({ type: DoneDto })
+  decideTag(
+    @CurrentUser() user: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodBody(z.object({ approve: z.boolean(), slug: z.string().max(60).optional() })))
+    body: TagDecisionBody,
+  ): Promise<DoneDto> {
+    return this.moderation.decideTag(user, id, body.approve, body.slug);
+  }
+}
+
+@Module({
+  controllers: [SafetyController, AdminController],
+  providers: [ModerationService, RolesGuard],
+})
+export class ModerationModule {}

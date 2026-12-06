@@ -1,0 +1,6 @@
+extends: occurrence
+message: 'Keep exclamation marks rare: at most one per string.'
+level: warning
+scope: paragraph
+max: 1
+token: '!'

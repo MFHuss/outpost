@@ -1,0 +1,126 @@
+import { Link } from 'expo-router';
+import { MapPin } from 'phosphor-react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import type { Schemas } from '@outpost/api-client';
+import { t } from '@outpost/i18n';
+import { badgeFor, type BadgeTone } from '@/lib/event-state';
+import { dateBlock } from '@/lib/format';
+import { colors, radius, shadows, space } from '@/lib/theme';
+import { Tag } from './chip';
+import { SpotsBar } from './spots-bar';
+import { Text } from './text';
+
+type Summary = Schemas['EventSummaryDto'];
+
+const BADGE: Record<BadgeTone, { bg: string; fg: string }> = {
+  success: { bg: colors.successSurface, fg: colors.success },
+  muted: { bg: colors.surfaceMuted, fg: colors.textMuted },
+  accent: { bg: colors.peach100, fg: colors.accentPressed },
+};
+
+/**
+ * The hero element (design-system.md, rule 1): date block, place, who's in.
+ * Everything shown is real data from the API; nothing is invented.
+ */
+export function EventCard({ event }: { event: Summary }) {
+  const d = dateBlock(event.startsAt, event.timezone);
+  const badge = badgeFor(event);
+  const place = event.placeName ?? event.cityName;
+  const tags = event.tags.filter((tag) => tag.category !== 'activity').slice(0, 3);
+
+  return (
+    <Link href={{ pathname: '/e/[slug]', params: { slug: event.slug } }} asChild>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`${event.title}. ${d.weekday} ${d.month} ${d.day}, ${d.time}. ${place}.${badge ? ` ${badge.label}.` : ''}`}
+        style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      >
+        <View style={styles.top}>
+          <View style={styles.date} importantForAccessibility="no-hide-descendants">
+            <Text variant="caption" style={styles.dateText}>
+              {d.weekday.toUpperCase()}
+            </Text>
+            <Text variant="title" style={[styles.dateText, styles.dateDay]}>
+              {d.day}
+            </Text>
+            <Text variant="caption" style={styles.dateText}>
+              {d.month}
+            </Text>
+          </View>
+          <View style={styles.body}>
+            {badge && (
+              <View style={[styles.badge, { backgroundColor: BADGE[badge.tone].bg }]}>
+                <Text variant="caption" style={{ color: BADGE[badge.tone].fg }}>
+                  {badge.label}
+                </Text>
+              </View>
+            )}
+            <Text variant="subheading" numberOfLines={2}>
+              {event.title}
+            </Text>
+            <Text variant="small" tone="muted">
+              {d.time} · {t('event.free')}
+            </Text>
+            <View style={styles.place}>
+              <MapPin size={16} weight="fill" color={colors.accent} />
+              <Text variant="small" tone="muted" numberOfLines={1} style={styles.flex}>
+                {place}
+              </Text>
+            </View>
+          </View>
+        </View>
+        {tags.length > 0 && (
+          <View style={styles.tags}>
+            {tags.map((tag) => (
+              <Tag key={tag.id} label={tag.label} />
+            ))}
+          </View>
+        )}
+        <SpotsBar spots={event.spots} mode="free" />
+      </Pressable>
+    </Link>
+  );
+}
+
+export function EventList({ events }: { events: Summary[] }) {
+  return (
+    <View style={styles.list}>
+      {events.map((e) => (
+        <EventCard key={e.id} event={e} />
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  list: { gap: space[4] },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: space[4],
+    gap: space[4],
+    ...shadows.card,
+  },
+  pressed: { backgroundColor: colors.canvas },
+  top: { flexDirection: 'row', gap: space[4] },
+  date: {
+    width: 64,
+    paddingVertical: space[2],
+    borderRadius: radius.md,
+    backgroundColor: colors.peach100,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dateText: { color: colors.sand900 },
+  dateDay: { lineHeight: 30 },
+  body: { flex: 1, gap: space[1] },
+  badge: {
+    alignSelf: 'flex-start',
+    borderRadius: radius.pill,
+    paddingHorizontal: space[2],
+    paddingVertical: 2,
+  },
+  place: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
+  flex: { flex: 1 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+});

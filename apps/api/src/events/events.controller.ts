@@ -1,0 +1,275 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  cancelEventSchema,
+  eventInputSchema,
+  eventUpdateSchema,
+  exploreQuerySchema,
+  joinEventSchema,
+  seriesUpdateSchema,
+  type SeriesUpdate,
+  type EventInput,
+  type EventUpdate,
+  type ExploreQuery,
+  type JoinEventInput,
+} from '@outpost/validation';
+import { z } from 'zod';
+import { CurrentUser, OptionalAuth, ViewerUser } from '../auth/decorators.js';
+import { buildIcs } from '../common/ics.js';
+import { ZodBody } from '../common/zod-body.pipe.js';
+import { ENV, type Env } from '../config/env.js';
+import type { User } from '../generated/prisma/client.js';
+import { Inject } from '@nestjs/common';
+import {
+  CancelEventDto,
+  EventDetailDto,
+  EventInputDto,
+  EventPageDto,
+  EventSummaryDto,
+  EventUpdateDto,
+  JoinEventDto,
+  ManageEventDto,
+  ParticipationResultDto,
+  SeriesDto,
+  SeriesUpdateDto,
+} from './dto.js';
+import { EventsService } from './events.service.js';
+import { ParticipationService } from './participation.service.js';
+
+const id = new ParseUUIDPipe();
+
+@ApiTags('events')
+@Controller('v1')
+export class EventsController {
+  constructor(
+    private readonly events: EventsService,
+    private readonly participation: ParticipationService,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  // Discovery -----------------------------------------------------------------
+
+  @Get('explore')
+  @OptionalAuth()
+  @ApiOkResponse({ type: EventPageDto })
+  @ApiQuery({ name: 'from', required: false, type: String })
+  @ApiQuery({ name: 'to', required: false, type: String })
+  @ApiQuery({ name: 'tag', required: false, type: String })
+  @ApiQuery({ name: 'q', required: false, type: String })
+  @ApiQuery({ name: 'lat', required: false, type: Number })
+  @ApiQuery({ name: 'lng', required: false, type: Number })
+  @ApiQuery({ name: 'radiusKm', required: false, type: Number })
+  @ApiQuery({ name: 'cursor', required: false, type: String })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  explore(
+    @Query(new ZodBody(exploreQuerySchema)) query: ExploreQuery,
+    @ViewerUser() user?: User,
+  ): Promise<EventPageDto> {
+    return this.events.explore(query, user);
+  }
+
+  /** Screens 4.1 and 11.2. Works signed out; says more when you're signed in. */
+  @Get('events/by-slug/:slug')
+  @OptionalAuth()
+  @ApiOkResponse({ type: EventDetailDto })
+  @ApiQuery({ name: 'invite', required: false, type: String })
+  bySlug(
+    @Param('slug') slug: string,
+    @Query('invite') invite?: string,
+    @ViewerUser() user?: User,
+  ): Promise<EventDetailDto> {
+    return this.events.detailBySlug(slug, user, invite);
+  }
+
+  /** "Add to calendar". The place is included only for people allowed to see it. */
+  @Get('events/by-slug/:slug/calendar.ics')
+  @OptionalAuth()
+  @ApiProduces('text/calendar')
+  @Header('content-type', 'text/calendar; charset=utf-8')
+  @ApiQuery({ name: 'invite', required: false, type: String })
+  async calendar(
+    @Param('slug') slug: string,
+    @Query('invite') invite?: string,
+    @ViewerUser() user?: User,
+  ): Promise<string> {
+    const e = await this.events.detailBySlug(slug, user, invite);
+    return buildIcs({
+      uid: `${e.id}@outpost`,
+      title: e.title,
+      startsAt: new Date(e.startsAt),
+      endsAt: new Date(e.endsAt),
+      location: e.place ? `${e.place.name}, ${e.place.address}` : e.cityName,
+      url: new URL(`/e/${e.slug}`, this.env.APP_URL).toString(),
+      cancelled: e.status === 'cancelled_by_host',
+    });
+  }
+
+  @Get('me/plans')
+  @ApiBearerAuth()
+  @ApiQuery({ name: 'tab', enum: ['going', 'hosting', 'past'] })
+  @ApiOkResponse({ type: [EventSummaryDto] })
+  plans(
+    @CurrentUser() user: User,
+    @Query('tab', new ZodBody(z.enum(['going', 'hosting', 'past']).default('going')))
+    tab: 'going' | 'hosting' | 'past',
+  ): Promise<EventSummaryDto[]> {
+    return this.events.plans(user, tab);
+  }
+
+  // Hosting -------------------------------------------------------------------
+
+  @Post('events')
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: EventDetailDto })
+  create(
+    @CurrentUser() user: User,
+    @Body(new ZodBody(eventInputSchema)) body: EventInputDto,
+  ): Promise<EventDetailDto> {
+    return this.events.create(user, body as EventInput);
+  }
+
+  @Patch('events/:id')
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: EventDetailDto })
+  update(
+    @CurrentUser() user: User,
+    @Param('id', id) eventId: string,
+    @Body(new ZodBody(eventUpdateSchema)) body: EventUpdateDto,
+  ): Promise<EventDetailDto> {
+    return this.events.update(user, eventId, body as EventUpdate);
+  }
+
+  @Post('events/:id/publish')
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: EventDetailDto })
+  publish(@CurrentUser() user: User, @Param('id', id) eventId: string): Promise<EventDetailDto> {
+    return this.events.publish(user, eventId);
+  }
+
+  @Post('events/:id/cancel')
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: EventDetailDto })
+  cancel(
+    @CurrentUser() user: User,
+    @Param('id', id) eventId: string,
+    @Body(new ZodBody(cancelEventSchema)) body: CancelEventDto,
+  ): Promise<EventDetailDto> {
+    return this.events.cancel(user, eventId, body.reason);
+  }
+
+  @Post('events/:id/invite-link')
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: EventDetailDto })
+  rotateInvite(
+    @CurrentUser() user: User,
+    @Param('id', id) eventId: string,
+  ): Promise<EventDetailDto> {
+    return this.events.rotateInviteLink(user, eventId);
+  }
+
+  @Get('events/:id/manage')
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: ManageEventDto })
+  manage(@CurrentUser() user: User, @Param('id', id) eventId: string): Promise<ManageEventDto> {
+    return this.events.manage(user, eventId);
+  }
+
+  @Post('events/:id/requests/:participationId/approve')
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: ParticipationResultDto })
+  approve(
+    @CurrentUser() user: User,
+    @Param('id', id) eventId: string,
+    @Param('participationId', id) participationId: string,
+  ): Promise<ParticipationResultDto> {
+    return this.participation.decide(user, eventId, participationId, true);
+  }
+
+  @Post('events/:id/requests/:participationId/decline')
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: ParticipationResultDto })
+  decline(
+    @CurrentUser() user: User,
+    @Param('id', id) eventId: string,
+    @Param('participationId', id) participationId: string,
+  ): Promise<ParticipationResultDto> {
+    return this.participation.decide(user, eventId, participationId, false);
+  }
+
+  // Joining -------------------------------------------------------------------
+
+  @Post('events/:id/participation')
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: ParticipationResultDto })
+  join(
+    @CurrentUser() user: User,
+    @Param('id', id) eventId: string,
+    @Body(new ZodBody(joinEventSchema)) body: JoinEventDto,
+  ): Promise<ParticipationResultDto> {
+    return this.participation.join(user, eventId, body as JoinEventInput);
+  }
+
+  @Delete('events/:id/participation')
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: ParticipationResultDto })
+  leave(
+    @CurrentUser() user: User,
+    @Param('id', id) eventId: string,
+  ): Promise<ParticipationResultDto> {
+    return this.participation.leave(user, eventId);
+  }
+
+  // Series --------------------------------------------------------------------
+
+  @Get('series/:id')
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: SeriesDto })
+  series(@CurrentUser() user: User, @Param('id', id) seriesId: string): Promise<SeriesDto> {
+    return this.events.series(user, seriesId);
+  }
+
+  @Patch('series/:id')
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: SeriesDto })
+  updateSeries(
+    @CurrentUser() user: User,
+    @Param('id', id) seriesId: string,
+    @Body(new ZodBody(seriesUpdateSchema)) body: SeriesUpdateDto,
+  ): Promise<SeriesDto> {
+    return this.events.updateSeries(user, seriesId, body as SeriesUpdate);
+  }
+
+  @Post('series/:id/pause')
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: SeriesDto })
+  pause(@CurrentUser() user: User, @Param('id', id) seriesId: string): Promise<SeriesDto> {
+    return this.events.setSeriesPaused(user, seriesId, true);
+  }
+
+  @Post('series/:id/resume')
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: SeriesDto })
+  resume(@CurrentUser() user: User, @Param('id', id) seriesId: string): Promise<SeriesDto> {
+    return this.events.setSeriesPaused(user, seriesId, false);
+  }
+}

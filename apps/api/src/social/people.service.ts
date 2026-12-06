@@ -1,0 +1,513 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { EventsService } from '../events/events.service.js';
+import { summaryInclude } from '../events/event-view.js';
+import type { AttendanceVisibility, User } from '../generated/prisma/client.js';
+import { MediaUrls } from '../media/media.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { toTagDto } from '../taxonomy/taxonomy.js';
+import { friendPair, SocialGraph } from './graph.js';
+import { personSelect, toPerson } from './person.js';
+import type { CrewDto, MyPeopleDto, PersonProfileDto } from './people.dto.js';
+
+export const CREWS_MAX = 20;
+export const CREW_SIZE_MAX = 30;
+
+@Injectable()
+export class PeopleService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly graph: SocialGraph,
+    private readonly outbox: OutboxService,
+    private readonly urls: MediaUrls,
+    private readonly events: EventsService,
+  ) {}
+
+  /** Finds an active person by username, never someone who blocked the viewer. */
+  private async target(viewer: User, username: string) {
+    const profile = await this.prisma.profile.findUnique({
+      where: { username },
+      include: { user: true, avatarMedia: true },
+    });
+    if (!profile || profile.user.status !== 'active') {
+      throw new NotFoundException({ code: 'person_not_found' });
+    }
+    const blockedByThem = await this.prisma.block.findUnique({
+      where: { blockerId_blockedId: { blockerId: profile.userId, blockedId: viewer.id } },
+    });
+    if (blockedByThem) throw new NotFoundException({ code: 'person_not_found' });
+    return profile;
+  }
+
+  /** Screen 7.1. Strangers see name, photo, interests and communities; friends also see plans. */
+  async profile(viewer: User, username: string): Promise<PersonProfileDto> {
+    const p = await this.target(viewer, username);
+    const rel = await this.graph.relationship(viewer.id, p.userId);
+    const [interests, memberships, metAt, mute] = await Promise.all([
+      this.prisma.userInterest.findMany({
+        where: { userId: p.userId },
+        include: { tag: { include: { parent: { select: { slug: true } } } } },
+      }),
+      this.prisma.communityMember.findMany({
+        where: {
+          userId: p.userId,
+          status: 'active',
+          community: { status: 'active' },
+          // Private follows are never shown to anyone else (identity-communities.md).
+          ...(rel.self ? {} : { privateFollow: false }),
+        },
+        include: { community: { select: { slug: true, name: true, memberListVisibility: true } } },
+      }),
+      rel.metAtEventId
+        ? this.prisma.event.findUnique({
+            where: { id: rel.metAtEventId },
+            select: { slug: true, title: true, startsAt: true },
+          })
+        : null,
+      this.prisma.inviteMute.findUnique({
+        where: { userId_mutedUserId: { userId: viewer.id, mutedUserId: p.userId } },
+      }),
+    ]);
+
+    // Upcoming plans the viewer may see: their own, or ones whose visibility allows it.
+    let plans: PersonProfileDto['plans'] = [];
+    if (!rel.blocked) {
+      const visibility: AttendanceVisibility[] = rel.self
+        ? ['friends', 'public', 'quiet']
+        : rel.friends
+          ? ['friends', 'public']
+          : ['public'];
+      const rows = await this.prisma.event.findMany({
+        where: {
+          status: { in: ['open', 'confirmed'] },
+          endsAt: { gte: new Date() },
+          visibility: rel.self ? undefined : { in: ['open', 'approval'] },
+          participations: {
+            some: { userId: p.userId, status: 'going', attendanceVisibility: { in: visibility } },
+          },
+        },
+        include: summaryInclude,
+        orderBy: { startsAt: 'asc' },
+        take: 10,
+      });
+      plans = await this.events.summaries(rows, viewer);
+    }
+
+    const openToPlans =
+      (rel.friends || rel.self) &&
+      p.openToPlansText &&
+      p.openToPlansUntil &&
+      p.openToPlansUntil > new Date()
+        ? { text: p.openToPlansText, until: p.openToPlansUntil.toISOString() }
+        : null;
+
+    return {
+      person: {
+        ...toPerson(p, this.urls),
+        id: p.userId,
+        bio: p.bio,
+        pronouns: p.pronouns,
+        neighbourhood: p.neighbourhood,
+        newToCity: !!p.newToCitySince && Date.now() - p.newToCitySince.getTime() < 365 * 86_400_000,
+        verified: p.verificationStatus === 'verified',
+      },
+      relationship: {
+        self: rel.self,
+        friends: rel.friends,
+        saved: rel.saved,
+        savedMe: rel.savedMe,
+        blocked: rel.iBlocked,
+        invitesMuted: !!mute,
+        metAt: metAt
+          ? { eventSlug: metAt.slug, eventTitle: metAt.title, date: metAt.startsAt.toISOString() }
+          : null,
+      },
+      interests: interests.map((i) => toTagDto(i.tag)),
+      communities: memberships
+        .filter((m) => rel.self || m.community.memberListVisibility === 'public')
+        .map((m) => ({ slug: m.community.slug, name: m.community.name })),
+      plans,
+      openToPlans,
+    };
+  }
+
+  /** Saving someone is the friend request; two saves make friends (social-model.md). */
+  async save(viewer: User, username: string, metAtEventId?: string) {
+    const p = await this.target(viewer, username);
+    if (p.userId === viewer.id) throw new BadRequestException({ code: 'cannot_save_self' });
+    if (await this.graph.isBlocked(viewer.id, p.userId)) {
+      throw new ForbiddenException({ code: 'blocked' });
+    }
+    if (metAtEventId) await this.assertMetAt(viewer.id, p.userId, metAtEventId);
+
+    const friends = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.personSave.findUnique({
+        where: { saverId_savedId: { saverId: viewer.id, savedId: p.userId } },
+      });
+      if (existing) return null;
+      await tx.personSave.create({
+        data: { saverId: viewer.id, savedId: p.userId, metAtEventId: metAtEventId ?? null },
+      });
+      const back = await tx.personSave.findUnique({
+        where: { saverId_savedId: { saverId: p.userId, savedId: viewer.id } },
+      });
+      if (back) {
+        await tx.friendship.createMany({
+          data: [friendPair(viewer.id, p.userId)],
+          skipDuplicates: true,
+        });
+      }
+      await this.outbox.add(
+        tx,
+        'notifications.person_saved',
+        { type: 'user', id: p.userId },
+        {
+          saverId: viewer.id,
+          savedId: p.userId,
+          friends: !!back,
+        },
+      );
+      return !!back;
+    });
+    return { saved: true, friends: friends ?? (await this.graph.areFriends(viewer.id, p.userId)) };
+  }
+
+  /** "Save people you met" only offers people who were really at the same event. */
+  private async assertMetAt(a: string, b: string, eventId: string) {
+    const both = await this.prisma.participation.count({
+      where: { eventId, userId: { in: [a, b] }, status: { in: ['going', 'attended'] } },
+    });
+    const event = await this.prisma.event.findUnique({
+      where: { id: eventId },
+      select: { hostUserId: true },
+    });
+    const hostIsOne = event && [a, b].includes(event.hostUserId) ? 1 : 0;
+    if (both + hostIsOne < 2) throw new BadRequestException({ code: 'not_at_same_event' });
+  }
+
+  /** Un-saving also ends the friendship and takes each out of the other's crews. */
+  async unsave(viewer: User, username: string) {
+    const p = await this.target(viewer, username);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.personSave.deleteMany({ where: { saverId: viewer.id, savedId: p.userId } });
+      await this.breakFriendship(tx, viewer.id, p.userId);
+    });
+    return { saved: false, friends: false };
+  }
+
+  private async breakFriendship(
+    tx: Parameters<Parameters<PrismaService['$transaction']>[0]>[0],
+    a: string,
+    b: string,
+  ) {
+    await tx.friendship.deleteMany({ where: friendPair(a, b) });
+    await tx.crewMember.deleteMany({
+      where: {
+        OR: [
+          { userId: b, crew: { ownerId: a } },
+          { userId: a, crew: { ownerId: b } },
+        ],
+      },
+    });
+  }
+
+  /** Screen 10.2. */
+  async block(viewer: User, username: string) {
+    const p = await this.target(viewer, username);
+    if (p.userId === viewer.id) throw new BadRequestException({ code: 'cannot_block_self' });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.block.createMany({
+        data: [{ blockerId: viewer.id, blockedId: p.userId }],
+        skipDuplicates: true,
+      });
+      await tx.personSave.deleteMany({
+        where: {
+          OR: [
+            { saverId: viewer.id, savedId: p.userId },
+            { saverId: p.userId, savedId: viewer.id },
+          ],
+        },
+      });
+      await this.breakFriendship(tx, viewer.id, p.userId);
+      await tx.eventInvite.updateMany({
+        where: {
+          status: 'sent',
+          OR: [
+            { fromUserId: viewer.id, toUserId: p.userId },
+            { fromUserId: p.userId, toUserId: viewer.id },
+          ],
+        },
+        data: { status: 'dismissed' },
+      });
+    });
+    return { blocked: true };
+  }
+
+  async unblock(viewer: User, username: string) {
+    const profile = await this.prisma.profile.findUnique({ where: { username } });
+    if (!profile) throw new NotFoundException({ code: 'person_not_found' });
+    await this.prisma.block.deleteMany({
+      where: { blockerId: viewer.id, blockedId: profile.userId },
+    });
+    return { blocked: false };
+  }
+
+  async muteInvites(viewer: User, username: string, mute: boolean) {
+    const p = await this.target(viewer, username);
+    if (mute) {
+      await this.prisma.inviteMute.createMany({
+        data: [{ userId: viewer.id, mutedUserId: p.userId }],
+        skipDuplicates: true,
+      });
+    } else {
+      await this.prisma.inviteMute.deleteMany({
+        where: { userId: viewer.id, mutedUserId: p.userId },
+      });
+    }
+    return { muted: mute };
+  }
+
+  /** Screen 7.3: friends, people I met (saved, not mutual), people who saved me, blocked. */
+  async myPeople(viewer: User): Promise<MyPeopleDto> {
+    const [friendIds, mine, theirs, blocks, mutes] = await Promise.all([
+      this.graph.friendIds(viewer.id),
+      this.prisma.personSave.findMany({
+        where: { saverId: viewer.id },
+        include: { saved: { select: { id: true, status: true, ...personSelect } } },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.personSave.findMany({
+        where: { savedId: viewer.id },
+        include: { saver: { select: { id: true, status: true, ...personSelect } } },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.block.findMany({ where: { blockerId: viewer.id } }),
+      this.prisma.inviteMute.findMany({ where: { userId: viewer.id } }),
+    ]);
+    const metEvents = new Map(
+      (
+        await this.prisma.event.findMany({
+          where: { id: { in: mine.map((m) => m.metAtEventId).filter((x): x is string => !!x) } },
+          select: { id: true, slug: true, title: true },
+        })
+      ).map((e) => [e.id, e]),
+    );
+    const blockedProfiles = await this.prisma.user.findMany({
+      where: { id: { in: blocks.map((b) => b.blockedId) } },
+      select: personSelect,
+    });
+    const friends = await this.prisma.user.findMany({
+      where: { id: { in: [...friendIds] }, status: 'active' },
+      select: personSelect,
+    });
+    return {
+      friends: friends
+        .map((u) => toPerson(u.profile, this.urls))
+        .sort((a, b) => a.displayName.localeCompare(b.displayName)),
+      metAt: mine
+        .filter((m) => !friendIds.has(m.savedId) && m.saved.status === 'active')
+        .map((m) => {
+          const e = m.metAtEventId ? metEvents.get(m.metAtEventId) : undefined;
+          return {
+            person: toPerson(m.saved.profile, this.urls),
+            eventSlug: e?.slug ?? null,
+            eventTitle: e?.title ?? null,
+          };
+        }),
+      savedMe: theirs
+        .filter((t) => !friendIds.has(t.saverId) && t.saver.status === 'active')
+        .map((t) => toPerson(t.saver.profile, this.urls)),
+      blocked: blockedProfiles.map((u) => toPerson(u.profile, this.urls)),
+      mutedInviters: mutes.length,
+    };
+  }
+
+  // Crews (screen 7.4) ---------------------------------------------------------
+
+  async crews(viewer: User): Promise<CrewDto[]> {
+    const rows = await this.prisma.crew.findMany({
+      where: { ownerId: viewer.id },
+      include: { members: { include: { user: { select: personSelect } } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      members: c.members.map((m) => toPerson(m.user.profile, this.urls)),
+    }));
+  }
+
+  async createCrew(viewer: User, name: string): Promise<CrewDto> {
+    if ((await this.prisma.crew.count({ where: { ownerId: viewer.id } })) >= CREWS_MAX) {
+      throw new ConflictException({ code: 'too_many_crews' });
+    }
+    const crew = await this.prisma.crew.create({ data: { ownerId: viewer.id, name } });
+    return { id: crew.id, name: crew.name, members: [] };
+  }
+
+  private async ownCrew(viewer: User, crewId: string) {
+    const crew = await this.prisma.crew.findUnique({ where: { id: crewId } });
+    if (!crew || crew.ownerId !== viewer.id)
+      throw new NotFoundException({ code: 'crew_not_found' });
+    return crew;
+  }
+
+  async renameCrew(viewer: User, crewId: string, name: string) {
+    await this.ownCrew(viewer, crewId);
+    await this.prisma.crew.update({ where: { id: crewId }, data: { name } });
+    return (await this.crews(viewer)).find((c) => c.id === crewId)!;
+  }
+
+  async deleteCrew(viewer: User, crewId: string) {
+    await this.ownCrew(viewer, crewId);
+    await this.prisma.crew.delete({ where: { id: crewId } });
+  }
+
+  /** Crew members must be friends of the owner (data-model.md, social). */
+  async addCrewMember(viewer: User, crewId: string, username: string) {
+    await this.ownCrew(viewer, crewId);
+    const p = await this.target(viewer, username);
+    if (!(await this.graph.areFriends(viewer.id, p.userId))) {
+      throw new ForbiddenException({ code: 'crew_friends_only' });
+    }
+    if ((await this.prisma.crewMember.count({ where: { crewId } })) >= CREW_SIZE_MAX) {
+      throw new ConflictException({ code: 'crew_full' });
+    }
+    await this.prisma.crewMember.createMany({
+      data: [{ crewId, userId: p.userId }],
+      skipDuplicates: true,
+    });
+    return (await this.crews(viewer)).find((c) => c.id === crewId)!;
+  }
+
+  async removeCrewMember(viewer: User, crewId: string, username: string) {
+    await this.ownCrew(viewer, crewId);
+    const profile = await this.prisma.profile.findUnique({ where: { username } });
+    if (profile)
+      await this.prisma.crewMember.deleteMany({ where: { crewId, userId: profile.userId } });
+    return (await this.crews(viewer)).find((c) => c.id === crewId)!;
+  }
+
+  // Open to plans (screen 2.2) ---------------------------------------------------
+
+  async setOpenToPlans(viewer: User, text: string | null, until: Date | null) {
+    await this.prisma.profile.update({
+      where: { userId: viewer.id },
+      data: { openToPlansText: text, openToPlansUntil: until },
+    });
+    return { text, until: until?.toISOString() ?? null };
+  }
+
+  // Privacy (screen 9.2) ---------------------------------------------------------
+
+  async privacy(viewer: User) {
+    const s = await this.prisma.userSettings.upsert({
+      where: { userId: viewer.id },
+      update: {},
+      create: { userId: viewer.id },
+    });
+    return {
+      defaultAttendanceVisibility: s.defaultAttendanceVisibility,
+      quietByTagCategory: s.quietByTagCategory as Record<string, boolean>,
+    };
+  }
+
+  async setPrivacy(
+    viewer: User,
+    input: {
+      defaultAttendanceVisibility?: AttendanceVisibility;
+      quietByTagCategory?: Record<string, boolean>;
+    },
+  ) {
+    await this.privacy(viewer);
+    await this.prisma.userSettings.update({
+      where: { userId: viewer.id },
+      data: {
+        defaultAttendanceVisibility: input.defaultAttendanceVisibility,
+        quietByTagCategory: input.quietByTagCategory,
+      },
+    });
+    return this.privacy(viewer);
+  }
+
+  /** "Go quietly" on one event. */
+  async setAttendanceVisibility(viewer: User, eventId: string, visibility: AttendanceVisibility) {
+    const p = await this.prisma.participation.findUnique({
+      where: { eventId_userId: { eventId, userId: viewer.id } },
+    });
+    if (!p) throw new NotFoundException({ code: 'not_participating' });
+    await this.prisma.participation.update({
+      where: { id: p.id },
+      data: { attendanceVisibility: visibility },
+    });
+    return { attendanceVisibility: visibility };
+  }
+
+  // After the event (screens 4.13 and 7.2) --------------------------------------
+
+  async peopleAtEvent(viewer: User, eventId: string) {
+    const event = await this.prisma.event.findUnique({ where: { id: eventId } });
+    if (!event) throw new NotFoundException({ code: 'event_not_found' });
+    const mine = await this.prisma.participation.findUnique({
+      where: { eventId_userId: { eventId, userId: viewer.id } },
+      include: { feedback: true },
+    });
+    const isHost = event.hostUserId === viewer.id;
+    if (!isHost && (!mine || !['going', 'attended'].includes(mine.status))) {
+      throw new ForbiddenException({ code: 'not_at_event' });
+    }
+    const [rows, blocked, saves, friends] = await Promise.all([
+      this.prisma.participation.findMany({
+        where: { eventId, status: { in: ['going', 'attended'] }, userId: { not: viewer.id } },
+        include: { user: { select: { id: true, status: true, ...personSelect } } },
+      }),
+      this.graph.blockedIds(viewer.id),
+      this.prisma.personSave.findMany({ where: { saverId: viewer.id }, select: { savedId: true } }),
+      this.graph.friendIds(viewer.id),
+    ]);
+    const host =
+      !isHost && !blocked.has(event.hostUserId)
+        ? await this.prisma.user.findUnique({
+            where: { id: event.hostUserId },
+            select: { id: true, status: true, ...personSelect },
+          })
+        : null;
+    const saved = new Set(saves.map((s) => s.savedId));
+    const people = [...(host ? [host] : []), ...rows.map((r) => r.user)]
+      .filter((u) => u.status === 'active' && !blocked.has(u.id) && u.profile)
+      .map((u) => ({
+        person: toPerson(u.profile, this.urls),
+        saved: saved.has(u.id),
+        friends: friends.has(u.id),
+      }));
+    return {
+      eventId,
+      ended: event.endsAt <= new Date(),
+      feedbackGiven: !!mine?.feedback,
+      people,
+    };
+  }
+
+  async feedback(viewer: User, eventId: string, wouldGoAgain: boolean, note?: string) {
+    const mine = await this.prisma.participation.findUnique({
+      where: { eventId_userId: { eventId, userId: viewer.id } },
+      include: { event: { select: { endsAt: true } } },
+    });
+    if (!mine || !['going', 'attended'].includes(mine.status)) {
+      throw new ForbiddenException({ code: 'not_at_event' });
+    }
+    if (mine.event.endsAt > new Date()) throw new ConflictException({ code: 'event_not_over' });
+    await this.prisma.attendanceFeedback.upsert({
+      where: { participationId: mine.id },
+      update: { wouldGoAgain, privateNote: note ?? null },
+      create: { participationId: mine.id, wouldGoAgain, privateNote: note ?? null },
+    });
+    return { saved: true };
+  }
+}

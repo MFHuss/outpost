@@ -1,0 +1,133 @@
+'use client';
+
+import { useActionState, useState, useTransition } from 'react';
+import { Form, TextArea, TextField, Label, FieldError } from 'react-aria-components';
+import { CalendarPlus, CheckCircle } from '@phosphor-icons/react';
+import { t, tDynamic } from '@outpost/i18n';
+import { Button } from '@/components/button';
+import { FormError } from '@/components/fields';
+import { joinEvent, leaveEvent, type ActionState } from '../actions';
+
+export interface JoinPanelProps {
+  eventId: string;
+  slug: string;
+  invite?: string;
+  mode: 'open' | 'approval';
+  status: 'none' | 'going' | 'requested' | 'declined';
+  full: boolean;
+  calendarHref: string;
+}
+
+function LeaveButton({ eventId, slug, label }: { eventId: string; slug: string; label: string }) {
+  const [confirming, setConfirming] = useState(false);
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string>();
+  if (!confirming) {
+    return (
+      <Button tone="quiet" className="self-start px-0" onPress={() => setConfirming(true)}>
+        {label}
+      </Button>
+    );
+  }
+  return (
+    <div
+      className="flex flex-col gap-3 rounded-md bg-surface-muted p-4"
+      role="group"
+      aria-label={label}
+    >
+      <p className="text-sm text-text">{t('event.leaveConfirm')}</p>
+      <FormError message={error && tDynamic(error)} />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          tone="secondary"
+          isDisabled={pending}
+          onPress={() =>
+            start(async () => {
+              const res = await leaveEvent({ eventId, slug });
+              if (res.error) setError(res.error);
+            })
+          }
+        >
+          {t('event.leaveYes')}
+        </Button>
+        <Button tone="quiet" onPress={() => setConfirming(false)}>
+          {t('event.keep')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The one primary action on the event page, in whatever state the person is in. */
+export function JoinPanel(props: JoinPanelProps) {
+  const [state, action, pending] = useActionState(
+    joinEvent.bind(null, { eventId: props.eventId, slug: props.slug, invite: props.invite }),
+    {} as ActionState,
+  );
+
+  if (props.status === 'going') {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="flex items-center gap-2 text-lg font-bold text-success">
+          <CheckCircle aria-hidden weight="fill" className="size-6" />
+          {t('event.youreIn')}
+        </p>
+        <p className="text-sm text-text-muted">{t('event.youreInBody')}</p>
+        <a
+          href={props.calendarHref}
+          className="inline-flex min-h-11 items-center gap-2 self-start rounded-pill border-2 border-border bg-surface px-5 font-semibold text-text hover:border-sand-300"
+        >
+          <CalendarPlus aria-hidden className="size-5" />
+          {t('event.addToCalendar')}
+        </a>
+        <LeaveButton eventId={props.eventId} slug={props.slug} label={t('event.leave')} />
+      </div>
+    );
+  }
+
+  if (props.status === 'requested') {
+    return (
+      <div className="flex flex-col gap-3">
+        <p
+          role="status"
+          className="rounded-md bg-surface-muted px-4 py-3 text-sm font-medium text-text"
+        >
+          {t('event.requestSent')}
+        </p>
+        <LeaveButton eventId={props.eventId} slug={props.slug} label={t('event.withdraw')} />
+      </div>
+    );
+  }
+
+  if (props.status === 'declined') {
+    return <p className="text-sm text-text-muted">{t('event.requestDeclined')}</p>;
+  }
+
+  if (props.full) {
+    return (
+      <Button size="lg" isDisabled block>
+        {t('event.full')}
+      </Button>
+    );
+  }
+
+  return (
+    <Form action={action} className="flex flex-col gap-4">
+      <FormError message={state.error && tDynamic(state.error)} />
+      {props.mode === 'approval' && (
+        <TextField name="note" maxLength={280} className="flex flex-col gap-1.5">
+          <Label className="text-sm font-semibold text-text">{t('event.requestNoteLabel')}</Label>
+          <TextArea
+            rows={3}
+            placeholder={t('event.requestNotePlaceholder')}
+            className="w-full rounded-md border-2 border-border bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
+          />
+          <FieldError className="text-sm text-danger" />
+        </TextField>
+      )}
+      <Button type="submit" size="lg" block isDisabled={pending}>
+        {props.mode === 'approval' ? t('event.sendRequest') : t('event.commit')}
+      </Button>
+    </Form>
+  );
+}

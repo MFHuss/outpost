@@ -1,0 +1,56 @@
+'use client';
+
+import { useState, useSyncExternalStore } from 'react';
+import { Check, Copy, ShareNetwork, WhatsappLogo } from '@phosphor-icons/react';
+import { t } from '@outpost/i18n';
+import { Button } from './button';
+
+/** Screen 4.11. The OS share sheet where there is one; copy and WhatsApp everywhere. */
+export function ShareButtons({ url, title }: { url: string; title: string }) {
+  const [copied, setCopied] = useState(false);
+  // False on the server, the real answer in the browser.
+  const canShare = useSyncExternalStore(
+    () => () => {},
+    () => 'share' in navigator,
+    () => false,
+  );
+  const text = t('event.shareText', { title });
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {canShare && (
+        <Button
+          tone="secondary"
+          onPress={() => navigator.share({ title, text, url }).catch(() => {})}
+        >
+          <ShareNetwork aria-hidden className="size-5" />
+          {t('event.share')}
+        </Button>
+      )}
+      <Button
+        tone="secondary"
+        onPress={async () => {
+          await navigator.clipboard.writeText(url);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2500);
+        }}
+      >
+        {copied ? (
+          <Check aria-hidden className="size-5" />
+        ) : (
+          <Copy aria-hidden className="size-5" />
+        )}
+        <span aria-live="polite">{copied ? t('event.copied') : t('event.copyLink')}</span>
+      </Button>
+      <a
+        href={`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex min-h-11 items-center gap-2 rounded-pill border-2 border-border bg-surface px-5 font-semibold text-text hover:border-sand-300"
+      >
+        <WhatsappLogo aria-hidden className="size-5" />
+        {t('event.shareWhatsApp')}
+      </a>
+    </div>
+  );
+}

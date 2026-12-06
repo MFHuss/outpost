@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { dateRange, exploreQuery, isFiltered, NO_FILTERS, roundCoordinate } from './explore-query';
+
+// Thursday 1 October 2026, 10:00 in Calgary (MDT, UTC-6).
+const now = new Date('2026-10-01T16:00:00Z');
+
+describe('explore filters', () => {
+  it('today runs to local midnight', () => {
+    expect(dateRange('today', now)).toEqual({
+      from: '2026-10-01T16:00:00.000Z',
+      to: '2026-10-02T06:00:00.000Z',
+    });
+  });
+
+  it('this weekend is Saturday 00:00 to Monday 00:00 local', () => {
+    expect(dateRange('weekend', now)).toEqual({
+      from: '2026-10-03T06:00:00.000Z',
+      to: '2026-10-05T06:00:00.000Z',
+    });
+  });
+
+  it('on a Sunday, the weekend already started, so it runs from now', () => {
+    const sunday = new Date('2026-10-04T18:00:00Z');
+    expect(dateRange('weekend', sunday)).toEqual({
+      from: '2026-10-04T18:00:00.000Z',
+      to: '2026-10-05T06:00:00.000Z',
+    });
+  });
+
+  it('rounds location to about a kilometre before it leaves the phone', () => {
+    expect(roundCoordinate(51.04473)).toBe(51.04);
+    const q = exploreQuery({ ...NO_FILTERS, near: { lat: 51.04473, lng: -114.07189 } }, now);
+    expect(q).toMatchObject({ lat: 51.04, lng: -114.07 });
+  });
+
+  it('only sends the filters that are set', () => {
+    expect(exploreQuery(NO_FILTERS, now)).toEqual({});
+    expect(exploreQuery({ ...NO_FILTERS, q: '  pottery ', tag: 'arts' }, now)).toEqual({
+      q: 'pottery',
+      tag: 'arts',
+    });
+    expect(isFiltered(NO_FILTERS)).toBe(false);
+    expect(isFiltered({ ...NO_FILTERS, when: 'week' })).toBe(true);
+  });
+});

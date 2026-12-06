@@ -1,0 +1,110 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { Stack, useRouter } from 'expo-router';
+import { Pressable, StyleSheet, View } from 'react-native';
+import type { Schemas } from '@outpost/api-client';
+import { t } from '@outpost/i18n';
+import { Button } from '@/components/button';
+import { Screen } from '@/components/screen';
+import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
+import { Text } from '@/components/text';
+import { api } from '@/lib/api';
+import { shortDateTime } from '@/lib/format';
+import { notificationPath, notificationText } from '@/lib/notification-text';
+import { keys, useMarkAllRead, useNotifications } from '@/lib/queries';
+import { colors, radius, shadows, space } from '@/lib/theme';
+
+type Notification = Schemas['NotificationDto'];
+
+/** Screen 8.2. Chronological, no badges beyond "new". */
+export default function Inbox() {
+  const router = useRouter();
+  const qc = useQueryClient();
+  const list = useNotifications();
+  const markAll = useMarkAllRead();
+  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const unread = items.some((n) => !n.read);
+
+  function open(n: Notification) {
+    if (!n.read) {
+      void api
+        .POST('/v1/notifications/read', { body: { ids: [n.id] } })
+        .then(() => qc.invalidateQueries({ queryKey: keys.notifications }));
+    }
+    const path = notificationPath(n);
+    if (path) router.push(path as never);
+  }
+
+  return (
+    <Screen edges={['bottom']} refreshing={list.isRefetching} onRefresh={() => void list.refetch()}>
+      <Stack.Screen
+        options={{
+          headerRight: unread
+            ? () => (
+                <Button
+                  tone="quiet"
+                  label={t('inbox.markAllRead')}
+                  loading={markAll.isPending}
+                  onPress={() => markAll.mutate()}
+                />
+              )
+            : undefined,
+        }}
+      />
+      {list.isPending ? (
+        <CardSkeletons />
+      ) : list.isError ? (
+        <ErrorState onRetry={() => void list.refetch()} />
+      ) : items.length === 0 ? (
+        <EmptyCard message={t('inbox.empty')} />
+      ) : (
+        <View style={styles.list}>
+          {items.map((n, i) => (
+            <Pressable
+              key={n.id}
+              accessibilityRole="link"
+              onPress={() => open(n)}
+              style={({ pressed }) => [
+                styles.row,
+                i > 0 && styles.divider,
+                pressed && { backgroundColor: colors.surfaceMuted },
+              ]}
+            >
+              <View style={[styles.dot, !n.read && styles.dotUnread]} />
+              <View style={styles.flex}>
+                <Text variant={n.read ? 'body' : 'bodyStrong'}>{notificationText(n)}</Text>
+                <Text variant="small" tone="muted">
+                  {shortDateTime(n.createdAt)}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {list.hasNextPage && (
+        <View style={styles.more}>
+          <Button
+            tone="secondary"
+            label={t('explore.more')}
+            loading={list.isFetchingNextPage}
+            onPress={() => void list.fetchNextPage()}
+          />
+        </View>
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  list: {
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    overflow: 'hidden',
+    ...shadows.card,
+  },
+  row: { flexDirection: 'row', gap: space[3], padding: space[4], alignItems: 'flex-start' },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  dot: { width: 10, height: 10, marginTop: 8, borderRadius: radius.pill },
+  dotUnread: { backgroundColor: colors.accent },
+  flex: { flex: 1, gap: space[1] },
+  more: { alignItems: 'center' },
+});

@@ -1,0 +1,7 @@
+extends: existence
+message: "Don't use an em dash in UI copy. Use a comma, colon, period or parentheses."
+level: error
+nonword: true
+tokens:
+  - '—'
+  - '\s–\s'

@@ -1,0 +1,537 @@
+# One complete Outpost environment. The dev, staging and prod roots call this
+# module with different settings, so the three stay identical in shape.
+
+data "aws_region" "current" {}
+
+locals {
+  name = "outpost-${var.environment}"
+
+  image = "${module.ecr.repository_url}:${var.image_tag}"
+}
+
+# ---------------------------------------------------------------------------
+# Network, registry, cluster
+# ---------------------------------------------------------------------------
+
+module "network" {
+  source = "../network"
+
+  name       = local.name
+  cidr_block = var.vpc_cidr_block
+}
+
+module "ecr" {
+  source = "../ecr"
+
+  name         = "outpost/backend"
+  force_delete = var.force_destroy
+}
+
+module "cluster" {
+  source = "../ecs-cluster"
+
+  name               = local.name
+  container_insights = var.container_insights
+}
+
+# ---------------------------------------------------------------------------
+# Security groups for the app tasks. Created here (not in ecs-service) so the
+# ALB and the database can reference them without dependency cycles.
+# ---------------------------------------------------------------------------
+
+resource "aws_security_group" "api" {
+  name        = "${local.name}-api"
+  description = "API tasks: inbound from the ALB only"
+  vpc_id      = module.network.vpc_id
+
+  tags = { Name = "${local.name}-api" }
+}
+
+resource "aws_security_group" "worker" {
+  name        = "${local.name}-worker"
+  description = "Worker and one-off tasks: no inbound traffic"
+  vpc_id      = module.network.vpc_id
+
+  tags = { Name = "${local.name}-worker" }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "api_from_alb" {
+  security_group_id            = aws_security_group.api.id
+  referenced_security_group_id = module.alb.security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = var.api_port
+  to_port                      = var.api_port
+  description                  = "API port from the ALB"
+}
+
+# Egress: HTTPS to the internet (AWS APIs, ECR, Stripe, Expo, vendors) and
+# Postgres to the database. DNS through the VPC resolver is not filtered by
+# security groups.
+locals {
+  app_security_groups = {
+    api    = aws_security_group.api.id
+    worker = aws_security_group.worker.id
+  }
+}
+
+resource "aws_vpc_security_group_egress_rule" "app_https" {
+  for_each = local.app_security_groups
+
+  security_group_id = each.value
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+  description       = "HTTPS to AWS APIs and external providers"
+}
+
+resource "aws_vpc_security_group_egress_rule" "app_postgres" {
+  for_each = local.app_security_groups
+
+  security_group_id            = each.value
+  referenced_security_group_id = module.rds.security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+  description                  = "Postgres"
+}
+
+# ---------------------------------------------------------------------------
+# Load balancer and optional WAF
+# ---------------------------------------------------------------------------
+
+module "alb" {
+  source = "../alb"
+
+  name                = local.name
+  vpc_id              = module.network.vpc_id
+  vpc_cidr_block      = module.network.vpc_cidr_block
+  public_subnet_ids   = module.network.public_subnet_ids
+  target_port         = var.api_port
+  health_check_path   = "/health"
+  certificate_arn     = var.certificate_arn
+  deletion_protection = var.deletion_protection
+}
+
+# Off by default: WAF availability in ca-west-1 is UNVERIFIED (2026-09-29).
+module "waf" {
+  source = "../waf"
+  count  = var.enable_waf ? 1 : 0
+
+  name         = "${local.name}-api"
+  resource_arn = module.alb.arn
+}
+
+# ---------------------------------------------------------------------------
+# Data, identity, async, media
+# ---------------------------------------------------------------------------
+
+module "rds" {
+  source = "../rds"
+
+  name       = local.name
+  vpc_id     = module.network.vpc_id
+  subnet_ids = module.network.private_subnet_ids
+
+  allowed_security_group_ids = local.app_security_groups
+
+  instance_class               = var.db_instance_class
+  multi_az                     = var.db_multi_az
+  backup_retention_days        = var.db_backup_retention_days
+  deletion_protection          = var.deletion_protection
+  skip_final_snapshot          = var.db_skip_final_snapshot
+  performance_insights_enabled = var.db_performance_insights_enabled
+}
+
+module "cognito" {
+  source = "../cognito"
+
+  name                = local.name
+  deletion_protection = var.deletion_protection
+  domain_prefix       = var.cognito_domain_prefix
+  callback_urls       = var.cognito_callback_urls
+  logout_urls         = var.cognito_logout_urls
+  ses_email           = var.cognito_ses_email
+  google              = var.google_identity_provider
+  apple               = var.apple_identity_provider
+}
+
+resource "aws_sns_topic" "alerts" {
+  # Not encrypted with the AWS-managed SNS key on purpose: CloudWatch alarms
+  # cannot publish to topics that use it. Alerts carry no sensitive data.
+  name = "${local.name}-alerts"
+}
+
+resource "aws_sns_topic_subscription" "alerts_email" {
+  count = var.alert_email == null ? 0 : 1
+
+  topic_arn = aws_sns_topic.alerts.arn
+  protocol  = "email"
+  endpoint  = var.alert_email
+}
+
+module "queues" {
+  source = "../queues"
+
+  name_prefix     = local.name
+  standard_queues = var.standard_queues
+  fifo_queues     = var.fifo_queues
+  alarm_actions   = [aws_sns_topic.alerts.arn]
+}
+
+module "scheduler" {
+  source = "../scheduler"
+
+  name              = local.name
+  target_queue_arns = values(module.queues.queue_arns)
+}
+
+module "media" {
+  source = "../s3-media"
+
+  name                 = local.name
+  cors_allowed_origins = var.cors_origins
+  enable_cloudfront    = var.enable_media_cdn
+  force_destroy        = var.force_destroy
+}
+
+# Without CloudFront nothing serves approved photos, and the app falls back to
+# its local MEDIA_PUBLIC_BASE_URL default, which is wrong outside a laptop.
+check "media_is_served" {
+  assert {
+    condition     = var.enable_media_cdn
+    error_message = "enable_media_cdn is false: MEDIA_PUBLIC_BASE_URL is not set, so photo URLs will not work."
+  }
+}
+
+# Customer managed key for application-layer encryption of sensitive columns
+# (private identity interests, ADR 0008). The API encrypts and decrypts small
+# values with it directly. The default key policy lets IAM policies in the
+# account grant use; only the API task role is granted it, and only with the
+# encryption context purpose=sensitive_interests.
+resource "aws_kms_key" "fields" {
+  description             = "${local.name} application field encryption (ADR 0008)"
+  enable_key_rotation     = true
+  deletion_window_in_days = var.field_key_deletion_window_days
+}
+
+resource "aws_kms_alias" "fields" {
+  name          = "alias/${local.name}-fields"
+  target_key_id = aws_kms_key.fields.key_id
+}
+
+# ---------------------------------------------------------------------------
+# App secrets and config
+#
+# Terraform creates the secret containers only. Values are set out of band
+# (console or `aws secretsmanager put-secret-value`) so they never enter code
+# or state. A task will not start while a secret it references has no value.
+# ---------------------------------------------------------------------------
+
+resource "aws_secretsmanager_secret" "app" {
+  for_each = var.app_secrets
+
+  name                    = "outpost/${var.environment}/app/${lower(replace(each.key, "_", "-"))}"
+  description             = each.value.description
+  recovery_window_in_days = var.secret_recovery_window_days
+}
+
+locals {
+  secrets_for = {
+    for svc in ["api", "worker"] : svc => {
+      for k, v in var.app_secrets : k => aws_secretsmanager_secret.app[k].arn if contains(v.consumers, svc)
+    }
+  }
+
+  db_secret_arn = module.rds.master_user_secret_arn
+
+  # DB_USER and DB_PASSWORD come from the RDS-managed secret (JSON keys).
+  db_secrets = {
+    DB_USER     = "${local.db_secret_arn}:username::"
+    DB_PASSWORD = "${local.db_secret_arn}:password::"
+  }
+
+  # Keys come from the input lists so they are known at plan time (needed for
+  # for_each on the SSM parameters).
+  queue_names   = concat(var.standard_queues, var.fifo_queues)
+  queue_url_env = { for k in local.queue_names : "SQS_QUEUE_URL_${upper(k)}" => module.queues.queue_urls[k] }
+  queue_arn_env = { for k in local.queue_names : "SQS_QUEUE_ARN_${upper(k)}" => module.queues.queue_arns[k] }
+
+  # Non-secret config shared by the API and the worker. Also written to SSM
+  # Parameter Store for tools outside ECS (CI, scripts, the web build).
+  shared_config = merge(
+    {
+      APP_ENV                 = var.environment
+      AWS_REGION              = data.aws_region.current.region
+      AUTH_MODE               = "cognito"
+      COGNITO_USER_POOL_ID    = module.cognito.user_pool_id
+      COGNITO_CLIENT_ID       = module.cognito.web_client_id
+      CORS_ORIGINS            = join(",", var.cors_origins)
+      LOG_LEVEL               = var.log_level
+      DB_HOST                 = module.rds.address
+      DB_PORT                 = tostring(module.rds.port)
+      DB_NAME                 = module.rds.database_name
+      MEDIA_BUCKET            = module.media.bucket_name
+      MEDIA_MODERATION        = var.media_moderation
+      FIELD_ENCRYPTION        = "kms"
+      FIELD_ENCRYPTION_KEY_ID = aws_kms_key.fields.arn
+      SCHEDULER_GROUP_NAME    = module.scheduler.group_name
+      SCHEDULER_ROLE_ARN      = module.scheduler.role_arn
+    },
+    # S3_ENDPOINT is deliberately never set in AWS (MinIO only).
+    var.enable_media_cdn ? { MEDIA_PUBLIC_BASE_URL = module.media.public_base_url } : {},
+    var.app_url != null ? { APP_URL = var.app_url } : {},
+    var.email_from != null ? { EMAIL_FROM = var.email_from } : {},
+    var.ops_email != null ? { OPS_EMAIL = var.ops_email } : {},
+    local.queue_url_env,
+    local.queue_arn_env,
+  )
+}
+
+resource "aws_ssm_parameter" "config" {
+  for_each = local.shared_config
+
+  name  = "/outpost/${var.environment}/config/${each.key}"
+  type  = "String"
+  value = each.value
+}
+
+# ---------------------------------------------------------------------------
+# Task role permissions
+# ---------------------------------------------------------------------------
+
+# API: presigned media uploads, field encryption and runtime secret reads (the
+# RDS password rotates, so the app re-reads it for new connections).
+data "aws_iam_policy_document" "api" {
+  # Presigned PUT URLs carry the API's permissions, so it needs PutObject on
+  # uploads/ itself. GetObject also covers HeadObject (the size check after an
+  # upload); DeleteObject discards an upload that fails the check.
+  statement {
+    sid       = "MediaUploads"
+    actions   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+    resources = [module.media.uploads_objects_arn]
+  }
+
+  # Private identity interests (ADR 0008). The encryption context condition
+  # keeps this grant from being used to encrypt or decrypt anything else.
+  statement {
+    sid       = "FieldEncryption"
+    actions   = ["kms:Encrypt", "kms:Decrypt"]
+    resources = [aws_kms_key.fields.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "kms:EncryptionContext:purpose"
+      values   = ["sensitive_interests"]
+    }
+  }
+
+  statement {
+    sid       = "ReadSecrets"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = concat([local.db_secret_arn], values(local.secrets_for.api))
+  }
+}
+
+# Worker: consume and publish queue messages (it runs the outbox relay),
+# manage one-off schedules, moderate and publish photos, delete Cognito users
+# after a failed age check (ADR 0011), send email and read its secrets.
+data "aws_iam_policy_document" "worker" {
+  statement {
+    sid = "Queues"
+    actions = [
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:ChangeMessageVisibility",
+      "sqs:GetQueueAttributes",
+      "sqs:GetQueueUrl",
+      "sqs:SendMessage",
+    ]
+    resources = values(module.queues.queue_arns)
+  }
+
+  statement {
+    sid = "Schedules"
+    actions = [
+      "scheduler:CreateSchedule",
+      "scheduler:UpdateSchedule",
+      "scheduler:DeleteSchedule",
+      "scheduler:GetSchedule",
+    ]
+    resources = [module.scheduler.schedule_arn_pattern]
+  }
+
+  statement {
+    sid       = "PassSchedulerRole"
+    actions   = ["iam:PassRole"]
+    resources = [module.scheduler.role_arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["scheduler.amazonaws.com"]
+    }
+  }
+
+  # Photo moderation: read the upload (Rekognition reads it this way too),
+  # copy approved ones to public/ (CopyObject
+  # needs GetObject on the source and PutObject on the destination), and
+  # delete the upload afterwards or when it is rejected or abandoned.
+  statement {
+    sid       = "MediaUploads"
+    actions   = ["s3:GetObject", "s3:DeleteObject"]
+    resources = [module.media.uploads_objects_arn]
+  }
+
+  statement {
+    sid       = "MediaPublish"
+    actions   = ["s3:PutObject"]
+    resources = [module.media.public_objects_arn]
+  }
+
+  # DetectModerationLabels takes no resource ARN (UNVERIFIED). Rekognition
+  # reads the S3 object with the caller's permissions (UNVERIFIED), which the
+  # MediaUploads statement grants. Rekognition availability in ca-west-1 is
+  # UNVERIFIED (docs/open-questions.md).
+  dynamic "statement" {
+    for_each = var.media_moderation == "rekognition" ? [1] : []
+    content {
+      sid       = "ModerateImages"
+      actions   = ["rekognition:DetectModerationLabels"]
+      resources = ["*"]
+    }
+  }
+
+  statement {
+    sid       = "DeleteCognitoUsers"
+    actions   = ["cognito-idp:AdminDeleteUser", "cognito-idp:AdminGetUser"]
+    resources = [module.cognito.user_pool_arn]
+  }
+
+  # Transactional email ("You're in", reminders) and report alerts to
+  # OPS_EMAIL, all from one verified sender.
+  dynamic "statement" {
+    for_each = var.email_from != null ? [var.email_from] : []
+    content {
+      sid       = "SendEmail"
+      actions   = ["ses:SendEmail", "ses:SendRawEmail"]
+      resources = ["*"]
+      condition {
+        test     = "StringEquals"
+        variable = "ses:FromAddress"
+        values   = [statement.value]
+      }
+    }
+  }
+
+  statement {
+    sid       = "ReadSecrets"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = concat([local.db_secret_arn], values(local.secrets_for.worker))
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Services
+# ---------------------------------------------------------------------------
+
+module "api" {
+  source = "../ecs-service"
+
+  name              = "${local.name}-api"
+  cluster_arn       = module.cluster.cluster_arn
+  image             = local.image
+  command           = var.api_command
+  working_directory = var.container_working_directory
+  container_port    = var.api_port
+  cpu               = var.api_cpu
+  memory            = var.api_memory
+  cpu_architecture  = var.cpu_architecture
+  desired_count     = var.api_desired_count
+
+  environment = merge(local.shared_config, {
+    PORT              = tostring(var.api_port)
+    OTEL_SERVICE_NAME = "outpost-api"
+  })
+  secrets     = merge(local.secrets_for.api, local.db_secrets)
+  secret_arns = concat([local.db_secret_arn], values(local.secrets_for.api))
+
+  task_role_policies = { api = data.aws_iam_policy_document.api.json }
+
+  subnet_ids         = module.network.public_subnet_ids
+  security_group_ids = [aws_security_group.api.id]
+  assign_public_ip   = true
+
+  load_balancer = { target_group_arn = module.alb.target_group_arn }
+
+  enable_otel_sidecar    = var.enable_otel_sidecar
+  enable_execute_command = var.enable_execute_command
+  log_retention_days     = var.log_retention_days
+}
+
+module "worker" {
+  source = "../ecs-service"
+
+  name              = "${local.name}-worker"
+  cluster_arn       = module.cluster.cluster_arn
+  image             = local.image
+  command           = var.worker_command
+  working_directory = var.container_working_directory
+  cpu               = var.worker_cpu
+  memory            = var.worker_memory
+  cpu_architecture  = var.cpu_architecture
+  desired_count     = var.worker_desired_count
+
+  environment = merge(local.shared_config, {
+    OTEL_SERVICE_NAME = "outpost-worker"
+  })
+  secrets     = merge(local.secrets_for.worker, local.db_secrets)
+  secret_arns = concat([local.db_secret_arn], values(local.secrets_for.worker))
+
+  task_role_policies = { worker = data.aws_iam_policy_document.worker.json }
+
+  subnet_ids         = module.network.public_subnet_ids
+  security_group_ids = [aws_security_group.worker.id]
+  assign_public_ip   = true
+
+  # Give in-flight jobs time to finish or release their messages.
+  stop_timeout_seconds = 60
+
+  enable_otel_sidecar    = var.enable_otel_sidecar
+  enable_execute_command = var.enable_execute_command
+  log_retention_days     = var.log_retention_days
+}
+
+# One-off task definition for database migrations (no service). Run it with
+# the command in the migrate_run_task_command output before deploying a
+# release that needs the new schema. Uses the worker security group, which
+# can reach the database and has no inbound rules.
+module "migrate" {
+  source = "../ecs-service"
+
+  name              = "${local.name}-migrate"
+  create_service    = false
+  cluster_arn       = module.cluster.cluster_arn
+  image             = local.image
+  command           = var.migrate_command
+  working_directory = var.container_working_directory
+  cpu               = 256
+  memory            = 512
+  cpu_architecture  = var.cpu_architecture
+
+  environment = {
+    APP_ENV   = var.environment
+    LOG_LEVEL = var.log_level
+    DB_HOST   = module.rds.address
+    DB_PORT   = tostring(module.rds.port)
+    DB_NAME   = module.rds.database_name
+  }
+  secrets     = local.db_secrets
+  secret_arns = [local.db_secret_arn]
+
+  subnet_ids         = module.network.public_subnet_ids
+  security_group_ids = [aws_security_group.worker.id]
+  assign_public_ip   = true
+
+  log_retention_days = var.log_retention_days
+}
