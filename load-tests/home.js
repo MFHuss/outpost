@@ -1,11 +1,11 @@
 // Home feed: GET /v1/home, signed in. Computed on read (ADR 0020), so this is
 // the path that shows whether skipping a precomputed feed holds up.
 // Each virtual user signs in once as its own person and picks a few interests.
-import { check } from 'k6';
+import { check, sleep } from 'k6';
 import { activeUser, api, expectOk, READ_THRESHOLDS, seedEvents } from './lib/common.js';
 
 const SEED_EVENTS = Number(__ENV.SEED_EVENTS || 40);
-const VUS = Number(__ENV.VUS || 40);
+const VUS = Number(__ENV.VUS || 60);
 
 export const options = {
   scenarios: {
@@ -43,4 +43,7 @@ export default function (data) {
   if (expectOk(res, 'home')) check(res, { 'home: json body': (r) => typeof r.json() === 'object' });
   const forYou = api('GET', '/v1/explore/for-you', undefined, token, { name: 'for_you' });
   expectOk(forYou, 'for-you');
+  // A person reads the feed before pulling again. Also keeps each virtual user under
+  // the API's 120-requests-a-minute-per-IP limit (2 requests every 2 seconds).
+  sleep(2);
 }

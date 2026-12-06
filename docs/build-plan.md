@@ -120,7 +120,8 @@ Each milestone ends with a published write-up, so the reasoning and the results 
 | When | Write-up |
 |---|---|
 | After M0 | Terraform modules, the pipeline with short-lived credentials, and a cost table from real bills |
-| After M1 | Architecture write-up: one request traced across every hop, with the live dev URL |
+| After M1 | Architecture write-up: one request traced across every hop, with the live dev URL. **Drafted 2026-12-06:** [write-ups/architecture.md](write-ups/architecture.md); the live URL, a real trace and costs stay placeholders until AWS exists |
+| M5 | Load test (k6): scripts for Explore, the event page, Home and the join capacity race in [load-tests/](../load-tests/README.md), with a manual `load-test` workflow. Results are recorded there, with the machine that produced them |
 | Connector spike | Case study: constraints, failure modes, reconciliation results |
 | Manual phase | Two or three short customer stories: what the host did before, what broke, what changed |
 | After M3 | Payment write-up with failure-injection tests (duplicate webhook, worker killed mid-capture, expired hold) and the reconciliation report |

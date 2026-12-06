@@ -23,6 +23,8 @@ The launch market is **Calgary, Alberta**. It will ship on **web, iOS and Androi
 | Architecture | [docs/architecture/data-model.md](docs/architecture/data-model.md) | Tables by module, relationships, state machines, capacity, feed queries, retention |
 | Architecture | [docs/architecture/payments.md](docs/architecture/payments.md) | Commit → hold → charge flow, go/no-go time, ledger, Stripe Connect |
 | Architecture | [docs/architecture/vendor-integrations.md](docs/architecture/vendor-integrations.md) | Connector interface, integration targets, Partner API |
+| Architecture | [docs/write-ups/architecture.md](docs/write-ups/architecture.md) | As built: system diagram and one request traced across every hop, with code links |
+| Testing | [load-tests/README.md](load-tests/README.md) | k6 scripts for Explore, the event page, Home and the join capacity race |
 | Decisions | [docs/adr/](docs/adr/) | Architecture Decision Records (one file per decision) |
 | Tracking | [docs/build-plan.md](docs/build-plan.md) | Milestones M0–M5, setup checklist, what "done" means for each |
 | Tracking | [docs/open-questions.md](docs/open-questions.md) | Unresolved decisions |
