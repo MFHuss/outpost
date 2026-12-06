@@ -1,6 +1,6 @@
 # Mobile app (Expo)
 
-*Last updated 2026-09-30. Status: **written and bundling locally, never run on a simulator or phone**. Nothing here has been built with EAS, because the Expo, Apple and Google accounts don't exist yet.*
+*Last updated 2026-12-06. Status: **written and bundling locally, never run on a simulator or phone**. Nothing here has been built with EAS, because the Expo, Apple and Google accounts don't exist yet.*
 
 The iOS and Android app lives in `apps/mobile` (package `@outpost/mobile`). It follows [ADR 0002](../adr/0002-client-stack.md) (Expo with Expo Router, UI written per platform), [ADR 0009](../adr/0009-ui-foundation.md) (unstyled primitives, shared tokens, Phosphor icons) and [ADR 0016](../adr/0016-web-session-handling.md) (Cognito managed login; on mobile the tokens live in the platform keystore). [ADR 0010](../adr/0010-web-first-through-m3.md) puts the M2 screens on mobile in M3b; this is that catch-up, written early because it needs no accounts.
 
@@ -17,7 +17,7 @@ The iOS and Android app lives in `apps/mobile` (package `@outpost/mobile`). It f
 | Validation | the same zod schemas as the web and API (`@outpost/validation`) |
 | Auth | `expo-auth-session` (code flow with PKCE) and `expo-secure-store` |
 | Device features | `expo-notifications`, `expo-location` (on tap only), `expo-calendar` (system form), `@react-native-community/datetimepicker` |
-| Tests | Vitest for the pure helpers in `src/lib` (39 tests) |
+| Tests | Vitest for the pure helpers in `src/lib` (59 tests) |
 
 ## Running it
 
@@ -70,14 +70,22 @@ Name per-environment files after the environment (`.env.development`, `.env.stag
 | `/not-yet` | Under 18 with the optional waitlist email (1.4); public, because the API has already removed the account |
 | `/onboarding/profile`, `/area`, `/interests` | Name and username (1.5), neighbourhood (1.6), interests (1.7) |
 | `/onboarding/notifications` | Notification permission (1.9); skipped if already answered |
-| `/` (tab) | Home: next plans until the friends feed arrives in M4 |
+| `/` (tab) | Home feed (2.1): your plans, friends open to plans, friends' and communities' events, announcements; it ends with "You're all caught up" |
 | `/explore` (tab) | Explore (3.1 to 3.4): search, date chips, Near me, interest clusters, Find your people, "Show more" pages |
 | `/create` (tab) | Simplified create (5.1 to 5.6), see below |
 | `/plans` (tab) | Plans: Going, Hosting, Past (8.1) |
-| `/you` (tab) | Profile, self view (7.1) |
+| `/you` (tab) | Profile, self view (7.1), open to plans card (2.2), links to people, crews, communities and your public profile |
 | `/e/[slug]` | Event page (4.1): join, ask to join with a note (4.4), you're in, add to calendar, leave or withdraw (4.5), share (4.11), who's going (4.12) |
 | `/notifications` | Inbox (8.2), opened from the bell in the Home and Explore headers |
-| `/edit-profile`, `/settings` | Edit profile (9.1); email toggles, phone notifications and sign out (9.3, 9.8) |
+| `/edit-profile`, `/settings` | Edit profile (9.1); privacy, private interests (view and delete), blocked and muted, email toggles, phone notifications and sign out (9.2, 9.7, 9.3, 9.8) |
+| `/u/[username]` | Person (7.1): save, save back, remove, mute invites, block and unblock (10.2) |
+| `/people` | Friends, people who saved you, people you met (7.3) |
+| `/crews`, `/crews/[id]` | Crews: list, create, add and remove friends, delete (7.4) |
+| `/open-to-plans` | Open to plans (2.2) |
+| `/c`, `/c/new` | Communities: browse and search (3.1), create without a cover photo (6.3) |
+| `/c/[slug]`, `/c/[slug]/members` | Community (6.1): follow privately, ask to join, withdraw, leave, announcements (6.5), related communities; members, join requests and roles (6.2, 6.4) |
+
+The event page also gains the M4 panels: invite friends or a crew (4.10), go quietly, and after the event "would you go again?" and saving people you met (4.13, 7.2). Route paths match the web's, so a path in a push opens the same screen. Community settings, cover photos, choosing private interests and reports stay on the web ([ADR 0021](../adr/0021-mobile-m4-screens-in-the-app.md)).
 
 Routing rules live in the root layout with Expo Router's `Stack.Protected`: the tabs and onboarding need a session, welcome and sign-in need none, and event pages and `/not-yet` are open to everyone. The tabs layout reads `GET /v1/me` and sends people who haven't finished onboarding to the right step. A link opened before signing in (for example "Sign in to join" on an event) is remembered and opened after onboarding.
 
@@ -106,7 +114,7 @@ Registration is skipped, with the reason logged, when:
 - there's no EAS project ID (`EAS_PROJECT_ID`), so there is no Expo push token. **This is the state today;**
 - the app runs in Expo Go on Android (no remote push since SDK 53, UNVERIFIED for SDK 57).
 
-Tapping a push opens the path in its data: `{ "path": "/e/<slug>" }` or `{ "eventSlug": "<slug>" }`. Anything else is ignored, and only in-app paths are accepted. The worker sends pushes through the Expo push service (`EXPO_ACCESS_TOKEN`, optional) when a person has a token and the notification kind is switched on, and email covers every kind except new community events ([ADR 0010](../adr/0010-web-first-through-m3.md)). People, community and admin screens are web only for now, so the app's inbox shows those notifications but opens nothing for them.
+Tapping a push opens the path in its data: `{ "path": "/e/<slug>" }` or `{ "eventSlug": "<slug>" }`. Anything else is ignored, and only in-app paths are accepted. The worker sends pushes through the Expo push service (`EXPO_ACCESS_TOKEN`, optional) when a person has a token and the notification kind is switched on, and email covers every kind except new community events ([ADR 0010](../adr/0010-web-first-through-m3.md)). Paths in a push are the web's (`/u/sam`, `/c/run-club/members`); `appPath()` in `src/lib/notification-text.ts` maps the few that differ (`/you/settings`, `/you/people`, `/e/<slug>/manage`) and drops web-only pages. The inbox opens a screen for every kind except the account warning; a join request opens the event, because the manage screen is web only.
 
 ## Deep links
 

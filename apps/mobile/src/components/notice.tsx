@@ -1,4 +1,6 @@
 import { StyleSheet, View } from 'react-native';
+import { tDynamic } from '@outpost/i18n';
+import { errorKey } from '@/lib/api';
 import { colors, radius, space } from '@/lib/theme';
 import { Text } from './text';
 
@@ -50,3 +52,9 @@ const styles = StyleSheet.create({
     gap: space[1],
   },
 });
+
+/** The message for a failed API call, or nothing when there is no error. */
+export function ErrorNotice({ error }: { error: unknown }) {
+  if (!error) return null;
+  return <Notice tone="danger" message={tDynamic(errorKey(error))} />;
+}

@@ -43,12 +43,29 @@ export function notificationText(n: Notification): string {
 }
 
 /**
- * Manage-event, people and community screens are web-only for now (see
- * docs/architecture/mobile.md), so rows about an event open it and the rest
- * open nothing.
+ * Where tapping an inbox row goes, the same places as the web's inbox. Joining
+ * requests open the event (the manage screen is web only); the account warning
+ * opens nothing.
  */
-export function notificationPath(n: Pick<Notification, 'payload'>): string | null {
-  return n.payload.eventSlug ? `/e/${encodeURIComponent(n.payload.eventSlug)}` : null;
+export function notificationPath(n: Pick<Notification, 'kind' | 'payload'>): string | null {
+  const p = n.payload;
+  const event = p.eventSlug ? `/e/${encodeURIComponent(p.eventSlug)}` : null;
+  const community = p.communitySlug ? `/c/${encodeURIComponent(p.communitySlug)}` : null;
+  switch (n.kind) {
+    case 'saved_you':
+    case 'new_friend':
+      return p.personUsername ? `/u/${encodeURIComponent(p.personUsername)}` : '/people';
+    case 'community_request':
+      return community && `${community}/members`;
+    case 'community_approved':
+    case 'community_event':
+      // A new community event opens the event itself when the notice names one.
+      return n.kind === 'community_event' && event ? event : community;
+    case 'warning':
+      return null;
+    default:
+      return event;
+  }
 }
 
 /**
@@ -60,10 +77,30 @@ export function pathFromPushData(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
   if (typeof d.path === 'string' && /^\/[a-z0-9/_-]*(\?[\w=&%-]*)?$/i.test(d.path)) {
-    return d.path.startsWith('//') ? null : d.path;
+    return d.path.startsWith('//') ? null : appPath(d.path);
   }
   if (typeof d.eventSlug === 'string' && /^[a-z0-9-]{1,120}$/i.test(d.eventSlug)) {
     return `/e/${d.eventSlug}`;
+  }
+  return null;
+}
+
+/**
+ * The worker sends the web's paths (`/u/sam`, `/c/run-club/members`,
+ * `/you/settings`). Most are also routes in the app; the few that differ are
+ * mapped, and web-only pages open nothing rather than a "not found" screen.
+ */
+export function appPath(path: string): string | null {
+  const [pathname = '', query] = path.split('?');
+  const withQuery = (p: string) => (query ? `${p}?${query}` : p);
+  if (pathname === '/you/settings') return '/settings';
+  if (pathname === '/you/people') return '/people';
+  if (pathname === '/you/crews') return '/crews';
+  if (/^\/e\/[^/]+\/manage$/.test(pathname)) return withQuery(pathname.replace(/\/manage$/, ''));
+  if (/^\/(e|u)\/[^/]+$/.test(pathname)) return withQuery(pathname);
+  if (/^\/c(\/[^/]+(\/members)?)?$/.test(pathname)) return withQuery(pathname);
+  if (['/people', '/crews', '/settings', '/notifications', '/open-to-plans'].includes(pathname)) {
+    return withQuery(pathname);
   }
   return null;
 }

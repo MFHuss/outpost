@@ -62,10 +62,11 @@
 
 **M3b Mobile**
 - [x] Expo app (`apps/mobile`, [mobile.md](architecture/mobile.md)): onboarding, Home, Explore, event page with joining, Plans, inbox, profile and settings; push tokens registered with the API, sent through Expo's push service
-- [ ] Store builds, deep links on real domains, and the M3 and M4 screens
+- [ ] Store builds, deep links on real domains, and the M3 screens
 
-**M4 Social** (API and web; mobile not yet)
+**M4 Social** (API, web and mobile)
 - [x] Saves and friendships, blocks, muted inviters, crews, "open to plans" (2.2, 7.1 to 7.4, 9.7, 10.2)
+- [x] **Mobile (2026-12-06, [ADR 0021](adr/0021-mobile-m4-screens-in-the-app.md)):** Home feed, people, crews, open to plans, profiles, communities (browse, follow, ask to join, members and requests, announcements, create), invites, after-event feedback and saving people, going quietly, privacy and blocked in Settings, and every inbox and push notification opening its screen. Community settings and cover photos, picking private interests and reports stay on the web. Type-checked, linted, unit-tested and bundled; **not yet run on a simulator or phone**
 - [x] Communities: create, follow (privately too), request to join, members, hosts, announcements, related communities (6.1 to 6.5, 3.6, 11.4)
 - [x] Home feed computed on read (2.1, [ADR 0020](adr/0020-home-feed-computed-on-read.md), proposed); popular this week and "for you" in Explore
 - [x] Invites to events with a daily cap (4.10); going quietly per event and per category; after-event feedback and saving people you met (4.13, 7.2)

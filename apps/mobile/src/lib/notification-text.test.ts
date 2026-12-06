@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
-import { notificationText, pathFromPushData } from './notification-text';
+import { notificationPath, notificationText, pathFromPushData } from './notification-text';
 
 const n = (
   kind: Schemas['NotificationDto']['kind'],
@@ -37,5 +37,55 @@ describe('pathFromPushData', () => {
     expect(pathFromPushData({ path: '//evil.example/x' })).toBeNull();
     expect(pathFromPushData({ eventSlug: '../x' })).toBeNull();
     expect(pathFromPushData(null)).toBeNull();
+  });
+});
+
+describe('notificationPath', () => {
+  it('opens the event for event notices, the person for saves, the community for community notices', () => {
+    expect(notificationPath(n('request_approved'))).toBe('/e/pottery-night');
+    expect(notificationPath(n('invited', { personName: 'Maya' }))).toBe('/e/pottery-night');
+    expect(notificationPath(n('after_event'))).toBe('/e/pottery-night');
+    expect(notificationPath(n('new_friend', { personUsername: 'maya' }))).toBe('/u/maya');
+    expect(notificationPath(n('saved_you', { personUsername: 'maya' }))).toBe('/u/maya');
+    expect(
+      notificationPath(
+        n('community_approved', { communitySlug: 'run-club', eventSlug: undefined }),
+      ),
+    ).toBe('/c/run-club');
+    expect(
+      notificationPath(n('community_request', { communitySlug: 'run-club', eventSlug: undefined })),
+    ).toBe('/c/run-club/members');
+  });
+
+  it('falls back to your people when a save notice has no username, and opens nothing for a warning', () => {
+    expect(notificationPath(n('saved_you', { personUsername: undefined }))).toBe('/people');
+    expect(notificationPath(n('warning'))).toBeNull();
+  });
+
+  it('a community event opens the event, or the community if only that is named', () => {
+    expect(notificationPath(n('community_event', { communitySlug: 'run-club' }))).toBe(
+      '/e/pottery-night',
+    );
+    expect(
+      notificationPath(n('community_event', { communitySlug: 'run-club', eventSlug: undefined })),
+    ).toBe('/c/run-club');
+  });
+});
+
+describe('push paths from the worker', () => {
+  it('opens the app routes the worker sends', () => {
+    expect(pathFromPushData({ path: '/u/maya' })).toBe('/u/maya');
+    expect(pathFromPushData({ path: '/c/run-club-k3m9qa/members' })).toBe(
+      '/c/run-club-k3m9qa/members',
+    );
+    expect(pathFromPushData({ path: '/c/run-club-k3m9qa' })).toBe('/c/run-club-k3m9qa');
+  });
+
+  it('maps the web paths that differ, and drops web-only pages', () => {
+    expect(pathFromPushData({ path: '/you/settings' })).toBe('/settings');
+    expect(pathFromPushData({ path: '/you/people' })).toBe('/people');
+    expect(pathFromPushData({ path: '/e/pottery-night/manage' })).toBe('/e/pottery-night');
+    expect(pathFromPushData({ path: '/help/guidelines' })).toBeNull();
+    expect(pathFromPushData({ path: '/admin' })).toBeNull();
   });
 });
