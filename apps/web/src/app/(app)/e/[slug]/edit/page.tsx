@@ -41,6 +41,17 @@ export default async function EditEventPage({
   const w = wallTimeIn(new Date(event.startsAt), event.timezone);
   const minutes = Math.round((Date.parse(event.endsAt) - Date.parse(event.startsAt)) / 60_000);
 
+  const privateArea =
+    event.placePrivate && event.privateAreaName && event.location
+      ? {
+          id: 'area',
+          name: event.privateAreaName,
+          address: event.placeName ?? '',
+          lat: event.location.lat,
+          lng: event.location.lng,
+        }
+      : null;
+
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-3xl font-bold text-text">{t('create.editTitle')}</h1>
@@ -53,6 +64,9 @@ export default async function EditEventPage({
           slug,
           coverMediaId: event.coverMediaId,
           communityId: event.communityId,
+          privateKey: privateArea
+            ? [event.place?.address, privateArea.name, privateArea.lat, privateArea.lng].join('|')
+            : null,
         })}
         initialError={error}
         initial={{
@@ -63,6 +77,9 @@ export default async function EditEventPage({
           time: `${pad(w.hour)}:${pad(w.minute)}`,
           durationMinutes: minutes,
           repeat: event.repeat,
+          privateMode: event.placePrivate,
+          privateAddress: event.placePrivate ? (event.place?.address ?? '') : '',
+          area: privateArea,
           venue:
             event.venueId && event.place
               ? { id: event.venueId, name: event.place.name, address: event.place.address }

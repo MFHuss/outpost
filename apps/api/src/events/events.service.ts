@@ -17,6 +17,7 @@ import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { TaxonomyService } from '../taxonomy/taxonomy.js';
 import { VenuesService } from '../venues/venues.js';
+import { PrivatePlaces } from './private-place.js';
 import type {
   EventDetailDto,
   EventPageDto,
@@ -25,6 +26,7 @@ import type {
   SeriesDto,
 } from './dto.js';
 import {
+  canSeeAddress,
   canSeeLocation,
   isManager,
   repeatFromRrule,
@@ -78,6 +80,7 @@ export class EventsService {
     private readonly views: EventViews,
     private readonly media: MediaService,
     private readonly urls: MediaUrls,
+    private readonly privatePlaces: PrivatePlaces,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -121,6 +124,12 @@ export class EventsService {
   async create(user: User, input: EventInput): Promise<EventDetailDto> {
     await this.checkRefs(input);
     await this.checkOwnership(user, input);
+    if (!input.venueId === !input.privatePlace) {
+      throw new BadRequestException({ code: input.venueId ? 'place_ambiguous' : 'venue_required' });
+    }
+    if (input.privatePlace && input.repeat !== 'none') {
+      throw new BadRequestException({ code: 'private_place_no_repeat' });
+    }
     const city = await this.taxonomy.defaultCity();
     const startsAt = toMinute(new Date(input.startsAt));
     const endsAt = new Date(startsAt.getTime() + input.durationMinutes * 60_000);
@@ -140,7 +149,7 @@ export class EventsService {
                 materializedUntil: startsAt,
               },
             });
-      return tx.event.create({
+      const created = await tx.event.create({
         data: {
           slug: eventSlug(input.title),
           hostUserId: user.id,
@@ -148,8 +157,9 @@ export class EventsService {
           title: input.title,
           description: input.description,
           cityId: city.id,
-          venueId: input.venueId,
-          locationReveal: input.locationReveal,
+          venueId: input.venueId ?? null,
+          // A private address is never public: only people who are in see it.
+          locationReveal: input.privatePlace ? 'after_approval' : input.locationReveal,
           startsAt,
           endsAt,
           timezone: city.timezone,
@@ -163,6 +173,9 @@ export class EventsService {
           tags: { create: input.tagIds.map((tagId) => ({ tagId })) },
         },
       });
+      // Inside the transaction: if encryption is unavailable the event isn't created.
+      if (input.privatePlace) await this.privatePlaces.set(tx, created.id, input.privatePlace);
+      return created;
     });
     return this.detailById(event.id, user);
   }
@@ -175,7 +188,7 @@ export class EventsService {
       title: input.title,
       description: input.description,
       cityId,
-      venueId: input.venueId,
+      venueId: input.venueId!,
       durationMinutes: input.durationMinutes,
       minSpots: input.minSpots,
       maxSpots: input.maxSpots,
@@ -205,6 +218,11 @@ export class EventsService {
       if (!['draft', 'open', 'confirmed'].includes(event.status)) {
         throw new ConflictException({ code: 'event_not_editable' });
       }
+      if (input.privatePlace && event.seriesId) {
+        throw new ConflictException({ code: 'private_place_no_repeat' });
+      }
+      // Stays hidden until people are in, whatever the host sends.
+      const private_ = !!input.privatePlace || (event.venueId === null && !input.venueId);
 
       const startsAt = input.startsAt ? toMinute(new Date(input.startsAt)) : event.startsAt;
       const duration =
@@ -229,8 +247,8 @@ export class EventsService {
         data: {
           title: input.title,
           description: input.description,
-          venueId: input.venueId,
-          locationReveal: input.locationReveal,
+          venueId: input.privatePlace ? null : input.venueId,
+          locationReveal: private_ ? 'after_approval' : input.locationReveal,
           visibility: input.visibility,
           startsAt,
           endsAt,
@@ -245,6 +263,9 @@ export class EventsService {
         },
       });
 
+      if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
+      else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
+
       if (event.status === 'draft') return;
       const changed: ('time' | 'venue')[] = [];
       if (
@@ -254,7 +275,9 @@ export class EventsService {
         changed.push('time');
         await this.jobs.scheduleEventJobs(tx, { id, startsAt, endsAt });
       }
-      if (input.venueId && input.venueId !== event.venueId) changed.push('venue');
+      if (input.privatePlace || (input.venueId && input.venueId !== event.venueId)) {
+        changed.push('venue');
+      }
       if (changed.length && event.committedCount > 0) {
         await this.outbox.add(
           tx,
@@ -306,7 +329,7 @@ export class EventsService {
               {
                 title: event.title,
                 description: event.description,
-                venueId: event.venueId,
+                venueId: event.venueId!,
                 durationMinutes: 0,
                 minSpots: event.minSpots,
                 maxSpots: event.maxSpots,
@@ -352,6 +375,7 @@ export class EventsService {
           cancelReason: reason || null,
         },
       });
+      await this.privatePlaces.purge(tx, { eventId: id });
       await this.jobs.cancelEventJobs(tx, id);
       await this.outbox.add(
         tx,
@@ -424,11 +448,27 @@ export class EventsService {
         : 0,
     ]);
 
-    const place = canSeeLocation(event, viewer) ? await this.venues.byId(event.venueId) : null;
+    let place: EventDetailDto['place'] = null;
+    if (event.privatePlace) {
+      // The area is public (it's in the summary); the street address needs a host or a confirmed guest.
+      const address = canSeeAddress(viewer) ? await this.privatePlaces.address(id) : null;
+      if (address) {
+        place = {
+          name: 'Private address',
+          address,
+          lat: event.privatePlace.areaLat,
+          lng: event.privatePlace.areaLng,
+        };
+      }
+    } else if (event.venueId && canSeeLocation(event, viewer)) {
+      const v = await this.venues.byId(event.venueId);
+      place = v && { name: v.name, address: v.address, lat: v.lat, lng: v.lng };
+    }
     return {
       ...summary,
       description: event.description,
-      place: place && { name: place.name, address: place.address, lat: place.lat, lng: place.lng },
+      place,
+      privateAreaName: manager ? (event.privatePlace?.areaName ?? null) : null,
       locationReveal: event.locationReveal === 'after_approval' ? 'after_approval' : 'public',
       going,
       attendanceVisibility: own?.attendanceVisibility ?? null,
@@ -497,19 +537,27 @@ export class EventsService {
       : new Date(from.getTime() + EXPLORE_DEFAULT_DAYS * 24 * 3600_000);
     const cursor = query.cursor ? decodeCursor(query.cursor) : null;
 
-    let venueIds: string[] | undefined;
+    let near: Prisma.EventWhereInput | undefined;
     if (query.lat !== undefined && query.lng !== undefined) {
-      const rows = await this.prisma.$queryRaw<{ id: string }[]>`
-        SELECT id FROM venues
-        WHERE ST_DWithin(location, ST_SetSRID(ST_MakePoint(${query.lng}, ${query.lat}), 4326)::geography, ${query.radiusKm * 1000})`;
-      venueIds = rows.map((r) => r.id);
+      const point = Prisma.sql`ST_SetSRID(ST_MakePoint(${query.lng}, ${query.lat}), 4326)::geography`;
+      const meters = query.radiusKm * 1000;
+      const [venues, areas] = await Promise.all([
+        this.prisma.$queryRaw<{ id: string }[]>`
+          SELECT id FROM venues WHERE ST_DWithin(location, ${point}, ${meters})`,
+        // Private places match on their rounded area point, never the exact address.
+        this.prisma.$queryRaw<{ id: string }[]>`
+          SELECT event_id AS id FROM event_private_places
+          WHERE ST_DWithin(ST_SetSRID(ST_MakePoint(area_lng, area_lat), 4326)::geography, ${point}, ${meters})`,
+      ]);
+      near = {
+        OR: [{ venueId: { in: venues.map((r) => r.id) } }, { id: { in: areas.map((r) => r.id) } }],
+      };
     }
 
     const where: Prisma.EventWhereInput = {
       status: LIVE,
       visibility: { in: ['open', 'approval'] },
       startsAt: { gte: from, lte: to },
-      ...(venueIds && { venueId: { in: venueIds } }),
       ...(query.tag && {
         tags: { some: { tag: { OR: [{ slug: query.tag }, { parent: { slug: query.tag } }] } } },
       }),
@@ -519,16 +567,19 @@ export class EventsService {
           { description: { contains: query.q, mode: 'insensitive' } },
         ],
       }),
-      ...(cursor && {
-        AND: [
-          {
-            OR: [
-              { startsAt: { gt: cursor.startsAt } },
-              { startsAt: cursor.startsAt, id: { gt: cursor.id } },
-            ],
-          },
-        ],
-      }),
+      AND: [
+        ...(near ? [near] : []),
+        ...(cursor
+          ? [
+              {
+                OR: [
+                  { startsAt: { gt: cursor.startsAt } },
+                  { startsAt: cursor.startsAt, id: { gt: cursor.id } },
+                ],
+              },
+            ]
+          : []),
+      ],
     };
 
     const rows = await this.prisma.event.findMany({

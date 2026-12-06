@@ -43,6 +43,11 @@ export interface EventFormValues {
   durationMinutes: number;
   repeat: 'none' | 'weekly' | 'biweekly';
   venue: PickedVenue | null;
+  /** Held at the host's own address (ADR 0019). */
+  privateMode: boolean;
+  privateAddress: string;
+  /** A neighbourhood or nearby landmark: only its name and a rounded point are public. */
+  area: PickedVenue | null;
   minSpots: number;
   maxSpots: number;
   visibility: 'open' | 'approval' | 'invite_link';
@@ -221,7 +226,16 @@ export function EventForm({
       {v.tagIds.map((id) => (
         <input key={id} type="hidden" name="tagIds" value={id} />
       ))}
-      <input type="hidden" name="venueId" value={v.venue?.id ?? ''} />
+      {v.privateMode ? (
+        <>
+          <input type="hidden" name="privateAddress" value={v.privateAddress} />
+          <input type="hidden" name="areaName" value={v.area?.name ?? ''} />
+          <input type="hidden" name="areaLat" value={v.area?.lat ?? ''} />
+          <input type="hidden" name="areaLng" value={v.area?.lng ?? ''} />
+        </>
+      ) : (
+        <input type="hidden" name="venueId" value={v.venue?.id ?? ''} />
+      )}
       <input type="hidden" name="date" value={v.date?.toString() ?? ''} />
       <input type="hidden" name="time" value={v.time?.toString() ?? ''} />
       <input type="hidden" name="durationMinutes" value={v.durationMinutes} />
@@ -384,11 +398,54 @@ export function EventForm({
           </RadioGroup>
         )}
 
-        <VenuePicker
-          value={v.venue}
-          onChange={(x) => set('venue', x)}
-          errorMessage={err('venueId')}
-        />
+        <Switch
+          isSelected={v.privateMode}
+          onChange={(on) =>
+            setV((prev) => ({ ...prev, privateMode: on, repeat: on ? 'none' : prev.repeat }))
+          }
+          className="group flex min-h-11 cursor-pointer items-center justify-between gap-4 text-base font-semibold text-text"
+        >
+          {t('create.privateToggle')}
+          <span
+            aria-hidden
+            className="flex h-7 w-12 shrink-0 items-center rounded-pill bg-sand-300 p-0.5 transition-colors group-data-[selected]:bg-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info"
+          >
+            <span className="size-6 rounded-pill bg-white shadow-card transition-transform group-data-[selected]:translate-x-5" />
+          </span>
+        </Switch>
+        {v.privateMode ? (
+          <>
+            <p className={help}>{t('create.privateHelp')}</p>
+            <TextField
+              value={v.privateAddress}
+              onChange={(x) => set('privateAddress', x)}
+              isInvalid={!!err('privateAddress')}
+              maxLength={200}
+              autoComplete="off"
+              className="flex flex-col gap-1.5"
+            >
+              <Label className={label}>{t('create.privateAddress')}</Label>
+              <Input
+                placeholder={t('create.privateAddressPlaceholder')}
+                className={`${box} min-h-12`}
+              />
+              <FieldError className={errorText}>{err('privateAddress')}</FieldError>
+            </TextField>
+            <VenuePicker
+              value={v.area}
+              onChange={(x) => set('area', x)}
+              errorMessage={err('privateArea')}
+              labelText={t('create.privateArea')}
+              helpText={t('create.privateAreaHelp')}
+            />
+          </>
+        ) : (
+          <VenuePicker
+            value={v.venue}
+            onChange={(x) => set('venue', x)}
+            errorMessage={err('venueId')}
+          />
+        )}
       </Section>
 
       <Section title={t('create.spots')}>

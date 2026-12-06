@@ -25,3 +25,4 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0019](0019-reports-moderation-and-account-deletion.md) | Reports, moderation roles and account deletion | Proposed |
 | [0020](0020-home-feed-computed-on-read.md) | The Home feed is computed when it is read | Proposed |
 | [0021](0021-mobile-m4-screens-in-the-app.md) | Build the M4 social screens in the Expo app | Proposed |
+| [0022](0022-private-places.md) | Private places: a host's own address, encrypted, with only a rough area public | Proposed |

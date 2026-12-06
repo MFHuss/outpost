@@ -72,6 +72,7 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Account deletion keeps moderation records.** Needs a sentence in the privacy policy, and a retention period.
 - [ ] **Community slugs** get a random suffix like events (`bow-river-run-club-k3m9qa`). Readable custom slugs for communities?
 - [ ] **Starting a community event.** Hosts pick the community in the event form; the community page's "Create event" button doesn't preselect it yet.
+- [ ] **Private places (2026-12-06, [ADR 0022](adr/0022-private-places.md)).** (1) When does the address stay in the database? It is deleted on cancel and account deletion, but a finished event keeps it. Purge a day after the event ends? (2) Reveal on confirming, or a few hours before the event? (3) Should a private place be allowed at all for events open to strangers, given [vision.md](product/vision.md#trust-and-safety-launch) asks for public venues until confirmed? Today the area is public and the address needs a confirmed spot. (4) Recurring events can't use a private place. (5) The mobile app doesn't offer it. (6) Hosts pick a nearby landmark for the area, so a landmark next to the home still reveals about 1 km.
 
 ## Resolved
 - 2026-12-06: **the M4 social screens are built in the app**, not linked out to the web. Fahad approved; easy to undo ([ADR 0021](adr/0021-mobile-m4-screens-in-the-app.md), proposed).

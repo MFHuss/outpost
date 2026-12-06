@@ -66,6 +66,9 @@ export class AccountService {
         );
       }
 
+      // Private addresses go for every event they hosted, past ones included (ADR 0019).
+      await tx.eventPrivatePlace.deleteMany({ where: { event: { hostUserId: user.id } } });
+
       // Free their spots on upcoming events.
       const going = await tx.participation.findMany({
         where: {

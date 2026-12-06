@@ -26,7 +26,16 @@ function readForm(formData: FormData) {
   return {
     title: get('title'),
     description: get('description'),
-    venueId: get('venueId'),
+    // Either a public venue or a private address, never both.
+    venueId: formData.has('privateAddress') ? undefined : get('venueId'),
+    privatePlace: formData.has('privateAddress')
+      ? {
+          address: get('privateAddress'),
+          areaName: get('areaName'),
+          lat: get('areaLat'),
+          lng: get('areaLng'),
+        }
+      : undefined,
     startsAt: startsAtFrom(get('date'), get('time')),
     durationMinutes: get('durationMinutes'),
     minSpots: get('minSpots'),
@@ -43,7 +52,13 @@ function readForm(formData: FormData) {
 }
 
 function fieldErrors(issues: { path: PropertyKey[]; message: string }[]) {
-  return Object.fromEntries(issues.map((i) => [String(i.path[0]), i.message]));
+  return Object.fromEntries(
+    issues.map((i) => {
+      if (i.path[0] !== 'privatePlace') return [String(i.path[0]), i.message];
+      // The area picker supplies the name and point; the address is typed.
+      return [i.path[1] === 'address' ? 'privateAddress' : 'privateArea', i.message];
+    }),
+  );
 }
 
 /** Screens 5.1 to 5.6: save a draft, or save and publish. */
@@ -80,6 +95,8 @@ export async function updateEvent(
     /** As loaded, so unchanged references aren't re-checked (a co-host may not own them). */
     coverMediaId: string | null;
     communityId: string | null;
+    /** The saved private place, to send it only when it changed (a change tells guests). */
+    privateKey: string | null;
   },
   _prev: EventFormState,
   formData: FormData,
@@ -91,6 +108,15 @@ export async function updateEvent(
     communityId: form.communityId === ids.communityId ? undefined : form.communityId,
   };
   // The update schema has no `repeat` and drops it.
+  const key = input.privatePlace
+    ? [
+        input.privatePlace.address,
+        input.privatePlace.areaName,
+        input.privatePlace.lat,
+        input.privatePlace.lng,
+      ].join('|')
+    : null;
+  if (key !== null && key === ids.privateKey) delete input.privatePlace;
   const parsed = eventUpdateSchema.safeParse(input);
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error.issues) };
   const api = await serverApi();

@@ -1,6 +1,6 @@
 # Build plan
 
-*Last updated 2026-09-30. Status: **M0, M1 and most of M2 written and running locally; nothing deployed yet** (see [Progress](#progress)).*
+*Last updated 2026-12-06. Status: **M0, M1 and most of M2 written and running locally; nothing deployed yet** (see [Progress](#progress)).*
 
 ## Before or alongside M0 (accounts that take time)
 
@@ -54,7 +54,7 @@
 - [x] Account deletion (9.8): purges personal data, anonymises history, cancels upcoming hosted events (ADR 0019, proposed)
 - [x] Help and safety (9.9) and draft community guidelines; terms, privacy and refund policy still need a lawyer
 - [~] Map view (3.5): built with MapLibre, shown only when a map style URL is configured; otherwise Explore groups events by area
-- [ ] Private places (a home address) for events: the field encryption from ADR 0008 now exists (used for private interests), but private places aren't built
+- [x] Private places (2026-12-06, [ADR 0022](adr/0022-private-places.md), proposed): a host can use their own address instead of a venue. The street address is encrypted (ADR 0008); everyone sees only "Near <neighbourhood>" and a point rounded to about 1 km; hosts and people who are going see the address. Cancelling an event and deleting an account purge it. Web create and edit form and event page done; the mobile app doesn't offer it yet. End-to-end tests are written and run in CI only (no Docker on the dev PC)
 - [ ] Google Places search (needs an API key; the interface and client are written) and SES sending (needs a verified sender)
 
 **M3 Payments**: not started. Needs the tax decision before its first migration, and a Stripe account.

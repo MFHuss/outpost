@@ -3997,8 +3997,12 @@
           },
           "placeName": {
             "type": "string",
-            "description": "The venue name, or null while the location is hidden.",
+            "description": "The venue name, or null while the location is hidden. For a private place it is \"Near <neighbourhood>\" for everyone.",
             "nullable": true
+          },
+          "placePrivate": {
+            "type": "boolean",
+            "description": "Held at a private address. The map point is then rounded to about 1 km, for every viewer."
           },
           "cityName": {
             "type": "string"
@@ -4063,6 +4067,7 @@
           "status",
           "visibility",
           "placeName",
+          "placePrivate",
           "cityName",
           "spots",
           "tags",
@@ -4182,8 +4187,12 @@
           },
           "placeName": {
             "type": "string",
-            "description": "The venue name, or null while the location is hidden.",
+            "description": "The venue name, or null while the location is hidden. For a private place it is \"Near <neighbourhood>\" for everyone.",
             "nullable": true
+          },
+          "placePrivate": {
+            "type": "boolean",
+            "description": "Held at a private address. The map point is then rounded to about 1 km, for every viewer."
           },
           "cityName": {
             "type": "string"
@@ -4242,12 +4251,18 @@
           },
           "place": {
             "nullable": true,
+            "description": "The exact place. For a private place only hosts and people who are going get it (the address is the street address; lat and lng stay the rounded area point).",
             "type": "object",
             "allOf": [
               {
                 "$ref": "#/components/schemas/EventPlaceDto"
               }
             ]
+          },
+          "privateAreaName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Host only: the neighbourhood saved with a private place, for the edit form."
           },
           "locationReveal": {
             "type": "string",
@@ -4327,6 +4342,7 @@
           "status",
           "visibility",
           "placeName",
+          "placePrivate",
           "cityName",
           "spots",
           "tags",
@@ -4351,6 +4367,35 @@
           "repeat"
         ]
       },
+      "PrivatePlaceInputDto": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "maxLength": 200,
+            "example": "(the host's street address)"
+          },
+          "areaName": {
+            "type": "string",
+            "maxLength": 80,
+            "example": "Elbow Park"
+          },
+          "lat": {
+            "type": "number",
+            "example": 51.01
+          },
+          "lng": {
+            "type": "number",
+            "example": -114.09
+          }
+        },
+        "required": [
+          "address",
+          "areaName",
+          "lat",
+          "lng"
+        ]
+      },
       "EventInputDto": {
         "type": "object",
         "properties": {
@@ -4364,7 +4409,16 @@
           },
           "venueId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "A public venue. Send this or privatePlace, not both."
+          },
+          "privatePlace": {
+            "description": "A private address instead of a venue. The street address is stored encrypted and shown only to hosts and people who are going.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrivatePlaceInputDto"
+              }
+            ]
           },
           "startsAt": {
             "type": "string",
@@ -4432,7 +4486,6 @@
         "required": [
           "title",
           "description",
-          "venueId",
           "startsAt",
           "durationMinutes",
           "minSpots",
@@ -4457,6 +4510,9 @@
           "venueId": {
             "type": "string",
             "format": "uuid"
+          },
+          "privatePlace": {
+            "$ref": "#/components/schemas/PrivatePlaceInputDto"
           },
           "startsAt": {
             "type": "string",

@@ -37,7 +37,7 @@ export class EventViews {
             select: { eventId: true, status: true },
           })
         : [],
-      this.coordinates([...new Set(events.map((e) => e.venueId))]),
+      this.coordinates([...new Set(events.map((e) => e.venueId).filter((v): v is string => !!v))]),
     ]);
     const statuses = new Map(own.map((r) => [r.eventId, r.status]));
 
@@ -71,7 +71,7 @@ export class EventViews {
       toSummary(e, viewerFor(e, user?.id, statuses.get(e.id)), {
         urls: this.urls,
         friendsGoing: friendsByEvent.get(e.id) ?? [],
-        location: coords.get(e.venueId) ?? null,
+        location: (e.venueId && coords.get(e.venueId)) || null,
       }),
     );
   }

@@ -110,7 +110,11 @@ export class EventsController {
       title: e.title,
       startsAt: new Date(e.startsAt),
       endsAt: new Date(e.endsAt),
-      location: e.place ? `${e.place.name}, ${e.place.address}` : e.cityName,
+      location: e.place
+        ? e.placePrivate
+          ? e.place.address
+          : `${e.place.name}, ${e.place.address}`
+        : e.cityName,
       url: new URL(`/e/${e.slug}`, this.env.APP_URL).toString(),
       cancelled: e.status === 'cancelled_by_host',
     });
