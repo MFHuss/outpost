@@ -17,6 +17,8 @@
 
 *As of 2026-09-30.* Everything below runs locally with no cloud accounts. Nothing is deployed.
 
+**CI verified on GitHub Actions, 2026-12-06** (PR `ci-green`): every job in `ci.yml` and `terraform.yml` is green. That is the first time CI has run. The M4 migration `social_media_safety` applies cleanly to Postgres 17 + PostGIS, it holds the CHECK constraints (`person_saves_not_self`, `blocks_not_self`, `friendships_ordered`) and the partial index `community_members_active_user_idx`, `prisma migrate diff` reports no drift, and all 11 tests in `social.e2e-spec.ts` pass. The M4 Terraform changes pass `fmt`, `validate` (bootstrap, dev, staging, prod), `terraform test` and tflint. Still not run in CI: the arm64 image build (now main-only) and `plan (envs/dev)` (needs the AWS account).
+
 **M0 Foundations**
 - [x] Turborepo + pnpm monorepo; TypeScript 6 (7.0 is too new for typescript-eslint), ESLint 9 (10 is too new for the Next.js plugins), Prettier
 - [x] CI in `.github/workflows/ci.yml`: format, build, lint, typecheck, unit tests, API end-to-end tests on a Postgres service, copy check, OpenAPI drift check, Storybook build, Vale, gitleaks, and an arm64 image build (no push yet)
