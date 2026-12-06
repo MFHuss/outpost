@@ -73,6 +73,15 @@ export default function RootLayout() {
             <Stack.Screen name="notifications" options={{ title: t('inbox.title') }} />
             <Stack.Screen name="edit-profile" options={{ title: t('you.editProfile') }} />
             <Stack.Screen name="settings" options={{ title: t('you.settings') }} />
+            <Stack.Screen name="people" options={{ title: t('people.title') }} />
+            <Stack.Screen name="crews/index" options={{ title: t('crews.title') }} />
+            <Stack.Screen name="crews/[id]" options={{ title: t('crews.title') }} />
+            <Stack.Screen name="open-to-plans" options={{ title: t('openToPlans.title') }} />
+            <Stack.Screen name="u/[username]" options={{ title: '' }} />
+            <Stack.Screen name="c/index" options={{ title: t('community.explore') }} />
+            <Stack.Screen name="c/new" options={{ title: t('community.new') }} />
+            <Stack.Screen name="c/[slug]/index" options={{ title: '' }} />
+            <Stack.Screen name="c/[slug]/members" options={{ title: t('community.members') }} />
           </Stack.Protected>
           <Stack.Protected guard={!signedIn}>
             <Stack.Screen name="welcome" options={{ headerShown: false }} />

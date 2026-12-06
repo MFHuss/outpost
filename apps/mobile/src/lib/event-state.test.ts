@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
-import { badgeFor, eventShareUrl, eventState, spotsStatus } from './event-state';
+import { badgeFor, eventShareUrl, eventState, socialState, spotsStatus } from './event-state';
 
 type Detail = Schemas['EventDetailDto'];
 
@@ -111,5 +111,52 @@ describe('badgeFor and share links', () => {
         event({ visibility: 'invite_link', inviteLinkToken: 'tok' }),
       ),
     ).toBe('https://outpost.example/e/thursday-pickup-soccer-ab12?invite=tok');
+  });
+});
+
+describe('socialState', () => {
+  const now = new Date('2026-10-07T12:00:00Z');
+  const past = new Date('2026-10-09T12:00:00Z');
+
+  it('hosts can invite before the event, guests only when the host allows it', () => {
+    const host = event({
+      viewer: { role: 'host', participationStatus: null },
+      guestsCanInvite: false,
+    });
+    expect(socialState(host, true, now).canInvite).toBe(true);
+    const guest = (guestsCanInvite: boolean) =>
+      event({ viewer: { role: 'none', participationStatus: 'going' }, guestsCanInvite });
+    expect(socialState(guest(true), true, now).canInvite).toBe(true);
+    expect(socialState(guest(false), true, now).canInvite).toBe(false);
+    expect(socialState(guest(true), false, now).canInvite).toBe(false);
+  });
+
+  it('nobody invites once it has started', () => {
+    const host = event({ viewer: { role: 'host', participationStatus: null } });
+    expect(socialState(host, true, past).canInvite).toBe(false);
+  });
+
+  it('the after-event panel is for people who were there, once it is over', () => {
+    const going = event({ viewer: { role: 'none', participationStatus: 'going' } });
+    expect(socialState(going, true, now).wasThere).toBe(false);
+    expect(socialState(going, true, past).wasThere).toBe(true);
+    const attended = event({
+      status: 'completed',
+      viewer: { role: 'none', participationStatus: 'attended' },
+    });
+    expect(socialState(attended, true, now).wasThere).toBe(true);
+    const declined = event({
+      status: 'completed',
+      viewer: { role: 'none', participationStatus: 'declined' },
+    });
+    expect(socialState(declined, true, now).wasThere).toBe(false);
+  });
+
+  it('going quietly is for guests who are in, before it ends', () => {
+    const going = event({ viewer: { role: 'none', participationStatus: 'going' } });
+    expect(socialState(going, true, now).canGoQuietly).toBe(true);
+    expect(socialState(going, true, past).canGoQuietly).toBe(false);
+    const host = event({ viewer: { role: 'host', participationStatus: null } });
+    expect(socialState(host, true, now).canGoQuietly).toBe(false);
   });
 });

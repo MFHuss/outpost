@@ -24,3 +24,4 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0018](0018-photo-uploads-and-moderation.md) | Photo uploads: presigned PUT to a quarantine prefix, moderated before anyone sees them | Proposed |
 | [0019](0019-reports-moderation-and-account-deletion.md) | Reports, moderation roles and account deletion | Proposed |
 | [0020](0020-home-feed-computed-on-read.md) | The Home feed is computed when it is read | Proposed |
+| [0021](0021-mobile-m4-screens-in-the-app.md) | Build the M4 social screens in the Expo app | Proposed |
