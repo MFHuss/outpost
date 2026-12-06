@@ -219,10 +219,11 @@ export function useHome() {
 
 /** Screen 7.1. A 404 is "not found" (also what someone who blocked you gets). */
 export function usePerson(username: string) {
+  const signedIn = useSignedIn();
   return useQuery({
     queryKey: socialKeys.person(username),
     queryFn: () => unwrap(api.GET('/v1/people/{username}', { params: { path: { username } } })),
-    enabled: useSignedIn(),
+    enabled: signedIn && !!username,
     retry: (count, error) =>
       count < 2 && !(error instanceof ApiRequestError && error.status === 404),
   });

@@ -26,20 +26,14 @@ export function ConfirmButton({
   onConfirm: () => void;
 }) {
   const [asking, setAsking] = useState(false);
+  // Stays open while the request runs (and after a failure, so it can be retried). Every use is
+  // something that disappears or changes screen on success.
   if (!asking) return <Button tone={tone} label={label} onPress={() => setAsking(true)} />;
   return (
     <View style={styles.box} accessibilityRole="alert">
       <Text variant="small">{question}</Text>
       <View style={styles.row}>
-        <Button
-          tone="secondary"
-          label={confirmLabel}
-          loading={loading}
-          onPress={() => {
-            onConfirm();
-            setAsking(false);
-          }}
-        />
+        <Button tone="secondary" label={confirmLabel} loading={loading} onPress={onConfirm} />
         <Button tone="quiet" label={t('common.cancel')} onPress={() => setAsking(false)} />
       </View>
     </View>

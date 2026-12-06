@@ -1,6 +1,6 @@
 # ADR 0021: Build the M4 social screens in the Expo app
 
-- **Status:** Proposed (built; awaiting Fahad's confirmation)
+- **Status:** Proposed (building in the app is approved; the split between app and web below awaits Fahad's confirmation)
 - **Date:** 2026-12-06
 
 ## Context
