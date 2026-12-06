@@ -68,6 +68,7 @@ export const colors = {
   peach200: pick(tokens.color.peach, '200'),
   sand200: pick(tokens.color.sand, '200'),
   sand300: pick(tokens.color.sand, '300'),
+  sand500: pick(tokens.color.sand, '500'),
   sand900: pick(tokens.color.sand, '900'),
   ember600: pick(tokens.color.ember, '600'),
   moss100: pick(tokens.color.moss, '100'),

@@ -168,3 +168,217 @@ export function useParticipation(eventId: string, slug: string) {
   });
   return { join, leave };
 }
+
+// M4: people, saves, crews, communities, Home, invites, privacy ---------------
+
+type Privacy = Schemas['PrivacyDto'];
+
+export const socialKeys = {
+  home: ['home'] as const,
+  person: (username: string) => ['person', username] as const,
+  people: ['people'] as const,
+  crews: ['crews'] as const,
+  privacy: ['privacy'] as const,
+  communities: (q: string, tag: string) => ['communities', 'list', q, tag] as const,
+  myCommunities: ['communities', 'mine'] as const,
+  community: (slug: string) => ['communities', 'one', slug] as const,
+  related: (slug: string) => ['communities', 'related', slug] as const,
+  members: (slug: string) => ['communities', 'members', slug] as const,
+  invitable: (eventId: string) => ['invitable', eventId] as const,
+  atEvent: (eventId: string) => ['at-event', eventId] as const,
+};
+
+/**
+ * After saving, blocking, following and the like: whatever shows people or
+ * communities may now be different (the web's `refreshAll`, for the same reason).
+ */
+export function refreshSocial(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all(
+    [
+      socialKeys.home,
+      ['person'],
+      socialKeys.people,
+      socialKeys.crews,
+      ['communities'],
+      ['invitable'],
+      ['at-event'],
+      keys.plans,
+      keys.me,
+    ].map((queryKey) => qc.invalidateQueries({ queryKey })),
+  );
+}
+
+/** Screen 2.1. */
+export function useHome() {
+  return useQuery({
+    queryKey: socialKeys.home,
+    queryFn: () => unwrap(api.GET('/v1/home')),
+    enabled: useSignedIn(),
+  });
+}
+
+/** Screen 7.1. A 404 is "not found" (also what someone who blocked you gets). */
+export function usePerson(username: string) {
+  return useQuery({
+    queryKey: socialKeys.person(username),
+    queryFn: () => unwrap(api.GET('/v1/people/{username}', { params: { path: { username } } })),
+    enabled: useSignedIn(),
+    retry: (count, error) =>
+      count < 2 && !(error instanceof ApiRequestError && error.status === 404),
+  });
+}
+
+/** Friends, people you met, who saved you, blocked and muted (7.3, 9.7). */
+export function usePeople() {
+  return useQuery({
+    queryKey: socialKeys.people,
+    queryFn: () => unwrap(api.GET('/v1/me/people')),
+    enabled: useSignedIn(),
+  });
+}
+
+export function useCrews() {
+  return useQuery({
+    queryKey: socialKeys.crews,
+    queryFn: () => unwrap(api.GET('/v1/me/crews')),
+    enabled: useSignedIn(),
+  });
+}
+
+export function usePrivacy() {
+  return useQuery({
+    queryKey: socialKeys.privacy,
+    queryFn: () => unwrap(api.GET('/v1/me/privacy')),
+    enabled: useSignedIn(),
+  });
+}
+
+/** Browse and search communities (Explore's "Communities"). */
+export function useCommunities(q: string, tag: string) {
+  return useQuery({
+    queryKey: socialKeys.communities(q, tag),
+    queryFn: () =>
+      unwrap(
+        api.GET('/v1/communities', {
+          params: { query: { ...(q && { q }), ...(tag && { tag }) } },
+        }),
+      ),
+  });
+}
+
+export function useMyCommunities() {
+  return useQuery({
+    queryKey: socialKeys.myCommunities,
+    queryFn: () => unwrap(api.GET('/v1/communities/mine')),
+    enabled: useSignedIn(),
+  });
+}
+
+export function useCommunity(slug: string) {
+  return useQuery({
+    queryKey: socialKeys.community(slug),
+    queryFn: () => unwrap(api.GET('/v1/communities/{slug}', { params: { path: { slug } } })),
+    retry: (count, error) =>
+      count < 2 && !(error instanceof ApiRequestError && error.status === 404),
+  });
+}
+
+export function useRelatedCommunities(slug: string) {
+  return useQuery({
+    queryKey: socialKeys.related(slug),
+    queryFn: () =>
+      unwrap(api.GET('/v1/communities/{slug}/related', { params: { path: { slug } } })),
+  });
+}
+
+export function useCommunityMembers(slug: string) {
+  return useQuery({
+    queryKey: socialKeys.members(slug),
+    queryFn: () =>
+      unwrap(api.GET('/v1/communities/{slug}/members', { params: { path: { slug } } })),
+    enabled: useSignedIn(),
+  });
+}
+
+/**
+ * Friends who can be invited to an event (4.10). The API answers 403 when the
+ * person isn't going or the host turned guest invites off, which means "nothing
+ * to offer", so it isn't retried.
+ */
+export function useInvitable(eventId: string, enabled: boolean) {
+  const signedIn = useSignedIn();
+  return useQuery({
+    queryKey: socialKeys.invitable(eventId),
+    queryFn: () =>
+      unwrap(api.GET('/v1/events/{id}/invitable', { params: { path: { id: eventId } } })),
+    enabled: enabled && signedIn,
+    retry: false,
+  });
+}
+
+/** Who else was at an event, for feedback and saving people (4.13, 7.2). */
+export function usePeopleAtEvent(eventId: string, enabled: boolean) {
+  const signedIn = useSignedIn();
+  return useQuery({
+    queryKey: socialKeys.atEvent(eventId),
+    queryFn: () => unwrap(api.GET('/v1/events/{id}/people', { params: { path: { id: eventId } } })),
+    enabled: enabled && signedIn,
+    retry: false,
+  });
+}
+
+/**
+ * One action that changes the social graph, then refreshes everything it touches.
+ * The action throws ApiRequestError on failure, so screens show `errorKey(error)`.
+ */
+export function useSocialAction<V = void, R = unknown>(run: (v: V) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: run,
+    onSuccess: () => refreshSocial(qc),
+  });
+}
+
+/** Default attendance visibility and "go quietly" categories, shown at once and rolled back on failure. */
+export function useSetPrivacy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas['PrivacyBody']) => unwrap(api.PATCH('/v1/me/privacy', { body })),
+    onMutate: async (body) => {
+      await qc.cancelQueries({ queryKey: socialKeys.privacy });
+      const before = qc.getQueryData<Privacy>(socialKeys.privacy);
+      if (before) {
+        qc.setQueryData<Privacy>(socialKeys.privacy, {
+          defaultAttendanceVisibility:
+            body.defaultAttendanceVisibility ?? before.defaultAttendanceVisibility,
+          quietByTagCategory: { ...before.quietByTagCategory, ...body.quietByTagCategory },
+        });
+      }
+      return { before };
+    },
+    onError: (_e, _v, ctx) => ctx?.before && qc.setQueryData(socialKeys.privacy, ctx.before),
+    onSettled: () => qc.invalidateQueries({ queryKey: socialKeys.privacy }),
+  });
+}
+
+/** Private identity interests (9.2): view and delete only in the app. Errors (e.g. switched off) hide the card. */
+export function usePrivateInterests() {
+  return useQuery({
+    queryKey: ['private-interests'] as const,
+    queryFn: () => unwrap(api.GET('/v1/me/private-interests')),
+    enabled: useSignedIn(),
+    retry: false,
+  });
+}
+
+export function useDeletePrivateInterests() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.DELETE('/v1/me/private-interests')),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['private-interests'] }),
+        qc.invalidateQueries({ queryKey: ['explore'] }),
+      ]),
+  });
+}
