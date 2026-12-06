@@ -1,0 +1,94 @@
+name: load-test
+
+# Manual only. Runs the k6 scripts in load-tests/ against the API on the runner,
+# with a throwaway Postgres service. It never touches a deployed environment.
+on:
+  workflow_dispatch:
+    inputs:
+      scripts:
+        description: 'Which scripts to run'
+        type: choice
+        options: [all, explore, event-page, home, join-race]
+        default: all
+      hold:
+        description: 'Steady-load time per read script (k6 duration)'
+        default: '2m'
+
+permissions:
+  contents: read
+
+jobs:
+  k6:
+    name: k6 against a local API
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      db:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_USER: outpost
+          POSTGRES_PASSWORD: outpost
+          POSTGRES_DB: outpost
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U outpost"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      APP_ENV: local
+      AUTH_MODE: local
+      LOCAL_AUTH_SECRET: load-test-secret-that-is-at-least-32-chars
+      DATABASE_URL: postgresql://outpost:outpost@localhost:5432/outpost
+      LOG_LEVEL: warn
+      MEDIA_MODERATION: none
+      PORT: '3001'
+      BASE_URL: http://127.0.0.1:3001
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@outpost/api...
+      - run: pnpm --filter @outpost/api db:deploy
+      - run: pnpm --filter @outpost/api db:seed -- --dev
+      - name: Start the API
+        run: |
+          pnpm --filter @outpost/api start > api.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:3001/health && exit 0
+            sleep 2
+          done
+          echo "API did not start"; cat api.log; exit 1
+      # UNVERIFIED: action name and major version (checked from memory, not from its README).
+      - uses: grafana/setup-k6-action@v1
+      - name: Run k6
+        env:
+          SCRIPTS: ${{ inputs.scripts }}
+          HOLD: ${{ inputs.hold }}
+        run: |
+          mkdir -p results
+          {
+            echo "## k6 results"
+            echo
+            echo "Runner: GitHub-hosted ubuntu-latest, API and Postgres on the same machine. Numbers describe this rig, not AWS."
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          scripts="explore event-page home join-race"
+          [ "$SCRIPTS" != "all" ] && scripts="$SCRIPTS"
+          status=0
+          for s in $scripts; do
+            k6 run --local-ips=127.0.0.2-127.0.0.250 \
+              --summary-export "results/$s.json" "load-tests/$s.js" || status=1
+            echo "- \`$s\`: $([ -f results/$s.json ] && echo done || echo no summary)" >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k6-results
+          path: |
+            results/
+            api.log
+          retention-days: 30
