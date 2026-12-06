@@ -1,4 +1,4 @@
-# ADR 0022: Private places for events
+# ADR 0023: Private places for events
 
 - **Status:** Proposed (awaiting Fahad's confirmation)
 - **Date:** 2026-12-06
