@@ -138,6 +138,17 @@ jobs:
           tags: outpost-api:ci-migrate
           cache-from: type=gha,scope=api-migrate
           cache-to: type=gha,mode=max,scope=api-migrate
+      # TEMPORARY (remove before merge): the Dockerfile from before the slimming,
+      # built the same way, so the PR can show a like-for-like size.
+      - name: Build the previous Dockerfile for comparison
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile.before
+          platforms: linux/arm64
+          load: true
+          tags: outpost-api:before
+          cache-from: type=gha,scope=api-runtime
       - name: Smoke test the images
         run: |
           # With no configuration the API must stop at env validation. A
@@ -158,12 +169,15 @@ jobs:
       - name: Report image sizes
         run: |
           {
-            echo '### API image sizes (linux/arm64, uncompressed)'
+            echo '### API image sizes (linux/arm64)'
             echo
-            echo '| image | size |'
-            echo '| --- | --- |'
-            for tag in ci ci-migrate; do
+            echo '"Image size" is what Docker reports; "files" is `du` over the image filesystem.'
+            echo
+            echo '| image | image size | files |'
+            echo '| --- | --- | --- |'
+            for tag in before ci ci-migrate; do
               bytes=$(docker image inspect "outpost-api:$tag" --format '{{.Size}}')
-              echo "| outpost-api:$tag | $((bytes / 1000000)) MB |"
+              files=$(docker run --rm --entrypoint sh "outpost-api:$tag" -c 'du -sxm /app /opt/migrate /usr/local 2>/dev/null | awk "{s+=\$1} END {print s}"')
+              echo "| outpost-api:$tag | $((bytes / 1000000)) MB | $files MB (app + node + Prisma CLI) |"
             done
           } | tee -a "$GITHUB_STEP_SUMMARY"
