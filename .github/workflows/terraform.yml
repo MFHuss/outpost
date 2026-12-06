@@ -1,3 +1,4 @@
+# Runs on pull requests and pushes that touch infra/ or this file.
 name: terraform
 
 on:

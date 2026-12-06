@@ -65,7 +65,7 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Link-preview image font.** It uses the default font; loading the brand fonts needs the font files bundled. Low priority.
 
 ## From building M4 and M5 (2026-09-30)
-- [ ] **Not yet run against a database.** Docker Desktop stopped working during the build, so the M4 migration (`social_media_safety`) hasn't been created, the social end-to-end tests (`apps/api/test/social.e2e-spec.ts`) have never run, and the M4 Terraform changes (media bucket, KMS field key, Rekognition IAM) haven't been through `fmt`, `validate` or `terraform test`. Do these first when Docker works.
+- [x] **Not yet run against a database.** Resolved 2026-12-06 on GitHub Actions: the M4 migration applies, Prisma reports no drift, the 11 social e2e tests pass, and the M4 Terraform changes pass `fmt`, `validate`, `terraform test` and tflint. Still unverified: the arm64 image build on a PR (it runs only on pushes to `main`).
 - [ ] **Confirm ADRs [0018](adr/0018-photo-uploads-and-moderation.md) (photos), [0019](adr/0019-reports-moderation-and-account-deletion.md) (moderation and account deletion) and [0020](adr/0020-home-feed-computed-on-read.md) (Home feed).**
 - [ ] **Rekognition region and thresholds.** Availability in ca-west-1 is UNVERIFIED; the blocking categories and the 80% confidence are a first guess.
 - [ ] **Map tiles.** The Explore map only appears when `NEXT_PUBLIC_MAP_STYLE_URL` is set; otherwise Explore groups events by Calgary quadrant. Host a style and tiles (S3 + CloudFront with PMTiles was the plan) or use a hosted style?
@@ -108,3 +108,4 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
 - 2026-09-29: cultural, faith, language and identity communities are core. "Focused on" tags are in the MVP; "only for" eligibility is designed but waits for legal review; sensitive data is handled per [ADR 0008](adr/0008-identity-tags-and-sensitive-data.md).
 - 2026-09-29: discovery rules: user-chosen interests, followable Communities, no recommendation push notifications by default, no infinite feed ([vision.md](product/vision.md#discovery-without-pushing)).
 - 2026-09-29: no in-app chat; social layer = people you've met, crews, plans.
+- [ ] **Alberta time zone data.** Node 22.23.5 on the GitHub runners ships tzdata 2026e, which reports `America/Edmonton` at UTC-6 in December (no switch back to MST). Our tests assumed the old rules, so they now avoid hardcoding the winter offset. UNVERIFIED against the tzdata release notes: check whether Alberta really stopped changing clocks, and whether the app, the seed data and the weekly-repeat logic should follow it. Fahad to confirm.
