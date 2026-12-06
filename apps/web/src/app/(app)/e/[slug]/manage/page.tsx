@@ -37,11 +37,12 @@ export default async function ManagePage({
   if (summary.viewer.role !== 'host') redirect(`/e/${slug}`);
 
   const api = await serverApi();
-  const [{ data }, series] = await Promise.all([
+  const [{ data }, series, tags] = await Promise.all([
     api.GET('/v1/events/{id}/manage', { params: { path: { id: summary.id } } }),
     summary.seriesId
       ? api.GET('/v1/series/{id}', { params: { path: { id: summary.seriesId } } })
       : Promise.resolve(null),
+    summary.seriesId ? api.GET('/v1/tags') : Promise.resolve(null),
   ]);
   if (!data) notFound();
   const { event, requests, attendees } = data;
@@ -188,10 +189,24 @@ export default async function ManagePage({
             <SeriesEdit
               seriesId={series.data.id}
               slug={slug}
-              startTime={startTime}
-              durationMinutes={Math.round(
-                (Date.parse(event.endsAt) - Date.parse(event.startsAt)) / 60_000,
-              )}
+              initial={{
+                title: event.title,
+                description: event.description,
+                venueId: event.venueId,
+                startTime,
+                durationMinutes: Math.round(
+                  (Date.parse(event.endsAt) - Date.parse(event.startsAt)) / 60_000,
+                ),
+                minSpots: event.spots.min,
+                maxSpots: event.spots.max,
+                tagIds: event.tags.map((tag) => tag.id),
+              }}
+              venue={
+                event.venueId && event.place
+                  ? { id: event.venueId, name: event.place.name, address: event.place.address }
+                  : null
+              }
+              tags={tags?.data ?? []}
             />
           )}
         </section>

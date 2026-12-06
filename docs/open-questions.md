@@ -57,7 +57,7 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 ## From building M2 (2026-09-30)
 - [ ] **Free events and the minimum.** The code treats a free event's minimum as a hope: it shows "12 spots left", never "happens if 2 more join", and there is no go/no-go. The data model allows an optional go/no-go for free events. Keep it this way for the MVP?
 - [ ] **Confirm [ADR 0017](adr/0017-scheduled-jobs.md)** (scheduled jobs).
-- [ ] **Series edits.** Hosts can edit one date, pause the series, or (since 2026-09-30) change the start time and length of all upcoming dates from the manage page. The API also accepts title, description, venue, spots and tags for the whole series, but the web form doesn't offer them yet. Enough for the MVP?
+- [x] **Series edits.** Hosts can edit one date, pause the series, or change the time, length, title, description, venue, spots and tags of all upcoming dates from the manage page (5.12; all of it since 2026-12-06). Only the fields the host changed are sent. Enough for the MVP?
 - [ ] **Neighbourhood list.** The picker has 48 Calgary communities plus 5 broad areas, not the city's full register. Import the full list from the City of Calgary's open data?
 - [ ] **Attendee names.** Default attendance is "friends", so strangers see counts and friends see names (friendships exist since M4, 2026-09-30). Fine as the default?
 - [ ] **Community guidelines are a draft (2026-09-30).** `/help/guidelines` (screen 11.7) was written by the build to match what moderation does today (report reasons; warn, remove content, suspend). Fahad needs to review the wording before launch, and decide whether there is an appeal route (none is built) and whether serious cases are passed to police.
@@ -72,7 +72,7 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Account deletion keeps moderation records.** Needs a sentence in the privacy policy, and a retention period.
 - [ ] **Mobile has no M4 screens.** People, communities, Home feed and settings for privacy are web only; the app's inbox shows those notifications but opens nothing for them. Build them in the app before beta, or link out to the web?
 - [ ] **Community slugs** get a random suffix like events (`bow-river-run-club-k3m9qa`). Readable custom slugs for communities?
-- [ ] **Starting a community event.** Hosts pick the community in the event form; the community page's "Create event" button doesn't preselect it yet.
+- [x] **Starting a community event.** Hosts pick the community in the event form. Since 2026-12-06 the community page's "Create event" button opens the form with that community already selected (`/create?community=<id>`, only if the viewer hosts it).
 
 ## Resolved
 - 2026-09-29: the two state machines are defined once, in `data-model.md`; go/no-go counts successful holds; a `user_roles` table is added ([data-model.md](architecture/data-model.md#state-machines)).

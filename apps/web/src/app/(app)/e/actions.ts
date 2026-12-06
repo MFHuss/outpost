@@ -2,8 +2,9 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { joinEventSchema, seriesUpdateSchema } from '@outpost/validation';
+import { joinEventSchema } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
+import { parseSeriesForm, type SeriesInitial } from './series-form';
 
 export interface ActionState {
   error?: string;
@@ -106,21 +107,19 @@ export async function setSeriesPaused(
   refresh(ids.slug);
 }
 
-/** Screen 5.12: move the start time or length of every upcoming date in a series. */
+/** Screen 5.12: change the time, length, title, description, venue, spots or tags of every upcoming date. */
 export async function updateSeries(
-  ids: { seriesId: string; slug: string },
+  ids: { seriesId: string; slug: string; initial: SeriesInitial },
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const parsed = seriesUpdateSchema.safeParse({
-    startTime: (formData.get('startTime') as string | null) || undefined,
-    durationMinutes: (formData.get('durationMinutes') as string | null) || undefined,
-  });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'errors.generic' };
+  const parsed = parseSeriesForm(formData, ids.initial);
+  if (!parsed.ok) return { error: parsed.error };
+  if (parsed.empty) return { error: 'manage.seriesNoChange' };
   const api = await serverApi();
   const { error, response } = await api.PATCH('/v1/series/{id}', {
     params: { path: { id: ids.seriesId } },
-    body: parsed.data,
+    body: parsed.body,
   });
   if (!response.ok) return { error: errorKey(error) };
   refresh(ids.slug);
