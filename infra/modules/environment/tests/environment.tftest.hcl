@@ -85,6 +85,8 @@ mock_provider "aws" {
       address = "outpost-test.example.ca-west-1.rds.amazonaws.com"
       port    = 5432
       db_name = "outpost"
+
+      resource_id = "db-TESTRESOURCEID"
       master_user_secret = [{
         secret_arn    = "arn:aws:secretsmanager:ca-west-1:123456789012:secret:rds!db-test"
         secret_status = "active"
@@ -213,5 +215,89 @@ run "applies_and_wires_environment" {
   assert {
     condition     = !contains(flatten([for s in data.aws_iam_policy_document.worker.statement : tolist(s.actions)]), "kms:Decrypt")
     error_message = "The worker must not be able to decrypt fields."
+  }
+}
+
+# Database sign-in (ADR 0022). Default: the app still uses the master secret.
+run "app_uses_master_secret_by_default" {
+  command = plan
+
+  assert {
+    condition     = !contains(keys(local.app_db_env), "DB_AUTH") && length(local.app_db_secret_arns) == 1
+    error_message = "By default the API and worker must keep the RDS-managed secret and set no DB_AUTH."
+  }
+
+  assert {
+    condition     = !anytrue([for s in data.aws_iam_policy_document.api.statement : contains(tolist(s.actions), "rds-db:connect")])
+    error_message = "rds-db:connect must not be granted while db_auth is master."
+  }
+}
+
+run "app_uses_iam_auth_when_enabled" {
+  command = plan
+
+  variables {
+    db_auth = "iam"
+  }
+
+  assert {
+    condition     = local.app_db_env["DB_AUTH"] == "iam" && local.app_db_env["DB_USER"] == "outpost_app" && local.app_db_env["DB_REGION"] == "ca-west-1"
+    error_message = "IAM mode must set DB_AUTH, DB_USER and DB_REGION on the API and worker."
+  }
+
+  assert {
+    condition     = length(local.app_db_secrets) == 0 && length(local.app_db_secret_arns) == 0
+    error_message = "IAM mode must not inject or allow reading the master secret for the API and worker."
+  }
+
+  assert {
+    condition     = local.app_db_connect_arn == "arn:aws:rds-db:ca-west-1:123456789012:dbuser:db-TESTRESOURCEID/outpost_app"
+    error_message = "rds-db:connect must be scoped to the outpost_app user on this instance."
+  }
+
+  assert {
+    condition = alltrue([
+      for doc in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      anytrue([for s in doc.statement : contains(tolist(s.actions), "rds-db:connect")])
+    ])
+    error_message = "Both the API and the worker need rds-db:connect."
+  }
+
+  # Migrations keep the elevated user.
+  assert {
+    condition     = length(local.db_secrets) == 2
+    error_message = "The migrate task must keep the master credentials."
+  }
+}
+
+run "migrate_runs_its_own_image" {
+  command = plan
+
+  assert {
+    condition     = endswith(local.migrate_image, ":test-migrate") && endswith(local.image, ":test")
+    error_message = "The migrate task must use the -migrate image tag; the services the plain tag."
+  }
+}
+
+# Map tiles (off by default, then wired to the web build's style URL).
+run "map_tiles_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(module.map_tiles) == 0 && output.map_style_url == null
+    error_message = "Map tiles must be off by default and map_style_url null."
+  }
+}
+
+run "map_tiles_on" {
+  command = apply
+
+  variables {
+    enable_map_tiles = true
+  }
+
+  assert {
+    condition     = output.map_style_url == module.map_tiles[0].style_url && aws_ssm_parameter.map_style_url[0].name == "/outpost/dev/config/NEXT_PUBLIC_MAP_STYLE_URL"
+    error_message = "map_style_url and its SSM parameter are not wired."
   }
 }

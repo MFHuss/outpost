@@ -151,3 +151,18 @@ output "alerts_topic_arn" {
   description = "SNS topic for alarms."
   value       = aws_sns_topic.alerts.arn
 }
+
+output "map_style_url" {
+  description = "URL of the MapLibre style (NEXT_PUBLIC_MAP_STYLE_URL), or null when map tiles are off."
+  value       = var.enable_map_tiles ? module.map_tiles[0].style_url : null
+}
+
+output "map_tiles_bucket_name" {
+  description = "Bucket that scripts/maps/publish-calgary-tiles.sh uploads to, or null when map tiles are off."
+  value       = var.enable_map_tiles ? module.map_tiles[0].bucket_name : null
+}
+
+output "map_tiles_distribution_id" {
+  description = "CloudFront distribution of the tiles host (for invalidations), or null."
+  value       = var.enable_map_tiles ? module.map_tiles[0].distribution_id : null
+}

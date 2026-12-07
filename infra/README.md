@@ -24,6 +24,7 @@ infra/
     queues/             SQS queues with DLQs and alarms
     scheduler/          EventBridge Scheduler group and delivery role
     s3-media/           media bucket, CORS uploads, optional CloudFront
+    map-tiles/          PMTiles map tiles on S3 + CloudFront (off by default)
     github-oidc/        GitHub Actions OIDC provider and plan/apply roles
   .tflint.hcl
 ```
@@ -38,7 +39,7 @@ The three environment roots are thin: each calls `modules/environment` and diffe
 ## Design choices
 
 - **No NAT gateway** ([ADR 0012](../docs/adr/0012-workers-on-fargate.md)). API and worker tasks run in public subnets with public IPs. The API security group accepts traffic only from the ALB; the worker accepts none. RDS sits in private subnets with no internet route and accepts only the API and worker security groups. Interface VPC endpoints are skipped because, at about US$7 to 8 per AZ per month each (UNVERIFIED), the set the tasks need would cost more than a NAT gateway. The S3 gateway endpoint is free and is created.
-- **One image, three uses.** The API (`node dist/main.js`), the worker (`node dist/worker.js`) and the one-off migration task (`prisma migrate deploy`) share the image in ECR.
+- **One Dockerfile, two images** (2026-12-06). The API (`node dist/main.js`) and the worker (`node dist/worker.js`) run the slim `runtime` image, `<sha>`, with no Prisma CLI. The one-off migration and seed task runs `<sha>-migrate` (`--target migrate`), which adds the Prisma CLI under `/opt/migrate`. It applies migrations and then creates the app's database role, as the master user. Both images are pushed to the same ECR repository by the deploy workflow; CI builds both and reports their sizes.
 - **Secrets never in code.** Terraform creates empty Secrets Manager secrets (`outpost/<env>/app/...`); values are set by hand. RDS generates and stores its own master password. Non-secret config is written to SSM Parameter Store under `/outpost/<env>/config/` and passed to the containers as plain environment variables.
 - **Deploys go through Terraform.** A release sets `image_tag` (the git SHA) and runs `terraform apply`, so the task definition in state always matches what runs.
 - **Tags.** Every resource gets `Project=outpost`, `Environment=<env>` and `ManagedBy=terraform` from the provider's `default_tags`.
@@ -168,9 +169,13 @@ Take a restore point: a manual RDS snapshot of `db_instance_identifier` plus a g
 
 With `desired_count = 0` the Fargate line drops to zero; the ALB, RDS and IPv4 charges remain.
 
+## Map tiles
+
+`enable_map_tiles = true` adds the `map-tiles` module (private S3 bucket and CloudFront with Origin Access Control and a CORS policy for range requests), the `map_style_url` output and an SSM parameter for `NEXT_PUBLIC_MAP_STYLE_URL`. The bucket starts empty: fill it with `scripts/maps/publish-calgary-tiles.sh <env>` (a Protomaps extract of Calgary, the style, fonts and sprites). The deploy workflow passes the style URL to the web build. Steps, checks and rollback are in [docs/operations/map-tiles.md](../docs/operations/map-tiles.md); the reasoning is in [ADR 0024](../docs/adr/0024-self-hosted-map-tiles.md). The module is tested offline (`terraform test` in `modules/map-tiles`). Cost is a few dollars a month or less at early volume (UNVERIFIED).
+
 ## Known gaps and follow-ups
 
-- **RDS password rotation.** The RDS-managed master password rotates automatically (UNVERIFIED default: every 7 days). ECS injects `DB_PASSWORD` only at task start, so the app should re-read the secret (its task role may) when a new connection fails authentication, or use a separate app database user. The app also runs as the master user for now; a least-privilege app user should be created by migration.
+- **App database role (ADR [0022](../docs/adr/0022-app-database-role-with-iam-auth.md), 2026-12-06).** The infrastructure side is built: IAM database authentication on RDS, `rds-db:connect`-scoped task roles for `outpost_app`, and a migrate task that creates the role. It stays off (`db_auth = "master"`) until the API signs in with IAM tokens (`DB_AUTH=iam`, `@aws-sdk/rds-signer`), which is an app change. Until then the API and worker run as the master user, whose RDS-managed password rotates (UNVERIFIED default: every 7 days) and is injected only at task start, so a rotation can break new connections until the next deploy.
 - **EMAIL_OTP needs SES.** Until `cognito_ses_email` is set, the user pool allows only `PASSWORD` as a first factor (see [modules/cognito](modules/cognito/README.md)).
 - **HTTP only** until a certificate exists. Do not send real tokens or personal data over it.
 - **CI role scope.** The apply role has `AdministratorAccess`, with deny rules that stop it changing the CI roles, the OIDC provider and the state bucket. It trusts only GitHub environments, so limiting apply to `main` relies on environment branch rules. The plan role has `ReadOnlyAccess`, which can also read S3 objects, including state. Both are candidates for narrowing once the resource set settles.

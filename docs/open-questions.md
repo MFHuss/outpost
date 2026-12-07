@@ -50,14 +50,14 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Mobile in M1?** The build plan's M1 row says web and mobile; ADR 0010 says mobile waits for M3b. The code follows ADR 0010. Pick one and fix the other doc.
 - [ ] **Environment strategy:** the Terraform has dev, staging and prod roots, but only dev is meant to be applied at first. Confirm (this also settles the "before M0" item below).
 - [ ] **Region:** the Terraform defaults to ca-west-1. SES, WAF and Rekognition there are still unconfirmed; WAF is off by default and email one-time codes stay off until SES is set up.
-- [ ] **Database credentials:** the API connects as the RDS master user, whose password RDS rotates. ECS reads it only at task start, so a rotation can break connections until the next deploy. Options: an app-specific database user, or re-reading the secret on authentication failure. Decide before prod.
-- [ ] **Image size:** the API image is about 950 MB, mostly the Prisma CLI and the AWS SDK. Worth trimming before prod, not blocking.
+- [ ] **Database credentials (updated 2026-12-06):** the API still connects as the RDS master user until the app signs in with IAM tokens. Proposed in [ADR 0022](adr/0022-app-database-role-with-iam-auth.md): its own `outpost_app` role with RDS IAM authentication. Infrastructure and the migrate step that creates the role are built (`db_auth`, default `master`). Still to do, in the API: mint tokens with `@aws-sdk/rds-signer` when `DB_AUTH=iam`; then set `db_auth = "iam"`. Needs Fahad's OK on the ADR.
+- [x] **Image size (2026-12-06):** done. The runtime image drops the Prisma CLI (it moved to a separate `migrate` target), measured in CI on linux/arm64 (2026-12-06): the API image went from 194 MB to 132 MB as Docker reports it (653 MB to 415 MB of files, `du`). The "about 950 MB" figure came from an earlier local build and was not reproduced in CI. What is left is mostly the AWS SDK clients and OpenTelemetry auto-instrumentation (suspected, not measured). The one-off `migrate` image (runtime plus the Prisma CLI) is 376 MB (673 MB of files); it is not on the request path.
 - [ ] **Terraform review points** (from writing it): the CI apply role has `AdministratorAccess` with deny rules around the CI roles and state bucket; Google and Apple client secrets end up in Terraform state; tasks run on ARM64 (Graviton); app egress is limited to ports 443 and 5432. Details in [infra/README.md](../infra/README.md).
 
 ## From building M2 (2026-09-30)
 - [ ] **Free events and the minimum.** The code treats a free event's minimum as a hope: it shows "12 spots left", never "happens if 2 more join", and there is no go/no-go. The data model allows an optional go/no-go for free events. Keep it this way for the MVP?
 - [ ] **Confirm [ADR 0017](adr/0017-scheduled-jobs.md)** (scheduled jobs).
-- [ ] **Series edits.** Hosts can edit one date, pause the series, or (since 2026-09-30) change the start time and length of all upcoming dates from the manage page. The API also accepts title, description, venue, spots and tags for the whole series, but the web form doesn't offer them yet. Enough for the MVP?
+- [x] **Series edits.** Hosts can edit one date, pause the series, or change the time, length, title, description, venue, spots and tags of all upcoming dates from the manage page (5.12; all of it since 2026-12-06). Only the fields the host changed are sent. Enough for the MVP?
 - [ ] **Neighbourhood list.** The picker has 48 Calgary communities plus 5 broad areas, not the city's full register. Import the full list from the City of Calgary's open data?
 - [ ] **Attendee names.** Default attendance is "friends", so strangers see counts and friends see names (friendships exist since M4, 2026-09-30). Fine as the default?
 - [ ] **Community guidelines are a draft (2026-09-30).** `/help/guidelines` (screen 11.7) was written by the build to match what moderation does today (report reasons; warn, remove content, suspend). Fahad needs to review the wording before launch, and decide whether there is an appeal route (none is built) and whether serious cases are passed to police.
@@ -68,11 +68,23 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [x] **Not yet run against a database.** Resolved 2026-12-06 on GitHub Actions: the M4 migration applies, Prisma reports no drift, the 11 social e2e tests pass, and the M4 Terraform changes pass `fmt`, `validate`, `terraform test` and tflint. Still unverified: the arm64 image build on a PR (it runs only on pushes to `main`).
 - [ ] **Confirm ADRs [0018](adr/0018-photo-uploads-and-moderation.md) (photos), [0019](adr/0019-reports-moderation-and-account-deletion.md) (moderation and account deletion) and [0020](adr/0020-home-feed-computed-on-read.md) (Home feed).**
 - [ ] **Rekognition region and thresholds.** Availability in ca-west-1 is UNVERIFIED; the blocking categories and the 80% confidence are a first guess.
-- [ ] **Map tiles.** The Explore map only appears when `NEXT_PUBLIC_MAP_STYLE_URL` is set; otherwise Explore groups events by Calgary quadrant. Host a style and tiles (S3 + CloudFront with PMTiles was the plan) or use a hosted style?
+- [ ] **Map tiles (updated 2026-12-06):** Terraform, a publish script and a runbook for self-hosted PMTiles on S3 + CloudFront are built and proposed in [ADR 0024](adr/0024-self-hosted-map-tiles.md), off by default (`enable_map_tiles`). Left to do once AWS exists: apply with it on, run `scripts/maps/publish-calgary-tiles.sh`, and check range requests, font and sprite paths against [the runbook](operations/map-tiles.md) (vendor details UNVERIFIED). Hosted style instead? Only if self-hosting proves a burden.
 - [ ] **Account deletion keeps moderation records.** Needs a sentence in the privacy policy, and a retention period.
 - [ ] **Community slugs** get a random suffix like events (`bow-river-run-club-k3m9qa`). Readable custom slugs for communities?
-- [ ] **Starting a community event.** Hosts pick the community in the event form; the community page's "Create event" button doesn't preselect it yet.
+- [x] **Starting a community event.** Hosts pick the community in the event form. Since 2026-12-06 the community page's "Create event" button opens the form with that community already selected (`/create?community=<id>`, only if the viewer hosts it).
 - [ ] **Private places (2026-12-06, [ADR 0023](adr/0023-private-places.md)).** (1) When does the address stay in the database? It is deleted on cancel and account deletion, but a finished event keeps it. Purge a day after the event ends? (2) Reveal on confirming, or a few hours before the event? (3) Should a private place be allowed at all for events open to strangers, given [vision.md](product/vision.md#trust-and-safety-launch) asks for public venues until confirmed? Today the area is public and the address needs a confirmed spot. (4) Recurring events can't use a private place. (5) The mobile app doesn't offer it. (6) Hosts pick a nearby landmark for the area, so a landmark next to the home still reveals about 1 km.
+
+## From the security review (2026-12-06)
+Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decisions-needed).
+- [ ] OQ-1: Is a self-declared date of birth enough for the 18+ gate, and should a failed attempt block a retry for a while? ([ADR 0011](adr/0011-age-gate-in-the-api.md))
+- [ ] OQ-2: Should the after-event "people" list ever show attendees who went quietly? (Proposed: no.)
+- [ ] OQ-3: What does a block cover? (Proposed: blocked people can't see the blocker's events in Explore or communities, open their event pages, or join any of their events.)
+- [ ] OQ-4: Can moderators suspend other staff, or only admins? (Proposed: admins only.)
+- [ ] OQ-5: Which tables does account deletion keep, and for how long (reports, moderation actions, audit log, past hosted events)?
+- [ ] OQ-6: Turn on AWS WAF before launch, or accept the risk? (WAF in ca-west-1 is still unverified.)
+- [ ] OQ-7: Fahad to set and confirm the prod GitHub environment rules (main only, required reviewers) and the scope of the Terraform apply role. They are not in the code.
+- [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens?
+- [ ] OQ-9: Are usernames permanent after onboarding, and which names are reserved?
 
 ## Resolved
 - 2026-12-06: **the M4 social screens are built in the app**, not linked out to the web. Fahad approved; easy to undo ([ADR 0021](adr/0021-mobile-m4-screens-in-the-app.md), proposed).

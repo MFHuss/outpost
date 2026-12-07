@@ -35,6 +35,8 @@
 - [x] Web: screens 1.1, 1.4 (with the under-18 branch) and 1.5, plus a Home stub that greets the person by name. Session handling per [ADR 0016](adr/0016-web-session-handling.md) (proposed).
 - [x] OpenTelemetry wiring (off unless an OTLP endpoint is set); structured JSON logs with tokens redacted
 - [x] Container image (`apps/api/Dockerfile`), tested locally for the API and for `prisma migrate deploy`
+- [x] Infra hardening, 2026-12-06 (PR `infra-hardening`): slim runtime image with the Prisma CLI only in a separate `migrate` target (CI, linux/arm64: 194 MB to 132 MB as Docker reports it, 653 MB to 415 MB of files; the migrate image is 376 MB); an `outpost_app` database role created by the migrate task, with RDS IAM authentication and a `db_auth` switch that stays `master` until the API mints IAM tokens (ADR 0022, Proposed); a `map-tiles` module (S3 + CloudFront for a Calgary PMTiles extract), publish script and runbook, wired to `NEXT_PUBLIC_MAP_STYLE_URL` (ADR 0024, Proposed). Nothing applied; offline `terraform test` covers the new wiring.
+- [ ] API signs in with RDS IAM tokens when `DB_AUTH=iam` (`@aws-sdk/rds-signer`), then `db_auth = "iam"`
 - [ ] Sentry (needs an account)
 - [ ] Screens 1.2 and 1.3 on Cognito managed login (needs the user pool)
 - [ ] Mobile shell: M1 lists web and mobile, but [ADR 0010](adr/0010-web-first-through-m3.md) puts mobile in M3b. Not started; see [open questions](open-questions.md).
@@ -42,6 +44,7 @@
 
 **M2 Events core (web)**
 - [x] Data: cities, the draft tag taxonomy (107 tags), venues with PostGIS, events, series, participations, notifications, scheduled jobs; seed data for Calgary
+- [x] Community page "Create event" opens the form with that community selected (2026-12-06)
 - [x] Hosting: create (5.1 to 5.6 on one page), edit (5.10), publish, cancel, manage with join requests (5.8, 5.9), invite links, weekly and every-2-weeks series with pause (5.12)
 - [x] Joining: "Count me in", ask to join with a note, leave; capacity checked under a row lock (an end-to-end test fires 6 joins at a 2-spot event)
 - [x] Event page (4.1, 11.2) signed in or out, with the place hidden until someone's in when the host asks; who's going (4.12); share (4.11); link-preview image; add to calendar
@@ -50,7 +53,7 @@
 - [x] Emails with calendar files (You're in, requests, changes, cancellations, reminders) through SES, or written to files locally
 - [x] Reminders and completion through scheduled jobs ([ADR 0017](adr/0017-scheduled-jobs.md), proposed); 17 end-to-end tests
 - [x] Photos (ADR 0018, proposed): avatars (1.5, 9.1), event and community covers; direct upload to S3 (MinIO locally), moderated by Rekognition in the worker before anyone sees them
-- [x] Series edits (5.12): change the time and length of all upcoming dates
+- [x] Series edits (5.12): change the time, length, title, description, venue, spots and tags of all upcoming dates (the form offers all of them since 2026-12-06; the web app has no Playwright suite, so the form logic is covered by unit tests)
 - [x] Account deletion (9.8): purges personal data, anonymises history, cancels upcoming hosted events (ADR 0019, proposed)
 - [x] Help and safety (9.9) and draft community guidelines; terms, privacy and refund policy still need a lawyer
 - [~] Map view (3.5): built with MapLibre, shown only when a map style URL is configured; otherwise Explore groups events by area
@@ -123,7 +126,8 @@ Each milestone ends with a published write-up, so the reasoning and the results 
 | When | Write-up |
 |---|---|
 | After M0 | Terraform modules, the pipeline with short-lived credentials, and a cost table from real bills |
-| After M1 | Architecture write-up: one request traced across every hop, with the live dev URL |
+| After M1 | Architecture write-up: one request traced across every hop, with the live dev URL. **Drafted 2026-12-06:** [write-ups/architecture.md](write-ups/architecture.md); the live URL, a real trace and costs stay placeholders until AWS exists |
+| M5 | Load test (k6): scripts for Explore, the event page, Home and the join capacity race in [load-tests/](../load-tests/README.md), with a manual `load-test` workflow. Results are recorded there, with the machine that produced them |
 | Connector spike | Case study: constraints, failure modes, reconciliation results |
 | Manual phase | Two or three short customer stories: what the host did before, what broke, what changed |
 | After M3 | Payment write-up with failure-injection tests (duplicate webhook, worker killed mid-capture, expired hold) and the reconciliation report |

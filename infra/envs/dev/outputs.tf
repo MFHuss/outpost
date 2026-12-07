@@ -78,6 +78,21 @@ output "media_cdn_domain" {
   value       = module.outpost.media_cdn_domain
 }
 
+output "map_style_url" {
+  description = "URL of the MapLibre style (NEXT_PUBLIC_MAP_STYLE_URL), or null when map tiles are off."
+  value       = module.outpost.map_style_url
+}
+
+output "map_tiles_bucket_name" {
+  description = "Bucket that scripts/maps/publish-calgary-tiles.sh uploads to, or null."
+  value       = module.outpost.map_tiles_bucket_name
+}
+
+output "map_tiles_distribution_id" {
+  description = "CloudFront distribution of the tiles host, or null."
+  value       = module.outpost.map_tiles_distribution_id
+}
+
 output "media_public_base_url" {
   description = "Base URL of approved media (MEDIA_PUBLIC_BASE_URL)."
   value       = module.outpost.media_public_base_url

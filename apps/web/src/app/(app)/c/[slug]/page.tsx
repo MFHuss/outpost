@@ -223,7 +223,7 @@ export default async function CommunityPage({ params }: Props) {
           <p className="text-text-muted">{t('community.noUpcoming')}</p>
         )}
         {hosting && active && (
-          <LinkButton href="/create" tone="secondary" className="self-start">
+          <LinkButton href={`/create?community=${c.id}`} tone="secondary" className="self-start">
             {t('nav.create')}
           </LinkButton>
         )}

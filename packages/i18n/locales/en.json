@@ -517,7 +517,8 @@
     "cancelKeep": "Keep it",
     "deleteDraft": "Delete draft",
     "seriesEdit": "Change upcoming dates",
-    "seriesEditHelp": "Applies to every upcoming date in this series. Dates stay on the same day. People going are told about the new time.",
+    "seriesEditHelp": "Applies to every upcoming date in this series. Dates stay on the same day. People going are told about changes to the time or place.",
+    "seriesNoChange": "Nothing to update yet. Change something above first.",
     "seriesTimeLabel": "Start time",
     "seriesSave": "Update upcoming dates",
     "seriesSaved": "Upcoming dates updated."

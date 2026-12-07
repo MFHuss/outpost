@@ -4,9 +4,9 @@ variable "name" {
 }
 
 variable "keep_image_count" {
-  description = "Number of most recent images to keep. Older ones expire (so rollback is limited to these)."
+  description = "Number of most recent images to keep. Older ones expire (so rollback is limited to these). Each release pushes two images (the API and the -migrate image), so 60 keeps about 30 releases."
   type        = number
-  default     = 30
+  default     = 60
 }
 
 variable "untagged_expiry_days" {

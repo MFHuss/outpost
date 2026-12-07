@@ -163,6 +163,52 @@ function TagPicker({
   );
 }
 
+/** Every tag the host can pick, grouped the way the form shows them. */
+export function TagFields({
+  tags,
+  selected,
+  onChange,
+}: {
+  tags: TagDto[];
+  selected: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const clusters = tags.filter((tg) => tg.category === 'activity' && !tg.parentSlug);
+  const activities = (cluster: string) => tags.filter((tg) => tg.parentSlug === cluster);
+  const inclusion = tags.filter((tg) => tg.category === 'inclusion');
+  const focus = tags.filter((tg) =>
+    ['culture_heritage', 'faith', 'language', 'identity', 'life_stage', 'practice'].includes(
+      tg.category,
+    ),
+  );
+  return (
+    <>
+      {clusters.map((c) => (
+        <TagPicker
+          key={c.id}
+          title={c.label}
+          tags={activities(c.slug)}
+          selected={selected}
+          onChange={(ids) => onChange(ids)}
+        />
+      ))}
+      <TagPicker
+        title={t('create.tagGroupInclusion')}
+        tags={inclusion}
+        selected={selected}
+        onChange={(ids) => onChange(ids)}
+      />
+      <TagPicker
+        title={t('create.tagGroupFocus')}
+        help={t('create.tagGroupFocusHelp')}
+        tags={focus}
+        selected={selected}
+        onChange={(ids) => onChange(ids)}
+      />
+    </>
+  );
+}
+
 export function EventForm({
   tags,
   communities,
@@ -209,14 +255,6 @@ export function EventForm({
   };
   const pending = saving || publishing;
 
-  const clusters = tags.filter((tg) => tg.category === 'activity' && !tg.parentSlug);
-  const activities = (cluster: string) => tags.filter((tg) => tg.parentSlug === cluster);
-  const inclusion = tags.filter((tg) => tg.category === 'inclusion');
-  const focus = tags.filter((tg) =>
-    ['culture_heritage', 'faith', 'language', 'identity', 'life_stage', 'practice'].includes(
-      tg.category,
-    ),
-  );
   const tagError =
     err('tagIds') ?? (v.tagIds.length > EVENT_TAGS_MAX ? t('errors.event.tooManyTags') : undefined);
 
@@ -294,28 +332,7 @@ export function EventForm({
         <div className="flex flex-col gap-4">
           <p className={label}>{t('create.tagsLabel')}</p>
           <p className={`${help} -mt-3`}>{t('create.tagsHelp')}</p>
-          {clusters.map((c) => (
-            <TagPicker
-              key={c.id}
-              title={c.label}
-              tags={activities(c.slug)}
-              selected={v.tagIds}
-              onChange={(ids) => set('tagIds', ids)}
-            />
-          ))}
-          <TagPicker
-            title={t('create.tagGroupInclusion')}
-            tags={inclusion}
-            selected={v.tagIds}
-            onChange={(ids) => set('tagIds', ids)}
-          />
-          <TagPicker
-            title={t('create.tagGroupFocus')}
-            help={t('create.tagGroupFocusHelp')}
-            tags={focus}
-            selected={v.tagIds}
-            onChange={(ids) => set('tagIds', ids)}
-          />
+          <TagFields tags={tags} selected={v.tagIds} onChange={(ids) => set('tagIds', ids)} />
           {tagError && <p className={errorText}>{tagError}</p>}
         </div>
       </Section>

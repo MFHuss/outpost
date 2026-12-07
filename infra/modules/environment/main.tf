@@ -2,11 +2,19 @@
 # module with different settings, so the three stay identical in shape.
 
 data "aws_region" "current" {}
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
 
 locals {
   name = "outpost-${var.environment}"
 
   image = "${module.ecr.repository_url}:${var.image_tag}"
+
+  # The migration image is the API image plus the Prisma CLI (apps/api/Dockerfile,
+  # target "migrate"). The deploy pushes it under the same tag with this suffix.
+  migrate_image = "${module.ecr.repository_url}:${var.image_tag}-migrate"
+
+  iam_db_auth = var.db_auth == "iam"
 }
 
 # ---------------------------------------------------------------------------
@@ -195,6 +203,29 @@ module "media" {
   force_destroy        = var.force_destroy
 }
 
+# Self-hosted map tiles (PMTiles on S3 + CloudFront). Off by default: the bucket
+# is empty until scripts/maps/publish-calgary-tiles.sh uploads a style and an
+# extract, and a style URL that returns 404 would break the Explore map instead
+# of leaving the quadrant fallback in place.
+module "map_tiles" {
+  source = "../map-tiles"
+  count  = var.enable_map_tiles ? 1 : 0
+
+  name                 = local.name
+  cors_allowed_origins = var.map_tiles_cors_origins
+  force_destroy        = var.force_destroy
+}
+
+# For tools outside ECS: the deploy workflow reads the map_style_url output
+# and builds the web app with it as NEXT_PUBLIC_MAP_STYLE_URL.
+resource "aws_ssm_parameter" "map_style_url" {
+  count = var.enable_map_tiles ? 1 : 0
+
+  name  = "/outpost/${var.environment}/config/NEXT_PUBLIC_MAP_STYLE_URL"
+  type  = "String"
+  value = module.map_tiles[0].style_url
+}
+
 # Without CloudFront nothing serves approved photos, and the app falls back to
 # its local MEDIA_PUBLIC_BASE_URL default, which is wrong outside a laptop.
 check "media_is_served" {
@@ -245,14 +276,30 @@ locals {
 
   db_secret_arn = module.rds.master_user_secret_arn
 
-  # DB_USER and DB_PASSWORD come from the RDS-managed secret (JSON keys).
+  # DB_USER and DB_PASSWORD come from the RDS-managed secret (JSON keys). The
+  # migrate task always uses the master user. The API and worker do too until
+  # db_auth is "iam" (ADR 0022), after which they get no database secret.
   db_secrets = {
     DB_USER     = "${local.db_secret_arn}:username::"
     DB_PASSWORD = "${local.db_secret_arn}:password::"
   }
+  app_db_secrets     = local.iam_db_auth ? {} : local.db_secrets
+  app_db_secret_arns = local.iam_db_auth ? [] : [local.db_secret_arn]
+
+  # What the app needs to mint an IAM auth token for its own database role.
+  app_db_env = local.iam_db_auth ? {
+    DB_AUTH   = "iam"
+    DB_USER   = var.db_app_username
+    DB_REGION = data.aws_region.current.region
+  } : {}
 
   # Keys come from the input lists so they are known at plan time (needed for
   # for_each on the SSM parameters).
+  # rds-db:connect is scoped to one database user on this instance. The ARN
+  # uses the instance's DbiResourceId, not its name (UNVERIFIED format:
+  # arn:aws:rds-db:<region>:<account>:dbuser:<DbiResourceId>/<user>).
+  app_db_connect_arn = "arn:${data.aws_partition.current.partition}:rds-db:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:dbuser:${module.rds.resource_id}/${var.db_app_username}"
+
   queue_names   = concat(var.standard_queues, var.fifo_queues)
   queue_url_env = { for k in local.queue_names : "SQS_QUEUE_URL_${upper(k)}" => module.queues.queue_urls[k] }
   queue_arn_env = { for k in local.queue_names : "SQS_QUEUE_ARN_${upper(k)}" => module.queues.queue_arns[k] }
@@ -300,8 +347,7 @@ resource "aws_ssm_parameter" "config" {
 # Task role permissions
 # ---------------------------------------------------------------------------
 
-# API: presigned media uploads, field encryption and runtime secret reads (the
-# RDS password rotates, so the app re-reads it for new connections).
+# API: presigned media uploads, field encryption and runtime secret reads.
 data "aws_iam_policy_document" "api" {
   # Presigned PUT URLs carry the API's permissions, so it needs PutObject on
   # uploads/ itself. GetObject also covers HeadObject (the size check after an
@@ -329,7 +375,16 @@ data "aws_iam_policy_document" "api" {
   statement {
     sid       = "ReadSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = concat([local.db_secret_arn], values(local.secrets_for.api))
+    resources = concat(local.app_db_secret_arns, values(local.secrets_for.api))
+  }
+
+  dynamic "statement" {
+    for_each = local.iam_db_auth ? [1] : []
+    content {
+      sid       = "ConnectToDatabase"
+      actions   = ["rds-db:connect"]
+      resources = [local.app_db_connect_arn]
+    }
   }
 }
 
@@ -427,7 +482,16 @@ data "aws_iam_policy_document" "worker" {
   statement {
     sid       = "ReadSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = concat([local.db_secret_arn], values(local.secrets_for.worker))
+    resources = concat(local.app_db_secret_arns, values(local.secrets_for.worker))
+  }
+
+  dynamic "statement" {
+    for_each = local.iam_db_auth ? [1] : []
+    content {
+      sid       = "ConnectToDatabase"
+      actions   = ["rds-db:connect"]
+      resources = [local.app_db_connect_arn]
+    }
   }
 }
 
@@ -449,12 +513,12 @@ module "api" {
   cpu_architecture  = var.cpu_architecture
   desired_count     = var.api_desired_count
 
-  environment = merge(local.shared_config, {
+  environment = merge(local.shared_config, local.app_db_env, {
     PORT              = tostring(var.api_port)
     OTEL_SERVICE_NAME = "outpost-api"
   })
-  secrets     = merge(local.secrets_for.api, local.db_secrets)
-  secret_arns = concat([local.db_secret_arn], values(local.secrets_for.api))
+  secrets     = merge(local.secrets_for.api, local.app_db_secrets)
+  secret_arns = concat(local.app_db_secret_arns, values(local.secrets_for.api))
 
   task_role_policies = { api = data.aws_iam_policy_document.api.json }
 
@@ -482,11 +546,11 @@ module "worker" {
   cpu_architecture  = var.cpu_architecture
   desired_count     = var.worker_desired_count
 
-  environment = merge(local.shared_config, {
+  environment = merge(local.shared_config, local.app_db_env, {
     OTEL_SERVICE_NAME = "outpost-worker"
   })
-  secrets     = merge(local.secrets_for.worker, local.db_secrets)
-  secret_arns = concat([local.db_secret_arn], values(local.secrets_for.worker))
+  secrets     = merge(local.secrets_for.worker, local.app_db_secrets)
+  secret_arns = concat(local.app_db_secret_arns, values(local.secrets_for.worker))
 
   task_role_policies = { worker = data.aws_iam_policy_document.worker.json }
 
@@ -502,17 +566,19 @@ module "worker" {
   log_retention_days     = var.log_retention_days
 }
 
-# One-off task definition for database migrations (no service). Run it with
-# the command in the migrate_run_task_command output before deploying a
-# release that needs the new schema. Uses the worker security group, which
-# can reach the database and has no inbound rules.
+# One-off task definition for database migrations and the reference seed (no
+# service). Run it with the command in the migrate_run_task_command output
+# before deploying a release that needs the new schema. It runs the -migrate
+# image as the elevated master user (the only task that does), then creates
+# or updates the app's own least-privilege database role. Uses the worker
+# security group, which can reach the database and has no inbound rules.
 module "migrate" {
   source = "../ecs-service"
 
   name              = "${local.name}-migrate"
   create_service    = false
   cluster_arn       = module.cluster.cluster_arn
-  image             = local.image
+  image             = local.migrate_image
   command           = var.migrate_command
   working_directory = var.container_working_directory
   cpu               = 256
@@ -525,6 +591,9 @@ module "migrate" {
     DB_HOST   = module.rds.address
     DB_PORT   = tostring(module.rds.port)
     DB_NAME   = module.rds.database_name
+
+    # Substituted into ensure-app-role.sql by migrate_command.
+    APP_DB_USER = var.db_app_username
   }
   secrets     = local.db_secrets
   secret_arns = [local.db_secret_arn]

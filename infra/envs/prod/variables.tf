@@ -83,6 +83,24 @@ variable "certificate_arn" {
   default     = null
 }
 
+variable "db_auth" {
+  description = "How the API and worker sign in to Postgres: master (RDS-managed master password) or iam (own least-privilege role with IAM tokens, ADR 0022). Switch to iam only after the API image supports DB_AUTH=iam and a migrate run has created the role."
+  type        = string
+  default     = "master"
+}
+
+variable "enable_map_tiles" {
+  description = "Create the S3 + CloudFront map tiles host (docs/operations/map-tiles.md)."
+  type        = bool
+  default     = false
+}
+
+variable "map_tiles_cors_origins" {
+  description = "Web origins allowed to fetch map tiles. The default allows any origin."
+  type        = list(string)
+  default     = ["*"]
+}
+
 variable "enable_waf" {
   description = "Attach AWS WAF to the ALB (availability in ca-west-1 UNVERIFIED)."
   type        = bool
