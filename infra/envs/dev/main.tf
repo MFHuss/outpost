@@ -34,6 +34,10 @@ module "outpost" {
   certificate_arn = var.certificate_arn
   enable_waf      = var.enable_waf
 
+  db_auth                = var.db_auth
+  enable_map_tiles       = var.enable_map_tiles
+  map_tiles_cors_origins = var.map_tiles_cors_origins
+
   cognito_domain_prefix    = var.cognito_domain_prefix
   cognito_callback_urls    = var.cognito_callback_urls
   cognito_logout_urls      = var.cognito_logout_urls

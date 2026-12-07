@@ -71,10 +71,35 @@ jobs:
       - run: pnpm turbo run build --filter=@outpost/api...
       - run: pnpm --filter @outpost/api db:deploy
       - run: pnpm --filter @outpost/api db:seed
+      # The same invocation as the deploy's migrate task (infra/modules/environment
+      # variables.tf, migrate_command), run twice to prove it is idempotent, then
+      # the role is checked from the outside: it can read and write rows but
+      # cannot change the schema or read the migration history.
+      - name: App database role (scripts/deploy/ensure-app-role.sql)
+        working-directory: apps/api
+        run: |
+          for run in 1 2; do
+            sed 's/__APP_DB_USER__/outpost_app/g' ../../scripts/deploy/ensure-app-role.sql               | pnpm exec prisma db execute --stdin
+          done
+          psql "$DATABASE_URL" -c "ALTER ROLE outpost_app PASSWORD 'outpost_app'"
+          app_url=postgresql://outpost_app:outpost_app@localhost:5432/outpost
+          psql "$app_url" -c 'SELECT count(*) FROM users' > /dev/null
+          if psql "$app_url" -c 'CREATE TABLE should_fail (id int)' 2> /dev/null; then
+            echo "::error::outpost_app can create tables."; exit 1
+          fi
+          granted=$(psql "$DATABASE_URL" -Atc "SELECT has_table_privilege('outpost_app', '_prisma_migrations', 'SELECT')")
+          if [ "$granted" != f ]; then
+            echo "::error::outpost_app can read _prisma_migrations."; exit 1
+          fi
       - name: Prisma schema matches the migrations
         working-directory: apps/api
         run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
       - run: pnpm --filter @outpost/api test:e2e
+      # Everything the app does must work as the DML-only role (ADR 0022).
+      - name: End-to-end tests as the app database role
+        env:
+          DATABASE_URL: postgresql://outpost_app:outpost_app@localhost:5432/outpost
+        run: pnpm --filter @outpost/api test:e2e
 
   vale:
     name: Prose lint (Vale)
@@ -112,18 +137,69 @@ jobs:
     name: API image (linux/arm64)
     runs-on: ubuntu-latest
     needs: [checks, api-e2e]
-    # arm64 emulation is slow and the repo is private: build on main only.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v5
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
-      - name: Build only (deploy.yml pushes to ECR)
+      - name: Build the API image (deploy.yml pushes it to ECR)
         uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/api/Dockerfile
+          target: runtime
           platforms: linux/arm64
-          push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          load: true
+          tags: outpost-api:ci
+          cache-from: type=gha,scope=api-runtime
+          cache-to: type=gha,mode=max,scope=api-runtime
+      - name: Build the migration image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: migrate
+          platforms: linux/arm64
+          load: true
+          tags: outpost-api:ci-migrate
+          cache-from: type=gha,scope=api-migrate
+          cache-to: type=gha,mode=max,scope=api-migrate
+      - name: Smoke test the images
+        run: |
+          # With no configuration the API must stop at env validation. A
+          # module that the slimmed image lost would fail earlier, on import.
+          set +e
+          docker run --rm outpost-api:ci node dist/main.js > api.log 2>&1
+          set -e
+          cat api.log
+          if grep -q -E 'ERR_MODULE_NOT_FOUND|Cannot find (module|package)' api.log; then
+            echo "::error::The runtime image is missing a module."
+            exit 1
+          fi
+          grep -q 'Invalid environment' api.log || { echo "::error::Expected an env validation error."; exit 1; }
+          set +e
+          docker run --rm outpost-api:ci node dist/worker.js > worker.log 2>&1
+          set -e
+          cat worker.log
+          if grep -q -E 'ERR_MODULE_NOT_FOUND|Cannot find (module|package)' worker.log; then
+            echo "::error::The runtime image is missing a module (worker)."
+            exit 1
+          fi
+          # The runtime image must not carry the Prisma CLI.
+          docker run --rm --entrypoint sh outpost-api:ci -c '! test -e node_modules/prisma && ! ls node_modules/.pnpm | grep -q "^prisma@"'
+          # The migration image runs the CLI and has the SQL and migrations.
+          docker run --rm --entrypoint sh outpost-api:ci-migrate -c             'cd /opt/migrate && node_modules/.bin/prisma --version && test -f /opt/migrate/ensure-app-role.sql && ls /opt/migrate/prisma/migrations | head -3 && test -f /app/apps/api/dist/seed.js'
+      - name: Report image sizes
+        run: |
+          {
+            echo '### API image sizes (linux/arm64)'
+            echo
+            echo '"Image size" is what Docker reports; "files" is `du` over /app, /opt/migrate and /usr/local (Node).'
+            echo
+            echo '| image | image size | files |'
+            echo '| --- | --- | --- |'
+            for tag in ci ci-migrate; do
+              bytes=$(docker image inspect "outpost-api:$tag" --format '{{.Size}}')
+              files=$(docker run --rm --entrypoint sh "outpost-api:$tag" -c 'du -sxm /app /opt/migrate /usr/local 2>/dev/null | awk "{s+=\$1} END {print s}"')
+              echo "| outpost-api:$tag | $((bytes / 1000000)) MB | $files MB |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"

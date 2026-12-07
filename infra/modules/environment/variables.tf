@@ -58,10 +58,29 @@ variable "worker_command" {
 }
 
 variable "migrate_command" {
-  description = "Migration task command. Runs Prisma migrations; the Prisma config builds the database URL from the DB_* variables. Needs node and the Prisma CLI in the image."
+  description = "Migration task command, run in the -migrate image (apps/api/Dockerfile, target migrate), which carries the Prisma CLI under /opt/migrate. Applies the migrations, then runs ensure-app-role.sql so the app's database role exists and holds the right privileges. The Prisma config builds the database URL from the DB_* variables."
   type        = list(string)
-  # apps/api/prisma.config.ts builds the database URL from the DB_* variables.
-  default = ["npx", "prisma", "migrate", "deploy"]
+  default = [
+    "sh", "-c",
+    "set -e; p=/opt/migrate; prisma=\"$p/node_modules/.bin/prisma --config $p/prisma.config.ts\"; $prisma migrate deploy; sed \"s/__APP_DB_USER__/$APP_DB_USER/g\" $p/ensure-app-role.sql | $prisma db execute --stdin",
+  ]
+}
+
+variable "db_auth" {
+  description = "How the API and worker sign in to Postgres. \"master\" (default): the RDS-managed master user and password, injected at task start. \"iam\": RDS IAM database authentication as db_app_username, with no database password in the tasks (ADR 0022). Switch to \"iam\" only once the deployed API image mints IAM tokens (DB_AUTH=iam) and the migrate task has created the role."
+  type        = string
+  default     = "master"
+
+  validation {
+    condition     = contains(["master", "iam"], var.db_auth)
+    error_message = "db_auth must be master or iam."
+  }
+}
+
+variable "db_app_username" {
+  description = "Least-privilege Postgres role the API and worker use when db_auth is iam. Created by the migrate task."
+  type        = string
+  default     = "outpost_app"
 }
 
 variable "api_desired_count" {
@@ -283,6 +302,18 @@ variable "enable_media_cdn" {
   description = "Serve approved media through CloudFront. Without it MEDIA_PUBLIC_BASE_URL is unset and photos cannot be shown."
   type        = bool
   default     = true
+}
+
+variable "enable_map_tiles" {
+  description = "Create the S3 + CloudFront map tiles host and publish its style URL (output map_style_url, NEXT_PUBLIC_MAP_STYLE_URL). Turn it on, then run scripts/maps/publish-calgary-tiles.sh to fill the bucket."
+  type        = bool
+  default     = false
+}
+
+variable "map_tiles_cors_origins" {
+  description = "Web origins allowed to fetch tiles. The default allows any origin (the data is public map data); list the web origins to tighten it."
+  type        = list(string)
+  default     = ["*"]
 }
 
 variable "media_moderation" {

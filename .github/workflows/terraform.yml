@@ -63,7 +63,7 @@ jobs:
       fail-fast: false
       matrix:
         # Offline tests with a mocked AWS provider; no credentials needed.
-        dir: [bootstrap, modules/environment]
+        dir: [bootstrap, modules/environment, modules/map-tiles]
     steps:
       - uses: actions/checkout@v5
       - uses: hashicorp/setup-terraform@v3
