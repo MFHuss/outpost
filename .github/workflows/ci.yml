@@ -165,7 +165,7 @@ jobs:
           # The runtime image must not carry the Prisma CLI.
           docker run --rm --entrypoint sh outpost-api:ci -c '! test -e node_modules/prisma && ! ls node_modules/.pnpm | grep -q "^prisma@"'
           # The migration image runs the CLI and has the SQL and migrations.
-          docker run --rm --entrypoint sh outpost-api:ci-migrate -c             '/opt/migrate/node_modules/.bin/prisma --version && test -f /opt/migrate/ensure-app-role.sql && ls /opt/migrate/prisma/migrations | head -3 && test -f dist/seed.js'
+          docker run --rm --entrypoint sh outpost-api:ci-migrate -c             'cd /opt/migrate && node_modules/.bin/prisma --version && test -f /opt/migrate/ensure-app-role.sql && ls /opt/migrate/prisma/migrations | head -3 && test -f /app/apps/api/dist/seed.js'
       - name: Report image sizes
         run: |
           {
