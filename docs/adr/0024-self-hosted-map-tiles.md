@@ -1,4 +1,4 @@
-# 0023. Map tiles: a Calgary PMTiles extract on S3 behind CloudFront
+# 0024. Map tiles: a Calgary PMTiles extract on S3 behind CloudFront
 
 - Status: Proposed (2026-12-06; awaiting Fahad's confirmation)
 - Related: [design-system](../design/design-system.md) (self-hosted Protomaps tiles)

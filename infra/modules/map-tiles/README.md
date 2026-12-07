@@ -1,6 +1,6 @@
 # map-tiles
 
-Hosting for the Explore map (ADR [0023](../../../docs/adr/0023-self-hosted-map-tiles.md)):
+Hosting for the Explore map (ADR [0024](../../../docs/adr/0024-self-hosted-map-tiles.md)):
 
 - a private S3 bucket (public access blocked, SSE-S3, TLS-only policy, versioning with 30-day noncurrent expiry);
 - a CloudFront distribution reading it through Origin Access Control, on the default `*.cloudfront.net` certificate, HTTPS only;

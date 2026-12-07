@@ -171,7 +171,7 @@ With `desired_count = 0` the Fargate line drops to zero; the ALB, RDS and IPv4 c
 
 ## Map tiles
 
-`enable_map_tiles = true` adds the `map-tiles` module (private S3 bucket and CloudFront with Origin Access Control and a CORS policy for range requests), the `map_style_url` output and an SSM parameter for `NEXT_PUBLIC_MAP_STYLE_URL`. The bucket starts empty: fill it with `scripts/maps/publish-calgary-tiles.sh <env>` (a Protomaps extract of Calgary, the style, fonts and sprites). The deploy workflow passes the style URL to the web build. Steps, checks and rollback are in [docs/operations/map-tiles.md](../docs/operations/map-tiles.md); the reasoning is in [ADR 0023](../docs/adr/0023-self-hosted-map-tiles.md). The module is tested offline (`terraform test` in `modules/map-tiles`). Cost is a few dollars a month or less at early volume (UNVERIFIED).
+`enable_map_tiles = true` adds the `map-tiles` module (private S3 bucket and CloudFront with Origin Access Control and a CORS policy for range requests), the `map_style_url` output and an SSM parameter for `NEXT_PUBLIC_MAP_STYLE_URL`. The bucket starts empty: fill it with `scripts/maps/publish-calgary-tiles.sh <env>` (a Protomaps extract of Calgary, the style, fonts and sprites). The deploy workflow passes the style URL to the web build. Steps, checks and rollback are in [docs/operations/map-tiles.md](../docs/operations/map-tiles.md); the reasoning is in [ADR 0024](../docs/adr/0024-self-hosted-map-tiles.md). The module is tested offline (`terraform test` in `modules/map-tiles`). Cost is a few dollars a month or less at early volume (UNVERIFIED).
 
 ## Known gaps and follow-ups
 

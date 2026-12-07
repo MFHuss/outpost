@@ -62,7 +62,7 @@ variable "migrate_command" {
   type        = list(string)
   default = [
     "sh", "-c",
-    "set -e; p=/opt/migrate; prisma=\"$p/node_modules/.bin/prisma --config $p/prisma.config.ts\"; $prisma migrate deploy; sed \"s/__APP_DB_USER__/$APP_DB_USER/g\" $p/ensure-app-role.sql > /tmp/ensure-app-role.sql; $prisma db execute --file /tmp/ensure-app-role.sql",
+    "set -e; p=/opt/migrate; prisma=\"$p/node_modules/.bin/prisma --config $p/prisma.config.ts\"; $prisma migrate deploy; sed \"s/__APP_DB_USER__/$APP_DB_USER/g\" $p/ensure-app-role.sql | $prisma db execute --stdin",
   ]
 }
 

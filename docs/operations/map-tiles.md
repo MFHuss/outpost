@@ -1,6 +1,6 @@
 # Map tiles runbook
 
-How the Explore map gets its tiles (ADR [0023](../adr/0023-self-hosted-map-tiles.md)). Last reviewed 2026-12-06. Every vendor detail below is **UNVERIFIED** against current Protomaps, MapLibre, CloudFront and AWS docs; check them the first time.
+How the Explore map gets its tiles (ADR [0024](../adr/0024-self-hosted-map-tiles.md)). Last reviewed 2026-12-06. Every vendor detail below is **UNVERIFIED** against current Protomaps, MapLibre, CloudFront and AWS docs; check them the first time.
 
 ## One-time setup per environment
 
@@ -12,7 +12,7 @@ How the Explore map gets its tiles (ADR [0023](../adr/0023-self-hosted-map-tiles
 
 Needs the AWS CLI, Terraform, `jq`, `curl`, `git`, Node 22 and the [go-pmtiles](https://github.com/protomaps/go-pmtiles/releases) CLI (`pmtiles`), and AWS credentials that can read the Terraform state and write the tiles bucket.
 
-```powershell
+```bash
 bash scripts/maps/publish-calgary-tiles.sh dev
 ```
 
@@ -27,9 +27,9 @@ Bucket versioning keeps overwritten objects for 30 days. To roll back a bad extr
 
 ## Checking it works
 
-```powershell
+```bash
 curl -I https://<cdn domain>/style.json
-curl -s -H "Range: bytes=0-16383" -o NUL -w "%{http_code} %{size_download}\n" https://<cdn domain>/calgary.pmtiles
+curl -s -H "Range: bytes=0-16383" -o /dev/null -w "%{http_code} %{size_download}\n" https://<cdn domain>/calgary.pmtiles
 ```
 
 The second call should print `206 16384`. A `200` with the full size means range requests are not reaching S3 and the map will download the whole file. In the browser, open Explore: tiles load as many small `206` responses.
