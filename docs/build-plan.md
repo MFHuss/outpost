@@ -42,6 +42,7 @@
 
 **M2 Events core (web)**
 - [x] Data: cities, the draft tag taxonomy (107 tags), venues with PostGIS, events, series, participations, notifications, scheduled jobs; seed data for Calgary
+- [x] Community page "Create event" opens the form with that community selected (2026-12-06)
 - [x] Hosting: create (5.1 to 5.6 on one page), edit (5.10), publish, cancel, manage with join requests (5.8, 5.9), invite links, weekly and every-2-weeks series with pause (5.12)
 - [x] Joining: "Count me in", ask to join with a note, leave; capacity checked under a row lock (an end-to-end test fires 6 joins at a 2-spot event)
 - [x] Event page (4.1, 11.2) signed in or out, with the place hidden until someone's in when the host asks; who's going (4.12); share (4.11); link-preview image; add to calendar
@@ -50,7 +51,7 @@
 - [x] Emails with calendar files (You're in, requests, changes, cancellations, reminders) through SES, or written to files locally
 - [x] Reminders and completion through scheduled jobs ([ADR 0017](adr/0017-scheduled-jobs.md), proposed); 17 end-to-end tests
 - [x] Photos (ADR 0018, proposed): avatars (1.5, 9.1), event and community covers; direct upload to S3 (MinIO locally), moderated by Rekognition in the worker before anyone sees them
-- [x] Series edits (5.12): change the time and length of all upcoming dates
+- [x] Series edits (5.12): change the time, length, title, description, venue, spots and tags of all upcoming dates (the form offers all of them since 2026-12-06; the web app has no Playwright suite, so the form logic is covered by unit tests)
 - [x] Account deletion (9.8): purges personal data, anonymises history, cancels upcoming hosted events (ADR 0019, proposed)
 - [x] Help and safety (9.9) and draft community guidelines; terms, privacy and refund policy still need a lawyer
 - [~] Map view (3.5): built with MapLibre, shown only when a map style URL is configured; otherwise Explore groups events by area

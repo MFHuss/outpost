@@ -1,10 +1,20 @@
 'use client';
 
 import { useActionState, useState, useTransition } from 'react';
-import { Form, Label, TextArea, TextField } from 'react-aria-components';
+import { Form, Input, Label, NumberField, TextArea, TextField } from 'react-aria-components';
+import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
+import {
+  EVENT_DESCRIPTION_MAX,
+  EVENT_SPOTS_MAX,
+  EVENT_TAGS_MAX,
+  EVENT_TITLE_MAX,
+} from '@outpost/validation';
 import { Button } from '@/components/button';
 import { FormError } from '@/components/fields';
+import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
+import { TagFields } from '../../../create/event-form';
+import type { SeriesInitial } from '../../series-form';
 import {
   cancelEvent,
   decideRequest,
@@ -113,26 +123,32 @@ export function SeriesToggle({
 
 const DURATIONS = [30, 60, 90, 120, 180, 240, 360, 480];
 
-/** Screen 5.12: change the time of every upcoming date at once. */
+/** Screen 5.12: change every upcoming date of a series at once. */
 export function SeriesEdit({
   seriesId,
   slug,
-  startTime,
-  durationMinutes,
+  initial,
+  venue,
+  tags,
 }: {
   seriesId: string;
   slug: string;
-  /** HH:MM, local to the event. */
-  startTime: string;
-  durationMinutes: number;
+  initial: SeriesInitial;
+  venue: PickedVenue | null;
+  tags: Schemas['TagDto'][];
 }) {
   const [state, action, pending] = useActionState(
-    updateSeries.bind(null, { seriesId, slug }),
+    updateSeries.bind(null, { seriesId, slug, initial }),
     {} as ActionState,
   );
-  const durations = DURATIONS.includes(durationMinutes)
+  const [pickedVenue, setPickedVenue] = useState<PickedVenue | null>(venue);
+  const [tagIds, setTagIds] = useState(initial.tagIds);
+  const [minSpots, setMinSpots] = useState(initial.minSpots);
+  const [maxSpots, setMaxSpots] = useState(initial.maxSpots);
+  const durations = DURATIONS.includes(initial.durationMinutes)
     ? DURATIONS
-    : [...DURATIONS, durationMinutes].sort((a, b) => a - b);
+    : [...DURATIONS, initial.durationMinutes].sort((a, b) => a - b);
+  const label = 'text-sm font-semibold text-text';
   const box =
     'min-h-12 w-full rounded-md border-2 border-border bg-surface px-4 text-base text-text outline-none focus:border-info';
   return (
@@ -145,9 +161,43 @@ export function SeriesEdit({
           {t('manage.seriesSaved')}
         </p>
       )}
+      <input type="hidden" name="venueId" value={pickedVenue?.id ?? ''} />
+      <input type="hidden" name="minSpots" value={minSpots} />
+      <input type="hidden" name="maxSpots" value={maxSpots} />
+      {tagIds.map((id) => (
+        <input key={id} type="hidden" name="tagIds" value={id} />
+      ))}
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="series-title" className={label}>
+          {t('create.titleLabel')}
+        </label>
+        <input
+          id="series-title"
+          name="title"
+          type="text"
+          required
+          minLength={3}
+          maxLength={EVENT_TITLE_MAX}
+          defaultValue={initial.title}
+          className={box}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="series-description" className={label}>
+          {t('create.descriptionLabel')}
+        </label>
+        <textarea
+          id="series-description"
+          name="description"
+          rows={5}
+          maxLength={EVENT_DESCRIPTION_MAX}
+          defaultValue={initial.description}
+          className={`${box} py-3`}
+        />
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="series-time" className="text-sm font-semibold text-text">
+          <label htmlFor="series-time" className={label}>
             {t('manage.seriesTimeLabel')}
           </label>
           <input
@@ -155,18 +205,18 @@ export function SeriesEdit({
             name="startTime"
             type="time"
             required
-            defaultValue={startTime}
+            defaultValue={initial.startTime}
             className={box}
           />
         </div>
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="series-duration" className="text-sm font-semibold text-text">
+          <label htmlFor="series-duration" className={label}>
             {t('create.durationLabel')}
           </label>
           <select
             id="series-duration"
             name="durationMinutes"
-            defaultValue={durationMinutes}
+            defaultValue={initial.durationMinutes}
             className={box}
           >
             {durations.map((m) => (
@@ -178,6 +228,37 @@ export function SeriesEdit({
             ))}
           </select>
         </div>
+      </div>
+      <VenuePicker value={pickedVenue} onChange={setPickedVenue} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <NumberField
+          value={minSpots}
+          onChange={(n) => setMinSpots(Number.isNaN(n) ? 1 : n)}
+          minValue={1}
+          maxValue={EVENT_SPOTS_MAX}
+          className="flex flex-col gap-1.5"
+        >
+          <Label className={label}>{t('create.minLabel')}</Label>
+          <Input className={box} />
+        </NumberField>
+        <NumberField
+          value={maxSpots}
+          onChange={(n) => setMaxSpots(Number.isNaN(n) ? 1 : n)}
+          minValue={1}
+          maxValue={EVENT_SPOTS_MAX}
+          className="flex flex-col gap-1.5"
+        >
+          <Label className={label}>{t('create.maxLabel')}</Label>
+          <Input className={box} />
+        </NumberField>
+      </div>
+      <div className="flex flex-col gap-4">
+        <p className={label}>{t('create.tagsLabel')}</p>
+        <p className="-mt-3 text-sm text-text-muted">{t('create.tagsHelp')}</p>
+        <TagFields tags={tags} selected={tagIds} onChange={setTagIds} />
+        {tagIds.length > EVENT_TAGS_MAX && (
+          <p className="text-sm font-medium text-danger">{t('errors.event.tooManyTags')}</p>
+        )}
       </div>
       <Button type="submit" tone="secondary" isDisabled={pending} className="self-start">
         {t('manage.seriesSave')}
