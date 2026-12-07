@@ -73,6 +73,18 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Community slugs** get a random suffix like events (`bow-river-run-club-k3m9qa`). Readable custom slugs for communities?
 - [ ] **Starting a community event.** Hosts pick the community in the event form; the community page's "Create event" button doesn't preselect it yet.
 
+## From the security review (2026-12-06)
+Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decisions-needed).
+- [ ] OQ-1: Is a self-declared date of birth enough for the 18+ gate, and should a failed attempt block a retry for a while? ([ADR 0011](adr/0011-age-gate-in-the-api.md))
+- [ ] OQ-2: Should the after-event "people" list ever show attendees who went quietly? (Proposed: no.)
+- [ ] OQ-3: What does a block cover? (Proposed: blocked people can't see the blocker's events in Explore or communities, open their event pages, or join any of their events.)
+- [ ] OQ-4: Can moderators suspend other staff, or only admins? (Proposed: admins only.)
+- [ ] OQ-5: Which tables does account deletion keep, and for how long (reports, moderation actions, audit log, past hosted events)?
+- [ ] OQ-6: Turn on AWS WAF before launch, or accept the risk? (WAF in ca-west-1 is still unverified.)
+- [ ] OQ-7: Fahad to set and confirm the prod GitHub environment rules (main only, required reviewers) and the scope of the Terraform apply role. They are not in the code.
+- [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens?
+- [ ] OQ-9: Are usernames permanent after onboarding, and which names are reserved?
+
 ## Resolved
 - 2026-12-06: **the M4 social screens are built in the app**, not linked out to the web. Fahad approved; easy to undo ([ADR 0021](adr/0021-mobile-m4-screens-in-the-app.md), proposed).
 - 2026-09-29: the two state machines are defined once, in `data-model.md`; go/no-go counts successful holds; a `user_roles` table is added ([data-model.md](architecture/data-model.md#state-machines)).
