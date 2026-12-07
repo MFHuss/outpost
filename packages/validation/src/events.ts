@@ -9,6 +9,30 @@ export const EVENT_SPOTS_MAX = 500;
 export const repeatSchema = z.enum(['none', 'weekly', 'biweekly']);
 export type Repeat = z.infer<typeof repeatSchema>;
 
+export const PRIVATE_ADDRESS_MAX = 200;
+export const PRIVATE_AREA_MAX = 80;
+
+/**
+ * A host's own address instead of a public venue (ADR 0019). `areaName`, `lat` and
+ * `lng` describe a neighbourhood or nearby landmark: the server rounds the point to
+ * about 1 km and shows only that publicly. `address` is stored encrypted.
+ */
+export const privatePlaceSchema = z.object({
+  address: z
+    .string()
+    .trim()
+    .min(5, 'errors.event.privateAddress')
+    .max(PRIVATE_ADDRESS_MAX, 'errors.event.privateAddress'),
+  areaName: z
+    .string()
+    .trim()
+    .min(2, 'errors.event.privateArea')
+    .max(PRIVATE_AREA_MAX, 'errors.event.privateArea'),
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+});
+export type PrivatePlaceInput = z.infer<typeof privatePlaceSchema>;
+
 const eventFields = {
   title: z
     .string()
@@ -47,16 +71,32 @@ function spotsInOrder(v: { minSpots?: number; maxSpots?: number }) {
 
 /** Screens 5.1 to 5.5. Payment fields join in M3. */
 export const eventInputSchema = z
-  .object(eventFields)
-  .refine(spotsInOrder, { message: 'errors.event.minOverMax', path: ['minSpots'] });
+  .object({
+    ...eventFields,
+    venueId: eventFields.venueId.optional(),
+    privatePlace: privatePlaceSchema.optional(),
+  })
+  .refine(spotsInOrder, { message: 'errors.event.minOverMax', path: ['minSpots'] })
+  .refine((v) => Boolean(v.venueId) !== Boolean(v.privatePlace), {
+    message: 'errors.event.venueRequired',
+    path: ['venueId'],
+  })
+  .refine((v) => !v.privatePlace || v.repeat === 'none', {
+    message: 'errors.event.privateNoRepeat',
+    path: ['repeat'],
+  });
 export type EventInput = z.infer<typeof eventInputSchema>;
 
 /** Screen 5.10. Every field optional; `repeat` is set only when creating. */
 export const eventUpdateSchema = z
-  .object(eventFields)
+  .object({ ...eventFields, privatePlace: privatePlaceSchema })
   .omit({ repeat: true })
   .partial()
-  .refine(spotsInOrder, { message: 'errors.event.minOverMax', path: ['minSpots'] });
+  .refine(spotsInOrder, { message: 'errors.event.minOverMax', path: ['minSpots'] })
+  .refine((v) => !(v.venueId && v.privatePlace), {
+    message: 'errors.event.venueRequired',
+    path: ['venueId'],
+  });
 export type EventUpdate = z.infer<typeof eventUpdateSchema>;
 
 export const cancelEventSchema = z.object({

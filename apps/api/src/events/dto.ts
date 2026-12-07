@@ -20,10 +20,27 @@ const PARTICIPATION = ['requested', 'going', 'declined', 'cancelled', 'attended'
 export type EventStatusValue = (typeof STATUSES)[number];
 export type ViewerParticipationStatus = (typeof PARTICIPATION)[number];
 
+export class PrivatePlaceInputDto {
+  @ApiProperty({ maxLength: 200, example: "(the host's street address)" }) address!: string;
+  @ApiProperty({ maxLength: 80, example: 'Elbow Park' }) areaName!: string;
+  @ApiProperty({ example: 51.01 }) lat!: number;
+  @ApiProperty({ example: -114.09 }) lng!: number;
+}
+
 export class EventInputDto {
   @ApiProperty({ maxLength: 80 }) title!: string;
   @ApiProperty({ maxLength: 2000 }) description!: string;
-  @ApiProperty({ format: 'uuid' }) venueId!: string;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'A public venue. Send this or privatePlace, not both.',
+  })
+  venueId?: string;
+  @ApiPropertyOptional({
+    type: PrivatePlaceInputDto,
+    description:
+      'A private address instead of a venue. The street address is stored encrypted and shown only to hosts and people who are going.',
+  })
+  privatePlace?: PrivatePlaceInputDto;
   @ApiProperty({ format: 'date-time', example: '2026-10-08T18:30:00-06:00' }) startsAt!: string;
   @ApiProperty({ minimum: 15, maximum: 1440 }) durationMinutes!: number;
   @ApiProperty({ minimum: 1 }) minSpots!: number;
@@ -43,6 +60,7 @@ export class EventUpdateDto {
   @ApiPropertyOptional({ maxLength: 80 }) title?: string;
   @ApiPropertyOptional({ maxLength: 2000 }) description?: string;
   @ApiPropertyOptional({ format: 'uuid' }) venueId?: string;
+  @ApiPropertyOptional({ type: PrivatePlaceInputDto }) privatePlace?: PrivatePlaceInputDto;
   @ApiPropertyOptional({ format: 'date-time' }) startsAt?: string;
   @ApiPropertyOptional() durationMinutes?: number;
   @ApiPropertyOptional() minSpots?: number;
@@ -108,11 +126,17 @@ export class EventSummaryDto {
   @ApiProperty({ enum: STATUSES }) status!: EventStatusValue;
   @ApiProperty({ enum: VISIBILITIES }) visibility!: (typeof VISIBILITIES)[number];
   @ApiProperty({
-    description: 'The venue name, or null while the location is hidden.',
+    description:
+      'The venue name, or null while the location is hidden. For a private place it is "Near <neighbourhood>" for everyone.',
     type: String,
     nullable: true,
   })
   placeName!: string | null;
+  @ApiProperty({
+    description:
+      'Held at a private address. The map point is then rounded to about 1 km, for every viewer.',
+  })
+  placePrivate!: boolean;
   @ApiProperty() cityName!: string;
   @ApiProperty({ type: SpotsDto }) spots!: SpotsDto;
   @ApiProperty({ type: [TagDto] }) tags!: TagDto[];
@@ -146,7 +170,19 @@ export class GoingDto {
 
 export class EventDetailDto extends EventSummaryDto {
   @ApiProperty() description!: string;
-  @ApiProperty({ type: EventPlaceDto, nullable: true }) place!: EventPlaceDto | null;
+  @ApiProperty({
+    type: EventPlaceDto,
+    nullable: true,
+    description:
+      'The exact place. For a private place only hosts and people who are going get it (the address is the street address; lat and lng stay the rounded area point).',
+  })
+  place!: EventPlaceDto | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'Host only: the neighbourhood saved with a private place, for the edit form.',
+  })
+  privateAreaName!: string | null;
   @ApiProperty({ enum: REVEALS }) locationReveal!: (typeof REVEALS)[number];
   @ApiProperty({ type: GoingDto }) going!: GoingDto;
   @ApiPropertyOptional({ type: String, nullable: true }) cancelReason!: string | null;

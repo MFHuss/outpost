@@ -24,6 +24,9 @@ export interface PickedVenue {
   id: string;
   name: string;
   address: string;
+  /** Set when picked here; the private-place form uses it as the rough area. */
+  lat?: number;
+  lng?: number;
 }
 
 /**
@@ -34,10 +37,14 @@ export function VenuePicker({
   value,
   onChange,
   errorMessage,
+  labelText,
+  helpText,
 }: {
   value: PickedVenue | null;
   onChange: (venue: PickedVenue | null) => void;
   errorMessage?: string;
+  labelText?: string;
+  helpText?: string;
 }) {
   const [query, setQuery] = useState(value?.name ?? '');
   const [items, setItems] = useState<Candidate[]>([]);
@@ -84,7 +91,13 @@ export function VenuePicker({
     });
     if (res.ok) {
       const venue = (await res.json()) as PickedVenue;
-      onChange({ id: venue.id, name: venue.name, address: venue.address });
+      onChange({
+        id: venue.id,
+        name: venue.name,
+        address: venue.address,
+        lat: venue.lat,
+        lng: venue.lng,
+      });
     }
   }
 
@@ -104,7 +117,9 @@ export function VenuePicker({
       isInvalid={!!errorMessage}
       className="flex flex-col gap-1.5"
     >
-      <Label className="text-sm font-semibold text-text">{t('create.venueLabel')}</Label>
+      <Label className="text-sm font-semibold text-text">
+        {labelText ?? t('create.venueLabel')}
+      </Label>
       <Input
         placeholder={t('create.venuePlaceholder')}
         className="min-h-12 w-full rounded-md border-2 border-border bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger"
@@ -116,7 +131,7 @@ export function VenuePicker({
         </Text>
       ) : (
         <Text slot="description" className="text-sm text-text-muted">
-          {t('create.venueHelp')}
+          {helpText ?? t('create.venueHelp')}
         </Text>
       )}
       <FieldError className="text-sm font-medium text-danger">{errorMessage}</FieldError>

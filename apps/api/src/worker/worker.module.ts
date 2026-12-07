@@ -3,6 +3,7 @@ import { Logger, LoggerModule } from 'nestjs-pino';
 import { ConfigModule } from '../config/config.module.js';
 import { ENV, loadEnv, type Env } from '../config/env.js';
 import { EventsModule } from '../events/events.module.js';
+import { PrivatePlacesModule } from '../events/private-place.js';
 import { EMAIL_SENDER, FileEmailSender, SesEmailSender } from '../notifications/email.js';
 import { ExpoPushSender, PUSH_SENDER } from '../notifications/push.js';
 import { createModerator, IMAGE_MODERATOR, MediaModeration } from '../media/moderation.js';
@@ -65,6 +66,7 @@ export function usesSqs(env: Env): boolean {
     NotificationsModule,
     SocialGraphModule,
     EventsModule,
+    PrivatePlacesModule,
   ],
   providers: [
     Housekeeping,

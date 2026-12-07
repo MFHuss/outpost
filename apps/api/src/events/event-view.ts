@@ -9,6 +9,8 @@ const mediaSelect = { select: { id: true, mime: true, moderationStatus: true } }
 /** What every event card needs, in one query. */
 export const summaryInclude = {
   venue: { select: { name: true } },
+  /** Never the address: that is read separately, after the viewer is checked. */
+  privatePlace: { select: { areaName: true, areaLat: true, areaLng: true } },
   city: { select: { name: true } },
   host: { select: personSelect },
   tags: { include: { tag: { include: { parent: { select: { slug: true } } } } } },
@@ -58,6 +60,15 @@ export function canSeeLocation(event: { locationReveal: string }, viewer: Viewer
   );
 }
 
+/** The street address of a private place: hosts and people who are going, nobody else. */
+export function canSeeAddress(viewer: ViewerDto): boolean {
+  return (
+    viewer.role === 'host' ||
+    viewer.participationStatus === 'going' ||
+    viewer.participationStatus === 'attended'
+  );
+}
+
 export function toSummary(
   event: SummaryEvent,
   viewer: ViewerDto,
@@ -68,6 +79,7 @@ export function toSummary(
   },
 ): EventSummaryDto {
   const placeVisible = canSeeLocation(event, viewer);
+  const area = event.privatePlace;
   return {
     id: event.id,
     slug: event.slug,
@@ -77,8 +89,13 @@ export function toSummary(
     timezone: event.timezone,
     status: event.status,
     visibility: event.visibility,
-    placeName: placeVisible ? event.venue.name : null,
-    location: placeVisible ? (extras.location ?? null) : null,
+    placeName: area ? `Near ${area.areaName}` : placeVisible ? (event.venue?.name ?? null) : null,
+    placePrivate: !!area,
+    location: area
+      ? { lat: area.areaLat, lng: area.areaLng }
+      : placeVisible
+        ? (extras.location ?? null)
+        : null,
     cityName: event.city.name,
     spots: { taken: event.committedCount, min: event.minSpots, max: event.maxSpots },
     tags: event.tags.map((et) => toTagDto(et.tag)),

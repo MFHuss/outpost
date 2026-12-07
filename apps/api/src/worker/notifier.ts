@@ -11,6 +11,7 @@ import {
   type NotificationKind,
 } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PrivatePlaces } from '../events/private-place.js';
 
 type Pref =
   | 'join_requests'
@@ -42,6 +43,7 @@ export class Notifier {
     @Inject(EMAIL_SENDER) private readonly email: EmailSender,
     @Inject(ENV) private readonly env: Env,
     @Inject(PUSH_SENDER) private readonly push: PushSender,
+    private readonly privatePlaces: PrivatePlaces,
   ) {}
 
   loadEvent(eventId: string) {
@@ -58,7 +60,17 @@ export class Notifier {
     return (s?.notificationPrefs as Record<string, boolean> | undefined)?.[pref] !== false;
   }
 
-  private ics(event: EventRow, opts: { withPlace: boolean; cancelled?: boolean }) {
+  /**
+   * The place for an email or calendar file, only when this recipient may have it.
+   * A private address is read (decrypted) only here, and only for `withPlace`.
+   */
+  private async placeText(event: EventRow, withPlace: boolean): Promise<string | undefined> {
+    if (!withPlace) return undefined;
+    if (event.venue) return `${event.venue.name}, ${event.venue.address}`;
+    return (await this.privatePlaces.address(event.id)) ?? undefined;
+  }
+
+  private ics(event: EventRow, opts: { place: string | undefined; cancelled?: boolean }) {
     return {
       filename: 'event.ics',
       contentType: 'text/calendar; method=' + (opts.cancelled ? 'CANCEL' : 'PUBLISH'),
@@ -67,7 +79,7 @@ export class Notifier {
         title: event.title,
         startsAt: event.startsAt,
         endsAt: event.endsAt,
-        location: opts.withPlace ? `${event.venue.name}, ${event.venue.address}` : undefined,
+        location: opts.place,
         url: this.url(`/e/${event.slug}`),
         sequence: Math.floor(event.updatedAt.getTime() / 1000),
         cancelled: opts.cancelled,
@@ -112,6 +124,7 @@ export class Notifier {
       path: `/e/${event.slug}`,
     });
     if (opts.pushOnly) return;
+    const place = await this.placeText(event, opts.withPlace);
     await this.email.send(
       eventEmail({
         to: user.email,
@@ -121,12 +134,12 @@ export class Notifier {
           title: event.title,
           startsAt: event.startsAt,
           timezone: event.timezone,
-          place: opts.withPlace ? `${event.venue.name}, ${event.venue.address}` : undefined,
+          place,
           url: this.url(`/e/${event.slug}`),
         },
         settingsUrl: this.url('/you/settings'),
         attachments: opts.attachIcs
-          ? [this.ics(event, { withPlace: opts.withPlace, cancelled: opts.attachIcs === 'cancel' })]
+          ? [this.ics(event, { place, cancelled: opts.attachIcs === 'cancel' })]
           : undefined,
       }),
     );

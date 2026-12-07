@@ -390,7 +390,7 @@ This is the single source for both state machines; [payments.md](payments.md) re
 
 - **identity, profiles, taxonomy, events, participation, notifications and platform** exist. Communities, social, recaps, payments, vendors and moderation don't yet.
 - **Events have no payment columns** (price, fee, all-in price, refund policy, go/no-go). They arrive in M3, after the tax question.
-- **Events always use a venue.** `custom_location` and `custom_address` wait for the field encryption in ADR 0008.
+- **Private places** (2026-12-06, [ADR 0023](../adr/0023-private-places.md)): `events.venue_id` is nullable, and `event_private_places` (`event_id`, `address_enc` 🔒, `area_name`, `area_lat`, `area_lng` rounded to 2 decimals) holds a host's own address. This replaces the `custom_location` / `custom_address` columns sketched above. A recurring event can't use one yet.
 - **`location_reveal`** is `public` or `after_approval` in the API; `after_confirm` needs paid events.
 - **`scheduled_jobs`** gained `attempts` and `last_error`. Job kinds so far: `reminder_24h`, `reminder_2h`, `event_complete` ([ADR 0017](../adr/0017-scheduled-jobs.md)).
 - **`processed_messages`** (new): message ids the worker has handled, so a second SQS delivery is skipped. Purge after 90 days, like the outbox.

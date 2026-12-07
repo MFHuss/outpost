@@ -1404,8 +1404,10 @@ export interface components {
             status: "draft" | "open" | "confirmed" | "not_happening" | "cancelled_by_host" | "completed" | "paid_out";
             /** @enum {string} */
             visibility: "open" | "approval" | "invite_link";
-            /** @description The venue name, or null while the location is hidden. */
+            /** @description The venue name, or null while the location is hidden. For a private place it is "Near <neighbourhood>" for everyone. */
             placeName: string | null;
+            /** @description Held at a private address. The map point is then rounded to about 1 km, for every viewer. */
+            placePrivate: boolean;
             cityName: string;
             spots: components["schemas"]["SpotsDto"];
             tags: components["schemas"]["TagDto"][];
@@ -1450,8 +1452,10 @@ export interface components {
             status: "draft" | "open" | "confirmed" | "not_happening" | "cancelled_by_host" | "completed" | "paid_out";
             /** @enum {string} */
             visibility: "open" | "approval" | "invite_link";
-            /** @description The venue name, or null while the location is hidden. */
+            /** @description The venue name, or null while the location is hidden. For a private place it is "Near <neighbourhood>" for everyone. */
             placeName: string | null;
+            /** @description Held at a private address. The map point is then rounded to about 1 km, for every viewer. */
+            placePrivate: boolean;
             cityName: string;
             spots: components["schemas"]["SpotsDto"];
             tags: components["schemas"]["TagDto"][];
@@ -1466,7 +1470,10 @@ export interface components {
             recurring: boolean;
             viewer: components["schemas"]["ViewerDto"];
             description: string;
+            /** @description The exact place. For a private place only hosts and people who are going get it (the address is the street address; lat and lng stay the rounded area point). */
             place: components["schemas"]["EventPlaceDto"] | null;
+            /** @description Host only: the neighbourhood saved with a private place, for the edit form. */
+            privateAreaName?: string | null;
             /** @enum {string} */
             locationReveal: "public" | "after_approval";
             going: components["schemas"]["GoingDto"];
@@ -1501,11 +1508,26 @@ export interface components {
             /** @enum {string} */
             repeat: "none" | "weekly" | "biweekly";
         };
+        PrivatePlaceInputDto: {
+            /** @example (the host's street address) */
+            address: string;
+            /** @example Elbow Park */
+            areaName: string;
+            /** @example 51.01 */
+            lat: number;
+            /** @example -114.09 */
+            lng: number;
+        };
         EventInputDto: {
             title: string;
             description: string;
-            /** Format: uuid */
-            venueId: string;
+            /**
+             * Format: uuid
+             * @description A public venue. Send this or privatePlace, not both.
+             */
+            venueId?: string;
+            /** @description A private address instead of a venue. The street address is stored encrypted and shown only to hosts and people who are going. */
+            privatePlace?: components["schemas"]["PrivatePlaceInputDto"];
             /**
              * Format: date-time
              * @example 2026-10-08T18:30:00-06:00
@@ -1532,6 +1554,7 @@ export interface components {
             description?: string;
             /** Format: uuid */
             venueId?: string;
+            privatePlace?: components["schemas"]["PrivatePlaceInputDto"];
             /** Format: date-time */
             startsAt?: string;
             durationMinutes?: number;

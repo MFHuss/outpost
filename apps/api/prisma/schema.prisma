@@ -374,7 +374,8 @@ model Event {
   title           String          @db.VarChar(80)
   description     String          @default("") @db.VarChar(2000)
   cityId          String          @map("city_id") @db.Uuid
-  venueId         String          @map("venue_id") @db.Uuid
+  /// Null when the event is held at a private address (see EventPrivatePlace).
+  venueId         String?         @map("venue_id") @db.Uuid
   locationReveal  LocationReveal  @default(public) @map("location_reveal")
   startsAt        DateTime        @map("starts_at") @db.Timestamptz(6)
   endsAt          DateTime        @map("ends_at") @db.Timestamptz(6)
@@ -403,7 +404,8 @@ model Event {
   coverMedia     Media?          @relation(fields: [coverMediaId], references: [id], onDelete: SetNull)
   invites        EventInvite[]
   city           City            @relation(fields: [cityId], references: [id])
-  venue          Venue           @relation(fields: [venueId], references: [id])
+  venue          Venue?          @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  privatePlace   EventPrivatePlace?
   tags           EventTag[]
   cohosts        EventCohost[]
   participations Participation[]
@@ -414,6 +416,24 @@ model Event {
   @@index([seriesId, startsAt])
   @@index([communityId, startsAt])
   @@map("events")
+}
+
+/// A host's own address instead of a public venue (ADR 0019). The street address is
+/// encrypted (ADR 0008); only the area name and a point rounded to about 1 km are public.
+/// Deleted when the event is cancelled, and when the host's account is deleted.
+model EventPrivatePlace {
+  eventId    String   @id @map("event_id") @db.Uuid
+  /// FieldCipher output; context binds it to this event.
+  addressEnc String   @map("address_enc")
+  areaName   String   @map("area_name") @db.VarChar(80)
+  /// Rounded to two decimal places before it is stored.
+  areaLat    Float    @map("area_lat")
+  areaLng    Float    @map("area_lng")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@map("event_private_places")
 }
 
 model EventTag {

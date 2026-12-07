@@ -72,6 +72,7 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Account deletion keeps moderation records.** Needs a sentence in the privacy policy, and a retention period.
 - [ ] **Community slugs** get a random suffix like events (`bow-river-run-club-k3m9qa`). Readable custom slugs for communities?
 - [x] **Starting a community event.** Hosts pick the community in the event form. Since 2026-12-06 the community page's "Create event" button opens the form with that community already selected (`/create?community=<id>`, only if the viewer hosts it).
+- [ ] **Private places (2026-12-06, [ADR 0023](adr/0023-private-places.md)).** (1) When does the address stay in the database? It is deleted on cancel and account deletion, but a finished event keeps it. Purge a day after the event ends? (2) Reveal on confirming, or a few hours before the event? (3) Should a private place be allowed at all for events open to strangers, given [vision.md](product/vision.md#trust-and-safety-launch) asks for public venues until confirmed? Today the area is public and the address needs a confirmed spot. (4) Recurring events can't use a private place. (5) The mobile app doesn't offer it. (6) Hosts pick a nearby landmark for the area, so a landmark next to the home still reveals about 1 km.
 
 ## From the security review (2026-12-06)
 Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decisions-needed).

@@ -26,4 +26,5 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0020](0020-home-feed-computed-on-read.md) | The Home feed is computed when it is read | Proposed |
 | [0021](0021-mobile-m4-screens-in-the-app.md) | Build the M4 social screens in the Expo app | Proposed |
 | [0022](0022-app-database-role-with-iam-auth.md) | The app gets its own database role, signed in with IAM tokens | Proposed |
+| [0023](0023-private-places.md) | Private places: a host's own address, encrypted, with only a rough area public | Proposed |
 | [0024](0024-self-hosted-map-tiles.md) | Map tiles: a Calgary PMTiles extract on S3 behind CloudFront | Proposed |
