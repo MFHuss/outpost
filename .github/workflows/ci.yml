@@ -161,7 +161,7 @@ jobs:
             echo "::error::The runtime image is missing a module."
             exit 1
           fi
-          grep -q 'DATABASE_URL' api.log || { echo "::error::Expected an env validation error."; exit 1; }
+          grep -q 'Invalid environment' api.log || { echo "::error::Expected an env validation error."; exit 1; }
           # The runtime image must not carry the Prisma CLI.
           docker run --rm --entrypoint sh outpost-api:ci -c '! test -e node_modules/prisma && ! ls node_modules/.pnpm | grep -q "^prisma@"'
           # The migration image runs the CLI and has the SQL and migrations.
