@@ -70,6 +70,9 @@ describe.skipIf(!url)('Stripe provider against stripe-mock', () => {
     );
     expect(transfer.id).toMatch(/^tr_/);
     expect((await stripe.reverseTransfer(transfer.id, 500, 'reversal:1')).id).toMatch(/^tr_/);
+    // The mock checks the list parameters against Stripe's API description; its
+    // fixture transfer carries none of our metadata.
+    expect(await stripe.findTransfer('event_1', 'no-such-row')).toBeNull();
   });
 
   it('lists balance transactions', async () => {

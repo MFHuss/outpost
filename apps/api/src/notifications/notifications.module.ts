@@ -28,7 +28,15 @@ const KINDS = [
   'community_approved',
   'after_event',
   'warning',
-] as const;
+  'payment_hold_failed',
+  'payment_spot_released',
+  'payment_happening',
+  'payment_not_happening',
+  'payment_host_shortfall',
+  'payment_refunded',
+  'waitlist_offer',
+  'waitlist_offer_expired',
+] as const satisfies readonly NotificationKind[];
 
 class NotificationPayloadDto {
   @ApiPropertyOptional() eventSlug?: string;

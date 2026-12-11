@@ -2,6 +2,7 @@ import { notFound, redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { wallTimeIn } from '@outpost/validation';
 import { serverApi } from '@/lib/api';
+import { paymentsSetup } from '@/lib/payments';
 import { updateEvent } from '../../../create/actions';
 import { EventForm } from '../../../create/event-form';
 import { getEvent } from '../data';
@@ -26,9 +27,11 @@ export default async function EditEventPage({
   if (!['draft', 'open', 'confirmed'].includes(event.status)) redirect(`/e/${slug}/manage`);
 
   const api = await serverApi();
-  const [{ data: tags }, { data: hosting }] = await Promise.all([
+  const [{ data: tags }, { data: hosting }, payments] = await Promise.all([
     api.GET('/v1/tags'),
     api.GET('/v1/communities/hosting'),
+    // Price, refund policy and decision time are fixed once it's published.
+    paymentsSetup(api, event.status !== 'draft'),
   ]);
   const communities = (hosting ?? []).map((c) => ({ id: c.id, name: c.name }));
   // Keep the current community selectable even if the viewer no longer hosts it.
@@ -60,6 +63,7 @@ export default async function EditEventPage({
         mode="edit"
         tags={tags ?? []}
         communities={communities}
+        payments={event.status === 'draft' || event.price ? payments : undefined}
         action={updateEvent.bind(null, {
           eventId: event.id,
           slug,
@@ -98,6 +102,13 @@ export default async function EditEventPage({
             : null,
           communityId: event.communityId ?? '',
           guestsCanInvite: event.guestsCanInvite,
+          price: event.price ? (event.price.priceCents / 100).toFixed(2) : '',
+          refundPolicy: event.price?.refundPolicy ?? 'full_until_48h',
+          goNoGoHoursBefore: event.price?.goNoGoAt
+            ? Math.round(
+                (Date.parse(event.startsAt) - Date.parse(event.price.goNoGoAt)) / 3_600_000,
+              )
+            : 48,
         }}
       />
     </div>
