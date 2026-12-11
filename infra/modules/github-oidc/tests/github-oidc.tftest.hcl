@@ -94,6 +94,17 @@ run "apply_role_is_scoped" {
   }
 
   assert {
+    condition = alltrue([
+      for arn in [
+        "arn:aws:s3:::outpost-prod-trail-123456789012/*",
+        "arn:aws:sns:ca-west-1:123456789012:outpost-prod-security-alerts",
+      ] :
+      anytrue([for s in jsondecode(local.apply_guard).Statement : s.Effect == "Deny" && contains(flatten([s.Resource]), arn)])
+    ])
+    error_message = "The guard must deny the CloudTrail log bucket and the security alerts topic."
+  }
+
+  assert {
     condition     = length(aws_iam_role.plan) == 0 && output.plan_role_arn == null
     error_message = "There must be no plan role unless asked for."
   }

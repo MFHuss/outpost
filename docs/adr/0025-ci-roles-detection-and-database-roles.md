@@ -39,6 +39,7 @@ The [security review](../security/review-2026-12.md) found that the CI apply rol
 ## Consequences
 
 - A compromised deploy can still change or delete the environment's resources, including its data, but cannot create users or keys, create a role more powerful than the app, or switch off the audit trail.
+- The key policy stops direct use of the field key only. Whoever can run ECS tasks and pass the app roles (the apply role, any account administrator) can run a command as the API task role and decrypt through it. CloudTrail records the task launch.
 - The policies have never met AWS. Expect `AccessDenied` on the first apply and deploy; the fix is to add the action and re-apply bootstrap.
 - A new AWS permission for a task needs two edits: the task policy and the boundary.
 - If GitHub does not put `job_workflow_ref` in the token for ordinary jobs (UNVERIFIED), no workflow can assume the roles until the condition is changed.

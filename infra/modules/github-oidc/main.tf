@@ -253,6 +253,24 @@ locals {
         ]
         Resource = "*"
       },
+      # The trail's log bucket and the findings topic also match the
+      # outpost-<env>-* patterns the apply role is allowed. Names come from
+      # modules/account-security/main.tf.
+      {
+        Sid    = "ProtectTrailBucket"
+        Effect = "Deny"
+        Action = ["s3:*"]
+        Resource = [
+          "arn:${local.partition}:s3:::${local.name}-trail-${local.account}",
+          "arn:${local.partition}:s3:::${local.name}-trail-${local.account}/*",
+        ]
+      },
+      {
+        Sid      = "ProtectSecurityAlerts"
+        Effect   = "Deny"
+        Action   = ["sns:*"]
+        Resource = "arn:${local.partition}:sns:${local.region}:${local.account}:${local.name}-security-alerts"
+      },
       {
         Sid    = "ProtectStateBucket"
         Effect = "Deny"

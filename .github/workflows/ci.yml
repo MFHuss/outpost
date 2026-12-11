@@ -91,14 +91,17 @@ jobs:
           if [ "$granted" != f ]; then
             echo "::error::outpost_app can read _prisma_migrations."; exit 1
           fi
-          if psql "$app_url" -c 'DELETE FROM audit_log' 2> /dev/null; then
-            echo "::error::outpost_app can delete audit rows."; exit 1
+          # Asked of the catalog: a failed DELETE could also be the trigger.
+          granted=$(psql "$DATABASE_URL" -Atc "SELECT has_table_privilege('outpost_app', 'audit_log', 'UPDATE,DELETE,TRUNCATE')")
+          if [ "$granted" != f ]; then
+            echo "::error::outpost_app can change audit rows."; exit 1
           fi
           # Read-only role: reads work, writes do not.
           psql "$DATABASE_URL" -c "ALTER ROLE outpost_readonly PASSWORD 'outpost_readonly'"
           ro_url=postgresql://outpost_readonly:outpost_readonly@localhost:5432/outpost
           psql "$ro_url" -c 'SELECT count(*) FROM users' > /dev/null
-          if psql "$ro_url" -c 'DELETE FROM users' 2> /dev/null; then
+          granted=$(psql "$DATABASE_URL" -Atc "SELECT has_table_privilege('outpost_readonly', 'users', 'INSERT,UPDATE,DELETE,TRUNCATE')")
+          if [ "$granted" != f ]; then
             echo "::error::outpost_readonly can write."; exit 1
           fi
           # Migration role: can create a table, and the other roles get access.
