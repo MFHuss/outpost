@@ -7,6 +7,7 @@ import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { Avatar } from '@/components/person-chip';
 import { deleteCrew, setCrewMember } from '../../../social-actions';
+import { SectionHeading } from '@/components/board';
 
 type Person = Schemas['PersonDto'];
 
@@ -56,8 +57,8 @@ export function CrewEditor({ crew, friends }: { crew: Schemas['CrewDto']; friend
         </p>
       )}
 
-      <section className="flex flex-col gap-2 rounded-lg bg-surface p-5 shadow-card">
-        <h2 className="text-xl font-bold text-text">{t('crews.inCrew')}</h2>
+      <section className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card">
+        <SectionHeading>{t('crews.inCrew')}</SectionHeading>
         {crew.members.length === 0 ? (
           <p className="text-text-muted">{t('crews.noMembers')}</p>
         ) : (
@@ -73,8 +74,8 @@ export function CrewEditor({ crew, friends }: { crew: Schemas['CrewDto']; friend
         )}
       </section>
 
-      <section className="flex flex-col gap-2 rounded-lg bg-surface p-5 shadow-card">
-        <h2 className="text-xl font-bold text-text">{t('crews.add')}</h2>
+      <section className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card">
+        <SectionHeading>{t('crews.add')}</SectionHeading>
         {friends.length === 0 ? (
           <p className="text-text-muted">{t('crews.noFriends')}</p>
         ) : addable.length === 0 ? (

@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { Check, Copy, ShareNetwork, WhatsappLogo } from '@phosphor-icons/react';
 import { t } from '@outpost/i18n';
 import { Button } from './button';
+import { buttonStyles } from './button-styles';
 
 /** Screen 4.11. The OS share sheet where there is one; copy and WhatsApp everywhere. */
 export function ShareButtons({ url, title }: { url: string; title: string }) {
@@ -46,7 +47,11 @@ export function ShareButtons({ url, title }: { url: string; title: string }) {
         href={`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex min-h-11 items-center gap-2 rounded-pill border-2 border-border bg-surface px-5 font-semibold text-text hover:border-border-strong"
+        className={buttonStyles({
+          tone: 'secondary',
+          className:
+            'focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info',
+        })}
       >
         <WhatsappLogo aria-hidden className="size-5" />
         {t('event.shareWhatsApp')}

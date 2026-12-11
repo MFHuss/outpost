@@ -42,7 +42,7 @@ export function NeighbourhoodField({
       <Label className="text-sm font-semibold text-text">{t('onboarding.area.label')}</Label>
       <Input
         placeholder={t('onboarding.area.placeholder')}
-        className="min-h-12 w-full rounded-md border-2 border-border bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger"
+        className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger"
       />
       <FieldError className="text-sm font-medium text-danger">{errorMessage}</FieldError>
       <Popover className="w-(--trigger-width) rounded-md bg-surface shadow-raised">
@@ -120,7 +120,7 @@ export function InterestsPicker({
                 <Tag
                   key={tg.id}
                   id={tg.id}
-                  className="min-h-10 cursor-pointer rounded-pill border-2 border-border bg-surface px-4 py-1.5 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
+                  className="min-h-10 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-4 py-1.5 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
                 >
                   {tg.label}
                 </Tag>

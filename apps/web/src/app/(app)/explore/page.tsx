@@ -2,8 +2,11 @@ import Link from 'next/link';
 import { ListBullets, MagnifyingGlass, MapTrifold } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
 import { localWeekday, startOfLocalDay } from '@outpost/validation';
+import { EmptyNote, PageTitle, Paper, SectionHeading } from '@/components/board';
 import { Button } from '@/components/button';
-import { EventList } from '@/components/event-summary-card';
+import { buttonStyles } from '@/components/button-styles';
+import { chipStyles } from '@/components/chip-styles';
+import { EventBoard, EventList } from '@/components/event-summary-card';
 import { hasSession, serverApi } from '@/lib/api';
 import { CommunityList } from '../c/community-card';
 import { groupByArea } from './areas';
@@ -98,14 +101,13 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
     const qs = next.toString();
     return qs ? `/explore?${qs}` : '/explore';
   };
-  const chip = (on: boolean) =>
-    `inline-flex min-h-10 shrink-0 items-center rounded-pill px-4 text-sm font-semibold ${
-      on ? 'bg-inverse text-on-inverse' : 'bg-surface text-text shadow-card hover:bg-surface-muted'
-    }`;
+  const chip = (on: boolean) => chipStyles(on);
+  // Near me sorts by distance, so grouping by day would scatter the list.
+  const List = sp.lat ? EventList : EventBoard;
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-3xl font-bold text-text">{activeTag?.label ?? t('explore.title')}</h1>
+      <PageTitle>{activeTag?.label ?? t('explore.title')}</PageTitle>
 
       <form action="/explore" className="flex gap-2" role="search">
         {sp.tag && <input type="hidden" name="tag" value={sp.tag} />}
@@ -120,7 +122,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
           defaultValue={sp.q}
           maxLength={100}
           placeholder={t('explore.searchPlaceholder')}
-          className="min-h-12 w-full rounded-md border-2 border-border bg-surface px-4 text-base text-text outline-none focus:border-info"
+          className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text shadow-card outline-none focus:border-info"
         />
         <Button type="submit" tone="secondary" aria-label={t('explore.search')}>
           <MagnifyingGlass aria-hidden className="size-5" />
@@ -144,9 +146,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
       </div>
 
       <section className="flex flex-col gap-3" aria-labelledby="clusters">
-        <h2 id="clusters" className="text-lg font-bold text-text">
-          {t('explore.clusters')}
-        </h2>
+        <SectionHeading id="clusters">{t('explore.clusters')}</SectionHeading>
         <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
           <Link href={href({ tag: undefined })} className={chip(!sp.tag)}>
             {t('explore.all')}
@@ -161,28 +161,27 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
 
       {forYou.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="for-you">
-          <h2 id="for-you" className="text-lg font-bold text-text">
-            {t('explore.forYou')}
-          </h2>
+          <SectionHeading id="for-you">{t('explore.forYou')}</SectionHeading>
           <EventList events={forYou.slice(0, SHELF)} />
         </section>
       )}
 
       {popular.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="popular">
-          <h2 id="popular" className="text-lg font-bold text-text">
-            {t('explore.popular')}
-          </h2>
+          <SectionHeading id="popular">{t('explore.popular')}</SectionHeading>
           <EventList events={popular.slice(0, SHELF)} />
         </section>
       )}
 
-      <nav aria-label={t('explore.view')} className="flex gap-2">
+      <nav
+        aria-label={t('explore.view')}
+        className="flex gap-2 border-t-2 border-dashed border-border-strong pt-5"
+      >
         {(['list', 'map'] as const).map((v) => (
           <Link
             key={v}
             href={href({ view: v === 'list' ? undefined : v })}
-            className={`${chip(view === v)} gap-2`}
+            className={chip(view === v)}
             aria-current={view === v ? 'true' : undefined}
           >
             {v === 'list' ? (
@@ -210,9 +209,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
           </div>
         )}
         {items.length === 0 ? (
-          <p className="rounded-lg bg-surface p-6 text-text-muted shadow-card">
-            {filtered ? t('explore.empty') : t('explore.emptyCity')}
-          </p>
+          <EmptyNote>{filtered ? t('explore.empty') : t('explore.emptyCity')}</EmptyNote>
         ) : view === 'map' && styleUrl ? (
           <>
             {pinned.length ? (
@@ -226,23 +223,21 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
                 }))}
               />
             ) : (
-              <p className="rounded-lg bg-surface p-6 text-text-muted shadow-card">
-                {t('explore.mapEmpty')}
-              </p>
+              <EmptyNote>{t('explore.mapEmpty')}</EmptyNote>
             )}
             {items.length > pinned.length && (
               <p className="text-sm text-text-muted">
                 {t('explore.mapPinsHidden', { count: items.length - pinned.length })}
               </p>
             )}
-            <EventList events={items} />
+            <List events={items} />
           </>
         ) : view === 'map' ? (
           <>
             <p className="text-sm text-text-muted">{t('explore.areaNote')}</p>
             {groupByArea(items).map((g) => (
-              <section key={g.area ?? 'hidden'} className="flex flex-col gap-3">
-                <h3 className="text-base font-bold text-text">
+              <section key={g.area ?? 'hidden'} className="flex flex-col gap-4">
+                <h3 className="self-start rounded-sm bg-surface-muted px-2.5 py-0.5 text-lg font-bold text-text">
                   {g.area ?? t('explore.placeHidden')}
                 </h3>
                 <EventList events={g.events} />
@@ -250,12 +245,16 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
             ))}
           </>
         ) : (
-          <EventList events={items} />
+          <List events={items} />
         )}
         {page?.nextCursor && (
           <Link
             href={href({ cursor: page.nextCursor })}
-            className="self-center rounded-pill border-2 border-border bg-surface px-5 py-2.5 font-semibold text-text"
+            className={buttonStyles({
+              tone: 'secondary',
+              className:
+                'self-center focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info',
+            })}
           >
             {t('explore.more')}
           </Link>
@@ -264,10 +263,8 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
 
       {communities.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="communities">
-          <h2 id="communities" className="text-lg font-bold text-text">
-            {t('community.explore')}
-          </h2>
-          <p className="-mt-1 text-sm text-text-muted">{t('community.exploreBody')}</p>
+          <SectionHeading id="communities">{t('community.explore')}</SectionHeading>
+          <p className="text-sm text-text-muted">{t('community.exploreBody')}</p>
           <CommunityList communities={communities.slice(0, SHELF)} />
           <Link
             href={sp.tag ? `/c?tag=${encodeURIComponent(sp.tag)}` : '/c'}
@@ -278,8 +275,10 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
         </section>
       )}
 
-      <section
-        className="flex flex-col gap-3 rounded-lg bg-note p-5"
+      <Paper
+        as="section"
+        tone="note"
+        className="flex flex-col gap-3 p-5"
         aria-labelledby="find-your-people"
       >
         <h2 id="find-your-people" className="text-lg font-bold text-text">
@@ -295,7 +294,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
             </li>
           ))}
         </ul>
-      </section>
+      </Paper>
     </div>
   );
 }

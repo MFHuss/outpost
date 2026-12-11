@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { t, type MessageKey } from '@outpost/i18n';
+import { PageTitle, SectionHeading } from '@/components/board';
 
 export const metadata = { title: t('help.guidelinesTitle') };
 
@@ -22,16 +23,14 @@ export default function GuidelinesPage() {
         >
           {t('help.backToHelp')}
         </Link>
-        <h1 className="text-3xl font-bold text-text">{t('help.guidelinesTitle')}</h1>
+        <PageTitle>{t('help.guidelinesTitle')}</PageTitle>
         <p className="text-lg text-text">{t('help.guidelines.intro')}</p>
       </header>
 
-      <section className="flex flex-col gap-5 rounded-lg bg-surface p-5 shadow-card">
+      <section className="flex flex-col gap-5 rounded-hand bg-surface p-5 shadow-card">
         {RULES.map((rule) => (
           <div key={rule} className="flex flex-col gap-1">
-            <h2 className="text-xl font-bold text-text">
-              {t(`help.guidelines.${rule}Title` as MessageKey)}
-            </h2>
+            <SectionHeading>{t(`help.guidelines.${rule}Title` as MessageKey)}</SectionHeading>
             <p className="text-text">{t(`help.guidelines.${rule}` as MessageKey)}</p>
           </div>
         ))}
@@ -39,11 +38,11 @@ export default function GuidelinesPage() {
 
       <section
         aria-labelledby="consequences-title"
-        className="flex flex-col gap-3 rounded-lg bg-surface p-5 shadow-card"
+        className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
       >
-        <h2 id="consequences-title" className="text-xl font-bold text-text">
+        <SectionHeading id="consequences-title">
           {t('help.guidelines.consequencesTitle')}
-        </h2>
+        </SectionHeading>
         <ul className="flex list-disc flex-col gap-2 pl-5 text-text marker:text-text-muted">
           {CONSEQUENCES.map((c) => (
             <li key={c}>{t(`help.guidelines.${c}` as MessageKey)}</li>

@@ -18,14 +18,14 @@ export function UserLookup() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Form action={action} className="flex flex-col gap-3 rounded-lg bg-surface p-5 shadow-card">
-        <p className="rounded-md bg-surface-muted px-4 py-3 text-sm text-text">
+      <Form action={action} className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
+        <p className="rounded-hand bg-surface-muted px-4 py-3 shadow-card text-sm text-text">
           {t('admin.lookupLogged')}
         </p>
         <FormError message={state.error && tDynamic(state.error)} />
         <TextField name="q" isRequired maxLength={200} className="flex flex-col gap-1.5">
           <Label className="text-sm font-semibold text-text">{t('admin.lookup')}</Label>
-          <Input className="min-h-12 w-full rounded-md border-2 border-border bg-surface px-4 text-base text-text outline-none data-[focused]:border-info" />
+          <Input className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info" />
         </TextField>
         <Button type="submit" tone="secondary" isDisabled={pending} className="self-start">
           {t('admin.search')}
@@ -33,7 +33,7 @@ export function UserLookup() {
       </Form>
 
       {state.done && state.users?.length === 0 && (
-        <p role="status" className="rounded-lg bg-surface p-5 text-text-muted shadow-card">
+        <p role="status" className="rounded-hand bg-surface p-5 text-text-muted shadow-card">
           {t('admin.noUsers')}
         </p>
       )}
@@ -73,7 +73,7 @@ function UserCard({ user }: { user: User }) {
   };
 
   return (
-    <li className="flex flex-col gap-3 rounded-lg bg-surface p-5 shadow-card">
+    <li className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
       <PersonChip
         person={{ name: user.person.displayName, avatarUrl: user.person.avatarUrl ?? undefined }}
         detail={`@${user.person.username}`}
@@ -104,7 +104,7 @@ function UserCard({ user }: { user: User }) {
             <Label className="text-sm font-semibold text-text">{t('admin.reasonLabel')}</Label>
             <TextArea
               rows={2}
-              className="w-full rounded-md border-2 border-border bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
+              className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
             />
           </TextField>
           <Button tone="secondary" isDisabled={pending} onPress={run} className="self-start">

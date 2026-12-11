@@ -3,6 +3,7 @@ import { UsersThree } from '@phosphor-icons/react/dist/ssr';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { AvatarStack } from '@/components/person-chip';
+import { Fastener, pinning } from '@/components/pinning';
 
 type Summary = Schemas['CommunitySummaryDto'];
 
@@ -26,21 +27,24 @@ function roleBadge(role: Summary['viewer']['role']): string | null {
 export function CommunityCard({ community: c }: { community: Summary }) {
   const friends = friendsLine(c.friendsInIt);
   const badge = roleBadge(c.viewer.role);
+  const pin = pinning(`/c/${c.slug}`);
   return (
+    // Pinned to the board like an event card: a card, so it may tilt (ADR 0028).
     <Link
       href={`/c/${c.slug}`}
-      className="flex w-full gap-4 rounded-lg bg-surface p-4 shadow-card transition-colors hover:bg-surface-muted focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info"
+      className={`relative flex w-full gap-4 rounded-hand bg-surface p-4 shadow-card transition-transform duration-200 ease-out focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info motion-safe:hover:rotate-0 ${pin.tilt}`}
     >
-      <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-note">
+      <Fastener tape={pin.tape} />
+      <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-note">
         {c.coverUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- our CDN, already resized
           <img src={c.coverUrl} alt="" className="size-full object-cover" />
         ) : (
-          <UsersThree aria-hidden className="size-7 text-accent" />
+          <UsersThree aria-hidden className="size-7 text-accent-pressed" />
         )}
       </span>
       <span className="flex min-w-0 flex-col gap-1">
-        <span className="font-bold text-text">{c.name}</span>
+        <span className="font-heading text-lg leading-snug font-bold text-text">{c.name}</span>
         <span className="text-sm text-text-muted">
           {t('community.membersCount', { count: c.memberCount })}
           {c.neighbourhood && ` · ${c.neighbourhood}`}
@@ -56,7 +60,7 @@ export function CommunityCard({ community: c }: { community: Summary }) {
             {friends}
           </span>
         )}
-        {badge && <span className="text-sm font-semibold text-accent-pressed">{badge}</span>}
+        {badge && <span className="text-sm font-bold text-accent-pressed">{badge}</span>}
         {!friends && !badge && c.tags.length > 0 && (
           <span className="truncate text-sm text-text-muted">
             {c.tags
@@ -72,7 +76,7 @@ export function CommunityCard({ community: c }: { community: Summary }) {
 
 export function CommunityList({ communities }: { communities: Summary[] }) {
   return (
-    <ul className="grid gap-3 sm:grid-cols-2">
+    <ul className="grid gap-x-5 gap-y-7 pt-2 sm:grid-cols-2">
       {communities.map((c) => (
         <li key={c.id} className="flex">
           <CommunityCard community={c} />

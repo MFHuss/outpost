@@ -4,6 +4,7 @@ import { t } from '@outpost/i18n';
 import { serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { MarkAllRead } from './mark-all-read';
+import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('inbox.title') };
 
@@ -75,13 +76,15 @@ export default async function NotificationsPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-3xl font-bold text-text">{t('inbox.title')}</h1>
+        <PageTitle>{t('inbox.title')}</PageTitle>
         {unread && <MarkAllRead />}
       </div>
       {items.length === 0 ? (
-        <p className="rounded-lg bg-surface p-6 text-text-muted shadow-card">{t('inbox.empty')}</p>
+        <p className="rounded-hand bg-surface p-6 text-text-muted shadow-card">
+          {t('inbox.empty')}
+        </p>
       ) : (
-        <ul className="flex flex-col divide-y divide-border rounded-lg bg-surface shadow-card">
+        <ul className="flex flex-col divide-y divide-border rounded-hand bg-surface shadow-card">
           {items.map((n) => (
             <li key={n.id}>
               <Link

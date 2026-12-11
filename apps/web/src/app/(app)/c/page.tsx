@@ -5,6 +5,7 @@ import { Button } from '@/components/button';
 import { LinkButton } from '@/components/link-button';
 import { hasSession, serverApi } from '@/lib/api';
 import { CommunityList } from './community-card';
+import { PageTitle, SectionHeading } from '@/components/board';
 
 export const metadata = { title: t('community.explore') };
 
@@ -33,9 +34,9 @@ export default async function CommunitiesPage({
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-3xl font-bold text-text">
+          <PageTitle>
             {activeTag ? `${t('community.explore')}: ${activeTag.label}` : t('community.explore')}
-          </h1>
+          </PageTitle>
           {signedIn && (
             <LinkButton href="/c/new" tone="secondary">
               <Plus aria-hidden className="size-5" />
@@ -58,7 +59,7 @@ export default async function CommunitiesPage({
           defaultValue={sp.q}
           maxLength={100}
           placeholder={t('community.searchPlaceholder')}
-          className="min-h-12 w-full rounded-md border-2 border-border bg-surface px-4 text-base text-text outline-none focus:border-info"
+          className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none focus:border-info"
         />
         <Button type="submit" tone="secondary" aria-label={t('explore.search')}>
           <MagnifyingGlass aria-hidden className="size-5" />
@@ -67,9 +68,7 @@ export default async function CommunitiesPage({
 
       {!filtered && mine.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="yours">
-          <h2 id="yours" className="text-xl font-bold text-text">
-            {t('community.yours')}
-          </h2>
+          <SectionHeading id="yours">{t('community.yours')}</SectionHeading>
           <CommunityList communities={mine} />
         </section>
       )}
@@ -87,7 +86,7 @@ export default async function CommunitiesPage({
           <CommunityList communities={others} />
         ) : (
           (filtered || mine.length === 0) && (
-            <p className="rounded-lg bg-surface p-6 text-text-muted shadow-card">
+            <p className="rounded-hand bg-surface p-6 text-text-muted shadow-card">
               {t('community.none')}
             </p>
           )

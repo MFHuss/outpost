@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { t } from '@outpost/i18n';
+import { loadMaplibre, pinColours, pushPinLayers } from '@/components/map/maplibre';
 
 export interface MapEvent {
   slug: string;
@@ -20,9 +21,9 @@ const CENTRE: [number, number] = [-114.0719, 51.0447];
  * without one, Explore groups events by area instead of showing a fake map.
  * MapLibre loads in the browser only, on demand, so other pages don't pay for it.
  *
- * Vendor behaviour below is UNVERIFIED against the MapLibre and PMTiles docs for the
- * installed versions: GeoJSON clustering options, `addProtocol` with the PMTiles
- * `Protocol().tile` handler, and that symbol layers need the style to define `glyphs`.
+ * Vendor behaviour below is UNVERIFIED against the MapLibre docs for the installed
+ * version: GeoJSON clustering options, and that symbol layers need the style to
+ * define `glyphs`.
  */
 export function EventMap({ events, styleUrl }: { events: MapEvent[]; styleUrl: string }) {
   const container = useRef<HTMLDivElement>(null);
@@ -33,15 +34,8 @@ export function EventMap({ events, styleUrl }: { events: MapEvent[]; styleUrl: s
     let cleanup = () => {};
 
     void (async () => {
-      const [maplibre, { Protocol }] = await Promise.all([
-        import('maplibre-gl'),
-        import('pmtiles'),
-      ]);
+      const maplibre = await loadMaplibre();
       if (disposed || !container.current) return;
-      // Copied there by scripts/copy-maplibre-worker.mjs.
-      maplibre.setWorkerUrl('/maplibre/maplibre-gl-worker.mjs');
-      // Self-hosted Protomaps tiles use pmtiles:// sources (design-system.md).
-      maplibre.addProtocol('pmtiles', new Protocol().tile);
 
       const map = new maplibre.Map({
         container: container.current,
@@ -68,21 +62,20 @@ export function EventMap({ events, styleUrl }: { events: MapEvent[]; styleUrl: s
             })),
           },
         });
-        // Brand colours are read from the design tokens so the pins match the app.
-        const css = getComputedStyle(document.documentElement);
-        const accent = css.getPropertyValue('--color-accent').trim() || '#c2410c';
-        const ring = css.getPropertyValue('--color-surface').trim() || '#ffffff';
+        // Colours come from the design tokens, so the map follows the app and dark mode.
+        const colours = pinColours();
 
+        // A cluster is a stack of flyers: an ink disc with the count on it.
         map.addLayer({
           id: 'clusters',
           type: 'circle',
           source: 'events',
           filter: ['has', 'point_count'],
           paint: {
-            'circle-color': accent,
+            'circle-color': colours.inverse,
             'circle-radius': ['step', ['get', 'point_count'], 16, 5, 20, 20, 26],
             'circle-stroke-width': 3,
-            'circle-stroke-color': ring,
+            'circle-stroke-color': colours.ring,
           },
         });
         if (map.getStyle().glyphs) {
@@ -92,21 +85,13 @@ export function EventMap({ events, styleUrl }: { events: MapEvent[]; styleUrl: s
             source: 'events',
             filter: ['has', 'point_count'],
             layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 13 },
-            paint: { 'text-color': ring },
+            paint: { 'text-color': colours.onInverse },
           });
         }
-        map.addLayer({
-          id: 'pins',
-          type: 'circle',
-          source: 'events',
-          filter: ['!', ['has', 'point_count']],
-          paint: {
-            'circle-color': accent,
-            'circle-radius': 9,
-            'circle-stroke-width': 3,
-            'circle-stroke-color': ring,
-          },
-        });
+        // Single events are push pins in pin red (ADR 0028).
+        for (const layer of pushPinLayers('events', ['!', ['has', 'point_count']])) {
+          map.addLayer(layer);
+        }
 
         map.on('click', 'clusters', (e) => {
           const feature = e.features?.[0];
@@ -118,11 +103,11 @@ export function EventMap({ events, styleUrl }: { events: MapEvent[]; styleUrl: s
             .getClusterExpansionZoom(id)
             .then((zoom) => map.easeTo({ center: centre, zoom }));
         });
-        map.on('click', 'pins', (e) => {
+        map.on('click', 'events-pins', (e) => {
           const slug = e.features?.[0]?.properties?.slug as string | undefined;
           if (slug) router.push(`/e/${slug}`);
         });
-        for (const layer of ['clusters', 'pins']) {
+        for (const layer of ['clusters', 'events-pins']) {
           map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
           map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
         }
@@ -147,7 +132,7 @@ export function EventMap({ events, styleUrl }: { events: MapEvent[]; styleUrl: s
       ref={container}
       role="region"
       aria-label={t('explore.mapLabel')}
-      className="h-[60vh] min-h-80 w-full overflow-hidden rounded-lg bg-surface-muted shadow-card"
+      className="h-[60vh] min-h-80 w-full overflow-hidden rounded-hand border-4 border-surface bg-surface-muted shadow-card"
     />
   );
 }

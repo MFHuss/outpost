@@ -52,7 +52,7 @@ export function ReportActions({
         <Label className="text-sm font-semibold text-text">{t('admin.reasonLabel')}</Label>
         <TextArea
           rows={2}
-          className="w-full rounded-md border-2 border-border bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
+          className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
         />
         <Text slot="description" className="text-sm text-text-muted">
           {t('admin.noteHelp')}

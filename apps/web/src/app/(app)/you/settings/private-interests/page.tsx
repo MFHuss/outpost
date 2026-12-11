@@ -4,6 +4,7 @@ import { t } from '@outpost/i18n';
 import { currentMe } from '@/lib/api';
 import { loadPrivateInterests } from './load';
 import { PrivateInterestsForm } from './private-interests-form';
+import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('privacy.privateInterestsLink') };
 
@@ -23,15 +24,15 @@ export default async function PrivateInterestsPage() {
         >
           {t('you.settings')}
         </Link>
-        <h1 className="text-3xl font-bold text-text">{t('privacy.privateInterestsLink')}</h1>
+        <PageTitle>{t('privacy.privateInterestsLink')}</PageTitle>
         <p className="text-text-muted">{t('privateInterests.body')}</p>
       </div>
       {unavailable ? (
-        <p className="rounded-lg bg-surface p-5 text-text shadow-card">
+        <p className="rounded-hand bg-surface p-5 text-text shadow-card">
           {t('privateInterests.unavailableBody')}
         </p>
       ) : (
-        <section className="rounded-lg bg-surface p-5 shadow-card">
+        <section className="rounded-hand bg-surface p-5 shadow-card">
           <PrivateInterestsForm tags={tags} current={current} mode="settings" />
         </section>
       )}

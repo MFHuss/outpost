@@ -8,6 +8,7 @@ import { safeNextPath } from '@/lib/session';
 import { decideTagRequest } from '../social-actions';
 import { ReportActions } from './report-actions';
 import { UserLookup } from './user-lookup';
+import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('admin.title') };
 
@@ -37,7 +38,7 @@ export default async function AdminPage({
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold text-text">{t('admin.title')}</h1>
+        <PageTitle>{t('admin.title')}</PageTitle>
         <p className="text-sm text-text-muted">{t('admin.intro')}</p>
       </header>
 
@@ -78,7 +79,7 @@ async function ReportsQueue() {
 
   if (reports.length === 0) {
     return (
-      <p className="rounded-lg bg-surface p-5 text-text-muted shadow-card">{t('admin.empty')}</p>
+      <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">{t('admin.empty')}</p>
     );
   }
 
@@ -86,10 +87,10 @@ async function ReportsQueue() {
   return (
     <ol className="flex flex-col gap-4">
       {reports.map((r) => (
-        <li key={r.id} className="flex flex-col gap-3 rounded-lg bg-surface p-5 shadow-card">
+        <li key={r.id} className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {r.priority === 0 && (
-              <span className="rounded-pill bg-danger-surface px-2.5 py-0.5 font-semibold text-danger">
+              <span className="rounded-sm bg-danger-surface px-2.5 py-0.5 font-bold text-danger">
                 {t('admin.highPriority')}
               </span>
             )}
@@ -154,11 +155,13 @@ async function TagRequests({ isAdmin }: { isAdmin: boolean }) {
     <div className="flex flex-col gap-4">
       {!isAdmin && <p className="text-sm text-text-muted">{t('admin.tagsAdminOnly')}</p>}
       {requests.length === 0 ? (
-        <p className="rounded-lg bg-surface p-5 text-text-muted shadow-card">{t('admin.noTags')}</p>
+        <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">
+          {t('admin.noTags')}
+        </p>
       ) : (
         <ul className="flex flex-col gap-3">
           {requests.map((r) => (
-            <li key={r.id} className="flex flex-col gap-2 rounded-lg bg-surface p-5 shadow-card">
+            <li key={r.id} className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card">
               <p className="text-lg font-bold text-text">{r.label}</p>
               <p className="text-sm text-text-muted">
                 {t(`tagRequest.category.${r.category}` as MessageKey)} ·{' '}

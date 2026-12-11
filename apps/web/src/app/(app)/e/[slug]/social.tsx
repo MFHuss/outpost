@@ -13,6 +13,7 @@ import {
   sendInvites,
   setAttendanceVisibility,
 } from '../../social-actions';
+import { SectionHeading } from '@/components/board';
 
 type Invitable = {
   person: Schemas['PersonDto'];
@@ -60,7 +61,7 @@ export function InviteFriends({
   }
   return (
     <section
-      className="flex flex-col gap-3 rounded-lg bg-surface p-5 shadow-card"
+      className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
       aria-label={t('invite.title')}
     >
       <h3 className="text-lg font-bold text-text">{t('invite.title')}</h3>
@@ -194,12 +195,12 @@ export function AfterEvent({ slug, data }: { slug: string; data: AtEvent }) {
 
   return (
     <section
-      className="flex flex-col gap-5 rounded-lg bg-note p-5"
+      className="flex flex-col gap-5 rounded-hand bg-note p-5 shadow-card"
       aria-label={t('event.howWasIt')}
     >
       {!feedback ? (
         <div className="flex flex-col gap-3">
-          <h2 className="text-xl font-bold text-text">{t('event.howWasIt')}</h2>
+          <SectionHeading>{t('event.howWasIt')}</SectionHeading>
           <div className="flex flex-wrap gap-2">
             {[true, false].map((yes) => (
               <Button
@@ -224,7 +225,7 @@ export function AfterEvent({ slug, data }: { slug: string; data: AtEvent }) {
         </p>
       )}
       <div className="flex flex-col gap-3">
-        <h2 className="text-xl font-bold text-text">{t('event.saveWhoYouMet')}</h2>
+        <SectionHeading>{t('event.saveWhoYouMet')}</SectionHeading>
         <p className="text-sm text-text-muted">{t('event.saveWhoYouMetBody')}</p>
         {data.people.length === 0 ? (
           <p className="text-sm text-text-muted">{t('event.nobodyToSave')}</p>
