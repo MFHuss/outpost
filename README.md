@@ -15,6 +15,7 @@ The launch market is **Calgary, Alberta**. It will ship on **web, iOS and Androi
 | Product | [docs/product/vision.md](docs/product/vision.md) | What Outpost is and isn't, who it's for, the social layer, MVP scope |
 | Product | [docs/product/calgary-launch.md](docs/product/calgary-launch.md) | Why Calgary, interest clusters, founding hosts, launch phases |
 | Product | [docs/product/social-model.md](docs/product/social-model.md) | Early Facebook + Reddit, but offline: Home, Explore, Communities, relationships |
+| Product | [docs/product/messaging-platform-integrations.md](docs/product/messaging-platform-integrations.md) | WhatsApp, Discord and other platforms: what is allowed, links-first plan, privacy, phases (proposed) |
 | Product | [docs/product/identity-communities.md](docs/product/identity-communities.md) | Cultural, faith, language and identity communities; eligibility rules; privacy and safety |
 | Product | [docs/product/brand-and-differentiation.md](docs/product/brand-and-differentiation.md) | The "friendly, not a party app" positioning and how the product shows it |
 | Product | [docs/product/screen-inventory.md](docs/product/screen-inventory.md) | Every screen and state, by area and milestone; key end-to-end flows |

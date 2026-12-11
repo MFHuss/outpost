@@ -11,7 +11,7 @@ import { t } from '@outpost/i18n';
 import { fontAssets } from '@/lib/fonts';
 import { pathFromPushData } from '@/lib/notification-text';
 import { registerIfPermitted } from '@/lib/push';
-import { restoreSession, useSessionStatus } from '@/lib/session';
+import { onSessionCleared, restoreSession, useSessionStatus } from '@/lib/session';
 import { colors, fonts } from '@/lib/theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -21,6 +21,9 @@ WebBrowser.maybeCompleteAuthSession();
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
 });
+// However the session ends (sign-out, a refused token, a failed refresh), drop
+// everything cached for that person before anyone else signs in (MOB-1).
+onSessionCleared(() => queryClient.clear());
 
 /** Opens the screen a tapped push notification points at. */
 function useNotificationTaps(enabled: boolean) {
