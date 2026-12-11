@@ -19,15 +19,15 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0013](0013-sign-in-methods-at-launch.md) | Sign-in methods at launch: email code, Google, Apple | Accepted (supersedes part of 0004) |
 | [0014](0014-host-payout-timing.md) | Host payout timing: capped early payout for trusted hosts | Accepted (design; refines 0005) |
 | [0015](0015-public-repository.md) | The repository is public, all rights reserved | Accepted |
-| [0016](0016-web-session-handling.md) | Web sessions: server-held tokens in httpOnly cookies, Cognito managed login | Proposed |
-| [0017](0017-scheduled-jobs.md) | Scheduled jobs: a table as the source of truth, one-off EventBridge schedules, a catch-up poller | Proposed (refines 0006 and 0012) |
-| [0018](0018-photo-uploads-and-moderation.md) | Photo uploads: presigned PUT to a quarantine prefix, moderated before anyone sees them | Proposed |
-| [0019](0019-reports-moderation-and-account-deletion.md) | Reports, moderation roles and account deletion | Proposed |
-| [0020](0020-home-feed-computed-on-read.md) | The Home feed is computed when it is read | Proposed |
-| [0021](0021-mobile-m4-screens-in-the-app.md) | Build the M4 social screens in the Expo app | Proposed |
-| [0022](0022-app-database-role-with-iam-auth.md) | The app gets its own database role, signed in with IAM tokens | Proposed |
-| [0023](0023-private-places.md) | Private places: a host's own address, encrypted, with only a rough area public | Proposed |
-| [0024](0024-self-hosted-map-tiles.md) | Map tiles: a Calgary PMTiles extract on S3 behind CloudFront | Proposed |
-| [0025](0025-ci-roles-detection-and-database-roles.md) | Scoped CI roles, account detection, perimeter and database roles | Proposed |
-| [0027](0027-web-session-and-browser-hardening.md) | Web hardening: nonce CSP, prefixed cookies, verified and revocable sessions | Proposed (extends 0016) |
+| [0016](0016-web-session-handling.md) | Web sessions: server-held tokens in httpOnly cookies, Cognito managed login | Accepted |
+| [0017](0017-scheduled-jobs.md) | Scheduled jobs: a table as the source of truth, one-off EventBridge schedules, a catch-up poller | Accepted (refines 0006 and 0012) |
+| [0018](0018-photo-uploads-and-moderation.md) | Photo uploads: presigned PUT to a quarantine prefix, moderated before anyone sees them | Accepted |
+| [0019](0019-reports-moderation-and-account-deletion.md) | Reports, moderation roles and account deletion | Accepted |
+| [0020](0020-home-feed-computed-on-read.md) | The Home feed is computed when it is read | Accepted |
+| [0021](0021-mobile-m4-screens-in-the-app.md) | Build the M4 social screens in the Expo app | Accepted |
+| [0022](0022-app-database-role-with-iam-auth.md) | The app gets its own database role, signed in with IAM tokens | Accepted |
+| [0023](0023-private-places.md) | Private places: a host's own address, encrypted, with only a rough area public | Accepted |
+| [0024](0024-self-hosted-map-tiles.md) | Map tiles: a Calgary PMTiles extract on S3 behind CloudFront | Accepted |
+| [0025](0025-ci-roles-detection-and-database-roles.md) | Scoped CI roles, account detection, perimeter and database roles | Accepted |
+| [0027](0027-web-session-and-browser-hardening.md) | Web hardening: nonce CSP, prefixed cookies, verified and revocable sessions | Accepted (extends 0016) |
 | [0028](0028-corkboard-visual-direction.md) | Corkboard visual direction, with Trailhead's map | Accepted |
