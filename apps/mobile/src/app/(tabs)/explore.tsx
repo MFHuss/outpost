@@ -141,7 +141,7 @@ export default function Explore() {
             icon={
               <NavigationArrow
                 size={18}
-                color={filters.near ? colors.white : colors.text}
+                color={filters.near ? colors.onInverse : colors.text}
                 weight={filters.near ? 'fill' : 'regular'}
               />
             }
@@ -281,7 +281,7 @@ const styles = StyleSheet.create({
     gap: space[3],
     padding: space[5],
     borderRadius: radius.lg,
-    backgroundColor: colors.peach100,
+    backgroundColor: colors.note,
   },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
 });

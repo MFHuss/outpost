@@ -20,18 +20,10 @@ export function splitHexAlpha(hex: string): { color: string; opacity: number } {
 
 type Dict<T> = Record<string, T>;
 interface TokenShape {
-  color: {
-    peach: Dict<string>;
-    ember: Dict<string>;
-    sand: Dict<string>;
-    moss: Dict<string>;
-    sky: Dict<string>;
-    danger: Dict<string>;
-    white: string;
-  };
   role: Dict<string>;
   space: Dict<string>;
   radius: Dict<string>;
+  rotate: Dict<string>;
   shadow: Dict<{ offsetX: string; offsetY: string; blur: string; color: string }>;
   size: Dict<string>;
   text: Dict<string>;
@@ -47,35 +39,36 @@ function pick<T>(dict: Dict<T>, key: string): T {
 
 const role = (k: string) => pick(tokens.role, k);
 
+/**
+ * Role colours only, never the raw scales, so a later dark theme can swap the
+ * whole set (ADR 0028). The app is light-only for now (app.config.ts).
+ */
 export const colors = {
   canvas: role('canvas'),
   surface: role('surface'),
   surfaceMuted: role('surface-muted'),
   border: role('border'),
+  borderStrong: role('border-strong'),
   text: role('text'),
   textMuted: role('text-muted'),
   textDisabled: role('text-disabled'),
   accent: role('accent'),
   accentPressed: role('accent-pressed'),
+  accentSurface: role('accent-surface'),
   onAccent: role('on-accent'),
+  note: role('note'),
+  highlight: role('highlight'),
+  onHighlight: role('on-highlight'),
+  inverse: role('inverse'),
+  onInverse: role('on-inverse'),
   brand: role('brand'),
+  pin: role('pin'),
+  tape: role('tape'),
   success: role('success'),
   successSurface: role('success-surface'),
   info: role('info'),
   danger: role('danger'),
   dangerSurface: role('danger-surface'),
-  peach100: pick(tokens.color.peach, '100'),
-  peach200: pick(tokens.color.peach, '200'),
-  sand200: pick(tokens.color.sand, '200'),
-  sand300: pick(tokens.color.sand, '300'),
-  sand500: pick(tokens.color.sand, '500'),
-  sand900: pick(tokens.color.sand, '900'),
-  ember600: pick(tokens.color.ember, '600'),
-  moss100: pick(tokens.color.moss, '100'),
-  moss600: pick(tokens.color.moss, '600'),
-  sky100: pick(tokens.color.sky, '100'),
-  sky600: pick(tokens.color.sky, '600'),
-  white: tokens.color.white,
 } as const;
 
 const sp = (k: string) => toPx(pick(tokens.space, k));
@@ -100,6 +93,33 @@ export const radius = {
   pill: rd('pill'),
 } as const;
 
+/** `14px 9px 16px 10px` (CSS order: top-left, top-right, bottom-right, bottom-left) to native corners. */
+export function handCorners(value: string) {
+  const [tl, tr, br, bl] = value.trim().split(/\s+/).map(toPx);
+  if ([tl, tr, br, bl].some((n) => n === undefined)) throw new Error(`Not four lengths: ${value}`);
+  return {
+    borderTopLeftRadius: tl!,
+    borderTopRightRadius: tr!,
+    borderBottomRightRadius: br!,
+    borderBottomLeftRadius: bl!,
+  };
+}
+
+/** Slightly uneven corners for pinned paper cards. */
+export const handRadius = handCorners(pick(tokens.radius, 'hand'));
+
+/** Card tilts, in token order. Cards only, never text or controls; none with reduced motion. */
+export const cardTilts = ['card-1', 'card-2', 'card-3', 'card-4'].map((k) =>
+  pick(tokens.rotate, k),
+);
+
+/** The same key always gets the same tilt and fastener. */
+export function pinning(key: string): { tilt: string; tape: boolean } {
+  let hash = 0;
+  for (const ch of key) hash = (hash * 31 + ch.codePointAt(0)!) >>> 0;
+  return { tilt: cardTilts[hash % cardTilts.length]!, tape: (hash >> 3) % 3 !== 0 };
+}
+
 const tx = (k: string) => toPx(pick(tokens.text, k));
 export const fontSize = {
   xs: tx('xs'),
@@ -117,14 +137,16 @@ export const tapTarget = toPx(pick(tokens.size, 'tap-target'));
 /**
  * Custom fonts on Android pick a file by family name, not by fontWeight, so
  * each weight is its own family. Names match the keys loaded in fonts.ts.
+ * Shantell Sans is for headings at 18pt and up only (ADR 0028). Arabic and Urdu
+ * text falls back to the system's Arabic font, which iOS and Android do per glyph.
  */
 export const fonts = {
-  body: 'DMSans_400Regular',
-  bodyMedium: 'DMSans_500Medium',
-  bodySemibold: 'DMSans_600SemiBold',
-  bodyBold: 'DMSans_700Bold',
-  heading: 'BricolageGrotesque_700Bold',
-  headingSemibold: 'BricolageGrotesque_600SemiBold',
+  body: 'AtkinsonHyperlegibleNext_400Regular',
+  bodyMedium: 'AtkinsonHyperlegibleNext_500Medium',
+  bodySemibold: 'AtkinsonHyperlegibleNext_600SemiBold',
+  bodyBold: 'AtkinsonHyperlegibleNext_700Bold',
+  heading: 'ShantellSans_700Bold',
+  headingSemibold: 'ShantellSans_600SemiBold',
   wordmark: 'Outfit_600SemiBold',
 } as const;
 

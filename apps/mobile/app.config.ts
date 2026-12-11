@@ -3,8 +3,10 @@
 // so nothing here has to change when they arrive. See docs/architecture/mobile.md.
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
-const CANVAS = '#fff8f4';
-const BRAND = '#ff8050';
+// Native splash and icon colours can't read the tokens at config time; theme.test.ts
+// checks these match role.canvas and role.brand.
+const CANVAS = '#e7d7bd';
+const BRAND = '#b83a2a';
 
 /** Placeholder until the store listings exist. A bundle ID can't change after the first store upload. */
 const BUNDLE_ID = process.env.APP_BUNDLE_ID || 'app.outpost.mobile';

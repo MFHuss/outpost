@@ -100,7 +100,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
   };
   const chip = (on: boolean) =>
     `inline-flex min-h-10 shrink-0 items-center rounded-pill px-4 text-sm font-semibold ${
-      on ? 'bg-sand-900 text-white' : 'bg-surface text-text shadow-card hover:bg-surface-muted'
+      on ? 'bg-inverse text-on-inverse' : 'bg-surface text-text shadow-card hover:bg-surface-muted'
     }`;
 
   return (
@@ -279,7 +279,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
       )}
 
       <section
-        className="flex flex-col gap-3 rounded-lg bg-peach-100 p-5"
+        className="flex flex-col gap-3 rounded-lg bg-note p-5"
         aria-labelledby="find-your-people"
       >
         <h2 id="find-your-people" className="text-lg font-bold text-text">

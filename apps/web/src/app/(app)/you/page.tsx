@@ -46,7 +46,7 @@ export default async function YouPage({
         </div>
       </header>
       {p.newToCity && (
-        <span className="self-start rounded-pill bg-sky-100 px-3 py-1 text-sm font-semibold text-sky-600">
+        <span className="self-start rounded-pill bg-surface-muted px-3 py-1 text-sm font-semibold text-info">
           {t('you.newToCity')}
         </span>
       )}

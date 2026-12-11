@@ -15,7 +15,7 @@ export function ProfileAvatar({ name, avatarUrl }: { name: string; avatarUrl?: s
   return (
     <span
       aria-hidden
-      className="inline-flex size-20 shrink-0 items-center justify-center rounded-pill bg-peach-200 text-2xl font-semibold text-sand-900"
+      className="inline-flex size-20 shrink-0 items-center justify-center rounded-pill bg-note text-2xl font-semibold text-text"
     >
       {initials}
     </span>

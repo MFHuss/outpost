@@ -61,7 +61,7 @@ export default function RootLayout() {
           screenOptions={{
             headerStyle: { backgroundColor: colors.canvas },
             headerTintColor: colors.text,
-            headerTitleStyle: { fontFamily: fonts.headingSemibold, color: colors.text },
+            headerTitleStyle: { fontFamily: fonts.bodyBold, color: colors.text },
             headerShadowVisible: false,
             headerBackTitle: t('common.back'),
             contentStyle: { backgroundColor: colors.canvas },

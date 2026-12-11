@@ -46,7 +46,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
     borderRadius: radius.sm,
     borderWidth: 2,
-    borderColor: colors.sand300,
+    borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,

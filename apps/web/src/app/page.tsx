@@ -33,7 +33,7 @@ export default async function WelcomePage({
           {t('welcome.title')}
         </h1>
         <p className="text-lg text-text-muted">{t('welcome.body')}</p>
-        <p className="border-l-4 border-moss-600 pl-3 text-base font-medium text-text">
+        <p className="border-l-4 border-success pl-3 text-base font-medium text-text">
           {t('welcome.promise')}
         </p>
       </section>

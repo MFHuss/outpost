@@ -71,3 +71,38 @@ export const LongTitleNoFriends: Story = {
     comingSolo: 1,
   },
 };
+
+export const NotPinned: Story = {
+  args: { pinned: false },
+};
+
+export const Dark: Story = {
+  globals: { theme: 'dark' },
+  args: { badge: { label: "You're hosting", tone: 'accent' } },
+};
+
+// Shantell Sans and Atkinson Hyperlegible Next have no Arabic script, so these fall
+// back to Noto Naskh Arabic (ADR 0028).
+export const ArabicTitle: Story = {
+  args: {
+    title: 'أمسية قهوة وألعاب لوحية للعائلات',
+    place: 'Village Square Leisure Centre',
+    neighbourhood: 'Pineridge',
+    tags: ['Held in Arabic', 'Family friendly'],
+    friendsGoing: [{ name: 'Layla Haddad' }],
+    comingSolo: 2,
+  },
+};
+
+export const UrduTitle: Story = {
+  args: {
+    title: 'اتوار کی صبح نوز ہل پر سیر',
+    place: 'Nose Hill Park, 14 Street entrance',
+    neighbourhood: 'Brentwood',
+    priceCents: null,
+    spots: { taken: 5, min: 1, max: 10 },
+    tags: ['Held in Urdu', 'Come solo'],
+    friendsGoing: [],
+    comingSolo: 3,
+  },
+};

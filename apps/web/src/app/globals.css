@@ -3,24 +3,73 @@
 
 /* next/font hashes family names, so point the token families at its variables. */
 @theme inline {
-  --font-heading: var(--font-bricolage), system-ui, sans-serif;
-  --font-body: var(--font-dm-sans), system-ui, sans-serif;
+  --font-heading: var(--font-shantell), var(--font-naskh), system-ui, sans-serif;
+  --font-body: var(--font-atkinson), var(--font-naskh), system-ui, sans-serif;
   --font-wordmark: var(--font-outfit), system-ui, sans-serif;
 }
 
+/* The tear-off tab on Count me in (spots-bar.tsx). Only runs under motion-safe. */
+@keyframes tear-off {
+  0% {
+    transform: translateY(0) rotate(0);
+    opacity: 1;
+  }
+  35% {
+    transform: translateY(3px) rotate(-7deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(28px) rotate(16deg);
+    opacity: 0;
+  }
+}
+
+/* A card settling onto the board after it is pinned. */
+@keyframes settle {
+  0% {
+    transform: rotate(0);
+  }
+  60% {
+    transform: rotate(calc(var(--tilt, 0deg) * 1.6));
+  }
+  100% {
+    transform: rotate(var(--tilt, 0deg));
+  }
+}
+
 @layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+
   html {
-    background: var(--color-canvas);
+    /* Cork: two offset layers of fine speckle over the canvas colour. Decorative,
+       and close enough to the canvas that every text pair still passes on it. */
+    background-color: var(--color-canvas);
+    background-image:
+      radial-gradient(var(--color-border) 0.8px, transparent 1.2px),
+      radial-gradient(var(--color-border) 0.6px, transparent 1px);
+    background-size:
+      11px 13px,
+      17px 19px;
+    background-position:
+      0 0,
+      5px 7px;
     color: var(--color-text);
     font-family: var(--font-body);
     -webkit-font-smoothing: antialiased;
   }
 
+  /* Shantell Sans is for headings at 18px and up (ADR 0028). A heading set smaller
+     than that uses the body face: add `font-body` to it. */
   h1,
   h2,
   h3 {
     font-family: var(--font-heading);
-    letter-spacing: -0.01em;
   }
 
   :focus-visible {

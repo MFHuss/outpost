@@ -21,9 +21,9 @@ export function ToggleRow({
         value={value}
         onValueChange={onChange}
         disabled={disabled}
-        trackColor={{ false: colors.sand300, true: colors.accent }}
-        thumbColor={colors.white}
-        ios_backgroundColor={colors.sand300}
+        trackColor={{ false: colors.borderStrong, true: colors.accent }}
+        thumbColor={colors.surface}
+        ios_backgroundColor={colors.borderStrong}
       />
     </View>
   );

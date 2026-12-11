@@ -3,18 +3,20 @@ import { tv } from 'tailwind-variants';
 /** Shared by <Button> (client) and <LinkButton> (server), so it lives outside 'use client'. */
 export const buttonStyles = tv({
   base: [
-    'inline-flex min-h-11 items-center justify-center gap-2 rounded-pill px-5',
-    'font-body text-base font-semibold transition-colors duration-150',
+    // Controls are never tilted or taped (ADR 0028): a plain shape, set in the body face.
+    'inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-5',
+    'font-body text-base font-bold transition-[color,background-color,border-color,box-shadow,translate] duration-150',
     'outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-info',
     'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50',
   ],
   variants: {
     tone: {
       // One accent per screen (design-system.md): primary is for the main action only.
+      // A flat 2px shadow, like paper off the board; pressing pushes it down.
       primary:
-        'bg-accent text-on-accent data-[hovered]:bg-accent-pressed data-[pressed]:bg-accent-pressed',
+        'bg-accent text-on-accent shadow-card data-[hovered]:bg-accent-pressed data-[pressed]:translate-y-0.5 data-[pressed]:bg-accent-pressed data-[pressed]:shadow-none',
       secondary:
-        'border-2 border-border bg-surface text-text data-[hovered]:border-sand-300 data-[pressed]:bg-surface-muted',
+        'border-2 border-border-strong bg-surface text-text data-[hovered]:bg-surface-muted data-[pressed]:bg-surface-muted',
       quiet: 'text-accent-pressed underline-offset-4 data-[hovered]:underline',
     },
     size: {

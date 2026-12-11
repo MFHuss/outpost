@@ -34,3 +34,8 @@ export const Stack: StoryObj<typeof AvatarStack> = {
     />
   ),
 };
+
+export const Dark: Story = {
+  globals: { theme: 'dark' },
+  args: { person: { name: 'Sam Okonkwo' }, detail: 'Met at Thursday skate, Max Bell' },
+};

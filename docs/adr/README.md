@@ -29,3 +29,4 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0023](0023-private-places.md) | Private places: a host's own address, encrypted, with only a rough area public | Proposed |
 | [0024](0024-self-hosted-map-tiles.md) | Map tiles: a Calgary PMTiles extract on S3 behind CloudFront | Proposed |
 | [0025](0025-ci-roles-detection-and-database-roles.md) | Scoped CI roles, account detection, perimeter and database roles | Proposed |
+| [0028](0028-corkboard-visual-direction.md) | Corkboard visual direction, with Trailhead's map | Accepted |

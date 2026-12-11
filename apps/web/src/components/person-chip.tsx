@@ -1,9 +1,10 @@
+// Role pairs from the contrast test, so initials stay readable in light and dark.
 const AVATAR_TONES = [
-  'bg-peach-200 text-sand-900',
-  'bg-sand-200 text-sand-900',
-  'bg-moss-100 text-moss-600',
-  'bg-sky-100 text-sky-600',
-  'bg-peach-400 text-sand-900',
+  'bg-note text-text',
+  'bg-surface-muted text-text',
+  'bg-accent-surface text-accent-pressed',
+  'bg-success-surface text-success',
+  'bg-highlight text-on-highlight',
 ];
 
 function toneFor(name: string): string {
@@ -41,20 +42,23 @@ export function Avatar({ person, size = 'md' }: { person: Person; size?: 'sm' | 
   return (
     <span
       aria-hidden
-      className={`${box} ${toneFor(person.name)} inline-flex items-center justify-center rounded-pill font-semibold ring-2 ring-surface`}
+      className={`${box} ${toneFor(person.name)} inline-flex items-center justify-center rounded-pill font-bold ring-2 ring-surface`}
     >
       {initials(person.name)}
     </span>
   );
 }
 
-/** A person you know or met. The social layer's smallest unit. */
+/**
+ * A person you know or met. The social layer's smallest unit. A paper chip, never
+ * tilted: it is often a link.
+ */
 export function PersonChip({ person, detail }: { person: Person; detail?: string }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-2 rounded-pill bg-surface py-1 pr-3 pl-1 shadow-card">
+    <span className="inline-flex max-w-full items-center gap-2 rounded-pill border border-border bg-surface py-1 pr-3 pl-1 shadow-card">
       <Avatar person={person} size="sm" />
       <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate text-sm font-semibold text-text">{person.name}</span>
+        <span className="truncate text-sm font-bold text-text">{person.name}</span>
         {detail && <span className="truncate text-xs text-text-muted">{detail}</span>}
       </span>
     </span>
