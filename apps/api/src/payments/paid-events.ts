@@ -10,6 +10,7 @@ import type { Event, RefundPolicy } from '../generated/prisma/client.js';
 import type { Tx } from '../prisma/prisma.service.js';
 import { PaymentEngine } from './engine.js';
 import { PaymentJobs } from './payment-jobs.js';
+import { Payouts } from './payouts.js';
 import { Refunds } from './refunds.js';
 import { allInPriceCents } from './pricing.js';
 import { GO_NO_GO_DEFAULT_HOURS, goNoGoAt, HOUR_MS } from './timeline.js';
@@ -33,6 +34,7 @@ export class PaidEvents {
     private readonly engine: PaymentEngine,
     private readonly jobs: PaymentJobs,
     private readonly refunds: Refunds,
+    private readonly payouts: Payouts,
   ) {}
 
   /** Columns for a new event (or a draft being edited). Free events get zeros. */
@@ -124,6 +126,7 @@ export class PaidEvents {
     await tx.$queryRaw`SELECT id FROM events WHERE id = ${event.id}::uuid FOR UPDATE`;
     await this.jobs.cancelEvent(tx, event.id);
     await this.refunds.hostCancelled(tx, event.id);
+    await this.payouts.onHostCancelled(tx, event.id);
     const people = await tx.participation.findMany({
       where: {
         eventId: event.id,

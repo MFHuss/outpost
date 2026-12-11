@@ -19,8 +19,9 @@ payments.md asks for a nightly job that compares the ledger with Stripe's balanc
   | the same line's fee | `fee` | `stripe_fees` |
   | refund / payment_refund (source = refund) | `refund` | `platform_clearing` |
   | transfer | `transfer` or `early_transfer` | `platform_clearing` |
+  | transfer reversal (transfer_refund; source = the transfer) | `transfer_recovery` | `platform_clearing` |
 
-  Lines of other kinds (adjustments, transfer reversals) are counted as "ignored" until the ledger tracks them.
+  Lines of other kinds (adjustments, disputes) are counted as "ignored" until the ledger tracks them.
 - **Three kinds of difference:** missing in the ledger, missing at the provider, and an amount that differs.
 - **Midnight.** Both sides are read with an hour of slack on each side of the window. An item counts only in the window its own timestamp falls in, but it can be matched against the other side's item just across the boundary. A capture that Stripe dates 23:59 and the ledger dates 00:01 is therefore not a difference.
 - **Results are kept.** Each run is upserted into `reconciliation_runs`, one row per window, holding totals and every difference. Re-running a window replaces its row. A job with `windowStart` and `windowEnd` in its payload re-checks a chosen window.
@@ -31,7 +32,7 @@ payments.md asks for a nightly job that compares the ledger with Stripe's balanc
 
 - Every money movement the provider knows about and the ledger doesn't (or the reverse) shows up within a day.
 - The ledger must store the provider's id on every posting that moves money: the charge id for captures and fees, the refund id for refunds, and the transfer id for transfers. The payment code already does this.
-- Disputes, transfer reversals and adjustments are not reconciled yet. They are counted, not matched. Disputes arrive with Connect payouts work, and this table grows then.
+- Disputes and adjustments are not reconciled yet. They are counted, not matched. This table grows when dispute handling is built.
 - The fake provider's balance history follows the same rules, so the e2e tests exercise the matching.
 
 ## Alternatives

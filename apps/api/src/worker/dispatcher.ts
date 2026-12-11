@@ -84,6 +84,7 @@ export class Dispatcher {
       'payments.capture': ({ paymentId }) => payments.capture(paymentId),
       'payments.cancel': ({ paymentId }) => payments.cancel(paymentId),
       'payments.refund': ({ refundId }) => payments.refund(refundId),
+      'payments.recover_transfer': ({ transferId }) => payments.recoverTransfer(transferId),
       'notifications.payment': ({ participationId, notice }) =>
         paymentNotices.send(participationId, notice),
     };

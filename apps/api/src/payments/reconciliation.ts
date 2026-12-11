@@ -138,6 +138,17 @@ export function compare(
           if (t) matched.add(t.id);
         }
         break;
+      case 'transfer_refund':
+      case 'transfer_cancel':
+        // A reversal of our transfer (sourceId = the transfer): the recovery posting.
+        if (counts) {
+          totals.transfersCents += line.amountCents;
+          check('transfer', ['transfer_recovery'], id, line.amountCents, clearing);
+        } else {
+          const t = byKey.get(`transfer_recovery:${id}`);
+          if (t) matched.add(t.id);
+        }
+        break;
       case 'transfer':
         if (counts) {
           totals.transfersCents += line.amountCents;
@@ -158,6 +169,7 @@ export function compare(
     refund: 'refund',
     transfer: 'transfer',
     early_transfer: 'transfer',
+    transfer_recovery: 'transfer',
   } as const;
   for (const t of ledger) {
     if (!inWindow(t.occurredAt) || matched.has(t.id) || !t.externalId) continue;

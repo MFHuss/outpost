@@ -3744,6 +3744,139 @@
           "payments"
         ]
       }
+    },
+    "/v1/me/payout-account": {
+      "get": {
+        "operationId": "PayoutsController_account",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutAccountDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/me/payout-account/onboarding": {
+      "post": {
+        "operationId": "PayoutsController_onboarding",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingLinkDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/me/payout-account/refresh": {
+      "post": {
+        "operationId": "PayoutsController_refresh",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutAccountDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/me/payouts": {
+      "get": {
+        "operationId": "PayoutsController_history",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PayoutDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/fake/complete-onboarding": {
+      "post": {
+        "operationId": "PayoutsController_fakeCompleteOnboarding",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutAccountDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
     }
   },
   "info": {
@@ -7022,6 +7155,160 @@
         },
         "required": [
           "setupIntentId"
+        ]
+      },
+      "EarlyPayoutTermsDto": {
+        "type": "object",
+        "properties": {
+          "shareBps": {
+            "type": "number",
+            "description": "Share of the host amount paid early, in basis points."
+          },
+          "capCents": {
+            "type": "number"
+          },
+          "minEvents": {
+            "type": "number",
+            "description": "Completed paid events needed to qualify."
+          }
+        },
+        "required": [
+          "shareBps",
+          "capCents",
+          "minEvents"
+        ]
+      },
+      "PayoutAccountDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "none",
+              "onboarding",
+              "restricted",
+              "active"
+            ]
+          },
+          "detailsSubmitted": {
+            "type": "boolean"
+          },
+          "payoutsEnabled": {
+            "type": "boolean"
+          },
+          "requirementsDue": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "trusted": {
+            "type": "boolean",
+            "description": "Gets an early payout when an event confirms (ADR 0014)."
+          },
+          "completedPaidEvents": {
+            "type": "number"
+          },
+          "early": {
+            "$ref": "#/components/schemas/EarlyPayoutTermsDto"
+          }
+        },
+        "required": [
+          "status",
+          "detailsSubmitted",
+          "payoutsEnabled",
+          "requirementsDue",
+          "trusted",
+          "completedPaidEvents",
+          "early"
+        ]
+      },
+      "OnboardingLinkDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "One-time link to the provider's hosted onboarding."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "PayoutEventDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "startsAt"
+        ]
+      },
+      "PayoutDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event": {
+            "$ref": "#/components/schemas/PayoutEventDto"
+          },
+          "part": {
+            "type": "string",
+            "enum": [
+              "early",
+              "final"
+            ]
+          },
+          "amountCents": {
+            "type": "number"
+          },
+          "reversedCents": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "failed",
+              "reversed"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "part",
+          "amountCents",
+          "reversedCents",
+          "currency",
+          "status",
+          "createdAt"
         ]
       }
     }

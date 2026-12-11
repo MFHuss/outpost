@@ -60,6 +60,8 @@ export interface OutboxMessages {
   'payments.capture': { paymentId: string };
   /** Cancel a hold (not happening, or the spot was given up before go/no-go). */
   'payments.refund': { refundId: string };
+  /** Take back an early payout after the host cancelled (ADR 0014). */
+  'payments.recover_transfer': { transferId: string };
   'payments.cancel': { paymentId: string };
   /** Tell people about money: holds, outcomes, failures (screens 4.6 and 4.7). */
   'notifications.payment': { participationId: string; notice: PaymentNotice };
@@ -141,6 +143,7 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'payments.capture': z.object({ paymentId: id }),
   'payments.cancel': z.object({ paymentId: id }),
   'payments.refund': z.object({ refundId: id }),
+  'payments.recover_transfer': z.object({ transferId: id }),
   'notifications.payment': z.object({ participationId: id, notice: z.enum(PAYMENT_NOTICES) }),
 };
 

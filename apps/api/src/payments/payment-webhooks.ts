@@ -2,6 +2,7 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
 import { PaymentEngine } from './engine.js';
+import { Payouts } from './payouts.js';
 import { Refunds } from './refunds.js';
 import type { PaymentIntentResult, ProviderEvent } from './provider/types.js';
 import { WebhookProcessor } from './webhooks.js';
@@ -44,6 +45,7 @@ export class PaymentWebhooks implements OnModuleInit {
     private readonly engine: PaymentEngine,
     private readonly cards: CardsService,
     private readonly refunds: Refunds,
+    private readonly payouts: Payouts,
   ) {}
 
   onModuleInit() {
@@ -58,6 +60,7 @@ export class PaymentWebhooks implements OnModuleInit {
     }
     this.processor.on('setup_intent.succeeded', (e) => this.setupIntent(e));
     this.processor.on('charge.refunded', (e) => this.chargeRefunded(e));
+    this.processor.on('account.updated', (e) => this.accountUpdated(e));
     // Stripe's refund events (UNVERIFIED which of the two an account sends).
     this.processor.on('charge.refund.updated', (e) => this.refundObject(e.object));
     this.processor.on('refund.updated', (e) => this.refundObject(e.object));
@@ -74,6 +77,19 @@ export class PaymentWebhooks implements OnModuleInit {
         : null);
     if (!payment) return; // Not ours (another integration on the account), or a test event.
     await this.engine.apply(payment.id, intentFromWebhook(event.type, o));
+  }
+
+  /** Connect: the host's payout account changed (onboarding finished, a new requirement). */
+  private async accountUpdated(event: ProviderEvent) {
+    const o = event.object;
+    const requirements = (o.requirements ?? {}) as { currently_due?: string[] };
+    await this.payouts.sync(String(o.id), {
+      id: String(o.id),
+      detailsSubmitted: Boolean(o.details_submitted),
+      payoutsEnabled: Boolean(o.payouts_enabled),
+      chargesEnabled: Boolean(o.charges_enabled),
+      requirementsDue: requirements.currently_due ?? [],
+    });
   }
 
   /** A charge's refunds, if the event lists them (UNVERIFIED for newer API versions). */

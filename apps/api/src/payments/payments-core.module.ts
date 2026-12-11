@@ -6,6 +6,7 @@ import { PaymentEngine } from './engine.js';
 import { Ledger } from './ledger.js';
 import { PaidEvents } from './paid-events.js';
 import { PaymentJobs } from './payment-jobs.js';
+import { Payouts } from './payouts.js';
 import { Refunds } from './refunds.js';
 import { Waitlist } from './waitlist.js';
 import { createPaymentProvider } from './provider/registry.js';
@@ -30,6 +31,7 @@ import { PAYMENT_PROVIDER } from './provider/types.js';
     CardsService,
     Waitlist,
     Refunds,
+    Payouts,
     PaidCommit,
     PaidEvents,
   ],
@@ -41,6 +43,7 @@ import { PAYMENT_PROVIDER } from './provider/types.js';
     CardsService,
     Waitlist,
     Refunds,
+    Payouts,
     PaidCommit,
     PaidEvents,
   ],

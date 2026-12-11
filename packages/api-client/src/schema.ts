@@ -1380,6 +1380,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/payout-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayoutsController_account"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payout-account/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PayoutsController_onboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payout-account/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PayoutsController_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayoutsController_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments/fake/complete-onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PayoutsController_fakeCompleteOnboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2347,6 +2427,50 @@ export interface components {
             setupIntentId: string;
             /** @enum {string} */
             card?: "visa" | "declined" | "insufficient_funds" | "authentication_required";
+        };
+        EarlyPayoutTermsDto: {
+            /** @description Share of the host amount paid early, in basis points. */
+            shareBps: number;
+            capCents: number;
+            /** @description Completed paid events needed to qualify. */
+            minEvents: number;
+        };
+        PayoutAccountDto: {
+            /** @enum {string} */
+            status: "none" | "onboarding" | "restricted" | "active";
+            detailsSubmitted: boolean;
+            payoutsEnabled: boolean;
+            requirementsDue: string[];
+            /** @description Gets an early payout when an event confirms (ADR 0014). */
+            trusted: boolean;
+            completedPaidEvents: number;
+            early: components["schemas"]["EarlyPayoutTermsDto"];
+        };
+        OnboardingLinkDto: {
+            /** @description One-time link to the provider's hosted onboarding. */
+            url: string;
+        };
+        PayoutEventDto: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            slug: string;
+            /** Format: date-time */
+            startsAt: string;
+        };
+        PayoutDto: {
+            /** Format: uuid */
+            id: string;
+            event: components["schemas"]["PayoutEventDto"];
+            /** @enum {string} */
+            part: "early" | "final";
+            amountCents: number;
+            reversedCents: number;
+            currency: string;
+            /** @enum {string} */
+            status: "pending" | "paid" | "failed" | "reversed";
+            /** Format: date-time */
+            createdAt: string;
         };
     };
     responses: never;
@@ -4631,6 +4755,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParticipationResultDto"];
+                };
+            };
+        };
+    };
+    PayoutsController_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutAccountDto"];
+                };
+            };
+        };
+    };
+    PayoutsController_onboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingLinkDto"];
+                };
+            };
+        };
+    };
+    PayoutsController_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutAccountDto"];
+                };
+            };
+        };
+    };
+    PayoutsController_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutDto"][];
+                };
+            };
+        };
+    };
+    PayoutsController_fakeCompleteOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutAccountDto"];
                 };
             };
         };
