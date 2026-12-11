@@ -31,8 +31,8 @@ Counted from the [control matrix](control-matrix.md):
 
 | Status | Rows |
 |---|---|
-| Met (designed and in code or Terraform, or inherited from a vendor) | 14 |
-| Partial | 36 |
+| Met (designed and in code or Terraform, or inherited from a vendor) | 15 |
+| Partial | 35 |
 | Gap | 6 |
 
 "Met" means designed and implemented in this repository. Nothing has operated yet: there are no users, nothing is deployed, and no AWS account exists. A Type II report needs the controls to operate over a period (usually 3 to 12 months; UNVERIFIED), so that clock starts at the first prod deploy.

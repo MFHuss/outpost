@@ -28,11 +28,14 @@ jobs:
       - name: Time zone data (CI runner and API image base)
         run: |
           node scripts/check-tzdata.mjs
-          image=$(sed -n 's/^FROM \(node:[^ ]*\) AS app$/\1/p' apps/api/Dockerfile)
-          if [ "$image" != "node:$(cat .nvmrc)-slim" ]; then
-            echo "::error::apps/api/Dockerfile ($image) and .nvmrc disagree."; exit 1
+          # The FROM line is node:<tag>@sha256:<digest> (ADR 0045): compare the tag
+          # with .nvmrc, then run the check on the pinned image itself.
+          pinned=$(sed -n 's/^FROM \(node:[^ ]*\) AS app$/\1/p' apps/api/Dockerfile)
+          image=${pinned%%@*}
+          if [ "$image" != "node:$(cat .nvmrc)-slim" ] || [ "$pinned" = "$image" ]; then
+            echo "::error::apps/api/Dockerfile ($pinned) and .nvmrc disagree, or the base is not pinned by digest."; exit 1
           fi
-          docker run --rm -v "$PWD/scripts:/scripts:ro" "$image" node /scripts/check-tzdata.mjs
+          docker run --rm -v "$PWD/scripts:/scripts:ro" "$pinned" node /scripts/check-tzdata.mjs
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm build
