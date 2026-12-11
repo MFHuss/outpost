@@ -5,7 +5,7 @@ import {
   type Message,
 } from '@aws-sdk/client-sqs';
 import type { PinoLogger } from 'nestjs-pino';
-import type { Envelope } from '../outbox/messages.js';
+import { parseEnvelope } from '../outbox/messages.js';
 import type { Dispatcher } from './dispatcher.js';
 
 /**
@@ -52,10 +52,22 @@ export class SqsConsumer {
     }
   }
 
-  private async handle(message: Message): Promise<void> {
+  /**
+   * A body that isn't a valid envelope, with a valid payload for its type, is
+   * logged and deleted (security review WRK-11): it would fail the same way on
+   * every delivery. The log line has the SQS id and the reason, not the body.
+   */
+  async handle(message: Message): Promise<void> {
     try {
-      const envelope = JSON.parse(message.Body ?? '') as Envelope;
-      await this.dispatcher.dispatch(envelope);
+      const parsed = parseEnvelope(message.Body ?? '');
+      if (parsed.ok) {
+        await this.dispatcher.dispatch(parsed.envelope);
+      } else {
+        this.logger.error(
+          { messageId: message.MessageId, queueUrl: this.queueUrl, reason: parsed.reason },
+          'Dropped a malformed message',
+        );
+      }
       await this.client.send(
         new DeleteMessageCommand({ QueueUrl: this.queueUrl, ReceiptHandle: message.ReceiptHandle }),
       );

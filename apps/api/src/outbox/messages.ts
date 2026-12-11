@@ -1,10 +1,15 @@
+import { z } from 'zod';
+
 /**
  * Every message that goes through the outbox, with its payload. The prefix before
  * the dot picks the SQS queue (ADR 0006).
  */
 export interface OutboxMessages {
-  /** A sign-up failed the 18+ check; the worker deletes the Cognito user (ADR 0011). */
-  'identity.user_rejected_underage': { cognitoUsername: string };
+  /**
+   * A sign-up failed the 18+ check; the worker deletes the Cognito user (ADR 0011).
+   * `userId` is the removed row, which the worker checks before deleting (WRK-7).
+   */
+  'identity.user_rejected_underage': { userId: string; cognitoUsername: string };
 
   /** Someone asked to join an approval event: tell the host (screen 5.9). */
   'notifications.participation_requested': { participationId: string };
@@ -42,8 +47,8 @@ export interface OutboxMessages {
   'notifications.report_filed': { reportId: string };
   /** A moderator warned someone. */
   'notifications.warning': { userId: string };
-  /** Remove a deleted account from the identity provider. */
-  'identity.user_deleted': { cognitoUsername: string };
+  /** Remove a deleted account from the identity provider (checked first, WRK-7). */
+  'identity.user_deleted': { userId: string; cognitoUsername: string };
 
   /** A verified provider webhook was stored in webhook_inbox (payments.md). */
   'payments.webhook_received': { inboxId: string };
@@ -65,4 +70,72 @@ export interface Envelope<T extends OutboxMessageType = OutboxMessageType> {
   aggregateId: string;
   payload: OutboxMessages[T];
   createdAt: string;
+}
+
+const id = z.uuid();
+
+/**
+ * What each message must carry, checked by the worker before a handler runs
+ * (security review WRK-11). A message that fails is logged and dropped rather
+ * than retried until the dead-letter queue: it would fail the same way every time.
+ */
+export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessages[T]> } = {
+  'identity.user_rejected_underage': z.object({ userId: id, cognitoUsername: z.string().min(1) }),
+  'notifications.participation_requested': z.object({ participationId: id }),
+  'notifications.participation_decided': z.object({
+    participationId: id,
+    approved: z.boolean(),
+  }),
+  'notifications.participation_joined': z.object({ participationId: id }),
+  'notifications.event_cancelled': z.object({ eventId: id }),
+  'notifications.event_changed': z.object({
+    eventId: id,
+    changed: z.array(z.enum(['time', 'venue'])),
+  }),
+  'platform.schedule_sync': z.object({ jobId: id }),
+  'platform.job_due': z.object({ jobId: id }),
+  'platform.series_materialize': z.object({ seriesId: id }),
+  'platform.media_moderate': z.object({ mediaId: id }),
+  'platform.media_purge': z.object({
+    media: z.array(z.object({ id, mime: z.string().min(1) })),
+  }),
+  'notifications.person_saved': z.object({
+    saverId: id,
+    savedId: id,
+    friends: z.boolean(),
+  }),
+  'notifications.invited': z.object({ inviteId: id }),
+  'notifications.community_event': z.object({ eventId: id }),
+  'notifications.community_requested': z.object({ communityId: id, userId: id }),
+  'notifications.community_approved': z.object({ communityId: id, userId: id }),
+  'notifications.report_filed': z.object({ reportId: id }),
+  'notifications.warning': z.object({ userId: id }),
+  'identity.user_deleted': z.object({ userId: id, cognitoUsername: z.string().min(1) }),
+  'payments.webhook_received': z.object({ inboxId: id }),
+};
+
+const envelopeShape = z.object({
+  id,
+  type: z.enum(Object.keys(payloadSchemas) as [OutboxMessageType, ...OutboxMessageType[]]),
+  aggregateType: z.string(),
+  aggregateId: z.string(),
+  payload: z.unknown(),
+  createdAt: z.string(),
+});
+
+/** Parses a queue message body into an envelope, or says why it can't. */
+export function parseEnvelope(
+  body: string,
+): { ok: true; envelope: Envelope } | { ok: false; reason: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body);
+  } catch {
+    return { ok: false, reason: 'not JSON' };
+  }
+  const outer = envelopeShape.safeParse(raw);
+  if (!outer.success) return { ok: false, reason: 'not an envelope' };
+  const payload = payloadSchemas[outer.data.type].safeParse(outer.data.payload);
+  if (!payload.success) return { ok: false, reason: `bad payload for ${outer.data.type}` };
+  return { ok: true, envelope: { ...outer.data, payload: payload.data } as Envelope };
 }

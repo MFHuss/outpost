@@ -19,6 +19,9 @@ export interface PlacesProvider {
 
 export const PLACES_PROVIDER = Symbol('PLACES_PROVIDER');
 
+/** Google calls give up after this, rather than holding a request open (WRK-12). */
+export const PLACES_TIMEOUT_MS = 8_000;
+
 /**
  * Searches venues already stored (dev sample venues, and every venue a host
  * picked before). Their place id is the stored google_place_id.
@@ -79,6 +82,7 @@ export class GooglePlacesProvider implements PlacesProvider {
   async search(query: string, near: { lat: number; lng: number }): Promise<PlaceCandidate[]> {
     const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
       method: 'POST',
+      signal: AbortSignal.timeout(PLACES_TIMEOUT_MS),
       headers: {
         'content-type': 'application/json',
         'x-goog-api-key': this.apiKey,
@@ -105,6 +109,7 @@ export class GooglePlacesProvider implements PlacesProvider {
       `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`,
       {
         headers: { 'x-goog-api-key': this.apiKey, 'x-goog-fieldmask': GooglePlacesProvider.FIELDS },
+        signal: AbortSignal.timeout(PLACES_TIMEOUT_MS),
       },
     );
     if (res.status === 404) return null;

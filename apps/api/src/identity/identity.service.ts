@@ -104,7 +104,7 @@ export class IdentityService {
         tx,
         'identity.user_rejected_underage',
         { type: 'user', id: user.id },
-        { cognitoUsername: identity.username },
+        { userId: user.id, cognitoUsername: identity.username },
       );
       await tx.auditLogEntry.create({
         data: { action: 'user.rejected_underage', subjectType: 'user', subjectId: user.id },

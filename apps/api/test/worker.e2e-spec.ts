@@ -1,0 +1,445 @@
+// Worker correctness fixes from the security review (docs/security/review-2026-12.md,
+// T15). Each test names its finding and fails without the fix.
+import type { INestApplication } from '@nestjs/common';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { randomBytes, randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { v7 as uuidv7 } from 'uuid';
+
+process.env.APP_ENV = 'local';
+process.env.AUTH_MODE = 'local';
+process.env.LOCAL_AUTH_SECRET ??= 'e2e-secret-that-is-at-least-32-characters';
+process.env.DATABASE_URL ??= 'postgresql://outpost:outpost@localhost:5434/outpost';
+process.env.LOG_LEVEL = 'error';
+process.env.EMAIL_FROM = '';
+process.env.MEDIA_MODERATION = 'none';
+process.env.FIELD_ENCRYPTION = 'local';
+process.env.LOCAL_FIELD_KEY = randomBytes(32).toString('base64');
+
+const { AppModule } = await import('../src/app.module.js');
+const { PrismaService } = await import('../src/prisma/prisma.service.js');
+const { WorkerModule } = await import('../src/worker/worker.module.js');
+const { OutboxRelay, MAX_ATTEMPTS } = await import('../src/worker/outbox-relay.js');
+const { Dispatcher, MessageInProgress } = await import('../src/worker/dispatcher.js');
+const { Housekeeping } = await import('../src/worker/housekeeping.js');
+const { IDENTITY_ADMIN } = await import('../src/worker/identity-admin.js');
+const { MEDIA_STORAGE } = await import('../src/media/storage.js');
+const { IMAGE_MODERATOR } = await import('../src/media/moderation.js');
+import type { Envelope, OutboxMessages, OutboxMessageType } from '../src/outbox/messages.js';
+
+const DAY = 86_400_000;
+type Auth = Record<string, string>;
+type Person = { auth: Auth; username: string; id: string; sub: string };
+
+/** Records what the worker asks of Cognito. Local usernames are the sub. */
+class RecordingIdentityAdmin {
+  deleted: string[] = [];
+  async subOf(username: string) {
+    return username;
+  }
+  async deleteUser(username: string) {
+    this.deleted.push(username);
+  }
+}
+
+/** The media bucket in memory. */
+class FakeBucket {
+  uploads = new Map<string, Uint8Array>();
+  published = new Map<string, Uint8Array>();
+  async readUpload(id: string) {
+    const bytes = this.uploads.get(id);
+    return bytes ? { bytes, versionId: 'v1' } : null;
+  }
+  async putPublic(id: string, _mime: string, bytes: Uint8Array) {
+    this.published.set(id, bytes);
+  }
+  async discardUpload(id: string) {
+    this.uploads.delete(id);
+  }
+  async deletePublic(id: string) {
+    this.published.delete(id);
+  }
+}
+
+/** Approves everything and remembers the bytes it was shown, by media id. */
+class RecordingModerator {
+  checked = new Map<string, Uint8Array>();
+  async check(image: { bytes: Uint8Array; key: string }) {
+    this.checked.set(image.key.replace('uploads/', ''), image.bytes);
+    return { approved: true, labels: [] };
+  }
+}
+
+describe('Worker correctness (e2e)', () => {
+  let app: INestApplication;
+  let worker: TestingModule;
+  let prisma: InstanceType<typeof PrismaService>;
+  let dispatcher: InstanceType<typeof Dispatcher>;
+  let venueId: string;
+  let tagId: string;
+  const identity = new RecordingIdentityAdmin();
+  const bucket = new FakeBucket();
+  const moderator = new RecordingModerator();
+  const server = () => app.getHttpServer();
+
+  async function relay() {
+    const r = worker.get(OutboxRelay);
+    for (let i = 0; i < 20 && (await r.relayBatch()) > 0; i++);
+  }
+
+  let signIns = 0;
+  async function person(name: string): Promise<Person> {
+    signIns += 1;
+    const { body } = await request(server())
+      .post('/local-auth/token')
+      .set('x-forwarded-for', `198.18.${Math.floor(signIns / 250)}.${signIns % 250}`)
+      .send({ email: `${randomUUID()}@example.com` })
+      .expect(200);
+    const auth = { authorization: `Bearer ${body.idToken}` };
+    await request(server()).get('/v1/me').set(auth).expect(200);
+    await request(server())
+      .post('/v1/onboarding/date-of-birth')
+      .set(auth)
+      .send({ dateOfBirth: '1990-03-03' })
+      .expect(200);
+    const username = `w${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    await request(server())
+      .put('/v1/me/profile')
+      .set(auth)
+      .send({ displayName: name, username })
+      .expect(200);
+    const me = await request(server()).get('/v1/me').set(auth);
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: me.body.id } });
+    return { auth, username, id: user.id, sub: user.cognitoSub };
+  }
+
+  async function event(host: Auth, overrides: Record<string, unknown> = {}) {
+    const { body: draft } = await request(server())
+      .post('/v1/events')
+      .set(host)
+      .send({
+        title: `Worker check ${randomUUID().slice(0, 8)}`,
+        description: 'Coffee and a walk along the Bow.',
+        venueId,
+        startsAt: new Date(Date.now() + 3 * DAY).toISOString(),
+        durationMinutes: 120,
+        minSpots: 1,
+        maxSpots: 20,
+        visibility: 'open',
+        locationReveal: 'public',
+        tagIds: [tagId],
+        repeat: 'none',
+        ...overrides,
+      })
+      .expect(201);
+    const { body } = await request(server())
+      .post(`/v1/events/${draft.id}/publish`)
+      .set(host)
+      .expect(200);
+    return body as { id: string; slug: string };
+  }
+
+  function envelope<T extends OutboxMessageType>(
+    type: T,
+    payload: OutboxMessages[T],
+    id = uuidv7(),
+  ): Envelope<T> {
+    return {
+      id,
+      type,
+      aggregateType: 'test',
+      aggregateId: randomUUID(),
+      payload,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
+  const notices = (userId: string, kind: string) =>
+    prisma.notification.count({ where: { userId, kind } });
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+    worker = await Test.createTestingModule({ imports: [WorkerModule] })
+      .overrideProvider(IDENTITY_ADMIN)
+      .useValue(identity)
+      .overrideProvider(MEDIA_STORAGE)
+      .useValue(bucket)
+      .overrideProvider(IMAGE_MODERATOR)
+      .useValue(moderator)
+      .compile();
+    await worker.init();
+    prisma = app.get(PrismaService);
+    dispatcher = worker.get(Dispatcher);
+    const tag = await prisma.tag.findFirstOrThrow({ where: { slug: 'board-games' } });
+    tagId = tag.id;
+    const city = await prisma.city.findUniqueOrThrow({ where: { slug: 'calgary' } });
+    venueId = uuidv7();
+    await prisma.$executeRaw`
+      INSERT INTO venues (id, name, address, city_id, location, google_place_id)
+      VALUES (${venueId}::uuid, 'Worker Test Hall', '4 Test Rd NE', ${city.id}::uuid,
+              ST_SetSRID(ST_MakePoint(-114.06, 51.05), 4326)::geography, ${`test:${venueId}`})`;
+  });
+
+  afterAll(async () => {
+    await worker.close();
+    await app.close();
+  });
+
+  // WRK-3: atomic claim ------------------------------------------------------------
+
+  it('WRK-3: the same message delivered twice at once is handled once', async () => {
+    const p = await person('Warned Once');
+    const e = envelope('notifications.warning', { userId: p.id });
+    const results = await Promise.allSettled([dispatcher.dispatch(e), dispatcher.dispatch(e)]);
+    expect(await notices(p.id, 'warning')).toBe(1);
+    // The loser either saw it done or was told to come back later.
+    for (const r of results) {
+      if (r.status === 'rejected') expect(r.reason).toBeInstanceOf(MessageInProgress);
+    }
+    // A later redelivery is skipped quietly.
+    await dispatcher.dispatch(e);
+    expect(await notices(p.id, 'warning')).toBe(1);
+  });
+
+  it('WRK-3: a claim left by a worker that died is taken over; a fresh one is not', async () => {
+    const p = await person('Claim Check');
+    const stale = envelope('notifications.warning', { userId: p.id });
+    await prisma.processedMessage.create({
+      data: {
+        id: stale.id,
+        type: stale.type,
+        done: false,
+        processedAt: new Date(Date.now() - 20 * 60_000),
+      },
+    });
+    await dispatcher.dispatch(stale);
+    expect(await notices(p.id, 'warning')).toBe(1);
+    const row = await prisma.processedMessage.findUniqueOrThrow({ where: { id: stale.id } });
+    expect(row.done).toBe(true);
+
+    const busy = envelope('notifications.warning', { userId: p.id });
+    await prisma.processedMessage.create({ data: { id: busy.id, type: busy.type, done: false } });
+    await expect(dispatcher.dispatch(busy)).rejects.toBeInstanceOf(MessageInProgress);
+  });
+
+  it('WRK-3: handling a message again after a failure tells nobody twice', async () => {
+    const host = await person('Cancelling Host');
+    const a = await person('Guest A');
+    const b = await person('Guest B');
+    const ev = await event(host.auth);
+    for (const g of [a, b]) {
+      await request(server())
+        .post(`/v1/events/${ev.id}/participation`)
+        .set(g.auth)
+        .send({})
+        .expect(200);
+    }
+    await relay();
+    const cancelled = envelope('notifications.event_cancelled', { eventId: ev.id });
+    await prisma.event.update({ where: { id: ev.id }, data: { status: 'cancelled_by_host' } });
+    await dispatcher.dispatch(cancelled);
+    // As if the first run failed after telling both guests and released its claim.
+    await prisma.processedMessage.delete({ where: { id: cancelled.id } });
+    await dispatcher.dispatch(cancelled);
+    expect(await notices(a.id, 'event_cancelled')).toBe(1);
+    expect(await notices(b.id, 'event_cancelled')).toBe(1);
+  });
+
+  it('WRK-3: an approval that was since cancelled sends nothing', async () => {
+    const host = await person('Approving Host');
+    const guest = await person('Changed Mind');
+    const ev = await event(host.auth, { visibility: 'approval' });
+    await request(server())
+      .post(`/v1/events/${ev.id}/participation`)
+      .set(guest.auth)
+      .send({})
+      .expect(200);
+    const p = await prisma.participation.findFirstOrThrow({
+      where: { eventId: ev.id, userId: guest.id },
+    });
+    await prisma.participation.update({ where: { id: p.id }, data: { status: 'cancelled' } });
+    await dispatcher.dispatch(
+      envelope('notifications.participation_decided', { participationId: p.id, approved: true }),
+    );
+    expect(await notices(guest.id, 'request_approved')).toBe(0);
+  });
+
+  // WRK-11: vanished rows ------------------------------------------------------------
+
+  it('WRK-11: a message about a row that is gone is a no-op, not a retry', async () => {
+    await expect(
+      dispatcher.dispatch(
+        envelope('notifications.participation_joined', { participationId: uuidv7() }),
+      ),
+    ).resolves.toBeUndefined();
+    await expect(
+      dispatcher.dispatch(
+        envelope('notifications.event_changed', { eventId: uuidv7(), changed: [] }),
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  // WRK-7: identity deletion checks the database ------------------------------------
+
+  it('WRK-7: a message cannot delete the sign-in of a live account', async () => {
+    const victim = await person('Still Here');
+    identity.deleted = [];
+    // Names the live account itself.
+    await dispatcher.dispatch(
+      envelope('identity.user_deleted', { userId: victim.id, cognitoUsername: victim.sub }),
+    );
+    // Pairs a genuinely deleted account with the victim's username.
+    const leaver = await person('Really Leaving');
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(leaver.auth)
+      .send({ confirm: true })
+      .expect(204);
+    await dispatcher.dispatch(
+      envelope('identity.user_deleted', { userId: leaver.id, cognitoUsername: victim.sub }),
+    );
+    await dispatcher.dispatch(
+      envelope('identity.user_rejected_underage', {
+        userId: uuidv7(),
+        cognitoUsername: victim.sub,
+      }),
+    );
+    expect(identity.deleted).toEqual([]);
+
+    // The real deletion message still goes through (other queued rows may too).
+    await relay();
+    expect(identity.deleted).toContain(leaver.sub);
+    expect(identity.deleted).not.toContain(victim.sub);
+  });
+
+  it('WRK-7: an under-18 sign-up is removed from the identity provider', async () => {
+    identity.deleted = [];
+    signIns += 1;
+    const { body } = await request(server())
+      .post('/local-auth/token')
+      .set('x-forwarded-for', `198.19.0.${signIns % 250}`)
+      .send({ email: `${randomUUID()}@example.com` })
+      .expect(200);
+    const auth = { authorization: `Bearer ${body.idToken}` };
+    const me = await request(server()).get('/v1/me').set(auth).expect(200);
+    const sub = (await prisma.user.findUniqueOrThrow({ where: { id: me.body.id } })).cognitoSub;
+    const young = new Date(Date.now() - 15 * 365 * DAY).toISOString().slice(0, 10);
+    await request(server())
+      .post('/v1/onboarding/date-of-birth')
+      .set(auth)
+      .send({ dateOfBirth: young })
+      .expect(200);
+    await relay();
+    expect(identity.deleted).toContain(sub);
+  });
+
+  // WRK-14: failed outbox rows -------------------------------------------------------
+
+  it('WRK-14: outbox rows that gave up are purged after 30 days', async () => {
+    const make = (daysAgo: number) =>
+      prisma.outboxMessage.create({
+        data: {
+          messageType: 'notifications.warning',
+          aggregateType: 'user',
+          aggregateId: randomUUID(),
+          payload: { userId: randomUUID() },
+          attempts: MAX_ATTEMPTS,
+          createdAt: new Date(Date.now() - daysAgo * DAY),
+        },
+      });
+    const old = await make(31);
+    const recent = await make(2);
+    await worker.get(Housekeeping).run();
+    expect(await prisma.outboxMessage.findUnique({ where: { id: old.id } })).toBeNull();
+    expect(await prisma.outboxMessage.findUnique({ where: { id: recent.id } })).not.toBeNull();
+    await prisma.outboxMessage.delete({ where: { id: recent.id } });
+  });
+
+  // WRK-8: media pipeline ------------------------------------------------------------
+
+  /** A JPEG's structure with an EXIF block that has a location in it. */
+  function jpegWithExif() {
+    const seg = (marker: number, body: string) => {
+      const b = [...Buffer.from(body, 'latin1')];
+      return [0xff, marker, (b.length + 2) >> 8, (b.length + 2) & 0xff, ...b];
+    };
+    return new Uint8Array([
+      0xff,
+      0xd8,
+      ...seg(0xe0, 'JFIF\0\x01\x01\0\0\x01\0\x01\0\0'),
+      ...seg(0xe1, 'Exif\0\0GPSLatitude 51.0447'),
+      ...seg(0xda, '\x01\x01\0\0\x3f\0'),
+      0x12,
+      0x34,
+      0xff,
+      0xd9,
+    ]);
+  }
+
+  async function pendingMedia(
+    ownerId: string,
+    mime: 'image/jpeg' | 'image/png',
+    bytes: Uint8Array,
+  ) {
+    const id = uuidv7();
+    await prisma.media.create({
+      data: {
+        id,
+        ownerId,
+        purpose: 'avatar',
+        mime,
+        byteSize: bytes.length,
+        s3Key: `uploads/${id}`,
+        moderationStatus: 'pending',
+      },
+    });
+    bucket.uploads.set(id, bytes);
+    return id;
+  }
+
+  it('WRK-8: a photo is published without its EXIF, as the exact bytes that were checked', async () => {
+    const owner = await person('Photo Owner');
+    const id = await pendingMedia(owner.id, 'image/jpeg', jpegWithExif());
+    await dispatcher.dispatch(envelope('platform.media_moderate', { mediaId: id }));
+    const media = await prisma.media.findUniqueOrThrow({ where: { id } });
+    expect(media.moderationStatus).toBe('approved');
+    const published = bucket.published.get(id)!;
+    expect(Buffer.from(published).toString('latin1')).not.toContain('GPSLatitude');
+    expect(published[0]).toBe(0xff);
+    expect(moderator.checked.get(id)).toEqual(published);
+    expect(bucket.uploads.has(id)).toBe(false);
+  });
+
+  it('WRK-8: a file that is not what it claims to be is rejected and never published', async () => {
+    const owner = await person('Wrong Type');
+    const fake = new Uint8Array(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
+    const id = await pendingMedia(owner.id, 'image/jpeg', fake);
+    await dispatcher.dispatch(envelope('platform.media_moderate', { mediaId: id }));
+    expect((await prisma.media.findUniqueOrThrow({ where: { id } })).moderationStatus).toBe(
+      'rejected',
+    );
+    expect(bucket.published.has(id)).toBe(false);
+    expect(moderator.checked.has(id)).toBe(false);
+  });
+
+  it('WRK-8: WebP is no longer accepted for upload', async () => {
+    const p = await person('WebP Uploader');
+    await request(server())
+      .post('/v1/media')
+      .set(p.auth)
+      .send({ purpose: 'avatar', contentType: 'image/webp', byteSize: 1000 })
+      .expect(400);
+  });
+
+  it('WRK-8: a photo stuck in moderation for a day is rejected', async () => {
+    const owner = await person('Stuck Photo');
+    const id = await pendingMedia(owner.id, 'image/jpeg', jpegWithExif());
+    await prisma.$executeRaw`UPDATE media SET updated_at = now() - interval '2 days' WHERE id = ${id}::uuid`;
+    await worker.get(Housekeeping).run();
+    expect((await prisma.media.findUniqueOrThrow({ where: { id } })).moderationStatus).toBe(
+      'rejected',
+    );
+  });
+});
