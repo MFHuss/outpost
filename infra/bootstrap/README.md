@@ -2,8 +2,11 @@
 
 Run once per AWS account (`outpost-dev`, `outpost-staging`, `outpost-prod`) with your own IAM Identity Center credentials. It creates:
 
-- the **Terraform state bucket** for that account (versioned, SSE-S3 encrypted, public access blocked, TLS-only policy, `prevent_destroy`);
-- the **GitHub Actions OIDC provider** and two roles, `outpost-<env>-github-plan` and `outpost-<env>-github-apply` (see [`modules/github-oidc`](../modules/github-oidc/)).
+- the **Terraform state bucket** for that account (versioned, encrypted with its own KMS key, public access blocked, TLS-only policy, `prevent_destroy`);
+- the **GitHub Actions OIDC provider**, the role `outpost-<env>-github-apply`, in dev also `outpost-<env>-github-plan`, and the **permissions boundary** that every app role carries (see [`modules/github-oidc`](../modules/github-oidc/));
+- a **CloudTrail trail** and a **GuardDuty detector** (see [`modules/account-security`](../modules/account-security/)). Set `security_alert_email` to be told about findings.
+
+Apply bootstrap before the environment: environment roles cannot be created without the boundary. Re-apply it whenever `modules/github-oidc` changes, because CI cannot.
 
 ## Why local state first
 
@@ -42,7 +45,7 @@ Later runs in an account: `terraform init -reconfigure -backend-config=backend.h
 
 ## After bootstrap
 
-- Put `github_plan_role_arn` in the GitHub repository variable `AWS_PLAN_ROLE_ARN` (this turns on the plan job in `.github/workflows/terraform.yml`).
+- dev only: put `github_plan_role_arn` in the GitHub repository variable `AWS_PLAN_ROLE_ARN` (this turns on the plan job in `.github/workflows/terraform.yml`).
 - Create GitHub environments `dev`, `staging`, `prod`, each restricted to the `main` branch, with required reviewers on staging and prod. Put `github_apply_role_arn` in each environment's `AWS_APPLY_ROLE_ARN` variable.
 - Use `backend_hcl` for `envs/<env>/backend.hcl`.
 

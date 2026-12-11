@@ -22,3 +22,8 @@ output "availability_zones" {
   description = "AZs in use."
   value       = local.azs
 }
+
+output "flow_log_role_permissions_boundary" {
+  description = "Boundary on the flow log role."
+  value       = aws_iam_role.flow.permissions_boundary
+}

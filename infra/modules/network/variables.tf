@@ -30,3 +30,15 @@ variable "enable_s3_gateway_endpoint" {
   type        = bool
   default     = true
 }
+
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary for the roles this module creates. Required in AWS: the CI apply role cannot create a role without it (ADR 0025)."
+  type        = string
+  default     = null
+}
+
+variable "flow_log_retention_days" {
+  description = "CloudWatch retention for VPC Flow Logs."
+  type        = number
+  default     = 30
+}
