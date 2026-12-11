@@ -17,9 +17,9 @@ jobs:
     name: build, lint, typecheck, test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -38,7 +38,7 @@ jobs:
             || (echo "::error::packages/api-client/openapi.json is stale. Run 'pnpm --filter @outpost/api openapi' and commit it." && exit 1)
       - name: Storybook builds
         run: pnpm --filter @outpost/web build-storybook --quiet
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: storybook-static
           path: apps/web/storybook-static
@@ -61,9 +61,9 @@ jobs:
     env:
       DATABASE_URL: postgresql://outpost:outpost@localhost:5432/outpost
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -91,6 +91,21 @@ jobs:
           if [ "$granted" != f ]; then
             echo "::error::outpost_app can read _prisma_migrations."; exit 1
           fi
+          if psql "$app_url" -c 'DELETE FROM audit_log' 2> /dev/null; then
+            echo "::error::outpost_app can delete audit rows."; exit 1
+          fi
+          # Read-only role: reads work, writes do not.
+          psql "$DATABASE_URL" -c "ALTER ROLE outpost_readonly PASSWORD 'outpost_readonly'"
+          ro_url=postgresql://outpost_readonly:outpost_readonly@localhost:5432/outpost
+          psql "$ro_url" -c 'SELECT count(*) FROM users' > /dev/null
+          if psql "$ro_url" -c 'DELETE FROM users' 2> /dev/null; then
+            echo "::error::outpost_readonly can write."; exit 1
+          fi
+          # Migration role: can create a table, and the other roles get access.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'SET ROLE outpost_migrate; CREATE TABLE role_check (id int)'
+          psql "$app_url" -v ON_ERROR_STOP=1 -c 'INSERT INTO role_check VALUES (1)'
+          psql "$ro_url" -v ON_ERROR_STOP=1 -c 'SELECT * FROM role_check'
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'DROP TABLE role_check'
       - name: Prisma schema matches the migrations
         working-directory: apps/api
         run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
@@ -105,15 +120,15 @@ jobs:
     name: Prose lint (Vale)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
           # package.json has packageManager: pnpm, which makes setup-node try to cache
           # with pnpm. This job never installs pnpm.
           package-manager-cache: false
       - run: node scripts/extract-copy.mjs
-      - uses: errata-ai/vale-action@v2
+      - uses: errata-ai/vale-action@85f9f7f2c5f449ac0ae5b66662961bae3f77ca6a # v2.1.2
         with:
           files: .vale-out
           fail_on_error: true
@@ -126,10 +141,10 @@ jobs:
       contents: read
       pull-requests: read # gitleaks lists the PR's commits
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -137,12 +152,14 @@ jobs:
     name: API image (linux/arm64)
     runs-on: ubuntu-latest
     needs: [checks, api-e2e]
+    # Emulated arm64 builds are slow, so only for what can be deployed.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/checkout@v5
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build the API image (deploy.yml pushes it to ECR)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: apps/api/Dockerfile
@@ -153,7 +170,7 @@ jobs:
           cache-from: type=gha,scope=api-runtime
           cache-to: type=gha,mode=max,scope=api-runtime
       - name: Build the migration image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: apps/api/Dockerfile

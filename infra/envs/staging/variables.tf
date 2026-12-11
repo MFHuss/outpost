@@ -78,7 +78,7 @@ variable "apple_identity_provider" {
 }
 
 variable "certificate_arn" {
-  description = "ACM certificate for the API domain. null serves HTTP only."
+  description = "ACM certificate for the API domain. Required outside dev."
   type        = string
   default     = null
 }
@@ -102,9 +102,9 @@ variable "map_tiles_cors_origins" {
 }
 
 variable "enable_waf" {
-  description = "Attach AWS WAF to the ALB (availability in ca-west-1 UNVERIFIED)."
+  description = "Attach AWS WAF to the ALB. null: on in staging and prod, off in dev (availability in ca-west-1 UNVERIFIED)."
   type        = bool
-  default     = false
+  default     = null
 }
 
 variable "alert_email" {
@@ -127,6 +127,12 @@ variable "email_from" {
 
 variable "ops_email" {
   description = "Inbox for operator alerts such as new reports (needs email_from). null: alerts are only logged."
+  type        = string
+  default     = null
+}
+
+variable "api_domain_name" {
+  description = "Domain of the API, covered by certificate_arn. Required outside dev."
   type        = string
   default     = null
 }

@@ -1,0 +1,7 @@
+# Files that run with cloud credentials or define who can get them. With
+# "Require review from Code Owners" on (infra/README.md, Settings to make by
+# hand), a change here needs the owner's review.
+/.github/          @MFHuss
+/scripts/deploy/   @MFHuss
+/infra/            @MFHuss
+/apps/api/Dockerfile @MFHuss

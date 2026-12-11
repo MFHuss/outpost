@@ -33,6 +33,7 @@ module "outpost" {
 
   cors_origins    = var.cors_origins
   certificate_arn = var.certificate_arn
+  api_domain_name = var.api_domain_name
   enable_waf      = var.enable_waf
 
   db_auth                = var.db_auth

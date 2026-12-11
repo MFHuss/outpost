@@ -1,0 +1,8 @@
+# Checkov settings for infra/ (run by .github/workflows/terraform.yml).
+# Every skipped check needs a reason.
+directory:
+  - infra
+framework:
+  - terraform
+compact: true
+quiet: true

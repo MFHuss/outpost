@@ -71,3 +71,20 @@ variable "apple" {
   })
   default = null
 }
+
+variable "refresh_token_validity_days" {
+  description = "How long a sign-in lasts without signing in again (ADR 0025)."
+  type        = number
+  default     = 14
+}
+
+variable "threat_protection_mode" {
+  description = "Cognito threat protection: OFF, AUDIT or ENFORCED. Anything but OFF moves the pool to the Plus tier, which is billed per active user (UNVERIFIED price)."
+  type        = string
+  default     = "OFF"
+
+  validation {
+    condition     = contains(["OFF", "AUDIT", "ENFORCED"], var.threat_protection_mode)
+    error_message = "threat_protection_mode must be OFF, AUDIT or ENFORCED."
+  }
+}
