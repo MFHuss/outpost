@@ -32,6 +32,7 @@ import {
   SECURITY_EVENT_LEVEL,
   SECURITY_EVENTS,
   SecurityEventsModule,
+  scrubPersonal,
   serializeErr,
 } from './logging.js';
 
@@ -162,6 +163,22 @@ class ProbeController {
     return {};
   }
 
+  @Get('keys')
+  @Public()
+  keys() {
+    this.logger.info(
+      {
+        inviteLinkToken: 'LINK-TOKEN',
+        fullName: 'Jane Q Public',
+        displayName: 'jqp-display',
+        row: { cognitoUsername: 'cognito-user-1', clientSecret: 'x-secret', queueName: 'queue-a' },
+        modelName: 'Person',
+      },
+      'keys',
+    );
+    return {};
+  }
+
   @Get('worker-style')
   @Public()
   workerStyle() {
@@ -223,7 +240,7 @@ describe('request logs end to end (SOC-APP-08, SOC-APP-09)', () => {
     class TestModule {}
 
     const moduleRef = await Test.createTestingModule({ imports: [TestModule] }).compile();
-    app = moduleRef.createNestApplication({ bufferLogs: true });
+    app = moduleRef.createNestApplication({ bufferLogs: true, rawBody: true });
     app.useLogger(app.get(Logger));
     await app.init();
   });
@@ -291,5 +308,82 @@ describe('request logs end to end (SOC-APP-08, SOC-APP-09)', () => {
     expect(text).toContain('/push-tokens/[redacted]');
     expect(text).toContain('job1');
     expect(text).toContain('Record not found');
+  });
+
+  it('redacts personal keys by name, not only the ones listed', async () => {
+    written.length = 0;
+    await request(app.getHttpServer()).get('/keys').expect(200);
+    const text = written.join('\n');
+    for (const secret of [
+      'LINK-TOKEN',
+      'Jane Q Public',
+      'jqp-display',
+      'cognito-user-1',
+      'x-secret',
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+    // Not personal, so still there for operations.
+    expect(text).toContain('queue-a');
+    expect(text).toContain('Person');
+  });
+
+  it('does not log body-parser 4xx errors (413, 415) at error', async () => {
+    const http = app.getHttpServer();
+    written.length = 0;
+    await request(http)
+      .post('/echo')
+      .set('content-type', 'application/json')
+      .send(JSON.stringify({ pad: 'x'.repeat(200_000) }))
+      .expect(413);
+    await request(http)
+      .post('/echo')
+      .set('content-type', 'application/json')
+      .set('content-encoding', 'foo')
+      .send('{}')
+      .expect(415);
+    // Body parsing runs before any guard, so anyone can send these. Nest maps
+    // them to an HttpException (platform-express 12.6.3 and later, the locked
+    // version); an older platform-express logs each one at error through
+    // ExceptionsHandler, so this test guards against a downgrade.
+    for (const line of records()) expect(line.level as number).toBeLessThan(50);
+  });
+
+  it('records the caller address as clientIp', async () => {
+    written.length = 0;
+    await request(app.getHttpServer()).get('/missing').expect(404);
+    const line = records().find((r) => r.req);
+    expect(line?.clientIp).toBeTruthy();
+    expect(JSON.stringify(line)).not.toContain('remoteAddress');
+  });
+});
+
+describe('scrubbing helpers (SOC-APP-09)', () => {
+  it('scrubPersonal covers keys by pattern and leaves other fields alone', () => {
+    const out = scrubPersonal({
+      inviteLinkToken: 'a',
+      fullName: 'b',
+      displayName: 'c',
+      cognitoUsername: 'd',
+      contactEmail: 'e',
+      nested: { list: [{ pushToken: 'f', modelName: 'User' }] },
+      queueName: 'q',
+    });
+    expect(out).toEqual({
+      inviteLinkToken: '[redacted]',
+      fullName: '[redacted]',
+      displayName: '[redacted]',
+      cognitoUsername: '[redacted]',
+      contactEmail: '[redacted]',
+      nested: { list: [{ pushToken: '[redacted]', modelName: 'User' }] },
+      queueName: 'q',
+    });
+  });
+
+  it('blanks email addresses in error messages of any kind', () => {
+    const err = new Error('Email address is not verified: person@example.ca (SES)');
+    const out = JSON.stringify(serializeErr(err));
+    expect(out).not.toContain('person@example.ca');
+    expect(out).toContain('[email]');
   });
 });

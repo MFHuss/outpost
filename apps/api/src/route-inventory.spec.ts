@@ -34,12 +34,15 @@ function override<T>(key: string, handler: Target, controller: Target): T | unde
     T | undefined;
 }
 
-function joinPath(...parts: (string | string[] | undefined)[]): string {
-  const segments = parts
-    .flatMap((part) => (Array.isArray(part) ? part.slice(0, 1) : [part ?? '']))
-    .flatMap((part) => part.split('/'))
-    .filter(Boolean);
-  return `/${segments.join('/')}`;
+/** Every full path a controller prefix and a handler path can make (either may list several). */
+export function joinPaths(
+  prefix: string | string[] | undefined,
+  sub: string | string[] | undefined,
+): string[] {
+  const list = (p: string | string[] | undefined) => (Array.isArray(p) ? p : [p ?? '']);
+  return list(prefix).flatMap((a) =>
+    list(sub).map((b) => `/${[...a.split('/'), ...b.split('/')].filter(Boolean).join('/')}`),
+  );
 }
 
 interface Route {
@@ -98,14 +101,19 @@ async function currentRoutes(): Promise<Route[]> {
           if (typeof handler !== 'function') continue;
           const method = Reflect.getMetadata(METHOD_METADATA, handler) as number | undefined;
           if (method === undefined) continue;
-          const path = joinPath(prefix, Reflect.getMetadata(PATH_METADATA, handler) as string);
+          const paths = joinPaths(
+            prefix,
+            Reflect.getMetadata(PATH_METADATA, handler) as string | string[],
+          );
           const { access, problems } = describeAccess(handler, controller);
           const note = controller === LocalAuthController ? ' [only when AUTH_MODE=local]' : '';
-          routes.push({
-            key: `${RequestMethod[method]} ${path}`,
-            access: access + note,
-            problems: problems.map((p) => `${RequestMethod[method]} ${path} ${p}`),
-          });
+          for (const path of paths) {
+            routes.push({
+              key: `${RequestMethod[method]} ${path}`,
+              access: access + note,
+              problems: problems.map((p) => `${RequestMethod[method]} ${path} ${p}`),
+            });
+          }
         }
       }
     }
@@ -158,4 +166,12 @@ describe('route authorization inventory (SOC-APP-15)', () => {
     const problems = (await currentRoutes()).flatMap((r) => r.problems);
     expect(problems).toEqual([]);
   }, 60_000);
+});
+
+describe('joinPaths', () => {
+  it('lists every path of a route declared with several', () => {
+    expect(joinPaths('v1/events', ['a', 'b/c'])).toEqual(['/v1/events/a', '/v1/events/b/c']);
+    expect(joinPaths(['x', 'y'], undefined)).toEqual(['/x', '/y']);
+    expect(joinPaths('health', '/')).toEqual(['/health']);
+  });
 });

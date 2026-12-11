@@ -26,19 +26,20 @@ const user = who.startsWith('@')
     )?.user
   : await prisma.user.findUnique({ where: { email: who } });
 if (!user || user.status !== 'active') {
-  console.error(`No active account for ${who}`);
+  // No echo of the argument: it is an email address, and this output reaches the logs.
+  console.error('No active account matches that email address or username');
   process.exit(1);
 }
 
 const revoke = flag === '--revoke';
-await prisma.$transaction(async (tx) => {
-  if (revoke) await tx.userRole.deleteMany({ where: { userId: user.id, role: role as Role } });
-  else
-    await tx.userRole.upsert({
-      where: { userId_role: { userId: user.id, role: role as Role } },
-      update: {},
-      create: { userId: user.id, role: role as Role },
-    });
+// Only a real change is audited and logged: revoking a role nobody held, or
+// granting one already held, writes nothing.
+const changed = await prisma.$transaction(async (tx) => {
+  const key = { userId_role: { userId: user.id, role: role as Role } };
+  const held = (await tx.userRole.findUnique({ where: key })) !== null;
+  if (held === !revoke) return false;
+  if (revoke) await tx.userRole.delete({ where: key });
+  else await tx.userRole.create({ data: { userId: user.id, role: role as Role } });
   await tx.auditLogEntry.create({
     data: {
       action: revoke ? 'role.revoked' : 'role.granted',
@@ -47,12 +48,19 @@ await prisma.$transaction(async (tx) => {
       metadata: { role, via: 'cli' },
     },
   });
+  return true;
 });
-logSecurityEvent(cliLogger(), revoke ? SECURITY_EVENTS.roleRevoked : SECURITY_EVENTS.roleGranted, {
-  userId: user.id,
-  role,
-  via: 'cli',
-});
+if (changed) {
+  logSecurityEvent(
+    cliLogger(),
+    revoke ? SECURITY_EVENTS.roleRevoked : SECURITY_EVENTS.roleGranted,
+    { userId: user.id, role, via: 'cli' },
+  );
+}
 // The event above is the log record; this line is for the operator's terminal.
-console.warn(`${revoke ? 'Revoked' : 'Granted'} ${role} ${revoke ? 'from' : 'to'} user ${user.id}`);
+console.warn(
+  changed
+    ? `${revoke ? 'Revoked' : 'Granted'} ${role} ${revoke ? 'from' : 'to'} user ${user.id}`
+    : `No change: user ${user.id} ${revoke ? 'did not hold' : 'already holds'} ${role}`,
+);
 await prisma.$disconnect();

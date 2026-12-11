@@ -119,6 +119,11 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 - **Do:** link the privacy notice and terms from sign-up, settings and the web footer; add a privacy contact (address from SOC-ORG-08); prepare the email template for notifying people of a breach (wording in [runbooks/breach-notification.md](runbooks/breach-notification.md#notice-to-affected-people)), following the copy rules (no em dashes).
 - **Done when:** links shipped on web and mobile; template in the email package. Rows: P1.1, P6.6, P8.1.
 
+### SOC-APP-25 (P2): Count refused tokens against the rate limit
+- **Why:** `AuthGuard` runs before the throttler (the throttler keys on the user the guard loads, T01), so a request with an invalid token is refused before it is counted. Each one writes two log lines (the `auth.token_invalid` event and the request line) and costs a signature check, with no limit. Requests that match no route or fail body parsing are equally uncounted. Found in the review of PR #42 (2026-12-11).
+- **Do:** count refusals by client address, either by incrementing the throttler's storage from `AuthGuard` before it throws (a small per-address bucket such as 30 a minute, then 429) or by a second throttler guard ahead of `AuthGuard` that keys on the address alone and only for requests that carry a token. Test that the 31st bad token from one address in a minute gets 429, and that a different address and a valid token are unaffected. Consider a WAF rate rule as the cheaper layer.
+- **Done when:** that test exists. Rows: CC6.1, CC7.2.
+
 ### SOC-APP-20 (P2): Vercel configuration as evidence
 - **Do:** pin the web functions' region to the closest available to Calgary (Vercel region list UNVERIFIED; no Canadian region known), confirm Vercel's own Git deployments are off, record the project's environment variable names (not values) and team members in the access review, and decide whether to add a log drain with retention.
 - **Done when:** the settings are recorded in the vendor register and access review. Rows: CC6.2, CC9.2.

@@ -1,5 +1,6 @@
 import { Global, Injectable, Module } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
+import type { IncomingMessage } from 'node:http';
 import pino from 'pino';
 import type { Env } from '../config/env.js';
 
@@ -116,6 +117,46 @@ export const REDACT_PATHS: string[] = [
   ...PERSONAL_KEYS.flatMap((key) => [key, `*.${key}`, `*.*.${key}`, `*.*.*.${key}`]),
 ];
 
+/**
+ * Keys whose values are personal data or secrets, by name rather than by exact
+ * path, so a new field such as `inviteLinkToken` or `cognitoUsername` is
+ * covered without anyone remembering to list it: anything ending in email,
+ * token, password, secret, address or date of birth; a person's name
+ * (`name`, `fullName`, `displayName`, `firstName`, `lastName`, `username` and
+ * `*Username`); and a bare `invite`. Deliberately not `*Name` in general:
+ * `modelName` or `queueName` are not personal.
+ */
+export const PERSONAL_KEY =
+  /(email|token|password|secret|address|dateofbirth|birthdate)$|^(invite|name|username)$|(full|display|first|last|user)name$/i;
+
+const SKIPPED_KEYS = new Set(['req', 'res', 'err', 'error']);
+
+/**
+ * Pino `formatters.log`: copies the logged object with the value of every
+ * personal key replaced, to five levels deep. Errors, requests and responses
+ * are left to their own serializers. Plain objects and arrays only.
+ */
+export function scrubPersonal(value: unknown, depth = 0): unknown {
+  if (depth > 5 || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => scrubPersonal(item, depth + 1));
+  const proto = Object.getPrototypeOf(value) as unknown;
+  if (proto !== Object.prototype && proto !== null) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (depth === 0 && SKIPPED_KEYS.has(key)) out[key] = item;
+    else if (PERSONAL_KEY.test(key)) out[key] = '[redacted]';
+    else out[key] = scrubPersonal(item, depth + 1);
+  }
+  return out;
+}
+
+const EMAIL_IN_TEXT = /[^\s@<>"',;()[\]]+@[^\s@<>"',;()[\]]+\.[^\s@<>"',;()[\]]+/g;
+
+/** Blanks anything that looks like an email address in free text. */
+export function scrubEmails(text: string): string {
+  return text.replace(EMAIL_IN_TEXT, '[email]');
+}
+
 /** Removes what must not be logged from a request URL: the query string and path tokens. */
 export function sanitizeUrl(url: string | undefined): string | undefined {
   if (!url) return url;
@@ -165,6 +206,9 @@ export function serializeErr(err: unknown): unknown {
     // The stack repeats the full message on its first line.
     out.stack = undefined;
   }
+  // Provider errors (SES, Expo, S3) can name the recipient or the object.
+  if (typeof out.message === 'string') out.message = scrubEmails(out.message);
+  if (typeof out.stack === 'string') out.stack = scrubEmails(out.stack);
   return out;
 }
 
@@ -198,6 +242,14 @@ export function pinoHttpOptions(env: Pick<Env, 'LOG_LEVEL'>, prettyLogs: boolean
   return {
     level: env.LOG_LEVEL,
     redact: { paths: REDACT_PATHS, censor: '[redacted]' },
+    formatters: {
+      log: (object: Record<string, unknown>) => scrubPersonal(object) as Record<string, unknown>,
+    },
+    // The caller's address, for security investigations (failed sign-ins,
+    // refused staff actions). `req.ip` honours the trusted proxy hops, so behind
+    // the load balancer it is the caller, not the balancer. The standard
+    // `remoteAddress` and `remotePort` fields are not logged.
+    customProps: (req: IncomingMessage & { ip?: string }) => ({ clientIp: req.ip }),
     serializers: { req: serializeReq, err: serializeErr },
     customLogLevel: requestLogLevel,
     transport: prettyLogs ? { target: 'pino-pretty' } : undefined,
