@@ -38,6 +38,8 @@ export function EventMap({ events, styleUrl }: { events: MapEvent[]; styleUrl: s
         import('pmtiles'),
       ]);
       if (disposed || !container.current) return;
+      // Copied there by scripts/copy-maplibre-worker.mjs.
+      maplibre.setWorkerUrl('/maplibre/maplibre-gl-worker.mjs');
       // Self-hosted Protomaps tiles use pmtiles:// sources (design-system.md).
       maplibre.addProtocol('pmtiles', new Protocol().tile);
 

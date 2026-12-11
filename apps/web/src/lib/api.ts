@@ -2,13 +2,14 @@ import 'server-only';
 import { cookies } from 'next/headers';
 import { createApiClient, type ApiError } from '@outpost/api-client';
 import { env } from './env';
-import { ID_TOKEN_COOKIE } from './session';
+import { bearerToken, cookieNames, secondsUntilExpiry } from './session';
 
 /** API client for server components and server actions, signed in as the current user. */
 export async function serverApi() {
-  const token = (await cookies()).get(ID_TOKEN_COOKIE)?.value;
+  const { API_URL, APP_URL, API_TOKEN_USE } = env();
+  const token = bearerToken(await cookies(), APP_URL, API_TOKEN_USE);
   return createApiClient({
-    baseUrl: env().API_URL,
+    baseUrl: API_URL,
     getToken: () => token,
     fetch: (input) => fetch(input, { cache: 'no-store' }),
   });
@@ -24,8 +25,10 @@ export function errorKey(error: unknown): string {
   return code ? `errors.api.${code}` : 'errors.generic';
 }
 
+/** An unexpired session cookie. The API still verifies the token on every call. */
 export async function hasSession(): Promise<boolean> {
-  return (await cookies()).has(ID_TOKEN_COOKIE);
+  const token = (await cookies()).get(cookieNames(env().APP_URL).idToken)?.value;
+  return !!token && secondsUntilExpiry(token) > 0;
 }
 
 /** The signed-in, fully onboarded person, or null. */

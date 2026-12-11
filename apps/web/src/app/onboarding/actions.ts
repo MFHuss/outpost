@@ -1,10 +1,9 @@
 'use server';
 
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { ageWaitlistSchema, dateOfBirthSchema, profileSetupSchema } from '@outpost/validation';
 import { errorCode, serverApi } from '@/lib/api';
-import { ID_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from '@/lib/session';
+import { endSession } from '@/lib/end-session';
 
 /** Error values are i18n keys; the form translates them. */
 export interface FormState {
@@ -33,9 +32,7 @@ export async function submitDateOfBirth(_prev: FormState, formData: FormData): P
 
   if (data.status === 'not_yet') {
     // The API has removed the account; drop the session with it.
-    const jar = await cookies();
-    jar.delete(ID_TOKEN_COOKIE);
-    jar.delete(REFRESH_TOKEN_COOKIE);
+    await endSession();
     redirect('/onboarding/not-yet');
   }
   redirect('/onboarding/profile');

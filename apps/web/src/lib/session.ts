@@ -1,31 +1,49 @@
-// Web session handling (ADR 0016): tokens live only in httpOnly cookies set by
-// the Next.js server. Browser JavaScript never sees them; server components and
-// server actions attach the ID token when they call the API.
+// Web session handling (ADR 0016, ADR 0027): tokens live only in httpOnly cookies
+// set by the Next.js server. Browser JavaScript never sees them; server components
+// and server actions attach the token when they call the API.
 
-export const ID_TOKEN_COOKIE = 'op_id';
-export const REFRESH_TOKEN_COOKIE = 'op_rt';
-export const OAUTH_STATE_COOKIE = 'op_oauth';
-/** Where to go after sign-in and onboarding, e.g. the event page someone was on. */
-export const NEXT_PATH_COOKIE = 'op_next';
-
-/** Only same-site paths, so the cookie can't send people to another site. */
-export function safeNextPath(value: string | null | undefined): string | null {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) {
-    return null;
-  }
-  return value.slice(0, 500);
+/** True when the app is served over https, which is every deployed environment. */
+export function isSecureUrl(appUrl: string): boolean {
+  return appUrl.startsWith('https://');
 }
 
-export function nextPathCookie(path: string, appUrl: string): SessionCookie {
+/**
+ * Cookie names. On https they carry the `__Host-` prefix, so the browser only
+ * accepts them with Secure, Path=/ and no Domain: another subdomain can't plant
+ * or overwrite them. Plain http (a developer's machine) can't use the prefix.
+ */
+export function cookieNames(appUrl: string) {
+  const prefix = isSecureUrl(appUrl) ? '__Host-' : '';
   return {
-    name: NEXT_PATH_COOKIE,
-    value: path,
-    httpOnly: true,
-    secure: appUrl.startsWith('https://'),
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 60 * 60,
+    idToken: `${prefix}op_id`,
+    /** Only set when the API is sent access tokens (API_TOKEN_USE=access). */
+    accessToken: `${prefix}op_at`,
+    refreshToken: `${prefix}op_rt`,
+    /** Where to go after sign-in and onboarding, e.g. the event page someone was on. */
+    nextPath: `${prefix}op_next`,
   };
+}
+
+/** The sign-in state cookie is only ever sent here. */
+export const OAUTH_COOKIE_PATH = '/auth/callback';
+
+/**
+ * One cookie per sign-in attempt, so two tabs don't overwrite each other. It is
+ * limited to the callback path, which rules out `__Host-`; `__Secure-` still
+ * requires https. Returns null for a `state` that isn't one of ours.
+ */
+export function oauthCookieName(state: string, appUrl: string): string | null {
+  if (!/^[\w-]{16,64}$/.test(state)) return null;
+  return `${isSecureUrl(appUrl) ? '__Secure-' : ''}op_oauth_${state}`;
+}
+
+/** Only same-site paths, so the value can't send people to another site. */
+export function safeNextPath(value: string | null | undefined): string | null {
+  if (!value || !value.startsWith('/') || value.startsWith('//')) return null;
+  // Browsers drop tabs and newlines from URLs and read "\" as "/", so either
+  // could turn a path into another host.
+  if (value.includes('\\') || [...value].some((c) => c.charCodeAt(0) < 32)) return null;
+  return value.slice(0, 500);
 }
 
 export interface SessionCookie {
@@ -40,8 +58,39 @@ export interface SessionCookie {
 
 const REFRESH_TOKEN_MAX_AGE = 30 * 24 * 60 * 60;
 
-function secure(appUrl: string): boolean {
-  return appUrl.startsWith('https://');
+function sessionCookie(
+  name: string,
+  value: string,
+  maxAge: number,
+  appUrl: string,
+  path = '/',
+): SessionCookie {
+  return {
+    name,
+    value,
+    httpOnly: true,
+    secure: isSecureUrl(appUrl),
+    sameSite: 'lax',
+    path,
+    maxAge,
+  };
+}
+
+/**
+ * Removes a cookie. Use this, never `cookies.delete(name)`: that sends no Secure
+ * attribute, and browsers ignore such a Set-Cookie for a `__Host-` name, which
+ * would leave the person signed in.
+ */
+export function expiredCookie(name: string, appUrl: string, path = '/'): SessionCookie {
+  return sessionCookie(name, '', 0, appUrl, path);
+}
+
+/** The cookies that make up a session, all expired. */
+export function expiredSessionCookies(appUrl: string): SessionCookie[] {
+  const names = cookieNames(appUrl);
+  return [names.idToken, names.accessToken, names.refreshToken].map((name) =>
+    expiredCookie(name, appUrl),
+  );
 }
 
 /** Seconds until the token's `exp`, read without verification (the API verifies). */
@@ -54,38 +103,49 @@ export function secondsUntilExpiry(jwt: string, now = Date.now()): number {
   }
 }
 
+function tokenCookie(name: string, token: string, appUrl: string): SessionCookie {
+  return sessionCookie(name, token, Math.max(secondsUntilExpiry(token), 0), appUrl);
+}
+
 export function idTokenCookie(token: string, appUrl: string): SessionCookie {
-  return {
-    name: ID_TOKEN_COOKIE,
-    value: token,
-    httpOnly: true,
-    secure: secure(appUrl),
-    sameSite: 'lax',
-    path: '/',
-    maxAge: Math.max(secondsUntilExpiry(token), 0),
-  };
+  return tokenCookie(cookieNames(appUrl).idToken, token, appUrl);
 }
 
 export function refreshTokenCookie(token: string, appUrl: string): SessionCookie {
-  return {
-    name: REFRESH_TOKEN_COOKIE,
-    value: token,
-    httpOnly: true,
-    secure: secure(appUrl),
-    sameSite: 'lax',
-    path: '/',
-    maxAge: REFRESH_TOKEN_MAX_AGE,
-  };
+  return sessionCookie(cookieNames(appUrl).refreshToken, token, REFRESH_TOKEN_MAX_AGE, appUrl);
 }
 
-export function oauthStateCookie(value: string, appUrl: string): SessionCookie {
-  return {
-    name: OAUTH_STATE_COOKIE,
-    value,
-    httpOnly: true,
-    secure: secure(appUrl),
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 10 * 60,
-  };
+/** The cookies for a fresh token response. */
+export function tokenCookies(
+  tokens: { id_token: string; access_token?: string; refresh_token?: string },
+  appUrl: string,
+  apiTokenUse: string | undefined,
+): SessionCookie[] {
+  const cookies = [idTokenCookie(tokens.id_token, appUrl)];
+  if (apiTokenUse === 'access' && tokens.access_token) {
+    cookies.push(tokenCookie(cookieNames(appUrl).accessToken, tokens.access_token, appUrl));
+  }
+  if (tokens.refresh_token) cookies.push(refreshTokenCookie(tokens.refresh_token, appUrl));
+  return cookies;
+}
+
+/**
+ * The bearer token for API calls. The API takes the ID token today (ADR 0016);
+ * API_TOKEN_USE=access switches to the access token if the API moves to those.
+ */
+export function bearerToken(
+  jar: { get(name: string): { value: string } | undefined },
+  appUrl: string,
+  apiTokenUse: string | undefined,
+): string | undefined {
+  const names = cookieNames(appUrl);
+  return jar.get(apiTokenUse === 'access' ? names.accessToken : names.idToken)?.value;
+}
+
+export function nextPathCookie(path: string, appUrl: string): SessionCookie {
+  return sessionCookie(cookieNames(appUrl).nextPath, path, 60 * 60, appUrl);
+}
+
+export function oauthStateCookie(name: string, value: string, appUrl: string): SessionCookie {
+  return sessionCookie(name, value, 10 * 60, appUrl, OAUTH_COOKIE_PATH);
 }

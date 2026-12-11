@@ -22,6 +22,7 @@ import { deleteAnnouncement } from '@/app/(app)/social-actions';
 import { hasSession, serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
 import { shortDateTime } from '@/lib/format';
+import { safeExternalHref } from '@/lib/safe-href';
 import { CommunityList, friendsLine } from '../community-card';
 import { AnnouncementForm } from './announcement-form';
 import { getCommunity, isHostRole } from './data';
@@ -94,6 +95,7 @@ export default async function CommunityPage({ params }: Props) {
     hosting ||
     (c.memberListVisibility === 'members' && member);
   const pageUrl = new URL(`/c/${c.slug}`, env().APP_URL).toString();
+  const chatHref = safeExternalHref(c.chatLink);
 
   return (
     <article className="flex flex-col gap-8">
@@ -201,9 +203,9 @@ export default async function CommunityPage({ params }: Props) {
         </ul>
       )}
 
-      {c.chatLink && (
+      {chatHref && (
         <a
-          href={c.chatLink}
+          href={chatHref}
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-center gap-3 self-start rounded-lg bg-surface px-5 py-4 font-semibold text-text shadow-card hover:bg-surface-muted"

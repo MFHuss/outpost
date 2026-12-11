@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { authorizeUrl, createPkce, type IdentityProvider } from '@/lib/cognito';
 import { env } from '@/lib/env';
-import { nextPathCookie, oauthStateCookie, safeNextPath } from '@/lib/session';
+import { nextPathCookie, oauthCookieName, oauthStateCookie, safeNextPath } from '@/lib/session';
 
 const PROVIDERS: Record<string, IdentityProvider> = { google: 'Google', apple: 'SignInWithApple' };
 
@@ -20,7 +20,7 @@ export function GET(request: NextRequest) {
     return remember(NextResponse.redirect(new URL('/auth/local', APP_URL)));
   }
 
-  const { verifier, challenge, state } = createPkce();
+  const { verifier, challenge, state, nonce } = createPkce();
   const provider = PROVIDERS[request.nextUrl.searchParams.get('with') ?? ''];
   const response = NextResponse.redirect(
     authorizeUrl({
@@ -28,10 +28,13 @@ export function GET(request: NextRequest) {
       clientId: COGNITO_CLIENT_ID!,
       redirectUri: new URL('/auth/callback', APP_URL).toString(),
       state,
+      nonce,
       challenge,
       provider,
     }),
   );
-  response.cookies.set(oauthStateCookie(JSON.stringify({ state, verifier }), APP_URL));
+  const cookieName = oauthCookieName(state, APP_URL)!;
+  const saved = JSON.stringify({ state, verifier, nonce });
+  response.cookies.set(oauthStateCookie(cookieName, saved, APP_URL));
   return remember(response);
 }

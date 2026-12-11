@@ -83,7 +83,7 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
 - [ ] OQ-5: Which tables does account deletion keep, and for how long (reports, moderation actions, audit log, past hosted events)? Since 2026-12-11 (T07) the kept tables and the reason for each are listed in `ACCOUNT_DELETION_COVERAGE` (`apps/api/src/identity/account.ts`), checked by a test against the schema. The retention periods are still open.
 - [ ] OQ-6: Confirm WAF on by default in staging and prod (proposed in [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)); still check WAF exists in ca-west-1.
 - [ ] OQ-7: Fahad to make the GitHub and AWS settings in the [checklist](../infra/README.md#settings-to-make-by-hand) (environment rules, code owner review). Confirm the scoped apply role ([ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)).
-- [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens?
+- [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens? (2026-12-11: the web can send either, `API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md).)
 - [ ] OQ-9: Are usernames permanent after onboarding, and which names are reserved?
 
 ## Resolved

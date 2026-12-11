@@ -1,10 +1,9 @@
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { FormError } from '@/components/fields';
 import { LinkButton } from '@/components/link-button';
 import { Wordmark } from '@/components/wordmark';
-import { ID_TOKEN_COOKIE } from '@/lib/session';
+import { hasSession } from '@/lib/api';
 
 /** Screen 1.1. */
 export default async function WelcomePage({
@@ -12,7 +11,7 @@ export default async function WelcomePage({
 }: {
   searchParams: Promise<{ signIn?: string }>;
 }) {
-  if ((await cookies()).has(ID_TOKEN_COOKIE)) redirect('/onboarding');
+  if (await hasSession()) redirect('/onboarding');
   const { signIn } = await searchParams;
   const error =
     signIn === 'failed'

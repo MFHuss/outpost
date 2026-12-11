@@ -6,6 +6,7 @@ pnpm-lock.yaml
 **/.next/
 **/generated/
 **/storybook-static/
+**/public/maplibre/
 **/.vale
 .vale-out/
 **/src/schema.ts

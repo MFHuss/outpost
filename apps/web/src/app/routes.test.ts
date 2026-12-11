@@ -1,0 +1,215 @@
+// The route handlers and the sign-out server helper, run as Next.js would call them.
+import { NextRequest } from 'next/server';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CLIENT_ID, POOL_ID, signedIdToken, trustTestKey } from '../test/tokens';
+
+const jar = vi.hoisted(() => ({
+  values: new Map<string, string>(),
+  written: [] as { name: string; value: string; maxAge: number; secure: boolean }[],
+}));
+vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    get: (name: string) => {
+      const value = jar.values.get(name);
+      return value === undefined ? undefined : { name, value };
+    },
+    set: (cookie: (typeof jar.written)[number]) => jar.written.push(cookie),
+  }),
+}));
+
+const APP = 'https://outpost.example';
+const AUTH = 'https://auth.outpost.example';
+
+beforeAll(() => {
+  Object.assign(process.env, {
+    API_URL: 'https://api.outpost.example',
+    APP_URL: APP,
+    AUTH_MODE: 'cognito',
+    COGNITO_DOMAIN: AUTH,
+    COGNITO_CLIENT_ID: CLIENT_ID,
+    COGNITO_USER_POOL_ID: POOL_ID,
+  });
+  trustTestKey();
+});
+
+const calls: { url: string; body: string }[] = [];
+let respond: () => Response;
+
+beforeEach(() => {
+  calls.length = 0;
+  jar.values.clear();
+  jar.written.length = 0;
+  respond = () => new Response(null, { status: 200 });
+  vi.stubGlobal('fetch', async (input: URL | Request | string, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    calls.push({ url, body: String(init?.body ?? '') });
+    return respond();
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function post(path: string, headers: Record<string, string>, body?: string) {
+  return new NextRequest(new URL(path, APP), { method: 'POST', headers, body });
+}
+
+describe('sign-in and callback', () => {
+  async function startSignIn() {
+    const { GET } = await import('./auth/sign-in/route');
+    const response = GET(new NextRequest(`${APP}/auth/sign-in`));
+    const authorize = new URL(response.headers.get('location')!);
+    const state = authorize.searchParams.get('state')!;
+    const cookie = response.cookies.get(`__Secure-op_oauth_${state}`)!;
+    return { state, cookie, nonce: authorize.searchParams.get('nonce')! };
+  }
+
+  async function callback(state: string, cookie: { name: string; value: string }) {
+    const { GET } = await import('./auth/callback/route');
+    const request = new NextRequest(`${APP}/auth/callback?code=c0de&state=${state}`, {
+      headers: { cookie: `${cookie.name}=${encodeURIComponent(cookie.value)}` },
+    });
+    return GET(request);
+  }
+
+  it('limits the state cookie to the callback path, one per attempt', async () => {
+    const a = await startSignIn();
+    const b = await startSignIn();
+    expect(a.cookie.name).not.toBe(b.cookie.name);
+    expect(a.cookie).toMatchObject({ path: '/auth/callback', secure: true, httpOnly: true });
+  });
+
+  it('starts a session when the ID token carries our nonce', async () => {
+    const { state, nonce, cookie } = await startSignIn();
+    const idToken = signedIdToken({ nonce });
+    respond = () => Response.json({ id_token: idToken, access_token: 'a', refresh_token: 'rt' });
+    const response = await callback(state, cookie);
+    expect(response.headers.get('location')).toBe(`${APP}/onboarding`);
+    expect(response.cookies.get('__Host-op_id')?.value).toBe(idToken);
+    expect(response.cookies.get('__Host-op_rt')?.value).toBe('rt');
+    expect(response.cookies.get(cookie.name)?.value).toBe('');
+  });
+
+  it.each([
+    ['carries another nonce', () => signedIdToken({ nonce: 'someone-elses' })],
+    ['is not signed by the pool', () => signedIdToken({}, { forged: true })],
+  ])('sets no session when the ID token %s', async (_name, token) => {
+    const { state, cookie } = await startSignIn();
+    respond = () => Response.json({ id_token: token(), refresh_token: 'rt' });
+    const response = await callback(state, cookie);
+    expect(response.headers.get('location')).toBe(`${APP}/?signIn=failed`);
+    expect(response.cookies.get('__Host-op_id')).toBeUndefined();
+    expect(response.cookies.get('__Host-op_rt')).toBeUndefined();
+  });
+
+  it('fails without the matching state cookie', async () => {
+    const a = await startSignIn();
+    const b = await startSignIn();
+    const response = await callback(a.state, b.cookie);
+    expect(response.headers.get('location')).toBe(`${APP}/?signIn=failed`);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('sign-out', () => {
+  const signOut = async (origin: string) => {
+    const { POST } = await import('./auth/sign-out/route');
+    return POST(post('/auth/sign-out', { origin, cookie: '__Host-op_rt=rt' }));
+  };
+
+  it('revokes the refresh token and clears the cookies', async () => {
+    const response = await signOut(APP);
+    expect(calls).toEqual([
+      { url: `${AUTH}/oauth2/revoke`, body: `token=rt&client_id=${CLIENT_ID}` },
+    ]);
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toContain(`${AUTH}/logout`);
+    const cleared = response.headers.getSetCookie().join('\n');
+    expect(cleared).toMatch(/__Host-op_id=;[^\n]*Secure/i);
+    expect(cleared).toMatch(/__Host-op_rt=;[^\n]*Secure/i);
+  });
+
+  it('still signs out when Cognito cannot be reached', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    respond = () => new Response(null, { status: 503 });
+    expect((await signOut(APP)).status).toBe(303);
+  });
+
+  it('refuses another site', async () => {
+    expect((await signOut('https://evil.example')).status).toBe(403);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('revokes from server actions too (account deletion)', async () => {
+    jar.values.set('__Host-op_rt', 'rt');
+    const { endSession } = await import('../lib/end-session');
+    await endSession();
+    expect(calls.map((c) => c.url)).toEqual([`${AUTH}/oauth2/revoke`]);
+    expect(jar.written.map((c) => [c.name, c.maxAge, c.secure])).toEqual([
+      ['__Host-op_id', 0, true],
+      ['__Host-op_at', 0, true],
+      ['__Host-op_rt', 0, true],
+    ]);
+  });
+});
+
+describe('JSON route handlers', () => {
+  const json = { 'content-type': 'application/json' };
+  const evil = { ...json, origin: 'https://evil.example' };
+  const params = { params: Promise.resolve({ id: 'm1' }) };
+
+  it('refuse requests from other sites without calling the API', async () => {
+    const media = await import('./api/media/route');
+    const complete = await import('./api/media/[id]/complete/route');
+    const venues = await import('./api/venues/search/route');
+    const responses = [
+      await media.POST(post('/api/media', evil, '{}')),
+      await complete.POST(post('/api/media/m1/complete', evil), params),
+      await venues.POST(post('/api/venues/search', evil, '{"placeId":"p"}')),
+    ];
+    expect(responses.map((r) => r.status)).toEqual([403, 403, 403]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('refuse bodies that are not JSON objects', async () => {
+    const media = await import('./api/media/route');
+    const venues = await import('./api/venues/search/route');
+    const text = { origin: APP, 'content-type': 'text/plain' };
+    const responses = [
+      await media.POST(post('/api/media', text, '{}')),
+      await media.POST(post('/api/media', { ...json, origin: APP }, 'not json')),
+      await venues.POST(post('/api/venues/search', { ...json, origin: APP }, '{}')),
+    ];
+    expect(responses.map((r) => r.status)).toEqual([400, 400, 400]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('forward our own requests', async () => {
+    respond = () => Response.json({ mediaId: 'm1', uploadUrl: 'https://upload.example' });
+    const media = await import('./api/media/route');
+    const response = await media.POST(post('/api/media', { ...json, origin: APP }, '{}'));
+    expect(response.status).toBe(200);
+    expect(calls[0]?.url).toBe('https://api.outpost.example/v1/media');
+  });
+});
+
+describe('calendar download', () => {
+  async function download(slug: string) {
+    const { GET } = await import('./(app)/e/[slug]/calendar.ics/route');
+    return GET(new NextRequest(`${APP}/e/x/calendar.ics`), {
+      params: Promise.resolve({ slug }),
+    });
+  }
+
+  it('names the file after the event', async () => {
+    respond = () => new Response('BEGIN:VCALENDAR');
+    const response = await download('pancakes-k3m9qa');
+    expect(response.headers.get('content-disposition')).toBe(
+      'attachment; filename="pancakes-k3m9qa.ics"',
+    );
+  });
+
+  it('refuses anything that is not a slug', async () => {
+    const response = await download('x"; filename="evil.exe');
+    expect(response.status).toBe(404);
+    expect(calls).toHaveLength(0);
+  });
+});

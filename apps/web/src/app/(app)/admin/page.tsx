@@ -4,6 +4,7 @@ import { t, type MessageKey } from '@outpost/i18n';
 import { ActionButton } from '@/components/action-button';
 import { currentMe, serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
+import { safeNextPath } from '@/lib/session';
 import { decideTagRequest } from '../social-actions';
 import { ReportActions } from './report-actions';
 import { UserLookup } from './user-lookup';
@@ -102,9 +103,9 @@ async function ReportsQueue() {
             <span className="text-xs font-semibold tracking-wide text-text-muted uppercase">
               {t(`admin.target.${r.targetType}` as MessageKey)}
             </span>
-            {r.target.link ? (
+            {safeNextPath(r.target.link) ? (
               <Link
-                href={r.target.link}
+                href={safeNextPath(r.target.link)!}
                 className="text-lg font-bold text-text underline-offset-4 hover:underline"
               >
                 {r.target.label}

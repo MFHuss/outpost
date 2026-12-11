@@ -2,7 +2,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { exchangeCode } from '@/lib/cognito';
 import { env } from '@/lib/env';
-import { idTokenCookie, OAUTH_STATE_COOKIE, refreshTokenCookie } from '@/lib/session';
+import { verifyIdToken } from '@/lib/id-token';
+import { expiredCookie, OAUTH_COOKIE_PATH, oauthCookieName, tokenCookies } from '@/lib/session';
 
 function sameString(a: string, b: string): boolean {
   const x = Buffer.from(a);
@@ -11,24 +12,24 @@ function sameString(a: string, b: string): boolean {
 }
 
 export async function GET(request: NextRequest) {
-  const { APP_URL, COGNITO_DOMAIN, COGNITO_CLIENT_ID } = env();
-  const failed = NextResponse.redirect(new URL('/?signIn=failed', APP_URL));
-  failed.cookies.delete(OAUTH_STATE_COOKIE);
-
+  const { APP_URL, COGNITO_DOMAIN, COGNITO_CLIENT_ID, COGNITO_USER_POOL_ID, API_TOKEN_USE } = env();
   const code = request.nextUrl.searchParams.get('code');
   const state = request.nextUrl.searchParams.get('state');
-  const stored = request.cookies.get(OAUTH_STATE_COOKIE)?.value;
-  if (!code || !state || !stored) return failed;
+  const cookieName = state ? oauthCookieName(state, APP_URL) : null;
+  // The state cookie is single use, whether sign-in worked or not.
+  const finish = (response: NextResponse) => {
+    if (cookieName) response.cookies.set(expiredCookie(cookieName, APP_URL, OAUTH_COOKIE_PATH));
+    return response;
+  };
+  const failed = () => finish(NextResponse.redirect(new URL('/?signIn=failed', APP_URL)));
 
-  let saved: { state: string; verifier: string };
-  try {
-    saved = JSON.parse(stored);
-  } catch {
-    return failed;
-  }
-  if (!sameString(saved.state, state)) return failed;
+  const stored = cookieName ? request.cookies.get(cookieName)?.value : undefined;
+  if (!code || !state || !stored) return failed();
 
   try {
+    const saved = JSON.parse(stored) as { state: string; verifier: string; nonce: string };
+    if (!sameString(saved.state, state)) return failed();
+
     const tokens = await exchangeCode({
       domain: COGNITO_DOMAIN!,
       clientId: COGNITO_CLIENT_ID!,
@@ -36,14 +37,17 @@ export async function GET(request: NextRequest) {
       code,
       verifier: saved.verifier,
     });
+    await verifyIdToken(tokens.id_token, {
+      userPoolId: COGNITO_USER_POOL_ID!,
+      clientId: COGNITO_CLIENT_ID!,
+      nonce: saved.nonce,
+    });
     const response = NextResponse.redirect(new URL('/onboarding', APP_URL));
-    response.cookies.delete(OAUTH_STATE_COOKIE);
-    response.cookies.set(idTokenCookie(tokens.id_token, APP_URL));
-    if (tokens.refresh_token) {
-      response.cookies.set(refreshTokenCookie(tokens.refresh_token, APP_URL));
+    for (const cookie of tokenCookies(tokens, APP_URL, API_TOKEN_USE)) {
+      response.cookies.set(cookie);
     }
-    return response;
+    return finish(response);
   } catch {
-    return failed;
+    return failed();
   }
 }
