@@ -1,6 +1,6 @@
 # ADR 0034: Payment provider behind an interface, an in-memory fake, and stripe-mock in CI
 
-- **Status:** Proposed (2026-12-11)
+- **Status:** Accepted (Fahad accepted it on 2026-12-11)
 - **Date:** 2026-12-11
 - **Related:** [ADR 0005](0005-payments-model.md), [ADR 0006](0006-async-and-scheduling.md)
 

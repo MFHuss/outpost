@@ -1349,7 +1349,7 @@ export interface components {
             /** @enum {string} */
             purpose: "avatar" | "event_cover" | "community_cover";
             /** @enum {string} */
-            contentType: "image/jpeg" | "image/png" | "image/webp";
+            contentType: "image/jpeg" | "image/png";
             byteSize: number;
         };
         UploadTicketDto: {

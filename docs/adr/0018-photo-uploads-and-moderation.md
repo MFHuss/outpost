@@ -3,6 +3,7 @@
 - **Status:** Accepted (Fahad accepted the proposals on 2026-12-11)
 - **Date:** 2026-09-30
 - **Refines:** [ADR 0003](0003-backend-stack.md) and [ADR 0012](0012-workers-on-fargate.md)
+- **Superseded in part by:** [ADR 0029](0029-photo-checks-in-the-worker.md) (allowed types, the copy to `public/`, the blocking rule)
 
 ## Context
 

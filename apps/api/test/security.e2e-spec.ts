@@ -402,6 +402,7 @@ describe('Security review fixes (e2e)', () => {
       'payment_method_id',
       'payment_account_id',
       'transaction_id',
+      'message_id',
     ]);
     const columns = await prisma.$queryRaw<{ table_name: string; column_name: string }[]>`
       SELECT table_name, column_name FROM information_schema.columns

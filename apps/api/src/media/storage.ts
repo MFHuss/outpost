@@ -1,6 +1,6 @@
 import {
-  CopyObjectCommand,
   DeleteObjectCommand,
+  GetObjectCommand,
   HeadObjectCommand,
   NotFound,
   PutObjectCommand,
@@ -12,13 +12,18 @@ import type { Env } from '../config/env.js';
 /**
  * Object layout in the media bucket:
  *   uploads/<media id>          what the browser uploads; never served
- *   public/<media id>.<ext>     copied here once moderation approves it
+ *   public/<media id>.<ext>     the checked, metadata-free bytes, once approved
  * Only `public/` is readable (CloudFront in AWS, an anonymous-read prefix locally).
  */
 export const uploadKey = (id: string) => `uploads/${id}`;
 export const publicKey = (id: string, mime: string) => `public/${id}.${extensionFor(mime)}`;
 
-export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+/**
+ * JPEG and PNG only (security review WRK-8): the worker checks and cleans
+ * these byte by byte, and Rekognition reads them (WebP it does not, UNVERIFIED).
+ * The web app re-encodes every photo to JPEG before upload.
+ */
+export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png'] as const;
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 
 export function extensionFor(mime: string): string {
@@ -70,18 +75,36 @@ export class MediaStorage {
     }
   }
 
-  async publish(id: string, mime: string): Promise<void> {
+  /**
+   * The upload's bytes, read once (WRK-8). The worker checks, cleans and
+   * moderates these bytes and publishes the same bytes, so a second PUT to the
+   * presigned URL after the check can't reach the public copy. `versionId` pins
+   * the object for a moderation call that reads it from S3 instead.
+   */
+  async readUpload(id: string): Promise<{ bytes: Uint8Array; versionId?: string } | null> {
+    try {
+      const res = await this.client.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: uploadKey(id) }),
+      );
+      if (!res.Body) return null;
+      return { bytes: await res.Body.transformToByteArray(), versionId: res.VersionId };
+    } catch (error) {
+      if ((error as { name?: string }).name === 'NoSuchKey') return null;
+      throw error;
+    }
+  }
+
+  /** Writes the approved, cleaned bytes to the public prefix. */
+  async putPublic(id: string, mime: string, bytes: Uint8Array): Promise<void> {
     await this.client.send(
-      new CopyObjectCommand({
+      new PutObjectCommand({
         Bucket: this.bucket,
-        CopySource: `${this.bucket}/${uploadKey(id)}`,
         Key: publicKey(id, mime),
+        Body: bytes,
         ContentType: mime,
         CacheControl: 'public, max-age=31536000, immutable',
-        MetadataDirective: 'REPLACE',
       }),
     );
-    await this.discardUpload(id);
   }
 
   async discardUpload(id: string): Promise<void> {

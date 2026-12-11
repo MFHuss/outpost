@@ -17,6 +17,7 @@ import type { Envelope } from '../src/outbox/messages.js';
 describe('OutboxRelay (e2e)', () => {
   const published: Envelope[] = [];
   let failNext = false;
+  let duringPublish: ((e: Envelope) => Promise<void>) | undefined;
   let relay: InstanceType<typeof OutboxRelay>;
   let prisma: InstanceType<typeof PrismaService>;
 
@@ -37,6 +38,7 @@ describe('OutboxRelay (e2e)', () => {
                 failNext = false;
                 throw new Error('queue unavailable');
               }
+              await duringPublish?.(e);
               published.push(e);
             },
           },
@@ -60,7 +62,7 @@ describe('OutboxRelay (e2e)', () => {
         messageType: 'identity.user_rejected_underage',
         aggregateType: 'user',
         aggregateId: randomUUID(),
-        payload: { cognitoUsername: 'someone' },
+        payload: { userId: randomUUID(), cognitoUsername: 'someone' },
       },
     });
   }
@@ -86,6 +88,37 @@ describe('OutboxRelay (e2e)', () => {
     });
 
     expect(await relay.relayBatch()).toBe(1);
+  });
+
+  it('publishes outside a transaction, so the row is not locked while it is sent (WRK-2)', async () => {
+    const row = await addMessage();
+    // Another connection can lock the row during the send: nothing holds it.
+    duringPublish = async (e) => {
+      await prisma.$queryRaw`SELECT id FROM outbox_messages WHERE id = ${e.id}::uuid FOR UPDATE NOWAIT`;
+    };
+    try {
+      expect(await relay.relayBatch()).toBe(1);
+    } finally {
+      duringPublish = undefined;
+    }
+    const after = await prisma.outboxMessage.findUniqueOrThrow({ where: { id: row.id } });
+    expect(after).toMatchObject({ attempts: 1, lockedUntil: null });
+    expect(after.publishedAt).not.toBeNull();
+  });
+
+  it('leaves a row another relay has leased, and takes it once the lease runs out (WRK-2)', async () => {
+    const row = await addMessage();
+    await prisma.outboxMessage.update({
+      where: { id: row.id },
+      data: { lockedUntil: new Date(Date.now() + 60_000) },
+    });
+    expect(await relay.relayBatch()).toBe(0);
+    await prisma.outboxMessage.update({
+      where: { id: row.id },
+      data: { lockedUntil: new Date(Date.now() - 1_000) },
+    });
+    expect(await relay.relayBatch()).toBe(1);
+    expect(published.at(-1)?.id).toBe(row.id);
   });
 
   it('stops retrying after the attempt limit', async () => {

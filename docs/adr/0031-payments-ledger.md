@@ -1,6 +1,6 @@
 # ADR 0031: The payments ledger: accounts, postings and database guarantees
 
-- **Status:** Proposed (2026-12-11)
+- **Status:** Accepted (Fahad accepted it on 2026-12-11)
 - **Date:** 2026-12-11
 - **Refines:** [payments.md](../architecture/payments.md#internal-ledger), [ADR 0014](0014-host-payout-timing.md)
 

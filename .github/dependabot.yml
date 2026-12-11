@@ -29,10 +29,17 @@ updates:
         update-types: [version-update:semver-major]
 
   # Base images in the API Dockerfile.
+  # The Node release there is pinned together with .nvmrc and the time zone
+  # data check (ADR 0035), and ci.yml fails when the two disagree. So a patch
+  # or minor bump proposed here needs .nvmrc changed in the same pull request,
+  # and a new Node major is planned work.
   - package-ecosystem: docker
     directory: /apps/api
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: node
+        update-types: [version-update:semver-major]
 
   # Provider versions in the Terraform lock files.
   - package-ecosystem: terraform
