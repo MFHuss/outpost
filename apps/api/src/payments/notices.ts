@@ -31,7 +31,7 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     subject: 'email.payment.holdFailed.subject',
     body: 'email.payment.holdFailed.body',
     to: 'attendee',
-    path: (s) => `/e/${s}/fix-card`,
+    path: (s) => `/e/${s}`,
   },
   hold_fix_expired: {
     kind: 'payment_spot_released',
@@ -80,7 +80,7 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     subject: 'email.payment.waitlistOffer.subject',
     body: 'email.payment.waitlistOffer.body',
     to: 'attendee',
-    path: (s) => `/e/${s}/offer`,
+    path: (s) => `/e/${s}`,
   },
   waitlist_offer_expired: {
     kind: 'waitlist_offer_expired',

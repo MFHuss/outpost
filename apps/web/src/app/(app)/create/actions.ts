@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation';
 import { eventInputSchema, eventUpdateSchema, zonedTimeToUtc } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
+import { centsFrom } from './price';
 
 const TZ = 'America/Edmonton';
 
@@ -48,6 +49,12 @@ function readForm(formData: FormData) {
     guestsCanInvite: get('guestsCanInvite') === 'true',
     // Only sent when the form offers a community choice.
     communityId: formData.has('communityId') ? get('communityId') || null : undefined,
+    // Only sent when the form shows an editable price (screen 5.4).
+    ...(formData.has('price') && {
+      priceCents: centsFrom(get('price')),
+      refundPolicy: get('refundPolicy') || undefined,
+      goNoGoHoursBefore: get('goNoGoHoursBefore') || undefined,
+    }),
   };
 }
 

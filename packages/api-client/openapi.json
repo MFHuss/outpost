@@ -3569,6 +3569,41 @@
         ]
       }
     },
+    "/v1/events/{id}/payment/me": {
+      "get": {
+        "operationId": "PaymentsController_mine",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPaymentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/v1/events/{id}/payment/cancel-preview": {
       "get": {
         "operationId": "PaymentsController_cancelPreview",
@@ -4426,6 +4461,22 @@
             "type": "number",
             "description": "What a person pays, fee included, in cents."
           },
+          "priceCents": {
+            "type": "number",
+            "description": "The host's part, in cents."
+          },
+          "serviceFeeCents": {
+            "type": "number",
+            "description": "Outpost's fee, in cents. Never refunded."
+          },
+          "refundPolicy": {
+            "type": "string",
+            "enum": [
+              "none",
+              "half",
+              "full_until_48h"
+            ]
+          },
           "currency": {
             "type": "string",
             "example": "CAD"
@@ -4439,6 +4490,9 @@
         },
         "required": [
           "allInCents",
+          "priceCents",
+          "serviceFeeCents",
+          "refundPolicy",
           "currency",
           "goNoGoAt"
         ]
@@ -5536,7 +5590,15 @@
               "community_request",
               "community_approved",
               "after_event",
-              "warning"
+              "warning",
+              "payment_hold_failed",
+              "payment_spot_released",
+              "payment_happening",
+              "payment_not_happening",
+              "payment_host_shortfall",
+              "payment_refunded",
+              "waitlist_offer",
+              "waitlist_offer_expired"
             ]
           },
           "payload": {
@@ -7083,6 +7145,85 @@
         },
         "required": [
           "paymentMethodId"
+        ]
+      },
+      "MyPaymentDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "going",
+              "waitlisted",
+              "cancelled",
+              "none"
+            ]
+          },
+          "paymentState": {
+            "type": "string",
+            "enum": [
+              "committed",
+              "hold_pending",
+              "held",
+              "hold_failed",
+              "captured",
+              "released",
+              "refund_pending",
+              "refunded",
+              "partially_refunded",
+              "capture_failed"
+            ],
+            "nullable": true
+          },
+          "amountCents": {
+            "type": "number",
+            "nullable": true,
+            "description": "The frozen all-in price."
+          },
+          "paymentMethodId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "holdFixBy": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "offerExpiresAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "waitlistPosition": {
+            "type": "number",
+            "nullable": true
+          },
+          "chargedCents": {
+            "type": "number",
+            "description": "Charged and not refunded."
+          },
+          "refundedCents": {
+            "type": "number"
+          },
+          "refundPendingCents": {
+            "type": "number",
+            "description": "Refunds sent or waiting for a refill."
+          },
+          "action": {
+            "description": "3-D Secure still to finish.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentActionDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "chargedCents",
+          "refundedCents",
+          "refundPendingCents"
         ]
       },
       "CancelPreviewDto": {

@@ -25,6 +25,7 @@ export type SummaryEvent = Prisma.EventGetPayload<{ include: typeof summaryInclu
 const VISIBLE_STATUSES: ViewerParticipationStatus[] = [
   'requested',
   'going',
+  'waitlisted',
   'declined',
   'cancelled',
   'attended',
@@ -105,6 +106,9 @@ export function toSummary(
       event.allInPriceCents > 0
         ? {
             allInCents: event.allInPriceCents,
+            priceCents: event.priceCents,
+            serviceFeeCents: event.allInPriceCents - event.priceCents,
+            refundPolicy: event.refundPolicy,
             currency: event.currency,
             goNoGoAt: event.goNoGoAt?.toISOString() ?? null,
           }

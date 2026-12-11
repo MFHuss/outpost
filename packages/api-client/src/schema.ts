@@ -1300,6 +1300,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/events/{id}/payment/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentsController_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/events/{id}/payment/cancel-preview": {
         parameters: {
             query?: never;
@@ -1630,6 +1646,12 @@ export interface components {
         PriceDto: {
             /** @description What a person pays, fee included, in cents. */
             allInCents: number;
+            /** @description The host's part, in cents. */
+            priceCents: number;
+            /** @description Outpost's fee, in cents. Never refunded. */
+            serviceFeeCents: number;
+            /** @enum {string} */
+            refundPolicy: "none" | "half" | "full_until_48h";
             /** @example CAD */
             currency: string;
             /**
@@ -1976,7 +1998,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning";
+            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired";
             payload: components["schemas"]["NotificationPayloadDto"];
             read: boolean;
             /** Format: date-time */
@@ -2404,6 +2426,28 @@ export interface components {
         FixCardBody: {
             /** Format: uuid */
             paymentMethodId: string;
+        };
+        MyPaymentDto: {
+            /** @enum {string} */
+            status: "going" | "waitlisted" | "cancelled" | "none";
+            /** @enum {string|null} */
+            paymentState?: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
+            /** @description The frozen all-in price. */
+            amountCents?: number | null;
+            /** Format: uuid */
+            paymentMethodId?: string | null;
+            /** Format: date-time */
+            holdFixBy?: string | null;
+            /** Format: date-time */
+            offerExpiresAt?: string | null;
+            waitlistPosition?: number | null;
+            /** @description Charged and not refunded. */
+            chargedCents: number;
+            refundedCents: number;
+            /** @description Refunds sent or waiting for a refill. */
+            refundPendingCents: number;
+            /** @description 3-D Secure still to finish. */
+            action?: components["schemas"]["PaymentActionDto"];
         };
         CancelPreviewDto: {
             /** @description What was charged (0 before go/no-go). */
@@ -4648,6 +4692,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParticipationResultDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPaymentDto"];
                 };
             };
         };

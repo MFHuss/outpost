@@ -183,8 +183,8 @@ export class Payouts {
     const base = this.env.APP_URL.replace(/\/$/, '');
     const url = await provider.createOnboardingLink(
       account.providerAccountId,
-      `${base}/settings/payouts?return=1`,
-      `${base}/settings/payouts?refresh=1`,
+      `${base}/you/settings/payouts?return=1`,
+      `${base}/you/settings/payouts?refresh=1`,
     );
     return { url };
   }

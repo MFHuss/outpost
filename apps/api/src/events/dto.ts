@@ -113,6 +113,11 @@ export class SpotsDto {
 /** Paid events only (M3). One all-in price; the fee is never added later (payments.md). */
 export class PriceDto {
   @ApiProperty({ description: 'What a person pays, fee included, in cents.' }) allInCents!: number;
+  @ApiProperty({ description: "The host's part, in cents." }) priceCents!: number;
+  @ApiProperty({ description: "Outpost's fee, in cents. Never refunded." })
+  serviceFeeCents!: number;
+  @ApiProperty({ enum: ['none', 'half', 'full_until_48h'] })
+  refundPolicy!: 'none' | 'half' | 'full_until_48h';
   @ApiProperty({ example: 'CAD' }) currency!: string;
   @ApiProperty({
     format: 'date-time',
