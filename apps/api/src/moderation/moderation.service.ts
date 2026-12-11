@@ -15,6 +15,7 @@ import type {
 } from '../generated/prisma/client.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import { PaidEvents } from '../payments/paid-events.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { MediaUrls } from '../media/media.js';
 import { MediaPurgeQueue } from '../media/purge.js';
@@ -38,6 +39,7 @@ export class ModerationService {
     private readonly jobs: JobScheduler,
     private readonly urls: MediaUrls,
     private readonly mediaPurge: MediaPurgeQueue,
+    private readonly paid: PaidEvents,
   ) {}
 
   private async targetExists(type: ReportTarget, id: string) {
@@ -297,9 +299,13 @@ export class ModerationService {
 
   private async removeContent(tx: Tx, type: ReportTarget, id: string, reason: string) {
     if (type === 'event') {
+      // The row lock every payment result is recorded under, before reading the status.
+      await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`;
       const e = await tx.event.findUnique({ where: { id } });
       await this.purgeCover(tx, e?.coverMediaId ?? null, { eventId: id });
       if (e && ['open', 'confirmed', 'draft'].includes(e.status)) {
+        // Holds released, charges dealt with, as when the host cancels.
+        if (e.status !== 'draft') await this.paid.onCancelled(tx, e);
         await tx.event.update({
           where: { id },
           data: {
@@ -371,6 +377,8 @@ export class ModerationService {
       },
     });
     for (const e of upcoming) {
+      // Holds released, charges dealt with, as when the host cancels.
+      await this.paid.onCancelled(tx, e);
       await tx.event.update({
         where: { id: e.id },
         data: {

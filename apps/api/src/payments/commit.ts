@@ -242,4 +242,35 @@ export class PaidCommit {
   leaveWaitlist(tx: Tx, participationId: string) {
     return this.waitlist.leave(tx, participationId);
   }
+
+  /**
+   * The person deleted their account (screen 9.8) while going to, or waiting
+   * for, a paid event that hasn't started. This cannot be refused, so unlike
+   * leaving it works at any point. Takes the event's row lock itself.
+   * - On the waitlist: they leave it.
+   * - Nothing charged yet (before go/no-go, or a hold or charge still on its
+   *   way after it): everything open is released and the spot offered on. A
+   *   capture still queued finds the person gone and charges nobody; a charge
+   *   already at the provider is recorded and refunded in full
+   *   (`Refunds.captureWithoutSpot`).
+   * - Already charged: as for anyone who leaves after go/no-go, the refund
+   *   policy applies (`Refunds.attendeeCancelled`).
+   */
+  async leaveOnAccountDeletion(tx: Tx, participationId: string) {
+    const ref = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
+    await tx.$queryRaw`SELECT id FROM events WHERE id = ${ref.eventId}::uuid FOR UPDATE`;
+    const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
+    if (part.status === 'waitlisted') {
+      await this.waitlist.leave(tx, part.id);
+      return;
+    }
+    if (part.status !== 'going') return;
+    const current = await this.engine.currentPayment(tx, part.id);
+    if (part.paymentState === 'captured' && current?.status === 'captured') {
+      await this.refunds.attendeeCancelled(tx, part.id);
+      return;
+    }
+    await this.engine.release(tx, part.id, { freeSpot: true });
+    await this.engine.spotOpened(tx, part.eventId);
+  }
 }
