@@ -44,6 +44,22 @@ export function iamPasswordProvider(
 }
 
 /**
+ * How long opening one connection may take, in both modes. `pg` waits forever
+ * by default, so a stalled TCP connect, or in IAM mode a credential lookup that
+ * hangs inside the password function, would hold a request (and the pool slot)
+ * until the load balancer gave up. Five seconds is far above a normal connect
+ * inside the VPC (milliseconds) and above the SDK's own metadata-endpoint
+ * timeouts (UNVERIFIED; about a second each), and short enough to fail a
+ * request and let the next one retry. It bounds the connection attempt only,
+ * not queries.
+ *
+ * No statement timeout is set on the pool: it would also apply to the
+ * housekeeping sweep and future export jobs, which can legitimately run long.
+ * The readiness probe bounds its own query (SOC-APP-12).
+ */
+export const CONNECTION_TIMEOUT_MS = 5_000;
+
+/**
  * The argument for `new PrismaPg(...)`: the connection URL in master mode, as
  * before; discrete fields and a password function in IAM mode. In IAM mode
  * there is no connection string, because a URL's fields override the explicit
@@ -53,8 +69,11 @@ export function poolConfigFor(
   env: Pick<Env, 'DB_AUTH' | 'databaseUrl'> & IamEnv,
   createSigner?: Parameters<typeof iamPasswordProvider>[1],
 ): PoolConfig {
-  if (env.DB_AUTH !== 'iam') return { connectionString: env.databaseUrl };
+  if (env.DB_AUTH !== 'iam') {
+    return { connectionString: env.databaseUrl, connectionTimeoutMillis: CONNECTION_TIMEOUT_MS };
+  }
   return {
+    connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
     host: env.DB_HOST,
     port: env.DB_PORT,
     database: env.DB_NAME,

@@ -1,5 +1,12 @@
 import { loadEnv } from '../config/env.js';
-import { iamPasswordProvider, poolConfigFor } from './database-connection.js';
+import { createServer, type Server } from 'node:net';
+import { Pool } from 'pg';
+import {
+  CONNECTION_TIMEOUT_MS,
+  iamPasswordProvider,
+  poolConfigFor,
+} from './database-connection.js';
+import { PrismaService } from './prisma.service.js';
 
 const signerOptions: unknown[] = [];
 let tokenCalls = 0;
@@ -40,7 +47,10 @@ describe('database connection (ADR 0022)', () => {
   it('master mode is the connection URL and nothing else, as before', () => {
     const env = loadEnv({ ...cognito, DATABASE_URL: 'postgresql://u:p@localhost:5432/db' });
     expect(env.DB_AUTH).toBe('master');
-    expect(poolConfigFor(env)).toEqual({ connectionString: 'postgresql://u:p@localhost:5432/db' });
+    expect(poolConfigFor(env)).toEqual({
+      connectionString: 'postgresql://u:p@localhost:5432/db',
+      connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
+    });
     expect(signerOptions).toHaveLength(0);
   });
 
@@ -54,6 +64,7 @@ describe('database connection (ADR 0022)', () => {
       ssl: { rejectUnauthorized: true },
     });
     expect(config.connectionString).toBeUndefined();
+    expect(config.connectionTimeoutMillis).toBe(CONNECTION_TIMEOUT_MS);
     expect(typeof config.password).toBe('function');
   });
 
@@ -78,7 +89,11 @@ describe('database connection (ADR 0022)', () => {
 
 describe('DB_AUTH in loadEnv', () => {
   it('needs the host, name, user and region, and no password or URL', () => {
-    expect(() => loadEnv({ ...iam, DB_REGION: '' })).toThrow(/DB_AUTH=iam needs/);
+    for (const missing of ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_REGION']) {
+      expect(() => loadEnv({ ...iam, [missing]: '' }), missing).toThrow(/DB_AUTH=iam needs/);
+      const { [missing]: _left, ...without } = iam as Record<string, string>;
+      expect(() => loadEnv(without), `${missing} unset`).toThrow(/DB_AUTH=iam needs/);
+    }
     expect(() => loadEnv({ ...iam, DB_PASSWORD: 'x' })).toThrow(/does not use DATABASE_URL/);
     expect(() => loadEnv({ ...iam, DATABASE_URL: 'postgresql://u:p@h/d' })).toThrow(
       /does not use DATABASE_URL/,
@@ -91,5 +106,76 @@ describe('DB_AUTH in loadEnv', () => {
     expect(() => loadEnv({ ...cognito, DB_HOST: 'h', DB_NAME: 'n', DB_USER: 'u' })).toThrow(
       /DB_PASSWORD/,
     );
+  });
+});
+
+/** A server that speaks just enough Postgres to ask for a password and accept it. */
+function fakePostgres(): Promise<{ server: Server; port: number; passwords: string[] }> {
+  const passwords: string[] = [];
+  const server = createServer((socket) => {
+    let started = false;
+    socket.on('data', (chunk) => {
+      if (!started) {
+        started = true;
+        // AuthenticationCleartextPassword
+        socket.write(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 3]));
+      } else if (chunk[0] === 0x70) {
+        // PasswordMessage: 'p', int32 length, password, NUL
+        passwords.push(chunk.subarray(5, chunk.length - 1).toString());
+        // AuthenticationOk, then ReadyForQuery
+        socket.write(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49]));
+      }
+    });
+    socket.on('error', () => {});
+  });
+  return new Promise((resolve) =>
+    server.listen(0, '127.0.0.1', () =>
+      resolve({ server, port: (server.address() as { port: number }).port, passwords }),
+    ),
+  );
+}
+
+describe('pg and the password function', () => {
+  beforeEach(() => {
+    tokenCalls = 0;
+  });
+
+  it('is called for each new connection, and its result is what the server receives', async () => {
+    const { server, port, passwords } = await fakePostgres();
+    const config = poolConfigFor(loadEnv({ ...iam, DB_HOST: '127.0.0.1', DB_PORT: String(port) }));
+    // Plain TCP for the fake server; everything else is the real configuration.
+    const pool = new Pool({ ...config, ssl: false, max: 2 });
+    try {
+      const [a, b] = await Promise.all([pool.connect(), pool.connect()]);
+      expect(passwords.sort()).toEqual(['token-1', 'token-2']);
+      expect(tokenCalls).toBe(2);
+      a.release();
+      b.release();
+    } finally {
+      await pool.end();
+      server.close();
+    }
+  });
+});
+
+describe('PrismaService start-up (ADR 0022)', () => {
+  it('in IAM mode runs SELECT 1 first, so a bad role or region stops the process', async () => {
+    const service = new PrismaService(loadEnv(iam));
+    const query = vi
+      .spyOn(service as unknown as { $queryRaw: () => Promise<unknown> }, '$queryRaw')
+      .mockRejectedValue(new Error('PAM authentication failed'));
+    await expect(service.onModuleInit()).rejects.toThrow('PAM authentication failed');
+    expect(query).toHaveBeenCalledOnce();
+  });
+
+  it('in master mode does not connect at start-up, as before', async () => {
+    const service = new PrismaService(
+      loadEnv({ ...cognito, DATABASE_URL: 'postgresql://u:p@localhost:5432/db' }),
+    );
+    const query = vi
+      .spyOn(service as unknown as { $queryRaw: () => Promise<unknown> }, '$queryRaw')
+      .mockResolvedValue([]);
+    await service.onModuleInit();
+    expect(query).not.toHaveBeenCalled();
   });
 });
