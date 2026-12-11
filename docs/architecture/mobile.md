@@ -122,6 +122,10 @@ Tapping a push opens the path in its data: `{ "path": "/e/<slug>" }` or `{ "even
 - **Universal links and App Links:** `https://<domain>/e/<slug>`. The domain isn't chosen, so `app.config.ts` reads `APP_LINK_DOMAIN` and, when set, adds `applinks:<domain>` (iOS) and a verified intent filter for `/e/` (Android). The web app must also serve `/.well-known/apple-app-site-association` (team ID plus bundle ID) and `/.well-known/assetlinks.json` (package name plus signing certificate fingerprint). Neither exists yet. File formats UNVERIFIED until set up.
 - Share links always point at the web page, so they work for people without the app.
 
+## Network and certificate pinning
+
+**Decided (Fahad, 2026-12-11, OQ-15): the app does not pin certificates.** It relies on the platform's TLS validation for the API and for Cognito's managed login. Both certificates are issued and rotated by AWS (ACM on the load balancer, Cognito's own domain), and a pinned app would stop working for everyone who hasn't updated after a rotation. Release builds must still talk to https only (ticket SOC-APP-22 adds that check). Background: finding MOB-14 in the [mobile security review](../security/mobile-review-2026-12.md).
+
 ## Styling recommendation
 
 **Recommendation: keep `StyleSheet` plus tokens for now; move to NativeWind v5 once it's stable. The owner decides** (this answers the open question in [open-questions.md](../open-questions.md)).

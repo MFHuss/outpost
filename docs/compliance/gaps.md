@@ -120,8 +120,17 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 
 ### SOC-APP-21 (P1): Mobile session end on shared phones
 - **Why:** mobile review MOB-2 and MOB-3 ([mobile-review-2026-12.md](../security/mobile-review-2026-12.md)). A suspended person gets an endless retry screen with no sign-out, and a phone keeps receiving the last person's notifications when the push token DELETE fails at sign-out or the session ends without one.
-- **Do:** in `apps/mobile/src/app/(tabs)/_layout.tsx`, map a `me` error of `account_suspended` to a plain suspended screen with a sign-out button that runs `signOut` (copy needs OQ-14); in `src/lib/push.ts` keep the stored token when the DELETE fails and offer a retry; on every session end also stop the device side (for example `Notifications.unregisterForNotificationsAsync()`, so Expo reports `DeviceNotRegistered` and the worker deletes the row; UNVERIFIED) and let `registerIfPermitted` register again on the next sign-in; move the push token calls in `src/lib/api.ts` to the typed client (MOB-18).
-- **Done when:** unit tests for the error-to-screen mapping and the unregister decision; checked once on a development build. Rows: CC6.1, CC6.2, C1.1.
+- **Do (suspended screen, as decided in OQ-14 on 2026-12-11):**
+  - In `apps/mobile/src/app/(tabs)/_layout.tsx`, when `useMe()` fails with the code `account_suspended` (403 from `AuthGuard`), render a suspended screen instead of the retry state. Put the decision in a pure, unit-tested helper (for example `meErrorScreen(code)` returning `suspended`, `retry` or `none`).
+  - The screen shows, and nothing else: a plain statement that the account is suspended; **no reason** for the suspension; a link to the community guidelines that opens `${config.webUrl}/help/guidelines` with `expo-web-browser`; a sign-out button that runs the normal `signOut`; and an appeal contact.
+  - The appeal contact is the support email, which is not chosen yet (open question "Support contact"). Read it from `EXPO_PUBLIC_SUPPORT_EMAIL` (add the name, empty, to `.env.example`). While it is empty the screen shows **no address and no placeholder** for one. Once it is set, show it as a `mailto:` link.
+  - New copy goes in `packages/i18n/locales/en.json` under `suspended.*` and must pass `pnpm check:copy` and Vale.
+  - Trap: the API refuses every request from a suspended user, including `DELETE /v1/me/push-tokens`. Sign-out's push unregister therefore returns `failed` here. That is acceptable, because the notifier sends nothing to non-active users. The Cognito revoke and local clear must still run.
+- **Do (push on session end):** in `src/lib/push.ts`, keep the stored token when the DELETE fails, and offer a retry on the settings screen. On every session end, also stop the device side (for example `Notifications.unregisterForNotificationsAsync()`, so that Expo reports `DeviceNotRegistered` and the worker deletes the row; UNVERIFIED). `registerIfPermitted` already registers again on the next sign-in. Move the push token calls in `src/lib/api.ts` to the typed client (MOB-18).
+- **Done when:**
+  - unit tests cover the error-to-screen helper (including that `account_deleted` and network errors do not show the suspended screen) and the unregister decision;
+  - the screen has been checked once on a development build, with and without `EXPO_PUBLIC_SUPPORT_EMAIL`.
+  - Rows: CC6.1, CC6.2, C1.1.
 
 ### SOC-APP-22 (P1): Mobile release build guard rails
 - **Why:** mobile review MOB-5, MOB-10, MOB-11 and MOB-13. A release build silently falls back to local auth and accepts an `http://` API URL; permissions and backup rules are plugin defaults; raw error objects go to the system log; Keychain items are not limited to this device.
@@ -135,8 +144,20 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 
 ### SOC-APP-24 (P2): What the phone shows outside the app
 - **Why:** mobile review MOB-7, MOB-8 and MOB-9. Lock screen banners carry event titles and names, including events with a sensitive-category tag; the private interests card appears in the app switcher and screenshots; pushes can be sent without an Expo access token.
-- **Do:** after OQ-15, send generic push text for events with a sensitive-category tag (`apps/api/src/worker/notifier.ts`); cover the screen when backgrounded and block capture on Android while the private interests card is shown; require `EXPO_ACCESS_TOKEN` in `apps/api/src/config/env.ts` when `APP_ENV` is staging or prod and turn on Expo's push security setting for the project (UNVERIFIED name).
-- **Done when:** a notifier test for the generic text, a config test for the token, and the screen cover checked on a development build. Rows: CC6.7, C1.1, P4.1.
+- **Do (lock screen text, as decided in OQ-15 on 2026-12-11):**
+  - In `apps/api/src/worker/notifier.ts`, a push about an event that has any tag with `Tag.isSensitive = true` (culture, faith, identity and language tags; [ADR 0008](../adr/0008-identity-tags-and-sensitive-data.md)) gets a generic title and body. The text contains no event title and no person's name, for example "Outpost" and "An event you're going to has changed".
+  - This covers every push that names an event: the ones sent through `notify()` (join requests and decisions, joins, cancellation, changes, reminders) and the `notifyPlain()` calls for `invited`, `community_event` and `after_event`.
+  - The push `path` is unchanged, so a tap still opens the event. Inbox rows and emails are unchanged; this decision covers pushes only.
+  - Every other push keeps its full text.
+  - Add one helper that answers "is this event sensitive" (one query on `event_tags` joined to `tags`), and generic message keys in `packages/i18n/locales/en.json` (copy rules apply).
+  - **Not in this ticket:** the later setting for generic previews on every push.
+- **Do (screen privacy):** while the private interests card is on screen, cover the app when it is backgrounded and block capture on Android (`FLAG_SECURE`). Leave capture allowed on event pages. Library choice UNVERIFIED.
+- **Do (push sender):** in `apps/api/src/config/env.ts`, require `EXPO_ACCESS_TOKEN` when `APP_ENV` is staging or prod, and keep it in Secrets Manager. Turn on Expo's push security setting when the project is created (setting name UNVERIFIED).
+- **Done when:**
+  - a notifier test shows a reminder and an invite for an event with a sensitive tag carrying the generic text and the event path, and the same for an event without one carrying the full text;
+  - a config test shows the token is required in staging and prod;
+  - the screen cover has been checked on a development build.
+  - Rows: CC6.7, C1.1, P4.1.
 
 ## Infrastructure and CI tickets
 
