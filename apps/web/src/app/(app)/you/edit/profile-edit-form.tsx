@@ -10,7 +10,7 @@ import { InterestsPicker, NeighbourhoodField, NewToCityField } from '@/component
 import { saveProfile } from '../actions';
 
 const box =
-  'w-full rounded-md border-2 border-border bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger';
+  'w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger';
 
 export function ProfileEditForm({
   profile,

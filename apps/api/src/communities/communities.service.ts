@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { likeLiteral } from '../common/like.js';
 import type { CommunityInput, CommunityUpdate } from '@outpost/validation';
 import { eventSlug } from '../common/slug.js';
 import { EventsService } from '../events/events.service.js';
@@ -102,9 +103,15 @@ export class CommunitiesService {
       tags: c.tags.map((t) => toTagDto(t.tag)),
       joinPolicy: c.joinPolicy,
       memberCount: c._count.members,
-      friendsInIt: friendMembers
-        .filter((f) => f.communityId === c.id && !blocked.has(f.userId))
-        .map((f) => toPerson(f.user.profile, this.urls)),
+      // Friends show only where anyone may see the members, or to a member
+      // (API-10): otherwise a card would reveal who belongs to a members-only
+      // community, such as a faith or identity group.
+      friendsInIt:
+        c.memberListVisibility === 'public' || byId.get(c.id)?.status === 'active'
+          ? friendMembers
+              .filter((f) => f.communityId === c.id && !blocked.has(f.userId))
+              .map((f) => toPerson(f.user.profile, this.urls))
+          : [],
       viewer: this.viewerOf(byId.get(c.id) ?? null),
     }));
   }
@@ -335,7 +342,7 @@ export class CommunitiesService {
         ...(query.tag && {
           tags: { some: { tag: { OR: [{ slug: query.tag }, { parent: { slug: query.tag } }] } } },
         }),
-        ...(query.q && { name: { contains: query.q, mode: 'insensitive' } }),
+        ...(query.q && { name: { contains: likeLiteral(query.q), mode: 'insensitive' } }),
       },
       include: summaryCommunityInclude,
       orderBy: { name: 'asc' },

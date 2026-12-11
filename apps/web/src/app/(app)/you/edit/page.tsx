@@ -3,6 +3,7 @@ import { t } from '@outpost/i18n';
 import { currentMe, serverApi } from '@/lib/api';
 import { AvatarField } from './avatar-field';
 import { ProfileEditForm } from './profile-edit-form';
+import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('you.editProfile') };
 
@@ -17,7 +18,7 @@ export default async function EditProfilePage() {
   );
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-3xl font-bold text-text">{t('you.editProfile')}</h1>
+      <PageTitle>{t('you.editProfile')}</PageTitle>
       <AvatarField profile={me.profile} />
       <ProfileEditForm profile={me.profile} interestIds={me.interestIds} tags={publicTags} />
     </div>

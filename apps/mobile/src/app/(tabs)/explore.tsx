@@ -26,7 +26,7 @@ import {
   type When,
 } from '@/lib/explore-query';
 import { useExplore, useTags } from '@/lib/queries';
-import { colors, fonts, fontSize, radius, space, tapTarget } from '@/lib/theme';
+import { colors, fontSize, fonts, handRadius, radius, space, tapTarget } from '@/lib/theme';
 
 const WHEN_LABEL: Record<When, () => string> = {
   any: () => t('explore.anytime'),
@@ -253,7 +253,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 48,
     borderWidth: 2,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     paddingHorizontal: space[4],
@@ -266,7 +266,7 @@ const styles = StyleSheet.create({
     minHeight: tapTarget,
     borderRadius: radius.md,
     borderWidth: 2,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -280,7 +280,7 @@ const styles = StyleSheet.create({
   people: {
     gap: space[3],
     padding: space[5],
-    borderRadius: radius.lg,
+    ...handRadius,
     backgroundColor: colors.note,
   },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },

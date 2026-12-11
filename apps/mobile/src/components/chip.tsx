@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { colors, radius, shadows, space } from '@/lib/theme';
+import { colors, radius, space } from '@/lib/theme';
 import { Text } from './text';
 
-/** A filter chip: dark when on, like the web's Explore chips. */
+/** A filter chip: a paper slip with a pencil edge, ink-dark when on, like the web's. */
 export function FilterChip({
   label,
   selected,
@@ -70,28 +70,31 @@ export function Tag({ label }: { label: string }) {
 const styles = StyleSheet.create({
   filter: {
     minHeight: 40,
-    paddingHorizontal: space[4],
-    borderRadius: radius.pill,
+    paddingHorizontal: space[3] + 2,
+    borderRadius: radius.md,
+    borderWidth: 2,
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[2],
   },
-  filterOn: { backgroundColor: colors.inverse },
-  filterOff: { backgroundColor: colors.surface, ...shadows.card },
+  filterOn: { backgroundColor: colors.inverse, borderColor: colors.inverse },
+  filterOff: { backgroundColor: colors.surface, borderColor: colors.borderStrong },
   toggle: {
     minHeight: 40,
     paddingHorizontal: space[4],
     justifyContent: 'center',
-    borderRadius: radius.pill,
+    borderRadius: radius.md,
     borderWidth: 2,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
   },
   toggleOn: { borderColor: colors.accent, backgroundColor: colors.accentSurface },
   tag: {
-    paddingHorizontal: space[3],
-    paddingVertical: space[1],
-    borderRadius: radius.pill,
+    paddingHorizontal: space[2],
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
     backgroundColor: colors.surfaceMuted,
   },
 });

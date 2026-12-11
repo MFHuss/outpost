@@ -94,7 +94,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space[2],
     borderWidth: 2,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     paddingHorizontal: space[4],

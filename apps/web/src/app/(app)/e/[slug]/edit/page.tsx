@@ -5,6 +5,7 @@ import { serverApi } from '@/lib/api';
 import { updateEvent } from '../../../create/actions';
 import { EventForm } from '../../../create/event-form';
 import { getEvent } from '../data';
+import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('create.editTitle') };
 
@@ -54,7 +55,7 @@ export default async function EditEventPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-3xl font-bold text-text">{t('create.editTitle')}</h1>
+      <PageTitle>{t('create.editTitle')}</PageTitle>
       <EventForm
         mode="edit"
         tags={tags ?? []}

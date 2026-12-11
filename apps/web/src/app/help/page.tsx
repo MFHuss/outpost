@@ -3,6 +3,7 @@ import { t, type MessageKey } from '@outpost/i18n';
 import { TagRequestForm } from '@/components/tag-request-form';
 import { LinkButton } from '@/components/link-button';
 import { hasSession } from '@/lib/api';
+import { PageTitle, SectionHeading } from '@/components/board';
 
 export const metadata = { title: t('help.title') };
 
@@ -21,9 +22,12 @@ export default async function HelpPage() {
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-bold text-text">{t('help.title')}</h1>
+        <PageTitle>{t('help.title')}</PageTitle>
         <p className="text-lg text-text">{t('help.intro')}</p>
-        <p role="note" className="rounded-md bg-danger-surface px-4 py-3 font-semibold text-danger">
+        <p
+          role="note"
+          className="rounded-hand bg-danger-surface px-4 py-3 font-bold text-danger shadow-card"
+        >
           {t('help.emergency')}
         </p>
       </header>
@@ -82,11 +86,9 @@ function Section({
     <section
       id={id}
       aria-labelledby={`${id}-title`}
-      className="flex scroll-mt-20 flex-col gap-3 rounded-lg bg-surface p-5 shadow-card"
+      className="flex scroll-mt-20 flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
     >
-      <h2 id={`${id}-title`} className="text-xl font-bold text-text">
-        {title}
-      </h2>
+      <SectionHeading id={`${id}-title`}>{title}</SectionHeading>
       {children}
     </section>
   );

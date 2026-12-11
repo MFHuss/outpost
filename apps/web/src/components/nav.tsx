@@ -41,8 +41,10 @@ export function SideNav() {
             <Link
               href={href}
               aria-current={on ? 'page' : undefined}
-              className={`flex min-h-11 items-center gap-3 rounded-md px-3 text-base font-semibold ${
-                on ? 'bg-accent-surface text-accent-pressed' : 'text-text hover:bg-surface-muted'
+              className={`relative flex min-h-11 items-center gap-3 rounded-md px-3 text-base font-bold ${
+                on
+                  ? 'bg-accent-surface text-accent-pressed before:absolute before:inset-y-2 before:-left-3 before:w-1.5 before:rounded-r-sm before:bg-accent'
+                  : 'text-text hover:bg-surface-muted'
               }`}
             >
               <Icon aria-hidden weight={on ? 'fill' : 'regular'} className="size-6" />
@@ -67,8 +69,10 @@ export function TabBar() {
             <Link
               href={href}
               aria-current={on ? 'page' : undefined}
-              className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-semibold ${
-                on ? 'text-accent-pressed' : 'text-text-muted'
+              className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-bold ${
+                on
+                  ? 'text-accent-pressed before:absolute before:inset-x-4 before:-top-0.5 before:h-1 before:rounded-b-sm before:bg-accent'
+                  : 'text-text-muted'
               }`}
             >
               <Icon aria-hidden weight={on ? 'fill' : 'regular'} className="size-6" />

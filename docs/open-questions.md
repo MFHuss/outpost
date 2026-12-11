@@ -33,7 +33,7 @@ Details and recommendations in [plan-review-2026-09-29.md](plan-review-2026-09-2
 - [ ] Early payout limits (50%, CAD 500 cap, 2 completed events are starting values): tune in the manual phase ([ADR 0014](adr/0014-host-payout-timing.md)).
 - [ ] Vendor connector spike alongside M2: confirm ([build-plan.md](build-plan.md#in-parallel)).
 - [ ] Which SMS provider sends transactional texts (decide in M3).
-- [ ] Tax columns in the payment tables: waits on the accountant; decide before the first M3 migration ([data-model.md](architecture/data-model.md#open-questions)).
+- [ ] Tax columns in the payment tables: waits on the accountant. **2026-12-11:** the M3 migration went ahead without them; they will be added as nullable columns with a `tax` ledger account ([data-model.md](architecture/data-model.md#built-so-far), [ADR 0030](adr/0030-paid-participation-model.md)).
 - [ ] **Before M0:** web session handling; environment strategy; region; NativeWind version ([build-plan.md](build-plan.md#decide-before-m0-starts)).
 
 ## From the second audit (2026-09-29)
@@ -76,7 +76,23 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
 - [ ] OQ-5: Retention periods for what account deletion keeps. The list of kept tables (`ACCOUNT_DELETION_COVERAGE` in `apps/api/src/identity/account.ts`) was accepted on 2026-12-11; how long each is kept still needs deciding with the privacy policy.
 - [ ] OQ-6: WAF is on by default in staging and prod (accepted 2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Still to check: WAF exists in ca-west-1.
 - [ ] OQ-7: Fahad to make the GitHub and AWS settings in the [checklist](../infra/README.md#settings-to-make-by-hand) (environment rules, code owner review). The scoped apply role is accepted (2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Turn on required code owner review only when someone is around to approve PRs.
-- [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens? (2026-12-11: the web can send either, `API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md).)
+- [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens? (2026-12-11: the web can send either, `API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md). Proposed and built: keep ID tokens, for the reason in [ADR 0016](adr/0016-web-session-handling.md): access tokens carry no email, which the first request needs. Mobile sends ID tokens too. Tests now pin the API verifier's checks (`apps/api/src/auth/token-verifier.spec.ts`). Needs Fahad's yes.)
+
+## From SOC 2 readiness (2026-12-11)
+Details in [compliance/](compliance/README.md) and the tickets in [compliance/gaps.md](compliance/gaps.md).
+- [ ] OQ-9: Confirm the RPO and RTO targets (prod: 5 minutes and 4 hours) in [ADR 0042](adr/0042-log-retention-immutability-and-backups.md).
+- [ ] OQ-10: Name the Security and Privacy Officer and the on-call channel; put the on-call webhook in Secrets Manager ([ADR 0043](adr/0043-alarms-and-on-call-routing.md)).
+- [ ] OQ-11: Apply the repository rulesets (`scripts/github/apply-rulesets.sh`) and set the evidence variables, including the age recipient, before the repository goes public ([ADR 0044](adr/0044-evidence-collection-and-repository-controls.md)).
+- [ ] OQ-12: Have the breach notification runbook and data retention periods checked by a privacy lawyer; the PIPEDA and Alberta PIPA facts in it are UNVERIFIED.
+- [ ] OQ-13: Target date for a SOC 2 Type I, and whether to use a compliance platform then.
+
+## From building M3 payments (2026-12-11)
+Built while Fahad is travelling, so each open item below was built on the proposal already in the docs and recorded here as an **assumption**, easy to change.
+- [ ] **Confirm [ADR 0030](adr/0030-paid-participation-model.md)** (paid participation model): payment state in its own column, fee added on top of the host's price, price and go/no-go fixed once published, payout account required to publish.
+- [ ] **Service fee:** `PAYMENTS_SERVICE_FEE_BPS` defaults to 10% as a **placeholder**. What is the real fee, and is there a minimum or cap?
+- [ ] **Go/no-go default (assumption):** 48 hours before the start, as proposed above; hosts may pick 2 hours to 14 days before.
+- [ ] **Confirm [ADR 0031](adr/0031-payments-ledger.md)** (ledger accounts and postings) and [ADR 0034](adr/0034-payment-provider-interface.md) (provider interface, fake, stripe-mock).
+- [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## Resolved
 - 2026-12-11: **Alberta stays on UTC-6 all year.** Fahad confirmed it on 2026-12-11, and the tzdata release notes have it from 2026c ([NEWS](https://data.iana.org/time-zones/tzdb/NEWS), checked the same day). UNVERIFIED: release notes from Node, Apple, Google and browser vendors saying which of their versions carry it, and whether Vercel lets us pin a Node patch release. Handling, including devices with old data: [ADR 0035](adr/0035-calgary-time-and-stale-time-zone-data.md) (Proposed).
@@ -85,7 +101,7 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
   - OQ-2: quiet attendees are hidden from other guests in the after-event list (the host still sees them).
   - OQ-3: a block covers everything: in either direction it hides the host's events in Explore and on community pages, returns a 404 for their event pages, refuses all joins and stops notifications between the two.
   - OQ-4: only admins suspend moderators; nobody suspends themselves or an admin.
-  - OQ-9: usernames are permanent after onboarding, with a reserved list (security ticket T20).
+  - OQ-9: usernames are permanent after onboarding, with a reserved list (security ticket T20); built 2026-12-11: `RESERVED_USERNAMES` in `packages/validation/src/onboarding.ts`, and a change gets a 409 `username_fixed`.
   - Private places ([ADR 0023](adr/0023-private-places.md)): the address is revealed once a spot is confirmed; private places are allowed for events open to strangers, with only the rough area public; recurring events and the mobile app don't offer them yet; the roughly 1 km area reveal from a nearby landmark is accepted as a known limit.
 - 2026-12-06: **the M4 social screens are built in the app**, not linked out to the web. Fahad approved; easy to undo ([ADR 0021](adr/0021-mobile-m4-screens-in-the-app.md), accepted 2026-12-11).
 - 2026-09-29: the two state machines are defined once, in `data-model.md`; go/no-go counts successful holds; a `user_roles` table is added ([data-model.md](architecture/data-model.md#state-machines)).

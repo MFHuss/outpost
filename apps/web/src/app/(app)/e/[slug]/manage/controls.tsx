@@ -150,9 +150,9 @@ export function SeriesEdit({
     : [...DURATIONS, initial.durationMinutes].sort((a, b) => a - b);
   const label = 'text-sm font-semibold text-text';
   const box =
-    'min-h-12 w-full rounded-md border-2 border-border bg-surface px-4 text-base text-text outline-none focus:border-info';
+    'min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none focus:border-info';
   return (
-    <Form action={action} className="flex flex-col gap-4 rounded-lg bg-surface p-5 shadow-card">
+    <Form action={action} className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card">
       <p className="text-lg font-bold text-text">{t('manage.seriesEdit')}</p>
       <p className="text-sm text-text-muted">{t('manage.seriesEditHelp')}</p>
       <FormError message={state.error && tDynamic(state.error)} />
@@ -296,7 +296,7 @@ export function CancelEvent({
   return (
     <Form
       action={action}
-      className="flex flex-col gap-4 rounded-lg border-2 border-danger-surface bg-surface p-5"
+      className="flex flex-col gap-4 rounded-hand border-2 border-dashed border-danger bg-surface p-5 shadow-card"
     >
       <p className="text-lg font-bold text-text">{t('manage.cancelTitle', { title })}</p>
       {!isDraft && going > 0 && (
@@ -308,7 +308,7 @@ export function CancelEvent({
           <Label className="text-sm font-semibold text-text">{t('manage.cancelReasonLabel')}</Label>
           <TextArea
             rows={3}
-            className="w-full rounded-md border-2 border-border bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
+            className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
           />
         </TextField>
       )}

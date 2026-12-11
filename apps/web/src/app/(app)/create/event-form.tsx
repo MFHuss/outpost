@@ -79,7 +79,7 @@ const DURATIONS = [30, 60, 90, 120, 180, 240, 360, 480];
 const label = 'text-sm font-semibold text-text';
 const help = 'text-sm text-text-muted';
 const box =
-  'w-full rounded-md border-2 border-border bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[focus-within]:border-info data-[invalid]:border-danger';
+  'w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[focus-within]:border-info data-[invalid]:border-danger';
 const errorText = 'text-sm font-medium text-danger';
 
 function durationLabel(m: number) {
@@ -90,7 +90,7 @@ function durationLabel(m: number) {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <fieldset className="flex flex-col gap-5 rounded-lg bg-surface p-5 shadow-card">
+    <fieldset className="flex flex-col gap-5 rounded-hand bg-surface p-5 shadow-card">
       <legend className="float-left mb-1 w-full text-xl font-bold text-text">{title}</legend>
       {children}
     </fieldset>
@@ -153,7 +153,7 @@ function TagPicker({
             key={tg.id}
             id={tg.id}
             textValue={tg.label}
-            className="min-h-9 cursor-pointer rounded-pill border-2 border-border bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
+            className="min-h-9 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
           >
             {tg.label}
           </Tag>

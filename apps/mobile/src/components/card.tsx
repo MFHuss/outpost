@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { colors, radius, shadows, space } from '@/lib/theme';
+import { colors, handRadius, shadows, space } from '@/lib/theme';
 import { Text } from './text';
 
-/** A white card on the canvas, optionally with a heading and a line under it. */
+/**
+ * A straight sheet of paper on the board, optionally with a heading and a line
+ * under it. It often holds controls, so it never tilts (ADR 0028).
+ */
 export function Card({
   title,
   body,
@@ -12,7 +15,7 @@ export function Card({
 }: {
   title?: string;
   body?: string;
-  /** `warm` is the peach panel the web uses for "you host this" and "how was it". */
+  /** `warm` is a sticky note, as the web uses for "you host this" and "how was it". */
   tone?: 'plain' | 'warm';
   children?: ReactNode;
 }) {
@@ -29,18 +32,28 @@ export function Card({
   );
 }
 
-/** A heading for a block of the page that is not in a card. */
+/** A heading for a block of the page that is not in a card, over a dashed rule. */
 export function SectionTitle({ children }: { children: string }) {
-  return <Text variant="heading">{children}</Text>;
+  return (
+    <View style={styles.section}>
+      <Text variant="heading">{children}</Text>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   card: {
     gap: space[3],
     padding: space[5],
-    borderRadius: radius.lg,
+    ...handRadius,
     backgroundColor: colors.surface,
     ...shadows.card,
   },
-  warm: { backgroundColor: colors.note, shadowOpacity: 0, elevation: 0 },
+  warm: { backgroundColor: colors.note },
+  section: {
+    paddingBottom: space[1],
+    borderBottomWidth: 2,
+    borderStyle: 'dashed',
+    borderBottomColor: colors.borderStrong,
+  },
 });

@@ -97,6 +97,7 @@ Chosen on screen and recorded in [ADR 0028](../adr/0028-corkboard-visual-directi
 7. **Hand-made touches on cards only.** Tilt (from `rotate.card-*`, picked by a hash of the card's link), washi tape and push pins go on event cards, community cards and photos. Never on text, controls, or a panel that holds controls. With reduced motion, cards stay straight.
 8. **Use roles, never raw colours.** Classes like `bg-note` and `text-accent-pressed` switch for dark mode; the raw scales aren't Tailwind classes at all. A new pairing gets a line in the contrast test.
 9. **Spots are tear-off tabs** up to 12 spots, a bar above that. Count me in tears the next tab off; with reduced motion it just becomes a stub.
+10. **Screens are a board (web, as of 2026-12-11).** Use the pieces in `apps/web/src/components/board.tsx` rather than one-off panels: `PageTitle` (marker heading with a highlighter stroke), `SectionHeading` (over a dashed rule), `Paper` (a straight sheet for anything with controls; `note` for hints, `slip` for banners), `Polaroid` for photos, `EmptyNote` for empty states, and `chipStyles` for filters and tag links. Lists of events by date go on `EventBoard`, which labels each day. The event page is one flyer: date note, title, details, the Trailhead map for public places, and the tear-off tabs at its foot, with Count me in just below. Inputs use `border-strong`, never `border`, so their edge passes 3:1.
 
 ## 4. Copy and voice enforcement
 

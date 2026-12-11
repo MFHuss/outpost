@@ -18,6 +18,7 @@ import {
   SeriesEdit,
   SeriesToggle,
 } from './controls';
+import { PageTitle, SectionHeading } from '@/components/board';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -79,11 +80,11 @@ export default async function ManagePage({
 
       <header className="flex flex-col gap-2">
         <p className="text-sm font-semibold text-text-muted">{t('manage.title')}</p>
-        <h1 className="text-3xl font-bold text-text">
+        <PageTitle>
           <Link href={`/e/${slug}`} className="hover:underline">
             {event.title}
           </Link>
-        </h1>
+        </PageTitle>
         <p className="text-text-muted">
           {eventDay(event.startsAtLocal, event.timezone)},{' '}
           {eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}
@@ -98,7 +99,7 @@ export default async function ManagePage({
       {isDraft && <PublishButton {...ids} />}
 
       {live && (
-        <section className="flex flex-col gap-3 rounded-lg bg-surface p-5 shadow-card">
+        <section className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
           <SpotsBar {...event.spots} mode="free" />
           <ShareButtons url={shareUrl} title={event.title} />
         </section>
@@ -106,9 +107,9 @@ export default async function ManagePage({
 
       {event.visibility === 'approval' && (
         <section className="flex flex-col gap-3">
-          <h2 className="text-xl font-bold text-text">
+          <SectionHeading>
             {t('manage.requests')} ({requests.length})
-          </h2>
+          </SectionHeading>
           {requests.length === 0 ? (
             <p className="text-text-muted">{t('manage.noRequests')}</p>
           ) : (
@@ -116,7 +117,7 @@ export default async function ManagePage({
               {requests.map((r) => (
                 <li
                   key={r.participationId}
-                  className="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-card"
+                  className="flex flex-col gap-3 rounded-hand bg-surface p-4 shadow-card"
                 >
                   <Link
                     href={`/u/${r.person.username}`}
@@ -140,9 +141,9 @@ export default async function ManagePage({
       )}
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-xl font-bold text-text">
+        <SectionHeading>
           {t('manage.going')} ({attendees.length})
-        </h2>
+        </SectionHeading>
         {attendees.length === 0 ? (
           <p className="text-text-muted">{t('manage.noOneYet')}</p>
         ) : (
@@ -172,7 +173,7 @@ export default async function ManagePage({
 
       {event.visibility === 'invite_link' && live && (
         <section className="flex flex-col gap-2">
-          <h2 className="text-xl font-bold text-text">{t('manage.inviteLink')}</h2>
+          <SectionHeading>{t('manage.inviteLink')}</SectionHeading>
           <p className="text-sm text-text-muted">{t('manage.inviteLinkHelp')}</p>
           <InviteLink {...ids} url={inviteUrl} />
         </section>
@@ -180,7 +181,7 @@ export default async function ManagePage({
 
       {series?.data && (
         <section className="flex flex-col gap-2">
-          <h2 className="text-xl font-bold text-text">{t('manage.series')}</h2>
+          <SectionHeading>{t('manage.series')}</SectionHeading>
           <p className="text-sm text-text-muted">
             {series.data.paused ? t('manage.seriesPaused') : t('manage.seriesActive')}
           </p>

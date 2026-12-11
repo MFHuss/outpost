@@ -31,4 +31,7 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0025](0025-ci-roles-detection-and-database-roles.md) | Scoped CI roles, account detection, perimeter and database roles | Accepted |
 | [0027](0027-web-session-and-browser-hardening.md) | Web hardening: nonce CSP, prefixed cookies, verified and revocable sessions | Accepted (extends 0016) |
 | [0028](0028-corkboard-visual-direction.md) | Corkboard visual direction, with Trailhead's map | Accepted |
+| [0030](0030-paid-participation-model.md) | Paid participation: a spot and a payment state, fee on top, go/no-go locked at publish | Proposed (refines 0005) |
+| [0031](0031-payments-ledger.md) | The payments ledger: accounts, postings and database guarantees | Proposed |
+| [0034](0034-payment-provider-interface.md) | Payment provider behind an interface, an in-memory fake, and stripe-mock in CI | Proposed |
 | [0035](0035-calgary-time-and-stale-time-zone-data.md) | Calgary stays on UTC-6, even on devices with old time zone data | Proposed |

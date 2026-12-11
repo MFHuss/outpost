@@ -28,6 +28,8 @@ import { CognitoIdentityAdmin, IDENTITY_ADMIN, LocalIdentityAdmin } from './iden
 import { OutboxRelay } from './outbox-relay.js';
 import { InProcessPublisher, PUBLISHER, SqsPublisher } from './publisher.js';
 import { workerBackends } from './backends.js';
+import { PaymentsCoreModule } from '../payments/payments-core.module.js';
+import { WebhookProcessor } from '../payments/webhooks.js';
 
 const env = loadEnv();
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
@@ -75,9 +77,11 @@ export function usesSqs(env: Env): boolean {
     SocialGraphModule,
     EventsModule,
     PrivatePlacesModule,
+    PaymentsCoreModule,
   ],
   providers: [
     Housekeeping,
+    WebhookProcessor,
     MediaModeration,
     MediaPurger,
     {

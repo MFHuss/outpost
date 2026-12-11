@@ -44,6 +44,9 @@ export interface OutboxMessages {
   'notifications.warning': { userId: string };
   /** Remove a deleted account from the identity provider. */
   'identity.user_deleted': { cognitoUsername: string };
+
+  /** A verified provider webhook was stored in webhook_inbox (payments.md). */
+  'payments.webhook_received': { inboxId: string };
 }
 
 export type OutboxMessageType = keyof OutboxMessages;

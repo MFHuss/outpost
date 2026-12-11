@@ -6,6 +6,7 @@ import { updateCommunity } from '@/app/(app)/social-actions';
 import { hasSession, serverApi } from '@/lib/api';
 import { CommunityForm } from '../../community-form';
 import { getCommunity, isHostRole } from '../data';
+import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('community.edit') };
 
@@ -32,7 +33,7 @@ export default async function EditCommunityPage({ params }: { params: Promise<{ 
           <ArrowLeft aria-hidden className="size-4" />
           {t('community.backTo', { name: c.name })}
         </Link>
-        <h1 className="text-3xl font-bold text-text">{t('community.edit')}</h1>
+        <PageTitle>{t('community.edit')}</PageTitle>
       </header>
       <CommunityForm
         tags={tags ?? []}

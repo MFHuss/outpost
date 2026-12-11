@@ -31,6 +31,9 @@ export async function saveProfileWithPhoto(
     if (errorCode(error) === 'username_taken') {
       return { values, fieldErrors: { username: 'errors.username.taken' } };
     }
+    if (errorCode(error) === 'username_fixed') {
+      return { values, fieldErrors: { username: 'errors.username.fixed' } };
+    }
     return { values, error: 'errors.generic' };
   }
   if (avatarMediaId) {

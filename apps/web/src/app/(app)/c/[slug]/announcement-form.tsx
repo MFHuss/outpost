@@ -36,7 +36,7 @@ export function AnnouncementForm({ slug }: { slug: string }) {
         <TextArea
           rows={3}
           placeholder={t('community.announcePlaceholder')}
-          className="w-full rounded-md border-2 border-border bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger"
+          className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger"
         />
         <Text slot="description" className="text-sm text-text-muted">
           {t('community.announceHelp')} ({body.length} / {ANNOUNCEMENT_MAX})

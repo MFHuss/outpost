@@ -48,27 +48,30 @@ model User {
   updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt   DateTime?  @map("deleted_at") @db.Timestamptz(6)
 
-  profile        Profile?
-  settings       UserSettings?
-  roles          UserRole[]              @relation("roles")
-  homeCity       City?                   @relation(fields: [homeCityId], references: [id])
-  interests      UserInterest[]
-  hostedEvents   Event[]                 @relation("host")
-  participations Participation[]         @relation("participant")
-  notifications  Notification[]
-  media          Media[]                 @relation("mediaOwner")
-  savesMade      PersonSave[]            @relation("saver")
-  savesReceived  PersonSave[]            @relation("saved")
-  friendsLow     Friendship[]            @relation("friendLow")
-  friendsHigh    Friendship[]            @relation("friendHigh")
-  crewsOwned     Crew[]                  @relation("crewOwner")
-  crewMembership CrewMember[]            @relation("crewMember")
-  memberships    CommunityMember[]       @relation("communityMember")
-  announcements  CommunityAnnouncement[] @relation("announcementAuthor")
-  consents       Consent[]
-  sensitive      UserSensitiveInterest[]
-  reportsMade    Report[]                @relation("reporter")
-  pushTokens     PushToken[]
+  profile         Profile?
+  settings        UserSettings?
+  roles           UserRole[]              @relation("roles")
+  homeCity        City?                   @relation(fields: [homeCityId], references: [id])
+  interests       UserInterest[]
+  hostedEvents    Event[]                 @relation("host")
+  participations  Participation[]         @relation("participant")
+  notifications   Notification[]
+  media           Media[]                 @relation("mediaOwner")
+  savesMade       PersonSave[]            @relation("saver")
+  savesReceived   PersonSave[]            @relation("saved")
+  friendsLow      Friendship[]            @relation("friendLow")
+  friendsHigh     Friendship[]            @relation("friendHigh")
+  crewsOwned      Crew[]                  @relation("crewOwner")
+  crewMembership  CrewMember[]            @relation("crewMember")
+  memberships     CommunityMember[]       @relation("communityMember")
+  announcements   CommunityAnnouncement[] @relation("announcementAuthor")
+  consents        Consent[]
+  sensitive       UserSensitiveInterest[]
+  reportsMade     Report[]                @relation("reporter")
+  pushTokens      PushToken[]
+  paymentCustomer PaymentCustomer?
+  paymentMethods  PaymentMethod[]
+  paymentAccount  PaymentAccount?
 
   @@map("users")
 }
@@ -362,8 +365,8 @@ model EventSeries {
   @@map("event_series")
 }
 
-/// Payment columns (price, fee, all-in price, refund policy, go/no-go) arrive with
-/// M3, after the tax question is settled (data-model.md, open questions).
+/// Payment columns arrived with M3 (ADR 0030). Tax columns are left out until the
+/// accountant decides who charges GST; they will be added as nullable columns.
 model Event {
   id              String          @id @default(uuid(7)) @db.Uuid
   slug            String          @unique
@@ -395,6 +398,17 @@ model Event {
   publishedAt     DateTime?       @map("published_at") @db.Timestamptz(6)
   cancelledAt     DateTime?       @map("cancelled_at") @db.Timestamptz(6)
   cancelReason    String?         @map("cancel_reason") @db.VarChar(500)
+  /// The host's price per person, in cents. 0 means a free event.
+  priceCents      Int             @default(0) @map("price_cents")
+  currency        String          @default("CAD") @db.Char(3)
+  /// Outpost's service fee in basis points, frozen when the event is created.
+  feeBps          Int             @default(0) @map("fee_bps")
+  /// Price plus fee: the only price people see (no drip pricing). Frozen at publish.
+  allInPriceCents Int             @default(0) @map("all_in_price_cents")
+  refundPolicy    RefundPolicy    @default(none) @map("refund_policy")
+  /// Paid events: capture or release happens here. Can't move once the hold window opens.
+  goNoGoAt        DateTime?       @map("go_no_go_at") @db.Timestamptz(6)
+  confirmedAt     DateTime?       @map("confirmed_at") @db.Timestamptz(6)
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -410,6 +424,8 @@ model Event {
   cohosts        EventCohost[]
   participations Participation[]
   scheduledJobs  ScheduledJob[]
+  payments       Payment[]
+  transfers      Transfer[]
 
   @@index([cityId, status, startsAt])
   @@index([hostUserId, startsAt])
@@ -499,12 +515,26 @@ model Participation {
   decidedAt            DateTime?            @map("decided_at") @db.Timestamptz(6)
   committedAt          DateTime?            @map("committed_at") @db.Timestamptz(6)
   cancelledAt          DateTime?            @map("cancelled_at") @db.Timestamptz(6)
+  /// Paid events only (ADR 0030): where the money is. `status` says whether the person has a spot.
+  paymentState         PaymentState?        @map("payment_state")
+  /// The all-in price frozen when they committed.
+  amountCents          Int?                 @map("amount_cents")
+  /// The saved card chosen at commit (payment_methods.id).
+  paymentMethodId      String?              @map("payment_method_id") @db.Uuid
+  /// Order on the waitlist; null once offered or off the list.
+  waitlistPosition     Int?                 @map("waitlist_position")
+  /// A waitlist offer (screen 4.8) is open until then.
+  offerExpiresAt       DateTime?            @map("offer_expires_at") @db.Timestamptz(6)
+  /// A failed hold (screen 4.7) keeps the spot until then.
+  holdFixBy            DateTime?            @map("hold_fix_by") @db.Timestamptz(6)
   createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  event    Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  user     User                @relation("participant", fields: [userId], references: [id], onDelete: Cascade)
-  feedback AttendanceFeedback?
+  event         Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user          User                @relation("participant", fields: [userId], references: [id], onDelete: Cascade)
+  feedback      AttendanceFeedback?
+  paymentMethod PaymentMethod?      @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  payments      Payment[]
 
   @@unique([eventId, userId])
   @@index([userId, status])
@@ -1029,4 +1059,324 @@ model PushToken {
 
   @@index([userId])
   @@map("push_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// payments (M3; payments.md, ADR 0005, ADR 0014, ADR 0030 to ADR 0033)
+// ---------------------------------------------------------------------------
+
+enum RefundPolicy {
+  /// No refund once the event is confirmed (except a host cancellation).
+  none
+  /// Half the host's price back when cancelling within 48 hours.
+  half
+  /// The host's price back until 48 hours before the start.
+  full_until_48h
+
+  @@map("refund_policy")
+}
+
+/// Where a paid participation's money is (ADR 0030). The spot itself is
+/// participations.status (`going` or `waitlisted`).
+enum PaymentState {
+  /// Card saved, no hold yet (the hold window hasn't opened).
+  committed
+  hold_pending
+  held
+  /// The hold failed; the person has until hold_fix_by to update their card.
+  hold_failed
+  captured
+  /// Hold cancelled: not happening, a cancellation before go/no-go, or a fix that never came.
+  released
+  /// Cancelled after go/no-go; refunded only if the spot is refilled from the waitlist.
+  refund_pending
+  refunded
+  partially_refunded
+  /// The capture failed after the event was confirmed; the spot was released.
+  capture_failed
+
+  @@map("payment_state")
+}
+
+/// One Stripe customer per person.
+model PaymentCustomer {
+  userId             String   @id @map("user_id") @db.Uuid
+  provider           String
+  providerCustomerId String   @unique @map("provider_customer_id")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("payment_customers")
+}
+
+/// Saved cards (screen 9.4). Only what the screen shows; card data stays with Stripe.
+model PaymentMethod {
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  userId                  String    @map("user_id") @db.Uuid
+  providerPaymentMethodId String    @unique @map("provider_payment_method_id")
+  brand                   String
+  last4                   String    @db.Char(4)
+  expMonth                Int       @map("exp_month")
+  expYear                 Int       @map("exp_year")
+  isDefault               Boolean   @default(false) @map("is_default")
+  removedAt               DateTime? @map("removed_at") @db.Timestamptz(6)
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  participations Participation[]
+
+  @@index([userId])
+  @@map("payment_methods")
+}
+
+enum PaymentAccountStatus {
+  onboarding
+  restricted
+  active
+
+  @@map("payment_account_status")
+}
+
+/// A host's Stripe Connect Express account (screen 9.6). Vendors get their own later.
+model PaymentAccount {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  userId            String               @unique @map("user_id") @db.Uuid
+  provider          String
+  providerAccountId String               @unique @map("provider_account_id")
+  status            PaymentAccountStatus @default(onboarding)
+  detailsSubmitted  Boolean              @default(false) @map("details_submitted")
+  payoutsEnabled    Boolean              @default(false) @map("payouts_enabled")
+  /// Set by hand for founding hosts (ADR 0033); counts as trusted for early payout.
+  trustedOverride   Boolean              @default(false) @map("trusted_override")
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  transfers Transfer[]
+
+  @@map("payment_accounts")
+}
+
+enum PaymentStatus {
+  /// Row written, provider not called yet (or the call's result isn't recorded).
+  pending
+  /// 3-D Secure or similar: the customer has to act.
+  requires_action
+  held
+  captured
+  canceled
+  failed
+
+  @@map("payment_status")
+}
+
+/// One PaymentIntent. A participation can have several (a failed hold, then a retry).
+model Payment {
+  id                      String        @id @default(uuid(7)) @db.Uuid
+  participationId         String        @map("participation_id") @db.Uuid
+  eventId                 String        @map("event_id") @db.Uuid
+  attempt                 Int           @default(1)
+  /// Deterministic (payment id plus operation), so a retry after a crash repeats the same call.
+  idempotencyKey          String        @unique @map("idempotency_key")
+  providerPaymentIntentId String?       @unique @map("provider_payment_intent_id")
+  providerChargeId        String?       @map("provider_charge_id")
+  amountCents             Int           @map("amount_cents")
+  currency                String        @default("CAD") @db.Char(3)
+  status                  PaymentStatus @default(pending)
+  /// Stripe's capture_before; never computed locally (payments.md).
+  captureBefore           DateTime?     @map("capture_before") @db.Timestamptz(6)
+  failureCode             String?       @map("failure_code")
+  /// Stripe's processing fee, once known.
+  feeCents                Int?          @map("fee_cents")
+  capturedAt              DateTime?     @map("captured_at") @db.Timestamptz(6)
+  canceledAt              DateTime?     @map("canceled_at") @db.Timestamptz(6)
+  createdAt               DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  participation Participation @relation(fields: [participationId], references: [id], onDelete: Restrict)
+  event         Event         @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  refunds       Refund[]
+  disputes      Dispute[]
+
+  @@unique([participationId, attempt])
+  @@index([eventId, status])
+  @@map("payments")
+}
+
+enum RefundStatus {
+  /// Waiting for the spot to be refilled from the waitlist (payments.md, refund policy).
+  awaiting_refill
+  pending
+  succeeded
+  failed
+  /// Never sent (the spot wasn't refilled and the host's policy gives nothing back).
+  cancelled
+
+  @@map("refund_status")
+}
+
+model Refund {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  paymentId        String       @map("payment_id") @db.Uuid
+  idempotencyKey   String       @unique @map("idempotency_key")
+  providerRefundId String?      @unique @map("provider_refund_id")
+  amountCents      Int          @map("amount_cents")
+  /// How much of amountCents is Outpost's fee (the rest is the host's).
+  feeCents         Int          @default(0) @map("fee_cents")
+  reason           String
+  status           RefundStatus @default(pending)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId])
+  @@index([status])
+  @@map("refunds")
+}
+
+enum TransferPart {
+  early
+  final
+
+  @@map("transfer_part")
+}
+
+enum TransferStatus {
+  pending
+  paid
+  failed
+  /// Fully or partly taken back (a host cancelled after an early payout).
+  reversed
+
+  @@map("transfer_status")
+}
+
+/// Payouts to a host's connected account (ADR 0014): an early part for trusted hosts, then the rest.
+model Transfer {
+  id                 String         @id @default(uuid(7)) @db.Uuid
+  eventId            String         @map("event_id") @db.Uuid
+  paymentAccountId   String         @map("payment_account_id") @db.Uuid
+  part               TransferPart
+  idempotencyKey     String         @unique @map("idempotency_key")
+  providerTransferId String?        @unique @map("provider_transfer_id")
+  amountCents        Int            @map("amount_cents")
+  reversedCents      Int            @default(0) @map("reversed_cents")
+  currency           String         @default("CAD") @db.Char(3)
+  status             TransferStatus @default(pending)
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  event          Event          @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  paymentAccount PaymentAccount @relation(fields: [paymentAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([eventId, part])
+  @@map("transfers")
+}
+
+model Dispute {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  paymentId         String    @map("payment_id") @db.Uuid
+  providerDisputeId String    @unique @map("provider_dispute_id")
+  amountCents       Int       @map("amount_cents")
+  status            String
+  reason            String?
+  evidenceDueBy     DateTime? @map("evidence_due_by") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@map("disputes")
+}
+
+enum LedgerKind {
+  capture
+  refund
+  transfer
+  early_transfer
+  transfer_recovery
+  fee
+  dispute
+  adjustment
+
+  @@map("ledger_kind")
+}
+
+/// Double-entry ledger (ADR 0031). Append-only: a trigger refuses UPDATE and
+/// DELETE, and a deferred trigger refuses a transaction whose entries don't sum to zero.
+model LedgerTransaction {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  kind           LedgerKind
+  eventId        String?    @map("event_id") @db.Uuid
+  /// The provider object this records (a PaymentIntent, refund, transfer...), for reconciliation.
+  externalId     String?    @map("external_id")
+  /// One posting per money movement, however often the handler runs.
+  idempotencyKey String     @unique @map("idempotency_key")
+  memo           String?
+  occurredAt     DateTime   @map("occurred_at") @db.Timestamptz(6)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  entries LedgerEntry[]
+
+  @@index([eventId])
+  @@index([externalId])
+  @@index([occurredAt])
+  @@map("ledger_transactions")
+}
+
+model LedgerEntry {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  transactionId String   @map("transaction_id") @db.Uuid
+  /// e.g. platform_clearing, host_payable:<event id>, revenue:service_fee, stripe_fees
+  account       String
+  /// Signed: debits positive, credits negative.
+  amountCents   Int      @map("amount_cents")
+  currency      String   @default("CAD") @db.Char(3)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  transaction LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
+  @@index([transactionId])
+  @@index([account])
+  @@map("ledger_entries")
+}
+
+/// Provider webhooks: written and acknowledged, then handled by the worker (payments.md).
+model WebhookInbox {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  provider        String
+  externalEventId String    @map("external_event_id")
+  eventType       String    @map("event_type")
+  payload         Json
+  receivedAt      DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt     DateTime? @map("processed_at") @db.Timestamptz(6)
+  attempts        Int       @default(0)
+  error           String?
+
+  @@unique([provider, externalEventId])
+  @@map("webhook_inbox")
+}
+
+enum ReconciliationStatus {
+  ok
+  mismatch
+  failed
+
+  @@map("reconciliation_status")
+}
+
+/// The nightly comparison of the ledger with the provider's balance transactions (ADR 0032).
+model ReconciliationRun {
+  id          String               @id @default(uuid(7)) @db.Uuid
+  windowStart DateTime             @map("window_start") @db.Timestamptz(6)
+  windowEnd   DateTime             @map("window_end") @db.Timestamptz(6)
+  status      ReconciliationStatus
+  /// Totals on both sides and every difference found.
+  summary     Json
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([windowStart, windowEnd])
+  @@map("reconciliation_runs")
 }
