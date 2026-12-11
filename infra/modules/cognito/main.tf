@@ -7,7 +7,8 @@
 #   supplied (both need developer accounts that do not exist yet).
 # - No Lambda triggers: the API creates the user row and runs the 18+ check
 #   (ADR 0011).
-# - Advanced security (threat protection) is off for cost.
+# - MFA is off and threat protection is off by default (ADR 0025): sign-in is
+#   passwordless, and threat protection needs the paid Plus tier.
 
 locals {
   ses_email = var.ses_email != null
@@ -28,7 +29,7 @@ locals {
 resource "aws_cognito_user_pool" "this" {
   name                = var.name
   deletion_protection = var.deletion_protection ? "ACTIVE" : "INACTIVE"
-  user_pool_tier      = var.user_pool_tier
+  user_pool_tier      = var.threat_protection_mode == "OFF" ? var.user_pool_tier : "PLUS"
 
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
@@ -43,7 +44,7 @@ resource "aws_cognito_user_pool" "this" {
 
   # Applies only if passwords are ever used.
   password_policy {
-    minimum_length                   = 12
+    minimum_length                   = 14
     require_lowercase                = false
     require_uppercase                = false
     require_numbers                  = false
@@ -86,7 +87,7 @@ resource "aws_cognito_user_pool" "this" {
   }
 
   user_pool_add_ons {
-    advanced_security_mode = "OFF"
+    advanced_security_mode = var.threat_protection_mode
   }
 
   lifecycle {
@@ -205,7 +206,7 @@ resource "aws_cognito_user_pool_client" "web" {
 
   access_token_validity  = 60
   id_token_validity      = 60
-  refresh_token_validity = 30
+  refresh_token_validity = var.refresh_token_validity_days
 
   token_validity_units {
     access_token  = "minutes"
