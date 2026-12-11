@@ -160,10 +160,7 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
           <ul className="flex flex-wrap gap-2">
             {communities.map((c) => (
               <li key={c.slug}>
-                <Link
-                  href={`/c/${c.slug}`}
-                  className={chipStyles(false)}
-                >
+                <Link href={`/c/${c.slug}`} className={chipStyles(false)}>
                   {c.name}
                 </Link>
               </li>
