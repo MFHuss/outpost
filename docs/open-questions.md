@@ -33,7 +33,7 @@ Details and recommendations in [plan-review-2026-09-29.md](plan-review-2026-09-2
 - [ ] Early payout limits (50%, CAD 500 cap, 2 completed events are starting values): tune in the manual phase ([ADR 0014](adr/0014-host-payout-timing.md)).
 - [ ] Vendor connector spike alongside M2: confirm ([build-plan.md](build-plan.md#in-parallel)).
 - [ ] Which SMS provider sends transactional texts (decide in M3).
-- [ ] Tax columns in the payment tables: waits on the accountant; decide before the first M3 migration ([data-model.md](architecture/data-model.md#open-questions)).
+- [ ] Tax columns in the payment tables: waits on the accountant. **2026-12-11:** the M3 migration went ahead without them; they will be added as nullable columns with a `tax` ledger account ([data-model.md](architecture/data-model.md#built-so-far), [ADR 0030](adr/0030-paid-participation-model.md)).
 - [ ] **Before M0:** web session handling; environment strategy; region; NativeWind version ([build-plan.md](build-plan.md#decide-before-m0-starts)).
 
 ## From the second audit (2026-09-29)
@@ -85,6 +85,14 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
 - [ ] OQ-7: Fahad to make the GitHub and AWS settings in the [checklist](../infra/README.md#settings-to-make-by-hand) (environment rules, code owner review). Confirm the scoped apply role ([ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)).
 - [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens? (2026-12-11: the web can send either, `API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md).)
 - [ ] OQ-9: Are usernames permanent after onboarding, and which names are reserved?
+
+## From building M3 payments (2026-12-11)
+Built while Fahad is travelling, so each open item below was built on the proposal already in the docs and recorded here as an **assumption**, easy to change.
+- [ ] **Confirm [ADR 0030](adr/0030-paid-participation-model.md)** (paid participation model): payment state in its own column, fee added on top of the host's price, price and go/no-go fixed once published, payout account required to publish.
+- [ ] **Service fee:** `PAYMENTS_SERVICE_FEE_BPS` defaults to 10% as a **placeholder**. What is the real fee, and is there a minimum or cap?
+- [ ] **Go/no-go default (assumption):** 48 hours before the start, as proposed above; hosts may pick 2 hours to 14 days before.
+- [ ] **Confirm [ADR 0031](adr/0031-payments-ledger.md)** (ledger accounts and postings) and [ADR 0034](adr/0034-payment-provider-interface.md) (provider interface, fake, stripe-mock).
+- [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## Resolved
 - 2026-12-06: **the M4 social screens are built in the app**, not linked out to the web. Fahad approved; easy to undo ([ADR 0021](adr/0021-mobile-m4-screens-in-the-app.md), proposed).

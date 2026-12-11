@@ -1,0 +1,342 @@
+import Stripe from 'stripe';
+import { parseEvent } from './fake.js';
+import {
+  ProviderError,
+  WebhookSignatureError,
+  type BalanceLine,
+  type ConnectedAccount,
+  type CustomerRef,
+  type PaymentIntentResult,
+  type PaymentProvider,
+  type PaymentRequest,
+  type ProviderEvent,
+  type RefundResult,
+  type SetupIntentResult,
+  type TransferResult,
+} from './types.js';
+
+/**
+ * Stripe (ADR 0005, ADR 0034). Request shapes follow stripe-node's types for API
+ * version 2026-11-18; the stripe-mock contract test checks they are accepted.
+ * Behaviour (hold windows, settlement, Connect in Canada) is UNVERIFIED against a
+ * live account until one exists.
+ */
+export class StripePaymentProvider implements PaymentProvider {
+  readonly name = 'stripe' as const;
+  private readonly stripe: Stripe;
+
+  constructor(
+    secretKey: string,
+    private readonly webhookSecret: string,
+    /** stripe-mock in CI, e.g. http://localhost:12111. */
+    apiBase?: string,
+  ) {
+    const base = apiBase ? new URL(apiBase) : undefined;
+    this.stripe = new Stripe(secretKey, {
+      // Our own idempotency keys make retries safe; the SDK retries network errors with them.
+      maxNetworkRetries: 2,
+      timeout: 20_000,
+      ...(base && {
+        host: base.hostname,
+        port: base.port || (base.protocol === 'https:' ? 443 : 80),
+        protocol: base.protocol.replace(':', '') as 'http' | 'https',
+      }),
+    });
+  }
+
+  private async call<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (error) {
+      if (error instanceof Stripe.errors.StripeCardError) {
+        throw new ProviderError(error.message, error.code ?? 'card_declined', true);
+      }
+      if (
+        error instanceof Stripe.errors.StripeInvalidRequestError ||
+        error instanceof Stripe.errors.StripeIdempotencyError
+      ) {
+        throw new ProviderError(error.message, error.code ?? error.type);
+      }
+      // Connection errors, 5xx and rate limits are left as they are: the caller retries.
+      throw error;
+    }
+  }
+
+  private card(pm: Stripe.PaymentMethod | string | null | undefined) {
+    if (!pm || typeof pm === 'string' || !pm.card) return undefined;
+    return {
+      providerPaymentMethodId: pm.id,
+      brand: pm.card.brand,
+      last4: pm.card.last4,
+      expMonth: pm.card.exp_month,
+      expYear: pm.card.exp_year,
+    };
+  }
+
+  private setupView(si: Stripe.SetupIntent): SetupIntentResult {
+    return {
+      id: si.id,
+      clientSecret: si.client_secret ?? '',
+      status: si.status as SetupIntentResult['status'],
+      card: si.status === 'succeeded' ? this.card(si.payment_method) : undefined,
+    };
+  }
+
+  private paymentView(pi: Stripe.PaymentIntent): PaymentIntentResult {
+    const charge = typeof pi.latest_charge === 'object' ? pi.latest_charge : null;
+    const bt =
+      charge && typeof charge.balance_transaction === 'object' ? charge.balance_transaction : null;
+    const captureBefore = charge?.payment_method_details?.card?.capture_before;
+    const failed = pi.status === 'requires_payment_method' && pi.last_payment_error;
+    let status: PaymentIntentResult['status'];
+    switch (pi.status as string) {
+      case 'requires_action':
+      case 'requires_capture':
+      case 'succeeded':
+      case 'canceled':
+      case 'processing':
+        status = pi.status as PaymentIntentResult['status'];
+        break;
+      default:
+        status = failed ? 'failed' : 'processing';
+    }
+    return {
+      id: pi.id,
+      status,
+      amountCents: pi.amount,
+      clientSecret: pi.status === 'requires_action' ? (pi.client_secret ?? undefined) : undefined,
+      captureBefore: captureBefore ? new Date(captureBefore * 1000) : undefined,
+      chargeId: charge?.id ?? (typeof pi.latest_charge === 'string' ? pi.latest_charge : undefined),
+      feeCents: bt?.fee,
+      failureCode: pi.last_payment_error?.code ?? undefined,
+    };
+  }
+
+  /** The charge carries capture_before and the fee (its balance transaction). */
+  private expand = ['latest_charge.balance_transaction'];
+
+  async createCustomer(ref: CustomerRef, idempotencyKey: string) {
+    const c = await this.call(() =>
+      this.stripe.customers.create(
+        { email: ref.email, metadata: { user_id: ref.userId } },
+        { idempotencyKey },
+      ),
+    );
+    return { id: c.id };
+  }
+
+  async createSetupIntent(customerId: string, idempotencyKey: string) {
+    const si = await this.call(() =>
+      this.stripe.setupIntents.create(
+        { customer: customerId, usage: 'off_session' },
+        { idempotencyKey },
+      ),
+    );
+    return this.setupView(si);
+  }
+
+  async retrieveSetupIntent(id: string) {
+    const si = await this.call(() =>
+      this.stripe.setupIntents.retrieve(id, { expand: ['payment_method'] }),
+    );
+    return this.setupView(si);
+  }
+
+  async detachPaymentMethod(id: string) {
+    await this.call(() => this.stripe.paymentMethods.detach(id));
+  }
+
+  async createPayment(r: PaymentRequest, idempotencyKey: string) {
+    try {
+      const pi = await this.call(() =>
+        this.stripe.paymentIntents.create(
+          {
+            amount: r.amountCents,
+            currency: r.currency.toLowerCase(),
+            customer: r.customerId,
+            payment_method: r.paymentMethodId,
+            capture_method: r.capture,
+            confirm: true,
+            off_session: r.offSession,
+            // On-session 3-D Secure is finished in the browser with the client secret.
+            ...(r.offSession ? {} : { payment_method_types: ['card'] }),
+            transfer_group: r.transferGroup,
+            metadata: r.metadata,
+            description: r.description,
+            expand: this.expand,
+          },
+          { idempotencyKey },
+        ),
+      );
+      return this.paymentView(pi);
+    } catch (error) {
+      // A decline is an answer, not an error: report it as a failed payment.
+      if (error instanceof ProviderError && error.declined) {
+        return {
+          id: '',
+          status: 'failed' as const,
+          amountCents: r.amountCents,
+          failureCode: error.code,
+        };
+      }
+      throw error;
+    }
+  }
+
+  async retrievePayment(id: string) {
+    const pi = await this.call(() =>
+      this.stripe.paymentIntents.retrieve(id, { expand: this.expand }),
+    );
+    return this.paymentView(pi);
+  }
+
+  async capturePayment(id: string, idempotencyKey: string) {
+    const pi = await this.call(() =>
+      this.stripe.paymentIntents.capture(id, { expand: this.expand }, { idempotencyKey }),
+    );
+    return this.paymentView(pi);
+  }
+
+  async cancelPayment(id: string, idempotencyKey: string) {
+    const pi = await this.call(() => this.stripe.paymentIntents.cancel(id, {}, { idempotencyKey }));
+    return this.paymentView(pi);
+  }
+
+  async refundPayment(
+    paymentIntentId: string,
+    amountCents: number,
+    metadata: Record<string, string>,
+    idempotencyKey: string,
+  ): Promise<RefundResult> {
+    const r = await this.call(() =>
+      this.stripe.refunds.create(
+        { payment_intent: paymentIntentId, amount: amountCents, metadata },
+        { idempotencyKey },
+      ),
+    );
+    return {
+      id: r.id,
+      status: (r.status ?? 'pending') as RefundResult['status'],
+      amountCents: r.amount,
+    };
+  }
+
+  private accountView(a: Stripe.Account): ConnectedAccount {
+    return {
+      id: a.id,
+      detailsSubmitted: a.details_submitted ?? false,
+      payoutsEnabled: a.payouts_enabled ?? false,
+      chargesEnabled: a.charges_enabled ?? false,
+      requirementsDue: a.requirements?.currently_due ?? [],
+    };
+  }
+
+  async createConnectedAccount(ref: CustomerRef, idempotencyKey: string) {
+    // Express accounts in Canada, receiving transfers only (separate charges and
+    // transfers, ADR 0005). UNVERIFIED: Connect platform requirements in Canada.
+    const a = await this.call(() =>
+      this.stripe.accounts.create(
+        {
+          type: 'express',
+          country: 'CA',
+          email: ref.email,
+          capabilities: { transfers: { requested: true } },
+          metadata: { user_id: ref.userId },
+        },
+        { idempotencyKey },
+      ),
+    );
+    return this.accountView(a);
+  }
+
+  async retrieveConnectedAccount(id: string) {
+    return this.accountView(await this.call(() => this.stripe.accounts.retrieve(id)));
+  }
+
+  async createOnboardingLink(accountId: string, returnUrl: string, refreshUrl: string) {
+    const link = await this.call(() =>
+      this.stripe.accountLinks.create({
+        account: accountId,
+        type: 'account_onboarding',
+        return_url: returnUrl,
+        refresh_url: refreshUrl,
+      }),
+    );
+    return link.url;
+  }
+
+  async createTransfer(
+    r: {
+      destination: string;
+      amountCents: number;
+      currency: string;
+      transferGroup: string;
+      metadata: Record<string, string>;
+    },
+    idempotencyKey: string,
+  ): Promise<TransferResult> {
+    const t = await this.call(() =>
+      this.stripe.transfers.create(
+        {
+          amount: r.amountCents,
+          currency: r.currency.toLowerCase(),
+          destination: r.destination,
+          transfer_group: r.transferGroup,
+          metadata: r.metadata,
+        },
+        { idempotencyKey },
+      ),
+    );
+    return { id: t.id, amountCents: t.amount, reversedCents: t.amount_reversed };
+  }
+
+  async reverseTransfer(transferId: string, amountCents: number, idempotencyKey: string) {
+    await this.call(() =>
+      this.stripe.transfers.createReversal(transferId, { amount: amountCents }, { idempotencyKey }),
+    );
+    const t = await this.call(() => this.stripe.transfers.retrieve(transferId));
+    return { id: t.id, amountCents: t.amount, reversedCents: t.amount_reversed };
+  }
+
+  async listBalance(from: Date, to: Date): Promise<BalanceLine[]> {
+    const lines: BalanceLine[] = [];
+    const known = new Set<BalanceLine['type']>([
+      'charge',
+      'payment',
+      'refund',
+      'payment_refund',
+      'transfer',
+      'transfer_cancel',
+      'transfer_refund',
+      'stripe_fee',
+      'adjustment',
+    ]);
+    for await (const bt of this.stripe.balanceTransactions.list({
+      created: { gte: Math.floor(from.getTime() / 1000), lt: Math.floor(to.getTime() / 1000) },
+      limit: 100,
+    })) {
+      lines.push({
+        id: bt.id,
+        type: known.has(bt.type as BalanceLine['type'])
+          ? (bt.type as BalanceLine['type'])
+          : 'other',
+        amountCents: bt.amount,
+        feeCents: bt.fee,
+        currency: bt.currency.toUpperCase(),
+        sourceId: typeof bt.source === 'string' ? bt.source : (bt.source?.id ?? undefined),
+        createdAt: new Date(bt.created * 1000),
+      });
+    }
+    return lines;
+  }
+
+  verifyWebhook(rawBody: Buffer, header: string | undefined): ProviderEvent {
+    if (!header) throw new WebhookSignatureError('Missing signature header');
+    try {
+      this.stripe.webhooks.constructEvent(rawBody, header, this.webhookSecret);
+    } catch {
+      throw new WebhookSignatureError();
+    }
+    return parseEvent(rawBody);
+  }
+}

@@ -10,7 +10,11 @@ import { buildOpenApiDocument } from './openapi-document.js';
 
 async function bootstrap() {
   const env = loadEnv();
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, {
+    bufferLogs: true,
+    // Payment webhooks are signed over the exact bytes received (payments.md).
+    rawBody: true,
+  });
   app.useLogger(app.get(Logger));
   app.use(helmet());
   app.enableCors({ origin: env.CORS_ORIGINS });

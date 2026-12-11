@@ -60,7 +60,13 @@
 - [x] Private places (2026-12-06, [ADR 0023](adr/0023-private-places.md), proposed): a host can use their own address instead of a venue. The street address is encrypted (ADR 0008); everyone sees only "Near <neighbourhood>" and a point rounded to about 1 km; hosts and people who are going see the address. Cancelling an event and deleting an account purge it. Web create and edit form and event page done; the mobile app doesn't offer it yet. End-to-end tests are written and run in CI only (no Docker on the dev PC)
 - [ ] Google Places search (needs an API key; the interface and client are written) and SES sending (needs a verified sender)
 
-**M3 Payments**: not started. Needs the tax decision before its first migration, and a Stripe account.
+**M3 Payments** (started 2026-12-11, Stripe test mode with no account yet; shipped as a series of PRs)
+- [x] Data model and migration (`20261211150000_payments`), without tax columns until the accountant decides ([ADR 0030](adr/0030-paid-participation-model.md)); the payment provider interface with a Stripe implementation, an in-memory fake with failure injection, and a stripe-mock contract test in CI ([ADR 0034](adr/0034-payment-provider-interface.md)); the double-entry ledger, balanced and append-only in the database ([ADR 0031](adr/0031-payments-ledger.md)); the webhook endpoint (signature checked over the raw body, stored once in `webhook_inbox`, handled by the worker)
+- [ ] Saved cards (SetupIntents), holds, go/no-go, capture and release, with ledger postings
+- [ ] Refunds per the refund policy, waitlist offers, nightly reconciliation
+- [ ] Connect onboarding and payouts, including the capped early payout ([ADR 0014](adr/0014-host-payout-timing.md))
+- [ ] Web screens 4.2, 4.6 to 4.9, 5.4, 5.11, 9.4, 9.6, 11.3
+- [ ] **Done when** the paid-event flows 1, 2, 4 and 5 pass end to end in staging: needs the Stripe account and staging. Until then they pass end to end in CI on the fake provider
 
 **M3b Mobile**
 - [x] Expo app (`apps/mobile`, [mobile.md](architecture/mobile.md)): onboarding, Home, Explore, event page with joining, Plans, inbox, profile and settings; push tokens registered with the API, sent through Expo's push service
