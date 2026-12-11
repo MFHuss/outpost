@@ -1,6 +1,6 @@
 # 0025. Scoped CI roles, account detection, perimeter and database roles
 
-- Status: Proposed (2026-12-11; awaiting Fahad's confirmation)
+- Status: Accepted (Fahad accepted the proposals on 2026-12-11)
 - Related: [0001](0001-aws-and-terraform.md), [0008](0008-identity-tags-and-sensitive-data.md), [0012](0012-workers-on-fargate.md), [0013](0013-sign-in-methods-at-launch.md), [0022](0022-app-database-role-with-iam-auth.md), [0023](0023-private-places.md)
 
 ## Context
