@@ -11,7 +11,7 @@ locals {
     deletion_protection            = true
     force_destroy                  = false
     db_skip_final_snapshot         = false
-    db_backup_retention_days       = 35 # the RDS maximum (ADR 0042)
+    db_backup_retention_days       = 35    # the RDS maximum (ADR 0042)
     db_multi_az                    = false # revisit before launch (about double the DB cost)
     secret_recovery_window_days    = 30
     log_level                      = "info"

@@ -41,6 +41,9 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # Blocking: findings of ERROR severity. Everything is written to the
       # JSON report for review. Paths left out and why: .semgrepignore.
+      # Rules switched off, each with its ticket (docs/compliance/gaps.md);
+      # remove the line when the ticket is done:
+      # - gcm-no-tag-length: the local-only field cipher (SOC-APP-11).
       - name: Semgrep
         run: |
           pipx run "semgrep==$SEMGREP_VERSION" scan \
@@ -49,6 +52,7 @@ jobs:
             --config p/owasp-top-ten \
             --config p/github-actions \
             --config p/dockerfile \
+            --exclude-rule javascript.node-crypto.security.gcm-no-tag-length.gcm-no-tag-length \
             --json-output=semgrep.json \
             --severity ERROR \
             --error
@@ -73,6 +77,36 @@ jobs:
           name: semgrep
           path: semgrep*.json
           retention-days: 30
+
+  # The evidence and drill scripts run monthly or quarterly against real
+  # accounts; check them here so a broken script is found on the pull request.
+  # The GitHub collector runs read-only with this job's token and its output
+  # is printed, never uploaded.
+  compliance-scripts:
+    name: Compliance scripts (shellcheck, dry run)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: shellcheck
+        run: shellcheck --severity=warning scripts/compliance/*.sh scripts/github/*.sh scripts/deploy/*.sh
+      - name: Rulesets are valid JSON with the expected rules
+        run: |
+          for f in .github/rulesets/*.json; do jq -e '.name and .target and (.rules | length > 0)' "$f" > /dev/null; done
+          jq -e '[.rules[].type] | contains(["pull_request", "required_status_checks", "non_fast_forward", "deletion"])' .github/rulesets/main-branch.json
+      - name: GitHub evidence (dry run)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/compliance/collect-github-evidence.sh "$GITHUB_REPOSITORY" "$RUNNER_TEMP/evidence" 7
+          echo '--- checks.tsv'
+          cat "$RUNNER_TEMP/evidence/checks.tsv"
+          echo '--- collected'
+          ls "$RUNNER_TEMP/evidence/github"
+          test -s "$RUNNER_TEMP/evidence/github/repo.json"
 
   dependencies:
     name: Dependencies (Trivy) and source SBOM
