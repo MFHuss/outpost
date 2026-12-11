@@ -169,6 +169,115 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     );
   });
 
+  // Review of 2026-12-11.
+  it('a refused final payout is tried again the next day, under a new key', async () => {
+    const hostP = await host('Ivo');
+    const event = await confirmedEvent(hostP);
+    h.fake.failNext(
+      'createTransfer',
+      new ProviderError('Insufficient funds in the platform balance', 'balance_insufficient'),
+    );
+    const before = Date.now();
+    await runJob('pay_payout_final', event.id);
+    expect(await transfers(event.id)).toMatchObject([
+      { part: 'final', status: 'failed', idempotencyKey: `transfer:${event.id}:final` },
+    ]);
+    expect(await payable(event.id)).toBe(-3000);
+    expect((await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } })).status).toBe(
+      'confirmed',
+    );
+    const again = await job('pay_payout_final', event.id);
+    expect(again!.status).toBe('scheduled');
+    expect(again!.runAt.getTime()).toBeGreaterThanOrEqual(before + DAY);
+
+    await runJob('pay_payout_final', event.id);
+    expect(await transfers(event.id)).toMatchObject([
+      {
+        part: 'final',
+        status: 'paid',
+        amountCents: 3000,
+        idempotencyKey: `transfer:${event.id}:final:2`,
+      },
+    ]);
+    expect(await payable(event.id)).toBe(0);
+    expect((await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } })).status).toBe(
+      'paid_out',
+    );
+    const acct = (await accountOf(hostP)).providerAccountId;
+    expect(h.fake.transfersTo(acct).map((t) => t.amountCents)).toEqual([3000]);
+  });
+
+  it('an early payout that never left is not sent after the host cancels', async () => {
+    const hostP = await host('Jun');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    // The row is written, the call to the provider drops, and the job waits for its retry.
+    h.fake.failNext('createTransfer', new Error('socket hang up') as never);
+    await expect(payouts.early(event.id)).rejects.toThrow('socket hang up');
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'pending' }]);
+
+    await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+    // The retry arrives before anything else: nothing is sent for a cancelled event.
+    await payouts.early(event.id);
+    await h.relay();
+    const acct = (await accountOf(hostP)).providerAccountId;
+    expect(h.fake.transfersTo(acct)).toHaveLength(0);
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'failed' }]);
+    expect(await payable(event.id)).toBe(0);
+  });
+
+  it('an early payout that left just before a crash is taken back when the host cancels', async () => {
+    const hostP = await host('Kai');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    // The provider makes the transfer; the worker dies before recording it.
+    h.fake.crashAfterNext('createTransfer');
+    await expect(payouts.early(event.id)).rejects.toThrow();
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'pending' }]);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 0 }]);
+
+    await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+    await h.relay();
+    expect(await transfers(event.id)).toMatchObject([
+      { part: 'early', status: 'reversed', amountCents: 1500, reversedCents: 1500 },
+    ]);
+    expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 1500 }]);
+    expect(await payable(event.id)).toBe(0);
+    // The job's own retry afterwards sends nothing more.
+    await payouts.early(event.id);
+    expect(h.fake.transfersTo(acct)).toHaveLength(1);
+  });
+
+  it("two final payouts at once net the host's debt only once", async () => {
+    const hostP = await host('Lev');
+    await trust(hostP);
+    const first = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', first.id);
+    h.fake.failNext(
+      'reverseTransfer',
+      new ProviderError('Insufficient funds in the connected account', 'insufficient_funds'),
+    );
+    await api().post(`/v1/events/${first.id}/cancel`).set(hostP.auth).send({}).expect(200);
+    await h.relay();
+    expect(await payable(first.id)).toBe(1500);
+
+    const second = await confirmedEvent(hostP);
+    const third = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    await Promise.all([payouts.final(second.id), payouts.final(third.id)]);
+
+    expect(await payable(first.id)).toBe(0);
+    expect(await payable(second.id)).toBe(0);
+    expect(await payable(third.id)).toBe(0);
+    const sent = [...(await transfers(second.id)), ...(await transfers(third.id))];
+    expect(sent.every((t) => t.status === 'paid')).toBe(true);
+    // 2 x 3000 owed, less the 1500 debt, taken off one of the two.
+    expect(sent.map((t) => t.amountCents).sort()).toEqual([1500, 3000]);
+  });
+
   it('reconciles transfers and reversals', async () => {
     const rec = await h.worker.resolve(Reconciliation);
     const run = await rec.run({ start: t0, end: new Date(Date.now() + 60_000) });

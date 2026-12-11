@@ -292,6 +292,16 @@ export class StripePaymentProvider implements PaymentProvider {
     return { id: t.id, amountCents: t.amount, reversedCents: t.amount_reversed };
   }
 
+  async findTransfer(transferGroup: string, transferId: string): Promise<TransferResult | null> {
+    // UNVERIFIED: that the list filters by transfer_group and already includes a
+    // transfer made a moment ago. An event has two transfers at most.
+    const list = await this.call(() =>
+      this.stripe.transfers.list({ transfer_group: transferGroup, limit: 100 }),
+    );
+    const t = list.data.find((x) => x.metadata?.transfer_id === transferId);
+    return t ? { id: t.id, amountCents: t.amount, reversedCents: t.amount_reversed } : null;
+  }
+
   async reverseTransfer(transferId: string, amountCents: number, idempotencyKey: string) {
     await this.call(() =>
       this.stripe.transfers.createReversal(transferId, { amount: amountCents }, { idempotencyKey }),

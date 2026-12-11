@@ -1,4 +1,4 @@
-import { accountStatus, earlyAmount } from './payouts.js';
+import { accountStatus, earlyAmount, nextTransferKey } from './payouts.js';
 
 describe('earlyAmount', () => {
   it('is a share of what the host is owed', () => {
@@ -24,5 +24,13 @@ describe('accountStatus', () => {
       'restricted',
     );
     expect(accountStatus({ ...base, detailsSubmitted: true, payoutsEnabled: true })).toBe('active');
+  });
+});
+
+describe('nextTransferKey', () => {
+  it('numbers each new try of a refused transfer', () => {
+    expect(nextTransferKey('e1', 'final', 'transfer:e1:final')).toBe('transfer:e1:final:2');
+    expect(nextTransferKey('e1', 'final', 'transfer:e1:final:2')).toBe('transfer:e1:final:3');
+    expect(nextTransferKey('e1', 'final', 'transfer:e1:final:10')).toBe('transfer:e1:final:11');
   });
 });

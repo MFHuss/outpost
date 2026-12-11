@@ -75,6 +75,8 @@ sequenceDiagram
 - **Trusted hosts** (identity verified through Stripe Connect onboarding, active payout account, a minimum number of completed paid events) get an **early payout** once the event confirms and the captured funds are available. Starting values: 50% of the host's amount, capped at CAD 500 per event, after 2 completed paid events.
 - **Every host** gets the remainder after the event plus the dispute buffer. New hosts get the whole amount then.
 - If a host cancels after an early payout, Outpost refunds attendees in full and recovers the early amount from the host.
+- No transfer is sent for a cancelled event. One that was written but not yet sent when the host cancelled is looked up at Stripe: if it went out it is taken back, otherwise it is dropped ([ADR 0033](../adr/0033-early-payout-implementation.md)).
+- A final payout that Stripe refuses is tried again each day until it goes through, and each refusal is logged as an error.
 
 **Settlement limits what early payout can do.** Checked 2026-09-29 against [Stripe's support article](https://support.stripe.com/questions/default-payout-speeds-in-europe-and-canada): captured funds in Canada become available about **3 business days** after capture (7 business days for an account's first payout). The host's own bank payout adds time after that.
 

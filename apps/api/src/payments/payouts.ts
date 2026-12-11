@@ -17,6 +17,21 @@ import { addBusinessDays } from './timeline.js';
 
 const DAY_MS = 86_400_000;
 
+/** The event statuses in which the host is still owed the event's money. */
+const PAYABLE = ['confirmed', 'completed'];
+
+/**
+ * The key for the next try of a transfer the provider refused:
+ * `transfer:<event>:final`, then `...:final:2`, `...:final:3`. A refusal is
+ * stored against its key and replayed (UNVERIFIED for Stripe), and no transfer
+ * was made under it, so the next try must use a new one.
+ */
+export function nextTransferKey(eventId: string, part: TransferPart, key: string): string {
+  const base = `transfer:${eventId}:${part}`;
+  const attempt = key === base ? 1 : Number(key.slice(base.length + 1));
+  return `${base}:${attempt + 1}`;
+}
+
 export interface PayoutAccountView {
   status: 'none' | 'onboarding' | 'restricted' | 'active';
   detailsSubmitted: boolean;
@@ -28,6 +43,8 @@ export interface PayoutAccountView {
   completedPaidEvents: number;
   early: { shareBps: number; capCents: number; minEvents: number };
 }
+
+const transferGroup = (eventId: string) => `event_${eventId}`;
 
 export function accountStatus(a: ConnectedAccount): PaymentAccount['status'] {
   if (a.payoutsEnabled) return 'active';
@@ -53,6 +70,15 @@ export function earlyAmount(owedCents: number, shareBps: number, capCents: numbe
  * Transfers are two-phase like payments: the row (with its amount and
  * idempotency key) is written first, then the provider is called, then the
  * result is recorded, so a retry after a crash replays the same transfer.
+ *
+ * Three rules keep that safe (review of 2026-12-11):
+ * - Money goes out only for an event that still stands. A transfer written
+ *   but not yet sent when the host cancels is looked up at the provider: one
+ *   that went out is recorded and taken back, one that did not is dropped.
+ * - A transfer the provider answered for is always recorded, whatever happened
+ *   to the event in between, and taken back if the event was cancelled.
+ * - A refused final part is tried again the next day under a new key; the
+ *   host's money is not left behind a `failed` row.
  */
 @Injectable()
 export class Payouts {
@@ -225,12 +251,18 @@ export class Payouts {
     await this.jobs.schedule(tx, 'pay_payout_final', eventId, final, { eventId });
   }
 
-  /** The host cancelled: no payouts, and an early one already made is taken back. */
+  /**
+   * The host cancelled: no payouts, and an early one already made is taken
+   * back. One still `pending` may or may not have reached the provider, so it
+   * goes the same way and `recover` finds out which.
+   */
   async onHostCancelled(tx: Tx, eventId: string) {
     await this.jobs.cancel(tx, 'pay_payout_early', eventId);
     await this.jobs.cancel(tx, 'pay_payout_final', eventId);
-    const paid = await tx.transfer.findMany({ where: { eventId, status: 'paid' } });
-    for (const t of paid) {
+    const open = await tx.transfer.findMany({
+      where: { eventId, status: { in: ['pending', 'paid'] } },
+    });
+    for (const t of open) {
       await this.outbox.add(
         tx,
         'payments.recover_transfer',
@@ -281,13 +313,23 @@ export class Payouts {
    */
   async final(eventId: string) {
     const transferId = await this.prisma.$transaction(async (tx) => {
+      // One final payout at a time per host, so two of their events cannot both
+      // net the same debt. Lock order: the host, then the event.
+      const { hostUserId } = await tx.event.findUniqueOrThrow({
+        where: { id: eventId },
+        select: { hostUserId: true },
+      });
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`payouts:${hostUserId}`}, 0))`;
       await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
       const existing = await tx.transfer.findUnique({
         where: { eventId_part: { eventId, part: 'final' } },
       });
-      if (existing) return existing.status === 'pending' ? existing.id : null;
+      // A refused one (`failed`) is worked out again below and sent under a new key.
+      if (existing && existing.status !== 'failed') {
+        return existing.status === 'pending' ? existing.id : null;
+      }
       const event = await tx.event.findUniqueOrThrow({ where: { id: eventId } });
-      if (!['confirmed', 'completed'].includes(event.status)) return null;
+      if (!PAYABLE.includes(event.status)) return null;
       // The early transfer, if one is still in flight, must land first.
       const early = await tx.transfer.findUnique({
         where: { eventId_part: { eventId, part: 'early' } },
@@ -309,6 +351,18 @@ export class Payouts {
         });
         return null;
       }
+      if (existing) {
+        const retry = await tx.transfer.update({
+          where: { id: existing.id },
+          data: {
+            status: 'pending',
+            amountCents: owed,
+            paymentAccountId: account.id,
+            idempotencyKey: nextTransferKey(eventId, 'final', existing.idempotencyKey),
+          },
+        });
+        return retry.id;
+      }
       return (await this.newTransfer(tx, eventId, account.id, 'final', owed, event.currency)).id;
     });
     if (transferId) await this.send(transferId);
@@ -327,7 +381,7 @@ export class Payouts {
     for (const d of debts) {
       const amount = Math.min(Number(d.debt), owedCents - netted);
       if (amount <= 0) break;
-      await this.ledger.post(tx, {
+      const posted = await this.ledger.post(tx, {
         kind: 'adjustment',
         eventId,
         idempotencyKey: `netting:${d.event_id}:${eventId}`,
@@ -335,7 +389,8 @@ export class Payouts {
         occurredAt: new Date(),
         entries: nettingPosting(d.event_id, eventId, amount),
       });
-      netted += amount;
+      // Already posted on an earlier run: that amount is in `owedCents` already.
+      if (posted) netted += amount;
     }
     return netted;
   }
@@ -360,14 +415,26 @@ export class Payouts {
     });
   }
 
-  /** Calls the provider for a pending transfer row, then records the answer. */
+  /**
+   * Calls the provider for a pending transfer row, then records the answer.
+   * Nothing is sent for an event that no longer stands (the host cancelled
+   * while the row waited for a retry): `recover` settles the row instead.
+   */
   async send(transferId: string) {
     const provider = this.requireProvider();
     const t = await this.prisma.transfer.findUniqueOrThrow({
       where: { id: transferId },
-      include: { paymentAccount: true },
+      include: { paymentAccount: true, event: { select: { status: true } } },
     });
     if (t.status !== 'pending') return;
+    if (!PAYABLE.includes(t.event.status)) {
+      this.logger.warn(
+        { transferId, eventId: t.eventId, eventStatus: t.event.status },
+        'payout_transfer_not_sent',
+      );
+      await this.recover(t.id);
+      return;
+    }
     let result: TransferResult;
     try {
       result = await provider.createTransfer(
@@ -375,42 +442,105 @@ export class Payouts {
           destination: t.paymentAccount.providerAccountId,
           amountCents: t.amountCents,
           currency: t.currency,
-          transferGroup: `event_${t.eventId}`,
+          transferGroup: transferGroup(t.eventId),
           metadata: { transfer_id: t.id, event_id: t.eventId, part: t.part },
         },
         t.idempotencyKey,
       );
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error;
-      this.logger.error({ transferId, code: error.code }, 'Transfer refused by the provider');
-      await this.prisma.transfer.updateMany({
-        where: { id: t.id, status: 'pending' },
-        data: { status: 'failed' },
+      this.logger.error(
+        { transferId, eventId: t.eventId, part: t.part, code: error.code },
+        'payout_transfer_refused',
+      );
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM events WHERE id = ${t.eventId}::uuid FOR UPDATE`;
+        const { count } = await tx.transfer.updateMany({
+          where: { id: t.id, status: 'pending' },
+          data: { status: 'failed' },
+        });
+        if (!count || t.part !== 'final') return;
+        // The final part is money the host is owed: try again tomorrow. `final`
+        // works the amount out again and sends it under a new key. A refused
+        // early part is not retried; the final part then carries all of it.
+        const event = await tx.event.findUniqueOrThrow({ where: { id: t.eventId } });
+        if (!PAYABLE.includes(event.status)) return;
+        await this.jobs.schedule(tx, 'pay_payout_final', t.eventId, new Date(Date.now() + DAY_MS), {
+          eventId: t.eventId,
+        });
       });
       return;
     }
     await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM transfers WHERE id = ${t.id}::uuid FOR UPDATE`;
-      const fresh = await tx.transfer.findUniqueOrThrow({ where: { id: t.id } });
-      if (fresh.status !== 'pending') return;
-      await tx.transfer.update({
-        where: { id: t.id },
-        data: { status: 'paid', providerTransferId: result.id },
-      });
-      await this.ledger.post(tx, {
-        kind: t.part === 'early' ? 'early_transfer' : 'transfer',
-        eventId: t.eventId,
-        externalId: result.id,
-        idempotencyKey: `transfer:${t.id}`,
-        occurredAt: new Date(),
-        entries: transferPosting(t.eventId, t.amountCents),
-      });
-      if (t.part === 'final') {
-        await tx.event.updateMany({
-          where: { id: t.eventId, status: { in: ['confirmed', 'completed'] } },
-          data: { status: 'paid_out' },
-        });
+      await tx.$queryRaw`SELECT id FROM events WHERE id = ${t.eventId}::uuid FOR UPDATE`;
+      await this.recordSent(tx, t.id, result, { recoverIfCancelled: true });
+    });
+  }
+
+  /**
+   * Records a transfer the provider made. The caller holds the event's row
+   * lock. The money has moved, so this is recorded even when the row was
+   * dropped in the meantime (the host cancelled while the call was in flight
+   * and the lookup did not see it yet), and whatever the event's status is.
+   */
+  private async recordSent(
+    tx: Tx,
+    transferId: string,
+    result: TransferResult,
+    opts: { recoverIfCancelled: boolean },
+  ) {
+    await tx.$queryRaw`SELECT id FROM transfers WHERE id = ${transferId}::uuid FOR UPDATE`;
+    const fresh = await tx.transfer.findUniqueOrThrow({ where: { id: transferId } });
+    if (fresh.status === 'paid' || fresh.status === 'reversed') return fresh;
+    const paid = await tx.transfer.update({
+      where: { id: fresh.id },
+      data: { status: 'paid', providerTransferId: result.id },
+    });
+    await this.ledger.post(tx, {
+      kind: fresh.part === 'early' ? 'early_transfer' : 'transfer',
+      eventId: fresh.eventId,
+      externalId: result.id,
+      idempotencyKey: `transfer:${fresh.id}`,
+      occurredAt: new Date(),
+      entries: transferPosting(fresh.eventId, fresh.amountCents),
+    });
+    const event = await tx.event.findUniqueOrThrow({ where: { id: fresh.eventId } });
+    if (PAYABLE.includes(event.status)) {
+      if (fresh.part === 'final') {
+        await tx.event.update({ where: { id: event.id }, data: { status: 'paid_out' } });
       }
+    } else if (opts.recoverIfCancelled && event.status === 'cancelled_by_host') {
+      this.logger.warn(
+        { transferId, eventId: event.id },
+        'payout_transfer_sent_for_cancelled_event',
+      );
+      await this.outbox.add(
+        tx,
+        'payments.recover_transfer',
+        { type: 'transfer', id: fresh.id },
+        { transferId: fresh.id },
+      );
+    }
+    return paid;
+  }
+
+  /**
+   * A transfer still `pending` on an event the host cancelled: did the call
+   * reach the provider? Asking is safer than replaying it, which would send
+   * money for a cancelled event when it had not. Found: recorded as paid (and
+   * `recover` takes it back). Not found: nothing moved, the row is dropped.
+   */
+  private async settleUnsent(transferId: string, eventId: string) {
+    const provider = this.requireProvider();
+    const found = await provider.findTransfer(transferGroup(eventId), transferId);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
+      if (found) return this.recordSent(tx, transferId, found, { recoverIfCancelled: false });
+      await tx.transfer.updateMany({
+        where: { id: transferId, status: 'pending' },
+        data: { status: 'failed' },
+      });
+      return tx.transfer.findUniqueOrThrow({ where: { id: transferId } });
     });
   }
 
@@ -421,7 +551,13 @@ export class Payouts {
    */
   async recover(transferId: string) {
     const provider = this.requireProvider();
-    const t = await this.prisma.transfer.findUnique({ where: { id: transferId } });
+    let t = await this.prisma.transfer.findUnique({ where: { id: transferId } });
+    if (t?.status === 'pending') {
+      const event = await this.prisma.event.findUniqueOrThrow({ where: { id: t.eventId } });
+      // Still standing: the transfer is `send`'s to finish, not ours to undo.
+      if (PAYABLE.includes(event.status)) return;
+      t = await this.settleUnsent(t.id, t.eventId);
+    }
     if (!t || t.status !== 'paid' || !t.providerTransferId) return;
     const remaining = t.amountCents - t.reversedCents;
     if (remaining <= 0) return;
@@ -436,23 +572,24 @@ export class Payouts {
       );
       return;
     }
+    const paid = t;
     await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM transfers WHERE id = ${t.id}::uuid FOR UPDATE`;
-      const fresh = await tx.transfer.findUniqueOrThrow({ where: { id: t.id } });
+      await tx.$queryRaw`SELECT id FROM transfers WHERE id = ${paid.id}::uuid FOR UPDATE`;
+      const fresh = await tx.transfer.findUniqueOrThrow({ where: { id: paid.id } });
       if (fresh.status !== 'paid') return;
       const recovered = result.reversedCents - fresh.reversedCents;
       await tx.transfer.update({
-        where: { id: t.id },
+        where: { id: paid.id },
         data: { status: 'reversed', reversedCents: result.reversedCents },
       });
       if (recovered > 0) {
         await this.ledger.post(tx, {
           kind: 'transfer_recovery',
-          eventId: t.eventId,
-          externalId: t.providerTransferId ?? undefined,
-          idempotencyKey: `recovery:${t.id}`,
+          eventId: paid.eventId,
+          externalId: paid.providerTransferId ?? undefined,
+          idempotencyKey: `recovery:${paid.id}`,
           occurredAt: new Date(),
-          entries: recoveryPosting(t.eventId, recovered),
+          entries: recoveryPosting(paid.eventId, recovered),
         });
       }
     });

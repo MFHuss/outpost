@@ -71,7 +71,10 @@ interface FakeState {
   paymentIntents: Map<string, FakePaymentIntent>;
   refunds: Map<string, RefundResult & { paymentIntentId: string }>;
   accounts: Map<string, ConnectedAccount & { ref: CustomerRef }>;
-  transfers: Map<string, TransferResult & { destination: string; transferGroup: string }>;
+  transfers: Map<
+    string,
+    TransferResult & { destination: string; transferGroup: string; transferId?: string }
+  >;
   balance: BalanceLine[];
   /** Idempotency: key -> fingerprint of the request and the stored response. */
   idempotency: Map<string, { fingerprint: string; response: unknown }>;
@@ -611,6 +614,7 @@ export class FakePaymentProvider implements PaymentProvider {
         reversedCents: 0,
         destination: request.destination,
         transferGroup: request.transferGroup,
+        transferId: request.metadata.transfer_id,
       };
       this.s.transfers.set(id, transfer);
       this.s.balance.push({
@@ -624,6 +628,13 @@ export class FakePaymentProvider implements PaymentProvider {
       });
       return { id, amountCents: transfer.amountCents, reversedCents: 0 };
     });
+  }
+
+  async findTransfer(transferGroup: string, transferId: string) {
+    const t = [...this.s.transfers.values()].find(
+      (x) => x.transferGroup === transferGroup && x.transferId === transferId,
+    );
+    return t ? { id: t.id, amountCents: t.amountCents, reversedCents: t.reversedCents } : null;
   }
 
   reverseTransfer(transferId: string, amountCents: number, key: string) {
