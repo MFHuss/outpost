@@ -32,6 +32,18 @@ let current: Session | null = null;
 let status: SessionStatus = 'loading';
 let refreshing: Promise<string | undefined> | null = null;
 const listeners = new Set<() => void>();
+const clearedListeners = new Set<() => void>();
+
+/**
+ * Runs whenever the session ends: sign-out, a token the API refused (401), a
+ * refresh that failed after expiry, or the under-18 path. The root layout drops
+ * the query cache here, so the next person to sign in on this phone never sees
+ * the last person's data (mobile review MOB-1).
+ */
+export function onSessionCleared(listener: () => void) {
+  clearedListeners.add(listener);
+  return () => clearedListeners.delete(listener);
+}
 
 function emit(next: SessionStatus) {
   status = next;
@@ -84,6 +96,13 @@ export async function saveSession(session: Session): Promise<void> {
 export async function clearSession(): Promise<void> {
   current = null;
   refreshing = null;
+  clearedListeners.forEach((l) => {
+    try {
+      l();
+    } catch (e) {
+      console.warn('A session-cleared listener failed', e);
+    }
+  });
   await Promise.all(Object.values(KEYS).map((k) => SecureStore.deleteItemAsync(k))).catch(() => {});
   emit('signedOut');
 }

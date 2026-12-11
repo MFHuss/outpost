@@ -1,0 +1,67 @@
+import { Signer } from '@aws-sdk/rds-signer';
+import type { PoolConfig } from 'pg';
+import type { Env } from '../config/env.js';
+
+/**
+ * How the API and worker open database connections (ADR 0022).
+ *
+ * - `DB_AUTH=master` (the default): one connection URL, built in `loadEnv`
+ *   from `DATABASE_URL` or from the RDS-managed secret's parts. Exactly what
+ *   the app did before IAM auth existed.
+ * - `DB_AUTH=iam`: no password is held. Each new connection asks the AWS SDK
+ *   for a token that RDS accepts as the password for the app role, and the
+ *   token is only checked when the connection opens, so a pooled connection
+ *   that outlives it keeps working.
+ *
+ * UNVERIFIED: not run against a real RDS instance. There is no AWS account yet.
+ */
+
+type IamEnv = Pick<Env, 'DB_HOST' | 'DB_PORT' | 'DB_NAME' | 'DB_USER' | 'DB_REGION'>;
+
+/** The part of `Signer` used here, so tests can stand in for it. */
+export interface TokenSigner {
+  getAuthToken(): Promise<string>;
+}
+
+/**
+ * Returns a function for `pg`'s `password` option. `pg` calls it every time it
+ * opens a connection and awaits the result, so each new connection gets a token
+ * signed just now (valid 15 minutes, UNVERIFIED). Signing is local, using the
+ * task role's credentials from the SDK's own cache, so nothing is cached here.
+ */
+export function iamPasswordProvider(
+  env: IamEnv,
+  createSigner: (options: ConstructorParameters<typeof Signer>[0]) => TokenSigner = (options) =>
+    new Signer(options),
+): () => Promise<string> {
+  const signer = createSigner({
+    hostname: env.DB_HOST!,
+    port: env.DB_PORT,
+    username: env.DB_USER!,
+    region: env.DB_REGION!,
+  });
+  return () => signer.getAuthToken();
+}
+
+/**
+ * The argument for `new PrismaPg(...)`: the connection URL in master mode, as
+ * before; discrete fields and a password function in IAM mode. In IAM mode
+ * there is no connection string, because a URL's fields override the explicit
+ * ones in `pg`.
+ */
+export function poolConfigFor(
+  env: Pick<Env, 'DB_AUTH' | 'databaseUrl'> & IamEnv,
+  createSigner?: Parameters<typeof iamPasswordProvider>[1],
+): PoolConfig {
+  if (env.DB_AUTH !== 'iam') return { connectionString: env.databaseUrl };
+  return {
+    host: env.DB_HOST,
+    port: env.DB_PORT,
+    database: env.DB_NAME,
+    user: env.DB_USER,
+    password: iamPasswordProvider(env, createSigner),
+    // Verify the certificate and the host name, as `sslmode=verify-full` does in
+    // master mode. The RDS CA bundle is trusted through NODE_EXTRA_CA_CERTS (Dockerfile).
+    ssl: { rejectUnauthorized: true },
+  };
+}

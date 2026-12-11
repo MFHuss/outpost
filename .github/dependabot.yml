@@ -27,6 +27,20 @@ updates:
       # Major versions are planned work, not a monthly bump.
       - dependency-name: '*'
         update-types: [version-update:semver-major]
+      # The Expo SDK sets the exact React and React Native releases the mobile
+      # app runs on, and the versions of the native modules built against them.
+      # Change these with `pnpm --filter @outpost/mobile exec expo install --fix`
+      # when moving to a new SDK, not one by one. The web app's React moves with
+      # its Next.js upgrades for the same reason. Expo's own packages are left
+      # in: their ranges (~57.0.x) only allow patches within the SDK.
+      - dependency-name: react
+      - dependency-name: react-dom
+      - dependency-name: '@types/react'
+      - dependency-name: '@types/react-dom'
+      - dependency-name: react-native
+      - dependency-name: 'react-native-*'
+      - dependency-name: '@react-native/*'
+      - dependency-name: '@react-native-community/*'
 
   # Base images in the API Dockerfile.
   # The Node release there is pinned together with .nvmrc and the time zone

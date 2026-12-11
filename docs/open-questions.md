@@ -11,11 +11,11 @@
 - [ ] "First-timer buddy": build it for the MVP or later?
 - [ ] **Human-rights lawyer review** of "only for" eligibility events. Questions listed in [identity-communities.md](product/identity-communities.md#legal-questions-for-the-human-rights-lawyer-before-any-only-for-launch). This blocks the eligibility feature, not the MVP.
 - [ ] Identity tag taxonomy: refine the draft list with a community advisory group of trusted hosts.
-- [ ] Mobile tabs: Home · Explore · ＋ · Plans · You. Confirm ([screen-inventory.md](product/screen-inventory.md)).
+- [x] Mobile tabs: Home · Explore · ＋ · Plans · You ([screen-inventory.md](product/screen-inventory.md)). Confirmed by Fahad on 2026-12-11.
 - [ ] Communities with their own payout account (money to the club, not a person): after the MVP? ([data-model.md](architecture/data-model.md#open-questions))
 - [ ] Track "no-show" for free events at all?
-- [ ] Event description limit: 2,000 characters?
-- [ ] Default for "Guests can invite friends": on for open events is proposed; confirm.
+- [x] Event description limit: 2,000 characters. Confirmed by Fahad on 2026-12-11.
+- [x] Default for "Guests can invite friends": on for open events. Confirmed by Fahad on 2026-12-11.
 
 ## Business and legal
 Tracked privately, outside this repository ([ADR 0015](adr/0015-public-repository.md)).
@@ -41,7 +41,7 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Go/no-go timing vs early payout.** Funds settle about 3 business days after capture, so with the default 48-hour go/no-go the early payout arrives after the event. Should event creation ask when the venue must be paid? ([payments.md](architecture/payments.md#payout-timing))
 - [ ] Founding hosts start with zero completed events, so none qualifies for early payout. Mark them trusted by hand?
 - [ ] **Founding-host release:** pull report, block and operator suspend into M3 so real events are not run without them? ([build-plan.md](build-plan.md#founding-host-release-proposed))
-- [ ] Scope cuts (crews, "open to plans", related communities, custom map tiles, Rive): confirm or reject. Until then `vision.md` stands.
+- [ ] Scope cuts: crews, "open to plans" and related communities **stay in the first build** (Fahad, 2026-12-11; all three are built). Custom map tiles are settled by [ADR 0024](adr/0024-self-hosted-map-tiles.md). Still open: Rive animations.
 - [ ] Rule for a capture that fails after an event is confirmed: confirm the proposal in [payments.md](architecture/payments.md#key-rules).
 - [ ] Redact the career-motive sentences in ADRs 0001 and 0005 before the first push?
 
@@ -49,15 +49,15 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Mobile in M1?** The build plan's M1 row says web and mobile; ADR 0010 says mobile waits for M3b. The code follows ADR 0010. Pick one and fix the other doc.
 - [ ] **Environment strategy:** the Terraform has dev, staging and prod roots, but only dev is meant to be applied at first. Confirm (this also settles the "before M0" item below).
 - [ ] **Region:** the Terraform defaults to ca-west-1. SES, WAF and Rekognition there are still unconfirmed; WAF is off by default and email one-time codes stay off until SES is set up.
-- [ ] **Database credentials (updated 2026-12-06):** the API still connects as the RDS master user until the app signs in with IAM tokens. Decided in [ADR 0022](adr/0022-app-database-role-with-iam-auth.md): its own `outpost_app` role with RDS IAM authentication. Infrastructure and the migrate step that creates the role are built (`db_auth`, default `master`). Still to do, in the API: mint tokens with `@aws-sdk/rds-signer` when `DB_AUTH=iam`; then set `db_auth = "iam"`. ADR accepted 2026-12-11.
+- [ ] **Database credentials (updated 2026-12-06):** the API still connects as the RDS master user until the app signs in with IAM tokens. Decided in [ADR 0022](adr/0022-app-database-role-with-iam-auth.md): its own `outpost_app` role with RDS IAM authentication. Infrastructure and the migrate step that creates the role are built (`db_auth`, default `master`). The API side is written (2026-12-11, PR `claude/api-rds-iam-auth`): with `DB_AUTH=iam` the API and worker build their pool from `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_REGION`, with TLS verification, and get a fresh `@aws-sdk/rds-signer` token for every new connection. It has **not run against real RDS** (no AWS account yet): UNVERIFIED. Still to do: set `db_auth = "iam"` on dev, check that the API and worker connect as `outpost_app` and keep working past the 15 minute token lifetime (UNVERIFIED figure), then staging and prod. `db:seed`, `admin:role` and `prisma.config.ts` keep using a password or `DATABASE_URL`, as ADR 0022 says. ADR accepted 2026-12-11.
 - [x] **Image size (2026-12-06):** done. The runtime image drops the Prisma CLI (it moved to a separate `migrate` target), measured in CI on linux/arm64 (2026-12-06): the API image went from 194 MB to 132 MB as Docker reports it (653 MB to 415 MB of files, `du`). The "about 950 MB" figure came from an earlier local build and was not reproduced in CI. What is left is mostly the AWS SDK clients and OpenTelemetry auto-instrumentation (suspected, not measured). The one-off `migrate` image (runtime plus the Prisma CLI) is 376 MB (673 MB of files); it is not on the request path.
 - [ ] **Terraform review points** (updated 2026-12-11): the CI apply role is now scoped and app roles are bounded ([ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md), accepted 2026-12-11); Google and Apple client secrets still end up in Terraform state (accepted there); tasks run on ARM64 (Graviton); app egress is limited to ports 443 and 5432. Details in [infra/README.md](../infra/README.md).
 
 ## From building M2 (2026-09-30)
-- [ ] **Free events and the minimum.** The code treats a free event's minimum as a hope: it shows "12 spots left", never "happens if 2 more join", and there is no go/no-go. The data model allows an optional go/no-go for free events. Keep it this way for the MVP?
+- [x] **Free events and the minimum.** The code treats a free event's minimum as a hope: it shows "12 spots left", never "happens if 2 more join", and there is no go/no-go. The data model allows an optional go/no-go for free events. **Kept this way for the MVP** (Fahad, 2026-12-11).
 - [x] **Series edits.** Hosts can edit one date, pause the series, or change the time, length, title, description, venue, spots and tags of all upcoming dates from the manage page (5.12; all of it since 2026-12-06). Only the fields the host changed are sent. Enough for the MVP?
 - [ ] **Neighbourhood list.** The picker has 48 Calgary communities plus 5 broad areas, not the city's full register. Import the full list from the City of Calgary's open data?
-- [ ] **Attendee names.** Default attendance is "friends", so strangers see counts and friends see names (friendships exist since M4, 2026-09-30). Fine as the default?
+- [x] **Attendee names.** Default attendance is "friends", so strangers see counts and friends see names (friendships exist since M4, 2026-09-30). **Confirmed as the default** (Fahad, 2026-12-11).
 - [ ] **Community guidelines are a draft (2026-09-30).** `/help/guidelines` (screen 11.7) was written by the build to match what moderation does today (report reasons; warn, remove content, suspend). Fahad needs to review the wording before launch, and decide whether there is an appeal route (none is built) and whether serious cases are passed to police.
 - [ ] **Support contact (2026-09-30).** The help page (9.9) says no support email is set up yet and sends people to the Report link. Pick an address (it needs SES or a mailbox) before launch.
 - [ ] **Link-preview image font.** It uses the default font; loading the brand fonts needs the font files bundled. Low priority.
@@ -86,6 +86,12 @@ Details in [compliance/](compliance/README.md) and the tickets in [compliance/ga
 - [ ] OQ-12: Have the breach notification runbook and data retention periods checked by a privacy lawyer; the PIPEDA and Alberta PIPA facts in it are UNVERIFIED.
 - [ ] OQ-13: Target date for a SOC 2 Type I, and whether to use a compliance platform then.
 
+## From the mobile security review (2026-12-11)
+
+From [mobile-review-2026-12.md](security/mobile-review-2026-12.md#10-owner-decisions-needed).
+- [x] OQ-14 (Fahad, 2026-12-11): a suspended person sees a plain screen saying the account is suspended, a link to the community guidelines, a sign-out button and an appeal contact. No specific reason is shown. The appeal contact is the support email, which isn't chosen yet ("Support contact" above), so until it exists the screen shows no address. Built by SOC-APP-21 (MOB-2).
+- [x] OQ-15 (Fahad, 2026-12-11): pushes for events with a sensitive-category tag show generic text on the lock screen; every other push shows full text. A setting for generic previews on every push comes later. The app does not pin certificates; recorded in [mobile.md](architecture/mobile.md#network-and-certificate-pinning). Built by SOC-APP-24 (MOB-7, MOB-14).
+
 ## From building M3 payments (2026-12-11)
 Built while Fahad is travelling, so each open item below was built on the proposal already in the docs and recorded here as an **assumption**, easy to change.
 - [x] [ADR 0030](adr/0030-paid-participation-model.md) (paid participation model) is accepted (2026-12-11): payment state in its own column, fee added on top of the host's price, price and go/no-go fixed once published, payout account required to publish.
@@ -97,7 +103,19 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [ ] **Host cancelling after charges:** refused with `cancel_after_charge_unavailable` until refunds land (the next PR); then it refunds everyone in full. Since the review of 2026-12-11 the refusal also covers a confirmed event whose captures are still on their way.
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
+## From the messaging platform proposal (2026-12-11)
+Details in [product/messaging-platform-integrations.md](product/messaging-platform-integrations.md) and [ADR 0047](adr/0047-links-first-messaging-integrations.md) (Accepted 2026-12-11).
+- [x] OQ-16: Accept the links-first direction (no bots, no unofficial WhatsApp tools, no Outpost-run groups)? **Accepted, phase 1 to be built** (Fahad, 2026-12-11).
+- [x] OQ-17: When does the host's after-event chat link appear to attendees? **After the event, attendees only** (Fahad, 2026-12-11).
+- [x] OQ-18: Should Outpost ever send WhatsApp messages itself (transactional templates)? **Decide later, together with the SMS provider question** in [ADR 0013](adr/0013-sign-in-methods-at-launch.md) (Fahad, 2026-12-11). Needs a Meta business portfolio and verification then.
+- [x] OQ-19: Build a Discord connector? **Not planned**: Discord is links only; a later ADR can reopen it (Fahad, 2026-12-11).
+- [ ] OQ-20: Counsel to review the anti-spam law points, phone number exposure in groups, and the under-18 rule. The law's text was not reachable on 2026-12-11, so every claim in the doc is UNVERIFIED.
+- [ ] **UNVERIFIED, to check on real phones or with Meta:** WhatsApp's link card rules and caching; whether WhatsApp's in-app browser keeps a web session; Canadian per-message prices (Meta's rate cards are downloads); WhatsApp Communities limits; whether a 2026 username or hidden-number feature exists; business verification documents and timing; the Facebook Groups API withdrawal; Signal and Apple link preview behaviour.
+
 ## Resolved
+- 2026-12-11: **Fahad accepted the links-first messaging integrations** ([ADR 0047](adr/0047-links-first-messaging-integrations.md), [proposal](product/messaging-platform-integrations.md)): phase 1 gets built; the event chat link shows after the event to attendees only; WhatsApp messaging from Outpost waits for the SMS decision; no Discord connector is planned. OQ-20 (legal review) stays open.
+- 2026-12-11: **Fahad answered the mobile security review's questions.** OQ-14: a suspended person sees a plain suspended screen with the community guidelines, sign-out and (once the support email exists) an appeal contact, and no reason. OQ-15: lock screen pushes are generic for events with a sensitive-category tag and full text otherwise, with a generic-preview setting later; the app does not pin certificates. Details in [mobile-review-2026-12.md](security/mobile-review-2026-12.md#10-owner-decisions-needed).
+- 2026-12-11: **Fahad settled six defaults as built** and accepted two more ADRs. Free events have no go/no-go; attendee names show to friends, and everyone else sees counts; "Guests can invite friends" is on for open events; event descriptions stop at 2,000 characters; the mobile tabs are Home, Explore, ＋, Plans and You; crews, "open to plans" and related communities stay in the first build. [ADR 0045](adr/0045-local-object-storage-seaweedfs.md) (SeaweedFS for local photo storage) and [ADR 0046](adr/0046-base-images-pinned-by-digest.md) (base images pinned by digest) are Accepted.
 - 2026-12-11: **Fahad accepted the ADRs built that day:** [0029](adr/0029-photo-checks-in-the-worker.md) (photo checks in the worker), [0030](adr/0030-paid-participation-model.md), [0031](adr/0031-payments-ledger.md) and [0034](adr/0034-payment-provider-interface.md) (payments), [0035](adr/0035-calgary-time-and-stale-time-zone-data.md) (Calgary time) and 0040 to 0044 (SOC 2 readiness, starting at [0040](adr/0040-soc2-readiness-programme.md)). With them: the API keeps ID tokens as bearers (OQ-8), and the prod recovery targets are 5 minutes RPO and 4 hours RTO (OQ-9 in the SOC 2 list). The payments service fee stays a 10% placeholder until the real fee is set.
 - 2026-12-11: **Alberta stays on UTC-6 all year.** Fahad confirmed it on 2026-12-11, and the tzdata release notes have it from 2026c ([NEWS](https://data.iana.org/time-zones/tzdb/NEWS), checked the same day). UNVERIFIED: release notes from Node, Apple, Google and browser vendors saying which of their versions carry it, and whether Vercel lets us pin a Node patch release. Handling, including devices with old data: [ADR 0035](adr/0035-calgary-time-and-stale-time-zone-data.md) (Proposed).
 - 2026-12-11: **Fahad accepted the open proposals.** ADRs 0016 to 0025 and 0027 are Accepted, and these questions are settled as built or as proposed:
