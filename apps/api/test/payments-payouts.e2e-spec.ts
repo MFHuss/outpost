@@ -5,7 +5,7 @@
 import { DAY, PaymentsHarness, type Person } from './support/payments-harness.js';
 
 const { Reconciliation } = await import('../src/payments/reconciliation.js');
-const { ProviderError } = await import('../src/payments/provider/types.js');
+const { ProviderError, ProviderUnknownOutcome } = await import('../src/payments/provider/types.js');
 const { Payouts } = await import('../src/payments/payouts.js');
 
 describe('M3 payments: Connect payouts (e2e)', () => {
@@ -276,6 +276,74 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     expect(sent.every((t) => t.status === 'paid')).toBe(true);
     // 2 x 3000 owed, less the 1500 debt, taken off one of the two.
     expect(sent.map((t) => t.amountCents).sort()).toEqual([1500, 3000]);
+  });
+
+  // Review of 2026-12-11, finding A on payouts: moderation takes the same path
+  // as the host's cancel, early payout recovery included.
+  it('a moderator removes an event after an early payout: attendees refunded, the payout taken back', async () => {
+    const hostP = await host('Kai');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', event.id);
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'paid' }]);
+
+    const reporter = await h.person('Reporter');
+    const mod = await h.person('Mod');
+    await h.prisma.userRole.create({ data: { userId: mod.id, role: 'moderator' } });
+    const { body: report } = await api()
+      .post('/v1/reports')
+      .set(reporter.auth)
+      .send({ targetType: 'event', targetId: event.id, reason: 'fraud' })
+      .expect(201);
+    await api()
+      .post(`/v1/admin/reports/${report.id}/actions`)
+      .set(mod.auth)
+      .send({ action: 'remove_content', reason: 'Not a real event.' })
+      .expect(200);
+    await h.relay();
+
+    const people = await h.prisma.participation.findMany({
+      where: { eventId: event.id },
+      include: { payments: { include: { refunds: true } } },
+    });
+    expect(people).toHaveLength(2);
+    for (const p of people) {
+      expect(p.paymentState).toBe('refunded');
+      expect(p.payments[0]!.refunds).toMatchObject([
+        { status: 'succeeded', amountCents: 1650, reason: 'host_cancelled' },
+      ]);
+    }
+    const [early] = await transfers(event.id);
+    expect(early).toMatchObject({ status: 'reversed', reversedCents: 1500 });
+    expect(await payable(event.id)).toBe(0);
+    expect(await job('pay_payout_final', event.id)).toMatchObject({ status: 'cancelled' });
+    const acct = (await accountOf(hostP)).providerAccountId;
+    expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 1500 }]);
+  });
+
+  // Review of 2026-12-11, finding C on transfers: a key in use is not a refusal,
+  // so the final payout is not retried under a new key (which could pay twice).
+  it('a final payout that meets its key in use stays pending and is sent again under the same key', async () => {
+    const hostP = await host('Lux');
+    const event = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    h.fake.failNext(
+      'createTransfer',
+      new ProviderUnknownOutcome('Another request with this idempotency key is in progress'),
+    );
+    await expect(payouts.final(event.id)).rejects.toBeInstanceOf(ProviderUnknownOutcome);
+    expect(await transfers(event.id)).toMatchObject([
+      { part: 'final', status: 'pending', idempotencyKey: `transfer:${event.id}:final` },
+    ]);
+
+    // The message is handled again: same row, same key, paid once.
+    await payouts.final(event.id);
+    expect(await transfers(event.id)).toMatchObject([
+      { part: 'final', status: 'paid', idempotencyKey: `transfer:${event.id}:final` },
+    ]);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    expect(h.fake.transfersTo(acct).map((t) => t.amountCents)).toEqual([3000]);
+    expect(await payable(event.id)).toBe(0);
   });
 
   it('reconciles transfers and reversals', async () => {

@@ -78,7 +78,7 @@ sequenceDiagram
 
 - **Trusted hosts** (identity verified through Stripe Connect onboarding, active payout account, a minimum number of completed paid events) get an **early payout** once the event confirms and the captured funds are available. Starting values: 50% of the host's amount, capped at CAD 500 per event, after 2 completed paid events.
 - **Every host** gets the remainder after the event plus the dispute buffer. New hosts get the whole amount then.
-- If a host cancels after an early payout, Outpost refunds attendees in full and recovers the early amount from the host.
+- If a host cancels after an early payout, Outpost refunds attendees in full and recovers the early amount from the host. The same happens when a moderator removes the event, the host is suspended or the host deletes their account: all of them go through `PaidEvents.onCancelled` (added 2026-12-11 after review). A refused final payout is retried under a new key, but an idempotency conflict is not a refusal: the transfer stays pending and is sent again under the same key, so a first call that went through is never paid twice.
 - No transfer is sent for a cancelled event. One that was written but not yet sent when the host cancelled is looked up at Stripe: if it went out it is taken back, otherwise it is dropped ([ADR 0033](../adr/0033-early-payout-implementation.md)).
 - A final payout that Stripe refuses is tried again each day until it goes through, and each refusal is logged as an error.
 
