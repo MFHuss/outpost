@@ -677,11 +677,7 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       await join(a, event.id).expect(200);
       const pay = (await part(event.id, a.id)).payments[0]!;
 
-      await api()
-        .post('/v1/me/delete-account')
-        .set(hostP.auth)
-        .send({ confirm: true })
-        .expect(204);
+      await api().post('/v1/me/delete-account').set(hostP.auth).send({ confirm: true }).expect(204);
       await h.relay();
 
       expect(h.fake.paymentIntent(pay.providerPaymentIntentId!)?.status).toBe('canceled');
