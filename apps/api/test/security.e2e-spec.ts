@@ -195,7 +195,7 @@ describe('Security review fixes (e2e)', () => {
       request(server())
         .post('/v1/onboarding/age-waitlist')
         .set('x-forwarded-for', ip)
-        .send({ email: `${randomUUID()}@example.com` });
+        .send({ email: `${randomUUID()}@example.com`, consent: true });
     for (let i = 0; i < 5; i++) expect((await send('203.0.113.7')).status).toBe(204);
     expect((await send('203.0.113.7')).status).toBe(429);
     // Another caller behind the same load balancer is unaffected.
