@@ -172,9 +172,9 @@ export function GoQuietly({
         {t('event.goQuietly')}
         <span
           aria-hidden
-          className="flex h-7 w-12 shrink-0 items-center rounded-pill bg-sand-300 p-0.5 transition-colors group-data-[selected]:bg-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info"
+          className="flex h-7 w-12 shrink-0 items-center rounded-pill bg-border-strong p-0.5 transition-colors group-data-[selected]:bg-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info"
         >
-          <span className="size-6 rounded-pill bg-white shadow-card transition-transform group-data-[selected]:translate-x-5" />
+          <span className="size-6 rounded-pill bg-surface shadow-card transition-transform group-data-[selected]:translate-x-5" />
         </span>
       </Switch>
       <p className="text-sm text-text-muted">{t('event.goQuietlyHelp')}</p>
@@ -194,7 +194,7 @@ export function AfterEvent({ slug, data }: { slug: string; data: AtEvent }) {
 
   return (
     <section
-      className="flex flex-col gap-5 rounded-lg bg-peach-100 p-5"
+      className="flex flex-col gap-5 rounded-lg bg-note p-5"
       aria-label={t('event.howWasIt')}
     >
       {!feedback ? (

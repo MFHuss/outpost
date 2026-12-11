@@ -5,9 +5,9 @@ export function Wordmark({ className = '' }: { className?: string }) {
   return (
     <span className={`inline-flex items-center gap-2 ${className}`}>
       <svg aria-hidden viewBox="0 0 32 32" className="size-8" fill="none">
-        <rect x="14.5" y="6" width="3" height="23" rx="1.5" fill="var(--color-sand-900)" />
-        <path d="M6 8h17l4 4-4 4H6z" fill="var(--color-brand)" />
-        <path d="M26 17H9l-4 3.5L9 24h17z" fill="var(--color-ember-600)" />
+        <rect x="14.5" y="6" width="3" height="23" rx="1.5" fill="var(--color-text)" />
+        <path d="M6 8h17l4 4-4 4H6z" fill="var(--color-pin)" />
+        <path d="M26 17H9l-4 3.5L9 24h17z" fill="var(--color-accent)" />
       </svg>
       <span className="font-wordmark text-2xl font-semibold tracking-tight text-text">
         {t('brand.name')}

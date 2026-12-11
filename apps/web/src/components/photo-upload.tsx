@@ -122,7 +122,7 @@ export function PhotoUpload({
             // eslint-disable-next-line @next/next/no-img-element -- our CDN, already resized
             <img src={value.url} alt="" className="size-full object-cover" />
           ) : (
-            <Camera aria-hidden className="size-8 text-sand-500" />
+            <Camera aria-hidden className="size-8 text-text-muted" />
           )}
         </div>
         <div className="flex flex-col gap-2">

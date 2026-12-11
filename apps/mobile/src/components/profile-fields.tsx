@@ -52,7 +52,7 @@ export function NeighbourhoodField({
               }}
               style={({ pressed }) => [
                 styles.option,
-                pressed && { backgroundColor: colors.peach100 },
+                pressed && { backgroundColor: colors.surfaceMuted },
               ]}
             >
               <Text>{name}</Text>

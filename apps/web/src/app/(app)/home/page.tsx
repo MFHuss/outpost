@@ -35,7 +35,7 @@ export default async function HomePage() {
       </h1>
 
       {newHere && (
-        <section className="flex flex-col gap-4 rounded-lg bg-peach-100 p-5">
+        <section className="flex flex-col gap-4 rounded-lg bg-note p-5">
           <p className="text-base text-text">{t('home.newHere')}</p>
           <div className="flex flex-wrap gap-2">
             <LinkButton href="/c">{t('home.findCommunities')}</LinkButton>

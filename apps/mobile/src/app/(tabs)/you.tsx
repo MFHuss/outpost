@@ -41,7 +41,7 @@ export default function You() {
       </View>
       {p.newToCity && (
         <View style={styles.newToCity}>
-          <Text variant="smallStrong" style={{ color: colors.sky600 }}>
+          <Text variant="smallStrong" style={{ color: colors.info }}>
             {t('you.newToCity')}
           </Text>
         </View>
@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[3],
     paddingVertical: space[1],
     borderRadius: radius.pill,
-    backgroundColor: colors.sky100,
+    backgroundColor: colors.surfaceMuted,
   },
   section: { gap: space[2] },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },

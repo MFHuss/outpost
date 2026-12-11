@@ -1,6 +1,6 @@
 # Visual directions, December 2026
 
-*Written 2026-12-06. Status: **proposal, awaiting Fahad's pick**. Nothing in `packages/design-tokens` or the apps has changed yet.*
+*Written 2026-12-06. Status: **decided 2026-12-11**: Fahad chose the recommendation, Corkboard with Trailhead's map. See [ADR 0028](../adr/0028-corkboard-visual-direction.md) for what was built and how the risks below were handled.*
 
 ## Why
 

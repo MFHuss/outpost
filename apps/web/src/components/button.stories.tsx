@@ -15,3 +15,8 @@ export const Large: Story = { args: { size: 'lg' } };
 export const Secondary: Story = { args: { tone: 'secondary', children: 'Maybe later' } };
 export const Quiet: Story = { args: { tone: 'quiet', children: 'See who else is going' } };
 export const Disabled: Story = { args: { isDisabled: true } };
+export const Dark: Story = { globals: { theme: 'dark' } };
+export const DarkSecondary: Story = {
+  globals: { theme: 'dark' },
+  args: { tone: 'secondary', children: 'Maybe later' },
+};

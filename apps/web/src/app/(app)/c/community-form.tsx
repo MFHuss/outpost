@@ -71,7 +71,7 @@ function Choice({ value, title, body }: { value: string; title: string; body?: s
     >
       <span
         aria-hidden
-        className="mt-0.5 size-5 shrink-0 rounded-pill border-2 border-sand-500 group-data-[selected]:border-6 group-data-[selected]:border-accent"
+        className="mt-0.5 size-5 shrink-0 rounded-pill border-2 border-border-strong group-data-[selected]:border-6 group-data-[selected]:border-accent"
       />
       <span className="flex flex-col">
         <span className="font-semibold text-text">{title}</span>
@@ -110,7 +110,7 @@ function TagChoices({
             key={tg.id}
             id={tg.id}
             textValue={tg.label}
-            className="min-h-9 cursor-pointer rounded-pill border-2 border-border bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-peach-100 data-[selected]:text-accent-pressed"
+            className="min-h-9 cursor-pointer rounded-pill border-2 border-border bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
           >
             {tg.label}
           </Tag>
@@ -225,7 +225,7 @@ export function CommunityForm({
               {(item: { id: string; name: string }) => (
                 <ListBoxItem
                   id={item.id}
-                  className="cursor-pointer rounded-sm px-3 py-2 text-text outline-none data-[focused]:bg-peach-100 data-[selected]:font-semibold"
+                  className="cursor-pointer rounded-sm px-3 py-2 text-text outline-none data-[focused]:bg-surface-muted data-[selected]:font-semibold"
                 >
                   {item.name}
                 </ListBoxItem>

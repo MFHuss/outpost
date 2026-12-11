@@ -42,5 +42,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     ...shadows.card,
   },
-  warm: { backgroundColor: colors.peach100, shadowOpacity: 0, elevation: 0 },
+  warm: { backgroundColor: colors.note, shadowOpacity: 0, elevation: 0 },
 });

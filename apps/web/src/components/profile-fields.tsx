@@ -50,7 +50,7 @@ export function NeighbourhoodField({
           {(item: { id: string; name: string }) => (
             <ListBoxItem
               id={item.id}
-              className="cursor-pointer rounded-sm px-3 py-2 text-text outline-none data-[focused]:bg-peach-100 data-[selected]:font-semibold"
+              className="cursor-pointer rounded-sm px-3 py-2 text-text outline-none data-[focused]:bg-surface-muted data-[selected]:font-semibold"
             >
               {item.name}
             </ListBoxItem>
@@ -120,7 +120,7 @@ export function InterestsPicker({
                 <Tag
                   key={tg.id}
                   id={tg.id}
-                  className="min-h-10 cursor-pointer rounded-pill border-2 border-border bg-surface px-4 py-1.5 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-peach-100 data-[selected]:text-accent-pressed"
+                  className="min-h-10 cursor-pointer rounded-pill border-2 border-border bg-surface px-4 py-1.5 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
                 >
                   {tg.label}
                 </Tag>

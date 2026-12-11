@@ -380,7 +380,7 @@ function VenueSearch({
               onPress={() => void pick(r.placeId, r.name)}
               style={({ pressed }) => [
                 styles.result,
-                pressed && { backgroundColor: colors.peach100 },
+                pressed && { backgroundColor: colors.surfaceMuted },
               ]}
             >
               <Text variant="bodyStrong">{r.name}</Text>
@@ -411,7 +411,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  optionOn: { borderColor: colors.accent, backgroundColor: colors.peach100 },
+  optionOn: { borderColor: colors.accent, backgroundColor: colors.accentSurface },
   results: {
     borderRadius: radius.md,
     borderWidth: 1,

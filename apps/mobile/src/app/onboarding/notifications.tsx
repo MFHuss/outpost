@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     width: 96,
     height: 96,
     borderRadius: radius.pill,
-    backgroundColor: colors.peach100,
+    backgroundColor: colors.note,
     alignItems: 'center',
     justifyContent: 'center',
   },

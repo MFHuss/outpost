@@ -71,7 +71,7 @@ export function PrivacySettings({ privacy }: { privacy: Schemas['PrivacyDto'] })
           >
             <span
               aria-hidden
-              className="mt-0.5 size-5 shrink-0 rounded-pill border-2 border-sand-500 group-data-[selected]:border-6 group-data-[selected]:border-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-info"
+              className="mt-0.5 size-5 shrink-0 rounded-pill border-2 border-border-strong group-data-[selected]:border-6 group-data-[selected]:border-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-info"
             />
             <span className="flex flex-col">
               <span className="font-semibold">{t(o.label)}</span>

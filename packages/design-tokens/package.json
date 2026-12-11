@@ -7,6 +7,7 @@
   "exports": {
     "./tokens.css": "./dist/tokens.css",
     "./tailwind.css": "./dist/tailwind.css",
+    "./map-flavor.json": "./dist/map-flavor.json",
     ".": {
       "types": "./tokens.d.ts",
       "default": "./dist/tokens.js"
@@ -14,6 +15,7 @@
   },
   "files": [
     "dist",
+    "map",
     "tokens.d.ts"
   ],
   "scripts": {
@@ -21,6 +23,8 @@
     "test": "node build.mjs && node --test \"test/*.test.mjs\""
   },
   "devDependencies": {
+    "@maplibre/maplibre-gl-style-spec": "^26.4.4",
+    "@protomaps/basemaps": "^5.7.2",
     "style-dictionary": "^5.5.5"
   }
 }

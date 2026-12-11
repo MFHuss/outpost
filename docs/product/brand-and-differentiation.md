@@ -8,7 +8,7 @@
 
 Most competitors are dark, party-focused or trying to look hip (Posh, Partiful, 222). Outpost is the **warm, daylight, everyone-welcome** option. The aim is broad adoption: the 45-year-old hockey dad, the new-to-Canada nurse, the retired couple taking up pickleball and the 24-year-old looking for a climbing crew should all feel it's for them.
 
-The brand already points this way: peach and ember colours, a signpost logo and the line "Post up. Go out." Keep all of that. Change the parts of the demo and landing page that lean toward nightlife (dark hero sections, "night out energy").
+The brand already points this way: a signpost logo and the line "Post up. Go out." Keep both. (The first peach and ember colours were replaced on 2026-12-11 by the Corkboard look, a community noticeboard in cork, paper and marker green; see [ADR 0028](../adr/0028-corkboard-visual-direction.md).) Change the parts of the demo and landing page that lean toward nightlife (dark hero sections, "night out energy").
 
 ## Design principles
 

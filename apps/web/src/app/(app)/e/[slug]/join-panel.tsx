@@ -1,11 +1,12 @@
 'use client';
 
-import { useActionState, useState, useTransition } from 'react';
+import { useActionState, useEffect, useState, useTransition } from 'react';
 import { Form, TextArea, TextField, Label, FieldError } from 'react-aria-components';
 import { CalendarPlus, CheckCircle } from '@phosphor-icons/react';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { FormError } from '@/components/fields';
+import { useTearOff } from '@/components/spots-bar';
 import { joinEvent, leaveEvent, type ActionState } from '../actions';
 
 export interface JoinPanelProps {
@@ -64,6 +65,17 @@ export function JoinPanel(props: JoinPanelProps) {
     joinEvent.bind(null, { eventId: props.eventId, slug: props.slug, invite: props.invite }),
     {} as ActionState,
   );
+  const { setTearing } = useTearOff();
+
+  // The Count me in moment: while the join is on its way, the next tab tears off the
+  // flyer (spots-bar.tsx), with a short buzz where the browser supports it. If the
+  // join fails the tab comes back.
+  useEffect(() => {
+    setTearing(pending);
+    if (pending && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      navigator.vibrate(12);
+    }
+  }, [pending, setTearing]);
 
   if (props.status === 'going') {
     return (
@@ -75,7 +87,7 @@ export function JoinPanel(props: JoinPanelProps) {
         <p className="text-sm text-text-muted">{t('event.youreInBody')}</p>
         <a
           href={props.calendarHref}
-          className="inline-flex min-h-11 items-center gap-2 self-start rounded-pill border-2 border-border bg-surface px-5 font-semibold text-text hover:border-sand-300"
+          className="inline-flex min-h-11 items-center gap-2 self-start rounded-pill border-2 border-border bg-surface px-5 font-semibold text-text hover:border-border-strong"
         >
           <CalendarPlus aria-hidden className="size-5" />
           {t('event.addToCalendar')}

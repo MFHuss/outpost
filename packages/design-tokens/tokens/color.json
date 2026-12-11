@@ -1,69 +1,141 @@
 {
   "color": {
     "$type": "color",
-    "peach": {
-      "50": { "$value": "#FFF8F4", "$description": "Canvas. The default page background." },
-      "100": { "$value": "#FFF0E8" },
-      "200": { "$value": "#FFE0D0", "$description": "Borders on peach surfaces." },
-      "300": { "$value": "#FFC6A8" },
-      "400": { "$value": "#FFAA80" },
-      "500": {
-        "$value": "#FF8050",
-        "$description": "Brand peach. Decorative only: fails contrast for text on canvas."
-      }
+    "cork": {
+      "100": { "$value": "#F1E6D3", "$description": "Light cork. Muted panels and chips." },
+      "200": { "$value": "#E7D7BD", "$description": "Cork. The default page background." },
+      "300": { "$value": "#D6BF9B", "$description": "Dividers on cork and the speckle texture." },
+      "600": { "$value": "#4D4237", "$description": "Dark mode dividers." },
+      "700": { "$value": "#3A3129", "$description": "Dark mode muted panels." },
+      "800": { "$value": "#2E2620", "$description": "Dark mode cards (paper under a dim light)." },
+      "900": { "$value": "#211B15", "$description": "Cork at night. Dark mode page background." }
     },
-    "ember": {
-      "500": { "$value": "#E8603A" },
-      "600": {
-        "$value": "#C84A26",
-        "$description": "Primary action fill. White text on it passes WCAG AA."
-      },
-      "700": { "$value": "#A63A1B", "$description": "Pressed state and ember text on canvas." }
+    "paper": {
+      "50": { "$value": "#FFFDF6", "$description": "Paper. Cards and sheets pinned to the board." }
     },
-    "sand": {
-      "50": { "$value": "#FBF6F1" },
-      "100": { "$value": "#F2E8DE", "$description": "Warm neutral surface and dividers." },
-      "200": { "$value": "#E6D6C6" },
+    "ink": {
+      "100": { "$value": "#F5EEE1", "$description": "Dark mode primary text." },
+      "900": { "$value": "#2B2620", "$description": "Primary text." }
+    },
+    "pencil": {
+      "200": { "$value": "#CDBFAA", "$description": "Dark mode secondary text." },
       "300": {
-        "$value": "#C4A090",
+        "$value": "#B8AA97",
         "$description": "Disabled text and placeholder icons. Not for body text."
       },
-      "500": { "$value": "#8A6A5A" },
-      "700": { "$value": "#7A4030", "$description": "Secondary text." },
-      "900": { "$value": "#2D1608", "$description": "Primary text." },
-      "950": { "$value": "#1C0F08", "$description": "Dusk. Dark mode canvas." }
+      "400": { "$value": "#857563", "$description": "Dark mode input borders and disabled text." },
+      "500": {
+        "$value": "#7A6C5C",
+        "$description": "Input borders. 3:1 against cork and paper (WCAG 1.4.11)."
+      },
+      "700": { "$value": "#5E5348", "$description": "Secondary text." }
+    },
+    "marker": {
+      "100": { "$value": "#DDEBDD", "$description": "Green wash behind accent text." },
+      "200": { "$value": "#A8DDB3", "$description": "Dark mode pressed accent." },
+      "300": { "$value": "#8FD19E", "$description": "Dark mode accent." },
+      "600": {
+        "$value": "#2E6B3C",
+        "$description": "Marker green. Primary action fill. White text on it passes WCAG AA."
+      },
+      "700": { "$value": "#23522E", "$description": "Pressed state and green text on cork." },
+      "800": { "$value": "#22392A", "$description": "Dark mode green wash." },
+      "900": { "$value": "#16261A", "$description": "Text on the dark mode accent." }
+    },
+    "pin": {
+      "400": { "$value": "#E0705E", "$description": "Dark mode push pins." },
+      "600": {
+        "$value": "#B83A2A",
+        "$description": "Push pin red. Decorative pins and map pins, never errors (that is danger)."
+      }
+    },
+    "highlighter": {
+      "100": { "$value": "#FFF4BF", "$description": "Pale highlighter. The date note on cards." },
+      "300": { "$value": "#FFE978", "$description": "Highlighter. Fill only; ink text on it." },
+      "800": { "$value": "#4A4120", "$description": "Dark mode date note." }
+    },
+    "tape": {
+      "light": { "$value": "#BFD6E2D9", "$description": "Blue washi tape on cards. Decorative." },
+      "dark": { "$value": "#5D7480B3", "$description": "Washi tape in dark mode." }
     },
     "moss": {
-      "600": { "$value": "#2A7044", "$description": "Confirmed / it's happening." },
-      "100": { "$value": "#E3F1E6" }
+      "100": { "$value": "#E3F1E6" },
+      "300": { "$value": "#9AD5A8", "$description": "Dark mode confirmed." },
+      "600": { "$value": "#245F3B", "$description": "Confirmed / it's happening." },
+      "900": { "$value": "#1F3526", "$description": "Dark mode confirmed surface." }
     },
-    "sky": {
-      "600": { "$value": "#2C6A9A", "$description": "Links and informational states." },
-      "100": { "$value": "#E2EEF7" }
+    "bow": {
+      "300": { "$value": "#8CC3EE", "$description": "Dark mode links and focus rings." },
+      "700": {
+        "$value": "#23557D",
+        "$description": "Bow river blue. Links, focus rings and informational states."
+      }
     },
     "danger": {
+      "100": { "$value": "#FBE4E1" },
+      "300": { "$value": "#FF9C8F", "$description": "Dark mode errors." },
       "600": { "$value": "#B3261E" },
-      "100": { "$value": "#FBE4E1" }
+      "900": { "$value": "#3D1F1B", "$description": "Dark mode error surface." }
     },
     "white": { "$value": "#FFFFFF" }
   },
   "role": {
     "$type": "color",
-    "canvas": { "$value": "{color.peach.50}" },
-    "surface": { "$value": "{color.white}" },
-    "surface-muted": { "$value": "{color.sand.100}" },
-    "border": { "$value": "{color.sand.200}" },
-    "text": { "$value": "{color.sand.900}" },
-    "text-muted": { "$value": "{color.sand.700}" },
-    "text-disabled": { "$value": "{color.sand.300}" },
-    "accent": { "$value": "{color.ember.600}" },
-    "accent-pressed": { "$value": "{color.ember.700}" },
+    "canvas": { "$value": "{color.cork.200}" },
+    "surface": { "$value": "{color.paper.50}" },
+    "surface-muted": { "$value": "{color.cork.100}" },
+    "border": { "$value": "{color.cork.300}" },
+    "border-strong": { "$value": "{color.pencil.500}" },
+    "text": { "$value": "{color.ink.900}" },
+    "text-muted": { "$value": "{color.pencil.700}" },
+    "text-disabled": { "$value": "{color.pencil.300}" },
+    "accent": { "$value": "{color.marker.600}" },
+    "accent-pressed": { "$value": "{color.marker.700}" },
+    "accent-surface": { "$value": "{color.marker.100}" },
     "on-accent": { "$value": "{color.white}" },
-    "brand": { "$value": "{color.peach.500}" },
+    "note": { "$value": "{color.highlighter.100}" },
+    "highlight": { "$value": "{color.highlighter.300}" },
+    "on-highlight": { "$value": "{color.ink.900}" },
+    "inverse": { "$value": "{color.ink.900}" },
+    "on-inverse": { "$value": "{color.paper.50}" },
+    "brand": { "$value": "{color.pin.600}" },
+    "pin": { "$value": "{color.pin.600}" },
+    "tape": { "$value": "{color.tape.light}" },
     "success": { "$value": "{color.moss.600}" },
     "success-surface": { "$value": "{color.moss.100}" },
-    "info": { "$value": "{color.sky.600}" },
+    "info": { "$value": "{color.bow.700}" },
     "danger": { "$value": "{color.danger.600}" },
     "danger-surface": { "$value": "{color.danger.100}" }
+  },
+  "dark": {
+    "role": {
+      "$type": "color",
+      "$description": "The same roles for prefers-color-scheme: dark. Every light role must exist here.",
+      "canvas": { "$value": "{color.cork.900}" },
+      "surface": { "$value": "{color.cork.800}" },
+      "surface-muted": { "$value": "{color.cork.700}" },
+      "border": { "$value": "{color.cork.600}" },
+      "border-strong": { "$value": "{color.pencil.400}" },
+      "text": { "$value": "{color.ink.100}" },
+      "text-muted": { "$value": "{color.pencil.200}" },
+      "text-disabled": { "$value": "{color.pencil.400}" },
+      "accent": { "$value": "{color.marker.300}" },
+      "accent-pressed": { "$value": "{color.marker.200}" },
+      "accent-surface": { "$value": "{color.marker.800}" },
+      "on-accent": { "$value": "{color.marker.900}" },
+      "note": { "$value": "{color.highlighter.800}" },
+      "highlight": { "$value": "{color.highlighter.300}" },
+      "on-highlight": { "$value": "{color.ink.900}" },
+      "inverse": { "$value": "{color.ink.100}" },
+      "on-inverse": { "$value": "{color.cork.900}" },
+      "brand": { "$value": "{color.pin.400}" },
+      "pin": { "$value": "{color.pin.400}" },
+      "tape": { "$value": "{color.tape.dark}" },
+      "success": { "$value": "{color.moss.300}" },
+      "success-surface": { "$value": "{color.moss.900}" },
+      "info": { "$value": "{color.bow.300}" },
+      "danger": { "$value": "{color.danger.300}" },
+      "danger-surface": { "$value": "{color.danger.900}" }
+    }
   }
 }

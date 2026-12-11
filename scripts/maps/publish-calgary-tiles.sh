@@ -12,8 +12,9 @@
 #                newest the script can find, trying today and the 6 days before)
 #
 # Needs: the AWS CLI v2 (credentials that can read the Terraform outputs and
-# write the tiles bucket), terraform, jq, curl, git, node 22 with npm, and the
-# go-pmtiles CLI (`pmtiles`, https://github.com/protomaps/go-pmtiles/releases).
+# write the tiles bucket), terraform, jq, curl, git, node 22, pnpm (after
+# `pnpm install` in this repository), and the go-pmtiles CLI (`pmtiles`,
+# https://github.com/protomaps/go-pmtiles/releases).
 #
 # Everything about the Protomaps build URL, the `pmtiles extract` flags, the
 # @protomaps/basemaps API and the basemaps-assets layout is UNVERIFIED against
@@ -28,12 +29,10 @@ case "$environment" in dev | staging | prod) ;; *) echo "Unknown environment: $e
 # Calgary and a margin (west, south, east, north), and the deepest zoom kept.
 BBOX=${BBOX:--114.35,50.83,-113.85,51.25}
 MAXZOOM=${MAXZOOM:-15}
-BASEMAPS_VERSION=${BASEMAPS_VERSION:-5}   # @protomaps/basemaps major, UNVERIFIED
-FLAVOR=${FLAVOR:-light}
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 tf_dir="$repo_root/infra/envs/$environment"
-for tool in aws terraform jq curl git node npm pmtiles; do
+for tool in aws terraform jq curl git node pnpm pmtiles; do
   command -v "$tool" > /dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
 done
 
@@ -62,33 +61,11 @@ echo "Extracting $BBOX from the $build_date build (maxzoom $MAXZOOM)"
 pmtiles extract "https://build.protomaps.com/$build_date.pmtiles" "$work/calgary.pmtiles" \
   --bbox="$BBOX" --maxzoom="$MAXZOOM"
 
-# 2. Style JSON from @protomaps/basemaps, pointing at the CDN.
-mkdir "$work/style" && (
-  cd "$work/style"
-  npm init -y > /dev/null
-  npm install --no-audit --no-fund --loglevel=error "@protomaps/basemaps@$BASEMAPS_VERSION"
-  BASE_URL=$base_url FLAVOR=$FLAVOR node --input-type=module -e '
-    import { layers, namedFlavor } from "@protomaps/basemaps";
-    import { writeFileSync } from "node:fs";
-    const base = process.env.BASE_URL;
-    const flavor = process.env.FLAVOR;
-    const style = {
-      version: 8,
-      name: "Outpost",
-      glyphs: `${base}/fonts/{fontstack}/{range}.pbf`,
-      sprite: `${base}/sprites/v4/${flavor}`,
-      sources: {
-        protomaps: {
-          type: "vector",
-          url: `pmtiles://${base}/calgary.pmtiles`,
-          attribution: "<a href=\"https://github.com/protomaps/basemaps\">Protomaps</a> © <a href=\"https://openstreetmap.org\">OpenStreetMap</a>",
-        },
-      },
-      layers: layers("protomaps", namedFlavor(flavor), { lang: "en" }),
-    };
-    writeFileSync("style.json", JSON.stringify(style));
-  '
-)
+# 2. Style JSON: Protomaps layers in the Outpost map colours (tokens/map.json in
+#    @outpost/design-tokens, ADR 0028), pointing at the CDN.
+pnpm --dir "$repo_root" --filter @outpost/design-tokens build > /dev/null
+mkdir "$work/style"
+node "$repo_root/packages/design-tokens/map/style.mjs" "$base_url" > "$work/style/style.json"
 
 # 3. Fonts and sprites (self-hosted, so the map makes no third-party requests).
 git clone --depth 1 --quiet https://github.com/protomaps/basemaps-assets "$work/assets"

@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: radius.md,
-    backgroundColor: colors.peach100,
+    backgroundColor: colors.note,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,5 +1,17 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { colors, fontSize, radius, space, splitHexAlpha, tapTarget, toPx } from './theme';
+import {
+  colors,
+  fontSize,
+  handCorners,
+  handRadius,
+  pinning,
+  radius,
+  space,
+  splitHexAlpha,
+  tapTarget,
+  toPx,
+} from './theme';
 
 describe('theme from design tokens', () => {
   it('converts CSS lengths to points', () => {
@@ -16,11 +28,33 @@ describe('theme from design tokens', () => {
   });
 
   it('reads the shared tokens', () => {
-    expect(colors.canvas).toBe('#fff8f4');
-    expect(colors.accent).toBe('#c84a26');
+    expect(colors.canvas).toBe('#e7d7bd');
+    expect(colors.accent).toBe('#2e6b3c');
     expect(space[4]).toBe(16);
     expect(radius.pill).toBe(999);
     expect(fontSize.base).toBe(16);
     expect(tapTarget).toBe(44);
+  });
+
+  it('reads the uneven card corners in CSS order', () => {
+    expect(handCorners('14px 9px 16px 10px')).toEqual({
+      borderTopLeftRadius: 14,
+      borderTopRightRadius: 9,
+      borderBottomRightRadius: 16,
+      borderBottomLeftRadius: 10,
+    });
+    expect(handRadius.borderTopLeftRadius).toBeGreaterThan(0);
+    expect(() => handCorners('14px 9px')).toThrow();
+  });
+
+  it('pins the same card the same way every time', () => {
+    expect(pinning('saturday-skate-bowness')).toEqual(pinning('saturday-skate-bowness'));
+    expect(pinning('saturday-skate-bowness').tilt).toMatch(/deg$/);
+  });
+
+  it('keeps the native splash colours in step with the tokens', () => {
+    const config = readFileSync(new URL('../../app.config.ts', import.meta.url), 'utf8');
+    expect(config).toContain(`const CANVAS = '${colors.canvas}'`);
+    expect(config).toContain(`const BRAND = '${colors.brand}'`);
   });
 });

@@ -15,7 +15,7 @@ type Summary = Schemas['EventSummaryDto'];
 const BADGE: Record<BadgeTone, { bg: string; fg: string }> = {
   success: { bg: colors.successSurface, fg: colors.success },
   muted: { bg: colors.surfaceMuted, fg: colors.textMuted },
-  accent: { bg: colors.peach100, fg: colors.accentPressed },
+  accent: { bg: colors.accentSurface, fg: colors.accentPressed },
 };
 
 /**
@@ -107,11 +107,11 @@ const styles = StyleSheet.create({
     width: 64,
     paddingVertical: space[2],
     borderRadius: radius.md,
-    backgroundColor: colors.peach100,
+    backgroundColor: colors.note,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dateText: { color: colors.sand900 },
+  dateText: { color: colors.text },
   dateDay: { lineHeight: 30 },
   body: { flex: 1, gap: space[1] },
   badge: {
