@@ -78,7 +78,7 @@ The group already exists, and Outpost cannot see it. So the admin brings Outpost
 
 ### Job C. After a good event, people keep talking
 
-**Recommended (links only):** the host pastes a group invite link while editing the event or after it ends. Outpost shows it only to people who attended (the same rule as photo recaps: participant status `captured`, or a free RSVP marked `attended`). The after-event screen (4.13) shows it as "Keep talking: join the WhatsApp group". Link types are small and recognised by pattern: WhatsApp, Discord, Telegram, Signal. The existing community `chatLink` already works this way for community members.
+**Recommended (links only):** the host pastes a group invite link while editing the event or after it ends. Outpost shows it only to people who attended (the same rule as photo recaps: participant status `captured`, or a free RSVP marked `attended`). The after-event screen (4.13) shows it as "Keep talking: join the WhatsApp group". Link types are small and recognised by pattern: WhatsApp, Discord, Telegram, Signal. Communities already have this for their own chat link: an optional `chatLink` (`Community.chatLink`), validated as an `https://` URL of any host and returned only to members of the community (`communities.service.ts`), and the mobile app checks the link's scheme before opening it (MOB-4, PR #40). The proposal extends that: events get an equivalent field with an attendee-only rule, and both fields gain the known-host check below.
 
 Why this is the right answer and not a stopgap:
 
@@ -100,7 +100,7 @@ Outpost shows the host and the attendee the following things plainly, before a l
 - **Suspended accounts.** A suspended account cannot see chat links. A person already inside a group keeps their place; the host can remove them and reset the link. Say so in the host guidance.
 - **Forwarded links.** A group invite link works for anyone who has it. Guidance for hosts: turn on "Approve new members", and use **Reset link** after the event window. Outpost cannot tell who a link was forwarded to.
 - **Under 18.** Launch is 18+ ([ADR 0007](../adr/0007-launch-scope.md)). Before any under-18 rollout, chat links and the share sheet must be hidden from minors and the whole feature reviewed.
-- **Link hygiene.** Accept only known link shapes (`chat.whatsapp.com`, Discord and Telegram invite hosts, Signal group links). Reject others so the field cannot be used for phishing. `safeExternalHref` already limits schemes.
+- **Link hygiene.** Today any `https://` host is accepted. Accept only known link shapes (`chat.whatsapp.com`, Discord and Telegram invite hosts, Signal group links). Reject others so the field cannot be used for phishing. `safeExternalHref` already limits schemes.
 - **Moderation.** A reported chat link goes through the same report flow as other host content ([ADR 0019](../adr/0019-reports-moderation-and-account-deletion.md)).
 
 ### Consent and Canadian anti-spam law (for legal review)
@@ -116,7 +116,7 @@ Outpost shows the host and the attendee the following things plainly, before a l
 Nothing here needs a connector, because nothing sends anything in phase 1. Keep it small.
 
 - **A link type registry** in the API (one list: `key`, host patterns, label, icon, whether it needs a phone number warning). WhatsApp, Discord, Telegram, Signal. This follows the "one interface plus a registry" rule ([vendor-integrations.md](../architecture/vendor-integrations.md)) without an interface to call. Validation in `packages/validation` reuses it.
-- **Event chat link.** One optional field on an event, `chat_link`, set by the host, visible only to users who may see recaps. Reuses the recap permission check. No new queue, no worker.
+- **Event chat link.** Communities already have `chatLink`; events have no equivalent. One optional field on an event, `chat_link`, set by the host, visible only to users who may see recaps. Reuses the recap permission check. No new queue, no worker.
 - **Share targets** in the share sheet are a small list too (WhatsApp, Telegram, copy, system sheet).
 - **If phase 3 happens:** a `MessagingChannel` connector (send template, receive webhook) joins the vendor registry, runs in a worker behind the outbox ([ADR 0006](../adr/0006-async-and-scheduling.md)), keeps credentials in Secrets Manager, and records consent in a table. Design it only then.
 - **Domain and deep links:** the Apple and Android association files and the web preview behaviour depend on the real domain ([build-plan.md](../build-plan.md)).

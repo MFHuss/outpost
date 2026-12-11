@@ -96,11 +96,11 @@ Built while Fahad is travelling, so each open item below was built on the propos
 
 ## From the messaging platform proposal (2026-12-11)
 Details in [product/messaging-platform-integrations.md](product/messaging-platform-integrations.md) and [ADR 0047](adr/0047-links-first-messaging-integrations.md) (Proposed).
-- [ ] OQ-14: Accept the links-first direction (no bots, no unofficial WhatsApp tools, no Outpost-run groups)?
-- [ ] OQ-15: When does the host's after-event chat link appear to attendees: after the event (proposed) or as soon as a spot is confirmed?
-- [ ] OQ-16: Should Outpost ever send WhatsApp messages itself (transactional templates, tied to the SMS provider question in ADR 0013)? That needs a Meta business portfolio and verification, which only Fahad can start.
-- [ ] OQ-17: Build a Discord connector (mirror events as server events) only when a host asks, or sooner?
-- [ ] OQ-18: Counsel to review the anti-spam law points, phone number exposure in groups, and the under-18 rule. The law's text was not reachable on 2026-12-11, so every claim in the doc is UNVERIFIED.
+- [ ] OQ-16: Accept the links-first direction (no bots, no unofficial WhatsApp tools, no Outpost-run groups)?
+- [ ] OQ-17: When does the host's after-event chat link appear to attendees: after the event (proposed) or as soon as a spot is confirmed?
+- [ ] OQ-18: Should Outpost ever send WhatsApp messages itself (transactional templates, tied to the SMS provider question in ADR 0013)? That needs a Meta business portfolio and verification, which only Fahad can start.
+- [ ] OQ-19: Build a Discord connector (mirror events as server events) only when a host asks, or sooner?
+- [ ] OQ-20: Counsel to review the anti-spam law points, phone number exposure in groups, and the under-18 rule. The law's text was not reachable on 2026-12-11, so every claim in the doc is UNVERIFIED.
 - [ ] **UNVERIFIED, to check on real phones or with Meta:** WhatsApp's link card rules and caching; whether WhatsApp's in-app browser keeps a web session; Canadian per-message prices (Meta's rate cards are downloads); WhatsApp Communities limits; whether a 2026 username or hidden-number feature exists; business verification documents and timing; the Facebook Groups API withdrawal; Signal and Apple link preview behaviour.
 
 ## Resolved
