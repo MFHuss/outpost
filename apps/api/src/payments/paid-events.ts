@@ -5,6 +5,7 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
 import type { Event, RefundPolicy } from '../generated/prisma/client.js';
 import type { Tx } from '../prisma/prisma.service.js';
@@ -31,7 +32,10 @@ export class PaidEvents {
     @Inject(ENV) private readonly env: Env,
     private readonly engine: PaymentEngine,
     private readonly jobs: PaymentJobs,
-  ) {}
+    private readonly logger: PinoLogger,
+  ) {
+    logger.setContext(PaidEvents.name);
+  }
 
   /** Columns for a new event (or a draft being edited). Free events get zeros. */
   fields(input: PaidInput, startsAt: Date, current?: Event) {
@@ -104,11 +108,11 @@ export class PaidEvents {
    * go/no-go nobody has been charged and every hold is released. Once the event
    * is confirmed, captures and late joiners' charges are on their way to the
    * provider, and one that lands after the cancel would charge someone for a
-   * cancelled event. So a confirmed event is refused while any payment is
-   * captured or still open. Cancelling with refunds arrives with the refunds
-   * part of M3.
+   * cancelled event. So the host is refused while any payment is captured or
+   * still open on a confirmed event. Cancelling with refunds arrives with the
+   * refunds part of M3.
    */
-  async onCancelled(tx: Tx, event: Event) {
+  async assertHostCanCancel(tx: Tx, event: Event) {
     if (event.allInPriceCents <= 0) return;
     const charged = await tx.payment.count({
       where: {
@@ -117,10 +121,43 @@ export class PaidEvents {
       },
     });
     if (charged > 0) throw new ConflictException({ code: 'cancel_after_charge_unavailable' });
+  }
+
+  /**
+   * Every way a paid event ends early goes through here, in the transaction
+   * that sets it to `cancelled_by_host`: the host cancels (after
+   * `assertHostCanCancel`), a moderator removes the event, the host is
+   * suspended, or the host deletes their account. Those last three cannot be
+   * refused, so this never throws for payments.
+   *
+   * It takes the event's row lock itself (the lock every payment result is
+   * recorded under), then stops the payment jobs and releases every hold and
+   * open charge. A capture queued after go/no-go then finds the event cancelled
+   * and charges nobody (`PaymentEngine.capture`); one already at the provider
+   * is recorded when it lands, as a capture with no spot behind it.
+   *
+   * Payments already captured cannot be refunded until refunds exist (the next
+   * part of M3). They stay `captured` and are logged as an error for a person
+   * to refund by hand; this only happens through moderation or account
+   * deletion, since the host's own cancel is refused.
+   */
+  async onCancelled(tx: Tx, event: Pick<Event, 'id' | 'allInPriceCents'>) {
+    if (event.allInPriceCents <= 0) return;
+    await tx.$queryRaw`SELECT id FROM events WHERE id = ${event.id}::uuid FOR UPDATE`;
     await this.jobs.cancelEvent(tx, event.id);
     const people = await tx.participation.findMany({
-      where: { eventId: event.id, paymentState: { not: null }, status: 'going' },
+      where: {
+        eventId: event.id,
+        status: 'going',
+        paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
+      },
     });
     for (const p of people) await this.engine.release(tx, p.id, { freeSpot: false });
+    const captured = await tx.participation.count({
+      where: { eventId: event.id, status: 'going', paymentState: 'captured' },
+    });
+    if (captured > 0) {
+      this.logger.error({ eventId: event.id, captured }, 'paid_event_cancelled_with_captures');
+    }
   }
 }

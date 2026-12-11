@@ -7,6 +7,7 @@ import { DAY, HOUR, PaymentsHarness, type Person } from './support/payments-harn
 const { JobRunner } = await import('../src/worker/jobs-runtime.js');
 const { ACCOUNTS } = await import('../src/payments/ledger.js');
 const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
+const { ProviderUnknownOutcome } = await import('../src/payments/provider/types.js');
 
 type Card = 'visa' | 'declined' | 'insufficient_funds' | 'authentication_required';
 
@@ -109,6 +110,10 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
     });
     return rows.reduce((s, r) => s + r.amountCents, 0);
   }
+
+  /** Calls the fake provider saw for one operation under one idempotency key. */
+  const keyed = (op: string, key: string) =>
+    h.fake.calls().filter((c) => c.op === op && c.idempotencyKey === key).length;
 
   describe('publishing', () => {
     it('needs a payout account, then shows the all-in price', async () => {
@@ -382,8 +387,6 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
           where: { messageType: type, aggregateId: paymentId },
         })
       ).attempts;
-    const keyed = (op: string, key: string) =>
-      h.fake.calls().filter((c) => c.op === op && c.idempotencyKey === key).length;
 
     it('a worker killed after the hold call: the retry replays the key, one hold', async () => {
       const event = await paidEvent(await host());
@@ -590,6 +593,203 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       expect(row.payments.map((p) => p.status)).toEqual(['canceled', 'captured']);
       expect(await captures(event.id)).toHaveLength(1);
       expect(await payable(event.id)).toBe(-1500);
+    });
+  });
+
+  // Review of 2026-12-11, finding A: every way a paid event or a paid spot ends
+  // goes through the payments side, not only the host's cancel.
+  describe('paid events and spots ended outside the host cancel', () => {
+    const worker = () => h.worker.resolve(PaymentsWorker);
+    const cancels = (paymentId: string) => keyed('cancelPayment', `cancel:${paymentId}`);
+
+    async function moderator() {
+      const m = await h.person('Mod');
+      await h.prisma.userRole.create({ data: { userId: m.id, role: 'moderator' } });
+      return m;
+    }
+
+    async function balanced(eventId: string) {
+      for (const t of await ledgerFor(eventId)) {
+        expect(t.entries.reduce((s, e) => s + e.amountCents, 0)).toBe(0);
+      }
+    }
+
+    it('a moderator removes a confirmed event: the queued capture charges nobody, the hold is cancelled once', async () => {
+      const hostP = await host();
+      const event = await paidEvent(hostP, 4 * DAY, { minSpots: 1 });
+      const a = await player('Sol');
+      await join(a, event.id).expect(200);
+      const pay = (await part(event.id, a.id)).payments[0]!;
+      // Go/no-go confirms and queues the capture; the worker has not run it yet.
+      expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
+
+      const reporter = await h.person('Reporter');
+      const { body: report } = await api()
+        .post('/v1/reports')
+        .set(reporter.auth)
+        .send({ targetType: 'event', targetId: event.id, reason: 'scam' })
+        .expect(201);
+      await api()
+        .post(`/v1/admin/reports/${report.id}/actions`)
+        .set((await moderator()).auth)
+        .send({ action: 'remove_content', reason: 'Not a real event.' })
+        .expect(200);
+      await h.relay();
+
+      const row = await part(event.id, a.id);
+      expect(row.paymentState).toBe('released');
+      expect(row.payments[0]!.status).toBe('canceled');
+      expect(h.fake.paymentIntent(pay.providerPaymentIntentId!)?.status).toBe('canceled');
+      expect(cancels(pay.id)).toBe(1);
+      expect(keyed('capturePayment', `capture:${pay.id}`)).toBe(0);
+      expect(await ledgerFor(event.id)).toHaveLength(0);
+    });
+
+    it('a suspended host: holds on their upcoming paid event are cancelled once', async () => {
+      const hostP = await host();
+      const event = await paidEvent(hostP, 4 * DAY, { minSpots: 2 });
+      const a = await player('Tam');
+      await join(a, event.id).expect(200);
+      const pay = (await part(event.id, a.id)).payments[0]!;
+      expect(pay.status).toBe('held');
+
+      await api()
+        .post(`/v1/admin/users/${hostP.id}/suspend`)
+        .set((await moderator()).auth)
+        .send({ reason: 'Repeated no-shows with paid guests.' })
+        .expect(200);
+      await h.relay();
+
+      expect(h.fake.paymentIntent(pay.providerPaymentIntentId!)?.status).toBe('canceled');
+      expect(cancels(pay.id)).toBe(1);
+      expect((await part(event.id, a.id)).paymentState).toBe('released');
+      // Go/no-go was called off with the event.
+      expect(await (await worker()).goNoGo(event.id)).toBe('skipped');
+      expect(await ledgerFor(event.id)).toHaveLength(0);
+    });
+
+    it('the host deletes their account: holds on their paid event are cancelled once', async () => {
+      const hostP = await host();
+      const event = await paidEvent(hostP, 4 * DAY, { minSpots: 2 });
+      const a = await player('Uma');
+      await join(a, event.id).expect(200);
+      const pay = (await part(event.id, a.id)).payments[0]!;
+
+      await api()
+        .post('/v1/me/delete-account')
+        .set(hostP.auth)
+        .send({ confirm: true })
+        .expect(204);
+      await h.relay();
+
+      expect(h.fake.paymentIntent(pay.providerPaymentIntentId!)?.status).toBe('canceled');
+      expect(cancels(pay.id)).toBe(1);
+      expect((await part(event.id, a.id)).paymentState).toBe('released');
+      expect(await ledgerFor(event.id)).toHaveLength(0);
+    });
+
+    it('a ticket holder deletes their account: their hold is cancelled once and the spot goes back', async () => {
+      const event = await paidEvent(await host(), 4 * DAY, { minSpots: 2 });
+      const a = await player('Vic');
+      const b = await player('Wen');
+      await join(a, event.id).expect(200);
+      await join(b, event.id).expect(200);
+      const pay = (await part(event.id, a.id)).payments[0]!;
+
+      await api().post('/v1/me/delete-account').set(a.auth).send({ confirm: true }).expect(204);
+      await h.relay();
+
+      expect(await part(event.id, a.id)).toMatchObject({
+        status: 'cancelled',
+        paymentState: 'released',
+      });
+      expect(h.fake.paymentIntent(pay.providerPaymentIntentId!)?.status).toBe('canceled');
+      expect(cancels(pay.id)).toBe(1);
+      const ev = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
+      expect(ev.committedCount).toBe(1);
+      expect(await ledgerFor(event.id)).toHaveLength(0);
+    });
+
+    it('a ticket holder deletes their account with the capture queued: nobody is charged', async () => {
+      const event = await paidEvent(await host(), 4 * DAY, { minSpots: 1 });
+      const a = await player('Xan');
+      const b = await player('Yara');
+      await join(a, event.id).expect(200);
+      await join(b, event.id).expect(200);
+      const pay = (await part(event.id, a.id)).payments[0]!;
+      expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
+
+      await api().post('/v1/me/delete-account').set(a.auth).send({ confirm: true }).expect(204);
+      await h.relay();
+
+      expect(await part(event.id, a.id)).toMatchObject({
+        status: 'cancelled',
+        paymentState: 'released',
+      });
+      expect(h.fake.paymentIntent(pay.providerPaymentIntentId!)?.status).toBe('canceled');
+      expect(keyed('capturePayment', `capture:${pay.id}`)).toBe(0);
+      expect(await part(event.id, b.id)).toMatchObject({ paymentState: 'captured' });
+      expect(await payable(event.id)).toBe(-1500);
+      await balanced(event.id);
+    });
+  });
+
+  // Review of 2026-12-11, finding C: "a request with this key is in progress" is
+  // not a refusal. Two copies of one message must not record a failure for money
+  // that moved.
+  describe('an idempotency conflict at the provider', () => {
+    const worker = () => h.worker.resolve(PaymentsWorker);
+    const inProgress = () =>
+      new ProviderUnknownOutcome('Another request with this idempotency key is in progress');
+
+    it('a duplicate capture message: the loser retries, one capture, the spot stays', async () => {
+      const event = await paidEvent(await host(), 4 * DAY, { minSpots: 1 });
+      const a = await player('Zed');
+      await join(a, event.id).expect(200);
+      const pay = (await part(event.id, a.id)).payments[0]!;
+      expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
+
+      // The first copy's capture reaches the provider and succeeds; its answer
+      // has not been recorded yet. The second copy meets the key in use.
+      await h.fake.capturePayment(pay.providerPaymentIntentId!, `capture:${pay.id}`);
+      h.fake.failNext('capturePayment', inProgress());
+      await expect((await worker()).capture(pay.id)).rejects.toBeInstanceOf(ProviderUnknownOutcome);
+      let row = await part(event.id, a.id);
+      expect(row).toMatchObject({ status: 'going', paymentState: 'held' });
+      expect(row.payments[0]!.status).toBe('held');
+
+      // The queue's retry (and the late webhook) replay the key: one capture.
+      await h.relay();
+      await h.deliverWebhooks();
+      row = await part(event.id, a.id);
+      expect(row).toMatchObject({ status: 'going', paymentState: 'captured' });
+      expect(row.payments[0]!.status).toBe('captured');
+      expect((await ledgerFor(event.id)).filter((t) => t.kind === 'capture')).toHaveLength(1);
+      expect(await payable(event.id)).toBe(-1500);
+    });
+
+    it('a duplicate place_hold message: the row is not marked failed, one hold', async () => {
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1 });
+      const a = await player('Abe');
+      await join(a, event.id).expect(200);
+      await (await worker()).holdWindow(event.id);
+      const pay = (await part(event.id, a.id)).payments[0]!;
+      expect(pay.status).toBe('pending');
+
+      h.fake.failNext('createPayment', inProgress());
+      await expect((await worker()).placeHold(pay.id)).rejects.toBeInstanceOf(
+        ProviderUnknownOutcome,
+      );
+      expect((await part(event.id, a.id)).payments[0]!.status).toBe('pending');
+
+      await h.relay();
+      const row = await part(event.id, a.id);
+      expect(row.paymentState).toBe('held');
+      expect(row.payments).toHaveLength(1);
+      expect(row.payments[0]!.status).toBe('held');
+      expect(h.fake.paymentIntent(row.payments[0]!.providerPaymentIntentId!)?.status).toBe(
+        'requires_capture',
+      );
     });
   });
 

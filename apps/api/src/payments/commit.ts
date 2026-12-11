@@ -189,4 +189,33 @@ export class PaidCommit {
   async leaveBeforeGoNoGo(tx: Tx, participationId: string) {
     await this.engine.release(tx, participationId, { freeSpot: true });
   }
+
+  /**
+   * The person deleted their account (screen 9.8) while going to a paid event
+   * that hasn't started. This cannot be refused, so unlike leaving it works at
+   * any point. Takes the event's row lock itself.
+   * - Nothing charged yet (before go/no-go, or a hold or charge still on its
+   *   way after it): everything open is released and the spot goes back. A
+   *   capture still queued finds the person gone and charges nobody; a charge
+   *   already at the provider is recorded as a capture with no spot behind it.
+   * - Already charged: the spot goes back and the payment stands, as for
+   *   someone who leaves after go/no-go. Refunds under the event's policy arrive
+   *   with the refunds part of M3.
+   */
+  async leaveOnAccountDeletion(tx: Tx, participationId: string) {
+    const ref = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
+    await tx.$queryRaw`SELECT id FROM events WHERE id = ${ref.eventId}::uuid FOR UPDATE`;
+    const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
+    if (part.status !== 'going') return;
+    if (part.paymentState === 'captured') {
+      await tx.participation.update({
+        where: { id: part.id },
+        data: { status: 'cancelled', cancelledAt: new Date() },
+      });
+      await tx.$executeRaw`UPDATE events SET committed_count = committed_count - 1 WHERE id = ${part.eventId}::uuid AND committed_count > 0`;
+    } else {
+      await this.engine.release(tx, part.id, { freeSpot: true });
+    }
+    await this.engine.spotOpened(tx, part.eventId);
+  }
 }
