@@ -7,6 +7,7 @@ import { PrivatePlacesModule } from '../events/private-place.js';
 import { EMAIL_SENDER, FileEmailSender, SesEmailSender } from '../notifications/email.js';
 import { ExpoPushSender, PUSH_SENDER } from '../notifications/push.js';
 import { createModerator, IMAGE_MODERATOR, MediaModeration } from '../media/moderation.js';
+import { CDN_INVALIDATOR, createCdnInvalidator, MediaPurger } from '../media/purge.js';
 import { SocialGraphModule } from '../social/social.module.js';
 import { Housekeeping } from './housekeeping.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
@@ -26,6 +27,7 @@ import { Dispatcher } from './dispatcher.js';
 import { CognitoIdentityAdmin, IDENTITY_ADMIN, LocalIdentityAdmin } from './identity-admin.js';
 import { OutboxRelay } from './outbox-relay.js';
 import { InProcessPublisher, PUBLISHER, SqsPublisher } from './publisher.js';
+import { workerBackends } from './backends.js';
 
 const env = loadEnv();
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
@@ -41,14 +43,20 @@ export function queueUrls(env: Env) {
   };
 }
 
-/** True when scheduled jobs are triggered by EventBridge Scheduler rather than only the poller. */
+/**
+ * True when scheduled jobs are triggered by EventBridge Scheduler rather than only
+ * the poller. Throws outside APP_ENV=local when it isn't configured (T08).
+ */
 export function usesEventBridge(env: Env): boolean {
-  return !!(env.SCHEDULER_GROUP_NAME && env.SCHEDULER_ROLE_ARN && env.SQS_QUEUE_ARN_PLATFORM);
+  return workerBackends(env).schedule === 'eventbridge';
 }
 
-/** True when the worker talks to real SQS queues rather than dispatching in process. */
+/**
+ * True when the worker talks to real SQS queues rather than dispatching in
+ * process. Throws outside APP_ENV=local when they aren't configured (T08).
+ */
 export function usesSqs(env: Env): boolean {
-  return Object.values(queueUrls(env)).some(Boolean);
+  return workerBackends(env).publisher === 'sqs';
 }
 
 @Module({
@@ -71,6 +79,12 @@ export function usesSqs(env: Env): boolean {
   providers: [
     Housekeeping,
     MediaModeration,
+    MediaPurger,
+    {
+      provide: CDN_INVALIDATOR,
+      inject: [ENV],
+      useFactory: (env: Env) => createCdnInvalidator(env),
+    },
     { provide: IMAGE_MODERATOR, inject: [ENV], useFactory: (env: Env) => createModerator(env) },
     {
       provide: PUSH_SENDER,
@@ -87,8 +101,8 @@ export function usesSqs(env: Env): boolean {
       provide: EMAIL_SENDER,
       inject: [ENV, Logger],
       useFactory: (env: Env, logger: Logger) =>
-        env.EMAIL_FROM
-          ? new SesEmailSender(env.AWS_REGION, env.EMAIL_FROM)
+        workerBackends(env).email === 'ses'
+          ? new SesEmailSender(env.AWS_REGION, env.EMAIL_FROM!)
           : new FileEmailSender('.mail', (m) => logger.log(m)),
     },
     {

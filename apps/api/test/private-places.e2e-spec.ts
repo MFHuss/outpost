@@ -170,7 +170,14 @@ describe('private places (e2e)', () => {
       .send({});
     expect(joinBlocked.status).toBeGreaterThanOrEqual(400);
 
-    for (const who of [undefined, stranger, pending, blocked]) {
+    // A block hides the event page altogether (security review T03).
+    await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(blocked.auth).expect(404);
+    await request(server())
+      .get(`/v1/events/by-slug/${e.slug}/calendar.ics`)
+      .set(blocked.auth)
+      .expect(404);
+
+    for (const who of [undefined, stranger, pending]) {
       const d = await detail(e.slug, who);
       expect(d.place).toBeNull();
       expect(d.placeName).toBe('Near Elbow Park');

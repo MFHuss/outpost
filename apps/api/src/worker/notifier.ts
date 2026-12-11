@@ -54,6 +54,42 @@ export class Notifier {
     return new URL(path, this.env.APP_URL).toString();
   }
 
+  /**
+   * The recipient, if they are still active. Nothing at all is created for
+   * anyone else: in-flight messages for a deleted or suspended person would
+   * otherwise leave inbox rows naming other people (T07, WRK-5).
+   */
+  private async activeRecipient(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    return user?.status === 'active' ? user : null;
+  }
+
+  /**
+   * Checks made when the message was queued can be stale by delivery time: a
+   * block in either direction, made since, stops a notification about the other
+   * person (T03, WRK-6).
+   */
+  private async blockedBetween(a: string, b: string): Promise<boolean> {
+    if (a === b) return false;
+    const n = await this.prisma.block.count({
+      where: {
+        OR: [
+          { blockerId: a, blockedId: b },
+          { blockerId: b, blockedId: a },
+        ],
+      },
+    });
+    return n > 0;
+  }
+
+  /** The recipient muted invites from this person (T10, WRK-6). */
+  private async mutedInvites(userId: string, fromUserId: string): Promise<boolean> {
+    const mute = await this.prisma.inviteMute.findUnique({
+      where: { userId_mutedUserId: { userId, mutedUserId: fromUserId } },
+    });
+    return !!mute;
+  }
+
   private async wants(userId: string, pref: Pref) {
     if (pref === 'always') return true;
     const s = await this.prisma.userSettings.findUnique({ where: { userId } });
@@ -104,8 +140,13 @@ export class Notifier {
     };
     /** Inbox and push, no email (community posts, after-event prompts). */
     pushOnly?: boolean;
+    /** The person this is about, if any: nothing is sent across a block. */
+    aboutUserId?: string;
   }) {
     const { event } = opts;
+    const user = await this.activeRecipient(opts.userId);
+    if (!user) return;
+    if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
     if (opts.kind) {
       await this.notifications.create(this.prisma, opts.userId, opts.kind, {
         eventSlug: event.slug,
@@ -115,8 +156,6 @@ export class Notifier {
       });
     }
     if (!(await this.wants(opts.userId, opts.pref))) return;
-    const user = await this.prisma.user.findUnique({ where: { id: opts.userId } });
-    if (!user || user.status !== 'active') return;
     const vars = { title: event.title, ...opts.bodyKeys[0]?.vars };
     await this.push.send(opts.userId, {
       title: t(opts.subjectKey, vars),
@@ -171,6 +210,7 @@ export class Notifier {
       ],
       withPlace: true,
       extra: { personName: name },
+      aboutUserId: p.userId,
     });
   }
 
@@ -288,11 +328,14 @@ export class Notifier {
     vars: Record<string, string>;
     link: { path: string; labelKey: MessageKey };
     email?: boolean;
+    /** The person this is about, if any: nothing is sent across a block. */
+    aboutUserId?: string;
   }) {
+    const user = await this.activeRecipient(opts.userId);
+    if (!user) return;
+    if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
     await this.notifications.create(this.prisma, opts.userId, opts.kind, opts.payload);
     if (!(await this.wants(opts.userId, opts.pref))) return;
-    const user = await this.prisma.user.findUnique({ where: { id: opts.userId } });
-    if (!user || user.status !== 'active') return;
     await this.push.send(opts.userId, {
       title: t(opts.subjectKey, opts.vars),
       body: t(opts.bodyKey, opts.vars),
@@ -327,8 +370,13 @@ export class Notifier {
       bodyKey: friends ? 'email.newFriend.body' : 'email.savedYou.body',
       vars: { name: saver.name },
       link: { path: `/u/${saver.username}`, labelKey: 'email.viewProfile' },
+      aboutUserId: saverId,
     });
-    if (friends) {
+    if (
+      friends &&
+      (await this.activeRecipient(saverId)) &&
+      !(await this.blockedBetween(saverId, savedId))
+    ) {
       const saved = await this.personName(savedId);
       await this.notifications.create(this.prisma, saverId, 'new_friend', {
         personName: saved.name,
@@ -340,6 +388,8 @@ export class Notifier {
   async invited(inviteId: string) {
     const invite = await this.prisma.eventInvite.findUnique({ where: { id: inviteId } });
     if (!invite || invite.status !== 'sent') return;
+    // A mute made after the invite was queued still holds; mutes stay silent (T10).
+    if (await this.mutedInvites(invite.toUserId, invite.fromUserId)) return;
     const from = await this.personName(invite.fromUserId);
     const event = await this.loadEvent(invite.eventId);
     if (!['open', 'confirmed'].includes(event.status)) return;
@@ -352,13 +402,21 @@ export class Notifier {
       bodyKeys: [{ key: 'email.invited.body', vars: { name: from.name } }],
       withPlace: event.locationReveal === 'public',
       extra: { personName: from.name },
+      aboutUserId: invite.fromUserId,
     });
   }
 
   /** New event from a community you follow: inbox and push, never email (screen-inventory.md, 13). */
   async communityEvent(eventId: string) {
     const event = await this.loadEvent(eventId);
-    if (!event.communityId || !['open', 'confirmed'].includes(event.status)) return;
+    // Re-read at delivery: the event may have been cancelled or made invite-only since.
+    if (
+      !event.communityId ||
+      !['open', 'confirmed'].includes(event.status) ||
+      event.visibility === 'invite_link'
+    ) {
+      return;
+    }
     const community = await this.prisma.community.findUnique({ where: { id: event.communityId } });
     if (!community || community.status !== 'active') return;
     const members = await this.prisma.communityMember.findMany({
@@ -375,6 +433,8 @@ export class Notifier {
         withPlace: false,
         extra: { communitySlug: community.slug, communityName: community.name },
         pushOnly: true,
+        // Members who blocked the host, or whom the host blocked, don't hear about it.
+        aboutUserId: event.hostUserId,
       });
     }
   }
@@ -401,6 +461,7 @@ export class Notifier {
         bodyKey: 'email.communityRequest.body',
         vars: { name: who.name, community: community.name },
         link: { path: `/c/${community.slug}/members`, labelKey: 'email.viewCommunity' },
+        aboutUserId: userId,
       });
     }
   }

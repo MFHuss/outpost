@@ -230,7 +230,11 @@ export class CommunitiesService {
         .filter((h) => !blocked.has(h.userId))
         .map((h) => toPerson(h.user.profile, this.urls)),
       regulars: regulars.filter((r) => !blocked.has(r.id)).map((r) => r.person),
-      upcoming: await this.events.summaries(upcoming, user),
+      // Events by a host the viewer blocked, or who blocked them, are left out (T03).
+      upcoming: await this.events.summaries(
+        upcoming.filter((e) => !blocked.has(e.hostUserId)),
+        user,
+      ),
       announcements: announcements.map((a) => ({
         id: a.id,
         body: a.body,

@@ -77,10 +77,10 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 ## From the security review (2026-12-06)
 Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decisions-needed).
 - [ ] OQ-1: Is a self-declared date of birth enough for the 18+ gate, and should a failed attempt block a retry for a while? ([ADR 0011](adr/0011-age-gate-in-the-api.md))
-- [ ] OQ-2: Should the after-event "people" list ever show attendees who went quietly? (Proposed: no.)
-- [ ] OQ-3: What does a block cover? (Proposed: blocked people can't see the blocker's events in Explore or communities, open their event pages, or join any of their events.)
-- [ ] OQ-4: Can moderators suspend other staff, or only admins? (Proposed: admins only.)
-- [ ] OQ-5: Which tables does account deletion keep, and for how long (reports, moderation actions, audit log, past hosted events)?
+- [ ] OQ-2: Should the after-event "people" list ever show attendees who went quietly? (Proposed: no.) **Built that way 2026-12-11 (T02):** quiet attendees are hidden from other guests (the host still sees them), and the list stays empty until the event ends. People on the default "friends" setting are still listed to the strangers they met, or "Save people you met" would be empty. To reverse: `peopleAtEvent` in `apps/api/src/social/people.service.ts`.
+- [ ] OQ-3: What does a block cover? (Proposed: blocked people can't see the blocker's events in Explore or communities, open their event pages, or join any of their events.) **Built with the stricter reading 2026-12-11 (T03), until Fahad decides:** a block in either direction hides the host's events in Explore and on community pages, makes the event page and calendar file a 404, refuses joins for every visibility (not only approval events), and stops notifications between the two at delivery. The looser rule (approval events only, as `data-model.md` says) is a small revert in `events.service.ts` (`explore`, `detailById`), `participation.service.ts` (`join`) and `communities.service.ts`.
+- [ ] OQ-4: Can moderators suspend other staff, or only admins? (Proposed: admins only.) **Built as proposed 2026-12-11 (T09):** nobody suspends themselves or an admin; only admins suspend moderators.
+- [ ] OQ-5: Which tables does account deletion keep, and for how long (reports, moderation actions, audit log, past hosted events)? Since 2026-12-11 (T07) the kept tables and the reason for each are listed in `ACCOUNT_DELETION_COVERAGE` (`apps/api/src/identity/account.ts`), checked by a test against the schema. The retention periods are still open.
 - [ ] OQ-6: Turn on AWS WAF before launch, or accept the risk? (WAF in ca-west-1 is still unverified.)
 - [ ] OQ-7: Fahad to set and confirm the prod GitHub environment rules (main only, required reviewers) and the scope of the Terraform apply role. They are not in the code.
 - [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens?

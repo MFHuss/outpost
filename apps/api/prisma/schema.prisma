@@ -398,13 +398,13 @@ model Event {
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  host           User            @relation("host", fields: [hostUserId], references: [id])
-  series         EventSeries?    @relation(fields: [seriesId], references: [id])
-  community      Community?      @relation(fields: [communityId], references: [id], onDelete: SetNull)
-  coverMedia     Media?          @relation(fields: [coverMediaId], references: [id], onDelete: SetNull)
+  host           User               @relation("host", fields: [hostUserId], references: [id])
+  series         EventSeries?       @relation(fields: [seriesId], references: [id])
+  community      Community?         @relation(fields: [communityId], references: [id], onDelete: SetNull)
+  coverMedia     Media?             @relation(fields: [coverMediaId], references: [id], onDelete: SetNull)
   invites        EventInvite[]
-  city           City            @relation(fields: [cityId], references: [id])
-  venue          Venue?          @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  city           City               @relation(fields: [cityId], references: [id])
+  venue          Venue?             @relation(fields: [venueId], references: [id], onDelete: Restrict)
   privatePlace   EventPrivatePlace?
   tags           EventTag[]
   cohosts        EventCohost[]
@@ -687,6 +687,20 @@ model Block {
   @@id([blockerId, blockedId])
   @@index([blockedId])
   @@map("blocks")
+}
+
+/// A block on someone who then deleted their account (security review T07, WRK-15).
+/// If they sign up again with the same email, the block comes back. Only a
+/// SHA-256 of the normalised email is kept. Removed when the blocker deletes
+/// their own account.
+model BlockTombstone {
+  blockerId        String   @map("blocker_id") @db.Uuid
+  blockedEmailHash String   @map("blocked_email_hash") @db.Char(64)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([blockerId, blockedEmailHash])
+  @@index([blockedEmailHash])
+  @@map("block_tombstones")
 }
 
 /// Stops event invites from one person.
