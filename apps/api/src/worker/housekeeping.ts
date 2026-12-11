@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import { MEDIA_STORAGE, MediaStorage } from '../media/storage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { MAX_ATTEMPTS } from './outbox-relay.js';
 
 const DAY = 86_400_000;
 
@@ -9,6 +10,9 @@ const DAY = 86_400_000;
  * Retention from data-model.md ("Deletion and retention"): outbox and processed
  * message rows go after 90 days, read notifications after 180, abandoned
  * uploads after a day and rejected photos after 30. The audit log is kept.
+ * Outbox rows that gave up after MAX_ATTEMPTS go after 30 days: they hold
+ * payloads such as Cognito usernames (security review WRK-14). Each run logs how
+ * many failed rows there are (`failedOutbox`), for an alarm on the log.
  */
 @Injectable()
 export class Housekeeping {
@@ -22,11 +26,21 @@ export class Housekeeping {
 
   async run(now = new Date()) {
     const ago = (days: number) => new Date(now.getTime() - days * DAY);
-    const [outbox, processed, notifications] = await Promise.all([
+    const [outbox, failedPurged, processed, deliveries, notifications] = await Promise.all([
       this.prisma.outboxMessage.deleteMany({ where: { publishedAt: { lt: ago(90) } } }),
+      this.prisma.outboxMessage.deleteMany({
+        where: { publishedAt: null, attempts: { gte: MAX_ATTEMPTS }, createdAt: { lt: ago(30) } },
+      }),
       this.prisma.processedMessage.deleteMany({ where: { processedAt: { lt: ago(90) } } }),
+      this.prisma.notificationDelivery.deleteMany({ where: { createdAt: { lt: ago(90) } } }),
       this.prisma.notification.deleteMany({ where: { readAt: { lt: ago(180) } } }),
     ]);
+    const failedOutbox = await this.prisma.outboxMessage.count({
+      where: { publishedAt: null, attempts: { gte: MAX_ATTEMPTS } },
+    });
+    if (failedOutbox) {
+      this.logger.warn({ failedOutbox }, 'Outbox rows gave up and need a look');
+    }
 
     // Photos nobody finished uploading, and photos moderation turned down.
     const stale = await this.prisma.media.findMany({
@@ -52,7 +66,10 @@ export class Housekeeping {
     this.logger.info(
       {
         outbox: outbox.count,
+        failedPurged: failedPurged.count,
+        failedOutbox,
         processed: processed.count,
+        deliveries: deliveries.count,
         notifications: notifications.count,
         media: media.count,
       },

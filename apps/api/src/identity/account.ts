@@ -27,6 +27,7 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'event_cohosts.user_id',
     'participations.invited_by_user_id',
     'notifications.user_id',
+    'notification_deliveries.user_id',
     'media.owner_id',
     'person_saves.saver_id',
     'person_saves.saved_id',
@@ -236,6 +237,7 @@ export class AccountService {
       await tx.pushToken.deleteMany({ where: { userId: user.id } });
       await tx.userSettings.deleteMany({ where: { userId: user.id } });
       await tx.notification.deleteMany({ where: { userId: user.id } });
+      await tx.notificationDelivery.deleteMany({ where: { userId: user.id } });
       await tx.userRole.deleteMany({ where: { userId: user.id } });
       await tx.profile.deleteMany({ where: { userId: user.id } });
       // Photo rows go now; the files and their CDN copies follow in the worker (T06).
@@ -256,9 +258,7 @@ export class AccountService {
         tx,
         'identity.user_deleted',
         { type: 'user', id: user.id },
-        {
-          cognitoUsername: identity.username,
-        },
+        { userId: user.id, cognitoUsername: identity.username },
       );
       await tx.auditLogEntry.create({
         data: { actorId: user.id, action: 'user.deleted', subjectType: 'user', subjectId: user.id },

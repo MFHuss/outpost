@@ -24,7 +24,12 @@ import {
 } from './jobs-runtime.js';
 import { Notifier } from './notifier.js';
 import { Dispatcher } from './dispatcher.js';
-import { CognitoIdentityAdmin, IDENTITY_ADMIN, LocalIdentityAdmin } from './identity-admin.js';
+import {
+  CognitoIdentityAdmin,
+  IDENTITY_ADMIN,
+  IdentityRemoval,
+  LocalIdentityAdmin,
+} from './identity-admin.js';
 import { OutboxRelay } from './outbox-relay.js';
 import { InProcessPublisher, PUBLISHER, SqsPublisher } from './publisher.js';
 import { workerBackends } from './backends.js';
@@ -97,6 +102,7 @@ export function usesSqs(env: Env): boolean {
         new ExpoPushSender(prisma, env.EXPO_ACCESS_TOKEN, (m) => logger.warn(m)),
     },
     Dispatcher,
+    IdentityRemoval,
     OutboxRelay,
     Notifier,
     JobRunner,

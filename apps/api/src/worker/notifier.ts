@@ -12,6 +12,7 @@ import {
 } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PrivatePlaces } from '../events/private-place.js';
+import { currentMessageId } from './message-context.js';
 
 type Pref =
   | 'join_requests'
@@ -28,7 +29,7 @@ const eventWithPlace = {
   venue: { select: { name: true, address: true } },
 } as const;
 
-type EventRow = Awaited<ReturnType<Notifier['loadEvent']>>;
+type EventRow = NonNullable<Awaited<ReturnType<Notifier['loadEvent']>>>;
 
 /**
  * Turns domain messages into inbox items and emails (screen 8.2 and section 13
@@ -46,8 +47,30 @@ export class Notifier {
     private readonly privatePlaces: PrivatePlaces,
   ) {}
 
+  /**
+   * Rows a message names can be gone by delivery time (deleted accounts,
+   * removed events). That is a no-op, not an error to retry until the
+   * dead-letter queue (security review WRK-11).
+   */
   loadEvent(eventId: string) {
-    return this.prisma.event.findUniqueOrThrow({ where: { id: eventId }, include: eventWithPlace });
+    return this.prisma.event.findUnique({ where: { id: eventId }, include: eventWithPlace });
+  }
+
+  /**
+   * Whether this is the first time this message reaches this person this way.
+   * A message handled again after failing part way through would otherwise
+   * notify everyone before the failure a second time (security review WRK-3).
+   * The key is recorded before sending, so after a crash between the two a
+   * notice is skipped rather than repeated.
+   */
+  private async firstDelivery(userId: string, kind: string): Promise<boolean> {
+    const messageId = currentMessageId();
+    if (!messageId) return true;
+    const { count } = await this.prisma.notificationDelivery.createMany({
+      data: [{ messageId, userId, kind }],
+      skipDuplicates: true,
+    });
+    return count === 1;
   }
 
   private url(path: string) {
@@ -147,6 +170,7 @@ export class Notifier {
     const user = await this.activeRecipient(opts.userId);
     if (!user) return;
     if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
+    if (!(await this.firstDelivery(opts.userId, opts.kind ?? opts.subjectKey))) return;
     if (opts.kind) {
       await this.notifications.create(this.prisma, opts.userId, opts.kind, {
         eventSlug: event.slug,
@@ -189,12 +213,13 @@ export class Notifier {
   }
 
   async participationRequested(participationId: string) {
-    const p = await this.prisma.participation.findUniqueOrThrow({
+    const p = await this.prisma.participation.findUnique({
       where: { id: participationId },
       include: { user: { include: { profile: true } } },
     });
-    if (p.status !== 'requested') return;
+    if (!p || p.status !== 'requested') return;
     const event = await this.loadEvent(p.eventId);
+    if (!event) return;
     const name = p.user.profile?.displayName ?? '';
     await this.notify({
       userId: event.hostUserId,
@@ -215,8 +240,12 @@ export class Notifier {
   }
 
   async participationDecided(participationId: string, approved: boolean) {
-    const p = await this.prisma.participation.findUniqueOrThrow({ where: { id: participationId } });
+    const p = await this.prisma.participation.findUnique({ where: { id: participationId } });
+    // Re-read at delivery (WRK-3): an approval that was since cancelled must not
+    // send the address, and a stale message must not contradict the current state.
+    if (!p || p.status !== (approved ? 'going' : 'declined')) return;
     const event = await this.loadEvent(p.eventId);
+    if (!event) return;
     await this.notify({
       userId: p.userId,
       kind: approved ? 'request_approved' : 'request_declined',
@@ -231,9 +260,10 @@ export class Notifier {
 
   /** "You're in" with a calendar file. Always sent: it's the receipt for joining. */
   async participationJoined(participationId: string) {
-    const p = await this.prisma.participation.findUniqueOrThrow({ where: { id: participationId } });
-    if (p.status !== 'going') return;
+    const p = await this.prisma.participation.findUnique({ where: { id: participationId } });
+    if (!p || p.status !== 'going') return;
     const event = await this.loadEvent(p.eventId);
+    if (!event) return;
     await this.notify({
       userId: p.userId,
       pref: 'always',
@@ -247,6 +277,7 @@ export class Notifier {
 
   async eventCancelled(eventId: string) {
     const event = await this.loadEvent(eventId);
+    if (!event) return;
     const people = await this.prisma.participation.findMany({
       where: { eventId, status: { in: ['going', 'requested'] } },
     });
@@ -276,6 +307,7 @@ export class Notifier {
 
   async eventChanged(eventId: string) {
     const event = await this.loadEvent(eventId);
+    if (!event) return;
     const going = await this.prisma.participation.findMany({ where: { eventId, status: 'going' } });
     for (const p of going) {
       await this.notify({
@@ -293,6 +325,7 @@ export class Notifier {
 
   async reminder(eventId: string, when: '24h' | '2h') {
     const event = await this.loadEvent(eventId);
+    if (!event) return;
     if (!['open', 'confirmed'].includes(event.status)) return;
     const going = await this.prisma.participation.findMany({ where: { eventId, status: 'going' } });
     const key = when === '24h' ? 'reminder24h' : 'reminder2h';
@@ -334,6 +367,7 @@ export class Notifier {
     const user = await this.activeRecipient(opts.userId);
     if (!user) return;
     if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
+    if (!(await this.firstDelivery(opts.userId, opts.kind))) return;
     await this.notifications.create(this.prisma, opts.userId, opts.kind, opts.payload);
     if (!(await this.wants(opts.userId, opts.pref))) return;
     await this.push.send(opts.userId, {
@@ -391,7 +425,8 @@ export class Notifier {
     if (
       friends &&
       (await this.activeRecipient(saverId)) &&
-      !(await this.blockedBetween(saverId, savedId))
+      !(await this.blockedBetween(saverId, savedId)) &&
+      (await this.firstDelivery(saverId, 'new_friend'))
     ) {
       const saved = await this.personName(savedId);
       await this.notifications.create(this.prisma, saverId, 'new_friend', {
@@ -408,6 +443,7 @@ export class Notifier {
     if (await this.mutedInvites(invite.toUserId, invite.fromUserId)) return;
     const from = await this.personName(invite.fromUserId);
     const event = await this.loadEvent(invite.eventId);
+    if (!event) return;
     if (!['open', 'confirmed'].includes(event.status)) return;
     await this.notify({
       userId: invite.toUserId,
@@ -425,6 +461,7 @@ export class Notifier {
   /** New event from a community you follow: inbox and push, never email (screen-inventory.md, 13). */
   async communityEvent(eventId: string) {
     const event = await this.loadEvent(eventId);
+    if (!event) return;
     // Re-read at delivery: the event may have been cancelled or made invite-only since.
     if (
       !event.communityId ||
@@ -500,6 +537,7 @@ export class Notifier {
   /** After an event: "Would you go again?" and "Save people you met" (screens 4.13, 7.2). */
   async afterEvent(eventId: string) {
     const event = await this.loadEvent(eventId);
+    if (!event) return;
     const attendees = await this.prisma.participation.findMany({
       where: { eventId, status: 'attended' },
     });

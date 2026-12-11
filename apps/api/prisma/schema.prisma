@@ -151,6 +151,9 @@ model OutboxMessage {
   publishedAt   DateTime? @map("published_at") @db.Timestamptz(6)
   attempts      Int       @default(0)
   lastError     String?   @map("last_error")
+  /// A relay that claimed the row publishes it before this time; after it,
+  /// another relay may (security review WRK-2).
+  lockedUntil   DateTime? @map("locked_until") @db.Timestamptz(6)
 
   // Partial index on created_at WHERE published_at IS NULL is created in SQL.
   @@map("outbox_messages")
@@ -601,8 +604,25 @@ model ProcessedMessage {
   id          String   @id @db.Uuid
   type        String
   processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+  /// False while a worker is handling the message. A claim that stays false
+  /// for long is taken over (security review WRK-3).
+  done        Boolean  @default(true)
 
   @@map("processed_messages")
+}
+
+/// One row per message, recipient and kind of notice, so a message handled
+/// again after a failure part way through doesn't tell anyone twice (security
+/// review WRK-3). Purged with processed_messages.
+model NotificationDelivery {
+  messageId String   @map("message_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  kind      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([messageId, userId, kind])
+  @@index([createdAt])
+  @@map("notification_deliveries")
 }
 
 // ---------------------------------------------------------------------------

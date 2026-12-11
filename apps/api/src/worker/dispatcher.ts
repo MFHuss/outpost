@@ -5,16 +5,33 @@ import { MediaPurger } from '../media/purge.js';
 import type { Envelope, OutboxMessages, OutboxMessageType } from '../outbox/messages.js';
 import { WebhookProcessor } from '../payments/webhooks.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { IDENTITY_ADMIN, type IdentityAdmin } from './identity-admin.js';
+import { IdentityRemoval } from './identity-admin.js';
+import { withMessage } from './message-context.js';
 import { JobRunner, SCHEDULE_SYNC, type ScheduleSync } from './jobs-runtime.js';
 import { Notifier } from './notifier.js';
 
 type Handlers = { [T in OutboxMessageType]: (payload: OutboxMessages[T]) => Promise<unknown> };
 
+/** A claim older than this, never finished, is taken to belong to a worker that died. */
+export const CLAIM_TIMEOUT_SECONDS = 15 * 60;
+
+/** Another worker is handling this message now; let the queue offer it again later. */
+export class MessageInProgress extends Error {
+  constructor(id: string) {
+    super(`Message ${id} is being handled by another worker`);
+  }
+}
+
 /**
  * Routes each message to its handler. SQS delivers at least once and the relay
- * may publish a row twice, so a message id that was already handled is skipped
- * (processed_messages). Handlers are also safe to repeat on their own.
+ * may publish a row twice, so each message id is claimed once, atomically, in
+ * processed_messages before its handler runs (security review WRK-3):
+ * - done already: skipped;
+ * - claimed by a worker still on it: an error, so the queue retries later;
+ * - claimed long ago and never finished: taken over;
+ * - the handler throws: the claim is released for the retry.
+ * Inside the handler, notices are keyed per recipient on the message id
+ * (notification_deliveries), so a retry tells nobody twice.
  */
 @Injectable()
 export class Dispatcher {
@@ -22,7 +39,7 @@ export class Dispatcher {
 
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(IDENTITY_ADMIN) identityAdmin: IdentityAdmin,
+    identity: IdentityRemoval,
     notifier: Notifier,
     jobs: JobRunner,
     @Inject(SCHEDULE_SYNC) scheduleSync: ScheduleSync,
@@ -32,8 +49,7 @@ export class Dispatcher {
     webhooks: WebhookProcessor,
   ) {
     this.handlers = {
-      'identity.user_rejected_underage': ({ cognitoUsername }) =>
-        identityAdmin.deleteUser(cognitoUsername),
+      'identity.user_rejected_underage': (payload) => identity.remove('underage', payload),
       'notifications.participation_requested': ({ participationId }) =>
         notifier.participationRequested(participationId),
       'notifications.participation_decided': ({ participationId, approved }) =>
@@ -47,7 +63,7 @@ export class Dispatcher {
       'platform.series_materialize': ({ seriesId }) => series.materialize(seriesId),
       'platform.media_moderate': ({ mediaId }) => media.moderate(mediaId),
       'platform.media_purge': ({ media: items }) => purger.purge(items),
-      'identity.user_deleted': ({ cognitoUsername }) => identityAdmin.deleteUser(cognitoUsername),
+      'identity.user_deleted': (payload) => identity.remove('deleted', payload),
       'notifications.person_saved': ({ saverId, savedId, friends }) =>
         notifier.personSaved(saverId, savedId, friends),
       'notifications.invited': ({ inviteId }) => notifier.invited(inviteId),
@@ -66,12 +82,27 @@ export class Dispatcher {
     const handler = this.handlers[envelope.type] as
       ((payload: unknown) => Promise<unknown>) | undefined;
     if (!handler) throw new Error(`No handler for message type ${envelope.type}`);
-    const seen = await this.prisma.processedMessage.findUnique({ where: { id: envelope.id } });
-    if (seen) return;
-    await handler(envelope.payload);
-    await this.prisma.processedMessage.createMany({
-      data: [{ id: envelope.id, type: envelope.type }],
-      skipDuplicates: true,
+    const claimed = await this.prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO processed_messages (id, type, processed_at, done)
+      VALUES (${envelope.id}::uuid, ${envelope.type}, now(), false)
+      ON CONFLICT (id) DO UPDATE SET processed_at = now()
+        WHERE processed_messages.done = false
+          AND processed_messages.processed_at < now() - make_interval(secs => ${CLAIM_TIMEOUT_SECONDS})
+      RETURNING id`;
+    if (!claimed.length) {
+      const row = await this.prisma.processedMessage.findUnique({ where: { id: envelope.id } });
+      if (row?.done) return;
+      throw new MessageInProgress(envelope.id);
+    }
+    try {
+      await withMessage(envelope.id, () => handler(envelope.payload));
+    } catch (error) {
+      await this.prisma.processedMessage.deleteMany({ where: { id: envelope.id, done: false } });
+      throw error;
+    }
+    await this.prisma.processedMessage.update({
+      where: { id: envelope.id },
+      data: { done: true, processedAt: new Date() },
     });
   }
 }
