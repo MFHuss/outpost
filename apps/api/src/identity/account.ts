@@ -46,6 +46,7 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'consents.user_id',
     'user_sensitive_interests.user_id',
     'push_tokens.user_id',
+    'payment_methods.user_id',
   ],
   retained: {
     'events.host_user_id': 'Past hosted events stay for their guests, shown as "Former member".',
@@ -62,6 +63,9 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'moderation_actions.target_id': 'Moderation history.',
     'tag_requests.requested_by': 'Taxonomy history; holds no personal data beyond the id.',
     'tag_requests.reviewed_by': 'Taxonomy history.',
+    'payment_customers.user_id':
+      'Links past payments to the Stripe customer; kept with the financial records (data-model.md, retention).',
+    'payment_accounts.user_id': 'A host payout account; its transfers are financial records.',
   } as Record<string, string>,
 };
 
@@ -196,6 +200,8 @@ export class AccountService {
         data: { privateNote: null },
       });
 
+      // Saved cards go (participations keep their frozen amount, not the card).
+      await tx.paymentMethod.deleteMany({ where: { userId: user.id } });
       await tx.userSensitiveInterest.deleteMany({ where: { userId: user.id } });
       await tx.consent.deleteMany({ where: { userId: user.id } });
       await tx.userInterest.deleteMany({ where: { userId: user.id } });

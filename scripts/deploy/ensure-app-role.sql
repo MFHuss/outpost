@@ -46,6 +46,12 @@ BEGIN
   IF to_regclass('public.audit_log') IS NOT NULL THEN
     EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_log FROM %I', app_user);
   END IF;
+
+  -- So is the payments ledger (ADR 0031): corrections are new transactions.
+  IF to_regclass('public.ledger_entries') IS NOT NULL THEN
+    EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.ledger_entries FROM %I', app_user);
+    EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.ledger_transactions FROM %I', app_user);
+  END IF;
 END
 $$;
 

@@ -3,6 +3,7 @@ import { SeriesMaterializer } from '../events/series-materializer.js';
 import { MediaModeration } from '../media/moderation.js';
 import { MediaPurger } from '../media/purge.js';
 import type { Envelope, OutboxMessages, OutboxMessageType } from '../outbox/messages.js';
+import { WebhookProcessor } from '../payments/webhooks.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { IDENTITY_ADMIN, type IdentityAdmin } from './identity-admin.js';
 import { JobRunner, SCHEDULE_SYNC, type ScheduleSync } from './jobs-runtime.js';
@@ -28,6 +29,7 @@ export class Dispatcher {
     series: SeriesMaterializer,
     media: MediaModeration,
     purger: MediaPurger,
+    webhooks: WebhookProcessor,
   ) {
     this.handlers = {
       'identity.user_rejected_underage': ({ cognitoUsername }) =>
@@ -56,6 +58,7 @@ export class Dispatcher {
         notifier.communityApproved(communityId, userId),
       'notifications.report_filed': ({ reportId }) => notifier.reportFiled(reportId),
       'notifications.warning': ({ userId }) => notifier.warning(userId),
+      'payments.webhook_received': ({ inboxId }) => webhooks.process(inboxId),
     };
   }
 

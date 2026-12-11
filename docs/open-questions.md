@@ -34,7 +34,7 @@ Details and recommendations in [plan-review-2026-09-29.md](plan-review-2026-09-2
 - [ ] Early payout limits (50%, CAD 500 cap, 2 completed events are starting values): tune in the manual phase ([ADR 0014](adr/0014-host-payout-timing.md)).
 - [ ] Vendor connector spike alongside M2: confirm ([build-plan.md](build-plan.md#in-parallel)).
 - [ ] Which SMS provider sends transactional texts (decide in M3).
-- [ ] Tax columns in the payment tables: waits on the accountant; decide before the first M3 migration ([data-model.md](architecture/data-model.md#open-questions)).
+- [ ] Tax columns in the payment tables: waits on the accountant. **2026-12-11:** the M3 migration went ahead without them; they will be added as nullable columns with a `tax` ledger account ([data-model.md](architecture/data-model.md#built-so-far), [ADR 0030](adr/0030-paid-participation-model.md)).
 - [ ] **Before M0:** web session handling; environment strategy; region; NativeWind version ([build-plan.md](build-plan.md#decide-before-m0-starts)).
 
 ## From the second audit (2026-09-29)
@@ -86,6 +86,14 @@ Details in [compliance/](compliance/README.md) and the tickets in [compliance/ga
 - [ ] OQ-11: Apply the repository rulesets (`scripts/github/apply-rulesets.sh`) and set the evidence variables, including the age recipient, before the repository goes public ([ADR 0044](adr/0044-evidence-collection-and-repository-controls.md)).
 - [ ] OQ-12: Have the breach notification runbook and data retention periods checked by a privacy lawyer; the PIPEDA and Alberta PIPA facts in it are UNVERIFIED.
 - [ ] OQ-13: Target date for a SOC 2 Type I, and whether to use a compliance platform then.
+
+## From building M3 payments (2026-12-11)
+Built while Fahad is travelling, so each open item below was built on the proposal already in the docs and recorded here as an **assumption**, easy to change.
+- [ ] **Confirm [ADR 0030](adr/0030-paid-participation-model.md)** (paid participation model): payment state in its own column, fee added on top of the host's price, price and go/no-go fixed once published, payout account required to publish.
+- [ ] **Service fee:** `PAYMENTS_SERVICE_FEE_BPS` defaults to 10% as a **placeholder**. What is the real fee, and is there a minimum or cap?
+- [ ] **Go/no-go default (assumption):** 48 hours before the start, as proposed above; hosts may pick 2 hours to 14 days before.
+- [ ] **Confirm [ADR 0031](adr/0031-payments-ledger.md)** (ledger accounts and postings) and [ADR 0034](adr/0034-payment-provider-interface.md) (provider interface, fake, stripe-mock).
+- [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## Resolved
 - 2026-12-11: **Fahad accepted the open proposals.** ADRs 0016 to 0025 and 0027 are Accepted, and these questions are settled as built or as proposed:
