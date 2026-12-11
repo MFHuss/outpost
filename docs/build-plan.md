@@ -15,7 +15,7 @@
 
 ## Progress
 
-*As of 2026-09-30.* Everything below runs locally with no cloud accounts. Nothing is deployed.
+*As of 2026-12-11.* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
 
 **CI verified on GitHub Actions, 2026-12-06** (PR `ci-green`): every job in `ci.yml` and `terraform.yml` is green. That is the first time CI has run. The M4 migration `social_media_safety` applies cleanly to Postgres 17 + PostGIS, it holds the CHECK constraints (`person_saves_not_self`, `blocks_not_self`, `friendships_ordered`) and the partial index `community_members_active_user_idx`, `prisma migrate diff` reports no drift, and all 11 tests in `social.e2e-spec.ts` pass. The M4 Terraform changes pass `fmt`, `validate` (bootstrap, dev, staging, prod), `terraform test` and tflint. Still not run in CI: the arm64 image build (now main-only) and `plan (envs/dev)` (needs the AWS account).
 
@@ -79,11 +79,14 @@
 - [x] Home feed computed on read (2.1, [ADR 0020](adr/0020-home-feed-computed-on-read.md), proposed); popular this week and "for you" in Explore
 - [x] Invites to events with a daily cap (4.10); going quietly per event and per category; after-event feedback and saving people you met (4.13, 7.2)
 - [x] Private identity interests with consent, encrypted per field (1.8, [ADR 0008](adr/0008-identity-tags-and-sensitive-data.md)); privacy settings (9.2)
-- [ ] **The M4 database migration and end-to-end tests haven't run** (Docker stopped working; see [open questions](open-questions.md))
+- [x] The M4 database migration and end-to-end tests run in CI (since 2026-12-06, see the note at the top of this section)
 
 **M5 Beta hardening (safety set)**
 - [x] Reports (10.1) with priority for hate and safety, admin console (11.6) with moderation actions, audited user lookup, tag requests; roles granted from the command line ([ADR 0019](adr/0019-reports-moderation-and-account-deletion.md), proposed)
-- [ ] Verification (9.5), venue dashboard (11.5), recaps (4.14), load test, security review
+- [x] Load test scripts (k6) with a manual `load-test` workflow ([load-tests/](../load-tests/README.md))
+- [x] Security review, 2026-12 ([review-2026-12.md](security/review-2026-12.md)); its tickets are tracked there
+- [x] SOC 2 readiness: controls, policies and evidence collection ([compliance/](compliance/README.md), ADRs 0040 to 0044)
+- [ ] Verification (9.5), venue dashboard (11.5), recaps (4.14)
 
 **Deploying**
 - [x] `.github/workflows/deploy.yml`: after CI passes on `main`, builds and pushes images and runs migrations as a one-off task. It does nothing until the repository variables are set ([infra/README.md](../infra/README.md#deploying)).
@@ -102,7 +105,7 @@ Web first through M3 ([ADR 0010](adr/0010-web-first-through-m3.md)). Screen numb
 | **M4 Social** | Web + mobile | Saves, friendships, communities, announcements, Home, invites, identity tags (focused on), privacy settings, blocks, after-event flow | Flows 6, 7 and 8 pass; privacy rules covered by tests | 1.8, 2.1, 4.10, 4.13, 6.x, 7.1–7.3, 9.2, 9.7, 10.2, 11.4 |
 | **M5 Beta hardening** | Web + mobile | Reports and admin console, verification, image moderation, venue dashboard, load test (k6), security review, App Store / Play builds | Founding hosts can use it for real events | 4.14, 9.5, 9.9, 10.1, 11.5, 11.6 |
 
-**Proposed to move out of the first build (not yet confirmed):** crews (7.4), "open to plans" (2.2), related communities (3.6), custom map tiles (a stock MapLibre style until then), Rive animations. Until Fahad confirms, [vision.md](product/vision.md#mvp-scope-first-build) is the authority on MVP scope, and it still includes crews and related communities.
+**Scope (settled 2026-12-11):** crews (7.4), "open to plans" (2.2) and related communities (3.6) stay in the first build; all three are built. Custom map tiles follow [ADR 0024](adr/0024-self-hosted-map-tiles.md). Rive animations are still proposed to move out. [vision.md](product/vision.md#mvp-scope-first-build) remains the authority on MVP scope.
 
 ## Decide before M0 starts
 
