@@ -5,6 +5,7 @@
 import '../load-env.js';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Role } from '../generated/prisma/client.js';
+import { cliLogger, logSecurityEvent, SECURITY_EVENTS } from '../common/logging.js';
 import { databaseUrlFromEnv } from '../config/env.js';
 
 const [who, role, flag] = process.argv.slice(2);
@@ -47,5 +48,11 @@ await prisma.$transaction(async (tx) => {
     },
   });
 });
-console.warn(`${revoke ? 'Revoked' : 'Granted'} ${role} ${revoke ? 'from' : 'to'} ${who}`);
+logSecurityEvent(cliLogger(), revoke ? SECURITY_EVENTS.roleRevoked : SECURITY_EVENTS.roleGranted, {
+  userId: user.id,
+  role,
+  via: 'cli',
+});
+// The event above is the log record; this line is for the operator's terminal.
+console.warn(`${revoke ? 'Revoked' : 'Granted'} ${role} ${revoke ? 'from' : 'to'} user ${user.id}`);
 await prisma.$disconnect();

@@ -55,15 +55,17 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 - **Do:** add the truncate trigger in a migration; add a housekeeping step that deletes rows older than the retention period (2 years proposed, decided with OQ-5); ship each new row to CloudWatch Logs as a structured `audit` event (via the logger) so a copy exists outside the database under its own retention.
 - **Done when:** tests for the trigger and purge; an `audit` log line per row. Rows: CC7.2, P4.2.
 
-### SOC-APP-08 (P1): Structured security events and error levels
+### SOC-APP-08 (P1, closed): Structured security events and error levels
 - **Why:** the error alarm ([ADR 0043](../adr/0043-alarms-and-on-call-routing.md)) counts log lines at level 50 or above, so expected client errors must not log at that level; and failed sign-ins, refused staff actions, role changes and rate-limit hits should be countable.
 - **Do:** log security events with a stable `event` field (`auth.token_invalid`, `authz.forbidden`, `role.granted`, `role.revoked`, `throttle.limited`, `account.deleted`, `data.exported`) at info or warn; make sure 4xx responses never log at error; document the event names so metric filters and alarms can be added in Terraform.
 - **Done when:** a test asserts the event names; `infra/modules/environment/alarms.tf` can add filters for role changes. Rows: CC7.2, CC7.3.
+- **Status (2026-12-11):** done in `apps/api/src/common/logging.ts`, shared by the API and the worker. Event names, levels, fields and a sample metric filter are in [logging-events.md](logging-events.md). Request logs use an explicit level function (5xx error, 4xx warn); a test asserts that 401, 403, 404, 429 and malformed JSON stay below 50. `data.exported` is a reserved name: nothing writes it until SOC-APP-05 exists. No Terraform filter was added (a threshold is a decision for the on-call setup). The only role-change path in the app is the `grant-role` command, so that is where `role.granted` and `role.revoked` are written. **Closed 2026-12-11.**
 
-### SOC-APP-09 (P1): Keep personal data out of logs
+### SOC-APP-09 (P1, closed): Keep personal data out of logs
 - **Why:** pino redacts only the authorization and cookie headers. Request bodies, query strings (`?email=`), invite tokens in URLs and error objects that include rows could carry personal data into CloudWatch, which has 90-day retention and wide read access.
 - **Do:** extend `redact` in `apps/api/src/app.module.ts` (headers such as `x-forwarded-for` only if not needed; `req.query.token`, any `email`, `dateOfBirth`, `address` paths); strip invite tokens from logged URLs; add a test that logs a request containing each and asserts none appears. Do the same check for the worker's job logs and the web server.
 - **Done when:** the test exists for API and worker. Rows: C1.1, CC6.7.
+- **Status (2026-12-11):** done, with a different mechanism from the one proposed: pino's `redact` cannot change the logged URL, so a request serializer drops the query string, the `query` and `params` objects and the push token in the path, and `redact` covers `email`, `dateOfBirth`, `address`, `token`, `invite` and `password` up to three levels deep. Prisma error arguments are cut. `X-Forwarded-For` is kept on purpose. The test logs a request and a worker-style job failure carrying each secret and asserts none appears in the output. The worker had no redaction at all before; it now uses the same options. The web server was checked and logs no personal data. What is not covered is listed in [logging-events.md](logging-events.md#what-stays-out-of-logs). **Closed 2026-12-11.**
 
 ### SOC-APP-10 (P2): Scripted data check for the restore drill
 - **Why:** the drill ([ADR 0042](../adr/0042-log-retention-immutability-and-backups.md)) restores and checks the instance but cannot query it, so the data check is manual.
@@ -75,10 +77,11 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 - **Do:** pass `{ authTagLength: 16 }` to `createDecipheriv` and reject input shorter than 28 bytes; add a test; remove the `--exclude-rule` line.
 - **Done when:** Semgrep passes with the rule on. Rows: CC6.8.
 
-### SOC-APP-12 (P2): A readiness check that covers the database
+### SOC-APP-12 (P2, closed): A readiness check that covers the database
 - **Why:** the load balancer checks `/health`, which does not touch the database, so a task that has lost its database connection stays in service.
 - **Do:** add `/health/ready` that runs `SELECT 1` with a short timeout (and is excluded from request logs like `/health`); point the target group's health check at it in `infra/modules/environment/main.tf` once the endpoint ships.
 - **Done when:** an e2e test and the Terraform change. Rows: A1.1, CC7.2.
+- **Status (2026-12-11):** `/health` already ran `SELECT 1` when this ticket was written, so the premise was out of date; the gap was a timeout and a separate probe. `GET /health/ready` runs `SELECT 1` with a 2 second timeout and answers 503 on failure (one warn line, not error), and neither probe is written to the request log. The target group in `infra/modules/environment/main.tf` now checks `/health/ready`. `/health` is unchanged because the deploy smoke test and the load test use it. Follow-up for the owner: if `/health` should be a pure liveness check, drop its database query; nothing depends on it today except those two callers. **Closed 2026-12-11.**
 
 ### SOC-APP-13 (P1): Retention jobs for what is kept
 - **Why:** OQ-5 decides how long account deletion keeps reports, moderation actions, past hosted events and the audit log. Once decided, nothing enforces it.
@@ -90,9 +93,10 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 - **Do:** `prisma.config.ts` uses `sslmode=verify-full` with the RDS bundle at `/opt/rds/global-bundle.pem`; implement `DB_AUTH=iam` in the API and worker; then set `db_auth = "iam"` per environment.
 - **Done when:** both, deployed to staging. Rows: CC6.1, CC6.3, CC6.7.
 
-### SOC-APP-15 (P2): Route authorization inventory test
+### SOC-APP-15 (P2, closed): Route authorization inventory test
 - **Why:** the deny-by-default guard is good; a test that lists every route and its access rule makes an accidental `@Public()` visible in review and gives auditors a current inventory.
 - **Do:** generate a table of method, path, auth mode (public, optional, signed-in, role) from the Nest router at test time and compare to a committed snapshot.
+- **Status (2026-12-11):** the table is [route-inventory.md](route-inventory.md), compared with the application by `apps/api/src/route-inventory.spec.ts`. It is a committed table rather than a `vitest` snapshot so that nothing updates it quietly: the failure message names each route that has no row and prints the row to add. It also fails for a role-gated route without `RolesGuard`. **Closed 2026-12-11.**
 - **Done when:** the snapshot is committed and fails on change. Rows: CC6.1, CC8.1.
 
 ### SOC-APP-16 (P2): Mobile security review

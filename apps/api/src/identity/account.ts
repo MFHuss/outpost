@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, HttpCode, Injectable, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import { CurrentIdentity, CurrentUser } from '../auth/decorators.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
@@ -102,6 +103,7 @@ export class AccountService {
     private readonly outbox: OutboxService,
     private readonly jobs: JobScheduler,
     private readonly mediaPurge: MediaPurgeQueue,
+    private readonly securityEvents: SecurityEvents,
   ) {}
 
   async delete(user: User, identity: VerifiedIdentity): Promise<void> {
@@ -264,6 +266,8 @@ export class AccountService {
         data: { actorId: user.id, action: 'user.deleted', subjectType: 'user', subjectId: user.id },
       });
     });
+    // After the commit: a rolled-back deletion must not be counted.
+    this.securityEvents.emit(SECURITY_EVENTS.accountDeleted, { userId: user.id });
   }
 
   async registerPushToken(user: User, token: string, platform: 'ios' | 'android') {

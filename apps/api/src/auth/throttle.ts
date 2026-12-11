@@ -1,5 +1,15 @@
-import { Injectable } from '@nestjs/common';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Inject, Injectable, type ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import {
+  getOptionsToken,
+  getStorageToken,
+  Throttle,
+  ThrottlerGuard,
+  type ThrottlerLimitDetail,
+  type ThrottlerModuleOptions,
+  type ThrottlerStorage,
+} from '@nestjs/throttler';
+import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import type { AuthedRequest } from './decorators.js';
 
 /**
@@ -22,6 +32,28 @@ export function throttleTracker(req: Pick<AuthedRequest, 'user' | 'ip'>): string
  */
 @Injectable()
 export class UserThrottlerGuard extends ThrottlerGuard {
+  constructor(
+    @Inject(getOptionsToken()) options: ThrottlerModuleOptions,
+    @Inject(getStorageToken()) storageService: ThrottlerStorage,
+    reflector: Reflector,
+    private readonly securityEvents: SecurityEvents,
+  ) {
+    super(options, storageService, reflector);
+  }
+
+  /** Counts refusals as `throttle.limited` (SOC-APP-08), then answers 429 as usual. */
+  protected override async throwThrottlingException(
+    context: ExecutionContext,
+    detail: ThrottlerLimitDetail,
+  ): Promise<void> {
+    const req = context.switchToHttp().getRequest<AuthedRequest>();
+    this.securityEvents.emit(SECURITY_EVENTS.throttled, {
+      userId: req.user?.id,
+      route: `${req.method} ${req.route?.path ?? 'unknown'}`,
+    });
+    return super.throwThrottlingException(context, detail);
+  }
+
   protected override async getTracker(req: Record<string, unknown>): Promise<string> {
     return throttleTracker(req as unknown as AuthedRequest);
   }
