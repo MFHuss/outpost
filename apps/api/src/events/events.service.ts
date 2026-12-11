@@ -15,6 +15,7 @@ import { personSelect, toPerson } from '../social/person.js';
 import { MediaUrls } from '../media/media.js';
 import { Prisma, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import { PaidEvents } from '../payments/paid-events.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { TaxonomyService } from '../taxonomy/taxonomy.js';
@@ -84,6 +85,7 @@ export class EventsService {
     private readonly urls: MediaUrls,
     private readonly privatePlaces: PrivatePlaces,
     private readonly graph: SocialGraph,
+    private readonly paid: PaidEvents,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -136,6 +138,7 @@ export class EventsService {
     const city = await this.taxonomy.defaultCity();
     const startsAt = toMinute(new Date(input.startsAt));
     const endsAt = new Date(startsAt.getTime() + input.durationMinutes * 60_000);
+    const paidFields = this.paid.fields(input, startsAt);
 
     const event = await this.prisma.$transaction(async (tx) => {
       const series =
@@ -174,6 +177,7 @@ export class EventsService {
           communityId: input.communityId ?? null,
           coverMediaId: input.coverMediaId ?? null,
           tags: { create: input.tagIds.map((tagId) => ({ tagId })) },
+          ...paidFields,
         },
       });
       // Inside the transaction: if encryption is unavailable the event isn't created.
@@ -224,6 +228,7 @@ export class EventsService {
       if (input.privatePlace && event.seriesId) {
         throw new ConflictException({ code: 'private_place_no_repeat' });
       }
+      this.paid.assertEditable(event, input);
       // Stays hidden until people are in, whatever the host sends.
       const private_ = !!input.privatePlace || (event.venueId === null && !input.venueId);
 
@@ -260,6 +265,16 @@ export class EventsService {
           communityId: input.communityId,
           coverMediaId: input.coverMediaId,
           guestsCanInvite: input.guestsCanInvite,
+          ...(event.status === 'draft' &&
+            (input.priceCents !== undefined ||
+              input.goNoGoHoursBefore !== undefined ||
+              input.refundPolicy !== undefined ||
+              event.allInPriceCents > 0) &&
+            this.paid.fields(
+              { ...input, repeat: event.seriesId ? 'weekly' : 'none' },
+              startsAt,
+              event,
+            )),
           ...(input.tagIds && {
             tags: { deleteMany: {}, create: input.tagIds.map((tagId) => ({ tagId })) },
           }),
@@ -304,8 +319,10 @@ export class EventsService {
       if (event.startsAt.getTime() < Date.now() + MIN_LEAD_MS) {
         throw new BadRequestException({ code: 'starts_too_soon' });
       }
+      await this.paid.assertPublishable(tx, event);
       await tx.event.update({ where: { id }, data: { status: 'open', publishedAt: new Date() } });
       await this.jobs.scheduleEventJobs(tx, event);
+      await this.paid.onPublished(tx, event);
       if (event.communityId && event.visibility !== 'invite_link') {
         await this.outbox.add(
           tx,
@@ -370,6 +387,8 @@ export class EventsService {
       if (!['open', 'confirmed'].includes(event.status)) {
         throw new ConflictException({ code: 'event_not_cancellable' });
       }
+      await this.paid.assertHostCanCancel(tx, event);
+      await this.paid.onCancelled(tx, event);
       await tx.event.update({
         where: { id },
         data: {

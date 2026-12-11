@@ -7,6 +7,7 @@ import {
 import type { JoinEventInput } from '@outpost/validation';
 import type { User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import { PaidCommit } from '../payments/commit.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type { ParticipationResultDto } from './dto.js';
 
@@ -19,6 +20,8 @@ interface LockedEvent {
   starts_at: Date;
   committed_count: number;
   max_spots: number;
+  all_in_price_cents: number;
+  go_no_go_at: Date | null;
 }
 
 /**
@@ -31,11 +34,13 @@ export class ParticipationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
+    private readonly paid: PaidCommit,
   ) {}
 
   private async lockEvent(tx: Tx, eventId: string): Promise<LockedEvent> {
     const [event] = await tx.$queryRaw<LockedEvent[]>`
-      SELECT id, host_user_id, status, visibility, invite_link_token, starts_at, committed_count, max_spots
+      SELECT id, host_user_id, status, visibility, invite_link_token, starts_at, committed_count, max_spots,
+             all_in_price_cents, go_no_go_at
       FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
     if (!event) throw new NotFoundException({ code: 'event_not_found' });
     return event;
@@ -75,7 +80,7 @@ export class ParticipationService {
 
   /** "Count me in" (free) or "Ask to join" (approval events, screen 4.4). */
   async join(user: User, eventId: string, input: JoinEventInput): Promise<ParticipationResultDto> {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const event = await this.lockEvent(tx, eventId);
       if (!['open', 'confirmed'].includes(event.status) || event.starts_at <= new Date()) {
         throw new ConflictException({ code: 'event_not_joinable' });
@@ -131,6 +136,15 @@ export class ParticipationService {
       }
       const now = new Date();
 
+      // Paid events (M3): commit with a saved card; no charge unless it happens.
+      if (event.all_in_price_cents > 0) {
+        return this.paid.commit(tx, event, user, input, {
+          attendanceVisibility,
+          invitedByUserId,
+          takeSpot: () => this.takeSpot(tx, event),
+        });
+      }
+
       if (event.visibility === 'approval') {
         const p = await tx.participation.upsert({
           where: { eventId_userId: { eventId, userId: user.id } },
@@ -158,7 +172,7 @@ export class ParticipationService {
             participationId: p.id,
           },
         );
-        return { status: 'requested' };
+        return { status: 'requested' as const };
       }
 
       await this.takeSpot(tx, event);
@@ -182,11 +196,13 @@ export class ParticipationService {
           participationId: p.id,
         },
       );
-      return { status: 'going' };
+      return { status: 'going' as const };
     });
+    if ('paymentState' in result) return this.paid.afterCommit(result);
+    return result;
   }
 
-  /** Free events: leave any time before the start. Paid cancellation (4.9) is M3. */
+  /** Free events: leave any time before the start. Paid events: screen 4.9 (payments). */
   async leave(user: User, eventId: string): Promise<ParticipationResultDto> {
     return this.prisma.$transaction(async (tx) => {
       const event = await this.lockEvent(tx, eventId);
@@ -197,6 +213,13 @@ export class ParticipationService {
         throw new NotFoundException({ code: 'not_participating' });
       }
       if (event.starts_at <= new Date()) throw new ConflictException({ code: 'event_started' });
+      if (p.paymentState) {
+        // Before go/no-go it's free: the hold (if any) is released. After it, the
+        // refund policy applies.
+        if (event.status !== 'open') throw new ConflictException({ code: 'refund_policy_applies' });
+        await this.paid.leaveBeforeGoNoGo(tx, p.id);
+        return { status: 'cancelled' };
+      }
       if (p.status === 'going') {
         await tx.event.update({
           where: { id: eventId },

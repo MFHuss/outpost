@@ -46,6 +46,19 @@ export class PaymentsHarness {
 
   server = () => this.app.getHttpServer();
 
+  /**
+   * CI runs the e2e suites twice on one database (the second time as the app
+   * role). Outbox messages and scheduled jobs left over from earlier files would
+   * otherwise fill the oldest-first relay batches and the poller's window, and
+   * hold up this file's own messages. Nothing here needs them.
+   */
+  private async clearLeftovers() {
+    await this.prisma
+      .$executeRaw`UPDATE outbox_messages SET published_at = now() WHERE published_at IS NULL`;
+    await this.prisma
+      .$executeRaw`UPDATE scheduled_jobs SET status = 'cancelled' WHERE status = 'scheduled'`;
+  }
+
   async start() {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     // Webhook signatures are checked over the raw body, as in main.ts.
@@ -53,6 +66,7 @@ export class PaymentsHarness {
     await this.app.init();
     this.worker = await NestFactory.createApplicationContext(WorkerModule, { logger: false });
     this.prisma = this.app.get(PrismaService);
+    await this.clearLeftovers();
     this.fake = this.app.get(PAYMENT_PROVIDER);
     if (!(this.fake instanceof FakePaymentProvider)) throw new Error('Expected the fake provider');
     this.fake.reset();
@@ -70,6 +84,7 @@ export class PaymentsHarness {
   }
 
   async stop() {
+    await this.clearLeftovers();
     await this.worker.close();
     await this.app.close();
   }

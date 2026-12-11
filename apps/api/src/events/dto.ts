@@ -103,6 +103,19 @@ export class SpotsDto {
   @ApiProperty() max!: number;
 }
 
+/** Paid events only (M3). One all-in price; the fee is never added later (payments.md). */
+export class PriceDto {
+  @ApiProperty({ description: 'What a person pays, fee included, in cents.' }) allInCents!: number;
+  @ApiProperty({ example: 'CAD' }) currency!: string;
+  @ApiProperty({
+    format: 'date-time',
+    nullable: true,
+    type: String,
+    description: 'When it is decided whether the event happens; nobody is charged before.',
+  })
+  goNoGoAt!: string | null;
+}
+
 export class EventPlaceDto {
   @ApiProperty() name!: string;
   @ApiProperty() address!: string;
@@ -152,6 +165,8 @@ export class EventSummaryDto {
   placePrivate!: boolean;
   @ApiProperty() cityName!: string;
   @ApiProperty({ type: SpotsDto }) spots!: SpotsDto;
+  @ApiProperty({ type: PriceDto, nullable: true, description: 'Null for a free event.' })
+  price!: PriceDto | null;
   @ApiProperty({ type: [TagDto] }) tags!: TagDto[];
   @ApiProperty({ type: PersonDto }) host!: PersonDto;
   @ApiProperty({ type: CommunityRefDto, nullable: true }) community!: CommunityRefDto | null;
@@ -260,8 +275,34 @@ export class ManageEventDto {
   lockedFields!: string[];
 }
 
+export const PAYMENT_STATES = [
+  'committed',
+  'hold_pending',
+  'held',
+  'hold_failed',
+  'captured',
+  'released',
+  'refund_pending',
+  'refunded',
+  'partially_refunded',
+  'capture_failed',
+] as const;
+
+export class PaymentActionDto {
+  @ApiProperty({ format: 'uuid' }) paymentId!: string;
+  @ApiProperty({ description: 'For Stripe.js to finish 3-D Secure in the browser.' })
+  clientSecret!: string;
+}
+
 export class ParticipationResultDto {
   @ApiProperty({ enum: PARTICIPATION }) status!: ViewerParticipationStatus;
+  @ApiPropertyOptional({ enum: PAYMENT_STATES, description: 'Paid events only.' })
+  paymentState?: (typeof PAYMENT_STATES)[number];
+  @ApiPropertyOptional({
+    type: PaymentActionDto,
+    description: 'The card needs 3-D Secure; finish it, then refresh the payment.',
+  })
+  action?: PaymentActionDto;
 }
 
 export class SeriesDto {

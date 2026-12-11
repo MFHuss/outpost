@@ -101,6 +101,14 @@ export function toSummary(
         : null,
     cityName: event.city.name,
     spots: { taken: event.committedCount, min: event.minSpots, max: event.maxSpots },
+    price:
+      event.allInPriceCents > 0
+        ? {
+            allInCents: event.allInPriceCents,
+            currency: event.currency,
+            goNoGoAt: event.goNoGoAt?.toISOString() ?? null,
+          }
+        : null,
     tags: event.tags.map((et) => toTagDto(et.tag)),
     host: toPerson(event.host.profile, extras.urls),
     community:

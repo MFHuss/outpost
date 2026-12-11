@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import type { Envelope } from '../outbox/messages.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import type { JobKind } from '../platform/jobs.js';
+import { isPaymentJob } from '../payments/payment-jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Notifier } from './notifier.js';
 
@@ -33,6 +34,16 @@ export class JobRunner {
       const j = await tx.scheduledJob.findUnique({ where: { id: jobId } });
       // Cancelled, already run, or moved later since this trigger was set.
       if (!j || j.status !== 'scheduled' || j.runAt.getTime() > now.getTime() + 60_000) return null;
+
+      // Payment jobs (M3) are handled on the payments queue, outside this lock.
+      if (isPaymentJob(j.kind)) {
+        await this.outbox.add(
+          tx,
+          'payments.job_due',
+          { type: 'scheduled_job', id: j.id },
+          { jobId: j.id },
+        );
+      }
 
       if ((j.kind as JobKind) === 'event_complete' && j.eventId) {
         const event = await tx.event.findUnique({ where: { id: j.eventId } });
