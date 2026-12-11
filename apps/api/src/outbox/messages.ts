@@ -64,16 +64,18 @@ export interface OutboxMessages {
   'notifications.payment': { participationId: string; notice: PaymentNotice };
 }
 
-export type PaymentNotice =
-  | 'hold_failed'
-  | 'hold_fix_expired'
-  | 'happening'
-  | 'not_happening'
-  | 'capture_failed'
-  | 'capture_failed_host'
-  | 'refunded'
-  | 'waitlist_offer'
-  | 'waitlist_offer_expired';
+export const PAYMENT_NOTICES = [
+  'hold_failed',
+  'hold_fix_expired',
+  'happening',
+  'not_happening',
+  'capture_failed',
+  'capture_failed_host',
+  'refunded',
+  'waitlist_offer',
+  'waitlist_offer_expired',
+] as const;
+export type PaymentNotice = (typeof PAYMENT_NOTICES)[number];
 
 export type OutboxMessageType = keyof OutboxMessages;
 
@@ -133,6 +135,11 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'notifications.warning': z.object({ userId: id }),
   'identity.user_deleted': z.object({ userId: id, cognitoUsername: z.string().min(1) }),
   'payments.webhook_received': z.object({ inboxId: id }),
+  'payments.job_due': z.object({ jobId: id }),
+  'payments.place_hold': z.object({ paymentId: id }),
+  'payments.capture': z.object({ paymentId: id }),
+  'payments.cancel': z.object({ paymentId: id }),
+  'notifications.payment': z.object({ participationId: id, notice: z.enum(PAYMENT_NOTICES) }),
 };
 
 const envelopeShape = z.object({
