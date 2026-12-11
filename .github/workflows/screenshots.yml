@@ -5,8 +5,6 @@ name: Screenshots
 
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/corkboard-web-screens]
 
 permissions:
   contents: read
