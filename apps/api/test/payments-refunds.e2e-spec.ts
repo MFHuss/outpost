@@ -444,9 +444,10 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
         .set(reporter.auth)
         .send({ targetType: 'event', targetId: event.id, reason: 'fraud' })
         .expect(201);
+      const mod = await moderator();
       await api()
         .post(`/v1/admin/reports/${report.id}/actions`)
-        .set((await moderator()).auth)
+        .set(mod.auth)
         .send({ action: 'remove_content', reason: 'Not a real event.' })
         .expect(200);
       await h.relay();
@@ -455,9 +456,10 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
 
     it('a suspended host: everyone charged on their confirmed event is refunded in full', async () => {
       const { event, people, hostP } = await confirmed(['Cy', 'Dee']);
+      const mod = await moderator();
       await api()
         .post(`/v1/admin/users/${hostP.id}/suspend`)
-        .set((await moderator()).auth)
+        .set(mod.auth)
         .send({ reason: 'Took payment for an event that was never booked.' })
         .expect(200);
       await h.relay();
