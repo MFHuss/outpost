@@ -39,8 +39,16 @@ export function captureMode(payment: Pick<Payment, 'idempotencyKey'>): 'manual' 
  *   participation. A row left over from before someone left and rejoined, or
  *   from before a new card, is recorded and nothing more.
  */
+type EventHook = (tx: Tx, eventId: string) => Promise<void>;
+type LockedPayment = Awaited<ReturnType<PaymentEngine['lockPayment']>>;
+type UnbackedCaptureHook = (tx: Tx, payment: LockedPayment) => Promise<void>;
+
 @Injectable()
 export class PaymentEngine {
+  private readonly spotHooks: EventHook[] = [];
+  private readonly chargeHooks: EventHook[] = [];
+  private readonly unbackedCaptureHooks: UnbackedCaptureHook[] = [];
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
@@ -50,6 +58,30 @@ export class PaymentEngine {
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider | null,
   ) {
     logger.setContext(PaymentEngine.name);
+  }
+
+  /** The waitlist registers here: a paid spot opened up. */
+  onSpotOpened(hook: EventHook) {
+    this.spotHooks.push(hook);
+  }
+
+  /** Refunds register here: someone paid for a spot on a confirmed event (a refill). */
+  onCharged(hook: EventHook) {
+    this.chargeHooks.push(hook);
+  }
+
+  /**
+   * Refunds register here: the provider reports a capture that no spot stands
+   * behind (the host cancelled while it was in flight, or it is an earlier
+   * attempt). The money goes straight back.
+   */
+  onCaptureWithoutSpot(hook: UnbackedCaptureHook) {
+    this.unbackedCaptureHooks.push(hook);
+  }
+
+  /** A participation's current payment: its latest attempt. New attempts are added under the event lock. */
+  currentPayment(tx: Tx, participationId: string) {
+    return tx.payment.findFirst({ where: { participationId }, orderBy: { attempt: 'desc' } });
   }
 
   get enabled() {
@@ -95,7 +127,7 @@ export class PaymentEngine {
    * participation. `current` says whether this row is the participation's latest
    * attempt: new attempts are only ever added under the same event lock.
    */
-  private async lockPayment(tx: Tx, paymentId: string) {
+  async lockPayment(tx: Tx, paymentId: string) {
     const ref = await tx.payment.findUniqueOrThrow({
       where: { id: paymentId },
       select: { eventId: true },
@@ -106,11 +138,7 @@ export class PaymentEngine {
       where: { id: paymentId },
       include: { participation: true, event: true },
     });
-    const latest = await tx.payment.findFirst({
-      where: { participationId: p.participationId },
-      orderBy: { attempt: 'desc' },
-      select: { id: true },
-    });
+    const latest = await this.currentPayment(tx, p.participationId);
     return { ...p, current: latest?.id === p.id };
   }
 
@@ -261,16 +289,16 @@ export class PaymentEngine {
           break;
 
         case 'captured': {
-          await this.postCapture(tx, p, updated, now);
-          if (
-            stillIn &&
-            ['committed', 'hold_pending', 'held', 'hold_failed'].includes(part.paymentState ?? '')
-          ) {
+          const backed = await this.postCapture(tx, p, updated, now);
+          if (backed && part.paymentState !== 'captured') {
             await tx.participation.update({
               where: { id: part.id },
               data: { paymentState: 'captured', holdFixBy: null },
             });
             await this.notice(tx, part.id, 'happening');
+          }
+          if (backed && captureMode(p) === 'automatic' && p.event.status === 'confirmed') {
+            for (const hook of this.chargeHooks) await hook(tx, p.eventId);
           }
           break;
         }
@@ -305,15 +333,16 @@ export class PaymentEngine {
 
   /**
    * The ledger records every capture the provider reports, whoever it was for:
-   * the money moved. One that no spot stands behind (the person left, or this is
-   * an earlier attempt) is logged as an error; `capture()` refuses to cause one.
+   * the money moved. One that no spot stands behind (the host cancelled while it
+   * was in flight, or this is an earlier attempt) is logged as an error and
+   * refunded in full; `capture()` refuses to cause one.
    */
   private async postCapture(
     tx: Tx,
-    p: Awaited<ReturnType<PaymentEngine['lockPayment']>>,
+    p: LockedPayment,
     updated: Payment,
     now: Date,
-  ) {
+  ): Promise<boolean> {
     const fee = p.event.allInPriceCents - p.event.priceCents;
     await this.ledger.post(tx, {
       kind: 'capture',
@@ -336,6 +365,7 @@ export class PaymentEngine {
     const part = p.participation;
     const expected =
       p.current &&
+      ['confirmed', 'completed'].includes(p.event.status) &&
       part.status === 'going' &&
       ['committed', 'hold_pending', 'held', 'hold_failed', 'captured'].includes(
         part.paymentState ?? '',
@@ -347,12 +377,15 @@ export class PaymentEngine {
           participationId: part.id,
           eventId: p.eventId,
           current: p.current,
+          eventStatus: p.event.status,
           participationStatus: part.status,
           paymentState: part.paymentState,
         },
         'payment_captured_without_spot',
       );
+      for (const hook of this.unbackedCaptureHooks) await hook(tx, { ...p, ...updated });
     }
+    return expected;
   }
 
   /** Screen 4.7: the spot is kept until the deadline, then released. */
@@ -385,12 +418,12 @@ export class PaymentEngine {
    * confirmed, the person is going with the hold in place, and this is their
    * current payment. A capture message that arrives after any of that changed
    * (the host cancelled, the person left and came back on a new payment) charges
-   * nobody. The host's cancel and leaving both refuse while a capture is on its
-   * way, but moderation and account deletion cannot be refused
-   * (`PaidEvents.onCancelled`, `PaidCommit.leaveOnAccountDeletion`), so the spot
-   * can still go between this check and the provider call. A capture that lands
-   * after that is recorded and logged as one with no spot behind it
-   * (`postCapture`).
+   * nobody. Leaving refuses while a capture is on its way, but a cancelled event
+   * (`PaidEvents.onCancelled`: the host, moderation or account deletion) and a
+   * deleted account (`PaidCommit.leaveOnAccountDeletion`) are never refused, so
+   * the spot can still go between this check and the provider call. A capture
+   * that lands after that is recorded as one with no spot behind it and
+   * refunded in full (`postCapture`, `Refunds.captureWithoutSpot`).
    *
    * An idempotency conflict (another copy of this message is capturing right
    * now) is not a refusal: `ProviderUnknownOutcome` is let through and the
@@ -522,9 +555,8 @@ export class PaymentEngine {
     await this.jobs.cancel(tx, 'pay_hold_fix', participationId);
   }
 
-  /**
-   * A paid spot opened up. The waitlist (screen 4.8) picks it up; until the
-   * waitlist is built this is where it would hook in.
-   */
-  async spotOpened(_tx: Tx, _eventId: string): Promise<void> {}
+  /** A paid spot opened up: the waitlist (screen 4.8) offers it to the next person. */
+  async spotOpened(tx: Tx, eventId: string): Promise<void> {
+    for (const hook of this.spotHooks) await hook(tx, eventId);
+  }
 }

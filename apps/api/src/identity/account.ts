@@ -165,12 +165,12 @@ export class AccountService {
       const going = await tx.participation.findMany({
         where: {
           userId: user.id,
-          status: { in: ['going', 'requested'] },
+          status: { in: ['going', 'requested', 'waitlisted'] },
           event: { startsAt: { gt: now } },
         },
       });
       for (const p of going) {
-        if (p.status === 'going' && p.paymentState) {
+        if ((p.status === 'going' && p.paymentState) || p.status === 'waitlisted') {
           // A paid spot: the payments side decides what happens to the money.
           await this.paidCommit.leaveOnAccountDeletion(tx, p.id);
           continue;

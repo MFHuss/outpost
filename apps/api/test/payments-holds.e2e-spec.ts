@@ -1,115 +1,29 @@
 // M3 part 2: saved cards, holds, go/no-go, capture and release, with the fake
 // provider and its failure injection (duplicate webhooks, a worker killed
 // mid-call, a hold that expires before capture).
-import request from 'supertest';
 import { DAY, HOUR, PaymentsHarness, type Person } from './support/payments-harness.js';
 
-const { JobRunner } = await import('../src/worker/jobs-runtime.js');
-const { ACCOUNTS } = await import('../src/payments/ledger.js');
 const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
 const { ProviderUnknownOutcome } = await import('../src/payments/provider/types.js');
-
-type Card = 'visa' | 'declined' | 'insufficient_funds' | 'authentication_required';
 
 describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
   const h = new PaymentsHarness();
   beforeAll(() => h.start());
   afterAll(() => h.stop());
 
-  const api = () => request(h.server());
-
-  /** A host with a payout account that can take payouts (Connect onboarding is part 4). */
-  async function host(name = 'Maya'): Promise<Person> {
-    const p = await h.person(name);
-    await h.prisma.paymentAccount.create({
-      data: {
-        userId: p.id,
-        provider: 'fake',
-        providerAccountId: `acct_test_${p.id}`,
-        status: 'active',
-        detailsSubmitted: true,
-        payoutsEnabled: true,
-      },
-    });
-    return p;
-  }
-
-  async function addCard(p: Person, card: Card = 'visa') {
-    const { body: setup } = await api()
-      .post('/v1/me/payment-methods/setup')
-      .set(p.auth)
-      .expect(200);
-    const { body } = await api()
-      .post('/v1/payments/fake/confirm-setup')
-      .set(p.auth)
-      .send({ setupIntentId: setup.setupIntentId, card })
-      .expect(200);
-    return body as { id: string; last4: string; isDefault: boolean };
-  }
-
-  async function player(name: string, card: Card = 'visa') {
-    const p = await h.person(name);
-    const c = await addCard(p, card);
-    return { ...p, cardId: c.id };
-  }
-
-  function paidBody(startsInMs: number, overrides: Record<string, unknown> = {}) {
-    return {
-      title: 'Saturday futsal, paid court',
-      description: 'Indoor court at the Genesis Centre. Price covers the court rental.',
-      venueId: h.venueId,
-      startsAt: new Date(Date.now() + startsInMs).toISOString(),
-      durationMinutes: 90,
-      minSpots: 2,
-      maxSpots: 10,
-      visibility: 'open',
-      locationReveal: 'public',
-      tagIds: [h.tagIds.soccer],
-      repeat: 'none',
-      priceCents: 1500,
-      refundPolicy: 'full_until_48h',
-      ...overrides,
-    };
-  }
-
-  async function paidEvent(hostP: Person, startsInMs = 10 * DAY, overrides = {}) {
-    const { body: draft } = await api()
-      .post('/v1/events')
-      .set(hostP.auth)
-      .send(paidBody(startsInMs, overrides))
-      .expect(201);
-    const { body } = await api().post(`/v1/events/${draft.id}/publish`).set(hostP.auth).expect(200);
-    return body as { id: string; slug: string; price: { allInCents: number; goNoGoAt: string } };
-  }
-
-  const join = (p: Person, eventId: string, body: Record<string, unknown> = {}) =>
-    api().post(`/v1/events/${eventId}/participation`).set(p.auth).send(body);
-
-  const part = (eventId: string, userId: string) =>
-    h.prisma.participation.findUniqueOrThrow({
-      where: { eventId_userId: { eventId, userId } },
-      include: { payments: { orderBy: { attempt: 'asc' } } },
-    });
-
-  /** Runs one of the event's payment jobs as if its time had come, then drains the outbox. */
-  async function runJob(kind: string, name: string) {
-    const job = await h.prisma.scheduledJob.findUniqueOrThrow({
-      where: { scheduleName: `${kind}-${name}` },
-    });
-    const runner = await h.worker.resolve(JobRunner);
-    await runner.run(job.id, job.runAt);
-    await h.relay();
-  }
-
-  const ledgerFor = (eventId: string) =>
-    h.prisma.ledgerTransaction.findMany({ where: { eventId }, include: { entries: true } });
-
-  async function payable(eventId: string) {
-    const rows = await h.prisma.ledgerEntry.findMany({
-      where: { account: ACCOUNTS.hostPayable(eventId) },
-    });
-    return rows.reduce((s, r) => s + r.amountCents, 0);
-  }
+  const {
+    api,
+    host,
+    addCard,
+    player,
+    paidBody,
+    paidEvent,
+    join,
+    part,
+    runJob,
+    ledgerFor,
+    payable,
+  } = h;
 
   /** Calls the fake provider saw for one operation under one idempotency key. */
   const keyed = (op: string, key: string) =>
@@ -490,28 +404,6 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       api().delete(`/v1/events/${eventId}/participation`).set(p.auth);
     const cancelEvent = (p: Person, eventId: string) =>
       api().post(`/v1/events/${eventId}/cancel`).set(p.auth).send({});
-
-    it('refuses a host cancel while the captures are on their way', async () => {
-      const hostP = await host();
-      const event = await paidEvent(hostP, 4 * DAY, { minSpots: 1 });
-      const a = await player('Odile');
-      await join(a, event.id).expect(200);
-
-      // Go/no-go confirms and queues the capture. The worker has not handled it yet.
-      expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
-      expect((await part(event.id, a.id)).payments[0]!.status).toBe('held');
-      const refused = await cancelEvent(hostP, event.id).expect(409);
-      expect(refused.body.code).toBe('cancel_after_charge_unavailable');
-
-      await h.relay();
-      const ev = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
-      expect(ev.status).toBe('confirmed');
-      expect(await part(event.id, a.id)).toMatchObject({
-        status: 'going',
-        paymentState: 'captured',
-      });
-      expect(await captures(event.id)).toHaveLength(1);
-    });
 
     it('a capture message for a cancelled event charges nobody', async () => {
       const hostP = await host();

@@ -198,7 +198,7 @@ export class ParticipationService {
       );
       return { status: 'going' as const };
     });
-    if ('paymentState' in result) return this.paid.afterCommit(result);
+    if ('paid' in result) return this.paid.afterCommit(result);
     return result;
   }
 
@@ -209,15 +209,17 @@ export class ParticipationService {
       const p = await tx.participation.findUnique({
         where: { eventId_userId: { eventId, userId: user.id } },
       });
-      if (!p || !['going', 'requested'].includes(p.status)) {
+      if (!p || !['going', 'requested', 'waitlisted'].includes(p.status)) {
         throw new NotFoundException({ code: 'not_participating' });
       }
       if (event.starts_at <= new Date()) throw new ConflictException({ code: 'event_started' });
-      if (p.paymentState) {
-        // Before go/no-go it's free: the hold (if any) is released. After it, the
-        // refund policy applies.
-        if (event.status !== 'open') throw new ConflictException({ code: 'refund_policy_applies' });
-        await this.paid.leaveBeforeGoNoGo(tx, p.id);
+      if (p.status === 'waitlisted') {
+        await this.paid.leaveWaitlist(tx, p.id);
+        return { status: 'cancelled' };
+      }
+      if (p.paymentState && p.status === 'going') {
+        // Before go/no-go it's free; after it, the refund policy applies.
+        await this.paid.leave(tx, event.status, p.id);
         return { status: 'cancelled' };
       }
       if (p.status === 'going') {

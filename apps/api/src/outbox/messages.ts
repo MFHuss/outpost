@@ -59,6 +59,7 @@ export interface OutboxMessages {
   /** Capture a held payment (the event is confirmed). */
   'payments.capture': { paymentId: string };
   /** Cancel a hold (not happening, or the spot was given up before go/no-go). */
+  'payments.refund': { refundId: string };
   'payments.cancel': { paymentId: string };
   /** Tell people about money: holds, outcomes, failures (screens 4.6 and 4.7). */
   'notifications.payment': { participationId: string; notice: PaymentNotice };
@@ -139,6 +140,7 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'payments.place_hold': z.object({ paymentId: id }),
   'payments.capture': z.object({ paymentId: id }),
   'payments.cancel': z.object({ paymentId: id }),
+  'payments.refund': z.object({ refundId: id }),
   'notifications.payment': z.object({ participationId: id, notice: z.enum(PAYMENT_NOTICES) }),
 };
 

@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   ForbiddenException,
+  NotFoundException,
   Get,
   HttpCode,
   Inject,
@@ -27,6 +28,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CardsService, type CardView } from './cards.js';
 import { PaidCommit } from './commit.js';
 import { PaymentEngine } from './engine.js';
+import { PaidEvents } from './paid-events.js';
+import { Refunds } from './refunds.js';
 import { FakePaymentProvider } from './provider/fake.js';
 import { PAYMENT_PROVIDER, type PaymentProvider } from './provider/types.js';
 
@@ -53,6 +56,23 @@ class CardDto implements CardView {
   @ApiProperty() expMonth!: number;
   @ApiProperty() expYear!: number;
   @ApiProperty() isDefault!: boolean;
+}
+
+class CancelPreviewDto {
+  @ApiProperty({ description: 'What was charged (0 before go/no-go).' }) paidCents!: number;
+  @ApiProperty({ description: 'Given back by the refund policy.' }) refundCents!: number;
+  @ApiProperty({ description: 'Given back instead if the spot is refilled from the waitlist.' })
+  ifRefilledCents!: number;
+  @ApiProperty() waitsForRefill!: boolean;
+  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
+  waitEndsAt!: Date | null;
+}
+
+class CancelImpactDto {
+  @ApiProperty({ description: 'People charged who would get everything back.' }) refunded!: number;
+  @ApiProperty() refundCents!: number;
+  @ApiProperty({ description: 'People with a hold or a commitment, released at no charge.' })
+  released!: number;
 }
 
 class ConfirmSetupBody {
@@ -92,6 +112,8 @@ export class PaymentsController {
     private readonly paid: PaidCommit,
     private readonly engine: PaymentEngine,
     private readonly prisma: PrismaService,
+    private readonly refunds: Refunds,
+    private readonly paidEvents: PaidEvents,
   ) {}
 
   @Public()
@@ -149,6 +171,29 @@ export class PaymentsController {
     @Body(new ZodBody(fixSchema)) body: FixCardBody,
   ) {
     return this.paid.fixCard(user, eventId, body.paymentMethodId);
+  }
+
+  /** Screen 4.9: what cancelling my spot now would give back. */
+  @Get('events/:id/payment/cancel-preview')
+  @ApiOkResponse({ type: CancelPreviewDto })
+  async cancelPreview(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) eventId: string) {
+    const part = await this.prisma.participation.findUnique({
+      where: { eventId_userId: { eventId, userId: user.id } },
+    });
+    if (!part || part.status !== 'going' || !part.paymentState) {
+      throw new NotFoundException({ code: 'not_participating' });
+    }
+    return this.refunds.preview(part.id);
+  }
+
+  /** Screen 5.11: what cancelling the event now would do to the people in it. */
+  @Get('events/:id/payment/cancel-impact')
+  @ApiOkResponse({ type: CancelImpactDto })
+  async cancelImpact(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) eventId: string) {
+    const event = await this.prisma.event.findUnique({ where: { id: eventId } });
+    if (!event) throw new NotFoundException({ code: 'event_not_found' });
+    if (event.hostUserId !== user.id) throw new ForbiddenException({ code: 'not_event_host' });
+    return this.prisma.$transaction((tx) => this.paidEvents.cancelImpact(tx, eventId));
   }
 
   /** After 3-D Secure in the browser: read the payment again rather than wait for the webhook. */

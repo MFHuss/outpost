@@ -5,12 +5,12 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
 import type { Event, RefundPolicy } from '../generated/prisma/client.js';
 import type { Tx } from '../prisma/prisma.service.js';
-import { OPEN_PAYMENT, PaymentEngine } from './engine.js';
+import { PaymentEngine } from './engine.js';
 import { PaymentJobs } from './payment-jobs.js';
+import { Refunds } from './refunds.js';
 import { allInPriceCents } from './pricing.js';
 import { GO_NO_GO_DEFAULT_HOURS, goNoGoAt, HOUR_MS } from './timeline.js';
 
@@ -32,10 +32,8 @@ export class PaidEvents {
     @Inject(ENV) private readonly env: Env,
     private readonly engine: PaymentEngine,
     private readonly jobs: PaymentJobs,
-    private readonly logger: PinoLogger,
-  ) {
-    logger.setContext(PaidEvents.name);
-  }
+    private readonly refunds: Refunds,
+  ) {}
 
   /** Columns for a new event (or a draft being edited). Free events get zeros. */
   fields(input: PaidInput, startsAt: Date, current?: Event) {
@@ -104,60 +102,73 @@ export class PaidEvents {
   }
 
   /**
-   * The host cancels (screen 5.11), called with the event row locked. Before
-   * go/no-go nobody has been charged and every hold is released. Once the event
-   * is confirmed, captures and late joiners' charges are on their way to the
-   * provider, and one that lands after the cancel would charge someone for a
-   * cancelled event. So the host is refused while any payment is captured or
-   * still open on a confirmed event. Cancelling with refunds arrives with the
-   * refunds part of M3.
-   */
-  async assertHostCanCancel(tx: Tx, event: Event) {
-    if (event.allInPriceCents <= 0) return;
-    const charged = await tx.payment.count({
-      where: {
-        eventId: event.id,
-        status: { in: event.status === 'open' ? ['captured'] : ['captured', ...OPEN_PAYMENT] },
-      },
-    });
-    if (charged > 0) throw new ConflictException({ code: 'cancel_after_charge_unavailable' });
-  }
-
-  /**
    * Every way a paid event ends early goes through here, in the transaction
-   * that sets it to `cancelled_by_host`: the host cancels (after
-   * `assertHostCanCancel`), a moderator removes the event, the host is
-   * suspended, or the host deletes their account. Those last three cannot be
-   * refused, so this never throws for payments.
+   * that sets it to `cancelled_by_host`: the host cancels (screen 5.11), a
+   * moderator removes the event, the host is suspended, or the host deletes
+   * their account. None of these is refused for payments, so this never
+   * throws. It takes the event's row lock itself (the lock every payment
+   * result is recorded under).
    *
-   * It takes the event's row lock itself (the lock every payment result is
-   * recorded under), then stops the payment jobs and releases every hold and
-   * open charge. A capture queued after go/no-go then finds the event cancelled
-   * and charges nobody (`PaymentEngine.capture`); one already at the provider
-   * is recorded when it lands, as a capture with no spot behind it.
+   * Holds are released; anyone already charged gets everything back, the
+   * service fee included (payments.md, refund policy); the waitlist and its
+   * offers close.
    *
-   * Payments already captured cannot be refunded until refunds exist (the next
-   * part of M3). They stay `captured` and are logged as an error for a person
-   * to refund by hand; this only happens through moderation or account
-   * deletion, since the host's own cancel is refused.
+   * On a confirmed event some captures, or a late joiner's charge, may still be
+   * on their way. Those people are released here like any other hold. A queued
+   * capture then finds the event cancelled and charges nobody
+   * (`PaymentEngine.capture`). One already at the provider is recorded when it
+   * lands and refunded in full straight away (`Refunds.captureWithoutSpot`).
    */
   async onCancelled(tx: Tx, event: Pick<Event, 'id' | 'allInPriceCents'>) {
     if (event.allInPriceCents <= 0) return;
     await tx.$queryRaw`SELECT id FROM events WHERE id = ${event.id}::uuid FOR UPDATE`;
     await this.jobs.cancelEvent(tx, event.id);
+    await this.refunds.hostCancelled(tx, event.id);
     const people = await tx.participation.findMany({
       where: {
         eventId: event.id,
+        paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
+        status: 'going',
+      },
+    });
+    for (const p of people) await this.engine.release(tx, p.id, { freeSpot: false });
+    const waiting = await tx.participation.findMany({
+      where: { eventId: event.id, status: 'waitlisted' },
+    });
+    for (const p of waiting) {
+      await this.jobs.cancel(tx, 'pay_offer_expiry', p.id);
+      await tx.participation.update({
+        where: { id: p.id },
+        data: { status: 'cancelled', cancelledAt: new Date(), offerExpiresAt: null },
+      });
+    }
+  }
+
+  /** Screen 5.11: who would be refunded, and how much, if the host cancels now. */
+  async cancelImpact(tx: Tx, eventId: string) {
+    // Each person's current payment, as `Refunds.hostCancelled` refunds them.
+    const going = await tx.participation.findMany({
+      where: { eventId, status: 'going', paymentState: 'captured' },
+      include: {
+        payments: {
+          orderBy: { attempt: 'desc' },
+          take: 1,
+          include: { refunds: { where: { status: { in: ['pending', 'succeeded'] } } } },
+        },
+      },
+    });
+    const charged = going.flatMap((g) => g.payments).filter((p) => p.status === 'captured');
+    const refundCents = charged.reduce(
+      (s, p) => s + p.amountCents - p.refunds.reduce((r, x) => r + x.amountCents, 0),
+      0,
+    );
+    const released = await tx.participation.count({
+      where: {
+        eventId,
         status: 'going',
         paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
       },
     });
-    for (const p of people) await this.engine.release(tx, p.id, { freeSpot: false });
-    const captured = await tx.participation.count({
-      where: { eventId: event.id, status: 'going', paymentState: 'captured' },
-    });
-    if (captured > 0) {
-      this.logger.error({ eventId: event.id, captured }, 'paid_event_cancelled_with_captures');
-    }
+    return { refunded: charged.length, refundCents, released };
   }
 }

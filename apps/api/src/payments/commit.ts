@@ -9,7 +9,9 @@ import type { PaymentState, User } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
 import { PaymentEngine } from './engine.js';
+import { Refunds } from './refunds.js';
 import { holdWindowOpen } from './timeline.js';
+import { Waitlist } from './waitlist.js';
 
 /** The event row as ParticipationService locks it, with the paid columns. */
 export interface PaidEventRow {
@@ -17,21 +19,28 @@ export interface PaidEventRow {
   status: string;
   all_in_price_cents: number;
   go_no_go_at: Date | null;
+  committed_count: number;
+  max_spots: number;
 }
 
-export interface PaidCommitResult {
-  status: 'going';
-  paymentState: PaymentState;
-  /** Short notice or a confirmed event: a hold or charge to place after the commit. */
-  placeNow?: string;
-}
+export type PaidCommitResult =
+  | { paid: true; status: 'waitlisted' }
+  | {
+      paid: true;
+      status: 'going';
+      paymentState: PaymentState;
+      /** Short notice or a confirmed event: a hold or charge to place after the commit. */
+      placeNow?: string;
+    };
 
-export interface PaidJoinOutcome {
-  status: 'going';
-  paymentState: PaymentState;
-  /** 3-D Secure: the browser finishes it with this, then calls refresh. */
-  action?: { paymentId: string; clientSecret: string };
-}
+export type PaidJoinOutcome =
+  | { status: 'waitlisted' }
+  | {
+      status: 'going';
+      paymentState: PaymentState;
+      /** 3-D Secure: the browser finishes it with this, then calls refresh. */
+      action?: { paymentId: string; clientSecret: string };
+    };
 
 /**
  * "Count me in" on a paid event (screen 4.2). Runs inside the join transaction,
@@ -40,6 +49,9 @@ export interface PaidJoinOutcome {
  * already open (short notice) or the event is confirmed, a hold or charge is
  * placed straight after the commit, while the person is on the page
  * (data-model.md, "Who may change state": the one sanctioned overlap).
+ *
+ * A full event puts the person on the waitlist instead (screen 4.8); taking an
+ * offered spot is the same call.
  */
 @Injectable()
 export class PaidCommit {
@@ -47,6 +59,8 @@ export class PaidCommit {
     private readonly prisma: PrismaService,
     private readonly engine: PaymentEngine,
     private readonly cards: CardsService,
+    private readonly waitlist: Waitlist,
+    private readonly refunds: Refunds,
   ) {}
 
   async commit(
@@ -67,8 +81,32 @@ export class PaidCommit {
       where: { eventId_userId: { eventId: event.id, userId: user.id } },
     });
     if (existing?.status === 'going') {
-      return { status: 'going', paymentState: existing.paymentState ?? 'committed' };
+      return { paid: true, status: 'going', paymentState: existing.paymentState ?? 'committed' };
     }
+
+    // Offers still open hold a spot each; the person holding one may take it.
+    const offer = this.waitlist.hasOffer(existing);
+    const held = await this.waitlist.openOffers(tx, event.id, existing?.id);
+    if (!offer && event.committed_count + held >= event.max_spots) {
+      if (existing?.status === 'waitlisted') {
+        await tx.participation.update({
+          where: { id: existing.id },
+          data: { paymentMethodId: card.id },
+        });
+      } else {
+        await this.waitlist.add(tx, {
+          eventId: event.id,
+          userId: user.id,
+          amountCents: event.all_in_price_cents,
+          paymentMethodId: card.id,
+          attendanceVisibility: ctx.attendanceVisibility,
+          invitedByUserId: ctx.invitedByUserId,
+        });
+      }
+      return { paid: true, status: 'waitlisted' };
+    }
+    if (offer) await this.waitlist.accepted(tx, existing!.id);
+
     await ctx.takeSpot();
     const now = new Date();
     const chargeNow = event.status === 'confirmed';
@@ -95,9 +133,9 @@ export class PaidCommit {
         ...fields,
       },
     });
-    if (!chargeNow && !holdNow) return { status: 'going', paymentState: 'committed' };
+    if (!chargeNow && !holdNow) return { paid: true, status: 'going', paymentState: 'committed' };
     const payment = await this.engine.newPayment(tx, p, chargeNow ? 'automatic' : 'manual');
-    return { status: 'going', paymentState: 'hold_pending', placeNow: payment.id };
+    return { paid: true, status: 'going', paymentState: 'hold_pending', placeNow: payment.id };
   }
 
   /**
@@ -107,6 +145,7 @@ export class PaidCommit {
    * keeps the spot for 24 hours.
    */
   async afterCommit(result: PaidCommitResult): Promise<PaidJoinOutcome> {
+    if (result.status === 'waitlisted') return { status: 'waitlisted' };
     if (!result.placeNow) return { status: 'going', paymentState: result.paymentState };
     const payment = await this.engine.execute(result.placeNow, { offSession: false });
     if (!payment) return { status: 'going', paymentState: result.paymentState };
@@ -129,9 +168,10 @@ export class PaidCommit {
       where: { id: participationId },
       include: { payments: { orderBy: { attempt: 'desc' }, take: 1 } },
     });
+    if (part.status === 'waitlisted') return { status: 'waitlisted' };
     const latest = part.payments[0];
     const provider = this.engine.requireProvider();
-    let action: PaidJoinOutcome['action'];
+    let action: { paymentId: string; clientSecret: string } | undefined;
     if (latest?.status === 'requires_action' && latest.providerPaymentIntentId) {
       const pi = await provider.retrievePayment(latest.providerPaymentIntentId);
       if (pi.clientSecret) action = { paymentId: latest.id, clientSecret: pi.clientSecret };
@@ -154,8 +194,9 @@ export class PaidCommit {
       if (!part || part.status !== 'going' || !part.paymentState) {
         throw new NotFoundException({ code: 'not_participating' });
       }
-      if (part.paymentState !== 'hold_failed')
+      if (part.paymentState !== 'hold_failed') {
         throw new ConflictException({ code: 'nothing_to_fix' });
+      }
       if (part.holdFixBy && part.holdFixBy <= new Date()) {
         throw new ConflictException({ code: 'fix_window_closed' });
       }
@@ -183,39 +224,53 @@ export class PaidCommit {
   }
 
   /**
-   * Screen 4.9 before go/no-go: free, the hold (if any) is released and the
-   * spot goes back. After go/no-go the refund policy applies (refunds.ts).
+   * Screen 4.9, in the leave transaction (event row locked). Before go/no-go
+   * it's free: the hold (if any) is released and the spot offered on. After it,
+   * the refund policy applies.
    */
-  async leaveBeforeGoNoGo(tx: Tx, participationId: string) {
-    await this.engine.release(tx, participationId, { freeSpot: true });
+  async leave(tx: Tx, eventStatus: string, participationId: string) {
+    if (eventStatus === 'open') {
+      const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
+      await this.engine.release(tx, participationId, { freeSpot: true });
+      await this.engine.spotOpened(tx, part.eventId);
+      return;
+    }
+    if (eventStatus !== 'confirmed') throw new ConflictException({ code: 'event_not_open' });
+    await this.refunds.attendeeCancelled(tx, participationId);
+  }
+
+  leaveWaitlist(tx: Tx, participationId: string) {
+    return this.waitlist.leave(tx, participationId);
   }
 
   /**
-   * The person deleted their account (screen 9.8) while going to a paid event
-   * that hasn't started. This cannot be refused, so unlike leaving it works at
-   * any point. Takes the event's row lock itself.
+   * The person deleted their account (screen 9.8) while going to, or waiting
+   * for, a paid event that hasn't started. This cannot be refused, so unlike
+   * leaving it works at any point. Takes the event's row lock itself.
+   * - On the waitlist: they leave it.
    * - Nothing charged yet (before go/no-go, or a hold or charge still on its
-   *   way after it): everything open is released and the spot goes back. A
+   *   way after it): everything open is released and the spot offered on. A
    *   capture still queued finds the person gone and charges nobody; a charge
-   *   already at the provider is recorded as a capture with no spot behind it.
-   * - Already charged: the spot goes back and the payment stands, as for
-   *   someone who leaves after go/no-go. Refunds under the event's policy arrive
-   *   with the refunds part of M3.
+   *   already at the provider is recorded and refunded in full
+   *   (`Refunds.captureWithoutSpot`).
+   * - Already charged: as for anyone who leaves after go/no-go, the refund
+   *   policy applies (`Refunds.attendeeCancelled`).
    */
   async leaveOnAccountDeletion(tx: Tx, participationId: string) {
     const ref = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
     await tx.$queryRaw`SELECT id FROM events WHERE id = ${ref.eventId}::uuid FOR UPDATE`;
     const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
-    if (part.status !== 'going') return;
-    if (part.paymentState === 'captured') {
-      await tx.participation.update({
-        where: { id: part.id },
-        data: { status: 'cancelled', cancelledAt: new Date() },
-      });
-      await tx.$executeRaw`UPDATE events SET committed_count = committed_count - 1 WHERE id = ${part.eventId}::uuid AND committed_count > 0`;
-    } else {
-      await this.engine.release(tx, part.id, { freeSpot: true });
+    if (part.status === 'waitlisted') {
+      await this.waitlist.leave(tx, part.id);
+      return;
     }
+    if (part.status !== 'going') return;
+    const current = await this.engine.currentPayment(tx, part.id);
+    if (part.paymentState === 'captured' && current?.status === 'captured') {
+      await this.refunds.attendeeCancelled(tx, part.id);
+      return;
+    }
+    await this.engine.release(tx, part.id, { freeSpot: true });
     await this.engine.spotOpened(tx, part.eventId);
   }
 }

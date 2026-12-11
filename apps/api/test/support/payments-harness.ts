@@ -25,11 +25,14 @@ const { OutboxRelay } = await import('../../src/worker/outbox-relay.js');
 const { JobPoller } = await import('../../src/worker/jobs-runtime.js');
 const { PAYMENT_PROVIDER } = await import('../../src/payments/provider/types.js');
 const { FakePaymentProvider } = await import('../../src/payments/provider/fake.js');
+const { JobRunner } = await import('../../src/worker/jobs-runtime.js');
+const { ACCOUNTS } = await import('../../src/payments/ledger.js');
 
 export const DAY = 24 * 3600_000;
 export const HOUR = 3600_000;
 
 export type Auth = Record<string, string>;
+export type Card = 'visa' | 'declined' | 'insufficient_funds' | 'authentication_required';
 export interface Person {
   auth: Auth;
   id: string;
@@ -141,6 +144,117 @@ export class PaymentsHarness {
     const user = await this.prisma.user.findFirstOrThrow({ where: { email } });
     return { auth, id: user.id, username };
   }
+
+  // -------------------------------------------------------------------------
+  // Paid-event helpers. Arrow functions, so a spec can destructure them.
+  // -------------------------------------------------------------------------
+
+  api = () => request(this.server());
+
+  /** A host with a payout account that can take payouts (Connect onboarding is part 4). */
+  host = async (name = 'Maya'): Promise<Person> => {
+    const p = await this.person(name);
+    await this.prisma.paymentAccount.create({
+      data: {
+        userId: p.id,
+        provider: 'fake',
+        providerAccountId: `acct_test_${p.id}`,
+        status: 'active',
+        detailsSubmitted: true,
+        payoutsEnabled: true,
+      },
+    });
+    return p;
+  };
+
+  /** Saves a card the way the web app does with Stripe.js, through the fake. */
+  addCard = async (p: Person, card: Card = 'visa') => {
+    const { body: setup } = await this.api()
+      .post('/v1/me/payment-methods/setup')
+      .set(p.auth)
+      .expect(200);
+    const { body } = await this.api()
+      .post('/v1/payments/fake/confirm-setup')
+      .set(p.auth)
+      .send({ setupIntentId: setup.setupIntentId, card })
+      .expect(200);
+    return body as { id: string; last4: string; isDefault: boolean };
+  };
+
+  /** Someone with a saved card. */
+  player = async (name: string, card: Card = 'visa') => {
+    const p = await this.person(name);
+    const c = await this.addCard(p, card);
+    return { ...p, cardId: c.id };
+  };
+
+  paidBody = (startsInMs: number, overrides: Record<string, unknown> = {}) => ({
+    title: 'Saturday futsal, paid court',
+    description: 'Indoor court at the Genesis Centre. Price covers the court rental.',
+    venueId: this.venueId,
+    startsAt: new Date(Date.now() + startsInMs).toISOString(),
+    durationMinutes: 90,
+    minSpots: 2,
+    maxSpots: 10,
+    visibility: 'open',
+    locationReveal: 'public',
+    tagIds: [this.tagIds.soccer],
+    repeat: 'none',
+    priceCents: 1500,
+    refundPolicy: 'full_until_48h',
+    ...overrides,
+  });
+
+  /** A published paid event: $15.00, $16.50 all in with the 10% placeholder fee. */
+  paidEvent = async (hostP: Person, startsInMs = 10 * DAY, overrides = {}) => {
+    const { body: draft } = await this.api()
+      .post('/v1/events')
+      .set(hostP.auth)
+      .send(this.paidBody(startsInMs, overrides))
+      .expect(201);
+    const { body } = await this.api()
+      .post(`/v1/events/${draft.id}/publish`)
+      .set(hostP.auth)
+      .expect(200);
+    return body as { id: string; slug: string; price: { allInCents: number; goNoGoAt: string } };
+  };
+
+  join = (p: Person, eventId: string, body: Record<string, unknown> = {}) =>
+    this.api().post(`/v1/events/${eventId}/participation`).set(p.auth).send(body);
+
+  leave = (p: Person, eventId: string) =>
+    this.api().delete(`/v1/events/${eventId}/participation`).set(p.auth);
+
+  part = (eventId: string, userId: string) =>
+    this.prisma.participation.findUniqueOrThrow({
+      where: { eventId_userId: { eventId, userId } },
+      include: { payments: { orderBy: { attempt: 'asc' }, include: { refunds: true } } },
+    });
+
+  /** Runs one scheduled job as if its time had come, then drains the outbox. */
+  runJob = async (kind: string, name: string) => {
+    const job = await this.prisma.scheduledJob.findUniqueOrThrow({
+      where: { scheduleName: `${kind}-${name}` },
+    });
+    const runner = await this.worker.resolve(JobRunner);
+    await runner.run(job.id, job.runAt);
+    await this.relay();
+  };
+
+  ledgerFor = (eventId: string) =>
+    this.prisma.ledgerTransaction.findMany({
+      where: { eventId },
+      include: { entries: true },
+      orderBy: { createdAt: 'asc' },
+    });
+
+  /** What the ledger says Outpost owes the host for an event (credits are negative). */
+  payable = async (eventId: string) => {
+    const rows = await this.prisma.ledgerEntry.findMany({
+      where: { account: ACCOUNTS.hostPayable(eventId) },
+    });
+    return rows.reduce((s, r) => s + r.amountCents, 0);
+  };
 
   /** Moves an event (and its paid timeline) so that `startsAt` is the given time. */
   async moveEvent(eventId: string, startsAt: Date, goNoGoAt?: Date) {

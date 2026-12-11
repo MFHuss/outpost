@@ -387,7 +387,6 @@ export class EventsService {
       if (!['open', 'confirmed'].includes(event.status)) {
         throw new ConflictException({ code: 'event_not_cancellable' });
       }
-      await this.paid.assertHostCanCancel(tx, event);
       await this.paid.onCancelled(tx, event);
       await tx.event.update({
         where: { id },
