@@ -390,9 +390,10 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       await join(a, event.id).expect(200);
 
       h.fake.crashAfterNext('createPayment');
-      // The place_hold message fails after the provider took the call; the relay
+      // The place_hold message fails after the provider took the call; the outbox
       // tries it again, and the same idempotency key returns the same hold.
       await runJob('pay_hold_window', event.id);
+      await h.relay();
       const row = await part(event.id, a.id);
       expect(row.paymentState).toBe('held');
       expect(row.payments).toHaveLength(1);
@@ -438,6 +439,7 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
 
       h.fake.crashAfterNext('capturePayment');
       await runJob('pay_go_no_go', event.id);
+      await h.relay(); // the outbox retries the capture message
       const row = await part(event.id, a.id);
       const pay = row.payments[0]!;
       expect(row.paymentState).toBe('captured');
