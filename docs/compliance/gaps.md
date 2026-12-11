@@ -89,16 +89,18 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 - **Why:** the migration task connects with `sslmode=require` and no CA verification (security review INF-15); the API still signs in as the master user until IAM auth ships ([ADR 0022](../adr/0022-app-database-role-with-iam-auth.md)).
 - **Do:** `prisma.config.ts` uses `sslmode=verify-full` with the RDS bundle at `/opt/rds/global-bundle.pem`; implement `DB_AUTH=iam` in the API and worker; then set `db_auth = "iam"` per environment.
 - **Done when:** both, deployed to staging. Rows: CC6.1, CC6.3, CC6.7.
+- **Status (2026-12-11):** `DB_AUTH=iam` is implemented in the API and worker (`apps/api/src/prisma/database-connection.ts`; pull request [#43](https://github.com/MFHuss/outpost/pull/43)). UNVERIFIED against real RDS. Open: the `verify-full` change in `prisma.config.ts` (the migrate task), and setting `db_auth = "iam"` per environment. Not closed.
 
 ### SOC-APP-15 (P2): Route authorization inventory test
 - **Why:** the deny-by-default guard is good; a test that lists every route and its access rule makes an accidental `@Public()` visible in review and gives auditors a current inventory.
 - **Do:** generate a table of method, path, auth mode (public, optional, signed-in, role) from the Nest router at test time and compare to a committed snapshot.
 - **Done when:** the snapshot is committed and fails on change. Rows: CC6.1, CC8.1.
 
-### SOC-APP-16 (P2): Mobile security review
+### SOC-APP-16 (P2, closed): Mobile security review
 - **Why:** the December security review did not cover `apps/mobile`.
 - **Do:** check token storage (secure store, not async storage), deep link handling for the auth callback, logging of personal data, certificate validation, push token handling and what is cached on the device; record findings like the December review.
 - **Done when:** a review document and tickets. Rows: CC6.1, CC6.7, CC4.1.
+- **Status (2026-12-11):** done in [#40](https://github.com/MFHuss/outpost/pull/40): [mobile-review-2026-12.md](../security/mobile-review-2026-12.md). No Critical or High findings; 3 Medium, 10 Low, 5 Info. Static review only: nothing was run on a device or simulator. Fixed in the same pull request with unit tests: MOB-1 (query cache cleared on every session end, not only sign-out) and MOB-4 (https-only check on community chat links). The rest are SOC-APP-21 to SOC-APP-24. **Closed 2026-12-11.**
 
 ### SOC-APP-17 (P1, with M3): Payments scope and fraud controls
 - **Why:** payments are being built now. SOC 2 does not cover card data, but PCI DSS does; using only Stripe-hosted fields keeps Outpost in the smallest self-assessment (SAQ A; UNVERIFIED).
@@ -116,6 +118,47 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 ### SOC-APP-20 (P2): Vercel configuration as evidence
 - **Do:** pin the web functions' region to the closest available to Calgary (Vercel region list UNVERIFIED; no Canadian region known), confirm Vercel's own Git deployments are off, record the project's environment variable names (not values) and team members in the access review, and decide whether to add a log drain with retention.
 - **Done when:** the settings are recorded in the vendor register and access review. Rows: CC6.2, CC9.2.
+
+### SOC-APP-21 (P1): Mobile session end on shared phones
+- **Why:** mobile review MOB-2 and MOB-3 ([mobile-review-2026-12.md](../security/mobile-review-2026-12.md)). A suspended person gets an endless retry screen with no sign-out, and a phone keeps receiving the last person's notifications when the push token DELETE fails at sign-out or the session ends without one.
+- **Do (suspended screen, as decided in OQ-14 on 2026-12-11):**
+  - In `apps/mobile/src/app/(tabs)/_layout.tsx`, when `useMe()` fails with the code `account_suspended` (403 from `AuthGuard`), render a suspended screen instead of the retry state. Put the decision in a pure, unit-tested helper (for example `meErrorScreen(code)` returning `suspended`, `retry` or `none`).
+  - The screen shows, and nothing else: a plain statement that the account is suspended; **no reason** for the suspension; a link to the community guidelines that opens `${config.webUrl}/help/guidelines` with `expo-web-browser`; a sign-out button that runs the normal `signOut`; and an appeal contact.
+  - The appeal contact is the support email, which is not chosen yet (open question "Support contact"). Read it from `EXPO_PUBLIC_SUPPORT_EMAIL` (add the name, empty, to `.env.example`). While it is empty the screen shows **no address and no placeholder** for one. Once it is set, show it as a `mailto:` link.
+  - New copy goes in `packages/i18n/locales/en.json` under `suspended.*` and must pass `pnpm check:copy` and Vale.
+  - Trap: the API refuses every request from a suspended user, including `DELETE /v1/me/push-tokens`. Sign-out's push unregister therefore returns `failed` here. That is acceptable, because the notifier sends nothing to non-active users. The Cognito revoke and local clear must still run.
+- **Do (push on session end):** in `src/lib/push.ts`, keep the stored token when the DELETE fails, and offer a retry on the settings screen. On every session end, also stop the device side (for example `Notifications.unregisterForNotificationsAsync()`, so that Expo reports `DeviceNotRegistered` and the worker deletes the row; UNVERIFIED). `registerIfPermitted` already registers again on the next sign-in. Move the push token calls in `src/lib/api.ts` to the typed client (MOB-18).
+- **Done when:**
+  - unit tests cover the error-to-screen helper (including that `account_deleted` and network errors do not show the suspended screen) and the unregister decision;
+  - the screen has been checked once on a development build, with and without `EXPO_PUBLIC_SUPPORT_EMAIL`.
+  - Rows: CC6.1, CC6.2, C1.1.
+
+### SOC-APP-22 (P1): Mobile release build guard rails
+- **Why:** mobile review MOB-5, MOB-10, MOB-11 and MOB-13. A release build silently falls back to local auth and accepts an `http://` API URL; permissions and backup rules are plugin defaults; raw error objects go to the system log; Keychain items are not limited to this device.
+- **Do:** outside `__DEV__`, refuse local mode and non-https API and web URLs with a clear failure screen (a pure helper next to `resolveApiUrl`); after the first `expo prebuild`, record the merged Android permissions and set an explicit `android.permissions` list, drop calendar permissions if the system form needs none, and confirm secure storage is excluded from backups; a release logger that drops error objects, plus a lint rule against bare `console`; `keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY` on secure store reads and writes. Add update code signing when EAS Update is introduced (MOB-15).
+- **Done when:** unit tests for the URL and auth-mode check and the logger; the prebuild findings written into [mobile.md](../architecture/mobile.md). Rows: CC6.1, CC6.7, CC6.8, C1.1.
+
+### SOC-APP-23 (P2): Mobile sign-in parity with the web
+- **Why:** mobile review MOB-6 and MOB-12. The web added an OIDC nonce and revokes the refresh token on the under-18 path (WEB-2, WEB-3); mobile does neither. Universal links will claim the whole web domain unless the association file narrows it.
+- **Do:** send a random nonce and check the ID token's `nonce` claim in `apps/mobile/src/lib/auth.ts`; revoke before clearing in `src/app/onboarding/age.tsx`; when the domain exists, serve `/.well-known/apple-app-site-association` from the web with `/e/*` only and pin it with a web test; consider an https redirect URI for Cognito once App Links and universal links verify.
+- **Done when:** unit tests for the nonce check; the association file test. Rows: CC6.1.
+
+### SOC-APP-24 (P2): What the phone shows outside the app
+- **Why:** mobile review MOB-7, MOB-8 and MOB-9. Lock screen banners carry event titles and names, including events with a sensitive-category tag; the private interests card appears in the app switcher and screenshots; pushes can be sent without an Expo access token.
+- **Do (lock screen text, as decided in OQ-15 on 2026-12-11):**
+  - In `apps/api/src/worker/notifier.ts`, a push about an event that has any tag with `Tag.isSensitive = true` (culture, faith, identity and language tags; [ADR 0008](../adr/0008-identity-tags-and-sensitive-data.md)) gets a generic title and body. The text contains no event title and no person's name, for example "Outpost" and "An event you're going to has changed".
+  - This covers every push that names an event: the ones sent through `notify()` (join requests and decisions, joins, cancellation, changes, reminders) and the `notifyPlain()` calls for `invited`, `community_event` and `after_event`.
+  - The push `path` is unchanged, so a tap still opens the event. Inbox rows and emails are unchanged; this decision covers pushes only.
+  - Every other push keeps its full text.
+  - Add one helper that answers "is this event sensitive" (one query on `event_tags` joined to `tags`), and generic message keys in `packages/i18n/locales/en.json` (copy rules apply).
+  - **Not in this ticket:** the later setting for generic previews on every push.
+- **Do (screen privacy):** while the private interests card is on screen, cover the app when it is backgrounded and block capture on Android (`FLAG_SECURE`). Leave capture allowed on event pages. Library choice UNVERIFIED.
+- **Do (push sender):** in `apps/api/src/config/env.ts`, require `EXPO_ACCESS_TOKEN` when `APP_ENV` is staging or prod, and keep it in Secrets Manager. Turn on Expo's push security setting when the project is created (setting name UNVERIFIED).
+- **Done when:**
+  - a notifier test shows a reminder and an invite for an event with a sensitive tag carrying the generic text and the event path, and the same for an event without one carrying the full text;
+  - a config test shows the token is required in staging and prod;
+  - the screen cover has been checked on a development build.
+  - Rows: CC6.7, C1.1, P4.1.
 
 ## Infrastructure and CI tickets
 
