@@ -31,3 +31,8 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0025](0025-ci-roles-detection-and-database-roles.md) | Scoped CI roles, account detection, perimeter and database roles | Proposed |
 | [0027](0027-web-session-and-browser-hardening.md) | Web hardening: nonce CSP, prefixed cookies, verified and revocable sessions | Proposed (extends 0016) |
 | [0028](0028-corkboard-visual-direction.md) | Corkboard visual direction, with Trailhead's map | Accepted |
+| [0040](0040-soc2-readiness-programme.md) | SOC 2 readiness from the start, with controls and evidence kept in the repository | Proposed |
+| [0041](0041-security-scanning-in-ci.md) | Security scanning in CI: Semgrep, Trivy, SBOMs and Dependabot | Proposed |
+| [0042](0042-log-retention-immutability-and-backups.md) | Log retention and immutability, backup floors, and a scripted restore drill | Proposed |
+| [0043](0043-alarms-and-on-call-routing.md) | Service alarms, routed to email and an on-call pager | Proposed |
+| [0044](0044-evidence-collection-and-repository-controls.md) | Evidence collection workflow and repository rules as code | Proposed |

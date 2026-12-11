@@ -76,9 +76,10 @@ Terraform and the workflows cannot set these. Tick them off when the accounts ex
 
 **GitHub, repository** (Settings)
 
-- [ ] Branches, ruleset for `main`: require a pull request and the `ci` and `terraform` checks; require review from Code Owners ([`.github/CODEOWNERS`](../.github/CODEOWNERS)). The only owner today is also the only author, and GitHub does not let you approve your own pull request, so either let admins bypass the rule or add a second owner first.
+- [ ] Rulesets: run `scripts/github/apply-rulesets.sh` (dry run), then `APPLY=1 scripts/github/apply-rulesets.sh`. The rules are in [`.github/rulesets/`](../.github/rulesets/) and the reasons in [ADR 0044](../docs/adr/0044-evidence-collection-and-repository-controls.md). Requiring Code Owner review stays off while the only owner is also the only author (GitHub does not let you approve your own pull request).
 - [ ] Actions, General: allow only actions pinned to a full commit SHA if the option is offered; set the default `GITHUB_TOKEN` to read-only.
-- [ ] Code security: secret scanning, push protection and Dependabot alerts on.
+- [ ] Code security: secret scanning, push protection, Dependabot alerts and Dependabot security updates on.
+- [ ] Evidence and restore drill settings (see [Audit controls](#audit-controls-soc-2-readiness)).
 
 **GitHub, environments** (Settings, Environments)
 
@@ -212,7 +213,17 @@ With `desired_count = 0` the Fargate line drops to zero; the ALB, RDS and IPv4 c
 - **Identity provider secrets in state.** The Google and Apple client secrets are read from Secrets Manager through data sources, so their values end up in Terraform state, which is KMS encrypted, private and has its reads recorded by CloudTrail.
 - **App egress** is limited to port 443 (anywhere) and 5432 (to the database). A vendor API on another port needs a new rule.
 - **One ECR repository per account.** Promoting the same image to staging and prod means pushing to each, or adding a shared registry later.
-- **Not built yet:** the image-resizing Lambda, the SES identity itself (app email and report alerts are wired through `email_from` and `ops_email`, but the sender must be verified by hand), Route 53 records, AWS Config and Security Hub, ALB and CloudFront access logs, and ALB/RDS alarms beyond the DLQ alarms.
+- **Not built yet:** the image-resizing Lambda, the SES identity itself (app email and report alerts are wired through `email_from` and `ops_email`, but the sender must be verified by hand), Route 53 records, AWS Config and Security Hub, ALB and CloudFront access logs, a copy of backups in a second region or account, and an outside-in uptime check. The compliance view of these gaps is [docs/compliance/gaps.md](../docs/compliance/gaps.md).
+
+## Audit controls (SOC 2 readiness)
+
+*Added 2026-12-11 ([ADR 0040](../docs/adr/0040-soc2-readiness-programme.md) to [0044](../docs/adr/0044-evidence-collection-and-repository-controls.md)). Control matrix: [docs/compliance/control-matrix.md](../docs/compliance/control-matrix.md).*
+
+- **Log retention and immutability** ([ADR 0042](../docs/adr/0042-log-retention-immutability-and-backups.md)). The CloudTrail bucket has Object Lock (GOVERNANCE, 365 days, `trail_object_lock_mode` in bootstrap). Outside dev, Terraform refuses log retention under 90 days, point-in-time recovery under 14 days, or deletion protection off. Staging and prod keep 35 days of backups. Bootstrap also blocks public S3 access account-wide, turns on EBS encryption by default, and alerts on changes to CloudTrail, GuardDuty, KMS keys, the S3 public access block and root sign-in.
+- **Alarms** ([ADR 0043](../docs/adr/0043-alarms-and-on-call-routing.md), `modules/environment/alarms.tf`): load balancer and API 5xx, API p95 latency, no healthy API task, API and worker error logs, database CPU, storage and memory, plus the DLQ alarms. Thresholds are in the `alarms` variable.
+- **On-call paging:** store the paging tool's HTTPS integration URL as a secret named `outpost/<env>/oncall/<anything>` and set `oncall_endpoint_secret_arn` in that environment's `TFVARS` (and `security_oncall_endpoint_secret_arn` in bootstrap for the security topic). The CI roles may read that path.
+- **Restore drill** (`.github/workflows/restore-drill.yml`): set `AWS_RESTORE_DRILL_ROLE_ARN` (bootstrap output `github_restore_drill_role_arn`) on each GitHub environment, and the repository variable `RESTORE_DRILL_ENVIRONMENT` for the quarterly run. The role can only create and delete `outpost-<env>-drill-*` instances.
+- **Evidence** (`.github/workflows/evidence.yml`): set the repository variables `AWS_EVIDENCE_ROLE_ARN` (bootstrap output `github_evidence_role_arn`, read-only `SecurityAudit`), `EVIDENCE_AGE_RECIPIENT` (an age public key) and optionally `EVIDENCE_AWS_ENVIRONMENT`, and the secret `EVIDENCE_GITHUB_TOKEN` (fine-grained, read-only: Administration, Dependabot alerts, Environments).
 
 ## Checking the code locally
 
