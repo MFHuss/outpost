@@ -402,28 +402,6 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
     const cancelEvent = (p: Person, eventId: string) =>
       api().post(`/v1/events/${eventId}/cancel`).set(p.auth).send({});
 
-    it('refuses a host cancel while the captures are on their way', async () => {
-      const hostP = await host();
-      const event = await paidEvent(hostP, 4 * DAY, { minSpots: 1 });
-      const a = await player('Odile');
-      await join(a, event.id).expect(200);
-
-      // Go/no-go confirms and queues the capture. The worker has not handled it yet.
-      expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
-      expect((await part(event.id, a.id)).payments[0]!.status).toBe('held');
-      const refused = await cancelEvent(hostP, event.id).expect(409);
-      expect(refused.body.code).toBe('cancel_after_charge_unavailable');
-
-      await h.relay();
-      const ev = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
-      expect(ev.status).toBe('confirmed');
-      expect(await part(event.id, a.id)).toMatchObject({
-        status: 'going',
-        paymentState: 'captured',
-      });
-      expect(await captures(event.id)).toHaveLength(1);
-    });
-
     it('a capture message for a cancelled event charges nobody', async () => {
       const hostP = await host();
       const event = await paidEvent(hostP, 4 * DAY, { minSpots: 1 });

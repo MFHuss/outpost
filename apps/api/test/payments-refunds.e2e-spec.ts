@@ -3,6 +3,7 @@
 import { DAY, HOUR, PaymentsHarness } from './support/payments-harness.js';
 
 const { Reconciliation } = await import('../src/payments/reconciliation.js');
+const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
 
 describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
   const h = new PaymentsHarness();
@@ -193,9 +194,131 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
       await h.relay();
       expect((await ledgerFor(event.id)).filter((t) => t.kind === 'refund')).toHaveLength(1);
     });
+
+    // Review of 2026-12-11: a participation's payment state follows its current
+    // payment, so an earlier payment's refund cannot touch the new spot.
+    it('leaving, rejoining and leaving again: each payment keeps its own refund', async () => {
+      const { event, people } = await confirmed(['Xan', 'Yui'], { refundPolicy: 'none' });
+      const [xan] = people;
+      await leave(xan!, event.id).expect(200);
+      expect((await part(event.id, xan!.id)).payments[0]!.refunds).toMatchObject([
+        { status: 'awaiting_refill' },
+      ]);
+
+      // Back in on a new charge, which also refills the spot they gave up.
+      await join(xan!, event.id).expect(200, { status: 'going', paymentState: 'captured' });
+      await h.relay();
+      let row = await part(event.id, xan!.id);
+      expect(row).toMatchObject({ status: 'going', paymentState: 'captured' });
+      expect(row.payments.map((p) => p.status)).toEqual(['captured', 'captured']);
+      expect(row.payments[0]!.refunds).toMatchObject([{ status: 'succeeded', amountCents: 1500 }]);
+      expect(row.payments[1]!.refunds).toHaveLength(0);
+      // Three captures and one refund of the host's price.
+      expect(await payable(event.id)).toBe(-3000);
+
+      const { body: preview } = await api()
+        .get(`/v1/events/${event.id}/payment/cancel-preview`)
+        .set(xan!.auth)
+        .expect(200);
+      expect(preview).toMatchObject({ paidCents: 1650, ifRefilledCents: 1500 });
+
+      // Leaving again is about the second payment only.
+      await leave(xan!, event.id).expect(200);
+      row = await part(event.id, xan!.id);
+      expect(row).toMatchObject({ status: 'cancelled', paymentState: 'refund_pending' });
+      expect(row.payments[0]!.refunds).toHaveLength(1);
+      expect(row.payments[1]!.refunds).toMatchObject([
+        { status: 'awaiting_refill', reason: 'attendee_cancelled' },
+      ]);
+    });
   });
 
   describe('host cancels', () => {
+    const worker = () => h.worker.resolve(PaymentsWorker);
+    const cancelEvent = (p: { auth: Record<string, string> }, eventId: string) =>
+      api().post(`/v1/events/${eventId}/cancel`).set(p.auth).send({});
+
+    // Review of 2026-12-11: captures still on their way when the host cancels.
+    it('while the captures are queued: nobody is charged', async () => {
+      const hostP = await host();
+      const event = await paidEvent(hostP, 4 * DAY, { minSpots: 1 });
+      const a = await player('Wren');
+      await join(a, event.id).expect(200);
+      // Go/no-go confirms and queues the capture. The worker has not handled it yet.
+      expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
+      await cancelEvent(hostP, event.id).expect(200);
+      await h.relay();
+
+      const row = await part(event.id, a.id);
+      expect(row.paymentState).toBe('released');
+      expect(row.payments).toMatchObject([{ status: 'canceled', refunds: [] }]);
+      expect(h.fake.paymentIntent(row.payments[0]!.providerPaymentIntentId!)?.status).toBe(
+        'canceled',
+      );
+      expect(await ledgerFor(event.id)).toHaveLength(0);
+    });
+
+    it('a capture already at the provider when the host cancels is refunded in full', async () => {
+      const hostP = await host();
+      const event = await paidEvent(hostP, 4 * DAY, { minSpots: 1 });
+      const a = await player('Yara');
+      await join(a, event.id).expect(200);
+
+      // The capture reaches the provider, and the worker dies before recording it.
+      expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
+      const held = (await part(event.id, a.id)).payments[0]!;
+      h.fake.crashAfterNext('capturePayment');
+      await expect((await worker()).capture(held.id)).rejects.toThrow();
+      let row = await part(event.id, a.id);
+      expect(row.payments[0]!.status).toBe('held');
+      expect(h.fake.paymentIntent(held.providerPaymentIntentId!)?.status).toBe('succeeded');
+
+      // The host cancels in that gap. The charge is found afterwards and sent back.
+      await cancelEvent(hostP, event.id).expect(200);
+      await h.relay();
+      row = await part(event.id, a.id);
+      expect(row.payments[0]!.status).toBe('captured');
+      expect(row.payments[0]!.refunds).toMatchObject([
+        { status: 'succeeded', amountCents: 1650, feeCents: 150, reason: 'host_cancelled' },
+      ]);
+      expect(row.paymentState).toBe('refunded');
+      const kinds = (await ledgerFor(event.id)).map((t) => t.kind);
+      expect(kinds.filter((k) => k === 'capture')).toHaveLength(1);
+      expect(kinds.filter((k) => k === 'refund')).toHaveLength(1);
+      expect(await payable(event.id)).toBe(0);
+
+      // The provider's own webhooks for all of this arrive late and change nothing.
+      await h.deliverWebhooks();
+      expect((await ledgerFor(event.id)).map((t) => t.kind).sort()).toEqual(kinds.sort());
+    });
+
+    it('after someone left and rejoined: refunds the payment they are in on', async () => {
+      const { event, people, hostP } = await confirmed(['Zed', 'Ari'], { refundPolicy: 'none' });
+      const [zed] = people;
+      await leave(zed!, event.id).expect(200);
+      await join(zed!, event.id).expect(200, { status: 'going', paymentState: 'captured' });
+      await h.relay();
+
+      const { body: impact } = await api()
+        .get(`/v1/events/${event.id}/payment/cancel-impact`)
+        .set(hostP.auth)
+        .expect(200);
+      expect(impact).toEqual({ refunded: 2, refundCents: 3300, released: 0 });
+
+      await cancelEvent(hostP, event.id).expect(200);
+      await h.relay();
+      const row = await part(event.id, zed!.id);
+      expect(row.paymentState).toBe('refunded');
+      // The first payment keeps the refund Zed's own cancellation earned (fee not returned).
+      expect(row.payments[0]!.refunds).toMatchObject([
+        { status: 'succeeded', amountCents: 1500, reason: 'attendee_cancelled' },
+      ]);
+      expect(row.payments[1]!.refunds).toMatchObject([
+        { status: 'succeeded', amountCents: 1650, feeCents: 150, reason: 'host_cancelled' },
+      ]);
+      expect(await payable(event.id)).toBe(0);
+    });
+
     it('after go/no-go: everyone gets everything back, the fee included', async () => {
       const { event, people, hostP } = await confirmed(['Sol', 'Tia', 'Uma'], {
         refundPolicy: 'none',

@@ -14,7 +14,8 @@ import {
 } from './provider/types.js';
 import { attendeeRefund, type AttendeeRefund } from './refund-policy.js';
 
-type RefundReason = 'attendee_cancelled' | 'host_cancelled';
+/** `no_spot`: a charge that landed with no spot behind it (see `captureWithoutSpot`). */
+type RefundReason = 'attendee_cancelled' | 'host_cancelled' | 'no_spot';
 
 /** Outpost's part of a payment: the all-in price minus the host's price. */
 function serviceFeeOf(payment: Payment, event: { allInPriceCents: number; priceCents: number }) {
@@ -27,6 +28,12 @@ function serviceFeeOf(payment: Payment, event: { allInPriceCents: number; priceC
  * own idempotency key; the ledger posting and the person's payment state
  * follow the provider's answer, whichever of the worker or the webhook sees it
  * first.
+ *
+ * A participation's payment state mirrors its current payment (its latest
+ * attempt) and nothing else. Someone who cancels and later rejoins pays again
+ * on a new payment; the refund of the earlier one runs to its end without
+ * touching the new spot. Everything here that reads or changes that state runs
+ * under the event's row lock, like the engine.
  */
 @Injectable()
 export class Refunds {
@@ -41,15 +48,56 @@ export class Refunds {
   ) {
     logger.setContext(Refunds.name);
     engine.onCharged((tx, eventId) => this.refilled(tx, eventId));
+    engine.onCaptureWithoutSpot((tx, payment) => this.captureWithoutSpot(tx, payment));
+  }
+
+  /**
+   * The provider took a payment that no spot stands behind: the host cancelled
+   * while the capture or a late joiner's charge was in flight, or an earlier
+   * attempt went through after the person had moved on. Everything goes back,
+   * the service fee included. Called by the engine with the event and the
+   * payment locked.
+   */
+  async captureWithoutSpot(
+    tx: Tx,
+    payment: Payment & {
+      current: boolean;
+      event: { status: string; allInPriceCents: number; priceCents: number };
+      participation: { id: string; paymentState: string | null };
+    },
+  ) {
+    const reason: RefundReason =
+      payment.event.status === 'cancelled_by_host' ? 'host_cancelled' : 'no_spot';
+    const earlier = await tx.refund.findMany({ where: { paymentId: payment.id } });
+    if (earlier.some((r) => r.idempotencyKey === `refund:${payment.id}:${reason}`)) return;
+    const already = earlier
+      .filter((r) => ['pending', 'succeeded'].includes(r.status))
+      .reduce((s, r) => s + r.amountCents, 0);
+    const left = payment.amountCents - already;
+    if (left <= 0) return;
+    await this.newRefund(
+      tx,
+      payment,
+      left,
+      Math.min(left, serviceFeeOf(payment, payment.event)),
+      reason,
+      'pending',
+    );
+    if (payment.current && payment.participation.paymentState === 'released') {
+      await tx.participation.update({
+        where: { id: payment.participation.id },
+        data: { paymentState: 'refund_pending' },
+      });
+    }
   }
 
   /** Screen 4.9: what cancelling now would give back. */
   async preview(participationId: string): Promise<AttendeeRefund & { paidCents: number }> {
     const part = await this.prisma.participation.findUniqueOrThrow({
       where: { id: participationId },
-      include: { event: true, payments: { where: { status: 'captured' } } },
+      include: { event: true, payments: { orderBy: { attempt: 'desc' }, take: 1 } },
     });
-    const payment = part.payments[0];
+    const payment = part.payments[0]?.status === 'captured' ? part.payments[0] : undefined;
     if (part.event.status === 'open' || !payment) {
       // Before go/no-go: nothing was charged, and nothing will be.
       return {
@@ -110,10 +158,12 @@ export class Refunds {
   async attendeeCancelled(tx: Tx, participationId: string) {
     const part = await tx.participation.findUniqueOrThrow({
       where: { id: participationId },
-      include: { event: true, payments: true },
+      include: { event: true },
     });
-    const payment = part.payments.find((p) => p.status === 'captured');
-    if (!payment) {
+    // The current payment only: an earlier one (they cancelled, then rejoined on
+    // a new charge) has its own refund already.
+    const payment = await this.engine.currentPayment(tx, part.id);
+    if (!payment || payment.status !== 'captured' || part.paymentState !== 'captured') {
       // Confirmed, but the capture hasn't been recorded yet: a moment later it will be.
       throw new ConflictException({ code: 'payment_in_progress' });
     }
@@ -195,10 +245,15 @@ export class Refunds {
           await this.send(tx, updated);
         } else {
           await tx.refund.update({ where: { id: r.id }, data: { status: 'cancelled' } });
-          await tx.participation.update({
-            where: { id: r.payment.participationId },
-            data: { paymentState: 'captured' },
-          });
+          // Nothing comes back: the payment stands. Only for the person's current
+          // payment; if they rejoined since, the state belongs to the new one.
+          const current = await this.engine.currentPayment(tx, r.payment.participationId);
+          if (current?.id === r.paymentId) {
+            await tx.participation.updateMany({
+              where: { id: r.payment.participationId, paymentState: 'refund_pending' },
+              data: { paymentState: 'captured' },
+            });
+          }
         }
       }
     });
@@ -227,17 +282,20 @@ export class Refunds {
       await this.send(tx, updated);
     }
 
+    // Each person's current payment. An earlier one (they cancelled it themselves
+    // and rejoined) keeps the refund it already has.
     const people = await tx.participation.findMany({
       where: { eventId, status: 'going', paymentState: 'captured' },
-      include: { payments: { where: { status: 'captured' }, include: { refunds: true } } },
+      include: { payments: { orderBy: { attempt: 'desc' }, take: 1, include: { refunds: true } } },
     });
     for (const part of people) {
-      for (const payment of part.payments) {
-        const already = payment.refunds
-          .filter((r) => ['pending', 'succeeded'].includes(r.status))
-          .reduce((s, r) => s + r.amountCents, 0);
-        const left = payment.amountCents - already;
-        if (left <= 0) continue;
+      const payment = part.payments[0];
+      if (payment?.status !== 'captured') continue;
+      const already = payment.refunds
+        .filter((r) => ['pending', 'succeeded'].includes(r.status))
+        .reduce((s, r) => s + r.amountCents, 0);
+      const left = payment.amountCents - already;
+      if (left > 0) {
         await this.newRefund(
           tx,
           payment,
@@ -283,6 +341,12 @@ export class Refunds {
   /** Records the provider's answer (from our call or a webhook); repeats change nothing. */
   async apply(refundId: string, result: RefundResult) {
     await this.prisma.$transaction(async (tx) => {
+      const ref = await tx.refund.findUniqueOrThrow({
+        where: { id: refundId },
+        select: { payment: { select: { eventId: true } } },
+      });
+      // The event first, as everywhere else that changes a participation's payment state.
+      await tx.$queryRaw`SELECT id FROM events WHERE id = ${ref.payment.eventId}::uuid FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM refunds WHERE id = ${refundId}::uuid FOR UPDATE`;
       const refund = await tx.refund.findUniqueOrThrow({
         where: { id: refundId },
@@ -325,17 +389,20 @@ export class Refunds {
         where: { paymentId: refund.paymentId, status: { in: ['pending', 'awaiting_refill'] } },
       });
       const total = done._sum.amountCents ?? 0;
-      await tx.participation.update({
-        where: { id: refund.payment.participationId },
-        data: {
-          paymentState:
-            total >= refund.payment.amountCents
-              ? 'refunded'
-              : open > 0
-                ? 'refund_pending'
-                : 'partially_refunded',
-        },
-      });
+      const current = await this.engine.currentPayment(tx, refund.payment.participationId);
+      if (current?.id === refund.paymentId) {
+        await tx.participation.update({
+          where: { id: refund.payment.participationId },
+          data: {
+            paymentState:
+              total >= refund.payment.amountCents
+                ? 'refunded'
+                : open > 0
+                  ? 'refund_pending'
+                  : 'partially_refunded',
+          },
+        });
+      }
       await this.engine.notice(tx, refund.payment.participationId, 'refunded');
     });
   }

@@ -102,9 +102,15 @@ export class PaidEvents {
   }
 
   /**
-   * The host cancels (screen 5.11). Holds are released; anyone already charged
-   * gets everything back, the service fee included (payments.md, refund
-   * policy); the waitlist and its offers close.
+   * The host cancels (screen 5.11), called with the event row locked. Holds are
+   * released; anyone already charged gets everything back, the service fee
+   * included (payments.md, refund policy); the waitlist and its offers close.
+   *
+   * On a confirmed event some captures, or a late joiner's charge, may still be
+   * on their way. Those people are released here like any other hold. A queued
+   * capture then finds the event cancelled and charges nobody
+   * (`PaymentEngine.capture`). One already at the provider is recorded when it
+   * lands and refunded in full straight away (`Refunds.captureWithoutSpot`).
    */
   async onCancelled(tx: Tx, event: Event) {
     if (event.allInPriceCents <= 0) return;
@@ -132,10 +138,18 @@ export class PaidEvents {
 
   /** Screen 5.11: who would be refunded, and how much, if the host cancels now. */
   async cancelImpact(tx: Tx, eventId: string) {
-    const charged = await tx.payment.findMany({
-      where: { eventId, status: 'captured', participation: { status: 'going' } },
-      include: { refunds: { where: { status: { in: ['pending', 'succeeded'] } } } },
+    // Each person's current payment, as `Refunds.hostCancelled` refunds them.
+    const going = await tx.participation.findMany({
+      where: { eventId, status: 'going', paymentState: 'captured' },
+      include: {
+        payments: {
+          orderBy: { attempt: 'desc' },
+          take: 1,
+          include: { refunds: { where: { status: { in: ['pending', 'succeeded'] } } } },
+        },
+      },
     });
+    const charged = going.flatMap((g) => g.payments).filter((p) => p.status === 'captured');
     const refundCents = charged.reduce(
       (s, p) => s + p.amountCents - p.refunds.reduce((r, x) => r + x.amountCents, 0),
       0,
