@@ -1,6 +1,6 @@
 # ADR 0018: Photo uploads: presigned PUT to a quarantine prefix, moderated before anyone sees them
 
-- **Status:** Proposed (implemented in M4 code; awaiting confirmation)
+- **Status:** Accepted (Fahad accepted the proposals on 2026-12-11)
 - **Date:** 2026-09-30
 - **Refines:** [ADR 0003](0003-backend-stack.md) and [ADR 0012](0012-workers-on-fargate.md)
 

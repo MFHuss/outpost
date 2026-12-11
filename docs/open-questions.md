@@ -1,6 +1,6 @@
 # Open questions
 
-*Last updated 2026-09-30. Move each item to an ADR or doc once it's decided, and note the outcome here.*
+*Last updated 2026-12-11. Move each item to an ADR or doc once it's decided, and note the outcome here.*
 
 ## Product
 - [ ] Launch clusters: are the 8 in [calgary-launch.md](product/calgary-launch.md) right? Which 4 go first in the manual phase?
@@ -21,6 +21,7 @@
 Tracked privately, outside this repository ([ADR 0015](adr/0015-public-repository.md)).
 
 ## Technical (to verify before building)
+- [ ] **Alberta time zone data.** Node 22.23.5 on the GitHub runners ships tzdata 2026e, which reports `America/Edmonton` at UTC-6 in December (no switch back to MST). Our tests assumed the old rules, so they now avoid hardcoding the winter offset. UNVERIFIED against the tzdata release notes: check whether Alberta really stopped changing clocks, and whether the app, the seed data and the weekly-repeat logic should follow it. Fahad to confirm.
 - [ ] Service availability in **ca-west-1**: Cognito and EventBridge Scheduler verified 2026-09-29; **SES still to confirm in the console**, plus WAF, Rekognition and anything else used ([plan review](plan-review-2026-09-29.md#2-facts-checked-on-2026-09-29)).
 - [ ] Stripe: Connect platform requirements in Canada; Stripe Identity pricing in CAD. (Hold windows verified 2026-09-29: Visa merchant-initiated is 4 days 18 hours, all others 7 days.)
 - [ ] Stripe Issuing in Canada (only if virtual cards come back).
@@ -46,17 +47,15 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] Redact the career-motive sentences in ADRs 0001 and 0005 before the first push?
 
 ## From the first build (2026-09-30)
-- [ ] **Confirm [ADR 0016](adr/0016-web-session-handling.md)** (web sessions): tokens in httpOnly cookies on the Next.js server, Cognito managed login for screens 1.2 and 1.3 in M1, ID tokens to the API. It is implemented; it needs a yes or a change.
 - [ ] **Mobile in M1?** The build plan's M1 row says web and mobile; ADR 0010 says mobile waits for M3b. The code follows ADR 0010. Pick one and fix the other doc.
 - [ ] **Environment strategy:** the Terraform has dev, staging and prod roots, but only dev is meant to be applied at first. Confirm (this also settles the "before M0" item below).
 - [ ] **Region:** the Terraform defaults to ca-west-1. SES, WAF and Rekognition there are still unconfirmed; WAF is off by default and email one-time codes stay off until SES is set up.
-- [ ] **Database credentials (updated 2026-12-06):** the API still connects as the RDS master user until the app signs in with IAM tokens. Proposed in [ADR 0022](adr/0022-app-database-role-with-iam-auth.md): its own `outpost_app` role with RDS IAM authentication. Infrastructure and the migrate step that creates the role are built (`db_auth`, default `master`). Still to do, in the API: mint tokens with `@aws-sdk/rds-signer` when `DB_AUTH=iam`; then set `db_auth = "iam"`. Needs Fahad's OK on the ADR.
+- [ ] **Database credentials (updated 2026-12-06):** the API still connects as the RDS master user until the app signs in with IAM tokens. Decided in [ADR 0022](adr/0022-app-database-role-with-iam-auth.md): its own `outpost_app` role with RDS IAM authentication. Infrastructure and the migrate step that creates the role are built (`db_auth`, default `master`). Still to do, in the API: mint tokens with `@aws-sdk/rds-signer` when `DB_AUTH=iam`; then set `db_auth = "iam"`. ADR accepted 2026-12-11.
 - [x] **Image size (2026-12-06):** done. The runtime image drops the Prisma CLI (it moved to a separate `migrate` target), measured in CI on linux/arm64 (2026-12-06): the API image went from 194 MB to 132 MB as Docker reports it (653 MB to 415 MB of files, `du`). The "about 950 MB" figure came from an earlier local build and was not reproduced in CI. What is left is mostly the AWS SDK clients and OpenTelemetry auto-instrumentation (suspected, not measured). The one-off `migrate` image (runtime plus the Prisma CLI) is 376 MB (673 MB of files); it is not on the request path.
-- [ ] **Terraform review points** (updated 2026-12-11): the CI apply role is now scoped and app roles are bounded ([ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md), needs Fahad's OK); Google and Apple client secrets still end up in Terraform state (accepted there); tasks run on ARM64 (Graviton); app egress is limited to ports 443 and 5432. Details in [infra/README.md](../infra/README.md).
+- [ ] **Terraform review points** (updated 2026-12-11): the CI apply role is now scoped and app roles are bounded ([ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md), accepted 2026-12-11); Google and Apple client secrets still end up in Terraform state (accepted there); tasks run on ARM64 (Graviton); app egress is limited to ports 443 and 5432. Details in [infra/README.md](../infra/README.md).
 
 ## From building M2 (2026-09-30)
 - [ ] **Free events and the minimum.** The code treats a free event's minimum as a hope: it shows "12 spots left", never "happens if 2 more join", and there is no go/no-go. The data model allows an optional go/no-go for free events. Keep it this way for the MVP?
-- [ ] **Confirm [ADR 0017](adr/0017-scheduled-jobs.md)** (scheduled jobs).
 - [x] **Series edits.** Hosts can edit one date, pause the series, or change the time, length, title, description, venue, spots and tags of all upcoming dates from the manage page (5.12; all of it since 2026-12-06). Only the fields the host changed are sent. Enough for the MVP?
 - [ ] **Neighbourhood list.** The picker has 48 Calgary communities plus 5 broad areas, not the city's full register. Import the full list from the City of Calgary's open data?
 - [ ] **Attendee names.** Default attendance is "friends", so strangers see counts and friends see names (friendships exist since M4, 2026-09-30). Fine as the default?
@@ -66,28 +65,29 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 
 ## From building M4 and M5 (2026-09-30)
 - [x] **Not yet run against a database.** Resolved 2026-12-06 on GitHub Actions: the M4 migration applies, Prisma reports no drift, the 11 social e2e tests pass, and the M4 Terraform changes pass `fmt`, `validate`, `terraform test` and tflint. Still unverified: the arm64 image build on a PR (it runs only on pushes to `main`).
-- [ ] **Confirm ADRs [0018](adr/0018-photo-uploads-and-moderation.md) (photos), [0019](adr/0019-reports-moderation-and-account-deletion.md) (moderation and account deletion) and [0020](adr/0020-home-feed-computed-on-read.md) (Home feed).**
 - [ ] **Rekognition region and thresholds.** Availability in ca-west-1 is UNVERIFIED; the blocking categories and the 80% confidence are a first guess.
-- [ ] **Map tiles (updated 2026-12-06):** Terraform, a publish script and a runbook for self-hosted PMTiles on S3 + CloudFront are built and proposed in [ADR 0024](adr/0024-self-hosted-map-tiles.md), off by default (`enable_map_tiles`). Left to do once AWS exists: apply with it on, run `scripts/maps/publish-calgary-tiles.sh`, and check range requests, font and sprite paths against [the runbook](operations/map-tiles.md) (vendor details UNVERIFIED). Hosted style instead? Only if self-hosting proves a burden.
+- [ ] **Map tiles (updated 2026-12-06):** Terraform, a publish script and a runbook for self-hosted PMTiles on S3 + CloudFront are built and accepted in [ADR 0024](adr/0024-self-hosted-map-tiles.md), off by default (`enable_map_tiles`). Left to do once AWS exists: apply with it on, run `scripts/maps/publish-calgary-tiles.sh`, and check range requests, font and sprite paths against [the runbook](operations/map-tiles.md) (vendor details UNVERIFIED). Hosted style instead? Only if self-hosting proves a burden.
 - [ ] **Account deletion keeps moderation records.** Needs a sentence in the privacy policy, and a retention period.
 - [ ] **Community slugs** get a random suffix like events (`bow-river-run-club-k3m9qa`). Readable custom slugs for communities?
 - [x] **Starting a community event.** Hosts pick the community in the event form. Since 2026-12-06 the community page's "Create event" button opens the form with that community already selected (`/create?community=<id>`, only if the viewer hosts it).
-- [ ] **Private places (2026-12-06, [ADR 0023](adr/0023-private-places.md)).** (1) When does the address stay in the database? It is deleted on cancel and account deletion, but a finished event keeps it. Purge a day after the event ends? (2) Reveal on confirming, or a few hours before the event? (3) Should a private place be allowed at all for events open to strangers, given [vision.md](product/vision.md#trust-and-safety-launch) asks for public venues until confirmed? Today the area is public and the address needs a confirmed spot. (4) Recurring events can't use a private place. (5) The mobile app doesn't offer it. (6) Hosts pick a nearby landmark for the area, so a landmark next to the home still reveals about 1 km.
+- [ ] **Private places: how long a finished event keeps the address.** The other private-places questions were settled on 2026-12-11 (see Resolved). The address is deleted on cancel and account deletion, but a finished event still keeps it; decide the purge time together with OQ-5.
 
 ## From the security review (2026-12-06)
 Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decisions-needed).
-- [ ] OQ-1: Is a self-declared date of birth enough for the 18+ gate, and should a failed attempt block a retry for a while? ([ADR 0011](adr/0011-age-gate-in-the-api.md))
-- [ ] OQ-2: Should the after-event "people" list ever show attendees who went quietly? (Proposed: no.) **Built that way 2026-12-11 (T02):** quiet attendees are hidden from other guests (the host still sees them), and the list stays empty until the event ends. People on the default "friends" setting are still listed to the strangers they met, or "Save people you met" would be empty. To reverse: `peopleAtEvent` in `apps/api/src/social/people.service.ts`.
-- [ ] OQ-3: What does a block cover? (Proposed: blocked people can't see the blocker's events in Explore or communities, open their event pages, or join any of their events.) **Built with the stricter reading 2026-12-11 (T03), until Fahad decides:** a block in either direction hides the host's events in Explore and on community pages, makes the event page and calendar file a 404, refuses joins for every visibility (not only approval events), and stops notifications between the two at delivery. The looser rule (approval events only, as `data-model.md` says) is a small revert in `events.service.ts` (`explore`, `detailById`), `participation.service.ts` (`join`) and `communities.service.ts`.
-- [ ] OQ-4: Can moderators suspend other staff, or only admins? (Proposed: admins only.) **Built as proposed 2026-12-11 (T09):** nobody suspends themselves or an admin; only admins suspend moderators.
-- [ ] OQ-5: Which tables does account deletion keep, and for how long (reports, moderation actions, audit log, past hosted events)? Since 2026-12-11 (T07) the kept tables and the reason for each are listed in `ACCOUNT_DELETION_COVERAGE` (`apps/api/src/identity/account.ts`), checked by a test against the schema. The retention periods are still open.
-- [ ] OQ-6: Confirm WAF on by default in staging and prod (proposed in [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)); still check WAF exists in ca-west-1.
-- [ ] OQ-7: Fahad to make the GitHub and AWS settings in the [checklist](../infra/README.md#settings-to-make-by-hand) (environment rules, code owner review). Confirm the scoped apply role ([ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)).
+- [ ] OQ-5: Retention periods for what account deletion keeps. The list of kept tables (`ACCOUNT_DELETION_COVERAGE` in `apps/api/src/identity/account.ts`) was accepted on 2026-12-11; how long each is kept still needs deciding with the privacy policy.
+- [ ] OQ-6: WAF is on by default in staging and prod (accepted 2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Still to check: WAF exists in ca-west-1.
+- [ ] OQ-7: Fahad to make the GitHub and AWS settings in the [checklist](../infra/README.md#settings-to-make-by-hand) (environment rules, code owner review). The scoped apply role is accepted (2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Turn on required code owner review only when someone is around to approve PRs.
 - [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens? (2026-12-11: the web can send either, `API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md).)
-- [ ] OQ-9: Are usernames permanent after onboarding, and which names are reserved?
 
 ## Resolved
-- 2026-12-06: **the M4 social screens are built in the app**, not linked out to the web. Fahad approved; easy to undo ([ADR 0021](adr/0021-mobile-m4-screens-in-the-app.md), proposed).
+- 2026-12-11: **Fahad accepted the open proposals.** ADRs 0016 to 0025 and 0027 are Accepted, and these questions are settled as built or as proposed:
+  - OQ-1: a self-declared date of birth is enough for the 18+ gate at launch, with no retry lockout. Revisit with legal review before any under-18 rollout.
+  - OQ-2: quiet attendees are hidden from other guests in the after-event list (the host still sees them).
+  - OQ-3: a block covers everything: in either direction it hides the host's events in Explore and on community pages, returns a 404 for their event pages, refuses all joins and stops notifications between the two.
+  - OQ-4: only admins suspend moderators; nobody suspends themselves or an admin.
+  - OQ-9: usernames are permanent after onboarding, with a reserved list (security ticket T20).
+  - Private places ([ADR 0023](adr/0023-private-places.md)): the address is revealed once a spot is confirmed; private places are allowed for events open to strangers, with only the rough area public; recurring events and the mobile app don't offer them yet; the roughly 1 km area reveal from a nearby landmark is accepted as a known limit.
+- 2026-12-06: **the M4 social screens are built in the app**, not linked out to the web. Fahad approved; easy to undo ([ADR 0021](adr/0021-mobile-m4-screens-in-the-app.md), accepted 2026-12-11).
 - 2026-09-29: the two state machines are defined once, in `data-model.md`; go/no-go counts successful holds; a `user_roles` table is added ([data-model.md](architecture/data-model.md#state-machines)).
 - 2026-09-29: **the 18+ gate is enforced in the API** during onboarding, not in a Cognito trigger ([ADR 0011](adr/0011-age-gate-in-the-api.md)).
 - 2026-09-29: **workers run on Fargate**; Lambda only for work with no database access; no NAT gateway ([ADR 0012](adr/0012-workers-on-fargate.md)).
@@ -109,4 +109,3 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
 - 2026-09-29: cultural, faith, language and identity communities are core. "Focused on" tags are in the MVP; "only for" eligibility is designed but waits for legal review; sensitive data is handled per [ADR 0008](adr/0008-identity-tags-and-sensitive-data.md).
 - 2026-09-29: discovery rules: user-chosen interests, followable Communities, no recommendation push notifications by default, no infinite feed ([vision.md](product/vision.md#discovery-without-pushing)).
 - 2026-09-29: no in-app chat; social layer = people you've met, crews, plans.
-- [ ] **Alberta time zone data.** Node 22.23.5 on the GitHub runners ships tzdata 2026e, which reports `America/Edmonton` at UTC-6 in December (no switch back to MST). Our tests assumed the old rules, so they now avoid hardcoding the winter offset. UNVERIFIED against the tzdata release notes: check whether Alberta really stopped changing clocks, and whether the app, the seed data and the weekly-repeat logic should follow it. Fahad to confirm.
