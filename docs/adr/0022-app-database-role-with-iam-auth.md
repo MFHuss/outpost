@@ -1,6 +1,6 @@
 # 0022. The app gets its own database role, signed in with IAM tokens
 
-- Status: Proposed (2026-12-06; awaiting Fahad's confirmation)
+- Status: Accepted (Fahad accepted the proposals on 2026-12-11)
 - Related: [0012](0012-workers-on-fargate.md) (one image, two commands; the migration image is a second target of the same Dockerfile)
 
 ## Context

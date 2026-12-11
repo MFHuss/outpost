@@ -1,6 +1,6 @@
 # ADR 0020: The Home feed is computed when it is read
 
-- **Status:** Proposed (implemented in M4 code; awaiting confirmation)
+- **Status:** Accepted (Fahad accepted the proposals on 2026-12-11)
 - **Date:** 2026-09-30
 
 ## Context

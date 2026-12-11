@@ -1,6 +1,6 @@
 # ADR 0023: Private places for events
 
-- **Status:** Proposed (awaiting Fahad's confirmation)
+- **Status:** Accepted (Fahad accepted the proposals on 2026-12-11)
 - **Date:** 2026-12-06
 
 ## Context
