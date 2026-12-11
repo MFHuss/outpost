@@ -1632,7 +1632,10 @@ export interface components {
         };
         InvitableDto: {
             person: components["schemas"]["PersonDto"];
-            /** @enum {string} */
+            /**
+             * @description muted_you is no longer returned: mutes are silent, so a friend who muted you shows as can_invite and is skipped when you send (security review T10). Kept in the enum so older clients still type-check.
+             * @enum {string}
+             */
             state: "can_invite" | "invited" | "going" | "muted_you";
         };
         InviteBody: {

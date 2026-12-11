@@ -38,7 +38,13 @@ class InviteBody {
 
 class InvitableDto {
   @ApiProperty({ type: PersonDto }) person!: PersonDto;
-  @ApiProperty({ enum: ['can_invite', 'invited', 'going', 'muted_you'] })
+  @ApiProperty({
+    enum: ['can_invite', 'invited', 'going', 'muted_you'],
+    description:
+      'muted_you is no longer returned: mutes are silent, so a friend who muted you shows ' +
+      'as can_invite and is skipped when you send (security review T10). Kept in the enum ' +
+      'so older clients still type-check.',
+  })
   state!: 'can_invite' | 'invited' | 'going' | 'muted_you';
 }
 
@@ -87,7 +93,7 @@ export class InvitesService {
   async invitable(user: User, eventId: string): Promise<InvitableDto[]> {
     await this.assertCanInvite(user, eventId);
     const friendIds = [...(await this.graph.friendIds(user.id))];
-    const [friends, invites, participations, mutes] = await Promise.all([
+    const [friends, invites, participations] = await Promise.all([
       this.prisma.user.findMany({
         where: { id: { in: friendIds }, status: 'active' },
         select: { id: true, ...personSelect },
@@ -96,23 +102,19 @@ export class InvitesService {
       this.prisma.participation.findMany({
         where: { eventId, userId: { in: friendIds }, status: { in: ['going', 'requested'] } },
       }),
-      this.prisma.inviteMute.findMany({
-        where: { userId: { in: friendIds }, mutedUserId: user.id },
-      }),
     ]);
     const invited = new Set(invites.map((i) => i.toUserId));
     const going = new Set(participations.map((p) => p.userId));
-    const muted = new Set(mutes.map((m) => m.userId));
+    // Mutes are deliberately not looked at here: the person who muted you is
+    // shown like any friend, and invite() skips them quietly (T10, API-6).
     return friends
       .map((f) => ({
         person: toPerson(f.profile, this.urls),
         state: going.has(f.id)
           ? ('going' as const)
-          : muted.has(f.id)
-            ? ('muted_you' as const)
-            : invited.has(f.id)
-              ? ('invited' as const)
-              : ('can_invite' as const),
+          : invited.has(f.id)
+            ? ('invited' as const)
+            : ('can_invite' as const),
       }))
       .sort((a, b) => a.person.displayName.localeCompare(b.person.displayName));
   }

@@ -9,6 +9,7 @@ import type { EventInput, EventUpdate, ExploreQuery, SeriesUpdate } from '@outpo
 import { toMinute, wallTimeIn, zonedTimeToUtc } from '@outpost/validation';
 import { eventSlug, inviteToken } from '../common/slug.js';
 import { MediaService } from '../media/media.js';
+import { SocialGraph } from '../social/graph.js';
 import { personSelect, toPerson } from '../social/person.js';
 import { MediaUrls } from '../media/media.js';
 import { Prisma, type User } from '../generated/prisma/client.js';
@@ -81,6 +82,7 @@ export class EventsService {
     private readonly media: MediaService,
     private readonly urls: MediaUrls,
     private readonly privatePlaces: PrivatePlaces,
+    private readonly graph: SocialGraph,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -431,6 +433,11 @@ export class EventsService {
 
     if (event.status === 'draft' && !manager)
       throw new NotFoundException({ code: 'event_not_found' });
+    // A block either way hides the host's events from the other person, as their
+    // profile is hidden (T03, API-3; OQ-3, stricter reading).
+    if (user && !manager && (await this.graph.isBlocked(user.id, event.hostUserId))) {
+      throw new NotFoundException({ code: 'event_not_found' });
+    }
     if (
       event.visibility === 'invite_link' &&
       !manager &&
@@ -554,10 +561,13 @@ export class EventsService {
       };
     }
 
+    // Hosts the viewer blocked, or who blocked them, are left out (T03).
+    const blocked = user ? [...(await this.graph.blockedIds(user.id))] : [];
     const where: Prisma.EventWhereInput = {
       status: LIVE,
       visibility: { in: ['open', 'approval'] },
       startsAt: { gte: from, lte: to },
+      ...(blocked.length && { hostUserId: { notIn: blocked } }),
       ...(query.tag && {
         tags: { some: { tag: { OR: [{ slug: query.tag }, { parent: { slug: query.tag } }] } } },
       }),

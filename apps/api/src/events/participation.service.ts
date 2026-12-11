@@ -106,9 +106,9 @@ export class ParticipationService {
       ) {
         throw new ForbiddenException({ code: 'invite_required' });
       }
-      // Blocking prevents joining the same approval events (data-model.md, social).
+      // A block either way keeps the other person out of every one of the host's
+      // events, whatever its visibility (T03, API-3; OQ-3, stricter reading).
       if (
-        event.visibility === 'approval' &&
         (await tx.block.count({
           where: {
             OR: [

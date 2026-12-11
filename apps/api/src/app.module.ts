@@ -1,6 +1,6 @@
-import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { Module, type OnModuleInit } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module.js';
 import { ConfigModule } from './config/config.module.js';
@@ -38,7 +38,8 @@ const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'producti
         autoLogging: { ignore: (req) => req.url === '/health' },
       },
     }),
-    // Per-IP defaults; tighter limits are set per route.
+    // Per user (or per IP when signed out) defaults; tighter limits are set per
+    // route. The guard is registered in AuthModule, after AuthGuard (T01).
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
     PrismaModule,
     OutboxModule,
@@ -58,6 +59,20 @@ const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'producti
     ModerationModule,
   ],
   controllers: [HealthController],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
-export class AppModule {}
+export class AppModule implements OnModuleInit {
+  constructor(private readonly adapterHost: HttpAdapterHost) {}
+
+  /**
+   * Behind the ALB the socket address is the load balancer's. Trusting exactly
+   * the configured number of proxy hops makes `req.ip` the caller's address,
+   * read from X-Forwarded-For, without letting a client spoof it with extra
+   * entries (security review T01, API-1). Set here rather than in main.ts so
+   * every app built from this module, tests included, behaves the same.
+   */
+  onModuleInit() {
+    const instance = this.adapterHost.httpAdapter?.getInstance() as
+      { set?: (key: string, value: unknown) => void } | undefined;
+    instance?.set?.('trust proxy', env.TRUST_PROXY_HOPS);
+  }
+}

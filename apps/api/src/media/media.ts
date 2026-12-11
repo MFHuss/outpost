@@ -28,6 +28,7 @@ import {
   MEDIA_STORAGE,
   MediaStorage,
 } from './storage.js';
+import { MediaPurgeQueue } from './purge.js';
 
 const PURPOSES = ['avatar', 'event_cover', 'community_cover'] as const;
 
@@ -190,8 +191,9 @@ export class MediaController {
   providers: [
     MediaService,
     MediaUrls,
+    MediaPurgeQueue,
     { provide: MEDIA_STORAGE, inject: [ENV], useFactory: (env: Env) => new MediaStorage(env) },
   ],
-  exports: [MediaService, MediaUrls, MEDIA_STORAGE],
+  exports: [MediaService, MediaUrls, MediaPurgeQueue, MEDIA_STORAGE],
 })
 export class MediaModule {}

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -16,6 +17,7 @@ import { JobScheduler } from '../platform/jobs.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { MediaUrls } from '../media/media.js';
+import { MediaPurgeQueue } from '../media/purge.js';
 import { personSelect, toPerson } from '../social/person.js';
 
 /** Hate and safety reports first (data-model.md, moderation). */
@@ -35,6 +37,7 @@ export class ModerationService {
     private readonly outbox: OutboxService,
     private readonly jobs: JobScheduler,
     private readonly urls: MediaUrls,
+    private readonly mediaPurge: MediaPurgeQueue,
   ) {}
 
   private async targetExists(type: ReportTarget, id: string) {
@@ -240,11 +243,14 @@ export class ModerationService {
           break;
         case 'suspend': {
           const owner = await this.ownerOf(targetType, targetId);
-          if (owner) await this.suspendUser(tx, owner, input.reason);
+          if (owner) {
+            await this.assertCanSuspend(tx, actor, owner);
+            await this.suspendUser(tx, owner, input.reason);
+          }
           break;
         }
         case 'restore':
-          await this.restore(tx, targetType, targetId);
+          await this.restore(tx, actor, targetType, targetId);
           break;
       }
       await this.record(tx, actor, { reportId, targetType, targetId, ...input });
@@ -261,9 +267,27 @@ export class ModerationService {
     return { done: true };
   }
 
+  /**
+   * Removed content takes its cover photo with it, off the bucket and the CDN
+   * (T06, WRK-1), unless another event that is still on (a series shares one
+   * cover) uses the same photo.
+   */
+  private async purgeCover(tx: Tx, mediaId: string | null, except: { eventId?: string }) {
+    if (!mediaId) return;
+    const inUse = await tx.event.count({
+      where: {
+        coverMediaId: mediaId,
+        id: { not: except.eventId },
+        status: { in: ['draft', 'open', 'confirmed'] },
+      },
+    });
+    if (!inUse) await this.mediaPurge.purge(tx, { id: mediaId });
+  }
+
   private async removeContent(tx: Tx, type: ReportTarget, id: string, reason: string) {
     if (type === 'event') {
       const e = await tx.event.findUnique({ where: { id } });
+      await this.purgeCover(tx, e?.coverMediaId ?? null, { eventId: id });
       if (e && ['open', 'confirmed', 'draft'].includes(e.status)) {
         await tx.event.update({
           where: { id },
@@ -282,13 +306,47 @@ export class ModerationService {
         );
       }
     } else if (type === 'community') {
-      await tx.community.update({ where: { id }, data: { status: 'suspended' } });
+      const c = await tx.community.update({ where: { id }, data: { status: 'suspended' } });
+      await this.purgeCover(tx, c.coverMediaId, {});
     } else if (type === 'announcement') {
       await tx.communityAnnouncement.update({ where: { id }, data: { deletedAt: new Date() } });
     } else {
       throw new BadRequestException({ code: 'use_suspend_for_people' });
     }
     void reason;
+  }
+
+  /**
+   * Staff safety (T09, API-4; OQ-4, proposed): nobody suspends themselves or an
+   * admin, and only an admin suspends a moderator. Otherwise one compromised
+   * moderator account could lock out everyone able to undo it.
+   */
+  private async assertCanSuspend(tx: Tx, actor: User, targetId: string) {
+    if (targetId === actor.id) throw new ForbiddenException({ code: 'cannot_suspend_self' });
+    const [targetRoles, actorRoles] = await Promise.all([
+      tx.userRole.findMany({ where: { userId: targetId } }),
+      tx.userRole.findMany({ where: { userId: actor.id } }),
+    ]);
+    const target = new Set(targetRoles.map((r) => r.role));
+    const actorIsAdmin = actorRoles.some((r) => r.role === 'admin');
+    if (target.has('admin') || (target.has('moderator') && !actorIsAdmin)) {
+      throw new ForbiddenException({ code: 'cannot_suspend_staff' });
+    }
+  }
+
+  /**
+   * Undoes a suspension, and only a suspension (T09, API-5): a deleted account
+   * is never revived, and someone suspended before passing the 18+ check goes
+   * back to onboarding rather than straight to active (ADR 0011).
+   */
+  private async restoreUser(tx: Tx, actor: User, userId: string): Promise<string> {
+    const u = await tx.user.findUnique({ where: { id: userId } });
+    if (!u || u.status === 'deleted') throw new NotFoundException({ code: 'person_not_found' });
+    if (u.status !== 'suspended') return u.status;
+    if (userId === actor.id) throw new ForbiddenException({ code: 'cannot_restore_self' });
+    const status = u.dateOfBirth ? 'active' : 'pending_onboarding';
+    await tx.user.update({ where: { id: userId }, data: { status } });
+    return status;
   }
 
   /** Suspended people can't sign in; their upcoming hosted events are cancelled. */
@@ -321,8 +379,8 @@ export class ModerationService {
     void reason;
   }
 
-  private async restore(tx: Tx, type: ReportTarget, id: string) {
-    if (type === 'user') await tx.user.update({ where: { id }, data: { status: 'active' } });
+  private async restore(tx: Tx, actor: User, type: ReportTarget, id: string) {
+    if (type === 'user') await this.restoreUser(tx, actor, id);
     else if (type === 'community')
       await tx.community.update({ where: { id }, data: { status: 'active' } });
     else if (type === 'announcement')
@@ -370,17 +428,23 @@ export class ModerationService {
   async setUserStatus(actor: User, userId: string, suspend: boolean, reason: string) {
     const u = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!u || u.status === 'deleted') throw new NotFoundException({ code: 'person_not_found' });
-    await this.prisma.$transaction(async (tx) => {
-      if (suspend) await this.suspendUser(tx, userId, reason);
-      else await tx.user.update({ where: { id: userId }, data: { status: 'active' } });
+    return this.prisma.$transaction(async (tx) => {
+      let status: string;
+      if (suspend) {
+        await this.assertCanSuspend(tx, actor, userId);
+        await this.suspendUser(tx, userId, reason);
+        status = 'suspended';
+      } else {
+        status = await this.restoreUser(tx, actor, userId);
+      }
       await this.record(tx, actor, {
         targetType: 'user',
         targetId: userId,
         action: suspend ? 'suspend' : 'restore',
         reason,
       });
+      return { status };
     });
-    return { status: suspend ? 'suspended' : 'active' };
   }
 
   // Tag requests (identity-communities.md: hosts request, Outpost reviews) --------

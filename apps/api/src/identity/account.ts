@@ -5,9 +5,65 @@ import { CurrentIdentity, CurrentUser } from '../auth/decorators.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import type { User } from '../generated/prisma/client.js';
+import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { emailHash } from './email-hash.js';
+
+/**
+ * Every column that can hold a user id, and what account deletion does with it
+ * (security review T07, WRK-4; ADR 0019; owner question OQ-5). An e2e test
+ * reads the live schema and fails on any user-id column missing from here, and
+ * checks that every `cleared` column holds no row for a deleted person.
+ */
+export const ACCOUNT_DELETION_COVERAGE = {
+  cleared: [
+    'user_roles.user_id',
+    'profiles.user_id',
+    'user_settings.user_id',
+    'user_interests.user_id',
+    'event_series.host_user_id',
+    'event_cohosts.user_id',
+    'participations.invited_by_user_id',
+    'notifications.user_id',
+    'media.owner_id',
+    'person_saves.saver_id',
+    'person_saves.saved_id',
+    'friendships.user_low_id',
+    'friendships.user_high_id',
+    'crews.owner_id',
+    'crew_members.user_id',
+    'blocks.blocker_id',
+    'blocks.blocked_id',
+    'block_tombstones.blocker_id',
+    'invite_mutes.user_id',
+    'invite_mutes.muted_user_id',
+    'community_members.user_id',
+    'community_announcements.author_id',
+    'event_invites.from_user_id',
+    'event_invites.to_user_id',
+    'consents.user_id',
+    'user_sensitive_interests.user_id',
+    'push_tokens.user_id',
+  ],
+  retained: {
+    'events.host_user_id': 'Past hosted events stay for their guests, shown as "Former member".',
+    'participations.user_id':
+      'Past attendance stays for hosts and counts, anonymised; notes are cleared.',
+    'communities.created_by': 'Communities are shared; one solely owned is archived.',
+    'venues.created_by': 'Venues are shared places, not personal data.',
+    'user_roles.granted_by': 'Who granted a role to someone else is a staff record.',
+    'audit_log.actor_id': 'Append-only audit log (ADR 0019).',
+    'reports.reporter_id': 'Moderation history; open reports still need review.',
+    'reports.target_id': 'Moderation history.',
+    'reports.assigned_to': 'Moderation history.',
+    'moderation_actions.actor_id': 'Moderation history.',
+    'moderation_actions.target_id': 'Moderation history.',
+    'tag_requests.requested_by': 'Taxonomy history; holds no personal data beyond the id.',
+    'tag_requests.reviewed_by': 'Taxonomy history.',
+  } as Record<string, string>,
+};
 
 class PushTokenBody {
   @ApiProperty({ example: 'ExponentPushToken[xxxx]' }) token!: string;
@@ -19,12 +75,20 @@ class DeleteAccountBody {
 }
 
 /**
- * Screen 9.8. Follows data-model.md, "Deletion and retention":
+ * Screen 9.8. Follows data-model.md, "Deletion and retention", and ADR 0019
+ * (the per-table list is in ACCOUNT_DELETION_COVERAGE, which a test checks
+ * against the live schema):
  * - purged: profile, interests (public and private), consents, saves, friendships,
- *   crews, blocks, mutes, push tokens, settings, community memberships, photos;
- * - anonymised: past participations stay, shown as "Former member";
- * - kept: the users row (status deleted, email and sub replaced) and the audit log.
- * Upcoming events the person hosts are cancelled, and everyone going is told.
+ *   crews, blocks, mutes, push tokens, settings, roles, community memberships and
+ *   announcements, cohost rows, invites both ways, recurring series, photos (rows
+ *   here, files and CDN copies through `platform.media_purge`);
+ * - anonymised: past participations stay, shown as "Former member", without
+ *   their request notes or private feedback notes;
+ * - kept: the users row (status deleted, email and sub replaced), past hosted
+ *   events, reports and moderation records, tag requests and the audit log.
+ * Hosted events that haven't ended (in progress included) are cancelled, and
+ * everyone going is told. Blocks against the person become email-hash
+ * tombstones so re-registering doesn't clear them (WRK-15).
  */
 @Injectable()
 export class AccountService {
@@ -32,16 +96,17 @@ export class AccountService {
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
     private readonly jobs: JobScheduler,
+    private readonly mediaPurge: MediaPurgeQueue,
   ) {}
 
   async delete(user: User, identity: VerifiedIdentity): Promise<void> {
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      // Every draft, and every live event that hasn't ended yet, in progress included (T07).
       const hosted = await tx.event.findMany({
         where: {
           hostUserId: user.id,
-          status: { in: ['open', 'confirmed', 'draft'] },
-          startsAt: { gt: now },
+          OR: [{ status: 'draft' }, { status: { in: ['open', 'confirmed'] }, endsAt: { gt: now } }],
         },
       });
       for (const e of hosted) {
@@ -68,6 +133,22 @@ export class AccountService {
 
       // Private addresses go for every event they hosted, past ones included (ADR 0019).
       await tx.eventPrivatePlace.deleteMany({ where: { event: { hostUserId: user.id } } });
+
+      // Recurring series stop for good: no more occurrences, and the template (their
+      // words) goes. Past occurrences stay as plain events.
+      const series = await tx.eventSeries.findMany({
+        where: { hostUserId: user.id },
+        select: { id: true },
+      });
+      if (series.length) {
+        const ids = series.map((s) => s.id);
+        await tx.event.updateMany({ where: { seriesId: { in: ids } }, data: { seriesId: null } });
+        await tx.eventSeries.deleteMany({ where: { id: { in: ids } } });
+      }
+      await tx.eventCohost.deleteMany({ where: { userId: user.id } });
+      await tx.eventInvite.deleteMany({
+        where: { OR: [{ fromUserId: user.id }, { toUserId: user.id }] },
+      });
 
       // Free their spots on upcoming events.
       const going = await tx.participation.findMany({
@@ -99,6 +180,21 @@ export class AccountService {
           await tx.community.update({ where: { id: m.communityId }, data: { status: 'archived' } });
       }
       await tx.communityMember.deleteMany({ where: { userId: user.id } });
+      await tx.communityAnnouncement.deleteMany({ where: { authorId: user.id } });
+
+      // Past participations stay for hosts' history, without anything they wrote.
+      await tx.participation.updateMany({
+        where: { userId: user.id, requestNote: { not: null } },
+        data: { requestNote: null },
+      });
+      await tx.participation.updateMany({
+        where: { invitedByUserId: user.id },
+        data: { invitedByUserId: null },
+      });
+      await tx.attendanceFeedback.updateMany({
+        where: { participation: { userId: user.id }, privateNote: { not: null } },
+        data: { privateNote: null },
+      });
 
       await tx.userSensitiveInterest.deleteMany({ where: { userId: user.id } });
       await tx.consent.deleteMany({ where: { userId: user.id } });
@@ -111,6 +207,20 @@ export class AccountService {
       });
       await tx.crew.deleteMany({ where: { ownerId: user.id } });
       await tx.crewMember.deleteMany({ where: { userId: user.id } });
+      // Blocks against them outlive the account as tombstones (WRK-15); their own
+      // blocks, and tombstones they hold, go.
+      const blockedBy = await tx.block.findMany({
+        where: { blockedId: user.id },
+        select: { blockerId: true },
+      });
+      if (blockedBy.length) {
+        const hash = emailHash(user.email);
+        await tx.blockTombstone.createMany({
+          data: blockedBy.map((b) => ({ blockerId: b.blockerId, blockedEmailHash: hash })),
+          skipDuplicates: true,
+        });
+      }
+      await tx.blockTombstone.deleteMany({ where: { blockerId: user.id } });
       await tx.block.deleteMany({
         where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] },
       });
@@ -120,9 +230,10 @@ export class AccountService {
       await tx.pushToken.deleteMany({ where: { userId: user.id } });
       await tx.userSettings.deleteMany({ where: { userId: user.id } });
       await tx.notification.deleteMany({ where: { userId: user.id } });
+      await tx.userRole.deleteMany({ where: { userId: user.id } });
       await tx.profile.deleteMany({ where: { userId: user.id } });
-      // Photo rows go; the objects are swept by the media cleanup (they're unreferenced).
-      await tx.media.deleteMany({ where: { ownerId: user.id } });
+      // Photo rows go now; the files and their CDN copies follow in the worker (T06).
+      await this.mediaPurge.purge(tx, { ownerId: user.id });
 
       await tx.user.update({
         where: { id: user.id },
