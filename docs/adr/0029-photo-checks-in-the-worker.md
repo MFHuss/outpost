@@ -1,6 +1,6 @@
 # ADR 0029: Photo checks in the worker: real type, no metadata, the checked bytes are the published bytes
 
-- **Status:** Proposed (implemented 2026-12-11; awaiting Fahad's confirmation)
+- **Status:** Accepted (implemented 2026-12-11; Fahad accepted it the same day)
 - **Date:** 2026-12-11
 - **Supersedes part of:** [ADR 0018](0018-photo-uploads-and-moderation.md) (allowed types, the copy to `public/`, the blocking rule)
 - **Related:** finding WRK-8 in the [security review](../security/review-2026-12.md#4-worker-outbox-media-account-deletion-asvs-v8-v11-v12-api3api4api6), ticket T14

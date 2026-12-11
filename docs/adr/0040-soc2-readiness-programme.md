@@ -1,6 +1,6 @@
 # 0040. SOC 2 readiness from the start, with controls and evidence kept in the repository
 
-- Status: Proposed (2026-12-11; awaiting Fahad's confirmation)
+- Status: Accepted (Fahad accepted it on 2026-12-11)
 - Related: [0015](0015-public-repository.md), [0025](0025-ci-roles-detection-and-database-roles.md), [0041](0041-security-scanning-in-ci.md), [0042](0042-log-retention-immutability-and-backups.md), [0043](0043-alarms-and-on-call-routing.md), [0044](0044-evidence-collection-and-repository-controls.md)
 
 ## Context

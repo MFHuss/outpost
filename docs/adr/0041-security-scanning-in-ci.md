@@ -1,6 +1,6 @@
 # 0041. Security scanning in CI: Semgrep, Trivy, SBOMs and Dependabot
 
-- Status: Proposed (2026-12-11; awaiting Fahad's confirmation)
+- Status: Accepted (Fahad accepted it on 2026-12-11)
 - Related: [0025](0025-ci-roles-detection-and-database-roles.md), [0040](0040-soc2-readiness-programme.md)
 
 ## Context
