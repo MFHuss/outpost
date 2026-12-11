@@ -105,7 +105,7 @@ function Choice({ value, title, body }: { value: string; title: string; body?: s
     >
       <span
         aria-hidden
-        className="mt-0.5 size-5 shrink-0 rounded-pill border-2 border-sand-500 group-data-[selected]:border-6 group-data-[selected]:border-accent"
+        className="mt-0.5 size-5 shrink-0 rounded-pill border-2 border-border-strong group-data-[selected]:border-6 group-data-[selected]:border-accent"
       />
       <span className="flex flex-col">
         <span className="font-semibold text-text">{title}</span>
@@ -153,7 +153,7 @@ function TagPicker({
             key={tg.id}
             id={tg.id}
             textValue={tg.label}
-            className="min-h-9 cursor-pointer rounded-pill border-2 border-border bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-peach-100 data-[selected]:text-accent-pressed"
+            className="min-h-9 cursor-pointer rounded-pill border-2 border-border bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
           >
             {tg.label}
           </Tag>
@@ -352,7 +352,7 @@ export function EventForm({
                 {(segment) => (
                   <DateSegment
                     segment={segment}
-                    className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-peach-200 data-[placeholder]:text-sand-500"
+                    className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-accent-surface data-[placeholder]:text-text-muted"
                   />
                 )}
               </DateInput>
@@ -369,7 +369,7 @@ export function EventForm({
                 {(segment) => (
                   <DateSegment
                     segment={segment}
-                    className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-peach-200 data-[placeholder]:text-sand-500"
+                    className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-accent-surface data-[placeholder]:text-text-muted"
                   />
                 )}
               </DateInput>
@@ -425,9 +425,9 @@ export function EventForm({
           {t('create.privateToggle')}
           <span
             aria-hidden
-            className="flex h-7 w-12 shrink-0 items-center rounded-pill bg-sand-300 p-0.5 transition-colors group-data-[selected]:bg-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info"
+            className="flex h-7 w-12 shrink-0 items-center rounded-pill bg-border-strong p-0.5 transition-colors group-data-[selected]:bg-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info"
           >
-            <span className="size-6 rounded-pill bg-white shadow-card transition-transform group-data-[selected]:translate-x-5" />
+            <span className="size-6 rounded-pill bg-surface shadow-card transition-transform group-data-[selected]:translate-x-5" />
           </span>
         </Switch>
         {v.privateMode ? (
@@ -541,9 +541,9 @@ export function EventForm({
             {t('event.guestsCanInvite')}
             <span
               aria-hidden
-              className="flex h-7 w-12 shrink-0 items-center rounded-pill bg-sand-300 p-0.5 transition-colors group-data-[selected]:bg-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info"
+              className="flex h-7 w-12 shrink-0 items-center rounded-pill bg-border-strong p-0.5 transition-colors group-data-[selected]:bg-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info"
             >
-              <span className="size-6 rounded-pill bg-white shadow-card transition-transform group-data-[selected]:translate-x-5" />
+              <span className="size-6 rounded-pill bg-surface shadow-card transition-transform group-data-[selected]:translate-x-5" />
             </span>
           </Switch>
           <p className={help}>{t('event.guestsCanInviteHelp')}</p>

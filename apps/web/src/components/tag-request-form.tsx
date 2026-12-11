@@ -60,7 +60,7 @@ export function TagRequestForm() {
           >
             <span
               aria-hidden
-              className="size-5 shrink-0 rounded-pill border-2 border-sand-500 group-data-[selected]:border-6 group-data-[selected]:border-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-info"
+              className="size-5 shrink-0 rounded-pill border-2 border-border-strong group-data-[selected]:border-6 group-data-[selected]:border-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-info"
             />
             {t(`tagRequest.category.${c}` as MessageKey)}
           </Radio>

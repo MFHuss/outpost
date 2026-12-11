@@ -3,10 +3,10 @@ import { colors, radius, space } from '@/lib/theme';
 import { Text } from './text';
 
 const TONES = [
-  { bg: colors.peach200, fg: colors.sand900 },
-  { bg: colors.sand200, fg: colors.sand900 },
-  { bg: colors.moss100, fg: colors.moss600 },
-  { bg: colors.sky100, fg: colors.sky600 },
+  { bg: colors.note, fg: colors.text },
+  { bg: colors.surfaceMuted, fg: colors.text },
+  { bg: colors.successSurface, fg: colors.success },
+  { bg: colors.accentSurface, fg: colors.accentPressed },
 ];
 
 function toneFor(name: string) {

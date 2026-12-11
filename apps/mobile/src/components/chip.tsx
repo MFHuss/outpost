@@ -27,7 +27,7 @@ export function FilterChip({
       ]}
     >
       {icon}
-      <Text variant="smallStrong" style={{ color: selected ? colors.white : colors.text }}>
+      <Text variant="smallStrong" style={{ color: selected ? colors.onInverse : colors.text }}>
         {label}
       </Text>
     </Pressable>
@@ -76,7 +76,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space[2],
   },
-  filterOn: { backgroundColor: colors.sand900 },
+  filterOn: { backgroundColor: colors.inverse },
   filterOff: { backgroundColor: colors.surface, ...shadows.card },
   toggle: {
     minHeight: 40,
@@ -87,7 +87,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  toggleOn: { borderColor: colors.accent, backgroundColor: colors.peach100 },
+  toggleOn: { borderColor: colors.accent, backgroundColor: colors.accentSurface },
   tag: {
     paddingHorizontal: space[3],
     paddingVertical: space[1],

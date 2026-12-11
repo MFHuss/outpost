@@ -11,7 +11,7 @@ The iOS and Android app lives in `apps/mobile` (package `@outpost/mobile`). It f
 | Framework | Expo SDK 57, React Native 0.86, React 19.2.3, Expo Router 57 (`src/app`) |
 | Data | TanStack Query 5 over the typed `openapi-fetch` client from `@outpost/api-client` |
 | Styling | `StyleSheet` fed from `@outpost/design-tokens` (see [Styling](#styling-recommendation)) |
-| Fonts | Bricolage Grotesque (headings), DM Sans (body), Outfit (wordmark) via `expo-font` and `@expo-google-fonts/*`, one file per weight |
+| Fonts | Shantell Sans (headings, 18pt and up), Atkinson Hyperlegible Next (body), Outfit (wordmark) via `expo-font` and `@expo-google-fonts/*`, one file per weight ([ADR 0028](../adr/0028-corkboard-visual-direction.md)) |
 | Icons | `phosphor-react-native` |
 | Copy | `t()` and `tDynamic()` from `@outpost/i18n`; mobile-only strings wait in `src/copy.ts` until they move to `en.json` |
 | Validation | the same zod schemas as the web and API (`@outpost/validation`) |

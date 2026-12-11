@@ -462,9 +462,20 @@ export class PeopleService {
     if (!isHost && (!mine || !['going', 'attended'].includes(mine.status))) {
       throw new ForbiddenException({ code: 'not_at_event' });
     }
+    const ended = event.endsAt <= new Date();
+    // Before the event ends there is nobody to "save as met" yet (T02, API-2):
+    // the list would only tell a new joiner who else is going.
+    if (!ended) return { eventId, ended, feedbackGiven: !!mine?.feedback, people: [] };
     const [rows, blocked, saves, friends] = await Promise.all([
       this.prisma.participation.findMany({
-        where: { eventId, status: { in: ['going', 'attended'] }, userId: { not: viewer.id } },
+        where: {
+          eventId,
+          status: { in: ['going', 'attended'] },
+          userId: { not: viewer.id },
+          // People who went quietly stay hidden from other guests (OQ-2, proposed:
+          // never shown). Hosts see everyone, as on the manage page.
+          ...(isHost ? {} : { attendanceVisibility: { not: 'quiet' as const } }),
+        },
         include: { user: { select: { id: true, status: true, ...personSelect } } },
       }),
       this.graph.blockedIds(viewer.id),
@@ -486,12 +497,7 @@ export class PeopleService {
         saved: saved.has(u.id),
         friends: friends.has(u.id),
       }));
-    return {
-      eventId,
-      ended: event.endsAt <= new Date(),
-      feedbackGiven: !!mine?.feedback,
-      people,
-    };
+    return { eventId, ended, feedbackGiven: !!mine?.feedback, people };
   }
 
   async feedback(viewer: User, eventId: string, wouldGoAgain: boolean, note?: string) {

@@ -1,10 +1,6 @@
 import type { Preview } from '@storybook/nextjs-vite';
-import { Bricolage_Grotesque, DM_Sans, Outfit } from 'next/font/google';
+import { fontVariables } from '../src/app/fonts';
 import '../src/app/globals.css';
-
-const bricolage = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font-bricolage' });
-const dmSans = DM_Sans({ subsets: ['latin'], variable: '--font-dm-sans' });
-const outfit = Outfit({ subsets: ['latin'], weight: ['600'], variable: '--font-outfit' });
 
 const preview: Preview = {
   parameters: {
@@ -13,14 +9,32 @@ const preview: Preview = {
     // Accessibility violations fail the story in CI (design-system.md, section 2).
     a11y: { test: 'error' },
   },
+  globalTypes: {
+    theme: {
+      description: 'Light or dark tokens',
+      toolbar: {
+        title: 'Theme',
+        icon: 'mirror',
+        items: [
+          { value: 'light', title: 'Light' },
+          { value: 'dark', title: 'Dark' },
+        ],
+        dynamicTitle: true,
+      },
+    },
+  },
+  initialGlobals: { theme: 'light' },
   decorators: [
-    (Story) => (
-      <div
-        className={`${bricolage.variable} ${dmSans.variable} ${outfit.variable} bg-canvas p-6 font-body text-text`}
-      >
-        <Story />
-      </div>
-    ),
+    (Story, { globals }) => {
+      const theme = globals.theme === 'dark' ? 'dark' : 'light';
+      // The page background is the root's, so the root follows the toolbar too.
+      if (typeof document !== 'undefined') document.documentElement.dataset.theme = theme;
+      return (
+        <div data-theme={theme} className={`${fontVariables} bg-canvas p-6 font-body text-text`}>
+          <Story />
+        </div>
+      );
+    },
   ],
 };
 

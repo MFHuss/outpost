@@ -25,13 +25,49 @@ export interface EventCardProps {
   coverUrl?: string | null;
   /** The community it's posted in. */
   community?: string | null;
+  /**
+   * Pinned to the board: a slight tilt and a piece of tape or a pin. Turn it off
+   * where the card sits inside a panel with controls.
+   */
+  pinned?: boolean;
 }
 
 const BADGE_TONES = {
   success: 'bg-success-surface text-success',
   muted: 'bg-surface-muted text-text-muted',
-  accent: 'bg-peach-100 text-accent-pressed',
+  accent: 'bg-accent-surface text-accent-pressed',
 };
+
+// Full class names so Tailwind sees them. Tilt only under motion-safe: with reduced
+// motion the card stays straight and still (ADR 0028).
+const TILTS = [
+  'motion-safe:rotate-(--rotate-card-1)',
+  'motion-safe:rotate-(--rotate-card-2)',
+  'motion-safe:rotate-(--rotate-card-3)',
+  'motion-safe:rotate-(--rotate-card-4)',
+];
+
+/** The same card always gets the same tilt and fastener, on the server and in the browser. */
+function pinning(key: string) {
+  let hash = 0;
+  for (const ch of key) hash = (hash * 31 + ch.codePointAt(0)!) >>> 0;
+  return { tilt: TILTS[hash % TILTS.length]!, tape: (hash >> 3) % 3 !== 0 };
+}
+
+/** Washi tape or a push pin holding the card to the board. Decoration only. */
+function Fastener({ tape }: { tape: boolean }) {
+  return tape ? (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute -top-2.5 left-1/2 z-10 h-5 w-20 -translate-x-1/2 -rotate-3 bg-tape"
+    />
+  ) : (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute -top-1.5 left-1/2 z-10 size-4 -translate-x-1/2 rounded-pill bg-pin shadow-card ring-2 ring-surface"
+    />
+  );
+}
 
 /**
  * The hero element of the product (design-system.md, rule 1): date block, place,
@@ -53,6 +89,7 @@ export function EventCard({
   badge,
   coverUrl,
   community,
+  pinned = true,
 }: EventCardProps) {
   const part = (opts: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat('en-CA', { timeZone, ...opts }).format(startsAt);
@@ -61,20 +98,29 @@ export function EventCard({
       ? t('event.free')
       : new Intl.NumberFormat('en-CA', { style: 'currency', currency }).format(priceCents / 100);
   const [firstFriend] = friendsGoing;
+  const pin = pinning(href ?? title);
 
   return (
-    <article className="relative flex w-full flex-col gap-4 rounded-lg bg-surface p-4 shadow-card has-[a:focus-visible]:outline-3 has-[a:focus-visible]:outline-info">
+    <article
+      className={`relative flex w-full flex-col gap-4 rounded-hand bg-surface p-4 shadow-card has-[a:focus-visible]:outline-3 has-[a:focus-visible]:outline-info ${
+        pinned
+          ? `${pin.tilt} transition-transform duration-200 ease-out motion-safe:hover:rotate-0`
+          : ''
+      }`}
+    >
+      {pinned && <Fastener tape={pin.tape} />}
       {coverUrl && (
+        // A polaroid: the photo sits inside the paper margin.
         // eslint-disable-next-line @next/next/no-img-element -- our CDN, already resized
         <img
           src={coverUrl}
           alt=""
-          className="-mx-4 -mt-4 aspect-[16/9] w-[calc(100%+2rem)] max-w-none rounded-t-lg bg-surface-muted object-cover"
+          className="aspect-[16/9] w-full rounded-sm bg-surface-muted object-cover"
         />
       )}
       <div className="flex gap-4">
-        <div className="flex w-16 shrink-0 flex-col items-center justify-center rounded-md bg-peach-100 py-2 text-sand-900">
-          <span className="text-xs font-semibold uppercase">{part({ weekday: 'short' })}</span>
+        <div className="flex w-16 shrink-0 flex-col items-center justify-center rounded-sm bg-note py-2 text-text">
+          <span className="text-xs font-bold uppercase">{part({ weekday: 'short' })}</span>
           <span className="font-heading text-2xl leading-none font-bold">
             {part({ day: 'numeric' })}
           </span>
@@ -88,7 +134,7 @@ export function EventCard({
               {badge.label}
             </span>
           )}
-          <h3 className="text-lg leading-snug font-bold text-text">
+          <h3 className="text-lg leading-snug font-semibold text-text">
             {href ? (
               // The link covers the card, so the whole card is one tap target.
               <Link
@@ -105,7 +151,7 @@ export function EventCard({
             {part({ hour: 'numeric', minute: '2-digit' })} · {price}
           </p>
           <p className="flex items-center gap-1 text-sm text-text-muted">
-            <MapPin aria-hidden weight="fill" className="size-4 shrink-0 text-accent" />
+            <MapPin aria-hidden weight="fill" className="size-4 shrink-0 text-pin" />
             <span className="truncate">
               {place}
               {neighbourhood && `, ${neighbourhood}`}

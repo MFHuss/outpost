@@ -1,35 +1,71 @@
 {
   "space": {
     "$type": "dimension",
-    "1": { "$value": "0.25rem" },
-    "2": { "$value": "0.5rem" },
-    "3": { "$value": "0.75rem" },
-    "4": { "$value": "1rem" },
-    "5": { "$value": "1.25rem" },
-    "6": { "$value": "1.5rem" },
-    "8": { "$value": "2rem" },
-    "10": { "$value": "2.5rem" },
-    "12": { "$value": "3rem" },
-    "16": { "$value": "4rem" }
+    "1": {
+      "$value": "0.25rem"
+    },
+    "2": {
+      "$value": "0.5rem"
+    },
+    "3": {
+      "$value": "0.75rem"
+    },
+    "4": {
+      "$value": "1rem"
+    },
+    "5": {
+      "$value": "1.25rem"
+    },
+    "6": {
+      "$value": "1.5rem"
+    },
+    "8": {
+      "$value": "2rem"
+    },
+    "10": {
+      "$value": "2.5rem"
+    },
+    "12": {
+      "$value": "3rem"
+    },
+    "16": {
+      "$value": "4rem"
+    }
   },
   "radius": {
     "$type": "dimension",
-    "sm": { "$value": "6px" },
-    "md": { "$value": "10px" },
-    "lg": { "$value": "16px" },
-    "xl": { "$value": "22px" },
-    "pill": { "$value": "999px" }
+    "sm": {
+      "$value": "6px"
+    },
+    "md": {
+      "$value": "10px"
+    },
+    "lg": {
+      "$value": "16px"
+    },
+    "xl": {
+      "$value": "22px"
+    },
+    "pill": {
+      "$value": "999px"
+    },
+    "hand": {
+      "$value": "14px 9px 16px 10px",
+      "$description": "Slightly uneven corners for pinned paper cards. Four values (top-left, top-right, bottom-right, bottom-left), so native apps can read it too.",
+      "$type": "other"
+    }
   },
   "shadow": {
     "card": {
       "$type": "shadow",
       "$value": {
-        "offsetX": "0px",
+        "offsetX": "2px",
         "offsetY": "2px",
-        "blur": "10px",
+        "blur": "0px",
         "spread": "0px",
-        "color": "#2D160814"
-      }
+        "color": "#2B26202E"
+      },
+      "$description": "A flat 2px offset, like paper lifted off the board. No blur."
     },
     "raised": {
       "$type": "shadow",
@@ -38,20 +74,32 @@
         "offsetY": "8px",
         "blur": "24px",
         "spread": "0px",
-        "color": "#2D16081F"
+        "color": "#2B262029"
       }
     }
   },
   "motion": {
     "duration": {
       "$type": "duration",
-      "fast": { "$value": "120ms" },
-      "base": { "$value": "200ms" },
-      "slow": { "$value": "360ms" }
+      "fast": {
+        "$value": "120ms"
+      },
+      "base": {
+        "$value": "200ms"
+      },
+      "slow": {
+        "$value": "360ms"
+      },
+      "tear": {
+        "$value": "520ms",
+        "$description": "The tear-off tab on Count me in."
+      }
     },
     "easing": {
       "$type": "cubicBezier",
-      "standard": { "$value": [0.2, 0, 0, 1] },
+      "standard": {
+        "$value": [0.2, 0, 0, 1]
+      },
       "bounce": {
         "$value": [0.34, 1.56, 0.64, 1],
         "$description": "Commit and confirmation moments only."
@@ -63,6 +111,46 @@
     "tap-target": {
       "$value": "44px",
       "$description": "Minimum touch target (WCAG 2.2 AA asks for 24px; we use 44px)."
+    }
+  },
+  "rotate": {
+    "$type": "dimension",
+    "$description": "Card tilt. Only on cards (event, community, photo), never on text, controls or panels that hold controls. Reduced motion keeps cards straight.",
+    "card-1": {
+      "$value": "-1.5deg"
+    },
+    "card-2": {
+      "$value": "-0.6deg"
+    },
+    "card-3": {
+      "$value": "0.8deg"
+    },
+    "card-4": {
+      "$value": "1.5deg"
+    }
+  },
+  "dark": {
+    "shadow": {
+      "card": {
+        "$type": "shadow",
+        "$value": {
+          "offsetX": "2px",
+          "offsetY": "2px",
+          "blur": "0px",
+          "spread": "0px",
+          "color": "#00000066"
+        }
+      },
+      "raised": {
+        "$type": "shadow",
+        "$value": {
+          "offsetX": "0px",
+          "offsetY": "8px",
+          "blur": "24px",
+          "spread": "0px",
+          "color": "#00000080"
+        }
+      }
     }
   }
 }

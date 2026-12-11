@@ -26,6 +26,12 @@ export class SeriesMaterializer {
       await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${seriesId}::uuid FOR UPDATE`;
       const series = await tx.eventSeries.findUnique({ where: { id: seriesId } });
       if (!series || series.pausedAt) return 0;
+      // A suspended or deleted host's series makes no new events (T07, WRK-4).
+      const host = await tx.user.findUnique({
+        where: { id: series.hostUserId },
+        select: { status: true },
+      });
+      if (host?.status !== 'active') return 0;
       const published = await tx.event.count({
         where: { seriesId, status: { not: 'draft' } },
       });

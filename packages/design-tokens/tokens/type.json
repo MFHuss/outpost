@@ -3,10 +3,13 @@
     "$type": "fontFamily",
     "wordmark": { "$value": ["Outfit", "system-ui", "sans-serif"] },
     "heading": {
-      "$value": ["Bricolage Grotesque", "system-ui", "sans-serif"],
-      "$description": "Candidate. Fraunces is the other option; pick on screen (design-system.md)."
+      "$value": ["Shantell Sans", "Noto Naskh Arabic", "system-ui", "sans-serif"],
+      "$description": "Headings at 18px (text-lg) and up only. Never for body text, labels or controls (ADR 0028). Noto Naskh Arabic covers Arabic and Urdu titles, which Shantell Sans has no glyphs for."
     },
-    "body": { "$value": ["DM Sans", "system-ui", "sans-serif"] }
+    "body": {
+      "$value": ["Atkinson Hyperlegible Next", "Noto Naskh Arabic", "system-ui", "sans-serif"],
+      "$description": "Body, labels, buttons and every size below 18px."
+    }
   },
   "text": {
     "$type": "dimension",

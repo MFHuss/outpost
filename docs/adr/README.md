@@ -30,3 +30,4 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0024](0024-self-hosted-map-tiles.md) | Map tiles: a Calgary PMTiles extract on S3 behind CloudFront | Proposed |
 | [0025](0025-ci-roles-detection-and-database-roles.md) | Scoped CI roles, account detection, perimeter and database roles | Proposed |
 | [0027](0027-web-session-and-browser-hardening.md) | Web hardening: nonce CSP, prefixed cookies, verified and revocable sessions | Proposed (extends 0016) |
+| [0028](0028-corkboard-visual-direction.md) | Corkboard visual direction, with Trailhead's map | Accepted |

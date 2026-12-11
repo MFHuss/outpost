@@ -1,6 +1,6 @@
 # Design system: looking made by people, not generated
 
-*Last updated 2026-09-29. Status: **recommended toolkit, not built**. Library choices are recorded in [ADR 0009](../adr/0009-ui-foundation.md). Check each library's licence and current version when adding it.*
+*Last updated 2026-12-11. Status: **built**. Library choices are recorded in [ADR 0009](../adr/0009-ui-foundation.md); the look (Corkboard, with Trailhead's map) in [ADR 0028](../adr/0028-corkboard-visual-direction.md). Check each library's licence and current version when adding it.*
 
 There's no designer, so the design system has to do the work. It must stop Outpost from looking like every AI-generated app and match the brand: warm, daylight, community centre, not nightclub ([brand-and-differentiation.md](../product/brand-and-differentiation.md)).
 
@@ -10,7 +10,7 @@ There's no designer, so the design system has to do the work. It must stop Outpo
 |---|---|---|
 | Copy | Em dashes (—) everywhere; "seamless", "elevate", "unlock", "empower", "effortless", "delve", "journey", "Whether you're X or Y"; everything in threes; emoji section headers (✨ 🚀) | Short, plain sentences. Periods and commas. Specific nouns ("Thursday skate at Max Bell", not "curated experiences"). Enforced by a linter (section 4). |
 | Type | Inter or Geist on everything, one weight, centred hero text | A distinct display face with a readable body face, a real type scale, left-aligned content |
-| Colour | Indigo-to-purple gradients, gradient text, slate-grey shadcn defaults, glowing dark mode | The peach/ember palette on warm off-white; flat colour; gradients only in the logo |
+| Colour | Indigo-to-purple gradients, gradient text, slate-grey shadcn defaults, glowing dark mode | Cork, paper and ink with one marker-green accent; flat colour; a warm, dim dark mode ("cork at night") |
 | Components | Stock shadcn/ui look (rounded-lg cards, slate borders, the same Button); glassmorphism; 3-card feature grids with an icon each | Own component styling on unstyled primitives; varied layouts; real content density |
 | Icons | Lucide at default stroke; emoji used as icons (the current demo does this) | One consistent icon family with a filled/duotone weight that matches the rounded brand |
 | Imagery | unDraw / "Corporate Memphis" people with purple skin; 3D blobs; AI-generated photos | Real photos of real Calgary events (host and recap uploads); a small custom illustration set |
@@ -36,18 +36,22 @@ There's no designer, so the design system has to do the work. It must stop Outpo
 |---|---|
 | **Style Dictionary** (Amazon, open source) | Single source of design tokens (colour, type, spacing, radius, shadow, motion). Generates the Tailwind theme (web), the NativeWind theme (mobile) and CSS variables. Lives in `packages/design-tokens`. |
 | **Tailwind CSS v4** + **NativeWind** | Styling on web and mobile from the same tokens |
-| **Adobe Leonardo** (open source) or **Radix Colors** method | Generate 12-step colour scales for peach, ember, sand and neutrals in **OKLCH**, with guaranteed WCAG contrast for text on each step. Keeps the palette consistent without a designer eyeballing hex codes. |
+| **Adobe Leonardo** (open source) or **Radix Colors** method | Generate further steps for the cork, marker and pencil scales in **OKLCH** when a new role needs one. Every pairing in use is checked by `packages/design-tokens/test/contrast.test.mjs`, light and dark. |
 | **tailwind-variants** or **cva** | Component variants (size, tone) defined once, so components stay consistent |
 
 ### Type (fonts are free and open-licence)
 
+Chosen on screen and recorded in [ADR 0028](../adr/0028-corkboard-visual-direction.md):
+
+| Use | Face | Rule |
+|---|---|---|
+| Headings | **Shantell Sans** | 18px (`text-lg`) and up only. Informal and marker-like; at 12 and 14px it gets busy (see the `Foundations/Type` story). A heading set smaller uses the body face (`font-body`). |
+| Body, labels, buttons, chips, anything under 18px | **Atkinson Hyperlegible Next** | Designed for low-vision readers. The "Next" version, for its 500 and 600 weights. |
+| Arabic and Urdu text in either role | **Noto Naskh Arabic** | A fallback in both stacks; the web loads it only when a page shows Arabic script. Native apps use the system Arabic font. |
+| Wordmark | **Outfit** 600 | The logo only. |
+
 - **Avoid Inter and Geist:** they're the AI-default faces.
-- Keep **Outfit** for the logo wordmark. Test two heading candidates against it:
-  - **Fraunces**: a soft, warm serif, reads "human and local";
-  - **Bricolage Grotesque**: a friendly grotesque with character.
-- Body copy: **DM Sans** (already chosen), or **Figtree** for slightly more warmth.
-- Pick by setting a real event card and event page in each pairing and choosing on screen, not in the abstract.
-- Sources: Google Fonts, Fontshare (free commercial licence; check each font). Host them yourself via `next/font` and `expo-font`.
+- All four are SIL Open Font License 1.1. Host them yourself via `next/font` and `expo-font` (`apps/web/src/app/fonts.ts`, `apps/mobile/src/lib/fonts.ts`).
 
 ### Icons
 
@@ -70,7 +74,7 @@ There's no designer, so the design system has to do the work. It must stop Outpo
 | Tool | Use |
 |---|---|
 | **expo-image** + **ThumbHash** | Fast images with soft coloured placeholders, not grey boxes |
-| **MapLibre GL** (`react-map-gl/maplibre` on web, `@maplibre/maplibre-react-native`) + **Protomaps** tiles (PMTiles on S3 + CloudFront) | A **custom warm map style** in brand colours instead of stock Google Maps. It's a big visual differentiator, and self-hosting the tiles on AWS is a nice architecture piece. Keep Google Places for venue search. |
+| **MapLibre GL** (`maplibre-gl` on web, `@maplibre/maplibre-react-native` later) + **Protomaps** tiles (PMTiles on S3 + CloudFront, [ADR 0024](../adr/0024-self-hosted-map-tiles.md)) | Trailhead's **warm topo map style** instead of stock Google Maps: colours in `tokens/map.json`, style built by `packages/design-tokens/map/style.mjs`. Event pins are push pins in `pin` red. Keep Google Places for venue search. |
 | **Open Peeps** (CC0) as a starting point only | If illustrations are needed, recolour and adapt; don't use unDraw or Humaaans as-is. Photos of real events come first. |
 
 ### Quality control without a designer
@@ -85,11 +89,14 @@ There's no designer, so the design system has to do the work. It must stop Outpo
 ## 3. Brand rules that stop the generic look
 
 1. **Content-first layouts.** The event card is the hero element: photo, date block, place, "6 of 8 in", friends' faces. Design it first, perfect it, and build screens around it.
-2. **Warm neutrals, never grey.** Backgrounds, borders and muted text are tinted toward sand and brown (`#FFF8F4`, `#F2E8DE`), never slate.
-3. **One accent at a time.** Ember is for the primary action on a screen. Everything else stays calm.
+2. **Warm neutrals, never grey.** Cork (`#E7D7BD`) behind, paper (`#FFFDF6`) cards, ink and pencil text. Never slate.
+3. **One accent at a time.** Marker green is for the primary action on a screen. Pin red is decoration only; errors use `danger`. Everything else stays calm.
 4. **Real density.** Show useful information (times, distance, who's going) rather than airy marketing whitespace.
 5. **Vary the rhythm.** Not every section is a centred heading plus a card grid.
 6. **Real content in every mockup and story.** Calgary venues, real-sounding community names, varied name lengths. Lorem ipsum hides layout problems.
+7. **Hand-made touches on cards only.** Tilt (from `rotate.card-*`, picked by a hash of the card's link), washi tape and push pins go on event cards, community cards and photos. Never on text, controls, or a panel that holds controls. With reduced motion, cards stay straight.
+8. **Use roles, never raw colours.** Classes like `bg-note` and `text-accent-pressed` switch for dark mode; the raw scales aren't Tailwind classes at all. A new pairing gets a line in the contrast test.
+9. **Spots are tear-off tabs** up to 12 spots, a bar above that. Count me in tears the next tab off; with reduced motion it just becomes a stub.
 
 ## 4. Copy and voice enforcement
 

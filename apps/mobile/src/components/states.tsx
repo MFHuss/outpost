@@ -59,7 +59,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 72,
     borderRadius: radius.md,
-    backgroundColor: colors.peach100,
+    backgroundColor: colors.note,
   },
   skeletonLines: { flex: 1, gap: space[3], justifyContent: 'center' },
   line: { height: 12, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted },

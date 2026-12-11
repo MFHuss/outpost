@@ -83,12 +83,12 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
 
       <div className="flex flex-wrap gap-2">
         {person.newToCity && (
-          <span className="rounded-pill bg-sky-100 px-3 py-1 text-sm font-semibold text-sky-600">
+          <span className="rounded-pill bg-surface-muted px-3 py-1 text-sm font-semibold text-info">
             {t('people.newToCity')}
           </span>
         )}
         {rel.friends && (
-          <span className="rounded-pill bg-moss-100 px-3 py-1 text-sm font-semibold text-moss-600">
+          <span className="rounded-pill bg-success-surface px-3 py-1 text-sm font-semibold text-success">
             {t('people.friends')}
           </span>
         )}
@@ -106,7 +106,7 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
       {person.bio && <p className="text-text">{person.bio}</p>}
 
       {openToPlans && (
-        <p className="rounded-md bg-peach-200 px-4 py-3 font-semibold text-sand-900">
+        <p className="rounded-md bg-note px-4 py-3 font-semibold text-text">
           {rel.self
             ? t('openToPlans.yours', { text: openToPlans.text })
             : t('people.openToPlans', { text: openToPlans.text })}

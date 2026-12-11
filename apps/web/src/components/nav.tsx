@@ -42,7 +42,7 @@ export function SideNav() {
               href={href}
               aria-current={on ? 'page' : undefined}
               className={`flex min-h-11 items-center gap-3 rounded-md px-3 text-base font-semibold ${
-                on ? 'bg-peach-100 text-accent-pressed' : 'text-text hover:bg-surface-muted'
+                on ? 'bg-accent-surface text-accent-pressed' : 'text-text hover:bg-surface-muted'
               }`}
             >
               <Icon aria-hidden weight={on ? 'fill' : 'regular'} className="size-6" />

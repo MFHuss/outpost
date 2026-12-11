@@ -49,11 +49,11 @@ export function OpenToPlansForm({ current }: { current: Schemas['OpenToPlansDto'
   return (
     <div className="flex flex-col gap-6">
       {current && (
-        <section className="flex flex-col gap-3 rounded-lg bg-peach-200 p-5">
-          <p className="font-semibold text-sand-900">
+        <section className="flex flex-col gap-3 rounded-lg bg-note p-5">
+          <p className="font-semibold text-text">
             {t('openToPlans.yours', { text: current.text })}
           </p>
-          <p className="text-sm text-sand-900">
+          <p className="text-sm text-text">
             {t('openToPlans.showingUntil', { when: whenFmt.format(new Date(current.until)) })}
           </p>
           <ActionButton action={clearOpenToPlans} args={[]} tone="secondary" className="self-start">
@@ -102,7 +102,7 @@ export function OpenToPlansForm({ current }: { current: Schemas['OpenToPlansDto'
             >
               <span
                 aria-hidden
-                className="size-5 shrink-0 rounded-pill border-2 border-sand-500 group-data-[selected]:border-6 group-data-[selected]:border-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-info"
+                className="size-5 shrink-0 rounded-pill border-2 border-border-strong group-data-[selected]:border-6 group-data-[selected]:border-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-info"
               />
               {t(`openToPlans.${c}` as MessageKey)}
             </Radio>

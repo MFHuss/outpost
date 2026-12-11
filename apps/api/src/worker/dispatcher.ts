@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { SeriesMaterializer } from '../events/series-materializer.js';
 import { MediaModeration } from '../media/moderation.js';
+import { MediaPurger } from '../media/purge.js';
 import type { Envelope, OutboxMessages, OutboxMessageType } from '../outbox/messages.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { IDENTITY_ADMIN, type IdentityAdmin } from './identity-admin.js';
@@ -26,6 +27,7 @@ export class Dispatcher {
     @Inject(SCHEDULE_SYNC) scheduleSync: ScheduleSync,
     series: SeriesMaterializer,
     media: MediaModeration,
+    purger: MediaPurger,
   ) {
     this.handlers = {
       'identity.user_rejected_underage': ({ cognitoUsername }) =>
@@ -42,6 +44,7 @@ export class Dispatcher {
       'platform.job_due': ({ jobId }) => jobs.run(jobId),
       'platform.series_materialize': ({ seriesId }) => series.materialize(seriesId),
       'platform.media_moderate': ({ mediaId }) => media.moderate(mediaId),
+      'platform.media_purge': ({ media: items }) => purger.purge(items),
       'identity.user_deleted': ({ cognitoUsername }) => identityAdmin.deleteUser(cognitoUsername),
       'notifications.person_saved': ({ saverId, savedId, friends }) =>
         notifier.personSaved(saverId, savedId, friends),

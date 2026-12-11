@@ -60,6 +60,6 @@ export default function Welcome() {
 const styles = StyleSheet.create({
   hero: { gap: space[4], marginTop: space[10] },
   lead: { fontSize: 18, lineHeight: 28 },
-  promise: { borderLeftWidth: 4, borderLeftColor: colors.moss600, paddingLeft: space[3] },
+  promise: { borderLeftWidth: 4, borderLeftColor: colors.success, paddingLeft: space[3] },
   actions: { gap: space[3], marginTop: space[4] },
 });

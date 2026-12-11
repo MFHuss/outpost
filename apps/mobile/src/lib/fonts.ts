@@ -1,19 +1,19 @@
 // Only the weights the app uses, imported one file at a time so the bundle
-// doesn't carry every weight of every family.
-import { BricolageGrotesque_600SemiBold } from '@expo-google-fonts/bricolage-grotesque/600SemiBold';
-import { BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque/700Bold';
-import { DMSans_400Regular } from '@expo-google-fonts/dm-sans/400Regular';
-import { DMSans_500Medium } from '@expo-google-fonts/dm-sans/500Medium';
-import { DMSans_600SemiBold } from '@expo-google-fonts/dm-sans/600SemiBold';
-import { DMSans_700Bold } from '@expo-google-fonts/dm-sans/700Bold';
+// doesn't carry every weight of every family. Corkboard type, ADR 0028.
+import { AtkinsonHyperlegibleNext_400Regular } from '@expo-google-fonts/atkinson-hyperlegible-next/400Regular';
+import { AtkinsonHyperlegibleNext_500Medium } from '@expo-google-fonts/atkinson-hyperlegible-next/500Medium';
+import { AtkinsonHyperlegibleNext_600SemiBold } from '@expo-google-fonts/atkinson-hyperlegible-next/600SemiBold';
+import { AtkinsonHyperlegibleNext_700Bold } from '@expo-google-fonts/atkinson-hyperlegible-next/700Bold';
 import { Outfit_600SemiBold } from '@expo-google-fonts/outfit/600SemiBold';
+import { ShantellSans_600SemiBold } from '@expo-google-fonts/shantell-sans/600SemiBold';
+import { ShantellSans_700Bold } from '@expo-google-fonts/shantell-sans/700Bold';
 
 export const fontAssets = {
-  BricolageGrotesque_600SemiBold,
-  BricolageGrotesque_700Bold,
-  DMSans_400Regular,
-  DMSans_500Medium,
-  DMSans_600SemiBold,
-  DMSans_700Bold,
+  AtkinsonHyperlegibleNext_400Regular,
+  AtkinsonHyperlegibleNext_500Medium,
+  AtkinsonHyperlegibleNext_600SemiBold,
+  AtkinsonHyperlegibleNext_700Bold,
   Outfit_600SemiBold,
+  ShantellSans_600SemiBold,
+  ShantellSans_700Bold,
 };

@@ -149,7 +149,7 @@ export default async function CommunityPage({ params }: Props) {
               {t('community.signInToFollow')}
             </LinkButton>
           ) : hosting ? (
-            <div className="flex flex-col gap-3 rounded-lg bg-peach-100 p-5">
+            <div className="flex flex-col gap-3 rounded-lg bg-note p-5">
               <p className="flex items-center gap-2 text-lg font-bold text-accent-pressed">
                 <CrownSimple aria-hidden weight="fill" className="size-5" />
                 {t('community.youHost')}
@@ -194,7 +194,7 @@ export default async function CommunityPage({ params }: Props) {
             <li key={tag.id}>
               <Link
                 href={`/explore?tag=${tag.slug}`}
-                className="inline-block rounded-pill bg-surface-muted px-3 py-1.5 text-sm font-medium text-text hover:bg-sand-200"
+                className="inline-block rounded-pill bg-surface-muted px-3 py-1.5 text-sm font-medium text-text hover:bg-border"
               >
                 {tag.label}
               </Link>

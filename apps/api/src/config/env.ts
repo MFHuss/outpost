@@ -19,6 +19,12 @@ const schema = z
     DB_USER: optional,
     DB_PASSWORD: optional,
 
+    /**
+     * Proxies in front of the API whose X-Forwarded-For entries are trusted for
+     * the client IP: 1 for the ALB. 0 when nothing sits in front.
+     */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
+
     CORS_ORIGINS: z
       .string()
       .default('')
@@ -59,6 +65,8 @@ const schema = z
     S3_ENDPOINT: optional,
     /** Where approved images are served: CloudFront in AWS, MinIO locally. */
     MEDIA_PUBLIC_BASE_URL: z.url().default('http://localhost:9000/outpost-media/public'),
+    /** CloudFront distribution in front of public/, for removing deleted photos from its cache. */
+    MEDIA_CDN_DISTRIBUTION_ID: optional,
     /** rekognition in AWS; none only on a developer machine. */
     MEDIA_MODERATION: z.enum(['rekognition', 'none']).default('rekognition'),
     /**

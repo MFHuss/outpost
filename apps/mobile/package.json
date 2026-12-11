@@ -16,9 +16,9 @@
     "export:android": "expo export --platform android --output-dir dist"
   },
   "dependencies": {
-    "@expo-google-fonts/bricolage-grotesque": "^0.4.1",
-    "@expo-google-fonts/dm-sans": "^0.4.2",
+    "@expo-google-fonts/atkinson-hyperlegible-next": "^0.4.1",
     "@expo-google-fonts/outfit": "^0.4.3",
+    "@expo-google-fonts/shantell-sans": "^0.4.1",
     "@outpost/api-client": "workspace:*",
     "@outpost/design-tokens": "workspace:*",
     "@outpost/i18n": "workspace:*",

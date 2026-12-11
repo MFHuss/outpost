@@ -16,6 +16,7 @@ import { Prisma, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
+import { emailHash } from './email-hash.js';
 
 /** Calgary only at launch. Becomes the user's city time zone when cities arrive (M2). */
 const LAUNCH_TIME_ZONE = 'America/Edmonton';
@@ -45,12 +46,30 @@ export class IdentityService {
     const existing = await this.prisma.user.findUnique({ where: { cognitoSub: identity.sub } });
     if (existing) return existing;
     try {
-      return await this.prisma.user.upsert({
-        where: { cognitoSub: identity.sub },
-        update: {},
-        create: { cognitoSub: identity.sub, email: identity.email },
+      return await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: { cognitoSub: identity.sub, email: identity.email },
+        });
+        // Someone who was blocked, deleted their account and came back with the
+        // same email is still blocked (WRK-15).
+        const tombstones = await tx.blockTombstone.findMany({
+          where: { blockedEmailHash: emailHash(identity.email) },
+          select: { blockerId: true },
+        });
+        if (tombstones.length) {
+          await tx.block.createMany({
+            data: tombstones.map((t) => ({ blockerId: t.blockerId, blockedId: user.id })),
+            skipDuplicates: true,
+          });
+        }
+        return user;
       });
     } catch (error) {
+      // Two first requests at once: the other one created the row.
+      if (isUniqueViolation(error, 'cognito_sub') || isUniqueViolation(error, 'cognitoSub')) {
+        const raced = await this.prisma.user.findUnique({ where: { cognitoSub: identity.sub } });
+        if (raced) return raced;
+      }
       // Same email, different sign-in method (e.g. Google after email code).
       // Cognito keeps them as separate users until accounts are linked.
       if (isUniqueViolation(error, 'email')) {

@@ -62,6 +62,6 @@ const styles = StyleSheet.create({
     height: 18,
     marginLeft: -1,
     borderRadius: radius.pill,
-    backgroundColor: colors.sand900,
+    backgroundColor: colors.inverse,
   },
 });

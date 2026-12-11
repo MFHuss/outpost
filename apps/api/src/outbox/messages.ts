@@ -25,6 +25,8 @@ export interface OutboxMessages {
   'platform.series_materialize': { seriesId: string };
   /** Check an uploaded image and publish or reject it. */
   'platform.media_moderate': { mediaId: string };
+  /** Delete photos from the bucket and the CDN; their rows are already gone (T06). */
+  'platform.media_purge': { media: { id: string; mime: string }[] };
 
   /** Someone saved a person; tell them, and say so if it made them friends. */
   'notifications.person_saved': { saverId: string; savedId: string; friends: boolean };

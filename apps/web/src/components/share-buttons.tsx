@@ -46,7 +46,7 @@ export function ShareButtons({ url, title }: { url: string; title: string }) {
         href={`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex min-h-11 items-center gap-2 rounded-pill border-2 border-border bg-surface px-5 font-semibold text-text hover:border-sand-300"
+        className="inline-flex min-h-11 items-center gap-2 rounded-pill border-2 border-border bg-surface px-5 font-semibold text-text hover:border-border-strong"
       >
         <WhatsappLogo aria-hidden className="size-5" />
         {t('event.shareWhatsApp')}

@@ -14,9 +14,9 @@ export function Wordmark({ size = 32 }: { size?: number }) {
       accessibilityLabel={t('brand.name')}
     >
       <Svg width={size} height={size} viewBox="0 0 32 32" fill="none">
-        <Rect x={14.5} y={6} width={3} height={23} rx={1.5} fill={colors.sand900} />
-        <Path d="M6 8h17l4 4-4 4H6z" fill={colors.brand} />
-        <Path d="M26 17H9l-4 3.5L9 24h17z" fill={colors.ember600} />
+        <Rect x={14.5} y={6} width={3} height={23} rx={1.5} fill={colors.text} />
+        <Path d="M6 8h17l4 4-4 4H6z" fill={colors.pin} />
+        <Path d="M26 17H9l-4 3.5L9 24h17z" fill={colors.accent} />
       </Svg>
       <Text variant="wordmark">{t('brand.name')}</Text>
     </View>

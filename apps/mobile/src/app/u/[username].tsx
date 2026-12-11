@@ -141,15 +141,15 @@ function Profile({
 
       <View style={styles.wrap}>
         {person.newToCity && (
-          <View style={[styles.pill, { backgroundColor: colors.sky100 }]}>
-            <Text variant="smallStrong" style={{ color: colors.sky600 }}>
+          <View style={[styles.pill, { backgroundColor: colors.surfaceMuted }]}>
+            <Text variant="smallStrong" style={{ color: colors.info }}>
               {t('people.newToCity')}
             </Text>
           </View>
         )}
         {rel.friends && (
-          <View style={[styles.pill, { backgroundColor: colors.moss100 }]}>
-            <Text variant="smallStrong" style={{ color: colors.moss600 }}>
+          <View style={[styles.pill, { backgroundColor: colors.successSurface }]}>
+            <Text variant="smallStrong" style={{ color: colors.success }}>
               {t('people.friends')}
             </Text>
           </View>
@@ -166,7 +166,7 @@ function Profile({
 
       {openToPlans && (
         <View style={styles.open}>
-          <Text variant="bodyStrong" style={{ color: colors.sand900 }}>
+          <Text variant="bodyStrong" style={{ color: colors.text }}>
             {rel.self
               ? t('openToPlans.yours', { text: openToPlans.text })
               : t('people.openToPlans', { text: openToPlans.text })}
@@ -311,5 +311,5 @@ const styles = StyleSheet.create({
     paddingVertical: space[1],
     borderRadius: radius.pill,
   },
-  open: { padding: space[4], borderRadius: radius.md, backgroundColor: colors.peach200 },
+  open: { padding: space[4], borderRadius: radius.md, backgroundColor: colors.note },
 });

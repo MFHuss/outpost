@@ -88,7 +88,7 @@ export default function TabsLayout() {
       screenOptions={{
         headerStyle: { backgroundColor: colors.canvas },
         headerShadowVisible: false,
-        headerTitleStyle: { fontFamily: fonts.headingSemibold, color: colors.text },
+        headerTitleStyle: { fontFamily: fonts.bodyBold, color: colors.text },
         sceneStyle: { backgroundColor: colors.canvas },
         tabBarActiveTintColor: colors.accentPressed,
         tabBarInactiveTintColor: colors.textMuted,

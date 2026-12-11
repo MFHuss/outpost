@@ -46,7 +46,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
     borderRadius: radius.pill,
     borderWidth: 2,
-    borderColor: colors.sand500,
+    borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
   },
   ringOn: { borderWidth: 7, borderColor: colors.accent },

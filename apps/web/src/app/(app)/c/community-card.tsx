@@ -31,7 +31,7 @@ export function CommunityCard({ community: c }: { community: Summary }) {
       href={`/c/${c.slug}`}
       className="flex w-full gap-4 rounded-lg bg-surface p-4 shadow-card transition-colors hover:bg-surface-muted focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info"
     >
-      <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-peach-100">
+      <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-note">
         {c.coverUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- our CDN, already resized
           <img src={c.coverUrl} alt="" className="size-full object-cover" />

@@ -73,7 +73,7 @@ export function DateField<T extends DateValue>({
         {(segment) => (
           <DateSegment
             segment={segment}
-            className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-peach-200 data-[placeholder]:text-sand-500"
+            className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-accent-surface data-[placeholder]:text-text-muted"
           />
         )}
       </DateInput>
@@ -96,7 +96,7 @@ export function Checkbox({ children, ...props }: CheckboxProps & { children: Rea
       <span
         aria-hidden
         className={[
-          'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm border-2 border-sand-500 bg-surface',
+          'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm border-2 border-border-strong bg-surface',
           'group-data-[selected]:border-accent group-data-[selected]:bg-accent',
           'group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info',
         ].join(' ')}

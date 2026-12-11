@@ -148,7 +148,7 @@ export function VenuePicker({
             <ListBoxItem
               id={item.placeId}
               textValue={item.name}
-              className="flex cursor-pointer flex-col rounded-sm px-3 py-2 outline-none data-[focused]:bg-peach-100"
+              className="flex cursor-pointer flex-col rounded-sm px-3 py-2 outline-none data-[focused]:bg-surface-muted"
             >
               <span className="font-semibold text-text">{item.name}</span>
               <span className="text-sm text-text-muted">{item.address}</span>
