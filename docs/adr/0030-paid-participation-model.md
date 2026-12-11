@@ -1,6 +1,6 @@
 # ADR 0030: Paid participation: a spot and a payment state, fee on top, go/no-go locked at the hold window
 
-- **Status:** Proposed (2026-12-11; built in M3 while Fahad is travelling)
+- **Status:** Accepted (built in M3 on 2026-12-11; Fahad accepted it the same day)
 - **Date:** 2026-12-11
 - **Refines:** [ADR 0005](0005-payments-model.md), [data-model.md](../architecture/data-model.md#state-machines)
 

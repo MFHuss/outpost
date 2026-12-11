@@ -76,11 +76,11 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
 - [ ] OQ-5: Retention periods for what account deletion keeps. The list of kept tables (`ACCOUNT_DELETION_COVERAGE` in `apps/api/src/identity/account.ts`) was accepted on 2026-12-11; how long each is kept still needs deciding with the privacy policy.
 - [ ] OQ-6: WAF is on by default in staging and prod (accepted 2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Still to check: WAF exists in ca-west-1.
 - [ ] OQ-7: Fahad to make the GitHub and AWS settings in the [checklist](../infra/README.md#settings-to-make-by-hand) (environment rules, code owner review). The scoped apply role is accepted (2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Turn on required code owner review only when someone is around to approve PRs.
-- [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens? (2026-12-11: the web can send either, `API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md). Proposed and built: keep ID tokens, for the reason in [ADR 0016](adr/0016-web-session-handling.md): access tokens carry no email, which the first request needs. Mobile sends ID tokens too. Tests now pin the API verifier's checks (`apps/api/src/auth/token-verifier.spec.ts`). Needs Fahad's yes.)
+- [x] OQ-8: The API keeps accepting Cognito ID tokens as bearer tokens (Fahad, 2026-12-11), for the reason in [ADR 0016](adr/0016-web-session-handling.md): access tokens carry no email, which the first request needs. Mobile sends ID tokens too, and tests pin the API verifier's checks (`apps/api/src/auth/token-verifier.spec.ts`). The web can still send either (`API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md)) if this is revisited.
 
 ## From SOC 2 readiness (2026-12-11)
 Details in [compliance/](compliance/README.md) and the tickets in [compliance/gaps.md](compliance/gaps.md).
-- [ ] OQ-9: Confirm the RPO and RTO targets (prod: 5 minutes and 4 hours) in [ADR 0042](adr/0042-log-retention-immutability-and-backups.md).
+- [x] OQ-9: The RPO and RTO targets (prod: 5 minutes and 4 hours) are confirmed with [ADR 0042](adr/0042-log-retention-immutability-and-backups.md), accepted 2026-12-11.
 - [ ] OQ-10: Name the Security and Privacy Officer and the on-call channel; put the on-call webhook in Secrets Manager ([ADR 0043](adr/0043-alarms-and-on-call-routing.md)).
 - [ ] OQ-11: Apply the repository rulesets (`scripts/github/apply-rulesets.sh`) and set the evidence variables, including the age recipient, before the repository goes public ([ADR 0044](adr/0044-evidence-collection-and-repository-controls.md)).
 - [ ] OQ-12: Have the breach notification runbook and data retention periods checked by a privacy lawyer; the PIPEDA and Alberta PIPA facts in it are UNVERIFIED.
@@ -88,13 +88,14 @@ Details in [compliance/](compliance/README.md) and the tickets in [compliance/ga
 
 ## From building M3 payments (2026-12-11)
 Built while Fahad is travelling, so each open item below was built on the proposal already in the docs and recorded here as an **assumption**, easy to change.
-- [ ] **Confirm [ADR 0030](adr/0030-paid-participation-model.md)** (paid participation model): payment state in its own column, fee added on top of the host's price, price and go/no-go fixed once published, payout account required to publish.
-- [ ] **Service fee:** `PAYMENTS_SERVICE_FEE_BPS` defaults to 10% as a **placeholder**. What is the real fee, and is there a minimum or cap?
-- [ ] **Go/no-go default (assumption):** 48 hours before the start, as proposed above; hosts may pick 2 hours to 14 days before.
-- [ ] **Confirm [ADR 0031](adr/0031-payments-ledger.md)** (ledger accounts and postings) and [ADR 0034](adr/0034-payment-provider-interface.md) (provider interface, fake, stripe-mock).
+- [x] [ADR 0030](adr/0030-paid-participation-model.md) (paid participation model) is accepted (2026-12-11): payment state in its own column, fee added on top of the host's price, price and go/no-go fixed once published, payout account required to publish.
+- [ ] **Service fee:** `PAYMENTS_SERVICE_FEE_BPS` defaults to 10% as a **placeholder**. Fahad said on 2026-12-11 to keep building on it for now. What is the real fee, and is there a minimum or cap?
+- [x] **Go/no-go default:** 48 hours before the start; hosts may pick 2 hours to 14 days before. Fahad said on 2026-12-11 to keep this for now.
+- [x] [ADR 0031](adr/0031-payments-ledger.md) (ledger accounts and postings) and [ADR 0034](adr/0034-payment-provider-interface.md) (provider interface, fake, stripe-mock) are accepted (2026-12-11).
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## Resolved
+- 2026-12-11: **Fahad accepted the ADRs built that day:** [0029](adr/0029-photo-checks-in-the-worker.md) (photo checks in the worker), [0030](adr/0030-paid-participation-model.md), [0031](adr/0031-payments-ledger.md) and [0034](adr/0034-payment-provider-interface.md) (payments), [0035](adr/0035-calgary-time-and-stale-time-zone-data.md) (Calgary time) and 0040 to 0044 (SOC 2 readiness, starting at [0040](adr/0040-soc2-readiness-programme.md)). With them: the API keeps ID tokens as bearers (OQ-8), and the prod recovery targets are 5 minutes RPO and 4 hours RTO (OQ-9 in the SOC 2 list). The payments service fee stays a 10% placeholder until the real fee is set.
 - 2026-12-11: **Alberta stays on UTC-6 all year.** Fahad confirmed it on 2026-12-11, and the tzdata release notes have it from 2026c ([NEWS](https://data.iana.org/time-zones/tzdb/NEWS), checked the same day). UNVERIFIED: release notes from Node, Apple, Google and browser vendors saying which of their versions carry it, and whether Vercel lets us pin a Node patch release. Handling, including devices with old data: [ADR 0035](adr/0035-calgary-time-and-stale-time-zone-data.md) (Proposed).
 - 2026-12-11: **Fahad accepted the open proposals.** ADRs 0016 to 0025 and 0027 are Accepted, and these questions are settled as built or as proposed:
   - OQ-1: a self-declared date of birth is enough for the 18+ gate at launch, with no retry lockout. Revisit with legal review before any under-18 rollout.

@@ -1,6 +1,6 @@
 # 0042. Log retention and immutability, backup floors, and a scripted restore drill
 
-- Status: Proposed (2026-12-11; awaiting Fahad's confirmation)
+- Status: Accepted (Fahad accepted it on 2026-12-11)
 - Related: [0025](0025-ci-roles-detection-and-database-roles.md), [0040](0040-soc2-readiness-programme.md), [0043](0043-alarms-and-on-call-routing.md)
 
 ## Context
