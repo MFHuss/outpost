@@ -89,7 +89,7 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 - **Why:** the migration task connects with `sslmode=require` and no CA verification (security review INF-15); the API still signs in as the master user until IAM auth ships ([ADR 0022](../adr/0022-app-database-role-with-iam-auth.md)).
 - **Do:** `prisma.config.ts` uses `sslmode=verify-full` with the RDS bundle at `/opt/rds/global-bundle.pem`; implement `DB_AUTH=iam` in the API and worker; then set `db_auth = "iam"` per environment.
 - **Done when:** both, deployed to staging. Rows: CC6.1, CC6.3, CC6.7.
-- **Status (2026-12-11):** `DB_AUTH=iam` is implemented in the API and worker (`apps/api/src/prisma/database-connection.ts`; pull request in progress under `claude/api-rds-iam-auth`). UNVERIFIED against real RDS. Open: the `verify-full` change in `prisma.config.ts` (the migrate task), and setting `db_auth = "iam"` per environment. Not closed.
+- **Status (2026-12-11):** `DB_AUTH=iam` is implemented in the API and worker (`apps/api/src/prisma/database-connection.ts`; pull request [#43](https://github.com/MFHuss/outpost/pull/43)). UNVERIFIED against real RDS. Open: the `verify-full` change in `prisma.config.ts` (the migrate task), and setting `db_auth = "iam"` per environment. Not closed.
 
 ### SOC-APP-15 (P2): Route authorization inventory test
 - **Why:** the deny-by-default guard is good; a test that lists every route and its access rule makes an accidental `@Public()` visible in review and gives auditors a current inventory.
