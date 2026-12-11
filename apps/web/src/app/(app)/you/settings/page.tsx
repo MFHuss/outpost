@@ -10,6 +10,7 @@ import { PeopleList, PersonRow } from '../person-row';
 import { DeleteAccount } from './delete-account';
 import { EmailPrefs } from './email-prefs';
 import { PrivacySettings, PrivateFollows } from './privacy-settings';
+import { PageTitle, SectionHeading } from '@/components/board';
 
 export const metadata = { title: t('you.settings') };
 
@@ -23,8 +24,8 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-3 rounded-lg bg-surface p-5 shadow-card">
-      <h2 className="text-xl font-bold text-text">{title}</h2>
+    <section className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
+      <SectionHeading>{title}</SectionHeading>
       {body && <p className="text-sm text-text-muted">{body}</p>}
       {children}
     </section>
@@ -49,12 +50,14 @@ export default async function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="text-3xl font-bold text-text">{t('you.settings')}</h1>
+      <PageTitle>{t('you.settings')}</PageTitle>
 
       <Card title={t('privacy.title')}>
         {privacy && <PrivacySettings privacy={privacy} />}
         <div className="flex flex-col gap-1 border-t border-border pt-4">
-          <h3 className="text-base font-semibold text-text">{t('privacy.privateFollowsLabel')}</h3>
+          <h3 className="font-body text-base font-bold text-text">
+            {t('privacy.privateFollowsLabel')}
+          </h3>
           <p className="text-sm text-text-muted">{t('privacy.privateFollowsHelp')}</p>
           {communities && <PrivateFollows communities={following} />}
         </div>
@@ -75,7 +78,7 @@ export default async function SettingsPage() {
       </Card>
 
       <Card title={t('people.blockedAndMuted')} body={t('people.blockedAndMutedBody')}>
-        <h3 className="text-base font-semibold text-text">{t('people.blockedTab')}</h3>
+        <h3 className="font-body text-base font-bold text-text">{t('people.blockedTab')}</h3>
         {!people ? null : people.blocked.length === 0 ? (
           <p className="text-sm text-text-muted">{t('people.noBlocked')}</p>
         ) : (

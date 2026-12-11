@@ -28,7 +28,10 @@ export function ReportButton({
 
   if (state.done) {
     return (
-      <p role="status" className="rounded-md bg-surface-muted px-4 py-3 text-sm text-text">
+      <p
+        role="status"
+        className="rounded-hand bg-surface-muted px-4 py-3 shadow-card text-sm text-text"
+      >
         {t('report.sent')}
       </p>
     );
@@ -46,7 +49,7 @@ export function ReportButton({
     );
   }
   return (
-    <Form action={action} className="flex flex-col gap-4 rounded-lg bg-surface p-5 shadow-card">
+    <Form action={action} className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card">
       <p className="text-lg font-bold text-text">{t('report.title')}</p>
       <p className="text-sm text-text-muted">{t('report.body')}</p>
       <FormError message={state.error && tDynamic(state.error)} />
@@ -70,7 +73,7 @@ export function ReportButton({
         <Label className="text-sm font-semibold text-text">{t('report.detailsLabel')}</Label>
         <TextArea
           rows={3}
-          className="w-full rounded-md border-2 border-border bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
+          className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
         />
       </TextField>
       <div className="flex flex-wrap gap-2">

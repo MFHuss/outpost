@@ -7,6 +7,7 @@ import { ActionButton } from '@/components/action-button';
 import { PersonChip } from '@/components/person-chip';
 import { currentMe, hasSession, serverApi } from '@/lib/api';
 import { getCommunity, isHostRole } from '../data';
+import { PageTitle, SectionHeading } from '@/components/board';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -47,15 +48,13 @@ export default async function MembersPage({ params }: Props) {
           <ArrowLeft aria-hidden className="size-4" />
           {t('community.backTo', { name: c.name })}
         </Link>
-        <h1 className="text-3xl font-bold text-text">{t('community.members')}</h1>
+        <PageTitle>{t('community.members')}</PageTitle>
         <p className="text-text-muted">{t('community.membersCount', { count: list.count })}</p>
       </header>
 
       {hosting && (
         <section className="flex flex-col gap-3" aria-labelledby="requests">
-          <h2 id="requests" className="text-xl font-bold text-text">
-            {t('community.requests')}
-          </h2>
+          <SectionHeading id="requests">{t('community.requests')}</SectionHeading>
           {list.pending.length === 0 ? (
             <p className="text-text-muted">{t('community.noRequests')}</p>
           ) : (
@@ -63,7 +62,7 @@ export default async function MembersPage({ params }: Props) {
               {list.pending.map((p) => (
                 <li
                   key={p.username}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-surface p-4 shadow-card"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-hand bg-surface p-4 shadow-card"
                 >
                   <Link href={`/u/${p.username}`}>
                     <PersonChip
@@ -94,7 +93,7 @@ export default async function MembersPage({ params }: Props) {
           {t('community.members')}
         </h2>
         {!list.visible ? (
-          <p className="rounded-lg bg-surface p-5 text-text-muted shadow-card">
+          <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">
             {c.memberListVisibility === 'hidden'
               ? t('community.hiddenList')
               : t('community.membersOnlyList')}
@@ -118,7 +117,7 @@ export default async function MembersPage({ params }: Props) {
               return (
                 <li
                   key={m.person.username}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-surface p-3 shadow-card"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-hand bg-surface p-3 shadow-card"
                 >
                   <Link href={`/u/${m.person.username}`}>
                     <PersonChip

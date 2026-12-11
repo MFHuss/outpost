@@ -27,7 +27,10 @@ export function TagRequestForm() {
 
   if (state.done) {
     return (
-      <p role="status" className="rounded-md bg-surface-muted px-4 py-3 text-sm text-text">
+      <p
+        role="status"
+        className="rounded-hand bg-surface-muted px-4 py-3 shadow-card text-sm text-text"
+      >
         {t('tagRequest.sent')}
       </p>
     );

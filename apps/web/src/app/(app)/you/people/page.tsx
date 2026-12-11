@@ -5,13 +5,14 @@ import { LinkButton } from '@/components/link-button';
 import { currentMe, serverApi } from '@/lib/api';
 import { savePerson } from '../../social-actions';
 import { PeopleList, PersonRow } from '../person-row';
+import { PageTitle, SectionHeading } from '@/components/board';
 
 export const metadata = { title: t('people.title') };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-2 rounded-lg bg-surface p-5 shadow-card">
-      <h2 className="text-xl font-bold text-text">{title}</h2>
+    <section className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card">
+      <SectionHeading>{title}</SectionHeading>
       {children}
     </section>
   );
@@ -28,7 +29,7 @@ export default async function PeoplePage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-bold text-text">{t('people.title')}</h1>
+        <PageTitle>{t('people.title')}</PageTitle>
         <LinkButton href="/you/crews" tone="secondary">
           {t('crews.title')}
         </LinkButton>

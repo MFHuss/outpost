@@ -4,6 +4,7 @@ import { t } from '@outpost/i18n';
 import { LinkButton } from '@/components/link-button';
 import { currentMe, serverApi } from '@/lib/api';
 import { CrewEditor } from './crew-editor';
+import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('crews.title') };
 
@@ -39,7 +40,7 @@ export default async function CrewPage({ params }: { params: Promise<{ id: strin
         >
           {t('crews.title')}
         </Link>
-        <h1 className="text-3xl font-bold text-text">{crew.name}</h1>
+        <PageTitle>{crew.name}</PageTitle>
         <p className="text-text-muted">{t('crews.members', { count: crew.members.length })}</p>
       </div>
       <CrewEditor crew={crew} friends={people?.friends ?? []} />

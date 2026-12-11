@@ -5,6 +5,7 @@ import { t } from '@outpost/i18n';
 import { AvatarStack } from '@/components/person-chip';
 import { currentMe, serverApi } from '@/lib/api';
 import { CreateCrewForm } from './create-crew-form';
+import { PageTitle, SectionHeading } from '@/components/board';
 
 export const metadata = { title: t('crews.title') };
 
@@ -19,19 +20,21 @@ export default async function CrewsPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold text-text">{t('crews.title')}</h1>
+        <PageTitle>{t('crews.title')}</PageTitle>
         <p className="text-text-muted">{t('crews.body')}</p>
       </div>
 
       {crews.length === 0 ? (
-        <p className="rounded-lg bg-surface p-5 text-text-muted shadow-card">{t('crews.empty')}</p>
+        <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">
+          {t('crews.empty')}
+        </p>
       ) : (
         <ul className="flex flex-col gap-3">
           {crews.map((c) => (
             <li key={c.id}>
               <Link
                 href={`/you/crews/${c.id}`}
-                className="flex items-center justify-between gap-3 rounded-lg bg-surface p-4 shadow-card outline-none hover:bg-surface-muted focus-visible:outline-3 focus-visible:outline-info"
+                className="flex items-center justify-between gap-3 rounded-hand bg-surface p-4 shadow-card outline-none hover:bg-surface-muted focus-visible:outline-3 focus-visible:outline-info"
               >
                 <span className="flex min-w-0 flex-col gap-1">
                   <span className="truncate text-lg font-semibold text-text">{c.name}</span>
@@ -54,8 +57,8 @@ export default async function CrewsPage() {
         </ul>
       )}
 
-      <section className="flex flex-col gap-3 rounded-lg bg-surface p-5 shadow-card">
-        <h2 className="text-xl font-bold text-text">{t('crews.new')}</h2>
+      <section className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
+        <SectionHeading>{t('crews.new')}</SectionHeading>
         <CreateCrewForm />
       </section>
     </div>

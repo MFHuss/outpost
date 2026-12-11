@@ -22,7 +22,7 @@ const labelClass = 'text-sm font-semibold text-text';
 const helpClass = 'text-sm text-text-muted';
 const errorClass = 'text-sm font-medium text-danger';
 const boxClass = [
-  'min-h-12 w-full rounded-md border-2 border-border bg-surface px-4 text-base text-text',
+  'min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text',
   'outline-none transition-colors',
   'data-[focused]:border-info data-[focus-within]:border-info',
   'data-[invalid]:border-danger',

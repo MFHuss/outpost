@@ -3,6 +3,7 @@ import { t } from '@outpost/i18n';
 import { createCommunity } from '@/app/(app)/social-actions';
 import { hasSession, serverApi } from '@/lib/api';
 import { CommunityForm } from '../community-form';
+import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('community.new') };
 
@@ -14,7 +15,7 @@ export default async function NewCommunityPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold text-text">{t('community.new')}</h1>
+        <PageTitle>{t('community.new')}</PageTitle>
         <p className="text-text-muted">{t('community.exploreBody')}</p>
       </div>
       <CommunityForm

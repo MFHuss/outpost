@@ -28,11 +28,15 @@ export default async function WelcomePage({
         <p className="font-wordmark text-lg font-semibold text-accent-pressed">
           {t('brand.tagline')}
         </p>
-        <h1 className="text-4xl leading-tight font-bold text-text sm:text-5xl">
-          {t('welcome.title')}
-        </h1>
+        <div className="flex flex-col gap-2">
+          <h1 className="text-4xl leading-tight font-bold text-text sm:text-5xl">
+            {t('welcome.title')}
+          </h1>
+          <span aria-hidden className="h-2.5 w-24 -rotate-1 rounded-pill bg-highlight" />
+        </div>
         <p className="text-lg text-text-muted">{t('welcome.body')}</p>
-        <p className="border-l-4 border-success pl-3 text-base font-medium text-text">
+        {/* The promise, as a sticky note on the board. Text, so it stays straight. */}
+        <p className="rounded-hand bg-note px-4 py-3 text-base font-bold text-text shadow-card">
           {t('welcome.promise')}
         </p>
       </section>

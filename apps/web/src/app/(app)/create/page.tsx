@@ -3,6 +3,7 @@ import { serverApi } from '@/lib/api';
 import { createEvent } from './actions';
 import { EventForm } from './event-form';
 import { preselectedCommunity } from './preselect';
+import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('create.title') };
 
@@ -21,7 +22,7 @@ export default async function CreatePage({
   const communities = (hosting ?? []).map((c) => ({ id: c.id, name: c.name }));
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-3xl font-bold text-text">{t('create.title')}</h1>
+      <PageTitle>{t('create.title')}</PageTitle>
       <EventForm
         mode="create"
         tags={tags ?? []}
