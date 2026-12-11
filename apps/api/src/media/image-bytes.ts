@@ -27,12 +27,30 @@ export function stripMetadata(bytes: Uint8Array, type: ImageType): Uint8Array {
 }
 
 /**
- * JPEG segments dropped: APP1 (EXIF, including GPS, and XMP), APP12 and APP13
- * (Photoshop and IPTC captions, names, places) and COM (comments). Kept: APP0
- * (JFIF), APP2 (ICC colour profile), APP14 (Adobe colour transform), and every
- * segment the decoder needs. From the start of scan on, bytes are copied as is.
+ * JPEG segments kept: an allow-list, so a vendor block nobody listed (GoPro's
+ * APP6 GPS track, APP2 multi-picture data) can't slip through. Kept: APP0
+ * (JFIF), APP2 only when it is an ICC colour profile, APP14 (Adobe colour
+ * transform), and every non-APP segment the decoder needs. Dropped: every other
+ * APPn (EXIF and XMP in APP1, IPTC in APP13) and COM. The file ends at the
+ * first EOI: anything after it (a phone's second image or motion-photo video,
+ * each with its own metadata, or an appended payload) is cut, since moderation
+ * only sees the first image.
  */
-const JPEG_DROP = new Set([0xe1, 0xec, 0xed, 0xfe]);
+const ICC_PROFILE = [...'ICC_PROFILE\0'].map((c) => c.charCodeAt(0));
+
+function keepJpegSegment(marker: number, bytes: Uint8Array, bodyAt: number, end: number) {
+  if (marker === 0xfe) return false;
+  if (marker < 0xe0 || marker > 0xef) return true;
+  if (marker === 0xe0 || marker === 0xee) return true;
+  if (marker === 0xe2) {
+    return (
+      end - bodyAt >= ICC_PROFILE.length && ICC_PROFILE.every((b, k) => bytes[bodyAt + k] === b)
+    );
+  }
+  return false;
+}
+
+const isRst = (m: number) => m >= 0xd0 && m <= 0xd7;
 
 function stripJpeg(bytes: Uint8Array): Uint8Array {
   const out: Uint8Array[] = [bytes.subarray(0, 2)];
@@ -44,30 +62,46 @@ function stripJpeg(bytes: Uint8Array): Uint8Array {
     while (m < bytes.length && bytes[m] === 0xff) m += 1;
     if (m >= bytes.length) throw new MalformedImage('JPEG ends inside a marker');
     const marker = bytes[m]!;
-    // Markers with no length: TEM and RST0..7. EOI ends the file.
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+    if (marker === 0xd9) {
+      out.push(new Uint8Array([0xff, 0xd9]));
+      return concat(out);
+    }
+    if (marker === 0x01 || isRst(marker)) {
       out.push(bytes.subarray(i, m + 1));
       i = m + 1;
       continue;
-    }
-    if (marker === 0xd9) {
-      out.push(bytes.subarray(i, m + 1));
-      return concat(out);
     }
     if (m + 2 >= bytes.length) throw new MalformedImage('JPEG segment length missing');
     const length = (bytes[m + 1]! << 8) | bytes[m + 2]!;
     if (length < 2) throw new MalformedImage('JPEG segment too short');
     const end = m + 1 + length;
     if (end > bytes.length) throw new MalformedImage('JPEG segment runs past the end');
-    if (marker === 0xda) {
-      // Start of scan: the rest is image data (and any later scans), kept whole.
-      out.push(bytes.subarray(i));
-      return concat(out);
-    }
-    if (!JPEG_DROP.has(marker)) out.push(bytes.subarray(i, end));
+    if (keepJpegSegment(marker, bytes, m + 3, end)) out.push(bytes.subarray(i, end));
     i = end;
+    if (marker === 0xda) {
+      // Entropy-coded data follows the scan header, up to the next real marker.
+      // Inside it, FF 00 is an escaped FF byte and FF D0..D7 are restart markers.
+      let j = i;
+      for (;;) {
+        if (j >= bytes.length) throw new MalformedImage('JPEG scan has no end');
+        if (bytes[j] !== 0xff) {
+          j += 1;
+          continue;
+        }
+        let k = j + 1;
+        while (k < bytes.length && bytes[k] === 0xff) k += 1;
+        if (k >= bytes.length) throw new MalformedImage('JPEG scan has no end');
+        if (bytes[k] === 0x00 || isRst(bytes[k]!)) {
+          j = k + 1;
+          continue;
+        }
+        break;
+      }
+      out.push(bytes.subarray(i, j));
+      i = j;
+    }
   }
-  throw new MalformedImage('JPEG has no image data');
+  throw new MalformedImage('JPEG has no end');
 }
 
 /** PNG chunks dropped: text of every kind, EXIF and the modification time. */

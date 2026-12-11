@@ -63,6 +63,25 @@ export class Notifier {
    * The key is recorded before sending, so after a crash between the two a
    * notice is skipped rather than repeated.
    */
+  /**
+   * Sends one notice at most once per message (see firstDelivery). If sending
+   * fails (an email service error, say), the key is released so the retry
+   * sends it: a receipt such as "You're in" must not be lost. That recipient
+   * may then get the inbox item or push twice; everyone before them doesn't.
+   */
+  private async once(userId: string, kind: string, send: () => Promise<void>): Promise<void> {
+    if (!(await this.firstDelivery(userId, kind))) return;
+    try {
+      await send();
+    } catch (error) {
+      const messageId = currentMessageId();
+      if (messageId) {
+        await this.prisma.notificationDelivery.deleteMany({ where: { messageId, userId, kind } });
+      }
+      throw error;
+    }
+  }
+
   private async firstDelivery(userId: string, kind: string): Promise<boolean> {
     const messageId = currentMessageId();
     if (!messageId) return true;
@@ -170,42 +189,43 @@ export class Notifier {
     const user = await this.activeRecipient(opts.userId);
     if (!user) return;
     if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
-    if (!(await this.firstDelivery(opts.userId, opts.kind ?? opts.subjectKey))) return;
-    if (opts.kind) {
-      await this.notifications.create(this.prisma, opts.userId, opts.kind, {
-        eventSlug: event.slug,
-        eventTitle: event.title,
-        startsAt: event.startsAt.toISOString(),
-        ...opts.extra,
+    await this.once(opts.userId, opts.kind ?? opts.subjectKey, async () => {
+      if (opts.kind) {
+        await this.notifications.create(this.prisma, opts.userId, opts.kind, {
+          eventSlug: event.slug,
+          eventTitle: event.title,
+          startsAt: event.startsAt.toISOString(),
+          ...opts.extra,
+        });
+      }
+      if (!(await this.wants(opts.userId, opts.pref))) return;
+      const vars = { title: event.title, ...opts.bodyKeys[0]?.vars };
+      await this.push.send(opts.userId, {
+        title: t(opts.subjectKey, vars),
+        body: opts.bodyKeys[0] ? t(opts.bodyKeys[0].key, vars) : '',
+        path: `/e/${event.slug}`,
       });
-    }
-    if (!(await this.wants(opts.userId, opts.pref))) return;
-    const vars = { title: event.title, ...opts.bodyKeys[0]?.vars };
-    await this.push.send(opts.userId, {
-      title: t(opts.subjectKey, vars),
-      body: opts.bodyKeys[0] ? t(opts.bodyKeys[0].key, vars) : '',
-      path: `/e/${event.slug}`,
+      if (opts.pushOnly) return;
+      const place = await this.placeText(event, opts.withPlace);
+      await this.email.send(
+        eventEmail({
+          to: user.email,
+          subjectKey: opts.subjectKey,
+          bodyKeys: opts.bodyKeys,
+          event: {
+            title: event.title,
+            startsAt: event.startsAt,
+            timezone: event.timezone,
+            place,
+            url: this.url(`/e/${event.slug}`),
+          },
+          settingsUrl: this.url('/you/settings'),
+          attachments: opts.attachIcs
+            ? [this.ics(event, { place, cancelled: opts.attachIcs === 'cancel' })]
+            : undefined,
+        }),
+      );
     });
-    if (opts.pushOnly) return;
-    const place = await this.placeText(event, opts.withPlace);
-    await this.email.send(
-      eventEmail({
-        to: user.email,
-        subjectKey: opts.subjectKey,
-        bodyKeys: opts.bodyKeys,
-        event: {
-          title: event.title,
-          startsAt: event.startsAt,
-          timezone: event.timezone,
-          place,
-          url: this.url(`/e/${event.slug}`),
-        },
-        settingsUrl: this.url('/you/settings'),
-        attachments: opts.attachIcs
-          ? [this.ics(event, { place, cancelled: opts.attachIcs === 'cancel' })]
-          : undefined,
-      }),
-    );
   }
 
   private placeVisibleTo(event: EventRow, status: string) {
@@ -367,24 +387,25 @@ export class Notifier {
     const user = await this.activeRecipient(opts.userId);
     if (!user) return;
     if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
-    if (!(await this.firstDelivery(opts.userId, opts.kind))) return;
-    await this.notifications.create(this.prisma, opts.userId, opts.kind, opts.payload);
-    if (!(await this.wants(opts.userId, opts.pref))) return;
-    await this.push.send(opts.userId, {
-      title: t(opts.subjectKey, opts.vars),
-      body: t(opts.bodyKey, opts.vars),
-      path: opts.link.path,
+    await this.once(opts.userId, opts.kind, async () => {
+      await this.notifications.create(this.prisma, opts.userId, opts.kind, opts.payload);
+      if (!(await this.wants(opts.userId, opts.pref))) return;
+      await this.push.send(opts.userId, {
+        title: t(opts.subjectKey, opts.vars),
+        body: t(opts.bodyKey, opts.vars),
+        path: opts.link.path,
+      });
+      if (opts.email === false) return;
+      await this.email.send(
+        plainEmail({
+          to: user.email,
+          subject: t(opts.subjectKey, opts.vars),
+          paragraphs: [t(opts.bodyKey, opts.vars)],
+          link: { label: t(opts.link.labelKey), url: this.url(opts.link.path) },
+          settingsUrl: this.url('/you/settings'),
+        }),
+      );
     });
-    if (opts.email === false) return;
-    await this.email.send(
-      plainEmail({
-        to: user.email,
-        subject: t(opts.subjectKey, opts.vars),
-        paragraphs: [t(opts.bodyKey, opts.vars)],
-        link: { label: t(opts.link.labelKey), url: this.url(opts.link.path) },
-        settingsUrl: this.url('/you/settings'),
-      }),
-    );
   }
 
   private async personName(userId: string) {

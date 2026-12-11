@@ -14,8 +14,8 @@ ADR 0018 trusts the client in three places. The type check reads the declared MI
 - **JPEG and PNG only.** WebP is no longer accepted by `POST /v1/media`. The web client already uploads JPEG.
 - **The worker reads the upload once** and works only on those bytes:
   1. The magic bytes must match the declared type, otherwise the photo is rejected.
-  2. Metadata is stripped in plain code, with no image library. For JPEG it removes APP1 (EXIF, XMP), APP12, APP13 (IPTC) and COM. For PNG it removes `tEXt`, `zTXt`, `iTXt`, `eXIf` and `tIME`. A file that doesn't parse is rejected.
-  3. Rekognition checks the cleaned bytes. It is sent the bytes directly up to 5 MB, or the pinned S3 object version above that; the 5 MB limit is UNVERIFIED.
+  2. Metadata is stripped in plain code, with no image library. For JPEG, segments are kept from an allow-list: APP0, APP2 only when it is an ICC profile, APP14, and the segments the decoder needs. Every other APPn (EXIF, XMP, IPTC, vendor GPS blocks, multi-picture data) and COM is dropped, and the file is cut at the first EOI, which removes a phone's second image or motion-photo video. For PNG it removes `tEXt`, `zTXt`, `iTXt`, `eXIf` and `tIME` and stops at `IEND`. A file that doesn't parse is rejected.
+  3. Rekognition checks the cleaned bytes. It is sent the bytes directly up to 5 MB, or the pinned S3 object version above that; a larger file without a version id is rejected. The 5 MB limit is UNVERIFIED.
   4. The same bytes are written to `public/<id>.<ext>` with a PUT. There is no copy, so nothing uploaded later can reach the public copy.
 - **Moderation fails closed.** A label at 80% confidence or more blocks the photo unless its category is on a short allowed list: suggestive, swimwear, alcohol, tobacco, gambling, rude gestures. A category name the code doesn't know blocks. The names are UNVERIFIED against the Rekognition taxonomy.
 - **Nothing stays `pending`.** Housekeeping rejects a photo that is still `pending` after a day.

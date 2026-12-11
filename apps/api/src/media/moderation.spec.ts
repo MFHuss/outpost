@@ -24,3 +24,15 @@ describe('verdictFor', () => {
     expect(verdictFor([]).approved).toBe(true);
   });
 });
+
+describe('RekognitionModerator', () => {
+  it('refuses to read a large upload from S3 without a pinned version', async () => {
+    const { RekognitionModerator } = await import('./moderation.js');
+    const verdict = await new RekognitionModerator('ca-west-1').check({
+      bytes: new Uint8Array(6 * 1024 * 1024),
+      bucket: 'media',
+      key: 'uploads/x',
+    });
+    expect(verdict.approved).toBe(false);
+  });
+});

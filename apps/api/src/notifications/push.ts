@@ -31,7 +31,7 @@ export class ExpoPushSender implements PushSender {
     private readonly prisma: PrismaService,
     private readonly accessToken: string | undefined,
     private readonly log: (message: string) => void,
-    private readonly fetch: typeof globalThis.fetch = globalThis.fetch,
+    private readonly fetch: typeof globalThis.fetch = (input, init) => fetch(input, init),
   ) {}
 
   async send(userId: string, message: PushMessage): Promise<void> {

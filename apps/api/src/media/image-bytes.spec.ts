@@ -71,6 +71,67 @@ describe('stripMetadata', () => {
     expect(sniffImageType(out)).toBe('image/jpeg');
   });
 
+  it('drops vendor and multi-picture blocks that are not on the allow-list', () => {
+    const gopro = seg(0xe6, ascii('GoPro GPS5 51.0447 -114.0719'));
+    const mpf = seg(0xe2, ascii('MPF\0II*\0depth map at Bridgeland'));
+    const out = stripMetadata(jpeg(jfif, gopro, mpf, icc, quant), 'image/jpeg');
+    expect(text(out)).not.toMatch(/GPS5|Bridgeland/);
+    expect(out).toEqual(jpeg(jfif, icc, quant));
+  });
+
+  it('cuts everything after the first image ends', () => {
+    const first = jpeg(jfif, quant);
+    const second = jpeg(exif, quant);
+    const trailer = new Uint8Array(ascii('ftypmp4 motion photo'));
+    const input = new Uint8Array([...first, ...second, ...trailer]);
+    expect(stripMetadata(input, 'image/jpeg')).toEqual(first);
+  });
+
+  it('keeps escaped bytes, restart markers and later scans of the image', () => {
+    const scan = seg(0xda, [1, 1, 0, 0, 0x3f, 0]);
+    const dht = seg(0xc4, [0x10, ...Array(16).fill(0)]);
+    const input = new Uint8Array([
+      0xff,
+      0xd8,
+      ...jfif,
+      ...quant,
+      ...scan,
+      0x11,
+      0xff,
+      0x00,
+      0x22,
+      0xff,
+      0xd0,
+      0x33,
+      ...dht,
+      ...exif,
+      ...scan,
+      0x44,
+      0xff,
+      0xd9,
+    ]);
+    const expected = new Uint8Array([
+      0xff,
+      0xd8,
+      ...jfif,
+      ...quant,
+      ...scan,
+      0x11,
+      0xff,
+      0x00,
+      0x22,
+      0xff,
+      0xd0,
+      0x33,
+      ...dht,
+      ...scan,
+      0x44,
+      0xff,
+      0xd9,
+    ]);
+    expect(stripMetadata(input, 'image/jpeg')).toEqual(expected);
+  });
+
   it('leaves a JPEG without metadata unchanged', () => {
     const input = jpeg(jfif, quant);
     expect(stripMetadata(input, 'image/jpeg')).toEqual(input);

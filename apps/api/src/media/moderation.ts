@@ -61,6 +61,11 @@ export class RekognitionModerator implements ImageModerator {
   }
 
   async check(image: ImageToCheck): Promise<ModerationVerdict> {
+    // Read from S3 only when the version is pinned: the latest object could be
+    // a later upload than the bytes being published.
+    if (image.bytes.length > REKOGNITION_BYTES_MAX && !image.versionId) {
+      return { approved: false, labels: [{ name: 'unpinned_large_upload', confidence: 100 }] };
+    }
     const res = await this.client.send(
       new DetectModerationLabelsCommand({
         Image:
