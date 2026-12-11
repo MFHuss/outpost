@@ -1300,6 +1300,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/events/{id}/payment/cancel-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentsController_cancelPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{id}/payment/cancel-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentsController_cancelImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payments/{id}/refresh": {
         parameters: {
             query?: never;
@@ -1543,7 +1575,7 @@ export interface components {
             /** @enum {string} */
             role: "host" | "participant" | "none";
             /** @enum {string|null} */
-            participationStatus?: "requested" | "going" | "declined" | "cancelled" | "attended" | null;
+            participationStatus?: "requested" | "going" | "waitlisted" | "declined" | "cancelled" | "attended" | null;
         };
         EventSummaryDto: {
             /** Format: uuid */
@@ -1789,7 +1821,7 @@ export interface components {
         };
         ParticipationResultDto: {
             /** @enum {string} */
-            status: "requested" | "going" | "declined" | "cancelled" | "attended";
+            status: "requested" | "going" | "waitlisted" | "declined" | "cancelled" | "attended";
             /**
              * @description Paid events only.
              * @enum {string}
@@ -2292,6 +2324,24 @@ export interface components {
         FixCardBody: {
             /** Format: uuid */
             paymentMethodId: string;
+        };
+        CancelPreviewDto: {
+            /** @description What was charged (0 before go/no-go). */
+            paidCents: number;
+            /** @description Given back by the refund policy. */
+            refundCents: number;
+            /** @description Given back instead if the spot is refilled from the waitlist. */
+            ifRefilledCents: number;
+            waitsForRefill: boolean;
+            /** Format: date-time */
+            waitEndsAt?: string | null;
+        };
+        CancelImpactDto: {
+            /** @description People charged who would get everything back. */
+            refunded: number;
+            refundCents: number;
+            /** @description People with a hold or a commitment, released at no charge. */
+            released: number;
         };
         FakeConfirmBody: {
             setupIntentId: string;
@@ -4474,6 +4524,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParticipationResultDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_cancelPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelPreviewDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_cancelImpact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelImpactDto"];
                 };
             };
         };
