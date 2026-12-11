@@ -113,6 +113,8 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [ ] **Payout assumptions ([ADR 0033](adr/0033-early-payout-implementation.md)):** "identity verified" is read as "Stripe enabled payouts"; any paid event the host cancelled after it confirmed blocks earned trust; founding hosts are trusted with `admin:trust-host`. Who should get it at launch?
 - [ ] **Disputes:** `charge.dispute.*` webhooks are not handled yet. A dispute after the final payout isn't recovered from the host. Proposal: record it, post `dispute`, and net the loss against the host's next payout the same way as a failed reversal.
 - [ ] **Deleting an account with paid commitments:** not handled specially yet. Proposal: refuse deletion while the person has a hold or a spot in a confirmed event that hasn't happened, and say why.
+- [ ] **Web card entry ([ADR 0036](adr/0036-card-entry-on-the-web.md)):** Stripe.js loads from js.stripe.com through our own loader; the CSP origins for its frames and API, and the shapes of the three calls we make, are UNVERIFIED until a browser run in test mode. Apple Pay and Google Pay wait for a registered domain.
+- [ ] **"Get the app" after a web commit (11.3):** left out for now, since the mobile app isn't out. Add it when M3b ships.
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)

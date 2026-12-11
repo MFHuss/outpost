@@ -25,6 +25,18 @@ describe('Content-Security-Policy', () => {
     }),
   );
 
+  it('lets Stripe.js in only when a publishable key is set', () => {
+    expect(deployed['frame-src']).toEqual(["'self'"]);
+    expect(deployed['connect-src']).not.toContain('https://api.stripe.com');
+    const withStripe = directives(
+      contentSecurityPolicy({ nonce: 'abc', appUrl: 'https://outpost.example', stripe: true }),
+    );
+    expect(withStripe['frame-src']).toContain('https://js.stripe.com');
+    expect(withStripe['frame-src']).toContain('https://hooks.stripe.com');
+    expect(withStripe['connect-src']).toContain('https://api.stripe.com');
+    expect(withStripe['script-src']).toContain("'strict-dynamic'");
+  });
+
   it('only runs scripts that carry the nonce', () => {
     expect(deployed['script-src']).toEqual(["'self'", "'nonce-abc'", "'strict-dynamic'"]);
   });

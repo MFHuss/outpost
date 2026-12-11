@@ -24,6 +24,18 @@ describe('notificationText', () => {
     );
     expect(notificationText(n('reminder', { when: '24h' }))).toBe('Pottery night is tomorrow');
   });
+
+  it('words the paid-event kinds, and shows the title for a kind it does not know', () => {
+    expect(notificationText(n('payment_not_happening'))).toBe(
+      "Pottery night isn't happening. Nobody was charged.",
+    );
+    expect(notificationText(n('waitlist_offer'))).toBe(
+      "A spot opened at Pottery night. It's yours for 2 hours.",
+    );
+    expect(notificationText(n('from_a_newer_api' as Schemas['NotificationDto']['kind']))).toBe(
+      'Pottery night',
+    );
+  });
 });
 
 describe('pathFromPushData', () => {

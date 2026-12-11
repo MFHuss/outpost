@@ -13,7 +13,19 @@ export interface CspSettings {
   uploadOrigins?: string;
   /** NEXT_PUBLIC_MAP_STYLE_URL. Tiles, fonts and sprites share its origin (ADR 0024). */
   mapStyleUrl?: string;
+  /** Card forms load Stripe.js (set when NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is). */
+  stripe?: boolean;
 }
+
+// Stripe.js loads from js.stripe.com, draws its card field and 3-D Secure in
+// frames from js.stripe.com and hooks.stripe.com, and calls api.stripe.com.
+// From Stripe's CSP guidance as we understand it: UNVERIFIED until the first
+// test-mode run in a browser.
+const STRIPE = {
+  script: 'https://js.stripe.com',
+  frame: ['https://js.stripe.com', 'https://hooks.stripe.com'],
+  connect: 'https://api.stripe.com',
+};
 
 /** SeaweedFS from docker-compose. */
 const LOCAL_STORAGE = 'http://localhost:9000';
@@ -59,12 +71,15 @@ export function contentSecurityPolicy(settings: CspSettings): string {
       `'nonce-${settings.nonce}'`,
       "'strict-dynamic'",
       settings.dev && "'unsafe-eval'",
+      // Ignored by browsers that honour 'strict-dynamic'; kept for older ones.
+      settings.stripe && STRIPE.script,
     ],
     // Inline style attributes come from React Aria, MapLibre and the spots bar.
     'style-src': ["'self'", "'unsafe-inline'"],
     'img-src': ["'self'", 'data:', 'blob:', ...media, map],
     'font-src': ["'self'"],
-    'connect-src': ["'self'", ...uploads, map],
+    'connect-src': ["'self'", ...uploads, map, settings.stripe && STRIPE.connect],
+    'frame-src': ["'self'", ...(settings.stripe ? STRIPE.frame : [])],
     // MapLibre runs its worker from our own files or from a blob.
     'worker-src': ["'self'", 'blob:'],
     'object-src': ["'none'"],

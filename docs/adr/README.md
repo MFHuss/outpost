@@ -38,6 +38,7 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0033](0033-early-payout-implementation.md) | Implementing host payouts: two transfers, trust by record or by hand, recovery and netting | Proposed |
 | [0034](0034-payment-provider-interface.md) | Payment provider behind an interface, an in-memory fake, and stripe-mock in CI | Accepted |
 | [0035](0035-calgary-time-and-stale-time-zone-data.md) | Calgary stays on UTC-6, even on devices with old time zone data | Accepted |
+| [0036](0036-card-entry-on-the-web.md) | Card entry on the web: Stripe.js from Stripe's host, the card field only, a fake stand-in | Proposed |
 | [0040](0040-soc2-readiness-programme.md) | SOC 2 readiness from the start, with controls and evidence kept in the repository | Accepted |
 | [0041](0041-security-scanning-in-ci.md) | Security scanning in CI: Semgrep, Trivy, SBOMs and Dependabot | Accepted |
 | [0042](0042-log-retention-immutability-and-backups.md) | Log retention and immutability, backup floors, and a scripted restore drill | Accepted |

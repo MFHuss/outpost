@@ -22,7 +22,7 @@ import { z } from 'zod';
 import { CurrentUser, Public } from '../auth/decorators.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import { ENV, type Env } from '../config/env.js';
-import { ParticipationResultDto } from '../events/dto.js';
+import { PAYMENT_STATES, PaymentActionDto, ParticipationResultDto } from '../events/dto.js';
 import type { User } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CardsService, type CardView } from './cards.js';
@@ -73,6 +73,28 @@ class CancelImpactDto {
   @ApiProperty() refundCents!: number;
   @ApiProperty({ description: 'People with a hold or a commitment, released at no charge.' })
   released!: number;
+}
+
+class MyPaymentDto {
+  @ApiProperty({ enum: ['going', 'waitlisted', 'cancelled', 'none'] })
+  status!: 'going' | 'waitlisted' | 'cancelled' | 'none';
+  @ApiPropertyOptional({ enum: PAYMENT_STATES, nullable: true, type: String })
+  paymentState!: (typeof PAYMENT_STATES)[number] | null;
+  @ApiPropertyOptional({ nullable: true, type: Number, description: 'The frozen all-in price.' })
+  amountCents!: number | null;
+  @ApiPropertyOptional({ nullable: true, type: String, format: 'uuid' })
+  paymentMethodId!: string | null;
+  @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
+  holdFixBy!: Date | null;
+  @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
+  offerExpiresAt!: Date | null;
+  @ApiPropertyOptional({ nullable: true, type: Number }) waitlistPosition!: number | null;
+  @ApiProperty({ description: 'Charged and not refunded.' }) chargedCents!: number;
+  @ApiProperty() refundedCents!: number;
+  @ApiProperty({ description: 'Refunds sent or waiting for a refill.' })
+  refundPendingCents!: number;
+  @ApiPropertyOptional({ type: PaymentActionDto, description: '3-D Secure still to finish.' })
+  action?: PaymentActionDto;
 }
 
 class ConfirmSetupBody {
@@ -171,6 +193,49 @@ export class PaymentsController {
     @Body(new ZodBody(fixSchema)) body: FixCardBody,
   ) {
     return this.paid.fixCard(user, eventId, body.paymentMethodId);
+  }
+
+  /** The event page's paid panel (4.2, 4.6 to 4.9): where my money and spot stand. */
+  @Get('events/:id/payment/me')
+  @ApiOkResponse({ type: MyPaymentDto })
+  async mine(
+    @CurrentUser() user: User,
+    @Param('id', ParseUUIDPipe) eventId: string,
+  ): Promise<MyPaymentDto> {
+    const part = await this.prisma.participation.findUnique({
+      where: { eventId_userId: { eventId, userId: user.id } },
+      include: {
+        payments: { orderBy: { attempt: 'desc' }, include: { refunds: true } },
+      },
+    });
+    const status =
+      part && ['going', 'waitlisted', 'cancelled'].includes(part.status)
+        ? (part.status as 'going' | 'waitlisted' | 'cancelled')
+        : 'none';
+    const refunds = part?.payments.flatMap((p) => p.refunds) ?? [];
+    const sum = (rs: typeof refunds) => rs.reduce((s, r) => s + r.amountCents, 0);
+    const captured = part?.payments.filter((p) => p.status === 'captured') ?? [];
+    const refundedCents = sum(refunds.filter((r) => r.status === 'succeeded'));
+    let action: PaymentActionDto | undefined;
+    if (part?.status === 'going' && part.payments[0]?.status === 'requires_action') {
+      const outcome = await this.paid.outcome(part.id);
+      if ('action' in outcome) action = outcome.action;
+    }
+    return {
+      status,
+      paymentState: part?.paymentState ?? null,
+      amountCents: part?.amountCents ?? null,
+      paymentMethodId: part?.paymentMethodId ?? null,
+      holdFixBy: part?.holdFixBy ?? null,
+      offerExpiresAt: part?.offerExpiresAt ?? null,
+      waitlistPosition: part?.waitlistPosition ?? null,
+      chargedCents: captured.reduce((s, p) => s + p.amountCents, 0) - refundedCents,
+      refundedCents,
+      refundPendingCents: sum(
+        refunds.filter((r) => ['pending', 'awaiting_refill'].includes(r.status)),
+      ),
+      action,
+    };
   }
 
   /** Screen 4.9: what cancelling my spot now would give back. */

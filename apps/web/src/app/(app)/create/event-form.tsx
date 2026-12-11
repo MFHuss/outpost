@@ -30,7 +30,9 @@ import { ClientOnly } from '@/components/client-only';
 import { FormError } from '@/components/fields';
 import { PhotoUpload, type PhotoValue } from '@/components/photo-upload';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
+import { money } from '@/lib/money';
 import type { EventFormState } from './actions';
+import { centsFrom } from './price';
 
 type TagDto = Schemas['TagDto'];
 
@@ -56,6 +58,19 @@ export interface EventFormValues {
   /** Empty for "just me". */
   communityId: string;
   guestsCanInvite: boolean;
+  /** Screen 5.4. Dollars as typed; empty means a free event. */
+  price: string;
+  refundPolicy: 'none' | 'half' | 'full_until_48h';
+  goNoGoHoursBefore: number;
+}
+
+/** What the price section needs to know (screen 5.4). Absent: payments are off. */
+export interface PaymentsSetup {
+  serviceFeeBps: number;
+  /** A payout account that can take charges (screen 9.6). */
+  payoutsReady: boolean;
+  /** Published paid events can't change price, policy or decision time. */
+  locked: boolean;
 }
 
 /** A community the viewer hosts, which they can post the event under. */
@@ -209,6 +224,100 @@ export function TagFields({
   );
 }
 
+/** Screen 5.4: price per person, the all-in preview, refund policy and payouts. */
+function PriceSection({
+  v,
+  set,
+  setup,
+  err,
+  mode,
+  onPaid,
+}: {
+  v: EventFormValues;
+  set: <K extends keyof EventFormValues>(k: K, value: EventFormValues[K]) => void;
+  setup: PaymentsSetup;
+  err: (k: string) => string | undefined;
+  mode: 'create' | 'edit';
+  onPaid: () => void;
+}) {
+  const cents = centsFrom(v.price);
+  const fee = Number.isNaN(cents) ? 0 : Math.round((cents * setup.serviceFeeBps) / 10_000);
+  const paid = !Number.isNaN(cents) && cents > 0;
+  return (
+    <Section title={t('pay.createTitle')}>
+      {setup.locked ? (
+        <p className={help}>{t('pay.lockedAfterPublish')}</p>
+      ) : (
+        <TextField
+          value={v.price}
+          onChange={(x) => {
+            set('price', x);
+            if (centsFrom(x) > 0) onPaid();
+          }}
+          inputMode="decimal"
+          isInvalid={Number.isNaN(cents) || !!err('priceCents')}
+          className="flex flex-col gap-1.5"
+        >
+          <Label className={label}>{t('pay.priceLabel')}</Label>
+          <Input className={`${box} min-h-12 max-w-48`} placeholder="0.00" />
+          <Text slot="description" className={help}>
+            {t('pay.priceHelp')}
+          </Text>
+          <FieldError className={errorText}>
+            {err('priceCents') ?? t('errors.event.priceMin')}
+          </FieldError>
+        </TextField>
+      )}
+      {paid && (
+        <>
+          <p className="font-body text-base font-semibold text-text" aria-live="polite">
+            {t('pay.pricePreview', { allIn: money(cents + fee), price: money(cents) })}
+          </p>
+          <RadioGroup
+            value={v.refundPolicy}
+            onChange={(x) => set('refundPolicy', x as EventFormValues['refundPolicy'])}
+            isDisabled={setup.locked}
+            className="flex flex-col gap-2"
+          >
+            <Label className={label}>{t('pay.policyLabel')}</Label>
+            <Choice value="full_until_48h" title={t('pay.policy_full_until_48h')} />
+            <Choice value="half" title={t('pay.policy_half')} />
+            <Choice value="none" title={t('pay.policy_none')} />
+          </RadioGroup>
+          <NumberField
+            value={v.goNoGoHoursBefore}
+            onChange={(n) => set('goNoGoHoursBefore', Number.isNaN(n) ? 48 : n)}
+            minValue={2}
+            maxValue={336}
+            isDisabled={setup.locked}
+            isInvalid={!!err('goNoGoHoursBefore')}
+            className="flex flex-col gap-1.5"
+          >
+            <Label className={label}>{t('pay.goNoGoLabel')}</Label>
+            <Input className={`${box} min-h-12 max-w-32`} />
+            <Text slot="description" className={help}>
+              {t('pay.goNoGoHelp')}
+            </Text>
+            <FieldError className={errorText}>{err('goNoGoHoursBefore')}</FieldError>
+          </NumberField>
+          <p className={help}>{t('pay.paidLimits')}</p>
+          {!setup.payoutsReady && mode === 'create' && (
+            <p className="rounded-hand bg-note px-4 py-3 text-sm text-text shadow-card">
+              {t('pay.payoutNeeded')}{' '}
+              <a
+                href="/you/settings/payouts"
+                className="font-semibold text-accent-pressed underline underline-offset-4"
+              >
+                {t('pay.setUpPayouts')}
+              </a>
+            </p>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
 export function EventForm({
   tags,
   communities,
@@ -217,6 +326,7 @@ export function EventForm({
   publishAction,
   mode,
   initialError,
+  payments,
 }: {
   tags: TagDto[];
   communities: HostedCommunity[];
@@ -227,6 +337,7 @@ export function EventForm({
   publishAction?: Action;
   mode: 'create' | 'edit';
   initialError?: string;
+  payments?: PaymentsSetup;
 }) {
   const [v, setV] = useState<EventFormValues>(() => ({
     ...initial,
@@ -285,6 +396,13 @@ export function EventForm({
       <input type="hidden" name="coverMediaId" value={v.cover?.mediaId ?? ''} />
       <input type="hidden" name="guestsCanInvite" value={String(v.guestsCanInvite)} />
       {communities.length > 0 && <input type="hidden" name="communityId" value={v.communityId} />}
+      {payments && !payments.locked && (
+        <>
+          <input type="hidden" name="price" value={v.price} />
+          <input type="hidden" name="refundPolicy" value={v.refundPolicy} />
+          <input type="hidden" name="goNoGoHoursBefore" value={v.goNoGoHoursBefore} />
+        </>
+      )}
 
       <FormError
         message={(state.error && tDynamic(state.error)) || (initialError && tDynamic(initialError))}
@@ -494,6 +612,23 @@ export function EventForm({
         </div>
         <p className={help}>{t('create.spotsHelp')}</p>
       </Section>
+
+      {payments && (
+        <PriceSection
+          v={v}
+          set={set}
+          setup={payments}
+          err={err}
+          mode={mode}
+          onPaid={() =>
+            setV((prev) => ({
+              ...prev,
+              repeat: 'none',
+              visibility: prev.visibility === 'approval' ? 'open' : prev.visibility,
+            }))
+          }
+        />
+      )}
 
       <Section title={t('create.whoCanJoin')}>
         <RadioGroup
