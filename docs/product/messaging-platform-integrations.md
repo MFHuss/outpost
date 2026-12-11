@@ -1,12 +1,12 @@
 # Messaging and community platform integrations
 
-*Proposal, 2026-12-11. Status: **Proposed**, awaiting Fahad ([ADR 0047](../adr/0047-links-first-messaging-integrations.md)). Vendor facts were read from the vendors' own pages on 2026-12-11 and are cited in [Sources](#sources). Anything not confirmed is marked **UNVERIFIED**. Legal points are marked **for legal review**; none of this is legal advice.*
+*Proposal, 2026-12-11. Status: **Accepted by Fahad on 2026-12-11**, phase 1 approved to build ([ADR 0047](../adr/0047-links-first-messaging-integrations.md)). Decisions: links first (OQ-16), chat link shown after the event to attendees only (OQ-17), WhatsApp messaging decided later with the SMS provider (OQ-18), Discord links only with no connector planned (OQ-19). Vendor facts were read from the vendors' own pages on 2026-12-11 and are cited in [Sources](#sources). Anything not confirmed is marked **UNVERIFIED**. Legal points are marked **for legal review**; none of this is legal advice.*
 
 ## The ask
 
 On 2026-12-11 Fahad asked how existing groups, WhatsApp above all, can use Outpost to create, share and invite to events, and how people can keep talking after a good event. Outpost has no in-app chat ([social-model.md](social-model.md)), so conversation has to live elsewhere. This doc says what each platform allows, what Outpost should build, and what it should not.
 
-## Recommendation in one paragraph
+## Direction (accepted 2026-12-11)
 
 **Integrate by links, not by bots.** Outpost makes it very easy to carry an event or a community into a WhatsApp group (share links, a link card, a one-tap join page), and lets hosts attach a group invite link that only the right people can see. Outpost does **not** join, read or post into anyone's WhatsApp group, does **not** run its own WhatsApp number as a participant, and sends no WhatsApp messages in the first phase. The one thing WhatsApp does not allow, an app creating a large group for attendees, turns out to be capped at 8 people anyway, so the host-attached link is the right design and not a compromise. A Meta business account is only worth creating if Outpost later wants to send its own transactional messages there, and that is a separate decision.
 
@@ -37,7 +37,7 @@ The 8-person cap is on Meta's own landing page ("Max group participants: 8"), wi
 
 | Platform | What a third party can do | What it cannot | Use for Outpost |
 |---|---|---|---|
-| **Discord** | Incoming webhooks post into one channel with no bot. A bot added by the server owner can create **scheduled events** (`POST /guilds/{id}/scheduled-events`, external events need a place and an end time, 100 active events per guild), create invites, and read member info with OAuth. | Bots cannot accept ordinary invites; an admin has to authorise them. | The best fit for a real connector: a host links a server, and Outpost events appear as Discord events. Build only when a host asks. |
+| **Discord** | Incoming webhooks post into one channel with no bot. A bot added by the server owner can create **scheduled events** (`POST /guilds/{id}/scheduled-events`, external events need a place and an end time, 100 active events per guild), create invites, and read member info with OAuth. | Bots cannot accept ordinary invites; an admin has to authorise them. | Technically the best fit for a connector (Outpost events as server events), but **not planned** (Fahad, 2026-12-11). A Discord invite link is handled like any other chat link. A later ADR can reopen it. |
 | **Telegram** | Bots can be added to groups (privacy mode on by default). Share links `t.me/share/url?url=&text=` exist. Bot deep links `t.me/<bot>?start=` and `?startgroup=`. Bots can make invite links in chats they administer. | No method found for a bot to create a group. | Add a Telegram share button now (a link only). A bot only if hosts ask. |
 | **Facebook Groups and Events** | Graph API Event reads exist. | Creating, updating and deleting events on that endpoint is refused ("You can't perform this operation on this endpoint"); Group events need the Groups API feature. The Groups API withdrawal in 2024 is **UNVERIFIED** (not found in the changelog pages read). | Do not build. A plain share link is enough. |
 | **Instagram** | Sharing to Stories from an app: needs a Facebook App ID, a 9:16 background (at least 720 by 1280), `instagram-stories://share` on iOS. | Link stickers not confirmed (**UNVERIFIED**). | Optional later: a Story card image of the event. |
@@ -78,7 +78,7 @@ The group already exists, and Outpost cannot see it. So the admin brings Outpost
 
 ### Job C. After a good event, people keep talking
 
-**Recommended (links only):** the host pastes a group invite link while editing the event or after it ends. Outpost shows it only to people who attended (the same rule as photo recaps: participant status `captured`, or a free RSVP marked `attended`). The after-event screen (4.13) shows it as "Keep talking: join the WhatsApp group". Link types are small and recognised by pattern: WhatsApp, Discord, Telegram, Signal. Communities already have this for their own chat link: an optional `chatLink` (`Community.chatLink`), validated as an `https://` URL of any host and returned only to members of the community (`communities.service.ts`), and the mobile app checks the link's scheme before opening it (MOB-4, PR #40). The proposal extends that: events get an equivalent field with an attendee-only rule, and both fields gain the known-host check below.
+**Recommended (links only):** the host pastes a group invite link while editing the event or after it ends. Outpost shows it **after the event ends, to attendees only** (decided 2026-12-11), the same rule as photo recaps: participant status `attended`, or a paid spot that was `captured`. The exact rules are in [Phase 1 build spec](#phase-1-build-spec). The after-event screen (4.13) shows it as "Keep talking: join the WhatsApp group". Link types are small and recognised by pattern: WhatsApp, Discord, Telegram, Signal. Communities already have this for their own chat link: an optional `chatLink` (`Community.chatLink`), validated as an `https://` URL of any host and returned only to members of the community (`communities.service.ts`), and the mobile app checks the link's scheme before opening it (MOB-4, PR #40). The proposal extends that: events get an equivalent field with an attendee-only rule, and both fields gain the known-host check below.
 
 Why this is the right answer and not a stopgap:
 
@@ -125,10 +125,69 @@ Nothing here needs a connector, because nothing sends anything in phase 1. Keep 
 
 | Phase | Needs | Work | Not in this phase |
 |---|---|---|---|
-| **1. Now** | No accounts | Add the event `chat_link` and the attendee-only rule; link type validation and a phone number notice on the link screen; a "Share this week" message for communities; a Telegram share button; host guidance (approve new members, reset link); tests of the WhatsApp card on real phones | Any message sent by Outpost |
+| **1. Now (approved)** | No accounts | The [Phase 1 build spec](#phase-1-build-spec) below | Any message sent by Outpost |
 | **2. With the domain** | A real domain on the web and the app stores | Universal links and App Links; check the in-app browser flow; the Story card image | Deferred deep link vendor |
-| **3. Only if chosen** | A Meta business portfolio, business verification, a phone number, a payment method, template approvals, legal review | Transactional messages by WhatsApp template (for example "your spot is confirmed" to people who opted in), if text sending is wanted ([ADR 0013](../adr/0013-sign-in-methods-at-launch.md)) | Marketing messages; groups |
-| **4. On demand** | A host asks | A Discord connector that mirrors Outpost events as server events | Telegram and others |
+| **3. Decide later, with the SMS provider (OQ-18)** | A Meta business portfolio, business verification, a phone number, a payment method, template approvals, legal review | Transactional messages by WhatsApp template (for example "your spot is confirmed" to people who opted in), if text sending is wanted ([ADR 0013](../adr/0013-sign-in-methods-at-launch.md)) | Marketing messages; groups |
+| **4. Not planned** | | Discord is links only; no connector (Fahad, 2026-12-11). A later ADR can reopen it | Any Telegram or Discord bot |
+
+### Phase 1 build spec
+
+Approved 2026-12-11; to be built after the payments stack merges. Everything here needs no outside account.
+
+**1. The event chat link field**
+
+- New optional column on events, `chat_link` (`VARCHAR(300)`, null by default), mirroring `Community.chatLink`. Migration and Prisma field with a doc comment. The host (and co-hosts who can edit the event) can set, change or clear it, before or after the event.
+- Add to the event create and update DTOs, the OpenAPI document (`pnpm --filter @outpost/api openapi`) and the web and mobile event forms.
+- **Validation** lives in `packages/validation` and is shared by the API and both clients. It replaces the community's bare `https://` check, so both fields use it:
+  - `https://` only. No `http://`, no other scheme, no credentials in the URL, no port.
+  - The host must be on the known list, matched exactly or as a subdomain where noted: `chat.whatsapp.com`; `discord.gg`, `discord.com` (path `/invite/`); `t.me` and `telegram.me` (path `/+`, `/joinchat/` or a public username); `signal.group` (Signal group links), `signal.me`.
+  - The known list is one array of link types (key, label, hosts, path rule, `showsPhoneNumbers`), the registry from the Architecture section. Adding a platform is a one-line change.
+  - Max 300 characters (the column). Trim whitespace. Empty string clears.
+  - Error key `errors.event.chatLink` and `errors.community.chatLink` with the copy "Paste an invite link from WhatsApp, Discord, Telegram or Signal." (no em dashes).
+- Existing community links that fail the stricter check stay as stored but are not shown until the host saves a valid one. Count them in a migration report before turning the check on.
+
+**2. Who sees the event link, and when**
+
+The API returns `chatLink` on the event only when all of these hold; otherwise it returns `null` (never an empty string, and no field hints):
+
+- the event has ended (status `completed`, or its end time has passed, in Calgary time per [ADR 0035](../adr/0035-calgary-time-and-stale-time-zone-data.md)) and was not cancelled;
+- the viewer's participation status is `attended`, or their paid spot was `captured` and the event ended (the recap rule in [social-model.md](social-model.md#community-and-recap-rules));
+- the viewer is **not** blocked in either direction with the host (OQ-3: a block hides the host's events entirely, so the event 404s);
+- the viewer's account is **not suspended** (suspended accounts are already refused by the auth guard; add a test so it stays that way);
+- hosts and co-hosts always see it, so they can check what attendees will see.
+
+Not shown to: people who were only interested, on the waitlist, declined, cancelled, `no_show`, or whose payment was released. Not shown on public pages or in link previews. Not included in search, Explore, notifications or emails. The community link keeps its current rule (members only).
+
+**3. Where it appears**
+
+- Web and mobile after-event screen (4.13) and the event page after the event: a button "Keep talking: join the WhatsApp group" (label from the link type: WhatsApp, Discord, Telegram, Signal). Show it only if the API returned a link.
+- Tapping first opens a one-time-per-link sheet with the phone number notice below, then the button "Continue to WhatsApp". The mobile app checks the scheme before opening (MOB-4).
+- The host's event form shows the field with help text: "Turn on Approve new members in your group, and use Reset link when the chat winds down. People you remove from the event can still use a link they already have."
+
+**4. The phone number notice** (all text goes through `packages/i18n/locales/en.json`, so `pnpm check:copy` covers it)
+
+- Title: "Before you join the group"
+- Body for WhatsApp: "Everyone in a WhatsApp group can see the phone numbers of the other members. Outpost cannot see the group or remove anyone from it. If you have blocked someone on Outpost, they can still be in the group."
+- Body for Telegram, Discord and Signal: "People in this group may see your username or phone number, depending on your settings there. Outpost cannot see the group or remove anyone from it."
+- Buttons: "Continue to WhatsApp" and "Not now". The host's version of the sheet adds nothing; hosts never see the notice for their own link.
+- **UNVERIFIED:** whether WhatsApp's 2026 username feature changes what other members see. Keep the body as written until it is checked.
+
+**5. Share buttons**
+
+- The existing WhatsApp share (`wa.me/?text=`) stays. Add a Telegram share (`https://t.me/share/url?url=<url>&text=<text>`, both URL-encoded) to `share-buttons.tsx` and the mobile event and community screens, and a Telegram entry in screen 4.11. Keep copy link and the system share sheet.
+- **"Share this week" for communities:** a button on the community page for hosts. It opens `wa.me/?text=` with up to three upcoming events, each as one line plus its short link, for example *"Bow River Run Club this week: Sunday 10K at Prince's Island, 9 am, 12 going. Join here: <link>"*. Text length stays under 1,000 characters; drop events from the end if it would not fit. No em dashes in the template.
+- No Instagram Story card and no deferred deep link in phase 1.
+
+**6. Host guidance** (help page, linked from the field's help text): turn on "Approve new members" in WhatsApp (off by default), use "Reset link" after the event window, and know that a forwarded link works for anyone who has it.
+
+**7. Tests expected**
+
+- Validation unit tests (`packages/validation`): each known host accepted; `http://`, `javascript:`, `data:`, look-alike hosts (`chat.whatsapp.com.evil.example`, `whatsapp.com.chat.example`), credentials, ports, over-long links and unknown hosts rejected; empty clears; both the event and community schemas.
+- API end-to-end: the visibility matrix above, one case per row (attendee after the event yes; attendee before the event no; waitlisted, declined, cancelled and `no_show` no; blocked either way no (404); suspended no; host and co-host yes; cancelled event no; paid spot captured yes). Setting the link as a non-host is refused. Clearing it hides it at once.
+- API: the link never appears in the public event page response, the link preview, Explore, notifications or email bodies (check the serialized payloads).
+- Web and mobile: component or Storybook states for the notice sheet (WhatsApp and other text), the button, the host field with an error, and the share buttons (Telegram URL encoding of text with spaces, `&`, `#` and an apostrophe).
+- Copy checks pass (`pnpm check:copy`); OpenAPI document regenerated.
+- Manual checks on real phones, recorded in the PR: the WhatsApp and iMessage link card for an event; whether WhatsApp's in-app browser keeps a web session on the join page; Telegram share opens a contact picker.
 
 **Should not be built:** unofficial WhatsApp libraries or any bot that joins consumer groups; reading group members or messages; an Outpost-run WhatsApp group per event; Facebook Groups or Messenger work; any copy that implies Outpost is connected to a group it cannot see.
 
