@@ -576,6 +576,8 @@
     "account": "Account",
     "email": "Email",
     "pushTitle": "Phone notifications",
+    "signOutPushFailed": "We couldn't turn off notifications for this phone. Try again, or sign out anyway. Until they're off, this phone may still get your notifications.",
+    "signOutAnyway": "Sign out anyway",
     "pushOn": "On for this phone.",
     "pushOff": "Off for this phone.",
     "pushOpenSettings": "Open phone settings",

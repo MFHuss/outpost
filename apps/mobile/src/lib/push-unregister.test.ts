@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { PushTokenResult } from './api';
-import { shouldRetryUnregister, tokenRemoved, unregisterWithRetry } from './push-unregister';
+import {
+  pushTokenResult,
+  shouldRetryUnregister,
+  tokenRemoved,
+  unregisterWithRetry,
+  type PushTokenResult,
+} from './push-unregister';
 
 const sleep = vi.fn(async () => {});
 const opts = { attempts: 3, delayMs: 10, sleep };
@@ -9,6 +14,23 @@ function sender(...results: PushTokenResult[]) {
   const queue = [...results];
   return vi.fn(async (): Promise<PushTokenResult> => queue.shift() ?? 'failed');
 }
+
+describe('pushTokenResult', () => {
+  it('calls a refusal from a suspended or removed account refused, so it is not retried', () => {
+    expect(pushTokenResult(403, 'DELETE')).toBe('refused');
+    expect(pushTokenResult(401, 'DELETE')).toBe('refused');
+  });
+
+  it('treats a missing token on DELETE as done and a missing endpoint on POST as unavailable', () => {
+    expect(pushTokenResult(404, 'DELETE')).toBe('ok');
+    expect(pushTokenResult(404, 'POST')).toBe('unavailable');
+    expect(pushTokenResult(204, 'DELETE')).toBe('ok');
+  });
+
+  it('treats a server error as retryable', () => {
+    expect(pushTokenResult(500, 'DELETE')).toBe('failed');
+  });
+});
 
 describe('push unregister decision', () => {
   it('retries only failures that might pass', () => {

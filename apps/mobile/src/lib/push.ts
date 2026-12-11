@@ -4,9 +4,9 @@
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { registerPushToken, unregisterPushToken, type PushTokenResult } from './api';
+import { registerPushToken, unregisterPushToken } from './api';
 import { config } from './config';
-import { tokenRemoved, unregisterWithRetry } from './push-unregister';
+import { tokenRemoved, unregisterWithRetry, type PushTokenResult } from './push-unregister';
 import { t } from '@outpost/i18n';
 
 export type PermissionState = 'granted' | 'denied' | 'undetermined';

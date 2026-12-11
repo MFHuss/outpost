@@ -1,6 +1,18 @@
-// The decision behind push unregistration at sign-out, free of native modules so it
-// can be unit tested (mobile review MOB-3).
-import type { PushTokenResult } from './api';
+// The decisions behind push registration and unregistration, free of native modules
+// so they can be unit tested (mobile review MOB-3).
+
+export type PushTokenResult = 'ok' | 'unavailable' | 'refused' | 'failed';
+
+/** Maps the API's answer to the push token endpoints. */
+export function pushTokenResult(status: number, method: 'POST' | 'DELETE'): PushTokenResult {
+  if (status >= 200 && status < 300) return 'ok';
+  // POST 404: the endpoint is not deployed. DELETE 404: the API never had the token, which is fine.
+  if (status === 404) return method === 'POST' ? 'unavailable' : 'ok';
+  // 401 or 403: the API takes no requests from this session (a suspended or removed
+  // account). Trying again cannot help.
+  if (status === 401 || status === 403) return 'refused';
+  return 'failed';
+}
 
 /**
  * Whether to try the API again. Only a failure that might pass (network, 5xx) is

@@ -2,6 +2,7 @@
 // session's ID token attached, plus small helpers for TanStack Query.
 import { createApiClient, type ApiError } from '@outpost/api-client';
 import { config } from './config';
+import { pushTokenResult, type PushTokenResult } from './push-unregister';
 import { clearSession, getValidToken, hasSession } from './session';
 
 export const api = createApiClient({ baseUrl: config.apiUrl, getToken: getValidToken });
@@ -42,18 +43,6 @@ export function errorCode(error: unknown): string | undefined {
 export function errorKey(error: unknown): string {
   const code = errorCode(error);
   return code ? `errors.api.${code}` : 'errors.generic';
-}
-
-export type PushTokenResult = 'ok' | 'unavailable' | 'refused' | 'failed';
-
-function pushTokenResult(status: number, method: 'POST' | 'DELETE'): PushTokenResult {
-  if (status >= 200 && status < 300) return 'ok';
-  // POST 404: the endpoint is not deployed. DELETE 404: the API never had the token, which is fine.
-  if (status === 404) return method === 'POST' ? 'unavailable' : 'ok';
-  // 401 or 403: the API takes no requests from this session (a suspended or removed
-  // account). Trying again cannot help.
-  if (status === 401 || status === 403) return 'refused';
-  return 'failed';
 }
 
 export async function registerPushToken(
