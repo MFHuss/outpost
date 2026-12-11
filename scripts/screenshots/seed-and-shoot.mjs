@@ -229,7 +229,13 @@ try {
         throw new Error(`${name}: ended up at ${page.url()}`);
       }
       await page.evaluate(() => document.fonts.ready);
-      await page.screenshot({ path: `${OUT}/${name}-${scheme}.png`, fullPage: true });
+      // A full-page shot would leave the fixed tab bar in the middle of the page, so
+      // grow the viewport to the page height first and the bar sits at the bottom.
+      const height = await page.evaluate(() => document.documentElement.scrollHeight);
+      await page.setViewportSize({ width: 390, height });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${OUT}/${name}-${scheme}.png` });
+      await page.setViewportSize({ width: 390, height: 844 });
       console.log('shot', `${name}-${scheme}`);
     }
     await context.close();
