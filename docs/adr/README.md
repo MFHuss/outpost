@@ -42,3 +42,4 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0043](0043-alarms-and-on-call-routing.md) | Service alarms, routed to email and an on-call pager | Accepted |
 | [0044](0044-evidence-collection-and-repository-controls.md) | Evidence collection workflow and repository rules as code | Accepted |
 | [0045](0045-local-object-storage-seaweedfs.md) | Local object storage: SeaweedFS instead of MinIO | Proposed (refines 0018) |
+| [0046](0046-base-images-pinned-by-digest.md) | Base images pinned by digest, upgraded and trimmed at build | Proposed |
