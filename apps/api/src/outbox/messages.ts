@@ -143,6 +143,7 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'payments.capture': z.object({ paymentId: id }),
   'payments.cancel': z.object({ paymentId: id }),
   'payments.refund': z.object({ refundId: id }),
+  'payments.recover_transfer': z.object({ transferId: id }),
   'notifications.payment': z.object({ participationId: id, notice: z.enum(PAYMENT_NOTICES) }),
 };
 
