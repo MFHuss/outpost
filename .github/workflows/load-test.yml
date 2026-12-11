@@ -43,9 +43,9 @@ jobs:
       PORT: '3001'
       BASE_URL: http://127.0.0.1:3001
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -62,7 +62,7 @@ jobs:
           done
           echo "API did not start"; cat api.log; exit 1
       # UNVERIFIED: action name and major version (checked from memory, not from its README).
-      - uses: grafana/setup-k6-action@v1
+      - uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1.3.0
       - name: Run k6
         env:
           SCRIPTS: ${{ inputs.scripts || 'all' }}
@@ -84,7 +84,7 @@ jobs:
             echo "- \`$s\`: $([ -f results/$s.json ] && echo done || echo no summary)" >> "$GITHUB_STEP_SUMMARY"
           done
           exit $status
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: k6-results

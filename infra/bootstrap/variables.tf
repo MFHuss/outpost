@@ -47,3 +47,15 @@ variable "existing_oidc_provider_arn" {
   type        = string
   default     = null
 }
+
+variable "enable_account_security" {
+  description = "Create the CloudTrail trail and GuardDuty detector. Set false only if the AWS Organization already provides them."
+  type        = bool
+  default     = true
+}
+
+variable "security_alert_email" {
+  description = "Email for GuardDuty findings. null for none."
+  type        = string
+  default     = null
+}

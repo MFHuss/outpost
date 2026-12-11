@@ -55,6 +55,24 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_cloudwatch_log_group" {
+    defaults = {
+      arn = "arn:aws:logs:ca-west-1:123456789012:log-group:outpost-test"
+    }
+  }
+
+  mock_resource "aws_wafv2_web_acl" {
+    defaults = {
+      arn = "arn:aws:wafv2:ca-west-1:123456789012:regional/webacl/outpost-test/00000000-0000-0000-0000-000000000000"
+    }
+  }
+
+  mock_resource "aws_cloudfront_distribution" {
+    defaults = {
+      arn = "arn:aws:cloudfront::123456789012:distribution/E123456789"
+    }
+  }
+
   mock_resource "aws_lb" {
     defaults = {
       arn      = "arn:aws:elasticloadbalancing:ca-west-1:123456789012:loadbalancer/app/outpost-test/0123456789abcdef"
@@ -212,9 +230,53 @@ run "applies_and_wires_environment" {
     error_message = "The API policy must allow kms:Encrypt and kms:Decrypt limited to the sensitive_interests encryption context."
   }
 
+  # The worker reads private places for reminder emails, nothing else.
   assert {
-    condition     = !contains(flatten([for s in data.aws_iam_policy_document.worker.statement : tolist(s.actions)]), "kms:Decrypt")
-    error_message = "The worker must not be able to decrypt fields."
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.worker.statement :
+      !contains(tolist(s.actions), "kms:Encrypt") && alltrue([for c in s.condition : toset(c.values) == toset(["event_private_place"])])
+      if contains(tolist(s.actions), "kms:Decrypt")
+    ])
+    error_message = "The worker may only decrypt, and only private places."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.api.statement : anytrue([
+        for c in s.condition : contains(tolist(c.values), "event_private_place")
+      ])
+    ])
+    error_message = "The API must be able to encrypt private places (ADR 0023)."
+  }
+
+  # Key policy: the account manages the key but cannot use it.
+  assert {
+    condition = alltrue([
+      for a in jsondecode(local.fields_key_policy).Statement[0].Action :
+      !contains(["kms:*", "kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:CreateGrant"], a)
+    ])
+    error_message = "The account statement of the key policy must not allow using the key."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in slice(jsondecode(local.fields_key_policy).Statement, 1, 3) :
+      endswith(s.Condition.ArnEquals["aws:PrincipalArn"], "-task")
+    ])
+    error_message = "Only the task roles may use the field key."
+  }
+
+  # Every role carries the boundary (ADR 0025).
+  assert {
+    condition = alltrue([
+      for b in concat(
+        module.api.role_permissions_boundaries,
+        module.worker.role_permissions_boundaries,
+        module.migrate.role_permissions_boundaries,
+        [module.scheduler.role_permissions_boundary, module.network.flow_log_role_permissions_boundary],
+      ) : b == "arn:aws:iam::123456789012:policy/outpost-dev-workload-boundary"
+    ])
+    error_message = "A role is missing the permissions boundary."
   }
 }
 
@@ -299,5 +361,57 @@ run "map_tiles_on" {
   assert {
     condition     = output.map_style_url == module.map_tiles[0].style_url && aws_ssm_parameter.map_style_url[0].name == "/outpost/dev/config/NEXT_PUBLIC_MAP_STYLE_URL"
     error_message = "map_style_url and its SSM parameter are not wired."
+  }
+}
+
+# HTTPS is mandatory outside dev (security review INF-2, INF-7).
+run "prod_requires_a_certificate" {
+  command = plan
+
+  variables {
+    environment           = "prod"
+    cors_origins          = ["https://example.com"]
+    cognito_callback_urls = ["https://example.com/auth/callback"]
+  }
+
+  expect_failures = [var.certificate_arn, var.api_domain_name]
+}
+
+run "prod_rejects_plain_http_urls" {
+  command = plan
+
+  variables {
+    environment           = "prod"
+    certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
+    api_domain_name       = "api.example.com"
+    app_url               = "http://example.com"
+    cors_origins          = ["*"]
+    cognito_callback_urls = ["http://example.com/auth/callback"]
+    cognito_logout_urls   = ["http://example.com/"]
+  }
+
+  expect_failures = [var.app_url, var.cors_origins, var.cognito_callback_urls, var.cognito_logout_urls]
+}
+
+run "prod_with_https" {
+  command = apply
+
+  variables {
+    environment           = "prod"
+    certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
+    api_domain_name       = "api.example.com"
+    cors_origins          = ["https://example.com"]
+    cognito_callback_urls = ["https://example.com/auth/callback", "outpost://auth/callback"]
+    cognito_logout_urls   = ["https://example.com/"]
+  }
+
+  assert {
+    condition     = output.api_url == "https://api.example.com"
+    error_message = "The API URL should be https on the API domain."
+  }
+
+  assert {
+    condition     = length(module.waf) == 1
+    error_message = "WAF must be on by default outside dev."
   }
 }

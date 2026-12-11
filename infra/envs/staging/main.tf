@@ -5,19 +5,20 @@
 locals {
   environment = "staging"
 
-  # Fixed settings for this environment. staging and prod differ only here.
+  # Fixed settings for this environment. The same as prod apart from the
+  # network range, so that what passes here behaves the same there.
   settings = {
     vpc_cidr_block                 = "10.41.0.0/16"
     deletion_protection            = true
     force_destroy                  = false
     db_skip_final_snapshot         = false
-    db_backup_retention_days       = 7
+    db_backup_retention_days       = 14
     db_multi_az                    = false
-    secret_recovery_window_days    = 7
+    secret_recovery_window_days    = 30
     log_level                      = "info"
-    log_retention_days             = 30
+    log_retention_days             = 90
     enable_execute_command         = false
-    field_key_deletion_window_days = 7
+    field_key_deletion_window_days = 30
   }
 }
 
@@ -33,6 +34,7 @@ module "outpost" {
 
   cors_origins    = var.cors_origins
   certificate_arn = var.certificate_arn
+  api_domain_name = var.api_domain_name
   enable_waf      = var.enable_waf
 
   db_auth                = var.db_auth

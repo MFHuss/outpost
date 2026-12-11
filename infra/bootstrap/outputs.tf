@@ -17,7 +17,7 @@ output "backend_hcl" {
 }
 
 output "github_plan_role_arn" {
-  description = "Set as the repository variable AWS_PLAN_ROLE_ARN (per environment if accounts differ)."
+  description = "dev only (null elsewhere): set as the repository variable AWS_PLAN_ROLE_ARN."
   value       = module.github_oidc.plan_role_arn
 }
 
@@ -29,4 +29,9 @@ output "github_apply_role_arn" {
 output "github_oidc_provider_arn" {
   description = "GitHub OIDC provider ARN."
   value       = module.github_oidc.oidc_provider_arn
+}
+
+output "permissions_boundary_arn" {
+  description = "Boundary that every role in the environment carries."
+  value       = module.github_oidc.permissions_boundary_arn
 }

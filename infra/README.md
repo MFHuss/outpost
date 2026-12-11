@@ -25,7 +25,8 @@ infra/
     scheduler/          EventBridge Scheduler group and delivery role
     s3-media/           media bucket, CORS uploads, optional CloudFront
     map-tiles/          PMTiles map tiles on S3 + CloudFront (off by default)
-    github-oidc/        GitHub Actions OIDC provider and plan/apply roles
+    github-oidc/        GitHub Actions OIDC provider, CI roles, permissions boundary
+    account-security/   CloudTrail and GuardDuty (used by bootstrap)
   .tflint.hcl
 ```
 
@@ -49,12 +50,12 @@ The three environment roots are thin: each calls `modules/environment` and diffe
 
 ## First-time setup (once the AWS account exists)
 
-1. **AWS Organization and accounts.** In a new management account, create an AWS Organization and member accounts `outpost-dev` (and `outpost-staging`, `outpost-prod` when the [environment strategy](../docs/open-questions.md) says so). Turn on IAM Identity Center, create an administrator permission set, and require MFA. Organization-wide CloudTrail and GuardDuty are set up here too; they are not in these roots yet.
+1. **AWS Organization and accounts.** In a new management account, create an AWS Organization and member accounts `outpost-dev` (and `outpost-staging`, `outpost-prod` when the [environment strategy](../docs/open-questions.md) says so). Turn on IAM Identity Center, create an administrator permission set, and require MFA. Bootstrap turns on CloudTrail and GuardDuty per account; if you set them up organization-wide instead, set `enable_account_security = false`.
 2. **Check the region.** Cognito and EventBridge Scheduler were checked as available in ca-west-1 on 2026-09-29. SES, WAF and Rekognition are **UNVERIFIED** there. Photo uploads depend on Rekognition (`media_moderation = "rekognition"` is the only value the app accepts outside a developer machine), and Rekognition must be in the same region as the media bucket (UNVERIFIED). If a needed service is missing, use `region = "ca-central-1"` everywhere.
 3. **Bootstrap each account** with your Identity Center credentials, using local state for the first apply. Follow [bootstrap/README.md](bootstrap/README.md).
 4. **Migrate the bootstrap state** into the bucket it created (same README).
 5. **Configure GitHub.**
-   - Repository variables: `AWS_PLAN_ROLE_ARN`, `TF_STATE_BUCKET`, `AWS_REGION` (from the bootstrap outputs). The plan job in `.github/workflows/terraform.yml` stays skipped until `AWS_PLAN_ROLE_ARN` is set.
+   - Repository variables: `AWS_PLAN_ROLE_ARN`, `TF_STATE_BUCKET`, `AWS_REGION` (from the dev account's bootstrap outputs; only dev has a plan role). The plan job in `.github/workflows/terraform.yml` stays skipped until `AWS_PLAN_ROLE_ARN` is set.
    - Environments `dev`, `staging`, `prod`, each limited to `main`, with required reviewers on staging and prod, and `AWS_APPLY_ROLE_ARN` set on each.
    - Secret scanning and push protection on ([ADR 0015](../docs/adr/0015-public-repository.md)).
 6. **Apply dev** (desired counts stay 0, so no image is needed yet). See [envs/dev/README.md](envs/dev/README.md).
@@ -64,10 +65,38 @@ The three environment roots are thin: each calls `modules/environment` and diffe
    - set `image_tag` and apply, then run the command in the `migrate_run_task_command` output;
    - set `api_desired_count = 1` and `worker_desired_count = 1`, apply, then check `<api_url>/health`.
 9. **Later, as accounts and domains appear:**
-    - domain in Route 53 and an ACM certificate: set `certificate_arn` (the ALB then serves HTTPS and redirects HTTP);
+    - domain in Route 53 and an ACM certificate: set `certificate_arn` and `api_domain_name` (the ALB then serves HTTPS and redirects HTTP). Staging and prod will not plan without both;
     - SES identity verified: set `cognito_ses_email` (turns on email one-time codes), `email_from` (app email from the worker) and `ops_email` (where the worker sends report alerts; it needs `email_from`);
     - Google OAuth client or Apple developer account: store the secret in Secrets Manager under `outpost/<env>/idp/...` and set `google_identity_provider` / `apple_identity_provider`, plus `cognito_domain_prefix`;
-    - WAF verified in the region: `enable_waf = true`.
+    - WAF is on by default in staging and prod; `enable_waf = true` turns it on in dev.
+
+## Settings to make by hand
+
+Terraform and the workflows cannot set these. Tick them off when the accounts exist. GitHub menu names are UNVERIFIED.
+
+**GitHub, repository** (Settings)
+
+- [ ] Branches, ruleset for `main`: require a pull request and the `ci` and `terraform` checks; require review from Code Owners ([`.github/CODEOWNERS`](../.github/CODEOWNERS)). The only owner today is also the only author, and GitHub does not let you approve your own pull request, so either let admins bypass the rule or add a second owner first.
+- [ ] Actions, General: allow only actions pinned to a full commit SHA if the option is offered; set the default `GITHUB_TOKEN` to read-only.
+- [ ] Code security: secret scanning, push protection and Dependabot alerts on.
+
+**GitHub, environments** (Settings, Environments)
+
+- [ ] `dev`, `staging`, `prod`, each with deployment branches limited to `main`.
+- [ ] `prod` and `staging`: required reviewers; "Prevent self-review" once there is a second reviewer.
+- [ ] `AWS_APPLY_ROLE_ARN` on each environment.
+- [ ] Leave `AUTO_DEPLOY_ENVIRONMENT` as `dev` or unset. Never `prod`.
+- [ ] Never put a secret in the `TFVARS` variable: variables are not masked.
+
+**AWS, each account**
+
+- [ ] Root user: MFA on, no access keys. People sign in through IAM Identity Center with MFA.
+- [ ] Apply [bootstrap](bootstrap/README.md) with `security_alert_email` set, then confirm the subscription email.
+- [ ] GuardDuty and CloudTrail show as on in the console.
+- [ ] Check WAF exists in the region before the first staging or prod apply.
+- [ ] A budget alarm (not in Terraform yet).
+
+**First apply and deploy.** The apply policy and the permissions boundary have never met AWS. On `AccessDenied`, add the action in [modules/github-oidc](modules/github-oidc/README.md) and re-apply bootstrap. If GitHub's token cannot assume a role at all, check the `job_workflow_ref` condition first. After the first migrate run, check the master user can still sign in with its password ([ADR 0025](../docs/adr/0025-ci-roles-detection-and-database-roles.md#consequences)).
 
 ## Deploying
 
@@ -112,7 +141,7 @@ An environment variable overrides a repository variable with the same name, so `
 
 **Environments** (Settings, Environments): create `dev`, `staging` and `prod`.
 
-- Deployment branches: `main` only, on all three. The apply roles trust `repo:<owner>/<repo>:environment:<env>` tokens, so this rule is what limits applies to `main`.
+- Deployment branches: `main` only, on all three. The apply roles also require `deploy.yml` as it is on `main`, so this rule is a second lock.
 - Required reviewers on `staging` and `prod` (Fahad). The deploy job waits for approval before it gets AWS credentials. Optionally turn on "Prevent self-review" once there is a second reviewer.
 - Optionally a wait timer on `prod`.
 
@@ -133,7 +162,7 @@ An environment variable overrides a repository variable with the same name, so `
 | `COGNITO_DOMAIN` | the `cognito_hosted_domain` output (needs `cognito_domain_prefix`) |
 | `COGNITO_CLIENT_ID` | the `cognito_web_client_id` output |
 
-`APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. Until a certificate exists, `api_url` is plain HTTP; do not point a production web app at it.
+`APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. In dev without a certificate, `api_url` is plain HTTP.
 
 ### First deploy of an environment
 
@@ -165,7 +194,8 @@ Take a restore point: a manual RDS snapshot of `db_instance_identifier` plus a g
 | SQS, Scheduler, S3, CloudFront, Cognito (Essentials tier under its free threshold) at low volume | 0 to 10 |
 | KMS customer managed key for field encryption (about US$1 per key per month plus per-request charges, UNVERIFIED) | about 1 |
 | Rekognition image moderation, charged per image checked, one call per upload (per-image price UNVERIFIED) | 0 to 5 at early volume |
-| WAF (off by default) | 0, or about 10 when on |
+| WAF (on in staging and prod) | 0 in dev, about 10 when on |
+| GuardDuty, state KMS key, VPC flow logs | 3 to 10 |
 
 With `desired_count = 0` the Fargate line drops to zero; the ALB, RDS and IPv4 charges remain.
 
@@ -177,12 +207,12 @@ With `desired_count = 0` the Fargate line drops to zero; the ALB, RDS and IPv4 c
 
 - **App database role (ADR [0022](../docs/adr/0022-app-database-role-with-iam-auth.md), 2026-12-06).** The infrastructure side is built: IAM database authentication on RDS, `rds-db:connect`-scoped task roles for `outpost_app`, and a migrate task that creates the role. It stays off (`db_auth = "master"`) until the API signs in with IAM tokens (`DB_AUTH=iam`, `@aws-sdk/rds-signer`), which is an app change. Until then the API and worker run as the master user, whose RDS-managed password rotates (UNVERIFIED default: every 7 days) and is injected only at task start, so a rotation can break new connections until the next deploy.
 - **EMAIL_OTP needs SES.** Until `cognito_ses_email` is set, the user pool allows only `PASSWORD` as a first factor (see [modules/cognito](modules/cognito/README.md)).
-- **HTTP only** until a certificate exists. Do not send real tokens or personal data over it.
-- **CI role scope.** The apply role has `AdministratorAccess`, with deny rules that stop it changing the CI roles, the OIDC provider and the state bucket. It trusts only GitHub environments, so limiting apply to `main` relies on environment branch rules. The plan role has `ReadOnlyAccess`, which can also read S3 objects, including state. Both are candidates for narrowing once the resource set settles.
-- **Identity provider secrets in state.** The Google and Apple client secrets are read from Secrets Manager through data sources, so their values end up in Terraform state. The state bucket is encrypted and private; keep it that way.
+- **HTTP only in dev** until a certificate exists. Do not send real tokens or personal data over it. Staging and prod require HTTPS.
+- **CI role scope** (2026-12-11, [ADR 0025](../docs/adr/0025-ci-roles-detection-and-database-roles.md)). The apply role has scoped policies and every app role has a permissions boundary; untested against AWS. The dev plan role has `ReadOnlyAccess`, which can read dev state.
+- **Identity provider secrets in state.** The Google and Apple client secrets are read from Secrets Manager through data sources, so their values end up in Terraform state, which is KMS encrypted, private and has its reads recorded by CloudTrail.
 - **App egress** is limited to port 443 (anywhere) and 5432 (to the database). A vendor API on another port needs a new rule.
 - **One ECR repository per account.** Promoting the same image to staging and prod means pushing to each, or adding a shared registry later.
-- **Not built yet:** the image-resizing Lambda, the SES identity itself (app email and report alerts are wired through `email_from` and `ops_email`, but the sender must be verified by hand), Route 53 records, org-level CloudTrail and GuardDuty, and ALB/RDS alarms beyond the DLQ alarms.
+- **Not built yet:** the image-resizing Lambda, the SES identity itself (app email and report alerts are wired through `email_from` and `ops_email`, but the sender must be verified by hand), Route 53 records, AWS Config and Security Hub, ALB and CloudFront access logs, and ALB/RDS alarms beyond the DLQ alarms.
 
 ## Checking the code locally
 

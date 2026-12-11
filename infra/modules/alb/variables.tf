@@ -40,6 +40,12 @@ variable "certificate_arn" {
   default     = null
 }
 
+variable "domain_name" {
+  description = "Host name that points at the ALB and matches the certificate. Used for the url output."
+  type        = string
+  default     = null
+}
+
 variable "ssl_policy" {
   description = "TLS policy for the HTTPS listener."
   type        = string

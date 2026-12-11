@@ -15,7 +15,7 @@ output "zone_id" {
 
 output "url" {
   description = "Base URL of the API through the ALB."
-  value       = "${local.https_enabled ? "https" : "http"}://${aws_lb.this.dns_name}"
+  value       = "${local.https_enabled ? "https" : "http"}://${var.domain_name == null ? aws_lb.this.dns_name : var.domain_name}"
 }
 
 output "security_group_id" {

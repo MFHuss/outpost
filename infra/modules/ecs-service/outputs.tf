@@ -37,3 +37,8 @@ output "container_name" {
   description = "Name of the application container (for run-task overrides)."
   value       = var.container_name
 }
+
+output "role_permissions_boundaries" {
+  description = "Boundary on the execution and task roles."
+  value       = [aws_iam_role.execution.permissions_boundary, aws_iam_role.task.permissions_boundary]
+}

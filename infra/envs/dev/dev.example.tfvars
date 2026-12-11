@@ -41,7 +41,8 @@ cognito_logout_urls   = ["http://localhost:3000/"]
 # }
 
 # certificate_arn = "arn:aws:acm:ca-west-1:<account-id>:certificate/<id>"
-enable_waf = false
+# api_domain_name = "api-dev.example.com" # with certificate_arn
+# enable_waf      = true                  # off by default in dev
 
 # Own database role with IAM auth (ADR 0022). Keep "master" until the deployed
 # API supports DB_AUTH=iam and a migrate run has created the role.
