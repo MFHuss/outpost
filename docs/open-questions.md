@@ -11,11 +11,11 @@
 - [ ] "First-timer buddy": build it for the MVP or later?
 - [ ] **Human-rights lawyer review** of "only for" eligibility events. Questions listed in [identity-communities.md](product/identity-communities.md#legal-questions-for-the-human-rights-lawyer-before-any-only-for-launch). This blocks the eligibility feature, not the MVP.
 - [ ] Identity tag taxonomy: refine the draft list with a community advisory group of trusted hosts.
-- [ ] Mobile tabs: Home · Explore · ＋ · Plans · You. Confirm ([screen-inventory.md](product/screen-inventory.md)).
+- [x] Mobile tabs: Home · Explore · ＋ · Plans · You ([screen-inventory.md](product/screen-inventory.md)). Confirmed by Fahad on 2026-12-11.
 - [ ] Communities with their own payout account (money to the club, not a person): after the MVP? ([data-model.md](architecture/data-model.md#open-questions))
 - [ ] Track "no-show" for free events at all?
-- [ ] Event description limit: 2,000 characters?
-- [ ] Default for "Guests can invite friends": on for open events is proposed; confirm.
+- [x] Event description limit: 2,000 characters. Confirmed by Fahad on 2026-12-11.
+- [x] Default for "Guests can invite friends": on for open events. Confirmed by Fahad on 2026-12-11.
 
 ## Business and legal
 Tracked privately, outside this repository ([ADR 0015](adr/0015-public-repository.md)).
@@ -41,7 +41,7 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Go/no-go timing vs early payout.** Funds settle about 3 business days after capture, so with the default 48-hour go/no-go the early payout arrives after the event. Should event creation ask when the venue must be paid? ([payments.md](architecture/payments.md#payout-timing))
 - [ ] Founding hosts start with zero completed events, so none qualifies for early payout. Mark them trusted by hand?
 - [ ] **Founding-host release:** pull report, block and operator suspend into M3 so real events are not run without them? ([build-plan.md](build-plan.md#founding-host-release-proposed))
-- [ ] Scope cuts (crews, "open to plans", related communities, custom map tiles, Rive): confirm or reject. Until then `vision.md` stands.
+- [ ] Scope cuts: crews, "open to plans" and related communities **stay in the first build** (Fahad, 2026-12-11; all three are built). Custom map tiles are settled by [ADR 0024](adr/0024-self-hosted-map-tiles.md). Still open: Rive animations.
 - [ ] Rule for a capture that fails after an event is confirmed: confirm the proposal in [payments.md](architecture/payments.md#key-rules).
 - [ ] Redact the career-motive sentences in ADRs 0001 and 0005 before the first push?
 
@@ -54,10 +54,10 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Terraform review points** (updated 2026-12-11): the CI apply role is now scoped and app roles are bounded ([ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md), accepted 2026-12-11); Google and Apple client secrets still end up in Terraform state (accepted there); tasks run on ARM64 (Graviton); app egress is limited to ports 443 and 5432. Details in [infra/README.md](../infra/README.md).
 
 ## From building M2 (2026-09-30)
-- [ ] **Free events and the minimum.** The code treats a free event's minimum as a hope: it shows "12 spots left", never "happens if 2 more join", and there is no go/no-go. The data model allows an optional go/no-go for free events. Keep it this way for the MVP?
+- [x] **Free events and the minimum.** The code treats a free event's minimum as a hope: it shows "12 spots left", never "happens if 2 more join", and there is no go/no-go. The data model allows an optional go/no-go for free events. **Kept this way for the MVP** (Fahad, 2026-12-11).
 - [x] **Series edits.** Hosts can edit one date, pause the series, or change the time, length, title, description, venue, spots and tags of all upcoming dates from the manage page (5.12; all of it since 2026-12-06). Only the fields the host changed are sent. Enough for the MVP?
 - [ ] **Neighbourhood list.** The picker has 48 Calgary communities plus 5 broad areas, not the city's full register. Import the full list from the City of Calgary's open data?
-- [ ] **Attendee names.** Default attendance is "friends", so strangers see counts and friends see names (friendships exist since M4, 2026-09-30). Fine as the default?
+- [x] **Attendee names.** Default attendance is "friends", so strangers see counts and friends see names (friendships exist since M4, 2026-09-30). **Confirmed as the default** (Fahad, 2026-12-11).
 - [ ] **Community guidelines are a draft (2026-09-30).** `/help/guidelines` (screen 11.7) was written by the build to match what moderation does today (report reasons; warn, remove content, suspend). Fahad needs to review the wording before launch, and decide whether there is an appeal route (none is built) and whether serious cases are passed to police.
 - [ ] **Support contact (2026-09-30).** The help page (9.9) says no support email is set up yet and sends people to the Report link. Pick an address (it needs SES or a mailbox) before launch.
 - [ ] **Link-preview image font.** It uses the default font; loading the brand fonts needs the font files bundled. Low priority.
@@ -95,6 +95,7 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## Resolved
+- 2026-12-11: **Fahad settled six defaults as built** and accepted two more ADRs. Free events have no go/no-go; attendee names show to friends, and everyone else sees counts; "Guests can invite friends" is on for open events; event descriptions stop at 2,000 characters; the mobile tabs are Home, Explore, ＋, Plans and You; crews, "open to plans" and related communities stay in the first build. [ADR 0045](adr/0045-local-object-storage-seaweedfs.md) (SeaweedFS for local photo storage) and [ADR 0046](adr/0046-base-images-pinned-by-digest.md) (base images pinned by digest) are Accepted.
 - 2026-12-11: **Fahad accepted the ADRs built that day:** [0029](adr/0029-photo-checks-in-the-worker.md) (photo checks in the worker), [0030](adr/0030-paid-participation-model.md), [0031](adr/0031-payments-ledger.md) and [0034](adr/0034-payment-provider-interface.md) (payments), [0035](adr/0035-calgary-time-and-stale-time-zone-data.md) (Calgary time) and 0040 to 0044 (SOC 2 readiness, starting at [0040](adr/0040-soc2-readiness-programme.md)). With them: the API keeps ID tokens as bearers (OQ-8), and the prod recovery targets are 5 minutes RPO and 4 hours RTO (OQ-9 in the SOC 2 list). The payments service fee stays a 10% placeholder until the real fee is set.
 - 2026-12-11: **Alberta stays on UTC-6 all year.** Fahad confirmed it on 2026-12-11, and the tzdata release notes have it from 2026c ([NEWS](https://data.iana.org/time-zones/tzdb/NEWS), checked the same day). UNVERIFIED: release notes from Node, Apple, Google and browser vendors saying which of their versions carry it, and whether Vercel lets us pin a Node patch release. Handling, including devices with old data: [ADR 0035](adr/0035-calgary-time-and-stale-time-zone-data.md) (Proposed).
 - 2026-12-11: **Fahad accepted the open proposals.** ADRs 0016 to 0025 and 0027 are Accepted, and these questions are settled as built or as proposed:
