@@ -8,7 +8,7 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 
 ## Access rules
 
-- **public:** no token needed (`@Public()`). Webhooks and the sign-in helpers are public because they authenticate another way (a signature, an age check).
+- **public:** no token needed (`@Public()`). The public routes are the health probes, the city and tag lists (`GET /v1/cities`, `GET /v1/tags`: reference data), the age waitlist (`POST /v1/onboarding/age-waitlist`: for people refused at the 18+ check, who have no account), the payment webhook (authenticated by its signature) and the local sign-in helper.
 - **optional:** works signed out; a valid token for an active account is recognised so the page can show the viewer's own state (`@OptionalAuth()`). A bad or missing token means anonymous, never an error.
 - **signed in (active account):** the default. `AuthGuard` is global, so a route with no decorator needs a valid token and an `active` account. Accounts that are pending onboarding, suspended or deleted are refused.
 - **signed in, including people still onboarding:** `@AllowPendingOnboarding()`; only the age check and `GET /v1/me`.

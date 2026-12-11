@@ -7,7 +7,7 @@ The API and the worker write one JSON line per event with pino. Both use the sam
 ## Levels
 
 - **Level 50 and above means something is broken on our side.** The error alarm ([alarms.tf](../../infra/modules/environment/alarms.tf), `app_errors`) counts these lines and pages someone.
-- **Responses with status 400 to 499 log at warn (40).** An expired token, a refused staff action, a missing page, a rate limit or a bad request body is the caller's problem. A test (`apps/api/src/common/logging.spec.ts`) asserts that 401, 403, 404, 429 and malformed JSON log below 50 and a 500 logs at 50.
+- **Responses with status 400 to 499 log at warn (40).** An expired token, a refused staff action, a missing page, a rate limit or a bad request body is the caller's problem. A test (`apps/api/src/common/logging.spec.ts`) asserts that 401, 403, 404 and 429 log below 50 and a 500 logs at 50. A request body that is not valid JSON is rejected before the request logger runs and is not logged at all (checked in the same test: no line, at any level).
 - **5xx responses log at error (50).**
 - **Health checks are not logged.** `/health` and `/health/ready` are probed every few seconds by the load balancer. A failed readiness check writes one warn line (`Not ready`, with the reason) instead, so a database outage is seen by the healthy-hosts alarm and not by the error alarm.
 
@@ -25,20 +25,20 @@ A security event has a top-level `event` field, so a CloudWatch metric filter ca
 | `account.deleted` | info | A person's deletion has committed | `userId` |
 | `data.exported` | info | **Reserved.** Emitted by the data export job once SOC-APP-05 ships; nothing writes it yet | `userId` |
 
-`route` is the method and the route pattern (`GET /v1/admin/users`), never the URL with its query string. Events carry identifiers only: no email, name, token or request content. Role changes are also written to the audit log table, which stays the record of who did what ([SOC-APP-07](gaps.md) ships a copy of those rows to the logs).
+`route` is the method and the route pattern (`GET /v1/admin/users`), never the URL with its query string. Events carry identifiers only: no email, name, token or request content. Role changes are also written to the audit log table, which stays the record of who did what ([SOC-APP-07](gaps.md) ships a copy of those rows to the logs). `role.granted` and `role.revoked` come from the `grant-role` command. They reach CloudWatch only if the command runs as an ECS task in the API log group; no documented procedure says where operators run it. If it runs from a laptop, the audit table is the only durable record and the event is for the operator's terminal and any local capture.
 
-`authz.forbidden` is written only for role checks. The `account_suspended` and `onboarding_required` refusals from `AuthGuard` are ordinary 403 responses at warn and carry no event.
+`auth.token_invalid` is written only on routes that require a token. On an optional-auth route (the event page, explore, communities) a bad or expired token is treated as anonymous and writes no event: this is deliberate, so a stale tab does not look like a failed sign-in. `authz.forbidden` is written only for role checks. The `account_suspended` and `onboarding_required` refusals from `AuthGuard` are ordinary 403 responses at warn and carry no event.
 
 ### Adding alarms
 
-`infra/modules/environment/alarms.tf` already has a log metric filter on level 50 (`app_errors`). A filter on role changes follows the same shape with a different pattern, for example:
+`infra/modules/environment/alarms.tf` already has a log metric filter on level 50 (`app_errors`, pattern `{ $.level >= 50 }`). A filter on role changes follows the same shape with a different pattern. **UNVERIFIED and not applied:** this sample has not been run through `terraform validate` or against CloudWatch's filter syntax.
 
 ```hcl
 resource "aws_cloudwatch_log_metric_filter" "role_changes" {
   for_each       = local.app_log_groups
   name           = "${local.name}-${each.key}-role-changes"
   log_group_name = each.value
-  pattern        = "{ $.event = \"role.granted\" || $.event = \"role.revoked\" }"
+  pattern        = "{ ($.event = \"role.granted\") || ($.event = \"role.revoked\") }"
   metric_transformation {
     name      = "RoleChanges"
     namespace = local.metrics_ns
