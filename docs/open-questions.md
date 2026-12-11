@@ -92,6 +92,9 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [ ] **Service fee:** `PAYMENTS_SERVICE_FEE_BPS` defaults to 10% as a **placeholder**. Fahad said on 2026-12-11 to keep building on it for now. What is the real fee, and is there a minimum or cap?
 - [x] **Go/no-go default:** 48 hours before the start; hosts may pick 2 hours to 14 days before. Fahad said on 2026-12-11 to keep this for now.
 - [x] [ADR 0031](adr/0031-payments-ledger.md) (ledger accounts and postings) and [ADR 0034](adr/0034-payment-provider-interface.md) (provider interface, fake, stripe-mock) are accepted (2026-12-11).
+- [ ] **Capture that fails after go/no-go (assumption, 2026-12-11):** the event stays confirmed; that person loses the spot (status `capture_failed`), the spot goes to the waitlist, and the host is told about the shortfall. The alternative, re-checking the minimum, would cancel an event others already paid for.
+- [ ] **Short-notice decline (assumption):** when someone commits inside the hold window and the card is declined on the spot, the spot is given back straight away and they can try another card. An off-session failure (the three-day hold run) keeps the spot for 24 hours, or until go/no-go if sooner.
+- [ ] **Host cancelling after charges:** refused with `cancel_after_charge_unavailable` until refunds land (the next PR); then it refunds everyone in full.
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## Resolved

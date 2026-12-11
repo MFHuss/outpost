@@ -17,7 +17,16 @@ export type NotificationKind =
   | 'community_request'
   | 'community_approved'
   | 'after_event'
-  | 'warning';
+  | 'warning'
+  // Payments (M3)
+  | 'payment_hold_failed'
+  | 'payment_spot_released'
+  | 'payment_happening'
+  | 'payment_not_happening'
+  | 'payment_host_shortfall'
+  | 'payment_refunded'
+  | 'waitlist_offer'
+  | 'waitlist_offer_expired';
 
 export interface NotificationPayload {
   eventSlug?: string;

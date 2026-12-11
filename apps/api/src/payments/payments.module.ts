@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
 import { PaymentsCoreModule } from './payments-core.module.js';
+import { PaymentsController } from './payments.controller.js';
 import { WebhookInbox, WebhooksController } from './webhooks.js';
 
 /** The API side of payments (M3). */
 @Module({
   imports: [PaymentsCoreModule],
-  controllers: [WebhooksController],
+  controllers: [WebhooksController, PaymentsController],
   providers: [WebhookInbox],
 })
 export class PaymentsModule {}

@@ -52,7 +52,28 @@ export interface OutboxMessages {
 
   /** A verified provider webhook was stored in webhook_inbox (payments.md). */
   'payments.webhook_received': { inboxId: string };
+  /** A payment job is due (hold window, go/no-go, deadlines, payouts, reconciliation). */
+  'payments.job_due': { jobId: string };
+  /** Place a hold (or a charge) for a payments row, off-session. */
+  'payments.place_hold': { paymentId: string };
+  /** Capture a held payment (the event is confirmed). */
+  'payments.capture': { paymentId: string };
+  /** Cancel a hold (not happening, or the spot was given up before go/no-go). */
+  'payments.cancel': { paymentId: string };
+  /** Tell people about money: holds, outcomes, failures (screens 4.6 and 4.7). */
+  'notifications.payment': { participationId: string; notice: PaymentNotice };
 }
+
+export type PaymentNotice =
+  | 'hold_failed'
+  | 'hold_fix_expired'
+  | 'happening'
+  | 'not_happening'
+  | 'capture_failed'
+  | 'capture_failed_host'
+  | 'refunded'
+  | 'waitlist_offer'
+  | 'waitlist_offer_expired';
 
 export type OutboxMessageType = keyof OutboxMessages;
 

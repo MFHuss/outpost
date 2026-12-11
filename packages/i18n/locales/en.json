@@ -220,6 +220,11 @@
       "privateAddress": "Enter the street address.",
       "privateArea": "Pick the neighbourhood or a nearby landmark.",
       "privateNoRepeat": "An event at a private address can't repeat.",
+      "priceMin": "A paid spot costs at least $1.",
+      "priceMax": "The most a spot can cost is $1,000.",
+      "goNoGo": "Pick a decision time between 2 hours and 14 days before the start.",
+      "paidNoRepeat": "Paid events can't repeat yet. Make one event at a time.",
+      "paidNoApproval": "Paid events can't ask people to request a spot yet. Use open or link only.",
       "startsAt": "Pick a date and time.",
       "duration": "Pick how long it runs.",
       "spots": "Use a number of at least 1.",
@@ -376,6 +381,44 @@
     "reportFiled": {
       "subject": "New report: {{reason}} ({{target}})",
       "body": "Someone reported a {{target}} for {{reason}}."
+    },
+    "payment": {
+      "holdFailed": {
+        "subject": "Your card didn't go through: {{title}}",
+        "body": "We couldn't place the hold for {{title}}. Update your card by {{deadline}} to keep your spot. Nothing has been charged."
+      },
+      "spotReleased": {
+        "subject": "Your spot was released: {{title}}",
+        "body": "We couldn't place a hold on your card in time, so your spot for {{title}} was released. You weren't charged."
+      },
+      "happening": {
+        "subject": "It's happening: {{title}}",
+        "body": "Enough people are in, so {{title}} is on. Your card was charged {{amount}}."
+      },
+      "notHappening": {
+        "subject": "Not happening: {{title}}",
+        "body": "Not enough people joined {{title}} this time. Nobody was charged, and the hold on your card is released."
+      },
+      "captureFailed": {
+        "subject": "Your spot was released: {{title}}",
+        "body": "{{title}} is happening, but the charge on your card didn't go through, so your spot was released. You weren't charged."
+      },
+      "hostShortfall": {
+        "subject": "A payment didn't go through: {{title}}",
+        "body": "{{name}}'s card couldn't be charged for {{title}}, so their spot was released. If anyone is on the waitlist, we'll offer it to them."
+      },
+      "refunded": {
+        "subject": "Refund on its way: {{title}}",
+        "body": "We refunded {{refund}} for {{title}}. Banks usually take 5 to 10 business days to show it."
+      },
+      "waitlistOffer": {
+        "subject": "A spot opened: {{title}}",
+        "body": "A spot opened up for {{title}}. It's yours if you take it by {{offerUntil}}."
+      },
+      "waitlistExpired": {
+        "subject": "The spot went to the next person: {{title}}",
+        "body": "The offer for {{title}} ran out, so we offered the spot to the next person on the waitlist."
+      }
     }
   },
   "nav": {

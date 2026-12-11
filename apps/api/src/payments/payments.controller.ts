@@ -1,0 +1,208 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
+import { z } from 'zod';
+import { CurrentUser, Public } from '../auth/decorators.js';
+import { ZodBody } from '../common/zod-body.pipe.js';
+import { ENV, type Env } from '../config/env.js';
+import { ParticipationResultDto } from '../events/dto.js';
+import type { User } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { CardsService, type CardView } from './cards.js';
+import { PaidCommit } from './commit.js';
+import { PaymentEngine } from './engine.js';
+import { FakePaymentProvider } from './provider/fake.js';
+import { PAYMENT_PROVIDER, type PaymentProvider } from './provider/types.js';
+
+class PaymentsConfigDto {
+  @ApiProperty({ description: 'False when payments are off (no provider configured).' })
+  enabled!: boolean;
+  @ApiProperty({ enum: ['stripe', 'fake', 'none'] }) provider!: 'stripe' | 'fake' | 'none';
+  @ApiProperty({ description: "Outpost's fee, in basis points, added to the host's price." })
+  serviceFeeBps!: number;
+  @ApiProperty() currency!: string;
+}
+
+class SetupIntentDto {
+  @ApiProperty() setupIntentId!: string;
+  @ApiProperty({ description: 'For Stripe.js (confirmCardSetup) in the browser.' })
+  clientSecret!: string;
+  @ApiProperty({ enum: ['stripe', 'fake'] }) provider!: 'stripe' | 'fake';
+}
+
+class CardDto implements CardView {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ example: 'visa' }) brand!: string;
+  @ApiProperty({ example: '4242' }) last4!: string;
+  @ApiProperty() expMonth!: number;
+  @ApiProperty() expYear!: number;
+  @ApiProperty() isDefault!: boolean;
+}
+
+class ConfirmSetupBody {
+  @ApiProperty() setupIntentId!: string;
+}
+
+class FixCardBody {
+  @ApiProperty({ format: 'uuid' }) paymentMethodId!: string;
+}
+
+class FakeConfirmBody {
+  @ApiProperty() setupIntentId!: string;
+  @ApiPropertyOptional({
+    enum: ['visa', 'declined', 'insufficient_funds', 'authentication_required'],
+  })
+  card?: 'visa' | 'declined' | 'insufficient_funds' | 'authentication_required';
+}
+
+const confirmSchema = z.object({ setupIntentId: z.string().min(3).max(255) });
+const fixSchema = z.object({ paymentMethodId: z.uuid() });
+const fakeConfirmSchema = z.object({
+  setupIntentId: z.string().min(3).max(255),
+  card: z
+    .enum(['visa', 'declined', 'insufficient_funds', 'authentication_required'])
+    .default('visa'),
+});
+
+/** Saved cards (9.4), fixing a failed hold (4.7) and 3-D Secure follow-up (4.2). */
+@ApiTags('payments')
+@ApiBearerAuth()
+@Controller('v1')
+export class PaymentsController {
+  constructor(
+    @Inject(ENV) private readonly env: Env,
+    @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider | null,
+    private readonly cards: CardsService,
+    private readonly paid: PaidCommit,
+    private readonly engine: PaymentEngine,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  @Public()
+  @Get('payments/config')
+  @ApiOkResponse({ type: PaymentsConfigDto })
+  config(): PaymentsConfigDto {
+    return {
+      enabled: !!this.provider,
+      provider: this.provider?.name ?? 'none',
+      serviceFeeBps: this.env.PAYMENTS_SERVICE_FEE_BPS,
+      currency: 'CAD',
+    };
+  }
+
+  @Get('me/payment-methods')
+  @ApiOkResponse({ type: [CardDto] })
+  list(@CurrentUser() user: User) {
+    return this.cards.list(user);
+  }
+
+  @Post('me/payment-methods/setup')
+  @HttpCode(200)
+  @ApiOkResponse({ type: SetupIntentDto })
+  setup(@CurrentUser() user: User): Promise<SetupIntentDto> {
+    return this.cards.startSetup(user) as Promise<SetupIntentDto>;
+  }
+
+  @Post('me/payment-methods')
+  @HttpCode(200)
+  @ApiOkResponse({ type: CardDto })
+  confirm(@CurrentUser() user: User, @Body(new ZodBody(confirmSchema)) body: ConfirmSetupBody) {
+    return this.cards.confirm(user, body.setupIntentId);
+  }
+
+  @Post('me/payment-methods/:id/default')
+  @HttpCode(200)
+  @ApiOkResponse({ type: [CardDto] })
+  setDefault(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
+    return this.cards.setDefault(user, id);
+  }
+
+  @Delete('me/payment-methods/:id')
+  @ApiOkResponse({ type: [CardDto] })
+  remove(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
+    return this.cards.remove(user, id);
+  }
+
+  /** Screen 4.7: try a hold again with another (or the same, updated) card. */
+  @Post('events/:id/payment/fix')
+  @HttpCode(200)
+  @ApiOkResponse({ type: ParticipationResultDto })
+  fix(
+    @CurrentUser() user: User,
+    @Param('id', ParseUUIDPipe) eventId: string,
+    @Body(new ZodBody(fixSchema)) body: FixCardBody,
+  ) {
+    return this.paid.fixCard(user, eventId, body.paymentMethodId);
+  }
+
+  /** After 3-D Secure in the browser: read the payment again rather than wait for the webhook. */
+  @Post('payments/:id/refresh')
+  @HttpCode(200)
+  @ApiOkResponse({ type: ParticipationResultDto })
+  async refresh(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id },
+      include: { participation: true },
+    });
+    if (!payment || payment.participation.userId !== user.id) {
+      throw new ForbiddenException({ code: 'not_your_payment' });
+    }
+    await this.engine.refresh(id);
+    return this.paid.outcome(payment.participationId);
+  }
+
+  // -------------------------------------------------------------------------
+  // The fake provider's stand-in for Stripe.js. Only with PAYMENTS_PROVIDER=fake,
+  // which env validation allows only when APP_ENV=local.
+  // -------------------------------------------------------------------------
+
+  private fake(): FakePaymentProvider {
+    if (!(this.provider instanceof FakePaymentProvider)) {
+      throw new ForbiddenException({ code: 'fake_provider_only' });
+    }
+    return this.provider;
+  }
+
+  @Post('payments/fake/confirm-setup')
+  @HttpCode(200)
+  @ApiOkResponse({ type: CardDto })
+  async fakeConfirm(
+    @CurrentUser() user: User,
+    @Body(new ZodBody(fakeConfirmSchema)) body: FakeConfirmBody,
+  ) {
+    this.fake().confirmSetupIntent(body.setupIntentId, body.card ?? 'visa');
+    return this.cards.confirm(user, body.setupIntentId);
+  }
+
+  @Post('payments/:id/fake/complete-action')
+  @HttpCode(200)
+  @ApiOkResponse({ type: ParticipationResultDto })
+  async fakeCompleteAction(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id },
+      include: { participation: true },
+    });
+    if (!payment?.providerPaymentIntentId || payment.participation.userId !== user.id) {
+      throw new ForbiddenException({ code: 'not_your_payment' });
+    }
+    this.fake().completeAction(payment.providerPaymentIntentId);
+    await this.engine.refresh(id);
+    return this.paid.outcome(payment.participationId);
+  }
+}
