@@ -32,6 +32,7 @@ import { ApiRequestError } from '@/lib/api';
 import { config } from '@/lib/config';
 import { shortDateTime } from '@/lib/format';
 import { useCommunity, useRelatedCommunities, useSocialAction } from '@/lib/queries';
+import { safeExternalUrl } from '@/lib/safe-url';
 import { useSessionStatus } from '@/lib/session';
 import {
   deleteAnnouncement,
@@ -95,6 +96,7 @@ function Community({
   const friends = friendsLine(c.friendsInIt);
   const listVisible = memberListVisible(c.memberListVisibility, role);
   const pageUrl = `${config.webUrl.replace(/\/+$/, '')}/c/${encodeURIComponent(c.slug)}`;
+  const chatUrl = safeExternalUrl(c.chatLink);
 
   return (
     <Screen edges={['bottom']} refreshing={refreshing} onRefresh={onRefresh}>
@@ -166,12 +168,12 @@ function Community({
         </View>
       )}
 
-      {c.chatLink ? (
+      {chatUrl ? (
         <Button
           tone="secondary"
           label={t('community.chatOpen')}
           icon={<ChatsCircle size={22} color={colors.accent} />}
-          onPress={() => void Linking.openURL(c.chatLink!)}
+          onPress={() => void Linking.openURL(chatUrl)}
         />
       ) : null}
 
