@@ -8,7 +8,7 @@ import { Screen } from '@/components/screen';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { usePlans, type PlansTab } from '@/lib/queries';
-import { colors, radius, shadows, space } from '@/lib/theme';
+import { colors, radius, space, tapTarget } from '@/lib/theme';
 
 const TABS: PlansTab[] = ['going', 'hosting', 'past'];
 
@@ -62,19 +62,29 @@ export default function Plans() {
 }
 
 const styles = StyleSheet.create({
+  // Index tabs along the top of the list: the chosen one is paper, joined to the rule.
   tabs: {
     flexDirection: 'row',
-    gap: space[1],
-    padding: space[1],
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
+    gap: space[1] + 2,
+    paddingHorizontal: space[1],
+    borderBottomWidth: 2,
+    borderBottomColor: colors.borderStrong,
   },
   tab: {
     flex: 1,
-    minHeight: 40,
+    minHeight: tapTarget,
+    marginBottom: -2,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.pill,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    borderTopLeftRadius: radius.md,
+    borderTopRightRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
   },
-  tabOn: { backgroundColor: colors.surface, ...shadows.card },
+  tabOn: {
+    backgroundColor: colors.surface,
+    borderColor: colors.borderStrong,
+    borderBottomColor: colors.surface,
+  },
 });

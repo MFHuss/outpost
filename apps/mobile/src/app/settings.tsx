@@ -12,7 +12,7 @@ import { signOut } from '@/lib/auth';
 import { permissionState, requestAndRegister, type PermissionState } from '@/lib/push';
 import { PrivacyCards } from '@/components/privacy-cards';
 import { useMe, useSetEmailPref, useSettings } from '@/lib/queries';
-import { colors, radius, shadows, space } from '@/lib/theme';
+import { colors, handRadius, shadows, space } from '@/lib/theme';
 
 /** Keys match NOTIFICATION_KINDS in @outpost/validation and the worker's prefs, as on the web. */
 const PREFS: { key: string; label: MessageKey }[] = [
@@ -120,7 +120,7 @@ const styles = StyleSheet.create({
   card: {
     gap: space[3],
     padding: space[5],
-    borderRadius: radius.lg,
+    ...handRadius,
     backgroundColor: colors.surface,
     ...shadows.card,
   },

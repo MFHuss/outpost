@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     overflow: 'hidden',
   },
   option: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space[4] },
