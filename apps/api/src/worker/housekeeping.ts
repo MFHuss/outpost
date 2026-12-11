@@ -13,6 +13,7 @@ const DAY = 86_400_000;
  * Outbox rows that gave up after MAX_ATTEMPTS go after 30 days: they hold
  * payloads such as Cognito usernames (security review WRK-14). Each run logs how
  * many failed rows there are (`failedOutbox`), for an alarm on the log.
+ * Photos still `pending` after a day are rejected (security review WRK-8).
  */
 @Injectable()
 export class Housekeeping {
@@ -41,6 +42,13 @@ export class Housekeeping {
     if (failedOutbox) {
       this.logger.warn({ failedOutbox }, 'Outbox rows gave up and need a look');
     }
+
+    // Photos the worker never finished checking (moderation kept failing):
+    // rejected after a day, then swept with the others (WRK-8).
+    const stuck = await this.prisma.media.updateMany({
+      where: { moderationStatus: 'pending', updatedAt: { lt: ago(1) } },
+      data: { moderationStatus: 'rejected' },
+    });
 
     // Photos nobody finished uploading, and photos moderation turned down.
     const stale = await this.prisma.media.findMany({
@@ -72,6 +80,7 @@ export class Housekeeping {
         deliveries: deliveries.count,
         notifications: notifications.count,
         media: media.count,
+        stuckMedia: stuck.count,
       },
       'Housekeeping done',
     );

@@ -1,8 +1,10 @@
 import { DetectModerationLabelsCommand, RekognitionClient } from '@aws-sdk/client-rekognition';
 import { Inject, Injectable } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { MalformedImage, sniffImageType, stripMetadata } from './image-bytes.js';
 import { MEDIA_STORAGE, MediaStorage, uploadKey } from './storage.js';
 
 export interface ModerationVerdict {
@@ -10,20 +12,45 @@ export interface ModerationVerdict {
   labels: { name: string; confidence: number }[];
 }
 
-export interface ImageModerator {
-  check(bucket: string, key: string): Promise<ModerationVerdict>;
+/** The image to check: its bytes, and where the original sits in the bucket. */
+export interface ImageToCheck {
+  bytes: Uint8Array;
+  bucket: string;
+  key: string;
+  versionId?: string;
 }
 
-/** Top-level Rekognition categories that block an image (UNVERIFIED names, check the docs). */
-const BLOCKING = new Set([
-  'Explicit Nudity',
-  'Explicit',
-  'Violence',
-  'Visually Disturbing',
-  'Hate Symbols',
-  'Drugs',
+export interface ImageModerator {
+  check(image: ImageToCheck): Promise<ModerationVerdict>;
+}
+
+/**
+ * Top-level Rekognition categories that may pass: things an events app shows
+ * (a pub night, a beach volleyball game, a poker night). Any other label at or
+ * above MIN_CONFIDENCE blocks the image, including a name this list doesn't
+ * know (security review WRK-8: fail closed). Names are UNVERIFIED against the
+ * Rekognition taxonomy; an unknown name only ever rejects.
+ */
+const ALLOWED_CATEGORIES = new Set([
+  'Suggestive',
+  'Swimwear or Underwear',
+  'Alcohol',
+  'Alcoholic Beverages',
+  'Tobacco',
+  'Gambling',
+  'Rude Gestures',
 ]);
-const MIN_CONFIDENCE = 80;
+export const MIN_CONFIDENCE = 80;
+
+export function verdictFor(labels: ModerationVerdict['labels']): ModerationVerdict {
+  const blocked = labels.some(
+    (l) => l.confidence >= MIN_CONFIDENCE && !ALLOWED_CATEGORIES.has(l.name),
+  );
+  return { approved: !blocked, labels };
+}
+
+/** Rekognition takes image bytes up to 5 MB (UNVERIFIED); larger ones are read from S3. */
+const REKOGNITION_BYTES_MAX = 5 * 1024 * 1024;
 
 /** Amazon Rekognition content moderation (social-model.md). Availability in ca-west-1 is UNVERIFIED. */
 export class RekognitionModerator implements ImageModerator {
@@ -33,19 +60,24 @@ export class RekognitionModerator implements ImageModerator {
     this.client = new RekognitionClient({ region });
   }
 
-  async check(bucket: string, key: string): Promise<ModerationVerdict> {
+  async check(image: ImageToCheck): Promise<ModerationVerdict> {
     const res = await this.client.send(
       new DetectModerationLabelsCommand({
-        Image: { S3Object: { Bucket: bucket, Name: key } },
+        Image:
+          image.bytes.length <= REKOGNITION_BYTES_MAX
+            ? { Bytes: image.bytes }
+            : {
+                S3Object: { Bucket: image.bucket, Name: image.key, Version: image.versionId },
+              },
         MinConfidence: 50,
       }),
     );
-    const labels = (res.ModerationLabels ?? []).map((l) => ({
-      name: l.ParentName || l.Name || '',
-      confidence: l.Confidence ?? 0,
-    }));
-    const blocked = labels.some((l) => BLOCKING.has(l.name) && l.confidence >= MIN_CONFIDENCE);
-    return { approved: !blocked, labels };
+    return verdictFor(
+      (res.ModerationLabels ?? []).map((l) => ({
+        name: l.ParentName || l.Name || '',
+        confidence: l.Confidence ?? 0,
+      })),
+    );
   }
 }
 
@@ -64,7 +96,17 @@ export function createModerator(env: Env): ImageModerator {
     : new RekognitionModerator(env.AWS_REGION);
 }
 
-/** Worker side: checks an upload and publishes it, or rejects it. Safe to repeat. */
+/**
+ * Worker side: checks an upload and publishes it, or rejects it. Safe to
+ * repeat. In order (security review WRK-8):
+ * 1. read the uploaded bytes once;
+ * 2. the bytes must be the declared type (magic bytes, not the client's word);
+ * 3. strip camera and location metadata;
+ * 4. moderate those bytes;
+ * 5. write those same bytes to the public prefix.
+ * A row the worker never manages to finish stays `pending` and is rejected by
+ * housekeeping after a day.
+ */
 @Injectable()
 export class MediaModeration {
   constructor(
@@ -72,19 +114,53 @@ export class MediaModeration {
     @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage,
     @Inject(IMAGE_MODERATOR) private readonly moderator: ImageModerator,
     @Inject(ENV) private readonly env: Env,
-  ) {}
+    private readonly logger: PinoLogger,
+  ) {
+    logger.setContext(MediaModeration.name);
+  }
 
   async moderate(mediaId: string): Promise<void> {
     const media = await this.prisma.media.findUnique({ where: { id: mediaId } });
     if (!media || media.moderationStatus !== 'pending') return;
-    const verdict = await this.moderator.check(this.env.MEDIA_BUCKET, uploadKey(media.id));
-    if (verdict.approved) await this.storage.publish(media.id, media.mime);
-    else await this.storage.discardUpload(media.id);
+
+    const upload = await this.storage.readUpload(media.id);
+    if (!upload) return this.reject(media.id, 'upload_missing');
+    const type = sniffImageType(upload.bytes);
+    if (!type || type !== media.mime) return this.reject(media.id, 'type_mismatch');
+    let clean: Uint8Array;
+    try {
+      clean = stripMetadata(upload.bytes, type);
+    } catch (error) {
+      if (error instanceof MalformedImage) return this.reject(media.id, 'malformed');
+      throw error;
+    }
+
+    const verdict = await this.moderator.check({
+      bytes: clean,
+      bucket: this.env.MEDIA_BUCKET,
+      key: uploadKey(media.id),
+      versionId: upload.versionId,
+    });
+    if (verdict.approved) await this.storage.putPublic(media.id, media.mime, clean);
+    await this.storage.discardUpload(media.id);
     await this.prisma.media.update({
       where: { id: media.id },
       data: {
         moderationStatus: verdict.approved ? 'approved' : 'rejected',
+        byteSize: verdict.approved ? clean.length : media.byteSize,
         moderationLabels: verdict.labels as unknown as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  private async reject(mediaId: string, reason: string): Promise<void> {
+    this.logger.info({ mediaId, reason }, 'Upload rejected before moderation');
+    await this.storage.discardUpload(mediaId);
+    await this.prisma.media.update({
+      where: { id: mediaId },
+      data: {
+        moderationStatus: 'rejected',
+        moderationLabels: [{ name: reason, confidence: 100 }] as Prisma.InputJsonValue,
       },
     });
   }

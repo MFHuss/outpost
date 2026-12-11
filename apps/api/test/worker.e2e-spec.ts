@@ -23,6 +23,8 @@ const { OutboxRelay, MAX_ATTEMPTS } = await import('../src/worker/outbox-relay.j
 const { Dispatcher, MessageInProgress } = await import('../src/worker/dispatcher.js');
 const { Housekeeping } = await import('../src/worker/housekeeping.js');
 const { IDENTITY_ADMIN } = await import('../src/worker/identity-admin.js');
+const { MEDIA_STORAGE } = await import('../src/media/storage.js');
+const { IMAGE_MODERATOR } = await import('../src/media/moderation.js');
 import type { Envelope, OutboxMessages, OutboxMessageType } from '../src/outbox/messages.js';
 
 const DAY = 86_400_000;
@@ -40,6 +42,34 @@ class RecordingIdentityAdmin {
   }
 }
 
+/** The media bucket in memory. */
+class FakeBucket {
+  uploads = new Map<string, Uint8Array>();
+  published = new Map<string, Uint8Array>();
+  async readUpload(id: string) {
+    const bytes = this.uploads.get(id);
+    return bytes ? { bytes, versionId: 'v1' } : null;
+  }
+  async putPublic(id: string, _mime: string, bytes: Uint8Array) {
+    this.published.set(id, bytes);
+  }
+  async discardUpload(id: string) {
+    this.uploads.delete(id);
+  }
+  async deletePublic(id: string) {
+    this.published.delete(id);
+  }
+}
+
+/** Approves everything and remembers the bytes it was shown, by media id. */
+class RecordingModerator {
+  checked = new Map<string, Uint8Array>();
+  async check(image: { bytes: Uint8Array; key: string }) {
+    this.checked.set(image.key.replace('uploads/', ''), image.bytes);
+    return { approved: true, labels: [] };
+  }
+}
+
 describe('Worker correctness (e2e)', () => {
   let app: INestApplication;
   let worker: TestingModule;
@@ -48,6 +78,8 @@ describe('Worker correctness (e2e)', () => {
   let venueId: string;
   let tagId: string;
   const identity = new RecordingIdentityAdmin();
+  const bucket = new FakeBucket();
+  const moderator = new RecordingModerator();
   const server = () => app.getHttpServer();
 
   async function relay() {
@@ -132,6 +164,10 @@ describe('Worker correctness (e2e)', () => {
     worker = await Test.createTestingModule({ imports: [WorkerModule] })
       .overrideProvider(IDENTITY_ADMIN)
       .useValue(identity)
+      .overrideProvider(MEDIA_STORAGE)
+      .useValue(bucket)
+      .overrideProvider(IMAGE_MODERATOR)
+      .useValue(moderator)
       .compile();
     await worker.init();
     prisma = app.get(PrismaService);
@@ -319,5 +355,91 @@ describe('Worker correctness (e2e)', () => {
     expect(await prisma.outboxMessage.findUnique({ where: { id: old.id } })).toBeNull();
     expect(await prisma.outboxMessage.findUnique({ where: { id: recent.id } })).not.toBeNull();
     await prisma.outboxMessage.delete({ where: { id: recent.id } });
+  });
+
+  // WRK-8: media pipeline ------------------------------------------------------------
+
+  /** A JPEG's structure with an EXIF block that has a location in it. */
+  function jpegWithExif() {
+    const seg = (marker: number, body: string) => {
+      const b = [...Buffer.from(body, 'latin1')];
+      return [0xff, marker, (b.length + 2) >> 8, (b.length + 2) & 0xff, ...b];
+    };
+    return new Uint8Array([
+      0xff,
+      0xd8,
+      ...seg(0xe0, 'JFIF\0\x01\x01\0\0\x01\0\x01\0\0'),
+      ...seg(0xe1, 'Exif\0\0GPSLatitude 51.0447'),
+      ...seg(0xda, '\x01\x01\0\0\x3f\0'),
+      0x12,
+      0x34,
+      0xff,
+      0xd9,
+    ]);
+  }
+
+  async function pendingMedia(
+    ownerId: string,
+    mime: 'image/jpeg' | 'image/png',
+    bytes: Uint8Array,
+  ) {
+    const id = uuidv7();
+    await prisma.media.create({
+      data: {
+        id,
+        ownerId,
+        purpose: 'avatar',
+        mime,
+        byteSize: bytes.length,
+        s3Key: `uploads/${id}`,
+        moderationStatus: 'pending',
+      },
+    });
+    bucket.uploads.set(id, bytes);
+    return id;
+  }
+
+  it('WRK-8: a photo is published without its EXIF, as the exact bytes that were checked', async () => {
+    const owner = await person('Photo Owner');
+    const id = await pendingMedia(owner.id, 'image/jpeg', jpegWithExif());
+    await dispatcher.dispatch(envelope('platform.media_moderate', { mediaId: id }));
+    const media = await prisma.media.findUniqueOrThrow({ where: { id } });
+    expect(media.moderationStatus).toBe('approved');
+    const published = bucket.published.get(id)!;
+    expect(Buffer.from(published).toString('latin1')).not.toContain('GPSLatitude');
+    expect(published[0]).toBe(0xff);
+    expect(moderator.checked.get(id)).toEqual(published);
+    expect(bucket.uploads.has(id)).toBe(false);
+  });
+
+  it('WRK-8: a file that is not what it claims to be is rejected and never published', async () => {
+    const owner = await person('Wrong Type');
+    const fake = new Uint8Array(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
+    const id = await pendingMedia(owner.id, 'image/jpeg', fake);
+    await dispatcher.dispatch(envelope('platform.media_moderate', { mediaId: id }));
+    expect((await prisma.media.findUniqueOrThrow({ where: { id } })).moderationStatus).toBe(
+      'rejected',
+    );
+    expect(bucket.published.has(id)).toBe(false);
+    expect(moderator.checked.has(id)).toBe(false);
+  });
+
+  it('WRK-8: WebP is no longer accepted for upload', async () => {
+    const p = await person('WebP Uploader');
+    await request(server())
+      .post('/v1/media')
+      .set(p.auth)
+      .send({ purpose: 'avatar', contentType: 'image/webp', byteSize: 1000 })
+      .expect(400);
+  });
+
+  it('WRK-8: a photo stuck in moderation for a day is rejected', async () => {
+    const owner = await person('Stuck Photo');
+    const id = await pendingMedia(owner.id, 'image/jpeg', jpegWithExif());
+    await prisma.$executeRaw`UPDATE media SET updated_at = now() - interval '2 days' WHERE id = ${id}::uuid`;
+    await worker.get(Housekeeping).run();
+    expect((await prisma.media.findUniqueOrThrow({ where: { id } })).moderationStatus).toBe(
+      'rejected',
+    );
   });
 });
