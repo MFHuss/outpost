@@ -102,9 +102,16 @@ export class PaidEvents {
   }
 
   /**
-   * The host cancels (screen 5.11), called with the event row locked. Holds are
-   * released; anyone already charged gets everything back, the service fee
-   * included (payments.md, refund policy); the waitlist and its offers close.
+   * Every way a paid event ends early goes through here, in the transaction
+   * that sets it to `cancelled_by_host`: the host cancels (screen 5.11), a
+   * moderator removes the event, the host is suspended, or the host deletes
+   * their account. None of these is refused for payments, so this never
+   * throws. It takes the event's row lock itself (the lock every payment
+   * result is recorded under).
+   *
+   * Holds are released; anyone already charged gets everything back, the
+   * service fee included (payments.md, refund policy); the waitlist and its
+   * offers close.
    *
    * On a confirmed event some captures, or a late joiner's charge, may still be
    * on their way. Those people are released here like any other hold. A queued
@@ -112,8 +119,9 @@ export class PaidEvents {
    * (`PaymentEngine.capture`). One already at the provider is recorded when it
    * lands and refunded in full straight away (`Refunds.captureWithoutSpot`).
    */
-  async onCancelled(tx: Tx, event: Event) {
+  async onCancelled(tx: Tx, event: Pick<Event, 'id' | 'allInPriceCents'>) {
     if (event.allInPriceCents <= 0) return;
+    await tx.$queryRaw`SELECT id FROM events WHERE id = ${event.id}::uuid FOR UPDATE`;
     await this.jobs.cancelEvent(tx, event.id);
     await this.refunds.hostCancelled(tx, event.id);
     const people = await tx.participation.findMany({

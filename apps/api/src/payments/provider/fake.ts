@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { signPayload, verifySignature } from './signature.js';
 import {
   ProviderError,
+  type ProviderUnknownOutcome,
   type BalanceLine,
   type ConnectedAccount,
   type CustomerRef,
@@ -77,7 +78,7 @@ interface FakeState {
   idempotency: Map<string, { fingerprint: string; response: unknown }>;
   /** Webhook events not yet delivered. */
   outbox: ProviderEvent[];
-  failures: Map<FakeOperation, ProviderError[]>;
+  failures: Map<FakeOperation, (ProviderError | ProviderUnknownOutcome)[]>;
   crashes: Map<FakeOperation, number>;
   calls: { op: FakeOperation; idempotencyKey: string }[];
 }
@@ -146,8 +147,12 @@ export class FakePaymentProvider implements PaymentProvider {
     Object.assign(shared, freshState());
   }
 
-  /** The next call to `op` fails with this error, before taking effect. */
-  failNext(op: FakeOperation, error: ProviderError) {
+  /**
+   * The next call to `op` fails with this error, before taking effect. A
+   * `ProviderUnknownOutcome` stands for Stripe's "a request with this key is in
+   * progress": like Stripe, the fake does not store it against the key.
+   */
+  failNext(op: FakeOperation, error: ProviderError | ProviderUnknownOutcome) {
     const list = this.s.failures.get(op) ?? [];
     list.push(error);
     this.s.failures.set(op, list);

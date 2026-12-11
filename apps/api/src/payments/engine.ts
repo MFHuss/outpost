@@ -193,6 +193,9 @@ export class PaymentEngine {
       );
     } catch (error) {
       // The provider answered "no" (a removed card, say): a failed payment, not a crash.
+      // Anything else, an idempotency conflict included (`ProviderUnknownOutcome`:
+      // another copy of this message may be placing the hold right now), is
+      // thrown so the queue retries under the same key.
       if (!(error instanceof ProviderError)) throw error;
       result = { id: '', status: 'failed', amountCents: p.amountCents, failureCode: error.code };
     }
@@ -415,9 +418,16 @@ export class PaymentEngine {
    * confirmed, the person is going with the hold in place, and this is their
    * current payment. A capture message that arrives after any of that changed
    * (the host cancelled, the person left and came back on a new payment) charges
-   * nobody. Nothing changes those three between this check and the provider
-   * call: once an event is confirmed, a held spot moves only through the capture
-   * itself (`PaidEvents.onCancelled` and leaving both refuse until it is done).
+   * nobody. Leaving refuses while a capture is on its way, but a cancelled event
+   * (`PaidEvents.onCancelled`: the host, moderation or account deletion) and a
+   * deleted account (`PaidCommit.leaveOnAccountDeletion`) are never refused, so
+   * the spot can still go between this check and the provider call. A capture
+   * that lands after that is recorded as one with no spot behind it and
+   * refunded in full (`postCapture`, `Refunds.captureWithoutSpot`).
+   *
+   * An idempotency conflict (another copy of this message is capturing right
+   * now) is not a refusal: `ProviderUnknownOutcome` is let through and the
+   * queue retries under the same key.
    */
   async capture(paymentId: string): Promise<'captured' | 'failed' | 'skipped'> {
     const provider = this.requireProvider();
