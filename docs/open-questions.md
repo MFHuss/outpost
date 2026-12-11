@@ -79,6 +79,14 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
 - [ ] OQ-7: Fahad to make the GitHub and AWS settings in the [checklist](../infra/README.md#settings-to-make-by-hand) (environment rules, code owner review). The scoped apply role is accepted (2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Turn on required code owner review only when someone is around to approve PRs.
 - [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens? (2026-12-11: the web can send either, `API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md). Proposed and built: keep ID tokens, for the reason in [ADR 0016](adr/0016-web-session-handling.md): access tokens carry no email, which the first request needs. Mobile sends ID tokens too. Tests now pin the API verifier's checks (`apps/api/src/auth/token-verifier.spec.ts`). Needs Fahad's yes.)
 
+## From SOC 2 readiness (2026-12-11)
+Details in [compliance/](compliance/README.md) and the tickets in [compliance/gaps.md](compliance/gaps.md).
+- [ ] OQ-9: Confirm the RPO and RTO targets (prod: 5 minutes and 4 hours) in [ADR 0042](adr/0042-log-retention-immutability-and-backups.md).
+- [ ] OQ-10: Name the Security and Privacy Officer and the on-call channel; put the on-call webhook in Secrets Manager ([ADR 0043](adr/0043-alarms-and-on-call-routing.md)).
+- [ ] OQ-11: Apply the repository rulesets (`scripts/github/apply-rulesets.sh`) and set the evidence variables, including the age recipient, before the repository goes public ([ADR 0044](adr/0044-evidence-collection-and-repository-controls.md)).
+- [ ] OQ-12: Have the breach notification runbook and data retention periods checked by a privacy lawyer; the PIPEDA and Alberta PIPA facts in it are UNVERIFIED.
+- [ ] OQ-13: Target date for a SOC 2 Type I, and whether to use a compliance platform then.
+
 ## Resolved
 - 2026-12-11: **Fahad accepted the open proposals.** ADRs 0016 to 0025 and 0027 are Accepted, and these questions are settled as built or as proposed:
   - OQ-1: a self-declared date of birth is enough for the 18+ gate at launch, with no retry lockout. Revisit with legal review before any under-18 rollout.

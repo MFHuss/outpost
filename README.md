@@ -26,6 +26,7 @@ The launch market is **Calgary, Alberta**. It will ship on **web, iOS and Androi
 | Architecture | [docs/write-ups/architecture.md](docs/write-ups/architecture.md) | As built: system diagram and one request traced across every hop, with code links |
 | Testing | [load-tests/README.md](load-tests/README.md) | k6 scripts for Explore, the event page, Home and the join capacity race |
 | Decisions | [docs/adr/](docs/adr/) | Architecture Decision Records (one file per decision) |
+| Compliance | [docs/compliance/](docs/compliance/README.md) | SOC 2 readiness: control matrix, policies, vendor and risk registers, runbooks, gap tickets |
 | Tracking | [docs/build-plan.md](docs/build-plan.md) | Milestones M0–M5, setup checklist, what "done" means for each |
 | Tracking | [docs/open-questions.md](docs/open-questions.md) | Unresolved decisions |
 | Tracking | [docs/review-of-v1-spec.md](docs/review-of-v1-spec.md) | Issues found in the original spec, and whether each is resolved |
