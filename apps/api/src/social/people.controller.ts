@@ -1,3 +1,4 @@
+import { LimitPerHour, LimitPerMinute } from '../auth/throttle.js';
 import {
   Body,
   Controller,
@@ -85,6 +86,7 @@ export class PeopleController {
     return this.people.profile(user, username);
   }
 
+  @LimitPerMinute(30)
   @Post('people/:username/save')
   @HttpCode(200)
   @ApiOkResponse({ type: SaveResultDto })
@@ -138,6 +140,7 @@ export class PeopleController {
     return this.people.crews(user);
   }
 
+  @LimitPerHour(30)
   @Post('me/crews')
   @ApiOkResponse({ type: CrewDto })
   createCrew(

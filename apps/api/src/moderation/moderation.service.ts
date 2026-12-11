@@ -64,6 +64,17 @@ export class ModerationService {
     if (!(await this.targetExists(input.targetType, input.targetId))) {
       throw new NotFoundException({ code: 'report_target_not_found' });
     }
+    // One open report per person and target (T11, API-7): repeating it would only
+    // inflate the count moderators see.
+    const open = await this.prisma.report.findFirst({
+      where: {
+        reporterId: user.id,
+        targetType: input.targetType,
+        targetId: input.targetId,
+        status: { in: ['open', 'in_review'] },
+      },
+    });
+    if (open) return { id: open.id };
     const today = await this.prisma.report.count({
       where: { reporterId: user.id, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
     });

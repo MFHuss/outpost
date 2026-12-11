@@ -1,3 +1,4 @@
+import { LimitPerHour } from '../auth/throttle.js';
 import {
   BadRequestException,
   Body,
@@ -12,6 +13,8 @@ import {
   ParseUUIDPipe,
   Post,
   Get,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
@@ -31,6 +34,12 @@ import {
 import { MediaPurgeQueue } from './purge.js';
 
 const PURPOSES = ['avatar', 'event_cover', 'community_cover'] as const;
+
+/**
+ * Upload tickets a person may hold open at once (T11, API-7): each is a row and
+ * a presigned URL, and each finished upload is a paid moderation call.
+ */
+export const OPEN_UPLOADS_MAX = 10;
 
 const createUploadSchema = z.object({
   purpose: z.enum(PURPOSES),
@@ -86,6 +95,12 @@ export class MediaService {
     user: User,
     input: z.infer<typeof createUploadSchema>,
   ): Promise<UploadTicketDto> {
+    const open = await this.prisma.media.count({
+      where: { ownerId: user.id, moderationStatus: 'awaiting_upload' },
+    });
+    if (open >= OPEN_UPLOADS_MAX) {
+      throw new HttpException({ code: 'too_many_open_uploads' }, HttpStatus.TOO_MANY_REQUESTS);
+    }
     const media = await this.prisma.media.create({
       data: {
         ownerId: user.id,
@@ -161,6 +176,7 @@ export class MediaController {
   constructor(private readonly media: MediaService) {}
 
   /** Step 1 of an upload: get a URL to PUT the image to. */
+  @LimitPerHour(30)
   @Post()
   @ApiOkResponse({ type: UploadTicketDto })
   create(

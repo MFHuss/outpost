@@ -112,3 +112,39 @@ export class GooglePlacesProvider implements PlacesProvider {
     return this.toCandidate((await res.json()) as GooglePlace);
   }
 }
+
+/**
+ * Remembers recent searches, so typing the same thing again (or many people
+ * looking up the same hall) doesn't cost another paid Google call (T11,
+ * API-7). Per process, bounded, ten minutes. Details are not cached: a host
+ * picks a place once and it is stored as a venue.
+ */
+export class CachedPlacesProvider implements PlacesProvider {
+  readonly name: string;
+  private readonly cache = new Map<string, { at: number; result: PlaceCandidate[] }>();
+
+  constructor(
+    private readonly inner: PlacesProvider,
+    private readonly ttlMs = 10 * 60_000,
+    private readonly maxEntries = 500,
+    private readonly now: () => number = Date.now,
+  ) {
+    this.name = inner.name;
+  }
+
+  async search(query: string, near: { lat: number; lng: number }): Promise<PlaceCandidate[]> {
+    const key = `${query.trim().toLowerCase()}|${near.lat.toFixed(2)},${near.lng.toFixed(2)}`;
+    const hit = this.cache.get(key);
+    if (hit && this.now() - hit.at < this.ttlMs) return hit.result;
+    const result = await this.inner.search(query, near);
+    this.cache.delete(key);
+    this.cache.set(key, { at: this.now(), result });
+    // Map keeps insertion order: the first key is the oldest.
+    if (this.cache.size > this.maxEntries) this.cache.delete(this.cache.keys().next().value!);
+    return result;
+  }
+
+  details(placeId: string): Promise<PlaceCandidate | null> {
+    return this.inner.details(placeId);
+  }
+}
