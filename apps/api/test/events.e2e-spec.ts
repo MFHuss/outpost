@@ -101,6 +101,24 @@ describe('M2 events (e2e)', () => {
     return body as { id: string; slug: string; inviteLinkToken: string; seriesId: string | null };
   }
 
+  /**
+   * Runs due jobs until this event's are done. pollOnce takes the 50 oldest, and
+   * the second CI pass (as the app role) shares the database with the first.
+   */
+  async function runDueJobs(
+    poller: { pollOnce(now: Date): Promise<number> },
+    now: Date,
+    eventId: string,
+  ) {
+    for (let i = 0; i < 40; i++) {
+      await poller.pollOnce(now);
+      const left = await prisma.scheduledJob.count({
+        where: { eventId, status: 'scheduled', runAt: { lte: now } },
+      });
+      if (!left) return;
+    }
+  }
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
@@ -389,11 +407,11 @@ describe('M2 events (e2e)', () => {
     const poller = await worker.resolve(JobPoller);
     const row = await prisma.event.findUniqueOrThrow({ where: { id: event.id } });
     // Pretend it's 23 hours before the start: only the 24-hour reminder is due.
-    await poller.pollOnce(new Date(row.startsAt.getTime() - 23 * 3600_000));
+    await runDueJobs(poller, new Date(row.startsAt.getTime() - 23 * 3600_000), event.id);
     const inbox = await request(server()).get('/v1/notifications').set(guest);
     expect(inbox.body.items[0]).toMatchObject({ kind: 'reminder', payload: { when: '24h' } });
 
-    await poller.pollOnce(new Date(row.endsAt.getTime() + 60_000));
+    await runDueJobs(poller, new Date(row.endsAt.getTime() + 60_000), event.id);
     const done = await prisma.event.findUniqueOrThrow({ where: { id: event.id } });
     expect(done.status).toBe('completed');
     const past = await request(server()).get('/v1/me/plans').query({ tab: 'going' }).set(guest);

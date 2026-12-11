@@ -77,7 +77,7 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
 - [ ] OQ-5: Retention periods for what account deletion keeps. The list of kept tables (`ACCOUNT_DELETION_COVERAGE` in `apps/api/src/identity/account.ts`) was accepted on 2026-12-11; how long each is kept still needs deciding with the privacy policy.
 - [ ] OQ-6: WAF is on by default in staging and prod (accepted 2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Still to check: WAF exists in ca-west-1.
 - [ ] OQ-7: Fahad to make the GitHub and AWS settings in the [checklist](../infra/README.md#settings-to-make-by-hand) (environment rules, code owner review). The scoped apply role is accepted (2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Turn on required code owner review only when someone is around to approve PRs.
-- [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens? (2026-12-11: the web can send either, `API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md).)
+- [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens? (2026-12-11: the web can send either, `API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md). Proposed and built: keep ID tokens, for the reason in [ADR 0016](adr/0016-web-session-handling.md): access tokens carry no email, which the first request needs. Mobile sends ID tokens too. Tests now pin the API verifier's checks (`apps/api/src/auth/token-verifier.spec.ts`). Needs Fahad's yes.)
 
 ## Resolved
 - 2026-12-11: **Fahad accepted the open proposals.** ADRs 0016 to 0025 and 0027 are Accepted, and these questions are settled as built or as proposed:
@@ -85,7 +85,7 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
   - OQ-2: quiet attendees are hidden from other guests in the after-event list (the host still sees them).
   - OQ-3: a block covers everything: in either direction it hides the host's events in Explore and on community pages, returns a 404 for their event pages, refuses all joins and stops notifications between the two.
   - OQ-4: only admins suspend moderators; nobody suspends themselves or an admin.
-  - OQ-9: usernames are permanent after onboarding, with a reserved list (security ticket T20).
+  - OQ-9: usernames are permanent after onboarding, with a reserved list (security ticket T20); built 2026-12-11: `RESERVED_USERNAMES` in `packages/validation/src/onboarding.ts`, and a change gets a 409 `username_fixed`.
   - Private places ([ADR 0023](adr/0023-private-places.md)): the address is revealed once a spot is confirmed; private places are allowed for events open to strangers, with only the rough area public; recurring events and the mobile app don't offer them yet; the roughly 1 km area reveal from a nearby landmark is accepted as a known limit.
 - 2026-12-06: **the M4 social screens are built in the app**, not linked out to the web. Fahad approved; easy to undo ([ADR 0021](adr/0021-mobile-m4-screens-in-the-app.md), accepted 2026-12-11).
 - 2026-09-29: the two state machines are defined once, in `data-model.md`; go/no-go counts successful holds; a `user_roles` table is added ([data-model.md](architecture/data-model.md#state-machines)).

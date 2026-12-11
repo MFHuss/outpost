@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { singleLine } from './text.js';
 
 export const EVENT_TITLE_MAX = 80;
 /** 2,000 characters is the proposed limit (open-questions.md). */
@@ -36,6 +37,7 @@ export type PrivatePlaceInput = z.infer<typeof privatePlaceSchema>;
 const eventFields = {
   title: z
     .string()
+    .overwrite(singleLine)
     .trim()
     .min(3, 'errors.event.titleShort')
     .max(EVENT_TITLE_MAX, 'errors.event.titleLong'),

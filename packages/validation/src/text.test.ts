@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { eventInputSchema } from './events.js';
+import { profileSetupSchema } from './onboarding.js';
+import { singleLine } from './text.js';
+
+describe('singleLine (security review API-12)', () => {
+  it('turns control characters and line breaks into one space', () => {
+    expect(singleLine('Board\rgames\u0007 night\u2028 at  the hall\u001b[31m')).toBe(
+      'Board games night at the hall [31m',
+    );
+  });
+
+  it('keeps ordinary text, accents and emoji as they are', () => {
+    expect(singleLine('Café crawl, Kensington 🍰')).toBe('Café crawl, Kensington 🍰');
+  });
+});
+
+describe('one-line fields strip control characters', () => {
+  it('event titles', () => {
+    const title = eventInputSchema.shape.title.parse('Trivia\r\nnight ');
+    expect(title).toBe('Trivia night');
+  });
+
+  it('display names', () => {
+    const parsed = profileSetupSchema.parse({ displayName: 'Maya\u0000\r', username: 'maya_r' });
+    expect(parsed.displayName).toBe('Maya');
+  });
+});
+
+describe('usernames (security review API-14)', () => {
+  it('refuses names that could pass for staff', () => {
+    for (const username of ['admin', 'Outpost', 'support', 'outpost_team', 'moderator']) {
+      expect(profileSetupSchema.safeParse({ displayName: 'A', username }).success).toBe(false);
+    }
+  });
+
+  it('allows names that only contain a reserved word in the middle', () => {
+    expect(
+      profileSetupSchema.safeParse({ displayName: 'A', username: 'badminton_maya' }).success,
+    ).toBe(true);
+  });
+});

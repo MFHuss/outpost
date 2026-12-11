@@ -6,7 +6,7 @@ import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import { loadEnv } from './config/env.js';
-import { buildOpenApiDocument } from './openapi-document.js';
+import { buildOpenApiDocument, servesApiDocs } from './openapi-document.js';
 
 async function bootstrap() {
   const env = loadEnv();
@@ -16,7 +16,7 @@ async function bootstrap() {
   app.enableCors({ origin: env.CORS_ORIGINS });
   app.enableShutdownHooks();
 
-  if (env.APP_ENV !== 'prod') {
+  if (servesApiDocs(env.APP_ENV)) {
     SwaggerModule.setup('docs', app, buildOpenApiDocument(app));
   }
 

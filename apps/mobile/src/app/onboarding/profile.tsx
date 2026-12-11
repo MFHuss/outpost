@@ -37,6 +37,8 @@ export default function ProfileStep() {
       router.replace('/onboarding/area');
     } catch (e) {
       if (errorCode(e) === 'username_taken') setErrors({ username: t('errors.username.taken') });
+      else if (errorCode(e) === 'username_fixed')
+        setErrors({ username: t('errors.username.fixed') });
       else setError(t('errors.generic'));
     } finally {
       setPending(false);

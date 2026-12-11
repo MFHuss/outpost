@@ -192,7 +192,9 @@
       "tooShort": "Use at least 3 characters.",
       "tooLong": "Keep it to 24 characters.",
       "characters": "Use letters, numbers and single underscores.",
-      "taken": "Someone already has that username."
+      "taken": "Someone already has that username.",
+      "reserved": "That username is reserved. Try another.",
+      "fixed": "Your username can't be changed once it's set."
     },
     "email": {
       "invalid": "That doesn't look like an email address."

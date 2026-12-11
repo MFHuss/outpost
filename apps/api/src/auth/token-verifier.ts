@@ -1,4 +1,5 @@
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
+import type { Jwks } from 'aws-jwt-verify/jwk';
 import { SignJWT, jwtVerify } from 'jose';
 import type { Env } from '../config/env.js';
 
@@ -25,12 +26,17 @@ export const TOKEN_VERIFIER = Symbol('TOKEN_VERIFIER');
  * Verifies Cognito ID tokens against the user pool's JWKS (ADR 0004).
  * ID tokens are used because they carry the verified email the first request
  * needs to create the users row; the audience check ties them to our app client.
+ * Reviewed for the security review (API-9, OQ-8, 2026-12-11) and kept: see
+ * ADR 0016. Access tokens, other app clients, other pools, expired tokens and
+ * unverified emails are all refused (token-verifier.spec.ts).
  */
 export class CognitoTokenVerifier implements TokenVerifier {
   private readonly verifier;
 
-  constructor(userPoolId: string, clientId: string) {
+  /** `jwks` is for tests; in service the keys are fetched from the pool. */
+  constructor(userPoolId: string, clientId: string, jwks?: Jwks) {
     this.verifier = CognitoJwtVerifier.create({ userPoolId, clientId, tokenUse: 'id' });
+    if (jwks) this.verifier.cacheJwks(jwks);
   }
 
   async verify(token: string): Promise<VerifiedIdentity> {

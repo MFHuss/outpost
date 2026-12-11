@@ -1,3 +1,4 @@
+import { LimitPerHour, LimitPerMinute } from '../auth/throttle.js';
 import {
   Body,
   Controller,
@@ -67,11 +68,30 @@ export class CommunitiesController {
   @ApiQuery({ name: 'q', required: false, type: String })
   @ApiOkResponse({ type: [CommunitySummaryDto] })
   list(
-    @Query('tag') tag?: string,
-    @Query('q') q?: string,
+    // Strings only: a repeated ?q= is an array and is a 400 (API-12).
+    @Query(
+      'tag',
+      new ZodBody(
+        z
+          .string()
+          .transform((s) => s.slice(0, 60))
+          .optional(),
+      ),
+    )
+    tag?: string,
+    @Query(
+      'q',
+      new ZodBody(
+        z
+          .string()
+          .transform((s) => s.slice(0, 100))
+          .optional(),
+      ),
+    )
+    q?: string,
     @ViewerUser() user?: User,
   ): Promise<CommunitySummaryDto[]> {
-    return this.communities.list({ tag: tag?.slice(0, 60), q: q?.slice(0, 100) }, user);
+    return this.communities.list({ tag, q }, user);
   }
 
   @Get('mine')
@@ -88,6 +108,7 @@ export class CommunitiesController {
     return this.communities.hostedBy(user);
   }
 
+  @LimitPerHour(10)
   @Post()
   @ApiBearerAuth()
   @ApiOkResponse({ type: CommunityDetailDto })
@@ -131,6 +152,7 @@ export class CommunitiesController {
     return this.communities.members(slug, user);
   }
 
+  @LimitPerMinute(30)
   @Post(':slug/membership')
   @HttpCode(200)
   @ApiBearerAuth()
@@ -197,6 +219,7 @@ export class CommunitiesController {
     return this.communities.remove(user, slug, username);
   }
 
+  @LimitPerHour(20)
   @Post(':slug/announcements')
   @ApiBearerAuth()
   @ApiOkResponse({ type: CommunityDetailDto })
