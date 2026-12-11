@@ -83,7 +83,7 @@ Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decis
 - [ ] OQ-5: Which tables does account deletion keep, and for how long (reports, moderation actions, audit log, past hosted events)?
 - [ ] OQ-6: Turn on AWS WAF before launch, or accept the risk? (WAF in ca-west-1 is still unverified.)
 - [ ] OQ-7: Fahad to set and confirm the prod GitHub environment rules (main only, required reviewers) and the scope of the Terraform apply role. They are not in the code.
-- [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens?
+- [ ] OQ-8: Keep Cognito ID tokens as API bearers (and document it) or move to access tokens? (2026-12-11: the web can send either, `API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md).)
 - [ ] OQ-9: Are usernames permanent after onboarding, and which names are reserved?
 
 ## Resolved

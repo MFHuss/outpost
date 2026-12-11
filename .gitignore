@@ -67,6 +67,8 @@ Thumbs.db
 !.vscode/extensions.json
 .claude/settings.local.json
 apps/api/src/generated/
+# Copied from maplibre-gl at build time.
+apps/web/public/maplibre/
 next-env.d.ts
 .vale-out/
 apps/api/.mail/

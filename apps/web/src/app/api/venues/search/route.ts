@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { serverApi } from '@/lib/api';
+import { jsonBody, rejectCrossOrigin } from '@/lib/route-guard';
 
 /**
  * Same-origin route for the venue picker, which searches as you type in the
@@ -15,9 +16,13 @@ export async function GET(request: NextRequest) {
 
 /** Picking a result stores it as a venue and returns its id. */
 export async function POST(request: NextRequest) {
-  const { placeId } = (await request.json()) as { placeId?: string };
+  const refused = rejectCrossOrigin(request);
+  if (refused) return refused;
+  const placeId = (await jsonBody(request))?.placeId;
+  if (typeof placeId !== 'string' || !placeId) return NextResponse.json(null, { status: 400 });
+
   const api = await serverApi();
-  const { data, response } = await api.POST('/v1/venues', { body: { placeId: placeId ?? '' } });
+  const { data, response } = await api.POST('/v1/venues', { body: { placeId } });
   if (!data) return NextResponse.json(null, { status: response.status });
   return NextResponse.json(data);
 }

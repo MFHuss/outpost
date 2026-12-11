@@ -1,0 +1,52 @@
+import { z } from 'zod';
+
+function isLoopback(url: string): boolean {
+  const host = URL.canParse(url) ? new URL(url).hostname : '';
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+}
+
+const schema = z
+  .object({
+    API_URL: z.url(),
+    APP_URL: z.url(),
+    AUTH_MODE: z.enum(['local', 'cognito']),
+    COGNITO_DOMAIN: z.url().optional(),
+    COGNITO_CLIENT_ID: z.string().min(1).optional(),
+    // Needed to check the ID token's signature and issuer at sign-in.
+    COGNITO_USER_POOL_ID: z
+      .string()
+      .regex(/^[\w-]+_[0-9a-zA-Z]+$/)
+      .optional(),
+    API_TOKEN_USE: z.enum(['id', 'access']).default('id'),
+  })
+  .refine(
+    (e) =>
+      e.AUTH_MODE === 'local' ||
+      (e.COGNITO_DOMAIN && e.COGNITO_CLIENT_ID && e.COGNITO_USER_POOL_ID),
+    {
+      message:
+        'COGNITO_DOMAIN, COGNITO_CLIENT_ID and COGNITO_USER_POOL_ID are required when AUTH_MODE=cognito',
+    },
+  )
+  // Mirrors the API, which refuses local sign-in outside APP_ENV=local.
+  .refine((e) => e.AUTH_MODE !== 'local' || isLoopback(e.APP_URL), {
+    message: 'AUTH_MODE=local is only allowed when APP_URL is on localhost',
+  })
+  // An http APP_URL would silently drop Secure from the session cookies.
+  .refine((e) => e.APP_URL.startsWith('https://') || isLoopback(e.APP_URL), {
+    message: 'APP_URL must use https (http is allowed on localhost only)',
+  });
+
+export type WebEnv = z.infer<typeof schema>;
+
+export function parseEnv(source: Record<string, string | undefined>): WebEnv {
+  return schema.parse({
+    API_URL: source.API_URL,
+    APP_URL: source.APP_URL,
+    AUTH_MODE: source.AUTH_MODE,
+    COGNITO_DOMAIN: source.COGNITO_DOMAIN || undefined,
+    COGNITO_CLIENT_ID: source.COGNITO_CLIENT_ID || undefined,
+    COGNITO_USER_POOL_ID: source.COGNITO_USER_POOL_ID || undefined,
+    API_TOKEN_USE: source.API_TOKEN_USE || undefined,
+  });
+}

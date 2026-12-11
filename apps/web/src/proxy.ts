@@ -1,64 +1,96 @@
+import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
-import { refreshTokens } from './lib/cognito';
+import { refreshTokens, TokenEndpointError } from './lib/cognito';
+import { contentSecurityPolicy, HSTS } from './lib/csp';
 import {
-  ID_TOKEN_COOKIE,
-  idTokenCookie,
-  REFRESH_TOKEN_COOKIE,
+  cookieNames,
+  expiredCookie,
+  expiredSessionCookies,
+  isSecureUrl,
   secondsUntilExpiry,
+  tokenCookies,
 } from './lib/session';
+import { needsSession } from './lib/session-routes';
 
 /** Refresh a minute early so a token never expires mid-request. */
 const REFRESH_MARGIN_SECONDS = 60;
 
 /**
- * Signed-in areas. Keeps the ID token fresh using the refresh token, and sends
- * people without a session back to the welcome screen.
+ * Every request gets the security headers. Signed-in areas also keep the token
+ * fresh using the refresh token, and send people without a session back to the
+ * welcome screen.
  */
 export async function proxy(request: NextRequest) {
-  const idToken = request.cookies.get(ID_TOKEN_COOKIE)?.value;
-  if (idToken && secondsUntilExpiry(idToken) > REFRESH_MARGIN_SECONDS) {
-    return NextResponse.next();
-  }
+  const appUrl = process.env.APP_URL ?? '';
+  const csp = contentSecurityPolicy({
+    nonce: randomBytes(16).toString('base64'),
+    dev: process.env.NODE_ENV === 'development',
+    appUrl,
+    cognitoDomain: process.env.COGNITO_DOMAIN,
+    mediaOrigins: process.env.MEDIA_ORIGIN,
+    uploadOrigins: process.env.UPLOAD_ORIGIN,
+    mapStyleUrl: process.env.NEXT_PUBLIC_MAP_STYLE_URL,
+  });
 
-  const refreshToken = request.cookies.get(REFRESH_TOKEN_COOKIE)?.value;
-  const { COGNITO_DOMAIN, COGNITO_CLIENT_ID, APP_URL } = process.env;
-  if (refreshToken && COGNITO_DOMAIN && COGNITO_CLIENT_ID && APP_URL) {
+  const secured = (response: NextResponse) => {
+    response.headers.set('content-security-policy', csp);
+    if (isSecureUrl(appUrl)) response.headers.set('strict-transport-security', HSTS);
+    return response;
+  };
+  // Next.js reads the nonce from the CSP on the *request* and puts it on its
+  // scripts. The headers are copied when called, so cookies changed first are
+  // passed on to the render.
+  const carryOn = () => {
+    const headers = new Headers(request.headers);
+    headers.set('content-security-policy', csp);
+    return secured(NextResponse.next({ request: { headers } }));
+  };
+
+  if (!needsSession(request.nextUrl.pathname)) return carryOn();
+
+  const names = cookieNames(appUrl);
+  const apiTokenUse = process.env.API_TOKEN_USE;
+  const idToken = request.cookies.get(names.idToken)?.value;
+  const remaining = idToken ? secondsUntilExpiry(idToken) : 0;
+  const missingAccessToken = apiTokenUse === 'access' && !request.cookies.has(names.accessToken);
+  if (remaining > REFRESH_MARGIN_SECONDS && !missingAccessToken) return carryOn();
+
+  const refreshToken = request.cookies.get(names.refreshToken)?.value;
+  const { COGNITO_DOMAIN, COGNITO_CLIENT_ID } = process.env;
+  let refreshRefused = false;
+  if (refreshToken && COGNITO_DOMAIN && COGNITO_CLIENT_ID && appUrl) {
     try {
       const tokens = await refreshTokens({
         domain: COGNITO_DOMAIN,
         clientId: COGNITO_CLIENT_ID,
         refreshToken,
       });
-      const cookie = idTokenCookie(tokens.id_token, APP_URL);
-      // Make the new token visible to this render as well as later requests.
-      request.cookies.set(ID_TOKEN_COOKIE, tokens.id_token);
-      const response = NextResponse.next({ request });
-      response.cookies.set(cookie);
+      const fresh = tokenCookies(tokens, appUrl, apiTokenUse);
+      // Make the new tokens visible to this render as well as later requests.
+      for (const cookie of fresh) request.cookies.set(cookie.name, cookie.value);
+      const response = carryOn();
+      for (const cookie of fresh) response.cookies.set(cookie);
       return response;
-    } catch {
-      // Fall through: the refresh token is expired or revoked.
+    } catch (error) {
+      // 4xx: the refresh token is expired or revoked. Anything else may pass.
+      refreshRefused = error instanceof TokenEndpointError && error.status < 500;
     }
   }
 
-  if (idToken) return NextResponse.next(); // Local mode: let the API decide.
-  return NextResponse.redirect(new URL('/', request.url));
+  // Not refreshed, but the token we have still works for this request.
+  if (remaining > 0 && !refreshRefused) return carryOn();
+
+  // The session is over. Clear it, or the welcome page would send them back here.
+  const response = NextResponse.redirect(new URL('/', request.url), 303);
+  const dead = refreshRefused
+    ? expiredSessionCookies(appUrl)
+    : // Keep the refresh token: Cognito may only have been unreachable.
+      [names.idToken, names.accessToken].map((name) => expiredCookie(name, appUrl));
+  for (const cookie of dead) response.cookies.set(cookie);
+  return secured(response);
 }
 
 export const config = {
-  // Not /onboarding/not-yet: by then the account has been removed.
-  matcher: [
-    '/onboarding',
-    '/onboarding/(age|profile|area|interests|private-interests)',
-    '/home/:path*',
-    '/create/:path*',
-    '/plans/:path*',
-    '/notifications/:path*',
-    '/you/:path*',
-    '/e/:slug/(manage|edit)',
-    '/u/:path*',
-    // /c/:slug itself stays public (community pages), as do /explore and /help.
-    '/c/new',
-    '/c/:slug/(edit|members)',
-    '/admin/:path*',
-  ],
+  // Everything except build output, which is static and needs no policy.
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
 };

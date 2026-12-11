@@ -1,6 +1,5 @@
 'use server';
 
-import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import {
@@ -10,7 +9,7 @@ import {
   type CommunityInput,
 } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
-import { ID_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from '@/lib/session';
+import { endSession } from '@/lib/end-session';
 
 export interface Result {
   error?: string;
@@ -164,9 +163,7 @@ export async function deleteAccount(): Promise<Result> {
   const api = await serverApi();
   const { error, response } = await api.POST('/v1/me/delete-account', { body: { confirm: true } });
   if (!response.ok) return fail(error);
-  const jar = await cookies();
-  jar.delete(ID_TOKEN_COOKIE);
-  jar.delete(REFRESH_TOKEN_COOKIE);
+  await endSession();
   redirect('/');
 }
 

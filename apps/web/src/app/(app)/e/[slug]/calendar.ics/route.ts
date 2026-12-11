@@ -1,13 +1,17 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import { env } from '@/lib/env';
-import { ID_TOKEN_COOKIE } from '@/lib/session';
+import { isEventSlug } from '@/lib/filename';
+import { bearerToken } from '@/lib/session';
 
 /** "Add to calendar": forwards to the API with the session, so a hidden place is included for people who are in. */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const token = (await cookies()).get(ID_TOKEN_COOKIE)?.value;
-  const url = new URL(`/v1/events/by-slug/${encodeURIComponent(slug)}/calendar.ics`, env().API_URL);
+  // The slug goes into the download's file name, so only a real one gets through.
+  if (!isEventSlug(slug)) return new NextResponse(null, { status: 404 });
+  const { API_URL, APP_URL, API_TOKEN_USE } = env();
+  const token = bearerToken(await cookies(), APP_URL, API_TOKEN_USE);
+  const url = new URL(`/v1/events/by-slug/${slug}/calendar.ics`, API_URL);
   const invite = request.nextUrl.searchParams.get('invite');
   if (invite) url.searchParams.set('invite', invite);
   const res = await fetch(url, {

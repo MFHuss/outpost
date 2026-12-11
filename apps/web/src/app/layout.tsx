@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
 import { Bricolage_Grotesque, DM_Sans, Outfit } from 'next/font/google';
 import { t } from '@outpost/i18n';
 import './globals.css';
@@ -12,7 +13,10 @@ export const metadata: Metadata = {
   description: t('welcome.title'),
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // Every page renders per request: the CSP script nonce (proxy.ts) changes each
+  // time, and a prerendered page would have no nonce, so its scripts wouldn't run.
+  await connection();
   return (
     <html lang="en-CA" className={`${bricolage.variable} ${dmSans.variable} ${outfit.variable}`}>
       <body className="min-h-dvh">{children}</body>
