@@ -86,6 +86,12 @@ Details in [compliance/](compliance/README.md) and the tickets in [compliance/ga
 - [ ] OQ-12: Have the breach notification runbook and data retention periods checked by a privacy lawyer; the PIPEDA and Alberta PIPA facts in it are UNVERIFIED.
 - [ ] OQ-13: Target date for a SOC 2 Type I, and whether to use a compliance platform then.
 
+## From the mobile security review (2026-12-11)
+
+From [mobile-review-2026-12.md](security/mobile-review-2026-12.md#10-owner-decisions-needed).
+- [ ] OQ-14: What does a suspended person see in the app: a reason, or only that the account is suspended? Where do they appeal? (MOB-2, ticket SOC-APP-21)
+- [ ] OQ-15: What may a push notification show on a lock screen? Proposed: generic text for events with a sensitive-category tag, full text otherwise, and a later setting for generic previews. Also confirm that the app does not pin certificates (MOB-7, MOB-14, ticket SOC-APP-24).
+
 ## From building M3 payments (2026-12-11)
 Built while Fahad is travelling, so each open item below was built on the proposal already in the docs and recorded here as an **assumption**, easy to change.
 - [x] [ADR 0030](adr/0030-paid-participation-model.md) (paid participation model) is accepted (2026-12-11): payment state in its own column, fee added on top of the host's price, price and go/no-go fixed once published, payout account required to publish.

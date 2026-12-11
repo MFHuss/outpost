@@ -17,7 +17,7 @@ The iOS and Android app lives in `apps/mobile` (package `@outpost/mobile`). It f
 | Validation | the same zod schemas as the web and API (`@outpost/validation`) |
 | Auth | `expo-auth-session` (code flow with PKCE) and `expo-secure-store` |
 | Device features | `expo-notifications`, `expo-location` (on tap only), `expo-calendar` (system form), `@react-native-community/datetimepicker` |
-| Tests | Vitest for the pure helpers in `src/lib` (59 tests) |
+| Tests | Vitest for the pure helpers in `src/lib` (71 tests as of 2026-12-11) |
 
 ## Running it
 
@@ -100,7 +100,7 @@ Routing rules live in the root layout with Expo Router's `Stack.Protected`: the 
 1. The app builds an authorization request (code flow, PKCE S256, scopes `openid email profile`, optional `identity_provider=Google` or `SignInWithApple` for the buttons) and opens the managed login in the system browser session (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android).
 2. Cognito redirects to `outpost://auth/callback`. The app exchanges the code at `/oauth2/token` with the PKCE verifier.
 3. The ID token and refresh token go into `expo-secure-store` (Keychain on iOS, Keystore-backed storage on Android). The ID token goes to the API as `Authorization: Bearer`, as on the web.
-4. Before every request the app checks the ID token's `exp`; within five minutes of expiry it refreshes once (single-flight) with the refresh token. If refresh fails and the token has expired, the session is cleared. A `401` from the API also clears it.
+4. Before every request the app checks the ID token's `exp`; within five minutes of expiry it refreshes once (single-flight) with the refresh token. If refresh fails and the token has expired, the session is cleared. A `401` from the API also clears it. However the session ends, the in-memory query cache is dropped with it (`onSessionCleared` in `src/lib/session.ts`), so the next person to sign in on the phone never sees the last person's data (security finding MOB-1, [mobile review](../security/mobile-review-2026-12.md)).
 5. Sign-out removes this phone's push token from the API, revokes the refresh token at `/oauth2/revoke`, opens `/logout` with `logout_uri=outpost://auth/signed-out` so the managed login forgets the browser session, and clears local state.
 
 Known limits (UNVERIFIED): Expo Go uses its own `exp://` redirect, so Cognito sign-in needs a development build. Very large tokens can exceed what some Android versions store comfortably in SecureStore; Cognito tokens are expected to fit.

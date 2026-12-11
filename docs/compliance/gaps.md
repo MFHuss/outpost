@@ -95,10 +95,11 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 - **Do:** generate a table of method, path, auth mode (public, optional, signed-in, role) from the Nest router at test time and compare to a committed snapshot.
 - **Done when:** the snapshot is committed and fails on change. Rows: CC6.1, CC8.1.
 
-### SOC-APP-16 (P2): Mobile security review
+### SOC-APP-16 (P2, closed): Mobile security review
 - **Why:** the December security review did not cover `apps/mobile`.
 - **Do:** check token storage (secure store, not async storage), deep link handling for the auth callback, logging of personal data, certificate validation, push token handling and what is cached on the device; record findings like the December review.
 - **Done when:** a review document and tickets. Rows: CC6.1, CC6.7, CC4.1.
+- **Status (2026-12-11):** done in the pull request `claude/mobile-security-review`: [mobile-review-2026-12.md](../security/mobile-review-2026-12.md). No Critical or High findings; 3 Medium, 10 Low, 5 Info. Static review only: nothing was run on a device or simulator. Fixed in the same pull request with unit tests: MOB-1 (query cache cleared on every session end, not only sign-out) and MOB-4 (https-only check on community chat links). The rest are SOC-APP-21 to SOC-APP-24. **Closed 2026-12-11.**
 
 ### SOC-APP-17 (P1, with M3): Payments scope and fraud controls
 - **Why:** payments are being built now. SOC 2 does not cover card data, but PCI DSS does; using only Stripe-hosted fields keeps Outpost in the smallest self-assessment (SAQ A; UNVERIFIED).
@@ -116,6 +117,26 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 ### SOC-APP-20 (P2): Vercel configuration as evidence
 - **Do:** pin the web functions' region to the closest available to Calgary (Vercel region list UNVERIFIED; no Canadian region known), confirm Vercel's own Git deployments are off, record the project's environment variable names (not values) and team members in the access review, and decide whether to add a log drain with retention.
 - **Done when:** the settings are recorded in the vendor register and access review. Rows: CC6.2, CC9.2.
+
+### SOC-APP-21 (P1): Mobile session end on shared phones
+- **Why:** mobile review MOB-2 and MOB-3 ([mobile-review-2026-12.md](../security/mobile-review-2026-12.md)). A suspended person gets an endless retry screen with no sign-out, and a phone keeps receiving the last person's notifications when the push token DELETE fails at sign-out or the session ends without one.
+- **Do:** in `apps/mobile/src/app/(tabs)/_layout.tsx`, map a `me` error of `account_suspended` to a plain suspended screen with a sign-out button that runs `signOut` (copy needs OQ-14); in `src/lib/push.ts` keep the stored token when the DELETE fails and offer a retry; on every session end also stop the device side (for example `Notifications.unregisterForNotificationsAsync()`, so Expo reports `DeviceNotRegistered` and the worker deletes the row; UNVERIFIED) and let `registerIfPermitted` register again on the next sign-in; move the push token calls in `src/lib/api.ts` to the typed client (MOB-18).
+- **Done when:** unit tests for the error-to-screen mapping and the unregister decision; checked once on a development build. Rows: CC6.1, CC6.2, C1.1.
+
+### SOC-APP-22 (P1): Mobile release build guard rails
+- **Why:** mobile review MOB-5, MOB-10, MOB-11 and MOB-13. A release build silently falls back to local auth and accepts an `http://` API URL; permissions and backup rules are plugin defaults; raw error objects go to the system log; Keychain items are not limited to this device.
+- **Do:** outside `__DEV__`, refuse local mode and non-https API and web URLs with a clear failure screen (a pure helper next to `resolveApiUrl`); after the first `expo prebuild`, record the merged Android permissions and set an explicit `android.permissions` list, drop calendar permissions if the system form needs none, and confirm secure storage is excluded from backups; a release logger that drops error objects, plus a lint rule against bare `console`; `keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY` on secure store reads and writes. Add update code signing when EAS Update is introduced (MOB-15).
+- **Done when:** unit tests for the URL and auth-mode check and the logger; the prebuild findings written into [mobile.md](../architecture/mobile.md). Rows: CC6.1, CC6.7, CC6.8, C1.1.
+
+### SOC-APP-23 (P2): Mobile sign-in parity with the web
+- **Why:** mobile review MOB-6 and MOB-12. The web added an OIDC nonce and revokes the refresh token on the under-18 path (WEB-2, WEB-3); mobile does neither. Universal links will claim the whole web domain unless the association file narrows it.
+- **Do:** send a random nonce and check the ID token's `nonce` claim in `apps/mobile/src/lib/auth.ts`; revoke before clearing in `src/app/onboarding/age.tsx`; when the domain exists, serve `/.well-known/apple-app-site-association` from the web with `/e/*` only and pin it with a web test; consider an https redirect URI for Cognito once App Links and universal links verify.
+- **Done when:** unit tests for the nonce check; the association file test. Rows: CC6.1.
+
+### SOC-APP-24 (P2): What the phone shows outside the app
+- **Why:** mobile review MOB-7, MOB-8 and MOB-9. Lock screen banners carry event titles and names, including events with a sensitive-category tag; the private interests card appears in the app switcher and screenshots; pushes can be sent without an Expo access token.
+- **Do:** after OQ-15, send generic push text for events with a sensitive-category tag (`apps/api/src/worker/notifier.ts`); cover the screen when backgrounded and block capture on Android while the private interests card is shown; require `EXPO_ACCESS_TOKEN` in `apps/api/src/config/env.ts` when `APP_ENV` is staging or prod and turn on Expo's push security setting for the project (UNVERIFIED name).
+- **Done when:** a notifier test for the generic text, a config test for the token, and the screen cover checked on a development build. Rows: CC6.7, C1.1, P4.1.
 
 ## Infrastructure and CI tickets
 
