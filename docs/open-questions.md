@@ -98,6 +98,23 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [ ] **Service fee:** `PAYMENTS_SERVICE_FEE_BPS` defaults to 10% as a **placeholder**. Fahad said on 2026-12-11 to keep building on it for now. What is the real fee, and is there a minimum or cap?
 - [x] **Go/no-go default:** 48 hours before the start; hosts may pick 2 hours to 14 days before. Fahad said on 2026-12-11 to keep this for now.
 - [x] [ADR 0031](adr/0031-payments-ledger.md) (ledger accounts and postings) and [ADR 0034](adr/0034-payment-provider-interface.md) (provider interface, fake, stripe-mock) are accepted (2026-12-11).
+- [ ] **Capture that fails after go/no-go (assumption, 2026-12-11):** the event stays confirmed; that person loses the spot (status `capture_failed`), the spot goes to the waitlist, and the host is told about the shortfall. The alternative, re-checking the minimum, would cancel an event others already paid for.
+- [ ] **Short-notice decline (assumption):** when someone commits inside the hold window and the card is declined on the spot, the spot is given back straight away and they can try another card. An off-session failure (the three-day hold run) keeps the spot for 24 hours, or until go/no-go if sooner.
+- [ ] **Refund policy details (assumptions, 2026-12-11), from the draft table in payments.md:**
+  - the service fee is never refunded when the attendee cancels; the host cancelling refunds it;
+  - `half` is half the host's price, rounded down to the cent;
+  - `full_until_48h` gives the whole price until 48 hours before the start and nothing after;
+  - when several people cancel early, a refill pays the oldest cancellation first;
+  - someone who cancels early and is waiting for a refill gets the host's whole price back if the host then cancels.
+  - someone who cancels and then rejoins is charged again in full, service fee included; that charge counts as the refill of their own earlier spot, so the first payment's price comes back and its fee does not (added after the review of 2026-12-11);
+  - a charge that reaches the provider while the host is cancelling is refunded in full straight away, fee included.
+- [ ] **Waitlist offers (assumptions):** an offer lasts 2 hours, or until an hour before the start if that's sooner, and no offers are sent inside that last hour. An open offer holds the spot, so new joiners go on the list. A missed offer takes the person off the list. Waitlists exist for paid events only for now; free events still say "full".
+- [ ] **Reconciliation alarm:** the nightly job logs `payments_reconciliation_mismatch` ([ADR 0032](adr/0032-nightly-payments-reconciliation.md)); the CloudWatch metric filter and alarm on it still need adding in `infra/`.
+- [ ] **Payout assumptions ([ADR 0033](adr/0033-early-payout-implementation.md)):** "identity verified" is read as "Stripe enabled payouts"; any paid event the host cancelled after it confirmed blocks earned trust; founding hosts are trusted with `admin:trust-host`. Who should get it at launch?
+- [ ] **Disputes:** `charge.dispute.*` webhooks are not handled yet. A dispute after the final payout isn't recovered from the host. Proposal: record it, post `dispute`, and net the loss against the host's next payout the same way as a failed reversal.
+- [ ] **Deleting an account with paid commitments:** not handled specially yet. Proposal: refuse deletion while the person has a hold or a spot in a confirmed event that hasn't happened, and say why.
+- [ ] **Web card entry ([ADR 0036](adr/0036-card-entry-on-the-web.md)):** Stripe.js loads from js.stripe.com through our own loader; the CSP origins for its frames and API, and the shapes of the three calls we make, are UNVERIFIED until a browser run in test mode. Apple Pay and Google Pay wait for a registered domain.
+- [ ] **"Get the app" after a web commit (11.3):** left out for now, since the mobile app isn't out. Add it when M3b ships.
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)

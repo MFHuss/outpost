@@ -1,0 +1,177 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ENV, type Env } from '../config/env.js';
+import type { Event, RefundPolicy } from '../generated/prisma/client.js';
+import type { Tx } from '../prisma/prisma.service.js';
+import { PaymentEngine } from './engine.js';
+import { PaymentJobs } from './payment-jobs.js';
+import { Payouts } from './payouts.js';
+import { Refunds } from './refunds.js';
+import { allInPriceCents } from './pricing.js';
+import { GO_NO_GO_DEFAULT_HOURS, goNoGoAt, HOUR_MS } from './timeline.js';
+
+export interface PaidInput {
+  priceCents?: number;
+  refundPolicy?: RefundPolicy;
+  goNoGoHoursBefore?: number;
+  repeat?: string;
+  visibility?: string;
+}
+
+/**
+ * The paid-event rules the events module calls at create, edit, publish and
+ * cancel (ADR 0030). Kept here so EventsService only gains a line at each step.
+ */
+@Injectable()
+export class PaidEvents {
+  constructor(
+    @Inject(ENV) private readonly env: Env,
+    private readonly engine: PaymentEngine,
+    private readonly jobs: PaymentJobs,
+    private readonly refunds: Refunds,
+    private readonly payouts: Payouts,
+  ) {}
+
+  /** Columns for a new event (or a draft being edited). Free events get zeros. */
+  fields(input: PaidInput, startsAt: Date, current?: Event) {
+    const price = input.priceCents ?? current?.priceCents ?? 0;
+    if (price <= 0) {
+      return {
+        priceCents: 0,
+        feeBps: 0,
+        allInPriceCents: 0,
+        refundPolicy: 'none' as const,
+        goNoGoAt: null,
+      };
+    }
+    if (!this.engine.enabled) throw new ServiceUnavailableException({ code: 'payments_off' });
+    if (input.repeat && input.repeat !== 'none')
+      throw new BadRequestException({ code: 'paid_no_repeat' });
+    if ((input.visibility ?? current?.visibility) === 'approval') {
+      throw new BadRequestException({ code: 'paid_no_approval' });
+    }
+    const feeBps = current?.feeBps || this.env.PAYMENTS_SERVICE_FEE_BPS;
+    const hours =
+      input.goNoGoHoursBefore ??
+      (current?.goNoGoAt
+        ? Math.round((current.startsAt.getTime() - current.goNoGoAt.getTime()) / HOUR_MS)
+        : GO_NO_GO_DEFAULT_HOURS);
+    return {
+      priceCents: price,
+      feeBps,
+      allInPriceCents: allInPriceCents(price, feeBps),
+      refundPolicy: input.refundPolicy ?? current?.refundPolicy ?? 'none',
+      goNoGoAt: goNoGoAt(startsAt, hours),
+    };
+  }
+
+  /** Price, refund policy and timing are fixed once a paid event is published (ADR 0030). */
+  assertEditable(event: Event, input: PaidInput & { startsAt?: string; durationMinutes?: number }) {
+    if (event.status === 'draft') return;
+    const paid = event.allInPriceCents > 0;
+    const touchesTerms =
+      input.priceCents !== undefined ||
+      input.refundPolicy !== undefined ||
+      input.goNoGoHoursBefore !== undefined;
+    if (touchesTerms && (paid || (input.priceCents ?? 0) > 0)) {
+      throw new ConflictException({ code: 'paid_terms_locked' });
+    }
+    if (paid && input.startsAt) throw new ConflictException({ code: 'paid_terms_locked' });
+    if (paid && input.visibility === 'approval') {
+      throw new BadRequestException({ code: 'paid_no_approval' });
+    }
+  }
+
+  /** Publishing a paid event needs payments on and a host who can be paid (screen 5.4 links to 9.6). */
+  async assertPublishable(tx: Tx, event: Event) {
+    if (event.allInPriceCents <= 0) return;
+    if (!this.engine.enabled) throw new ServiceUnavailableException({ code: 'payments_off' });
+    const account = await tx.paymentAccount.findUnique({ where: { userId: event.hostUserId } });
+    if (!account?.payoutsEnabled) throw new ConflictException({ code: 'payout_account_required' });
+    if (!event.goNoGoAt || event.goNoGoAt.getTime() <= Date.now() + 60_000) {
+      throw new BadRequestException({ code: 'go_no_go_passed' });
+    }
+  }
+
+  async onPublished(tx: Tx, event: Event) {
+    if (event.allInPriceCents <= 0 || !event.goNoGoAt) return;
+    await this.jobs.scheduleEvent(tx, { id: event.id, goNoGoAt: event.goNoGoAt });
+  }
+
+  /**
+   * Every way a paid event ends early goes through here, in the transaction
+   * that sets it to `cancelled_by_host`: the host cancels (screen 5.11), a
+   * moderator removes the event, the host is suspended, or the host deletes
+   * their account. None of these is refused for payments, so this never
+   * throws. It takes the event's row lock itself (the lock every payment
+   * result is recorded under).
+   *
+   * Holds are released; anyone already charged gets everything back, the
+   * service fee included (payments.md, refund policy); the waitlist and its
+   * offers close.
+   *
+   * On a confirmed event some captures, or a late joiner's charge, may still be
+   * on their way. Those people are released here like any other hold. A queued
+   * capture then finds the event cancelled and charges nobody
+   * (`PaymentEngine.capture`). One already at the provider is recorded when it
+   * lands and refunded in full straight away (`Refunds.captureWithoutSpot`).
+   */
+  async onCancelled(tx: Tx, event: Pick<Event, 'id' | 'allInPriceCents'>) {
+    if (event.allInPriceCents <= 0) return;
+    await tx.$queryRaw`SELECT id FROM events WHERE id = ${event.id}::uuid FOR UPDATE`;
+    await this.jobs.cancelEvent(tx, event.id);
+    await this.refunds.hostCancelled(tx, event.id);
+    await this.payouts.onHostCancelled(tx, event.id);
+    const people = await tx.participation.findMany({
+      where: {
+        eventId: event.id,
+        paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
+        status: 'going',
+      },
+    });
+    for (const p of people) await this.engine.release(tx, p.id, { freeSpot: false });
+    const waiting = await tx.participation.findMany({
+      where: { eventId: event.id, status: 'waitlisted' },
+    });
+    for (const p of waiting) {
+      await this.jobs.cancel(tx, 'pay_offer_expiry', p.id);
+      await tx.participation.update({
+        where: { id: p.id },
+        data: { status: 'cancelled', cancelledAt: new Date(), offerExpiresAt: null },
+      });
+    }
+  }
+
+  /** Screen 5.11: who would be refunded, and how much, if the host cancels now. */
+  async cancelImpact(tx: Tx, eventId: string) {
+    // Each person's current payment, as `Refunds.hostCancelled` refunds them.
+    const going = await tx.participation.findMany({
+      where: { eventId, status: 'going', paymentState: 'captured' },
+      include: {
+        payments: {
+          orderBy: { attempt: 'desc' },
+          take: 1,
+          include: { refunds: { where: { status: { in: ['pending', 'succeeded'] } } } },
+        },
+      },
+    });
+    const charged = going.flatMap((g) => g.payments).filter((p) => p.status === 'captured');
+    const refundCents = charged.reduce(
+      (s, p) => s + p.amountCents - p.refunds.reduce((r, x) => r + x.amountCents, 0),
+      0,
+    );
+    const released = await tx.participation.count({
+      where: {
+        eventId,
+        status: 'going',
+        paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
+      },
+    });
+    return { refunded: charged.length, refundCents, released };
+  }
+}

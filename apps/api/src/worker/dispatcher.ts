@@ -3,6 +3,8 @@ import { SeriesMaterializer } from '../events/series-materializer.js';
 import { MediaModeration } from '../media/moderation.js';
 import { MediaPurger } from '../media/purge.js';
 import type { Envelope, OutboxMessages, OutboxMessageType } from '../outbox/messages.js';
+import { PaymentNotices } from '../payments/notices.js';
+import { PaymentsWorker } from '../payments/payments-worker.js';
 import { WebhookProcessor } from '../payments/webhooks.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { IdentityRemoval } from './identity-admin.js';
@@ -47,6 +49,8 @@ export class Dispatcher {
     media: MediaModeration,
     purger: MediaPurger,
     webhooks: WebhookProcessor,
+    payments: PaymentsWorker,
+    paymentNotices: PaymentNotices,
   ) {
     this.handlers = {
       'identity.user_rejected_underage': (payload) => identity.remove('underage', payload),
@@ -75,6 +79,14 @@ export class Dispatcher {
       'notifications.report_filed': ({ reportId }) => notifier.reportFiled(reportId),
       'notifications.warning': ({ userId }) => notifier.warning(userId),
       'payments.webhook_received': ({ inboxId }) => webhooks.process(inboxId),
+      'payments.job_due': ({ jobId }) => payments.jobDue(jobId),
+      'payments.place_hold': ({ paymentId }) => payments.placeHold(paymentId),
+      'payments.capture': ({ paymentId }) => payments.capture(paymentId),
+      'payments.cancel': ({ paymentId }) => payments.cancel(paymentId),
+      'payments.refund': ({ refundId }) => payments.refund(refundId),
+      'payments.recover_transfer': ({ transferId }) => payments.recoverTransfer(transferId),
+      'notifications.payment': ({ participationId, notice }) =>
+        paymentNotices.send(participationId, notice),
     };
   }
 

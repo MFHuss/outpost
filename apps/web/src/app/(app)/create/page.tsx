@@ -1,5 +1,6 @@
 import { t } from '@outpost/i18n';
 import { serverApi } from '@/lib/api';
+import { paymentsSetup } from '@/lib/payments';
 import { createEvent } from './actions';
 import { EventForm } from './event-form';
 import { preselectedCommunity } from './preselect';
@@ -15,9 +16,10 @@ export default async function CreatePage({
 }) {
   const { community } = await searchParams;
   const api = await serverApi();
-  const [{ data: tags }, { data: hosting }] = await Promise.all([
+  const [{ data: tags }, { data: hosting }, payments] = await Promise.all([
     api.GET('/v1/tags'),
     api.GET('/v1/communities/hosting'),
+    paymentsSetup(api),
   ]);
   const communities = (hosting ?? []).map((c) => ({ id: c.id, name: c.name }));
   return (
@@ -27,6 +29,7 @@ export default async function CreatePage({
         mode="create"
         tags={tags ?? []}
         communities={communities}
+        payments={payments}
         action={createEvent.bind(null, 'draft')}
         publishAction={createEvent.bind(null, 'publish')}
         initial={{
@@ -48,6 +51,9 @@ export default async function CreatePage({
           cover: null,
           communityId: preselectedCommunity(community, communities),
           guestsCanInvite: true,
+          price: '',
+          refundPolicy: 'full_until_48h',
+          goNoGoHoursBefore: 48,
         }}
       />
     </div>

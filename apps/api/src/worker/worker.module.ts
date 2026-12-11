@@ -35,6 +35,10 @@ import { InProcessPublisher, PUBLISHER, SqsPublisher } from './publisher.js';
 import { workerBackends } from './backends.js';
 import { PaymentsCoreModule } from '../payments/payments-core.module.js';
 import { WebhookProcessor } from '../payments/webhooks.js';
+import { PaymentNotices } from '../payments/notices.js';
+import { PaymentWebhooks } from '../payments/payment-webhooks.js';
+import { PaymentsWorker } from '../payments/payments-worker.js';
+import { Reconciliation } from '../payments/reconciliation.js';
 
 const env = loadEnv();
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
@@ -87,6 +91,10 @@ export function usesSqs(env: Env): boolean {
   providers: [
     Housekeeping,
     WebhookProcessor,
+    PaymentWebhooks,
+    PaymentsWorker,
+    Reconciliation,
+    PaymentNotices,
     MediaModeration,
     MediaPurger,
     {

@@ -1,0 +1,562 @@
+import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
+import { v7 as uuidv7 } from 'uuid';
+import type { Payment } from '../generated/prisma/client.js';
+import type { PaymentNotice } from '../outbox/messages.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import { capturePosting, Ledger, processingFeePosting } from './ledger.js';
+import { PaymentJobs } from './payment-jobs.js';
+import {
+  PAYMENT_PROVIDER,
+  ProviderError,
+  type PaymentIntentResult,
+  type PaymentProvider,
+} from './provider/types.js';
+import { holdFixDeadline } from './timeline.js';
+import { nextPaymentStatus, type PaymentStatus } from './transitions.js';
+
+/** Payment rows whose PaymentIntent may still need cancelling when a spot goes. */
+export const OPEN_PAYMENT: PaymentStatus[] = ['pending', 'requires_action', 'held'];
+
+/** A hold (capture later) or a charge (joining a confirmed event), read from the row's key. */
+export function captureMode(payment: Pick<Payment, 'idempotencyKey'>): 'manual' | 'automatic' {
+  return payment.idempotencyKey.startsWith('charge:') ? 'automatic' : 'manual';
+}
+
+/**
+ * Every call that moves money goes through here (payments.md; ADR 0034). Each
+ * method is safe to run twice: it reads the row, calls the provider with the
+ * row's own idempotency key, and records the result under a row lock with
+ * forward-only transitions (`nextPaymentStatus`). The provider is never called
+ * inside a database transaction.
+ *
+ * Two rules keep a payment from acting on a spot it no longer belongs to:
+ * - Results are recorded under the event's row lock (taken before the payment's),
+ *   the same lock joining, leaving, go/no-go and the host's cancel hold. What a
+ *   result sees of the event and the participation is therefore settled.
+ * - Only the participation's current payment (its latest attempt) changes the
+ *   participation. A row left over from before someone left and rejoined, or
+ *   from before a new card, is recorded and nothing more.
+ */
+type EventHook = (tx: Tx, eventId: string) => Promise<void>;
+type LockedPayment = Awaited<ReturnType<PaymentEngine['lockPayment']>>;
+type UnbackedCaptureHook = (tx: Tx, payment: LockedPayment) => Promise<void>;
+
+@Injectable()
+export class PaymentEngine {
+  private readonly spotHooks: EventHook[] = [];
+  private readonly chargeHooks: EventHook[] = [];
+  private readonly unbackedCaptureHooks: UnbackedCaptureHook[] = [];
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+    private readonly ledger: Ledger,
+    private readonly jobs: PaymentJobs,
+    private readonly logger: PinoLogger,
+    @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider | null,
+  ) {
+    logger.setContext(PaymentEngine.name);
+  }
+
+  /** The waitlist registers here: a paid spot opened up. */
+  onSpotOpened(hook: EventHook) {
+    this.spotHooks.push(hook);
+  }
+
+  /** Refunds register here: someone paid for a spot on a confirmed event (a refill). */
+  onCharged(hook: EventHook) {
+    this.chargeHooks.push(hook);
+  }
+
+  /**
+   * Refunds register here: the provider reports a capture that no spot stands
+   * behind (the host cancelled while it was in flight, or it is an earlier
+   * attempt). The money goes straight back.
+   */
+  onCaptureWithoutSpot(hook: UnbackedCaptureHook) {
+    this.unbackedCaptureHooks.push(hook);
+  }
+
+  /** A participation's current payment: its latest attempt. New attempts are added under the event lock. */
+  currentPayment(tx: Tx, participationId: string) {
+    return tx.payment.findFirst({ where: { participationId }, orderBy: { attempt: 'desc' } });
+  }
+
+  get enabled() {
+    return this.provider !== null;
+  }
+
+  requireProvider(): PaymentProvider {
+    if (!this.provider) throw new ServiceUnavailableException({ code: 'payments_off' });
+    return this.provider;
+  }
+
+  /** A new payments row for a participation, in the caller's transaction. */
+  async newPayment(
+    tx: Tx,
+    participation: { id: string; eventId: string; amountCents: number | null },
+    mode: 'manual' | 'automatic',
+  ) {
+    const attempts = await tx.payment.count({ where: { participationId: participation.id } });
+    const id = uuidv7();
+    return tx.payment.create({
+      data: {
+        id,
+        participationId: participation.id,
+        eventId: participation.eventId,
+        attempt: attempts + 1,
+        idempotencyKey: `${mode === 'manual' ? 'hold' : 'charge'}:${id}`,
+        amountCents: participation.amountCents ?? 0,
+      },
+    });
+  }
+
+  async notice(tx: Tx, participationId: string, notice: PaymentNotice) {
+    await this.outbox.add(
+      tx,
+      'notifications.payment',
+      { type: 'participation', id: participationId },
+      { participationId, notice },
+    );
+  }
+
+  /**
+   * Locks the payment's event, then the payment, and reads both with the
+   * participation. `current` says whether this row is the participation's latest
+   * attempt: new attempts are only ever added under the same event lock.
+   */
+  async lockPayment(tx: Tx, paymentId: string) {
+    const ref = await tx.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      select: { eventId: true },
+    });
+    await tx.$queryRaw`SELECT id FROM events WHERE id = ${ref.eventId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
+    const p = await tx.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      include: { participation: true, event: true },
+    });
+    const latest = await this.currentPayment(tx, p.participationId);
+    return { ...p, current: latest?.id === p.id };
+  }
+
+  // -------------------------------------------------------------------------
+  // Holds and charges
+  // -------------------------------------------------------------------------
+
+  /**
+   * Places the hold (or charge) for a pending row. `offSession` is false only for
+   * the short-notice commit, while the person is on the page.
+   */
+  async execute(paymentId: string, opts: { offSession: boolean }): Promise<Payment | null> {
+    const provider = this.requireProvider();
+    const p = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { participation: { include: { paymentMethod: true } } },
+    });
+    if (!p || p.status !== 'pending') return p;
+
+    // Created at the provider already (we crashed before recording it): read it back.
+    if (p.providerPaymentIntentId) {
+      return this.apply(p.id, await provider.retrievePayment(p.providerPaymentIntentId), opts);
+    }
+
+    const customer = await this.prisma.paymentCustomer.findUnique({
+      where: { userId: p.participation.userId },
+    });
+    const method = p.participation.paymentMethod;
+    if (!customer || !method || method.removedAt) {
+      return this.apply(
+        p.id,
+        { id: '', status: 'failed', amountCents: p.amountCents, failureCode: 'no_card' },
+        opts,
+      );
+    }
+
+    let result: PaymentIntentResult;
+    try {
+      result = await provider.createPayment(
+        {
+          customerId: customer.providerCustomerId,
+          paymentMethodId: method.providerPaymentMethodId,
+          amountCents: p.amountCents,
+          currency: p.currency,
+          capture: captureMode(p),
+          offSession: opts.offSession,
+          transferGroup: `event_${p.eventId}`,
+          metadata: { payment_id: p.id, participation_id: p.participationId, event_id: p.eventId },
+          description: 'Outpost event spot',
+        },
+        p.idempotencyKey,
+      );
+    } catch (error) {
+      // The provider answered "no" (a removed card, say): a failed payment, not a crash.
+      // Anything else, an idempotency conflict included (`ProviderUnknownOutcome`:
+      // another copy of this message may be placing the hold right now), is
+      // thrown so the queue retries under the same key.
+      if (!(error instanceof ProviderError)) throw error;
+      result = { id: '', status: 'failed', amountCents: p.amountCents, failureCode: error.code };
+    }
+    return this.apply(p.id, result, opts);
+  }
+
+  /**
+   * Records what the provider says about a payment: from our own call, a webhook
+   * or a refresh. Effects on the participation and the ledger happen only on a
+   * real transition, so repeats change nothing.
+   */
+  async apply(
+    paymentId: string,
+    result: PaymentIntentResult,
+    opts: { offSession?: boolean } = {},
+  ): Promise<Payment> {
+    return this.prisma.$transaction(async (tx) => {
+      const p = await this.lockPayment(tx, paymentId);
+      const next = nextPaymentStatus(p.status, result.status);
+      const known = {
+        providerPaymentIntentId: p.providerPaymentIntentId ?? (result.id || null),
+        providerChargeId: result.chargeId ?? p.providerChargeId,
+        captureBefore: result.captureBefore ?? p.captureBefore,
+        feeCents: result.feeCents ?? p.feeCents,
+      };
+
+      if (!next) {
+        // A hold that went through after we gave up on it (the spot was released
+        // while the call was in flight): cancel it at the provider.
+        if (
+          p.status === 'canceled' &&
+          (result.status === 'requires_capture' || result.status === 'requires_action')
+        ) {
+          await this.outbox.add(
+            tx,
+            'payments.cancel',
+            { type: 'payment', id: p.id },
+            { paymentId: p.id },
+          );
+        }
+        return tx.payment.update({ where: { id: p.id }, data: known });
+      }
+
+      const now = new Date();
+      const updated = await tx.payment.update({
+        where: { id: p.id },
+        data: {
+          ...known,
+          status: next,
+          failureCode: result.failureCode ?? null,
+          capturedAt: next === 'captured' ? now : undefined,
+          canceledAt: next === 'canceled' ? now : undefined,
+        },
+      });
+      const part = p.participation;
+      const stillIn = part.status === 'going';
+
+      if (!p.current) {
+        // An earlier attempt. It says nothing about the spot, which the current
+        // payment looks after.
+        if (next === 'held') {
+          await this.outbox.add(
+            tx,
+            'payments.cancel',
+            { type: 'payment', id: p.id },
+            { paymentId: p.id },
+          );
+        }
+        if (next === 'captured') await this.postCapture(tx, p, updated, now);
+        return updated;
+      }
+
+      switch (next) {
+        case 'held':
+          if (!stillIn || part.paymentState === 'released') {
+            await this.outbox.add(
+              tx,
+              'payments.cancel',
+              { type: 'payment', id: p.id },
+              { paymentId: p.id },
+            );
+          } else if (
+            ['committed', 'hold_pending', 'hold_failed'].includes(part.paymentState ?? '')
+          ) {
+            await tx.participation.update({
+              where: { id: part.id },
+              data: { paymentState: 'held', holdFixBy: null },
+            });
+            await this.jobs.cancel(tx, 'pay_hold_fix', part.id);
+          }
+          break;
+
+        case 'captured': {
+          const backed = await this.postCapture(tx, p, updated, now);
+          if (backed && part.paymentState !== 'captured') {
+            await tx.participation.update({
+              where: { id: part.id },
+              data: { paymentState: 'captured', holdFixBy: null },
+            });
+            await this.notice(tx, part.id, 'happening');
+          }
+          if (backed && captureMode(p) === 'automatic' && p.event.status === 'confirmed') {
+            for (const hook of this.chargeHooks) await hook(tx, p.eventId);
+          }
+          break;
+        }
+
+        case 'failed':
+          // On-session (short notice) the request undoes the commit itself.
+          if (opts.offSession !== false && stillIn && part.paymentState === 'hold_pending') {
+            await this.holdFailed(tx, part.id, p.event.goNoGoAt ?? now, now);
+          }
+          break;
+
+        case 'canceled':
+          // A hold that lapsed before go/no-go: the person needs a new one.
+          if (
+            stillIn &&
+            part.paymentState === 'held' &&
+            p.event.status === 'open' &&
+            p.event.goNoGoAt &&
+            p.event.goNoGoAt > now
+          ) {
+            await this.holdFailed(tx, part.id, p.event.goNoGoAt, now);
+          }
+          break;
+
+        case 'requires_action':
+        case 'pending':
+          break;
+      }
+      return updated;
+    });
+  }
+
+  /**
+   * The ledger records every capture the provider reports, whoever it was for:
+   * the money moved. One that no spot stands behind (the host cancelled while it
+   * was in flight, or this is an earlier attempt) is logged as an error and
+   * refunded in full; `capture()` refuses to cause one.
+   */
+  private async postCapture(
+    tx: Tx,
+    p: LockedPayment,
+    updated: Payment,
+    now: Date,
+  ): Promise<boolean> {
+    const fee = p.event.allInPriceCents - p.event.priceCents;
+    await this.ledger.post(tx, {
+      kind: 'capture',
+      eventId: p.eventId,
+      externalId: updated.providerChargeId ?? updated.providerPaymentIntentId ?? undefined,
+      idempotencyKey: `capture:${p.id}`,
+      occurredAt: now,
+      entries: capturePosting(p.eventId, p.amountCents, Math.min(fee, p.amountCents)),
+    });
+    if (updated.feeCents) {
+      await this.ledger.post(tx, {
+        kind: 'fee',
+        eventId: p.eventId,
+        externalId: updated.providerChargeId ?? undefined,
+        idempotencyKey: `fee:${p.id}`,
+        occurredAt: now,
+        entries: processingFeePosting(updated.feeCents),
+      });
+    }
+    const part = p.participation;
+    const expected =
+      p.current &&
+      ['confirmed', 'completed'].includes(p.event.status) &&
+      part.status === 'going' &&
+      ['committed', 'hold_pending', 'held', 'hold_failed', 'captured'].includes(
+        part.paymentState ?? '',
+      );
+    if (!expected) {
+      this.logger.error(
+        {
+          paymentId: p.id,
+          participationId: part.id,
+          eventId: p.eventId,
+          current: p.current,
+          eventStatus: p.event.status,
+          participationStatus: part.status,
+          paymentState: part.paymentState,
+        },
+        'payment_captured_without_spot',
+      );
+      for (const hook of this.unbackedCaptureHooks) await hook(tx, { ...p, ...updated });
+    }
+    return expected;
+  }
+
+  /** Screen 4.7: the spot is kept until the deadline, then released. */
+  private async holdFailed(tx: Tx, participationId: string, goNoGo: Date, now: Date) {
+    const holdFixBy = holdFixDeadline(goNoGo, now);
+    await tx.participation.update({
+      where: { id: participationId },
+      data: { paymentState: 'hold_failed', holdFixBy },
+    });
+    await this.jobs.schedule(tx, 'pay_hold_fix', participationId, holdFixBy, {
+      payload: { participationId },
+    });
+    await this.notice(tx, participationId, 'hold_failed');
+  }
+
+  /** Reads the PaymentIntent again (after 3-D Secure in the browser, or when a webhook is late). */
+  async refresh(paymentId: string): Promise<Payment | null> {
+    const provider = this.requireProvider();
+    const p = await this.prisma.payment.findUnique({ where: { id: paymentId } });
+    if (!p?.providerPaymentIntentId) return p;
+    return this.apply(p.id, await provider.retrievePayment(p.providerPaymentIntentId));
+  }
+
+  // -------------------------------------------------------------------------
+  // Capture and release
+  // -------------------------------------------------------------------------
+
+  /**
+   * Captures a hold, but only for a spot that still stands: the event is
+   * confirmed, the person is going with the hold in place, and this is their
+   * current payment. A capture message that arrives after any of that changed
+   * (the host cancelled, the person left and came back on a new payment) charges
+   * nobody. Leaving refuses while a capture is on its way, but a cancelled event
+   * (`PaidEvents.onCancelled`: the host, moderation or account deletion) and a
+   * deleted account (`PaidCommit.leaveOnAccountDeletion`) are never refused, so
+   * the spot can still go between this check and the provider call. A capture
+   * that lands after that is recorded as one with no spot behind it and
+   * refunded in full (`postCapture`, `Refunds.captureWithoutSpot`).
+   *
+   * An idempotency conflict (another copy of this message is capturing right
+   * now) is not a refusal: `ProviderUnknownOutcome` is let through and the
+   * queue retries under the same key.
+   */
+  async capture(paymentId: string): Promise<'captured' | 'failed' | 'skipped'> {
+    const provider = this.requireProvider();
+    const p = await this.prisma.$transaction(async (tx) => {
+      const exists = await tx.payment.count({ where: { id: paymentId } });
+      if (!exists) return null;
+      const row = await this.lockPayment(tx, paymentId);
+      if (row.status !== 'held' || !row.providerPaymentIntentId) return null;
+      const standing =
+        row.current &&
+        ['confirmed', 'completed'].includes(row.event.status) &&
+        row.participation.status === 'going' &&
+        row.participation.paymentState === 'held';
+      if (!standing) {
+        this.logger.warn(
+          {
+            paymentId: row.id,
+            eventStatus: row.event.status,
+            current: row.current,
+            participationStatus: row.participation.status,
+            paymentState: row.participation.paymentState,
+          },
+          'payment_capture_skipped',
+        );
+        return null;
+      }
+      return row;
+    });
+    if (!p?.providerPaymentIntentId) return 'skipped';
+    let result: PaymentIntentResult;
+    try {
+      result = await provider.capturePayment(p.providerPaymentIntentId, `capture:${p.id}`);
+    } catch (error) {
+      if (!(error instanceof ProviderError)) throw error;
+      await this.captureFailed(p.id, error.code);
+      return 'failed';
+    }
+    const after = await this.apply(p.id, result);
+    return after.status === 'captured' ? 'captured' : 'skipped';
+  }
+
+  /**
+   * A capture that fails after the event is confirmed (an expired hold, a
+   * reversed authorisation) does not undo the confirmation. The person's spot is
+   * released and offered to the waitlist, and the host sees the shortfall
+   * (payments.md, proposed rule; recorded as an assumption).
+   */
+  private async captureFailed(paymentId: string, code: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const p = await this.lockPayment(tx, paymentId);
+      if (p.status !== 'held') return;
+      await tx.payment.update({
+        where: { id: p.id },
+        data: { status: 'failed', failureCode: code },
+      });
+      const part = p.participation;
+      if (!p.current || part.status !== 'going' || part.paymentState !== 'held') return;
+      await tx.participation.update({
+        where: { id: part.id },
+        data: { status: 'cancelled', cancelledAt: new Date(), paymentState: 'capture_failed' },
+      });
+      await tx.$executeRaw`UPDATE events SET committed_count = committed_count - 1 WHERE id = ${p.eventId}::uuid AND committed_count > 0`;
+      await this.notice(tx, part.id, 'capture_failed');
+      await this.notice(tx, part.id, 'capture_failed_host');
+      await this.spotOpened(tx, p.eventId);
+    });
+  }
+
+  /** Cancels a hold at the provider (or marks a row that never reached it). */
+  async cancel(paymentId: string): Promise<void> {
+    const provider = this.requireProvider();
+    const p = await this.prisma.payment.findUnique({ where: { id: paymentId } });
+    if (!p) return;
+    if (!p.providerPaymentIntentId) {
+      if (p.status === 'pending') {
+        await this.prisma.payment.updateMany({
+          where: { id: p.id, status: 'pending' },
+          data: { status: 'canceled', canceledAt: new Date() },
+        });
+      }
+      return;
+    }
+    if (p.status === 'captured' || p.status === 'failed') return;
+    try {
+      await this.apply(
+        p.id,
+        await provider.cancelPayment(p.providerPaymentIntentId, `cancel:${p.id}`),
+      );
+    } catch (error) {
+      // Already captured or already gone: the provider's own state wins.
+      if (!(error instanceof ProviderError)) throw error;
+      await this.apply(p.id, await provider.retrievePayment(p.providerPaymentIntentId));
+    }
+  }
+
+  /**
+   * Releases a person's money (and, with `freeSpot`, their spot) in the caller's
+   * transaction: open payments are cancelled through the outbox.
+   */
+  async release(tx: Tx, participationId: string, opts: { freeSpot: boolean }) {
+    const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
+    const now = new Date();
+    await tx.participation.update({
+      where: { id: part.id },
+      data: {
+        paymentState: 'released',
+        holdFixBy: null,
+        ...(opts.freeSpot && part.status === 'going' && { status: 'cancelled', cancelledAt: now }),
+      },
+    });
+    if (opts.freeSpot && part.status === 'going') {
+      await tx.$executeRaw`UPDATE events SET committed_count = committed_count - 1 WHERE id = ${part.eventId}::uuid AND committed_count > 0`;
+    }
+    const open = await tx.payment.findMany({
+      where: { participationId, status: { in: OPEN_PAYMENT } },
+    });
+    for (const p of open) {
+      await this.outbox.add(
+        tx,
+        'payments.cancel',
+        { type: 'payment', id: p.id },
+        { paymentId: p.id },
+      );
+    }
+    await this.jobs.cancel(tx, 'pay_hold_fix', participationId);
+  }
+
+  /** A paid spot opened up: the waitlist (screen 4.8) offers it to the next person. */
+  async spotOpened(tx: Tx, eventId: string): Promise<void> {
+    for (const hook of this.spotHooks) await hook(tx, eventId);
+  }
+}

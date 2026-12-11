@@ -267,19 +267,22 @@ export function SeriesEdit({
   );
 }
 
-/** Screen 5.11 for free events: says who will be told before anything happens. */
+/** Screen 5.11: says who will be told, and for paid events what happens to the money. */
 export function CancelEvent({
   eventId,
   slug,
   title,
   going,
   isDraft,
+  impact,
 }: {
   eventId: string;
   slug: string;
   title: string;
   going: number;
   isDraft: boolean;
+  /** Paid events: refunds and released holds, from the API. */
+  impact?: { refunded: number; amount: string; released: number };
 }) {
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState(
@@ -301,6 +304,17 @@ export function CancelEvent({
       <p className="text-lg font-bold text-text">{t('manage.cancelTitle', { title })}</p>
       {!isDraft && going > 0 && (
         <p className="text-text-muted">{t('manage.cancelBody', { count: going })}</p>
+      )}
+      {impact && (
+        <p className="font-semibold text-text">
+          {impact.refunded > 0
+            ? t('pay.cancelImpact', {
+                refunded: impact.refunded,
+                amount: impact.amount,
+                released: impact.released,
+              })
+            : t('pay.cancelImpactNone')}
+        </p>
       )}
       <FormError message={state.error && tDynamic(state.error)} />
       {!isDraft && (
