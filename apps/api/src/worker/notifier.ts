@@ -358,9 +358,25 @@ export class Notifier {
     return { name: p?.displayName ?? '', username: p?.username ?? '' };
   }
 
+  /**
+   * Whether this person was already told about the other one this way. Saving,
+   * unsaving and saving again would otherwise notify a stranger every time
+   * (T11, API-7): each kind goes out once per pair.
+   */
+  private async alreadyTold(userId: string, kind: NotificationKind, aboutUsername: string) {
+    if (!aboutUsername) return false;
+    const n = await this.prisma.notification.count({
+      where: { userId, kind, payload: { path: ['personUsername'], equals: aboutUsername } },
+    });
+    return n > 0;
+  }
+
   /** "Sam saved you" (a friend request), or "You and Sam are now friends". */
   async personSaved(saverId: string, savedId: string, friends: boolean) {
     const saver = await this.personName(saverId);
+    if (await this.alreadyTold(savedId, friends ? 'new_friend' : 'saved_you', saver.username)) {
+      return;
+    }
     await this.notifyPlain({
       userId: savedId,
       kind: friends ? 'new_friend' : 'saved_you',

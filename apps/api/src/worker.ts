@@ -1,6 +1,7 @@
 // Worker entry point (ADR 0012): the outbox relay plus one SQS consumer per
 // configured queue. Same image as the API, different command.
 import './load-env.js';
+import './tzdata-guard.js';
 import './instrumentation.js';
 import { SQSClient } from '@aws-sdk/client-sqs';
 import { NestFactory } from '@nestjs/core';

@@ -1,6 +1,6 @@
 # ADR 0019: Reports, moderation roles and account deletion
 
-- **Status:** Proposed (implemented in M4/M5 code; awaiting confirmation)
+- **Status:** Accepted (Fahad accepted the proposals on 2026-12-11)
 - **Date:** 2026-09-30
 - **Related:** [ADR 0008](0008-identity-tags-and-sensitive-data.md)
 

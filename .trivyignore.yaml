@@ -8,15 +8,6 @@
 # with a fix, all tracked in docs/compliance/gaps.md. New findings are not
 # added here without the same review.
 vulnerabilities:
-  - id: GHSA-2464-fhr4-w9xw
-    statement: 'next (CRITICAL). Next.js in apps/web. Critical advisories, fixed in 16.4.1. Nothing is deployed yet; upgrade before any deploy (SOC-APP-01 in docs/compliance/gaps.md).'
-    expired_at: 2026-12-31
-  - id: GHSA-673q-mjm6-r5xr
-    statement: 'next (CRITICAL). Next.js in apps/web. Critical advisories, fixed in 16.4.1. Nothing is deployed yet; upgrade before any deploy (SOC-APP-01 in docs/compliance/gaps.md).'
-    expired_at: 2026-12-31
-  - id: CVE-2026-94482
-    statement: 'next (HIGH). Next.js in apps/web. Critical advisories, fixed in 16.4.1. Nothing is deployed yet; upgrade before any deploy (SOC-APP-01 in docs/compliance/gaps.md).'
-    expired_at: 2026-12-31
   - id: CVE-2026-111181
     statement: 'body-parser (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
     expired_at: 2027-01-31

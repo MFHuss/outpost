@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { t } from '@outpost/i18n';
+import { PageTitle, Paper } from './board';
 import { Wordmark } from './wordmark';
 
 /** Left-aligned single column for the sign-up steps. */
@@ -19,12 +20,26 @@ export function OnboardingShell({
       <Wordmark />
       <div className="mt-12 flex flex-col gap-3">
         {step && (
-          <p className="text-sm font-semibold text-text-muted">{t('onboarding.step', step)}</p>
+          <div className="flex items-center gap-3">
+            <p className="text-sm font-bold text-text-muted">{t('onboarding.step', step)}</p>
+            {/* The steps as a strip of tabs: done ones filled in marker green. */}
+            <span aria-hidden className="flex gap-1">
+              {Array.from({ length: step.total }, (_, i) => (
+                <span
+                  key={i}
+                  className={`h-2 w-5 rounded-sm border border-border-strong ${
+                    i < step.current ? 'bg-accent' : 'bg-surface'
+                  }`}
+                />
+              ))}
+            </span>
+          </div>
         )}
-        <h1 className="text-3xl font-bold text-text">{title}</h1>
+        <PageTitle>{title}</PageTitle>
         {body && <p className="text-lg text-text-muted">{body}</p>}
       </div>
-      <div className="mt-8">{children}</div>
+      {/* The form sits on one straight sheet of paper (it holds controls). */}
+      <Paper className="mt-8 p-5">{children}</Paper>
     </main>
   );
 }

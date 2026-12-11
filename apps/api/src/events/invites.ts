@@ -1,3 +1,4 @@
+import { LimitPerMinute } from '../auth/throttle.js';
 import {
   Body,
   ConflictException,
@@ -24,7 +25,7 @@ import { ZodBody } from '../common/zod-body.pipe.js';
 import type { User } from '../generated/prisma/client.js';
 import { MediaUrls } from '../media/media.js';
 import { OutboxService } from '../outbox/outbox.service.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { SocialGraph } from '../social/graph.js';
 import { personSelect, PersonDto, toPerson } from '../social/person.js';
 
@@ -83,8 +84,8 @@ export class InvitesService {
     return event;
   }
 
-  private async sentToday(userId: string) {
-    return this.prisma.eventInvite.count({
+  private async sentToday(userId: string, client: Tx | PrismaService = this.prisma) {
+    return client.eventInvite.count({
       where: { fromUserId: userId, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
     });
   }
@@ -158,16 +159,19 @@ export class InvitesService {
       (id) => friends.has(id) && !blocked.has(id) && !muted.has(id) && !onList.has(id),
     );
 
-    const remaining = INVITES_PER_DAY - (await this.sentToday(user.id));
-    if (eligible.length > remaining) {
-      throw new ConflictException({
-        code: 'invite_cap_reached',
-        remaining: Math.max(remaining, 0),
-      });
-    }
-
     let sent = 0;
+    let remaining = 0;
     await this.prisma.$transaction(async (tx) => {
+      // The daily cap is counted inside the transaction, under a lock on the
+      // sender, so two requests at once can't both pass it (T11, API-11).
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`invites:${user.id}`}, 0))`;
+      remaining = INVITES_PER_DAY - (await this.sentToday(user.id, tx));
+      if (eligible.length > remaining) {
+        throw new ConflictException({
+          code: 'invite_cap_reached',
+          remaining: Math.max(remaining, 0),
+        });
+      }
       for (const toUserId of eligible) {
         const exists = await tx.eventInvite.findUnique({
           where: { eventId_fromUserId_toUserId: { eventId, fromUserId: user.id, toUserId } },
@@ -206,6 +210,7 @@ export class InvitesController {
     return this.invites.invitable(user, id);
   }
 
+  @LimitPerMinute(10)
   @Post('invites')
   @HttpCode(200)
   @ApiOkResponse({ type: InviteResultDto })

@@ -1,6 +1,6 @@
 # ADR 0016: Web sessions: server-held tokens in httpOnly cookies, Cognito managed login
 
-- **Status:** Proposed (implemented in M1 code; awaiting confirmation)
+- **Status:** Accepted (Fahad accepted the proposals on 2026-12-11)
 - **Date:** 2026-09-30
 - **Extended by:** [ADR 0027](0027-web-session-and-browser-hardening.md) (CSP, cookie names, token checks and revocation)
 

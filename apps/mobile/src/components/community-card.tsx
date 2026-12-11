@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { friendsLine, roleBadge } from '@/lib/social';
-import { colors, radius, shadows, space } from '@/lib/theme';
+import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
+import { Fastener, usePinning } from './pinning';
 import { Text } from './text';
 
 type Summary = Schemas['CommunitySummaryDto'];
@@ -14,17 +15,24 @@ export function CommunityCard({ community: c }: { community: Summary }) {
   const router = useRouter();
   const friends = friendsLine(c.friendsInIt);
   const badge = roleBadge(c.viewer.role);
+  const pin = usePinning(`/c/${c.slug}`);
   return (
     <Pressable
       accessibilityRole="link"
       onPress={() => router.push(`/c/${encodeURIComponent(c.slug)}` as never)}
-      style={({ pressed }) => [styles.card, pressed && { backgroundColor: colors.canvas }]}
+      // Pinned like an event card (ADR 0028).
+      style={({ pressed }) => [
+        styles.card,
+        { transform: pressed ? undefined : pin.transform },
+        pressed && { backgroundColor: colors.surfaceMuted },
+      ]}
     >
+      <Fastener tape={pin.tape} />
       <View style={styles.cover} importantForAccessibility="no-hide-descendants">
-        <UsersThree size={28} color={colors.accent} />
+        <UsersThree size={28} color={colors.accentPressed} />
       </View>
       <View style={styles.body}>
-        <Text variant="bodyStrong">{c.name}</Text>
+        <Text variant="subheading">{c.name}</Text>
         <Text variant="small" tone="muted">
           {t('community.membersCount', { count: c.memberCount })}
           {c.neighbourhood ? ` · ${c.neighbourhood}` : ''}
@@ -59,19 +67,19 @@ export function CommunityList({ communities }: { communities: Summary[] }) {
 }
 
 const styles = StyleSheet.create({
-  list: { gap: space[3] },
+  list: { gap: space[6], paddingTop: space[2] },
   card: {
     flexDirection: 'row',
     gap: space[4],
     padding: space[4],
-    borderRadius: radius.lg,
+    ...handRadius,
     backgroundColor: colors.surface,
     ...shadows.card,
   },
   cover: {
     width: 64,
     height: 64,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
     backgroundColor: colors.note,
     alignItems: 'center',
     justifyContent: 'center',

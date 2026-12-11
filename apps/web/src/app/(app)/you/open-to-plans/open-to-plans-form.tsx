@@ -4,6 +4,7 @@ import { useActionState, useState } from 'react';
 import { Form, Label, Radio, RadioGroup } from 'react-aria-components';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic, type MessageKey } from '@outpost/i18n';
+import { formatInZone } from '@outpost/validation';
 import { ActionButton } from '@/components/action-button';
 import { Button } from '@/components/button';
 import { FormError, TextField } from '@/components/fields';
@@ -34,12 +35,11 @@ function untilFor(choice: Choice): string {
   }
 }
 
-const whenFmt = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Edmonton',
+const WHEN: Intl.DateTimeFormatOptions = {
   weekday: 'long',
   hour: 'numeric',
   minute: '2-digit',
-});
+};
 
 export function OpenToPlansForm({ current }: { current: Schemas['OpenToPlansDto'] | null }) {
   const [state, action, pending] = useActionState(setOpenToPlans, {} as Result);
@@ -49,12 +49,14 @@ export function OpenToPlansForm({ current }: { current: Schemas['OpenToPlansDto'
   return (
     <div className="flex flex-col gap-6">
       {current && (
-        <section className="flex flex-col gap-3 rounded-lg bg-note p-5">
+        <section className="flex flex-col gap-3 rounded-hand bg-note p-5 shadow-card">
           <p className="font-semibold text-text">
             {t('openToPlans.yours', { text: current.text })}
           </p>
           <p className="text-sm text-text">
-            {t('openToPlans.showingUntil', { when: whenFmt.format(new Date(current.until)) })}
+            {t('openToPlans.showingUntil', {
+              when: formatInZone(current.until, 'America/Edmonton', WHEN),
+            })}
           </p>
           <ActionButton action={clearOpenToPlans} args={[]} tone="secondary" className="self-start">
             {t('openToPlans.clear')}
@@ -68,7 +70,7 @@ export function OpenToPlansForm({ current }: { current: Schemas['OpenToPlansDto'
           formData.set('until', untilFor(choice));
           return action(formData);
         }}
-        className="flex flex-col gap-5 rounded-lg bg-surface p-5 shadow-card"
+        className="flex flex-col gap-5 rounded-hand bg-surface p-5 shadow-card"
       >
         {state.done && !state.error && (
           <p

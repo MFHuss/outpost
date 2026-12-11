@@ -1,3 +1,4 @@
+import { LimitPerHour, LimitPerMinute } from '../auth/throttle.js';
 import {
   Body,
   Controller,
@@ -134,6 +135,7 @@ export class EventsController {
 
   // Hosting -------------------------------------------------------------------
 
+  @LimitPerHour(30)
   @Post('events')
   @ApiBearerAuth()
   @ApiOkResponse({ type: EventDetailDto })
@@ -219,6 +221,7 @@ export class EventsController {
 
   // Joining -------------------------------------------------------------------
 
+  @LimitPerMinute(30)
   @Post('events/:id/participation')
   @HttpCode(200)
   @ApiBearerAuth()
@@ -231,6 +234,7 @@ export class EventsController {
     return this.participation.join(user, eventId, body as JoinEventInput);
   }
 
+  @LimitPerMinute(30)
   @Delete('events/:id/participation')
   @ApiBearerAuth()
   @ApiOkResponse({ type: ParticipationResultDto })

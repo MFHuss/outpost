@@ -17,12 +17,22 @@ jobs:
     name: build, lint, typecheck, test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      # Calgary has been on UTC-6 all year since 2026 (ADR 0035). Both the Node
+      # the tests run on and the API image's base must know that.
+      - name: Time zone data (CI runner and API image base)
+        run: |
+          node scripts/check-tzdata.mjs
+          image=$(sed -n 's/^FROM \(node:[^ ]*\) AS app$/\1/p' apps/api/Dockerfile)
+          if [ "$image" != "node:$(cat .nvmrc)-slim" ]; then
+            echo "::error::apps/api/Dockerfile ($image) and .nvmrc disagree."; exit 1
+          fi
+          docker run --rm -v "$PWD/scripts:/scripts:ro" "$image" node /scripts/check-tzdata.mjs
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm build
@@ -38,7 +48,7 @@ jobs:
             || (echo "::error::packages/api-client/openapi.json is stale. Run 'pnpm --filter @outpost/api openapi' and commit it." && exit 1)
       - name: Storybook builds
         run: pnpm --filter @outpost/web build-storybook --quiet
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: storybook-static
           path: apps/web/storybook-static
@@ -58,12 +68,18 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U outpost"
           --health-interval 5s --health-timeout 5s --health-retries 10
+      # Stripe's official mock server: checks request shapes against Stripe's
+      # OpenAPI description (ADR 0034). Pinned by digest, like the actions.
+      stripe-mock:
+        image: stripe/stripe-mock:v0.207.0@sha256:aa542a16527a73c5f81a10d3654fa7a1dd5cb46b51606f8c0c05cf7e8b814484
+        ports: ['12111:12111']
     env:
       DATABASE_URL: postgresql://outpost:outpost@localhost:5432/outpost
+      STRIPE_MOCK_URL: http://localhost:12111
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -96,6 +112,13 @@ jobs:
           if [ "$granted" != f ]; then
             echo "::error::outpost_app can change audit rows."; exit 1
           fi
+          # The payments ledger is append-only too (ADR 0031).
+          for t in ledger_entries ledger_transactions; do
+            granted=$(psql "$DATABASE_URL" -Atc "SELECT has_table_privilege('outpost_app', '$t', 'UPDATE,DELETE,TRUNCATE')")
+            if [ "$granted" != f ]; then
+              echo "::error::outpost_app can change $t rows."; exit 1
+            fi
+          done
           # Read-only role: reads work, writes do not.
           psql "$DATABASE_URL" -c "ALTER ROLE outpost_readonly PASSWORD 'outpost_readonly'"
           ro_url=postgresql://outpost_readonly:outpost_readonly@localhost:5432/outpost
@@ -123,15 +146,15 @@ jobs:
     name: Prose lint (Vale)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           # package.json has packageManager: pnpm, which makes setup-node try to cache
           # with pnpm. This job never installs pnpm.
           package-manager-cache: false
       - run: node scripts/extract-copy.mjs
-      - uses: errata-ai/vale-action@85f9f7f2c5f449ac0ae5b66662961bae3f77ca6a # v2.1.2
+      - uses: errata-ai/vale-action@518a9136acc6e6668ce7c00d367051e0941e87ff # v3.0.0
         with:
           files: .vale-out
           fail_on_error: true
@@ -144,10 +167,10 @@ jobs:
       contents: read
       pull-requests: read # gitleaks lists the PR's commits
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -158,11 +181,11 @@ jobs:
     # Emulated arm64 builds are slow, so only for what can be deployed.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the API image (deploy.yml pushes it to ECR)
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/api/Dockerfile
@@ -173,7 +196,7 @@ jobs:
           cache-from: type=gha,scope=api-runtime
           cache-to: type=gha,mode=max,scope=api-runtime
       - name: Build the migration image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/api/Dockerfile

@@ -36,20 +36,23 @@ export async function AppShell({
       </a>
 
       {signedIn && (
-        <aside className="sticky top-0 hidden h-dvh flex-col gap-8 border-r border-border px-4 py-6 md:flex">
-          <div className="flex items-center justify-between">
-            <Wordmark />
-            <BellLink unread={unread} />
+        // The sidebar is a straight sheet of paper down the left of the board.
+        <aside className="sticky top-0 hidden h-dvh p-3 md:block">
+          <div className="flex h-full flex-col gap-8 rounded-hand bg-surface px-3 py-5 shadow-card">
+            <div className="flex items-center justify-between pl-1">
+              <Wordmark />
+              <BellLink unread={unread} />
+            </div>
+            <nav aria-label="Main">
+              <SideNav />
+            </nav>
           </div>
-          <nav aria-label="Main">
-            <SideNav />
-          </nav>
         </aside>
       )}
 
       <div className="flex min-h-dvh flex-col">
         <header
-          className={`sticky top-0 z-10 flex items-center justify-between border-b border-border bg-canvas/95 px-4 py-2 backdrop-blur ${
+          className={`sticky top-0 z-10 flex items-center justify-between border-b-2 border-dashed border-border-strong bg-canvas/95 px-4 py-2 backdrop-blur ${
             signedIn ? 'md:hidden' : ''
           }`}
         >
@@ -72,7 +75,7 @@ export async function AppShell({
         >
           <Link
             href="/help"
-            className="font-semibold text-text-muted underline-offset-4 hover:underline"
+            className="font-bold text-text-muted underline-offset-4 hover:underline"
           >
             {t('help.title')}
           </Link>
@@ -81,7 +84,7 @@ export async function AppShell({
         {signedIn && (
           <nav
             aria-label="Main"
-            className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+            className="fixed inset-x-0 bottom-0 z-10 border-t-2 border-border-strong bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
           >
             <TabBar />
           </nav>

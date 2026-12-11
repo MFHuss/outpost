@@ -11,7 +11,7 @@ import { api } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { notificationPath, notificationText } from '@/lib/notification-text';
 import { keys, useMarkAllRead, useNotifications } from '@/lib/queries';
-import { colors, radius, shadows, space } from '@/lib/theme';
+import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 
 type Notification = Schemas['NotificationDto'];
 
@@ -96,7 +96,7 @@ export default function Inbox() {
 
 const styles = StyleSheet.create({
   list: {
-    borderRadius: radius.lg,
+    ...handRadius,
     backgroundColor: colors.surface,
     overflow: 'hidden',
     ...shadows.card,

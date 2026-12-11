@@ -105,6 +105,24 @@ describe('M4 social and safety (e2e)', () => {
     expect(res.body).toEqual({ saved: true, friends: true });
   }
 
+  /**
+   * Runs due jobs until this event's are done. pollOnce takes the 50 oldest, and
+   * the second CI pass (as the app role) shares the database with the first.
+   */
+  async function runDueJobs(
+    poller: { pollOnce(now: Date): Promise<number> },
+    now: Date,
+    eventId: string,
+  ) {
+    for (let i = 0; i < 40; i++) {
+      await poller.pollOnce(now);
+      const left = await prisma.scheduledJob.count({
+        where: { eventId, status: 'scheduled', runAt: { lte: now } },
+      });
+      if (!left) return;
+    }
+  }
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
@@ -439,7 +457,7 @@ describe('M4 social and safety (e2e)', () => {
     // The event ends: run due jobs as if it's an hour later.
     const poller = await worker.resolve(JobPoller);
     await relay();
-    await poller.pollOnce(new Date(row.endsAt.getTime() + 3600_000));
+    await runDueJobs(poller, new Date(row.endsAt.getTime() + 3600_000), e.id);
     await prisma.event.update({
       where: { id: e.id },
       data: {

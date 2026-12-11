@@ -1,0 +1,143 @@
+# Compliance gaps and tickets
+
+*As of 2026-12-11. Owner: Fahad. Each ticket names the matrix rows it closes ([control-matrix.md](control-matrix.md)). Close a ticket by linking the pull request here and updating the row.*
+
+Three kinds:
+
+- **SOC-APP-nn:** changes in `apps/` or `packages/`, ready for an engineering session. Each says what done looks like.
+- **SOC-INF-nn:** infrastructure or CI work not done in the first pass, with the reason.
+- **SOC-ORG-nn:** things only the owner can do: approvals, accounts, contracts, people.
+
+Priority: **P0** before any deploy; **P1** before real users; **P2** before an audit period starts; **P3** later.
+
+## App tickets
+
+### SOC-APP-01 (P0, closed): Upgrade Next.js past the critical advisories
+- **Why:** the first Trivy scan (2026-12-11) found `next` 16.3.8 with GHSA-2464-fhr4-w9xw and GHSA-673q-mjm6-r5xr (CRITICAL, unauthenticated remote code execution) and CVE-2026-94482 (HIGH, denial of service), fixed in 16.4.1. They are accepted in `.trivyignore.yaml` only until 2026-12-31 because nothing is deployed.
+- **Do:** bump `next` (and `eslint-config-next` if pinned alongside) in `apps/web/package.json` to 16.4.1 or later; run the web tests, Storybook build and a manual sign-in check; remove the three entries from `.trivyignore.yaml`.
+- **Done when:** the `Dependencies (Trivy)` job passes without those entries. Rows: CC6.8, CC7.1.
+- **Status (2026-12-11):** upgraded to 16.4.6 in the pull request `next-security-upgrade`. That release also carries the fixes for six MEDIUM advisories against 16.3.8 (cache disclosure in `use cache`, an SVG check bypass in image optimization, cookie exposure on Edge runtime routes), all fixed in 16.4.5. The web tests, production build, Storybook build and a local sign-in were checked on 16.4.6. The three entries were removed from `.trivyignore.yaml` on 2026-12-11 and the `Dependencies (Trivy)` job passes without them, with no new findings for 16.4.6. **Closed 2026-12-11.**
+
+### SOC-APP-02 (P1): Clear the HIGH dependency findings in the lockfile
+- **Why:** 20 HIGH or CRITICAL findings with fixes, accepted until 2027-01-31: `body-parser`, `multer` (API, request denial of service), `ws`, `node-forge`, `cross-spawn` (Windows only), `mysql2`, `effect`, `deepmerge-ts`, `decode-uri-component`, `source-map-js`, `systeminformation`. Several come through dev tooling (Prisma, Storybook, Expo); the scan does not tell runtime from dev dependencies.
+- **Do:** update the direct dependencies that pull them in; use `pnpm.overrides` in the root `package.json` only where no direct update exists, with a comment and a removal date. Remove each fixed entry from `.trivyignore.yaml`.
+- **Done when:** no `SOC-APP-02` entries remain. Rows: CC6.8.
+
+### SOC-APP-03 (P1): Harden the API image
+- **Why:** the image scan found Debian packages behind on security updates (util-linux, glibc, PAM, zstd, zlib) and 31 findings in the npm CLI that ships in `node:22-slim` but never runs. Security review INF-16 and INF-17 asked for a digest-pinned base and a read-only filesystem.
+- **Do:** in `apps/api/Dockerfile`, pin `node:22-slim` by digest (Dependabot's Docker updates will bump it), `apt-get upgrade` the base in the `app` stage or move to a base that is current, delete npm and corepack from the runtime stage (`rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack`), and check the image still starts (the smoke test in `ci.yml`). Verify the RDS CA bundle download with a checksum (INF-18).
+- **Done when:** the `API image scan and SBOM` job passes with no `SOC-APP-03` entries. Rows: CC6.8, CC7.1.
+
+### SOC-APP-04 (P1): Multi-factor authentication for staff
+- **Why:** moderators and admins can suspend people and read reports and audit data. Cognito MFA is off for everyone ([ADR 0025](../adr/0025-ci-roles-detection-and-database-roles.md)), and sign-in is passwordless by email code, so a staff member's mailbox is the only factor.
+- **Do (proposal, needs an ADR):** require staff to sign in with Google or Apple (both enforce their own MFA when the account has it on; UNVERIFIED that Cognito exposes which provider was used), or enable Cognito TOTP for users in a `staff` group. Enforce in `RolesGuard` that a staff request carries a token from a qualifying sign-in, else 403 with a clear code. Add a short session lifetime for the admin console (see SOC-APP-18).
+- **Done when:** an e2e test shows a moderator token from email-code sign-in is refused on `/v1/admin/*`. Rows: CC6.1, CC6.3.
+
+### SOC-APP-05 (P1): Let people download and correct their data
+- **Why:** PIPEDA gives people a right to access their personal information, normally within 30 days (UNVERIFIED), and to have it corrected. Today this would be done by hand against the database.
+- **Do:** `POST /v1/me/data-export` creates a job; the worker builds a JSON (and readable HTML) archive of the person's profile, events hosted and joined, saves, friends, communities, notifications, consents, reports they filed, and a list of the vendors that hold their data (from the vendor register), uploads it to a private S3 prefix with a short-lived presigned link, emails the link, and writes an audit row. Rate limit to one per day. Add a "request a correction" form that opens a support ticket for fields people cannot edit.
+- **Done when:** e2e test of an export covering every table in `ACCOUNT_DELETION_COVERAGE` that is about the person; the privacy notice describes it. Rows: P5.1, P5.2, P6.7, P7.1.
+
+### SOC-APP-06 (P1): Record acceptance of the terms and privacy notice
+- **Why:** consent is recorded for sensitive interests and marketing email (`Consent`), but not for the terms and privacy notice at sign-up, so a change to the notice cannot be shown to have reached people.
+- **Do:** add `terms` and `privacy_notice` to `ConsentPurpose` (or a separate `policy_acceptances` table) with the version accepted; record it in onboarding; when the version changes, ask again on next sign-in; show the history in settings.
+- **Done when:** a migration, onboarding step, settings view and tests exist. Rows: P2.1.
+
+### SOC-APP-07 (P1): Finish audit log integrity and retention
+- **Why:** the app role cannot update or delete audit rows (ADR 0025), but the master user can, a `BEFORE TRUNCATE` trigger is missing (security review API-16), nothing ever purges old rows, and the log lives only in the database it is auditing.
+- **Do:** add the truncate trigger in a migration; add a housekeeping step that deletes rows older than the retention period (2 years proposed, decided with OQ-5); ship each new row to CloudWatch Logs as a structured `audit` event (via the logger) so a copy exists outside the database under its own retention.
+- **Done when:** tests for the trigger and purge; an `audit` log line per row. Rows: CC7.2, P4.2.
+
+### SOC-APP-08 (P1): Structured security events and error levels
+- **Why:** the error alarm ([ADR 0043](../adr/0043-alarms-and-on-call-routing.md)) counts log lines at level 50 or above, so expected client errors must not log at that level; and failed sign-ins, refused staff actions, role changes and rate-limit hits should be countable.
+- **Do:** log security events with a stable `event` field (`auth.token_invalid`, `authz.forbidden`, `role.granted`, `role.revoked`, `throttle.limited`, `account.deleted`, `data.exported`) at info or warn; make sure 4xx responses never log at error; document the event names so metric filters and alarms can be added in Terraform.
+- **Done when:** a test asserts the event names; `infra/modules/environment/alarms.tf` can add filters for role changes. Rows: CC7.2, CC7.3.
+
+### SOC-APP-09 (P1): Keep personal data out of logs
+- **Why:** pino redacts only the authorization and cookie headers. Request bodies, query strings (`?email=`), invite tokens in URLs and error objects that include rows could carry personal data into CloudWatch, which has 90-day retention and wide read access.
+- **Do:** extend `redact` in `apps/api/src/app.module.ts` (headers such as `x-forwarded-for` only if not needed; `req.query.token`, any `email`, `dateOfBirth`, `address` paths); strip invite tokens from logged URLs; add a test that logs a request containing each and asserts none appears. Do the same check for the worker's job logs and the web server.
+- **Done when:** the test exists for API and worker. Rows: C1.1, CC6.7.
+
+### SOC-APP-10 (P2): Scripted data check for the restore drill
+- **Why:** the drill ([ADR 0042](../adr/0042-log-retention-immutability-and-backups.md)) restores and checks the instance but cannot query it, so the data check is manual.
+- **Do:** a `node dist/cli/restore-check.js` command that connects to `DB_HOST`, verifies the schema version matches the latest migration, and prints row counts for the main tables (no row contents); run it from the drill workflow as a one-off ECS task with `DB_HOST` overridden to the drill instance (needs ECS run-task and the master secret for that role, added in `infra/modules/github-oidc/assurance-roles.tf`).
+- **Done when:** the drill report includes the counts. Rows: A1.3.
+
+### SOC-APP-11 (P3): Tag length in the local field cipher
+- **Why:** Semgrep `gcm-no-tag-length` on `LocalFieldCipher.decrypt` (`apps/api/src/privacy/field-cipher.ts`): a truncated ciphertext yields a short tag, which GCM accepts. Local development only (prod uses KMS), so low risk; the rule is excluded in `security.yml` until fixed.
+- **Do:** pass `{ authTagLength: 16 }` to `createDecipheriv` and reject input shorter than 28 bytes; add a test; remove the `--exclude-rule` line.
+- **Done when:** Semgrep passes with the rule on. Rows: CC6.8.
+
+### SOC-APP-12 (P2): A readiness check that covers the database
+- **Why:** the load balancer checks `/health`, which does not touch the database, so a task that has lost its database connection stays in service.
+- **Do:** add `/health/ready` that runs `SELECT 1` with a short timeout (and is excluded from request logs like `/health`); point the target group's health check at it in `infra/modules/environment/main.tf` once the endpoint ships.
+- **Done when:** an e2e test and the Terraform change. Rows: A1.1, CC7.2.
+
+### SOC-APP-13 (P1): Retention jobs for what is kept
+- **Why:** OQ-5 decides how long account deletion keeps reports, moderation actions, past hosted events and the audit log. Once decided, nothing enforces it.
+- **Do:** after OQ-5, add housekeeping steps for each kept table per the [retention schedule](policies/data-classification-and-retention.md#retention-schedule), including the private-place address after a finished event; log counts deleted.
+- **Done when:** each row in the schedule marked "job" has one, with tests. Rows: CC6.5, C1.2, P4.2, P4.3.
+
+### SOC-APP-14 (P1): Verify the database certificate everywhere, and switch to IAM auth
+- **Why:** the migration task connects with `sslmode=require` and no CA verification (security review INF-15); the API still signs in as the master user until IAM auth ships ([ADR 0022](../adr/0022-app-database-role-with-iam-auth.md)).
+- **Do:** `prisma.config.ts` uses `sslmode=verify-full` with the RDS bundle at `/opt/rds/global-bundle.pem`; implement `DB_AUTH=iam` in the API and worker; then set `db_auth = "iam"` per environment.
+- **Done when:** both, deployed to staging. Rows: CC6.1, CC6.3, CC6.7.
+
+### SOC-APP-15 (P2): Route authorization inventory test
+- **Why:** the deny-by-default guard is good; a test that lists every route and its access rule makes an accidental `@Public()` visible in review and gives auditors a current inventory.
+- **Do:** generate a table of method, path, auth mode (public, optional, signed-in, role) from the Nest router at test time and compare to a committed snapshot.
+- **Done when:** the snapshot is committed and fails on change. Rows: CC6.1, CC8.1.
+
+### SOC-APP-16 (P2): Mobile security review
+- **Why:** the December security review did not cover `apps/mobile`.
+- **Do:** check token storage (secure store, not async storage), deep link handling for the auth callback, logging of personal data, certificate validation, push token handling and what is cached on the device; record findings like the December review.
+- **Done when:** a review document and tickets. Rows: CC6.1, CC6.7, CC4.1.
+
+### SOC-APP-17 (P1, with M3): Payments scope and fraud controls
+- **Why:** payments are being built now. SOC 2 does not cover card data, but PCI DSS does; using only Stripe-hosted fields keeps Outpost in the smallest self-assessment (SAQ A; UNVERIFIED).
+- **Do (for the payments work):** never let card numbers touch Outpost servers or logs; verify webhook signatures and process each event once; turn on Stripe Radar rules for the launch; payout holds per [ADR 0014](../adr/0014-host-payout-timing.md); record money movements in the audit log; add fraud scenarios to the risk register.
+- **Done when:** a short PCI scope note in `docs/architecture/payments.md` and webhook tests. Rows: CC3.3, CC6.1.
+
+### SOC-APP-18 (P2): Admin console session limits
+- **Do:** a shorter idle timeout for staff sessions in the web app, and a fresh sign-in before destructive actions (suspend, delete content, grant role).
+- **Done when:** tests for both. Rows: CC6.1, CC6.3.
+
+### SOC-APP-19 (P1): Privacy notice, contact and breach notice copy in the apps
+- **Do:** link the privacy notice and terms from sign-up, settings and the web footer; add a privacy contact (address from SOC-ORG-08); prepare the email template for notifying people of a breach (wording in [runbooks/breach-notification.md](runbooks/breach-notification.md#notice-to-affected-people)), following the copy rules (no em dashes).
+- **Done when:** links shipped on web and mobile; template in the email package. Rows: P1.1, P6.6, P8.1.
+
+### SOC-APP-20 (P2): Vercel configuration as evidence
+- **Do:** pin the web functions' region to the closest available to Calgary (Vercel region list UNVERIFIED; no Canadian region known), confirm Vercel's own Git deployments are off, record the project's environment variable names (not values) and team members in the access review, and decide whether to add a log drain with retention.
+- **Done when:** the settings are recorded in the vendor register and access review. Rows: CC6.2, CC9.2.
+
+## Infrastructure and CI tickets
+
+| Ticket | Priority | Work | Why not done yet | Rows |
+|---|---|---|---|---|
+| **SOC-INF-01** | P2 | Copy RDS automated backups to `ca-central-1` (`aws_db_instance_automated_backups_replication`, needs a second provider) and, once an AWS Organization exists, to a separate backup account with AWS Backup Vault Lock | Needs a provider alias in every environment root and a second account; data must stay in Canada, which both regions satisfy | CC7.5, CC9.1, A1.2 |
+| **SOC-INF-02** | P2 | Multi-AZ RDS in prod (`db_multi_az = true`) | Roughly doubles the database cost; a launch decision (security review INF-15) | A1.2 |
+| **SOC-INF-03** | P2 | AWS Config recorder with a small set of managed rules (encrypted volumes, public buckets, root MFA, CloudTrail on) and Security Hub foundational checks | Cost; the monthly evidence checks cover the same ground until an audit period starts ([ADR 0025](../adr/0025-ci-roles-detection-and-database-roles.md)) | CC7.1 |
+| **SOC-INF-04** | P2 | EventBridge rules in `us-east-1` for IAM changes and console sign-ins (root, failed, without MFA) | Global events arrive in us-east-1 (UNVERIFIED); needs a second provider in bootstrap | CC7.2 |
+| **SOC-INF-05** | P3 | ECS service autoscaling on CPU and request count | Fixed counts are fine at launch volume | A1.1 |
+| **SOC-INF-06** | P2 | Outside-in uptime check (CloudWatch Synthetics canary or an external monitor) and a public status page | Needs the public domain | A1.1, CC2.3 |
+| **SOC-INF-07** | P2 | Evidence store: an S3 bucket with Object Lock in a separate account for monthly bundles and drill reports | Needs the second account; until then bundles are filed in the private companion repository | CC4.1 |
+| **SOC-INF-08** | P3 | ALB and CloudFront access logs | Cost; WAF and flow logs cover the need for now (checkov skip CKV_AWS_91) | CC7.2 |
+| **SOC-INF-09** | P2 | CodeQL and SARIF upload of Semgrep and Trivy results to the Security tab | Free only once the repository is public (UNVERIFIED) | CC6.8 |
+| **SOC-INF-10** | P3 | An SBOM attached to each released image in ECR (BuildKit attestations in `deploy.yml`) | The deploy has never run; SBOMs from `security.yml` cover each commit meanwhile | CC8.1 |
+
+## Owner tickets
+
+| Ticket | Priority | What | Rows |
+|---|---|---|---|
+| **SOC-ORG-01** | P1 | Read, adjust and approve the [policies](policies/README.md) (record the date in each); have everyone with access acknowledge them; repeat yearly | CC1.1, CC1.3, CC2.2, CC5.3 |
+| **SOC-ORG-02** | P1 | Apply GitHub settings: run `scripts/github/apply-rulesets.sh`; create the `dev`, `staging` and `prod` environments with `main`-only deploys and a required reviewer on staging and prod; turn on secret scanning with push protection, Dependabot alerts and security updates; set the default workflow token to read-only (checklist in [infra/README.md](../../infra/README.md#settings-to-make-by-hand)) | CC8.1 |
+| **SOC-ORG-03** | P1 | When the AWS accounts exist: IAM Identity Center with MFA (hardware key or passkey) for every person, no IAM users, root with MFA and no keys; MFA on GitHub, Vercel, Stripe, Expo, Google, the domain registrar and the email provider | CC6.2, CC6.3 |
+| **SOC-ORG-04** | P2 | Oversight: a twice-yearly security and privacy review with an outside adviser (or board, once there is one), minuted and filed | CC1.2 |
+| **SOC-ORG-05** | P2 | People controls: background check for anyone with prod access; yearly security and privacy training (free courses are fine) with a record; laptop checks (disk encryption, screen lock, updates) at each access review | CC1.4, CC6.4 |
+| **SOC-ORG-06** | P1 | Vendors: accept or sign each vendor's data processing terms, download their SOC 2 reports (AWS Artifact, Vercel, Stripe, GitHub, Google, Expo; availability UNVERIFIED) into the private repository, and fill the review dates in the [vendor register](vendor-register.md) | CC9.2, P6.4, P6.5 |
+| **SOC-ORG-07** | P1 | Choose an on-call tool and set `oncall_endpoint_secret_arn` ([ADR 0043](../adr/0043-alarms-and-on-call-routing.md)); run the first incident tabletop using [runbooks/breach-notification.md](runbooks/breach-notification.md) | CC7.2, CC7.4 |
+| **SOC-ORG-08** | P1 | Privacy: name the Privacy Officer (PIPEDA accountability principle; Alberta PIPA requires a designated person, UNVERIFIED), set up a privacy inbox, publish a privacy notice and terms (legal review recommended), and decide OQ-5 retention periods | P1.1, P4.1, P6.1, P8.1 |
+| **SOC-ORG-09** | P2 | Cyber insurance quote, covering breach response costs | CC9.1 |
+| **SOC-ORG-10** | P2 | Pick an audit firm for a readiness assessment once prod has users; decide Type I timing; reconsider a compliance platform then ([ADR 0040](../adr/0040-soc2-readiness-programme.md)) | CC4.1 |
+| **SOC-ORG-11** | P1 | Generate an age key pair for evidence (`age-keygen`), keep the private key offline (password manager), and set `EVIDENCE_AGE_RECIPIENT`; create `EVIDENCE_GITHUB_TOKEN` | CC4.1 |
+| **SOC-ORG-12** | P2 | Confirm whether Quebec Law 25 and CASL apply, and to what | P1.1, P2.1 |

@@ -82,6 +82,33 @@ const schema = z
     LOCAL_FIELD_KEY: optional,
     SQS_QUEUE_URL_VENDORS: optional,
     SQS_QUEUE_URL_PAYMENTS: optional,
+
+    /**
+     * Payments (M3, ADR 0030). `stripe` in deployed environments once the account
+     * exists; `fake` (in memory, for tests and a developer machine) only when
+     * APP_ENV=local; `none` turns paid events off, and is the default.
+     */
+    PAYMENTS_PROVIDER: z.enum(['stripe', 'fake', 'none']).default('none'),
+    /** Secret API key (sk_test_... in test mode). Never logged. */
+    STRIPE_SECRET_KEY: optional,
+    /** Signing secret of the webhook endpoint (whsec_...). */
+    STRIPE_WEBHOOK_SECRET: optional,
+    /** Only for stripe-mock in CI, e.g. http://localhost:12111. Unset: Stripe's API. */
+    STRIPE_API_BASE: optional,
+    /** Signs the fake provider's webhooks, so they go through the same check. Local only. */
+    FAKE_WEBHOOK_SECRET: z.string().default('whsec_fake_local_only_0123456789abcdef'),
+    /** Outpost's service fee, added on top of the host's price (basis points). A placeholder. */
+    PAYMENTS_SERVICE_FEE_BPS: z.coerce.number().int().min(0).max(5000).default(1000),
+    /** Early payout (ADR 0014): share of the host's amount, in basis points. */
+    PAYOUT_EARLY_SHARE_BPS: z.coerce.number().int().min(0).max(10000).default(5000),
+    /** Early payout cap per event, in cents. */
+    PAYOUT_EARLY_CAP_CENTS: z.coerce.number().int().min(0).default(50000),
+    /** Completed paid events a host needs before early payout. */
+    PAYOUT_EARLY_MIN_EVENTS: z.coerce.number().int().min(0).default(2),
+    /** Business days from capture until the funds can be transferred (UNVERIFIED: about 3 in Canada). */
+    PAYOUT_FUNDS_DELAY_BUSINESS_DAYS: z.coerce.number().int().min(0).max(30).default(3),
+    /** Days after the event before the final payout (the dispute buffer). */
+    PAYOUT_DISPUTE_BUFFER_DAYS: z.coerce.number().int().min(0).max(120).default(7),
   })
   .superRefine((env, ctx) => {
     const fail = (message: string) => ctx.addIssue({ code: 'custom', message });
@@ -110,6 +137,20 @@ const schema = z
     }
     if (env.FIELD_ENCRYPTION === 'kms' && !env.FIELD_ENCRYPTION_KEY_ID) {
       fail('FIELD_ENCRYPTION_KEY_ID is required when FIELD_ENCRYPTION=kms');
+    }
+    if (env.PAYMENTS_PROVIDER === 'fake' && env.APP_ENV !== 'local') {
+      fail('PAYMENTS_PROVIDER=fake is only allowed when APP_ENV=local');
+    }
+    if (
+      env.PAYMENTS_PROVIDER === 'stripe' &&
+      (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET)
+    ) {
+      fail(
+        'STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are required when PAYMENTS_PROVIDER=stripe',
+      );
+    }
+    if (env.STRIPE_API_BASE && env.APP_ENV !== 'local') {
+      fail('STRIPE_API_BASE (stripe-mock) is only allowed when APP_ENV=local');
     }
     if (!env.DATABASE_URL && !(env.DB_HOST && env.DB_NAME && env.DB_USER && env.DB_PASSWORD)) {
       fail('Set DATABASE_URL, or DB_HOST, DB_NAME, DB_USER and DB_PASSWORD');

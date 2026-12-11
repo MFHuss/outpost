@@ -1,0 +1,91 @@
+# Takes Playwright screenshots of the real web app against the real API and
+# Postgres, with sample data created through the API (scripts/screenshots/).
+# Run by hand from the Actions tab; the PNGs come back as an artifact.
+name: Screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shoot:
+    name: Corkboard screenshots
+    runs-on: ubuntu-24.04 # Playwright 1.55 does not support ubuntu-latest (26.04)
+    timeout-minutes: 30
+    services:
+      db:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_USER: outpost
+          POSTGRES_PASSWORD: outpost
+          POSTGRES_DB: outpost
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U outpost"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://outpost:outpost@localhost:5432/outpost
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@outpost/api... --filter=@outpost/web...
+      - run: pnpm --filter @outpost/api db:deploy
+      - run: pnpm --filter @outpost/api db:seed --dev
+      - name: Start the API
+        working-directory: apps/api
+        env:
+          APP_ENV: local
+          AUTH_MODE: local
+          PORT: '3001'
+          LOG_LEVEL: info
+          CORS_ORIGINS: http://localhost:3000
+          FIELD_ENCRYPTION: local
+          MEDIA_MODERATION: none
+        run: |
+          export LOCAL_AUTH_SECRET="$(openssl rand -hex 32)"
+          export LOCAL_FIELD_KEY="$(openssl rand -base64 32)"
+          nohup node dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &
+      - name: Start the web app
+        env:
+          API_URL: http://localhost:3001
+          APP_URL: http://localhost:3000
+          AUTH_MODE: local
+          NEXT_PUBLIC_MAP_STYLE_URL: ''
+        run: nohup pnpm --filter @outpost/web start > "$RUNNER_TEMP/web.log" 2>&1 &
+      - name: Wait for both servers
+        run: |
+          for url in http://localhost:3001/v1/tags http://localhost:3000/; do
+            for i in $(seq 1 60); do
+              curl -s -o /dev/null "$url" && break
+              sleep 2
+            done
+            curl -s -o /dev/null "$url" || { echo "::error::$url did not start"; tail -n 50 "$RUNNER_TEMP"/*.log; exit 1; }
+          done
+      # Installed here only, so no package.json or lockfile changes.
+      - name: Install Playwright
+        run: |
+          mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y > /dev/null
+          npm install playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Create sample data and take screenshots
+        env:
+          PW_DIR: ${{ runner.temp }}/pw
+          OUT_DIR: ${{ github.workspace }}/screenshots
+        run: node scripts/screenshots/seed-and-shoot.mjs
+      - name: Server logs
+        if: always()
+        run: tail -n 60 "$RUNNER_TEMP"/api.log "$RUNNER_TEMP"/web.log || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: corkboard-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error

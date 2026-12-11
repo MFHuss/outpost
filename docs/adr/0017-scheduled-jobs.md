@@ -1,6 +1,6 @@
 # ADR 0017: Scheduled jobs: a table as the source of truth, one-off EventBridge schedules, a catch-up poller
 
-- **Status:** Proposed (implemented in M2 code; awaiting confirmation)
+- **Status:** Accepted (Fahad accepted the proposals on 2026-12-11)
 - **Date:** 2026-09-30
 - **Refines:** [ADR 0006](0006-async-and-scheduling.md) and [ADR 0012](0012-workers-on-fargate.md)
 

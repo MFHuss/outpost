@@ -3,6 +3,7 @@ import { SealCheck } from 'phosphor-react-native';
 import { StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
+import { formatInZone } from '@outpost/validation';
 import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -18,11 +19,10 @@ import { usePerson, useSocialAction } from '@/lib/queries';
 import { savePerson, setBlocked, setInvitesMuted, unsavePerson } from '@/lib/social-api';
 import { colors, radius, space } from '@/lib/theme';
 
-const dayFmt = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Edmonton',
+const DAY: Intl.DateTimeFormatOptions = {
   month: 'long',
   day: 'numeric',
-});
+};
 
 /**
  * Screen 7.1. The API decides what this viewer may see (social-model.md):
@@ -158,7 +158,7 @@ function Profile({
 
       {rel.metAt && (
         <Text variant="small" tone="muted">
-          {`${t('people.metAt', { title: rel.metAt.eventTitle })}, ${dayFmt.format(new Date(rel.metAt.date))}`}
+          {`${t('people.metAt', { title: rel.metAt.eventTitle })}, ${formatInZone(rel.metAt.date, 'America/Edmonton', DAY)}`}
         </Text>
       )}
 
@@ -311,5 +311,5 @@ const styles = StyleSheet.create({
     paddingVertical: space[1],
     borderRadius: radius.pill,
   },
-  open: { padding: space[4], borderRadius: radius.md, backgroundColor: colors.note },
+  open: { padding: space[4], borderRadius: radius.sm, backgroundColor: colors.note },
 });

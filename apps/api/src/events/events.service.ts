@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { EventInput, EventUpdate, ExploreQuery, SeriesUpdate } from '@outpost/validation';
 import { toMinute, wallTimeIn, zonedTimeToUtc } from '@outpost/validation';
+import { likeLiteral } from '../common/like.js';
 import { eventSlug, inviteToken } from '../common/slug.js';
 import { MediaService } from '../media/media.js';
 import { SocialGraph } from '../social/graph.js';
@@ -573,8 +574,8 @@ export class EventsService {
       }),
       ...(query.q && {
         OR: [
-          { title: { contains: query.q, mode: 'insensitive' } },
-          { description: { contains: query.q, mode: 'insensitive' } },
+          { title: { contains: likeLiteral(query.q), mode: 'insensitive' } },
+          { description: { contains: likeLiteral(query.q), mode: 'insensitive' } },
         ],
       }),
       AND: [

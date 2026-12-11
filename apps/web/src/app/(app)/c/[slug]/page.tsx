@@ -27,6 +27,8 @@ import { CommunityList, friendsLine } from '../community-card';
 import { AnnouncementForm } from './announcement-form';
 import { getCommunity, isHostRole } from './data';
 import { Membership } from './membership';
+import { PageTitle, Polaroid, SectionHeading } from '@/components/board';
+import { chipStyles } from '@/components/chip-styles';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -63,7 +65,7 @@ function People({ people }: { people: Schemas['PersonDto'][] }) {
         <li key={p.username}>
           <Link
             href={`/u/${p.username}`}
-            className="rounded-pill focus-visible:outline-3 focus-visible:outline-info"
+            className="inline-flex rounded-pill outline-none focus-visible:outline-3 focus-visible:outline-info"
           >
             <PersonChip person={person(p)} />
           </Link>
@@ -100,22 +102,21 @@ export default async function CommunityPage({ params }: Props) {
   return (
     <article className="flex flex-col gap-8">
       {!active && (
-        <p role="status" className="rounded-md bg-surface-muted px-4 py-3 font-semibold text-text">
+        <p
+          role="status"
+          className="rounded-hand bg-surface-muted px-4 py-3 shadow-card font-semibold text-text"
+        >
           {t('community.archived')}
         </p>
       )}
 
       <header className="flex flex-col gap-4">
         {c.coverUrl && (
-          // eslint-disable-next-line @next/next/no-img-element -- our CDN, already resized
-          <img
-            src={c.coverUrl}
-            alt=""
-            className="aspect-[16/7] w-full rounded-lg bg-surface-muted object-cover"
-          />
+          // A photo, so it is pinned up as a polaroid (ADR 0028).
+          <Polaroid src={c.coverUrl} pinKey={`/c/${c.slug}`} className="mx-2 mt-2" />
         )}
         <div className="flex flex-col gap-2">
-          <h1 className="text-3xl leading-tight font-bold text-text sm:text-4xl">{c.name}</h1>
+          <PageTitle>{c.name}</PageTitle>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base text-text-muted">
             <span className="inline-flex items-center gap-1">
               <UsersThree aria-hidden className="size-5" />
@@ -149,7 +150,7 @@ export default async function CommunityPage({ params }: Props) {
               {t('community.signInToFollow')}
             </LinkButton>
           ) : hosting ? (
-            <div className="flex flex-col gap-3 rounded-lg bg-note p-5">
+            <div className="flex flex-col gap-3 rounded-hand bg-note p-5 shadow-card">
               <p className="flex items-center gap-2 text-lg font-bold text-accent-pressed">
                 <CrownSimple aria-hidden weight="fill" className="size-5" />
                 {t('community.youHost')}
@@ -192,10 +193,7 @@ export default async function CommunityPage({ params }: Props) {
         <ul className="flex flex-wrap gap-2" aria-label="Tags">
           {c.tags.map((tag) => (
             <li key={tag.id}>
-              <Link
-                href={`/explore?tag=${tag.slug}`}
-                className="inline-block rounded-pill bg-surface-muted px-3 py-1.5 text-sm font-medium text-text hover:bg-border"
-              >
+              <Link href={`/explore?tag=${tag.slug}`} className={chipStyles(false)}>
                 {tag.label}
               </Link>
             </li>
@@ -208,7 +206,7 @@ export default async function CommunityPage({ params }: Props) {
           href={chatHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-3 self-start rounded-lg bg-surface px-5 py-4 font-semibold text-text shadow-card hover:bg-surface-muted"
+          className="flex items-center gap-3 self-start rounded-hand bg-surface px-5 py-4 font-semibold text-text shadow-card hover:bg-surface-muted"
         >
           <ChatsCircle aria-hidden className="size-6 text-accent" />
           {t('community.chatOpen')}
@@ -216,9 +214,7 @@ export default async function CommunityPage({ params }: Props) {
       )}
 
       <section className="flex flex-col gap-4" aria-labelledby="upcoming">
-        <h2 id="upcoming" className="text-xl font-bold text-text">
-          {t('community.upcoming')}
-        </h2>
+        <SectionHeading id="upcoming">{t('community.upcoming')}</SectionHeading>
         {c.upcoming.length ? (
           <EventList events={c.upcoming} />
         ) : (
@@ -233,12 +229,11 @@ export default async function CommunityPage({ params }: Props) {
 
       {(c.announcements.length > 0 || (hosting && active)) && (
         <section className="flex flex-col gap-4" aria-labelledby="announcements">
-          <h2 id="announcements" className="flex items-center gap-2 text-xl font-bold text-text">
-            <Megaphone aria-hidden className="size-6" />
+          <SectionHeading id="announcements" icon={<Megaphone aria-hidden className="size-6" />}>
             {t('community.announcements')}
-          </h2>
+          </SectionHeading>
           {hosting && active && (
-            <div className="rounded-lg bg-surface p-5 shadow-card">
+            <div className="rounded-hand bg-surface p-5 shadow-card">
               <AnnouncementForm slug={c.slug} />
             </div>
           )}
@@ -249,7 +244,7 @@ export default async function CommunityPage({ params }: Props) {
               {c.announcements.map((a) => (
                 <li
                   key={a.id}
-                  className="flex flex-col gap-2 rounded-lg bg-surface p-5 shadow-card"
+                  className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card"
                 >
                   <p className="text-base whitespace-pre-line text-text">{a.body}</p>
                   <p className="text-sm text-text-muted">
@@ -288,28 +283,23 @@ export default async function CommunityPage({ params }: Props) {
 
       {c.hosts.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="hosts">
-          <h2 id="hosts" className="text-xl font-bold text-text">
-            {t('community.hosts')}
-          </h2>
+          <SectionHeading id="hosts">{t('community.hosts')}</SectionHeading>
           <People people={c.hosts} />
         </section>
       )}
 
       {c.regulars.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="regulars">
-          <h2 id="regulars" className="flex items-center gap-2 text-xl font-bold text-text">
-            <Medal aria-hidden className="size-6" />
+          <SectionHeading id="regulars" icon={<Medal aria-hidden className="size-6" />}>
             {t('community.regulars')}
-          </h2>
-          <p className="-mt-1 text-sm text-text-muted">{t('community.regularsHelp')}</p>
+          </SectionHeading>
+          <p className="text-sm text-text-muted">{t('community.regularsHelp')}</p>
           <People people={c.regulars} />
         </section>
       )}
 
       <section className="flex flex-col gap-3" aria-labelledby="members">
-        <h2 id="members" className="text-xl font-bold text-text">
-          {t('community.members')}
-        </h2>
+        <SectionHeading id="members">{t('community.members')}</SectionHeading>
         {listVisible ? (
           <LinkButton href={`/c/${c.slug}/members`} tone="secondary" className="self-start">
             {t('community.viewMembers')}
@@ -325,16 +315,14 @@ export default async function CommunityPage({ params }: Props) {
 
       {related && related.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="related">
-          <h2 id="related" className="text-xl font-bold text-text">
-            {t('community.related')}
-          </h2>
+          <SectionHeading id="related">{t('community.related')}</SectionHeading>
           <CommunityList communities={related} />
         </section>
       )}
 
       {active && (
         <section className="flex flex-col gap-3">
-          <h2 className="text-xl font-bold text-text">{t('event.share')}</h2>
+          <SectionHeading>{t('event.share')}</SectionHeading>
           <ShareButtons url={pageUrl} title={c.name} />
         </section>
       )}

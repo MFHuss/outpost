@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { t } from '@outpost/i18n';
-import { EventList } from '@/components/event-summary-card';
+import { EventBoard } from '@/components/event-summary-card';
 import { LinkButton } from '@/components/link-button';
 import { serverApi } from '@/lib/api';
+import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('plans.title') };
 
@@ -29,15 +30,21 @@ export default async function PlansPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-3xl font-bold text-text">{t('plans.title')}</h1>
-      <nav aria-label={t('plans.title')} className="flex gap-1 rounded-pill bg-surface-muted p-1">
+      <PageTitle>{t('plans.title')}</PageTitle>
+      {/* Index tabs along the top of the list: the chosen one is paper, joined to the rule. */}
+      <nav
+        aria-label={t('plans.title')}
+        className="flex gap-1.5 border-b-2 border-border-strong px-1"
+      >
         {TABS.map((x) => (
           <Link
             key={x}
             href={`/plans?tab=${x}`}
             aria-current={x === tab ? 'page' : undefined}
-            className={`flex min-h-10 flex-1 items-center justify-center rounded-pill text-sm font-semibold ${
-              x === tab ? 'bg-surface text-text shadow-card' : 'text-text-muted'
+            className={`-mb-0.5 flex min-h-11 flex-1 items-center justify-center rounded-t-md border-2 text-sm font-bold ${
+              x === tab
+                ? 'border-border-strong border-b-surface bg-surface text-text'
+                : 'border-transparent bg-surface-muted text-text-muted hover:text-text'
             }`}
           >
             {t(`plans.${x}`)}
@@ -45,14 +52,14 @@ export default async function PlansPage({
         ))}
       </nav>
       {events.length === 0 ? (
-        <div className="flex flex-col items-start gap-4 rounded-lg bg-surface p-6 shadow-card">
+        <div className="flex flex-col items-start gap-4 rounded-hand bg-surface p-6 shadow-card">
           <p className="text-text-muted">{empty}</p>
           <LinkButton href={tab === 'hosting' ? '/create' : '/explore'} tone="secondary">
             {tab === 'hosting' ? t('create.title') : t('home.explore')}
           </LinkButton>
         </div>
       ) : (
-        <EventList events={events} />
+        <EventBoard events={events} />
       )}
     </div>
   );

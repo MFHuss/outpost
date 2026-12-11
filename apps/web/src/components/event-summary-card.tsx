@@ -1,6 +1,7 @@
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { EventCard, type EventCardProps } from './event-card';
+import { eventDay } from '@/lib/format';
 
 type Summary = Schemas['EventSummaryDto'];
 
@@ -22,7 +23,7 @@ export function EventSummaryCard({ event }: { event: Summary }) {
     <EventCard
       href={`/e/${event.slug}`}
       title={event.title}
-      startsAt={new Date(event.startsAt)}
+      startsAt={event.startsAtLocal}
       timeZone={event.timezone}
       place={event.placeName ?? event.cityName}
       spots={event.spots}
@@ -44,12 +45,38 @@ export function EventSummaryCard({ event }: { event: Summary }) {
 
 export function EventList({ events }: { events: Summary[] }) {
   return (
-    <ul className="grid gap-4 sm:grid-cols-2">
+    <ul className="grid gap-x-5 gap-y-7 pt-2 sm:grid-cols-2">
       {events.map((e) => (
         <li key={e.id} className="flex">
           <EventSummaryCard event={e} />
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * The board, by day: each day gets a marker label, then its cards pinned in a grid.
+ * Events arrive soonest first, so days come out in order.
+ */
+export function EventBoard({ events }: { events: Summary[] }) {
+  const days: { day: string; events: Summary[] }[] = [];
+  for (const e of events) {
+    const day = eventDay(e.startsAtLocal, e.timezone);
+    const last = days.at(-1);
+    if (last?.day === day) last.events.push(e);
+    else days.push({ day, events: [e] });
+  }
+  return (
+    <div className="flex flex-col gap-6">
+      {days.map((d) => (
+        <section key={d.day} className="flex flex-col gap-4">
+          <h3 className="self-start rounded-sm bg-surface-muted px-2.5 py-0.5 text-lg font-bold text-text">
+            {d.day}
+          </h3>
+          <EventList events={d.events} />
+        </section>
+      ))}
+    </div>
   );
 }

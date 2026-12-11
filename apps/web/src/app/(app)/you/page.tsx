@@ -3,6 +3,7 @@ import { t } from '@outpost/i18n';
 import { LinkButton } from '@/components/link-button';
 import { currentMe, serverApi } from '@/lib/api';
 import { ProfileAvatar } from '../u/profile-avatar';
+import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('you.title') };
 
@@ -37,7 +38,7 @@ export default async function YouPage({
       <header className="flex items-center gap-4">
         <ProfileAvatar name={p.displayName} avatarUrl={p.avatarUrl} />
         <div className="flex flex-col">
-          <h1 className="text-3xl font-bold text-text">{p.displayName}</h1>
+          <PageTitle>{p.displayName}</PageTitle>
           <p className="text-text-muted">
             @{p.username}
             {p.pronouns && ` · ${p.pronouns}`}
@@ -46,19 +47,19 @@ export default async function YouPage({
         </div>
       </header>
       {p.newToCity && (
-        <span className="self-start rounded-pill bg-surface-muted px-3 py-1 text-sm font-semibold text-info">
+        <span className="self-start rounded-sm border border-border-strong bg-surface-muted px-2.5 py-0.5 text-sm font-bold text-info">
           {t('you.newToCity')}
         </span>
       )}
       {p.bio && <p className="text-text">{p.bio}</p>}
       {interests.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold text-text-muted">{t('you.interests')}</h2>
+          <h2 className="font-body text-sm font-bold text-text-muted">{t('you.interests')}</h2>
           <ul className="flex flex-wrap gap-2">
             {interests.map((tag) => (
               <li
                 key={tag.id}
-                className="rounded-pill bg-surface-muted px-3 py-1.5 text-sm font-medium text-text"
+                className="rounded-sm border border-border-strong bg-surface-muted px-2.5 py-1 text-sm font-bold text-text"
               >
                 {tag.label}
               </li>
@@ -66,7 +67,7 @@ export default async function YouPage({
           </ul>
         </section>
       )}
-      <section className="flex flex-col gap-3 rounded-lg bg-surface p-5 shadow-card">
+      <section className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
         <h2 className="text-lg font-bold text-text">{t('openToPlans.title')}</h2>
         <p className="text-sm text-text-muted">
           {openToPlans ? t('openToPlans.yours', { text: openToPlans.text }) : t('openToPlans.body')}

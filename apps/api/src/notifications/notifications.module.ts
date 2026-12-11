@@ -73,7 +73,11 @@ export class NotificationsController {
   @Get()
   @ApiQuery({ name: 'before', required: false, type: String })
   @ApiOkResponse({ type: NotificationPageDto })
-  list(@CurrentUser() user: User, @Query('before') before?: string): Promise<NotificationPageDto> {
+  list(
+    @CurrentUser() user: User,
+    // A bad cursor is a 400, not an Invalid Date in the query (WRK-16).
+    @Query('before', new ZodBody(z.iso.datetime({ offset: true }).optional())) before?: string,
+  ): Promise<NotificationPageDto> {
     return this.notifications.list(user.id, before);
   }
 

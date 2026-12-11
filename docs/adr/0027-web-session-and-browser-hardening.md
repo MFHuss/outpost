@@ -1,6 +1,6 @@
 # ADR 0027: Web hardening: nonce CSP, prefixed cookies, verified and revocable sessions
 
-- **Status:** Proposed (implemented 2026-12-11; awaiting Fahad's confirmation)
+- **Status:** Accepted (Fahad accepted the proposals on 2026-12-11)
 - **Date:** 2026-12-11
 - **Related:** extends [ADR 0016](0016-web-session-handling.md); answers the web findings in the [security review](../security/review-2026-12.md#5-web-app-asvs-v3-v42-v5-v14)
 

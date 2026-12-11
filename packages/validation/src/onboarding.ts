@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { singleLine } from './text.js';
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -18,6 +19,37 @@ export const dateOfBirthSchema = z.object({
 });
 export type DateOfBirthInput = z.infer<typeof dateOfBirthSchema>;
 
+/**
+ * Names nobody can take, so no one can pass for Outpost staff (security review
+ * 2026-12, API-14). A username that is one of these, or starts or ends with one
+ * as a whole word (`outpost_team`, `help_desk`), is refused.
+ */
+export const RESERVED_USERNAMES = [
+  'admin',
+  'administrator',
+  'api',
+  'help',
+  'mod',
+  'moderator',
+  'moderators',
+  'official',
+  'outpost',
+  'root',
+  'safety',
+  'security',
+  'staff',
+  'support',
+  'system',
+  'team',
+  'trust',
+] as const;
+
+function isReserved(username: string): boolean {
+  const parts = username.split('_');
+  const reserved = new Set<string>(RESERVED_USERNAMES);
+  return reserved.has(parts[0]!) || reserved.has(parts[parts.length - 1]!);
+}
+
 /** Usernames appear in URLs: lowercase letters, digits and single underscores. */
 export const usernameSchema = z
   .string()
@@ -25,12 +57,14 @@ export const usernameSchema = z
   .toLowerCase()
   .min(3, 'errors.username.tooShort')
   .max(24, 'errors.username.tooLong')
-  .regex(/^[a-z0-9]+(_[a-z0-9]+)*$/, 'errors.username.characters');
+  .regex(/^[a-z0-9]+(_[a-z0-9]+)*$/, 'errors.username.characters')
+  .refine((v) => !isReserved(v), 'errors.username.reserved');
 
 /** Screen 1.5. The avatar is optional until the first commit. */
 export const profileSetupSchema = z.object({
   displayName: z
     .string()
+    .overwrite(singleLine)
     .trim()
     .min(1, 'errors.displayName.required')
     .max(40, 'errors.displayName.tooLong'),

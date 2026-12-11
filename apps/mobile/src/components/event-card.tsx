@@ -5,8 +5,9 @@ import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { badgeFor, type BadgeTone } from '@/lib/event-state';
 import { dateBlock } from '@/lib/format';
-import { colors, radius, shadows, space } from '@/lib/theme';
+import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 import { Tag } from './chip';
+import { Fastener, usePinning } from './pinning';
 import { SpotsBar } from './spots-bar';
 import { Text } from './text';
 
@@ -23,18 +24,25 @@ const BADGE: Record<BadgeTone, { bg: string; fg: string }> = {
  * Everything shown is real data from the API; nothing is invented.
  */
 export function EventCard({ event }: { event: Summary }) {
-  const d = dateBlock(event.startsAt, event.timezone);
+  const d = dateBlock(event.startsAtLocal, event.timezone);
   const badge = badgeFor(event);
   const place = event.placeName ?? event.cityName;
   const tags = event.tags.filter((tag) => tag.category !== 'activity').slice(0, 3);
+  const pin = usePinning(`/e/${event.slug}`);
 
   return (
     <Link href={{ pathname: '/e/[slug]', params: { slug: event.slug } }} asChild>
       <Pressable
         accessibilityRole="link"
         accessibilityLabel={`${event.title}. ${d.weekday} ${d.month} ${d.day}, ${d.time}. ${place}.${badge ? ` ${badge.label}.` : ''}`}
-        style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+        // Pinned to the board: a tilt (straight with reduce motion) and tape or a pin.
+        style={({ pressed }) => [
+          styles.card,
+          { transform: pressed ? undefined : pin.transform },
+          pressed && styles.pressed,
+        ]}
       >
+        <Fastener tape={pin.tape} />
         <View style={styles.top}>
           <View style={styles.date} importantForAccessibility="no-hide-descendants">
             <Text variant="caption" style={styles.dateText}>
@@ -62,7 +70,7 @@ export function EventCard({ event }: { event: Summary }) {
               {d.time} · {t('event.free')}
             </Text>
             <View style={styles.place}>
-              <MapPin size={16} weight="fill" color={colors.accent} />
+              <MapPin size={16} weight="fill" color={colors.pin} />
               <Text variant="small" tone="muted" numberOfLines={1} style={styles.flex}>
                 {place}
               </Text>
@@ -93,20 +101,20 @@ export function EventList({ events }: { events: Summary[] }) {
 }
 
 const styles = StyleSheet.create({
-  list: { gap: space[4] },
+  list: { gap: space[6], paddingTop: space[2] },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    ...handRadius,
     padding: space[4],
     gap: space[4],
     ...shadows.card,
   },
-  pressed: { backgroundColor: colors.canvas },
+  pressed: { backgroundColor: colors.surfaceMuted },
   top: { flexDirection: 'row', gap: space[4] },
   date: {
     width: 64,
     paddingVertical: space[2],
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
     backgroundColor: colors.note,
     alignItems: 'center',
     justifyContent: 'center',
@@ -116,7 +124,7 @@ const styles = StyleSheet.create({
   body: { flex: 1, gap: space[1] },
   badge: {
     alignSelf: 'flex-start',
-    borderRadius: radius.pill,
+    borderRadius: radius.sm,
     paddingHorizontal: space[2],
     paddingVertical: 2,
   },

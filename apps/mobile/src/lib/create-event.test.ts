@@ -9,17 +9,10 @@ describe('create event', () => {
     expect(startsAtIso({ year: 2026, month: 10, day: 8 }, { hour: 18, minute: 30 })).toBe(
       '2026-10-09T00:30:00.000Z',
     );
-    // The winter offset depends on the host's tzdata (Node 22.23.5 with tzdata 2026e keeps
-    // Alberta on UTC-6 all year), so check the result reads back as 6:30 pm in Calgary
-    // instead of hardcoding the offset.
-    const winter = startsAtIso({ year: 2026, month: 12, day: 8 }, { hour: 18, minute: 30 });
-    const shown = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/Edmonton',
-      hourCycle: 'h23',
-      dateStyle: 'short',
-      timeStyle: 'short',
-    }).format(new Date(winter ?? ''));
-    expect(shown).toBe('2026-12-08, 18:30');
+    // And so is December: Alberta stays on UTC-6 all year (ADR 0035).
+    expect(startsAtIso({ year: 2026, month: 12, day: 8 }, { hour: 18, minute: 30 })).toBe(
+      '2026-12-09T00:30:00.000Z',
+    );
     expect(startsAtIso(null, { hour: 1, minute: 0 })).toBeUndefined();
   });
 

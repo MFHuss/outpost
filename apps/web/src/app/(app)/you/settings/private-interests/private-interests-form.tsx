@@ -5,6 +5,7 @@ import { useState, useTransition } from 'react';
 import { Label, Tag, TagGroup, TagList } from 'react-aria-components';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic, type MessageKey } from '@outpost/i18n';
+import { formatInZone } from '@outpost/validation';
 import { Button } from '@/components/button';
 import { Checkbox, FormError } from '@/components/fields';
 import { deletePrivateInterests, setPrivateInterests } from '../../../social-actions';
@@ -19,12 +20,11 @@ const GROUPS: { category: Tag['category']; label: MessageKey }[] = [
   { category: 'identity', label: 'privacy.quietIdentity' },
 ];
 
-const dateFmt = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Edmonton',
+const DATE: Intl.DateTimeFormatOptions = {
   year: 'numeric',
   month: 'long',
   day: 'numeric',
-});
+};
 
 /**
  * Screens 1.8 (onboarding, skippable) and 9.2 (settings: view, change, delete).
@@ -96,7 +96,7 @@ export function PrivateInterestsForm({
         <p className="text-sm text-text-muted">
           {hasSaved
             ? t('privateInterests.consentedOn', {
-                date: dateFmt.format(new Date(current!.consentedAt!)),
+                date: formatInZone(current!.consentedAt!, 'America/Edmonton', DATE),
               })
             : t('privateInterests.none')}
         </p>
@@ -122,7 +122,7 @@ export function PrivateInterestsForm({
                   <Tag
                     key={tag.id}
                     id={tag.id}
-                    className="min-h-10 cursor-pointer rounded-pill border-2 border-border bg-surface px-4 py-1.5 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
+                    className="min-h-10 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-4 py-1.5 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
                   >
                     {tag.label}
                   </Tag>

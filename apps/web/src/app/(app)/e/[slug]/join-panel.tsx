@@ -5,6 +5,7 @@ import { Form, TextArea, TextField, Label, FieldError } from 'react-aria-compone
 import { CalendarPlus, CheckCircle } from '@phosphor-icons/react';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
+import { buttonStyles } from '@/components/button-styles';
 import { FormError } from '@/components/fields';
 import { useTearOff } from '@/components/spots-bar';
 import { joinEvent, leaveEvent, type ActionState } from '../actions';
@@ -87,7 +88,11 @@ export function JoinPanel(props: JoinPanelProps) {
         <p className="text-sm text-text-muted">{t('event.youreInBody')}</p>
         <a
           href={props.calendarHref}
-          className="inline-flex min-h-11 items-center gap-2 self-start rounded-pill border-2 border-border bg-surface px-5 font-semibold text-text hover:border-border-strong"
+          className={buttonStyles({
+            tone: 'secondary',
+            className:
+              'self-start focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info',
+          })}
         >
           <CalendarPlus aria-hidden className="size-5" />
           {t('event.addToCalendar')}
@@ -102,7 +107,7 @@ export function JoinPanel(props: JoinPanelProps) {
       <div className="flex flex-col gap-3">
         <p
           role="status"
-          className="rounded-md bg-surface-muted px-4 py-3 text-sm font-medium text-text"
+          className="rounded-hand bg-surface-muted px-4 py-3 shadow-card text-sm font-medium text-text"
         >
           {t('event.requestSent')}
         </p>
@@ -132,7 +137,7 @@ export function JoinPanel(props: JoinPanelProps) {
           <TextArea
             rows={3}
             placeholder={t('event.requestNotePlaceholder')}
-            className="w-full rounded-md border-2 border-border bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
+            className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
           />
           <FieldError className="text-sm text-danger" />
         </TextField>
