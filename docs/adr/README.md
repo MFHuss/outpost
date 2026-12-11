@@ -31,3 +31,4 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0025](0025-ci-roles-detection-and-database-roles.md) | Scoped CI roles, account detection, perimeter and database roles | Accepted |
 | [0027](0027-web-session-and-browser-hardening.md) | Web hardening: nonce CSP, prefixed cookies, verified and revocable sessions | Accepted (extends 0016) |
 | [0028](0028-corkboard-visual-direction.md) | Corkboard visual direction, with Trailhead's map | Accepted |
+| [0035](0035-calgary-time-and-stale-time-zone-data.md) | Calgary stays on UTC-6, even on devices with old time zone data | Proposed |

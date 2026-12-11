@@ -7,7 +7,7 @@
 #   migrate  runtime plus the Prisma CLI under /opt/migrate, for the one-off
 #            migration and seed task (ADR 0022). Build it with --target migrate.
 
-# The exact Node release in .nvmrc: its bundled ICU must have tzdata 2026e or
+# The exact Node release in .nvmrc: its bundled ICU must have tzdata 2026c or
 # newer (ADR 0035). Change all three together; the check below fails the build.
 FROM node:22.23.5-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0

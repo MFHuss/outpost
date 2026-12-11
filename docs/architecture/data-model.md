@@ -8,7 +8,7 @@
 |---|---|
 | Database | PostgreSQL + PostGIS on RDS; Prisma schema and migrations ([ADR 0003](../adr/0003-backend-stack.md)); spatial columns via raw SQL |
 | IDs | UUIDv7 (time-ordered), generated in the app. Public URLs use a short slug or ID, never a sequential number. |
-| Time | `timestamptz` everywhere; each event also stores its IANA `timezone` (`America/Edmonton`) |
+| Time | `timestamptz` everywhere; each event also stores its IANA `timezone` (`America/Edmonton`, UTC-6 all year since 2026, [ADR 0035](../adr/0035-calgary-time-and-stale-time-zone-data.md)) |
 | Money | Integer **cents** + ISO `currency` (`CAD`). Never floats. |
 | Enums | Prisma enums backed by Postgres enums; every state machine below is one enum column |
 | Audit columns | `created_at`, `updated_at` on every table; `deleted_at` only where soft delete is needed (noted) |
