@@ -9,7 +9,7 @@
 
 # The exact Node release in .nvmrc: its bundled ICU must have tzdata 2026c or
 # newer (ADR 0035). Change all three together; the check below fails the build.
-FROM node:22.23.5-slim AS base
+FROM node:26.14.0-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /repo
@@ -26,7 +26,7 @@ RUN pnpm --filter=@outpost/api deploy --prod --legacy /out \
 # and everything that only it pulled in.
 RUN node scripts/docker/prune-pnpm-orphans.mjs /out/node_modules prisma
 
-FROM node:22.23.5-slim AS app
+FROM node:26.14.0-slim AS app
 COPY scripts/check-tzdata.mjs /tmp/check-tzdata.mjs
 RUN node /tmp/check-tzdata.mjs && rm /tmp/check-tzdata.mjs
 # Amazon RDS certificate bundle, so the app can connect with sslmode=verify-full.
