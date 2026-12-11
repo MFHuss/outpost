@@ -157,9 +157,11 @@ export class StripePaymentProvider implements PaymentProvider {
             payment_method: r.paymentMethodId,
             capture_method: r.capture,
             confirm: true,
-            off_session: r.offSession,
-            // On-session 3-D Secure is finished in the browser with the client secret.
-            ...(r.offSession ? {} : { payment_method_types: ['card'] }),
+            // Saved cards only, so no redirect-based methods and no return_url
+            // (UNVERIFIED against Stripe's docs). On-session 3-D Secure is
+            // finished in the browser with the client secret.
+            automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
+            ...(r.offSession && { off_session: true }),
             transfer_group: r.transferGroup,
             metadata: r.metadata,
             description: r.description,
