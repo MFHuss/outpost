@@ -99,7 +99,7 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 - **Why:** the December security review did not cover `apps/mobile`.
 - **Do:** check token storage (secure store, not async storage), deep link handling for the auth callback, logging of personal data, certificate validation, push token handling and what is cached on the device; record findings like the December review.
 - **Done when:** a review document and tickets. Rows: CC6.1, CC6.7, CC4.1.
-- **Status (2026-12-11):** done in the pull request `claude/mobile-security-review`: [mobile-review-2026-12.md](../security/mobile-review-2026-12.md). No Critical or High findings; 3 Medium, 10 Low, 5 Info. Static review only: nothing was run on a device or simulator. Fixed in the same pull request with unit tests: MOB-1 (query cache cleared on every session end, not only sign-out) and MOB-4 (https-only check on community chat links). The rest are SOC-APP-21 to SOC-APP-24. **Closed 2026-12-11.**
+- **Status (2026-12-11):** done in [#40](https://github.com/MFHuss/outpost/pull/40): [mobile-review-2026-12.md](../security/mobile-review-2026-12.md). No Critical or High findings; 3 Medium, 10 Low, 5 Info. Static review only: nothing was run on a device or simulator. Fixed in the same pull request with unit tests: MOB-1 (query cache cleared on every session end, not only sign-out) and MOB-4 (https-only check on community chat links). The rest are SOC-APP-21 to SOC-APP-24. **Closed 2026-12-11.**
 
 ### SOC-APP-17 (P1, with M3): Payments scope and fraud controls
 - **Why:** payments are being built now. SOC 2 does not cover card data, but PCI DSS does; using only Stripe-hosted fields keeps Outpost in the smallest self-assessment (SAQ A; UNVERIFIED).
