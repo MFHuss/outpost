@@ -23,6 +23,7 @@ const { WorkerModule } = await import('../src/worker/worker.module.js');
 const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
 const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { ACCOUNT_DELETION_COVERAGE } = await import('../src/identity/account.js');
+const { PLACES_PROVIDER } = await import('../src/venues/places.js');
 
 const DAY = 86_400_000;
 type Auth = Record<string, string>;
@@ -47,6 +48,21 @@ class FakeStorage {
   }
 }
 
+/** Google sometimes answers a details call with a newer id for the same place. */
+class FakePlaces {
+  name = 'fake';
+  renamed = new Map<string, string>();
+  async search() {
+    return [];
+  }
+  async details(placeId: string) {
+    const now = this.renamed.get(placeId);
+    return now
+      ? { placeId: now, name: 'Renamed Hall', address: '1 New St NE', lat: 51.05, lng: -114.06 }
+      : null;
+  }
+}
+
 describe('Security review fixes (e2e)', () => {
   let app: INestApplication;
   let worker: TestingModule;
@@ -54,6 +70,7 @@ describe('Security review fixes (e2e)', () => {
   let venueId: string;
   let tagIds: Record<string, string>;
   const storage = new FakeStorage();
+  const places = new FakePlaces();
   const server = () => app.getHttpServer();
 
   async function relay() {
@@ -176,6 +193,8 @@ describe('Security review fixes (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MEDIA_STORAGE)
       .useValue(storage)
+      .overrideProvider(PLACES_PROVIDER)
+      .useValue(places)
       .compile();
     app = moduleRef.createNestApplication();
     await app.init();
@@ -794,6 +813,33 @@ describe('Security review fixes (e2e)', () => {
     const e = await event(host.auth, { title: 'Trivia\rnight\u0007 at the hall' });
     const saved = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
     expect(saved.title).toBe('Trivia night at the hall');
+  });
+
+  it('T19: a picked place is stored and returned under the id Google gives back', async () => {
+    const p = await person('Venue Picker');
+    const oldId = `old-${randomUUID()}`;
+    places.renamed.set(oldId, `new-${randomUUID()}`);
+    const { body } = await request(server())
+      .post('/v1/venues')
+      .set(p.auth)
+      .send({ placeId: oldId })
+      .expect(201);
+    expect(body.name).toBe('Renamed Hall');
+    expect(body.id).toEqual(expect.any(String));
+  });
+
+  it('T19: a person keeps at most ten push tokens, newest first', async () => {
+    const p = await person('Many Phones');
+    for (let i = 0; i < 11; i++) {
+      await request(server())
+        .post('/v1/me/push-tokens')
+        .set(p.auth)
+        .send({ token: `ExpoPushToken[device-${i}-${randomUUID()}]`, platform: 'ios' })
+        .expect(204);
+    }
+    const tokens = await prisma.pushToken.findMany({ where: { userId: p.id } });
+    expect(tokens).toHaveLength(10);
+    expect(tokens.some((t) => t.token.startsWith('ExpoPushToken[device-0-'))).toBe(false);
   });
 
   // T20 (API-10, API-13, API-14) --------------------------------------------------

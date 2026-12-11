@@ -29,8 +29,10 @@ export class UserThrottlerGuard extends ThrottlerGuard {
 
 /**
  * Per-user limits on routes that cost money or reach other people (T11,
- * API-7). Each route has its own bucket per user (or per IP when signed out),
- * on top of the global 120 a minute.
+ * API-7). Each route has its own bucket per user (or per IP when signed out).
+ * On these routes the limit replaces the default 120 a minute, which is also
+ * per route. The store is in memory, so with several API tasks the limit is
+ * per task.
  */
 export const LimitPerMinute = (limit: number) => Throttle({ default: { limit, ttl: 60_000 } });
 export const LimitPerHour = (limit: number) => Throttle({ default: { limit, ttl: 3_600_000 } });
