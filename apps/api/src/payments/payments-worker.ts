@@ -119,6 +119,10 @@ export class PaymentsWorker {
    * Go/no-go (payments.md; data-model.md): the minimum is checked against
    * successful holds, not commits. Met: confirm and capture every hold; anyone
    * without one loses their spot. Not met: nobody is charged.
+   *
+   * A hold counts only if it is the person's current payment and is still held.
+   * An earlier attempt that is still waiting for its cancel (they left and came
+   * back, or changed card) is never captured.
    */
   async goNoGo(eventId: string): Promise<'confirmed' | 'not_happening' | 'skipped'> {
     return this.prisma.$transaction(async (tx) => {
@@ -126,11 +130,11 @@ export class PaymentsWorker {
       if (!event || event.status !== 'open' || event.all_in_price_cents <= 0) return 'skipped';
       const people = await tx.participation.findMany({
         where: { eventId, status: 'going', paymentState: { not: null } },
-        include: { payments: { where: { status: 'held' } } },
+        include: { payments: { orderBy: { attempt: 'desc' }, take: 1 } },
       });
-      const secured = people.filter(
-        (p) => p.paymentState === 'held' || p.paymentState === 'captured',
-      );
+      const hold = (p: (typeof people)[number]) =>
+        p.paymentState === 'held' && p.payments[0]?.status === 'held' ? p.payments[0] : null;
+      const secured = people.filter((p) => hold(p) || p.paymentState === 'captured');
       const now = new Date();
 
       if (secured.length >= event.min_spots) {
@@ -139,15 +143,14 @@ export class PaymentsWorker {
           data: { status: 'confirmed', confirmedAt: now },
         });
         for (const p of people) {
-          if (p.paymentState === 'held') {
-            for (const pay of p.payments) {
-              await this.outbox.add(
-                tx,
-                'payments.capture',
-                { type: 'payment', id: pay.id },
-                { paymentId: pay.id },
-              );
-            }
+          const pay = hold(p);
+          if (pay) {
+            await this.outbox.add(
+              tx,
+              'payments.capture',
+              { type: 'payment', id: pay.id },
+              { paymentId: pay.id },
+            );
           } else if (p.paymentState !== 'captured') {
             // No working card by go/no-go: the spot goes (screen 4.7, expired).
             await this.engine.release(tx, p.id, { freeSpot: true });

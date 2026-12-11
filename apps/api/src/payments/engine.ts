@@ -1,4 +1,5 @@
 import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
 import { v7 as uuidv7 } from 'uuid';
 import type { Payment } from '../generated/prisma/client.js';
 import type { PaymentNotice } from '../outbox/messages.js';
@@ -29,6 +30,14 @@ export function captureMode(payment: Pick<Payment, 'idempotencyKey'>): 'manual' 
  * row's own idempotency key, and records the result under a row lock with
  * forward-only transitions (`nextPaymentStatus`). The provider is never called
  * inside a database transaction.
+ *
+ * Two rules keep a payment from acting on a spot it no longer belongs to:
+ * - Results are recorded under the event's row lock (taken before the payment's),
+ *   the same lock joining, leaving, go/no-go and the host's cancel hold. What a
+ *   result sees of the event and the participation is therefore settled.
+ * - Only the participation's current payment (its latest attempt) changes the
+ *   participation. A row left over from before someone left and rejoined, or
+ *   from before a new card, is recorded and nothing more.
  */
 @Injectable()
 export class PaymentEngine {
@@ -37,8 +46,11 @@ export class PaymentEngine {
     private readonly outbox: OutboxService,
     private readonly ledger: Ledger,
     private readonly jobs: PaymentJobs,
+    private readonly logger: PinoLogger,
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider | null,
-  ) {}
+  ) {
+    logger.setContext(PaymentEngine.name);
+  }
 
   get enabled() {
     return this.provider !== null;
@@ -78,12 +90,28 @@ export class PaymentEngine {
     );
   }
 
+  /**
+   * Locks the payment's event, then the payment, and reads both with the
+   * participation. `current` says whether this row is the participation's latest
+   * attempt: new attempts are only ever added under the same event lock.
+   */
   private async lockPayment(tx: Tx, paymentId: string) {
+    const ref = await tx.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      select: { eventId: true },
+    });
+    await tx.$queryRaw`SELECT id FROM events WHERE id = ${ref.eventId}::uuid FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
-    return tx.payment.findUniqueOrThrow({
+    const p = await tx.payment.findUniqueOrThrow({
       where: { id: paymentId },
       include: { participation: true, event: true },
     });
+    const latest = await tx.payment.findFirst({
+      where: { participationId: p.participationId },
+      orderBy: { attempt: 'desc' },
+      select: { id: true },
+    });
+    return { ...p, current: latest?.id === p.id };
   }
 
   // -------------------------------------------------------------------------
@@ -194,6 +222,21 @@ export class PaymentEngine {
       const part = p.participation;
       const stillIn = part.status === 'going';
 
+      if (!p.current) {
+        // An earlier attempt. It says nothing about the spot, which the current
+        // payment looks after.
+        if (next === 'held') {
+          await this.outbox.add(
+            tx,
+            'payments.cancel',
+            { type: 'payment', id: p.id },
+            { paymentId: p.id },
+          );
+        }
+        if (next === 'captured') await this.postCapture(tx, p, updated, now);
+        return updated;
+      }
+
       switch (next) {
         case 'held':
           if (!stillIn || part.paymentState === 'released') {
@@ -215,26 +258,9 @@ export class PaymentEngine {
           break;
 
         case 'captured': {
-          const fee = p.event.allInPriceCents - p.event.priceCents;
-          await this.ledger.post(tx, {
-            kind: 'capture',
-            eventId: p.eventId,
-            externalId: updated.providerChargeId ?? updated.providerPaymentIntentId ?? undefined,
-            idempotencyKey: `capture:${p.id}`,
-            occurredAt: now,
-            entries: capturePosting(p.eventId, p.amountCents, Math.min(fee, p.amountCents)),
-          });
-          if (updated.feeCents) {
-            await this.ledger.post(tx, {
-              kind: 'fee',
-              eventId: p.eventId,
-              externalId: updated.providerChargeId ?? undefined,
-              idempotencyKey: `fee:${p.id}`,
-              occurredAt: now,
-              entries: processingFeePosting(updated.feeCents),
-            });
-          }
+          await this.postCapture(tx, p, updated, now);
           if (
+            stillIn &&
             ['committed', 'hold_pending', 'held', 'hold_failed'].includes(part.paymentState ?? '')
           ) {
             await tx.participation.update({
@@ -274,6 +300,58 @@ export class PaymentEngine {
     });
   }
 
+  /**
+   * The ledger records every capture the provider reports, whoever it was for:
+   * the money moved. One that no spot stands behind (the person left, or this is
+   * an earlier attempt) is logged as an error; `capture()` refuses to cause one.
+   */
+  private async postCapture(
+    tx: Tx,
+    p: Awaited<ReturnType<PaymentEngine['lockPayment']>>,
+    updated: Payment,
+    now: Date,
+  ) {
+    const fee = p.event.allInPriceCents - p.event.priceCents;
+    await this.ledger.post(tx, {
+      kind: 'capture',
+      eventId: p.eventId,
+      externalId: updated.providerChargeId ?? updated.providerPaymentIntentId ?? undefined,
+      idempotencyKey: `capture:${p.id}`,
+      occurredAt: now,
+      entries: capturePosting(p.eventId, p.amountCents, Math.min(fee, p.amountCents)),
+    });
+    if (updated.feeCents) {
+      await this.ledger.post(tx, {
+        kind: 'fee',
+        eventId: p.eventId,
+        externalId: updated.providerChargeId ?? undefined,
+        idempotencyKey: `fee:${p.id}`,
+        occurredAt: now,
+        entries: processingFeePosting(updated.feeCents),
+      });
+    }
+    const part = p.participation;
+    const expected =
+      p.current &&
+      part.status === 'going' &&
+      ['committed', 'hold_pending', 'held', 'hold_failed', 'captured'].includes(
+        part.paymentState ?? '',
+      );
+    if (!expected) {
+      this.logger.error(
+        {
+          paymentId: p.id,
+          participationId: part.id,
+          eventId: p.eventId,
+          current: p.current,
+          participationStatus: part.status,
+          paymentState: part.paymentState,
+        },
+        'payment_captured_without_spot',
+      );
+    }
+  }
+
   /** Screen 4.7: the spot is kept until the deadline, then released. */
   private async holdFailed(tx: Tx, participationId: string, goNoGo: Date, now: Date) {
     const holdFixBy = holdFixDeadline(goNoGo, now);
@@ -299,11 +377,43 @@ export class PaymentEngine {
   // Capture and release
   // -------------------------------------------------------------------------
 
+  /**
+   * Captures a hold, but only for a spot that still stands: the event is
+   * confirmed, the person is going with the hold in place, and this is their
+   * current payment. A capture message that arrives after any of that changed
+   * (the host cancelled, the person left and came back on a new payment) charges
+   * nobody. Nothing changes those three between this check and the provider
+   * call: once an event is confirmed, a held spot moves only through the capture
+   * itself (`PaidEvents.onCancelled` and leaving both refuse until it is done).
+   */
   async capture(paymentId: string): Promise<'captured' | 'failed' | 'skipped'> {
     const provider = this.requireProvider();
-    const p = await this.prisma.payment.findUnique({ where: { id: paymentId } });
-    if (!p || p.status === 'captured') return 'skipped';
-    if (p.status !== 'held' || !p.providerPaymentIntentId) return 'skipped';
+    const p = await this.prisma.$transaction(async (tx) => {
+      const exists = await tx.payment.count({ where: { id: paymentId } });
+      if (!exists) return null;
+      const row = await this.lockPayment(tx, paymentId);
+      if (row.status !== 'held' || !row.providerPaymentIntentId) return null;
+      const standing =
+        row.current &&
+        ['confirmed', 'completed'].includes(row.event.status) &&
+        row.participation.status === 'going' &&
+        row.participation.paymentState === 'held';
+      if (!standing) {
+        this.logger.warn(
+          {
+            paymentId: row.id,
+            eventStatus: row.event.status,
+            current: row.current,
+            participationStatus: row.participation.status,
+            paymentState: row.participation.paymentState,
+          },
+          'payment_capture_skipped',
+        );
+        return null;
+      }
+      return row;
+    });
+    if (!p?.providerPaymentIntentId) return 'skipped';
     let result: PaymentIntentResult;
     try {
       result = await provider.capturePayment(p.providerPaymentIntentId, `capture:${p.id}`);
@@ -331,7 +441,7 @@ export class PaymentEngine {
         data: { status: 'failed', failureCode: code },
       });
       const part = p.participation;
-      if (part.status !== 'going') return;
+      if (!p.current || part.status !== 'going' || part.paymentState !== 'held') return;
       await tx.participation.update({
         where: { id: part.id },
         data: { status: 'cancelled', cancelledAt: new Date(), paymentState: 'capture_failed' },

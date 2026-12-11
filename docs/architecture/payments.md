@@ -51,6 +51,8 @@ sequenceDiagram
 - **A capture that fails after the event is confirmed** does not undo the confirmation. That person's spot is released and offered to the waitlist, and the host sees the shortfall. (Proposed 2026-09-29; confirm before M3.)
 - **Short-notice events** (go/no-go less than 3 days away) place the hold at commit time, while the customer is present. That also handles 3-D Secure.
 - **Joining after confirmation** is charged immediately.
+- **A payment acts only on the spot it belongs to** (added 2026-12-11 after review). Results from the provider are recorded under the event's row lock, the same lock that joining, leaving, go/no-go and the host's cancel take. Only a person's current payment (their latest attempt) changes their participation: a hold left over from before they left and rejoined, or from before a new card, is cancelled and nothing more. A capture is sent only if the event is confirmed, the person is still going with the hold in place, and the hold is their current payment.
+- **A confirmed event cannot be cancelled by the host while a charge is captured or on its way,** until cancelling with refunds is built. Otherwise a capture already queued could charge someone for a cancelled event.
 - **Waitlist:** when a spot opens (a failed hold or a cancellation), the next person is offered it for a limited time.
 - **"Immediate" mode** (charge on join, no go/no-go) is only for hosts who opt in, such as a fixed-price ticket.
 

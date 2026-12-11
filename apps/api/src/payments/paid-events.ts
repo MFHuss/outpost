@@ -8,7 +8,7 @@ import {
 import { ENV, type Env } from '../config/env.js';
 import type { Event, RefundPolicy } from '../generated/prisma/client.js';
 import type { Tx } from '../prisma/prisma.service.js';
-import { PaymentEngine } from './engine.js';
+import { OPEN_PAYMENT, PaymentEngine } from './engine.js';
 import { PaymentJobs } from './payment-jobs.js';
 import { allInPriceCents } from './pricing.js';
 import { GO_NO_GO_DEFAULT_HOURS, goNoGoAt, HOUR_MS } from './timeline.js';
@@ -100,13 +100,23 @@ export class PaidEvents {
   }
 
   /**
-   * The host cancels (screen 5.11). Before anyone is charged, every hold is
-   * released. Refunds of captured payments arrive with the refunds part of M3.
+   * The host cancels (screen 5.11), called with the event row locked. Before
+   * go/no-go nobody has been charged and every hold is released. Once the event
+   * is confirmed, captures and late joiners' charges are on their way to the
+   * provider, and one that lands after the cancel would charge someone for a
+   * cancelled event. So a confirmed event is refused while any payment is
+   * captured or still open. Cancelling with refunds arrives with the refunds
+   * part of M3.
    */
   async onCancelled(tx: Tx, event: Event) {
     if (event.allInPriceCents <= 0) return;
-    const captured = await tx.payment.count({ where: { eventId: event.id, status: 'captured' } });
-    if (captured > 0) throw new ConflictException({ code: 'cancel_after_charge_unavailable' });
+    const charged = await tx.payment.count({
+      where: {
+        eventId: event.id,
+        status: { in: event.status === 'open' ? ['captured'] : ['captured', ...OPEN_PAYMENT] },
+      },
+    });
+    if (charged > 0) throw new ConflictException({ code: 'cancel_after_charge_unavailable' });
     await this.jobs.cancelEvent(tx, event.id);
     const people = await tx.participation.findMany({
       where: { eventId: event.id, paymentState: { not: null }, status: 'going' },

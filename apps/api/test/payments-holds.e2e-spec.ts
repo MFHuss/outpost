@@ -6,6 +6,7 @@ import { DAY, HOUR, PaymentsHarness, type Person } from './support/payments-harn
 
 const { JobRunner } = await import('../src/worker/jobs-runtime.js');
 const { ACCOUNTS } = await import('../src/payments/ledger.js');
+const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
 
 type Card = 'visa' | 'declined' | 'insufficient_funds' | 'authentication_required';
 
@@ -471,6 +472,123 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       expect(rowB).toMatchObject({ status: 'cancelled', paymentState: 'capture_failed' });
       expect(rowB.payments[0]!.status).toBe('failed');
       expect(ev.committedCount).toBe(1);
+      expect(await payable(event.id)).toBe(-1500);
+    });
+  });
+
+  // A payment may only act on the spot it belongs to (review of 2026-12-11).
+  describe('a payment and the spot it belongs to', () => {
+    // Short notice (go/no-go in two days). Four days out, so these events sort
+    // after the ones other suites look for in Explore.
+    const worker = () => h.worker.resolve(PaymentsWorker);
+    const captures = async (eventId: string) =>
+      (await ledgerFor(eventId)).filter((t) => t.kind === 'capture');
+    const leave = (p: Person, eventId: string) =>
+      api().delete(`/v1/events/${eventId}/participation`).set(p.auth);
+    const cancelEvent = (p: Person, eventId: string) =>
+      api().post(`/v1/events/${eventId}/cancel`).set(p.auth).send({});
+
+    it('refuses a host cancel while the captures are on their way', async () => {
+      const hostP = await host();
+      const event = await paidEvent(hostP, 4 * DAY, { minSpots: 1 });
+      const a = await player('Odile');
+      await join(a, event.id).expect(200);
+
+      // Go/no-go confirms and queues the capture. The worker has not handled it yet.
+      expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
+      expect((await part(event.id, a.id)).payments[0]!.status).toBe('held');
+      const refused = await cancelEvent(hostP, event.id).expect(409);
+      expect(refused.body.code).toBe('cancel_after_charge_unavailable');
+
+      await h.relay();
+      const ev = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
+      expect(ev.status).toBe('confirmed');
+      expect(await part(event.id, a.id)).toMatchObject({
+        status: 'going',
+        paymentState: 'captured',
+      });
+      expect(await captures(event.id)).toHaveLength(1);
+    });
+
+    it('a capture message for a cancelled event charges nobody', async () => {
+      const hostP = await host();
+      const event = await paidEvent(hostP, 4 * DAY, { minSpots: 1 });
+      const a = await player('Pascal');
+      await join(a, event.id).expect(200);
+      const pay = (await part(event.id, a.id)).payments[0]!;
+      expect(pay.status).toBe('held');
+
+      // The host cancels before go/no-go: the hold's cancel is queued, not yet handled.
+      await cancelEvent(hostP, event.id).expect(200);
+      expect(await (await worker()).capture(pay.id)).toBe('skipped');
+      expect(h.fake.paymentIntent(pay.providerPaymentIntentId!)?.status).toBe('requires_capture');
+
+      await h.relay();
+      const row = await part(event.id, a.id);
+      expect(row.paymentState).toBe('released');
+      expect(row.payments[0]!.status).toBe('canceled');
+      expect(h.fake.paymentIntent(pay.providerPaymentIntentId!)?.status).toBe('canceled');
+      expect(await ledgerFor(event.id)).toHaveLength(0);
+    });
+
+    it('leaving and coming back: the old hold cannot fail or double the new one', async () => {
+      const event = await paidEvent(await host(), 4 * DAY, { minSpots: 1 });
+      const a = await player('Quinn');
+      await join(a, event.id).expect(200);
+      const first = (await part(event.id, a.id)).payments[0]!;
+      expect(first.status).toBe('held');
+
+      // Leaves (the first hold's cancel is queued) and comes back on a second hold
+      // before the worker has handled that cancel.
+      await leave(a, event.id).expect(200);
+      await join(a, event.id).expect(200);
+      let row = await part(event.id, a.id);
+      expect(row.payments.map((p) => p.status)).toEqual(['held', 'held']);
+      const second = row.payments[1]!;
+
+      // The first hold's cancel now runs. It must not read as "the hold failed".
+      await h.relay();
+      row = await part(event.id, a.id);
+      expect(row).toMatchObject({ status: 'going', paymentState: 'held', holdFixBy: null });
+      expect(row.payments.map((p) => p.status)).toEqual(['canceled', 'held']);
+      expect(
+        await h.prisma.scheduledJob.count({
+          where: { scheduleName: `pay_hold_fix-${row.id}`, status: 'scheduled' },
+        }),
+      ).toBe(0);
+
+      await runJob('pay_go_no_go', event.id);
+      row = await part(event.id, a.id);
+      expect(row.paymentState).toBe('captured');
+      expect(row.payments.map((p) => p.status)).toEqual(['canceled', 'captured']);
+      expect(h.fake.paymentIntent(first.providerPaymentIntentId!)?.status).toBe('canceled');
+      expect(h.fake.paymentIntent(second.providerPaymentIntentId!)?.status).toBe('succeeded');
+      expect(await captures(event.id)).toHaveLength(1);
+      expect(await payable(event.id)).toBe(-1500);
+    });
+
+    it('go/no-go captures only the current hold when an old one is still waiting for its cancel', async () => {
+      const event = await paidEvent(await host(), 4 * DAY, { minSpots: 1 });
+      const a = await player('Rania');
+      await join(a, event.id).expect(200);
+      await leave(a, event.id).expect(200);
+      await join(a, event.id).expect(200);
+      const [first, second] = (await part(event.id, a.id)).payments;
+      expect([first!.status, second!.status]).toEqual(['held', 'held']);
+
+      // Both rows are still held when go/no-go runs. A capture message for the
+      // old one, however it got queued, is refused.
+      expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
+      expect(await (await worker()).capture(first!.id)).toBe('skipped');
+      expect(h.fake.paymentIntent(first!.providerPaymentIntentId!)?.status).toBe(
+        'requires_capture',
+      );
+
+      await h.relay();
+      const row = await part(event.id, a.id);
+      expect(row.paymentState).toBe('captured');
+      expect(row.payments.map((p) => p.status)).toEqual(['canceled', 'captured']);
+      expect(await captures(event.id)).toHaveLength(1);
       expect(await payable(event.id)).toBe(-1500);
     });
   });
