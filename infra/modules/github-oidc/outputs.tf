@@ -17,3 +17,13 @@ output "permissions_boundary_arn" {
   description = "Boundary every role in the environment must carry."
   value       = aws_iam_policy.boundary.arn
 }
+
+output "restore_drill_role_arn" {
+  description = "Role for the restore drill workflow. null where it is not created."
+  value       = var.create_restore_drill_role ? aws_iam_role.restore_drill[0].arn : null
+}
+
+output "evidence_role_arn" {
+  description = "Read-only role for the evidence workflow. null where it is not created."
+  value       = var.create_evidence_role ? aws_iam_role.evidence[0].arn : null
+}

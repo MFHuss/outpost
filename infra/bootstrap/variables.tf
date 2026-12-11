@@ -59,3 +59,27 @@ variable "security_alert_email" {
   type        = string
   default     = null
 }
+
+variable "security_oncall_endpoint_secret_arn" {
+  description = "Secrets Manager secret holding an HTTPS URL that pages the on-call person for GuardDuty findings and control changes (ADR 0043). null for email only."
+  type        = string
+  default     = null
+}
+
+variable "trail_object_lock_mode" {
+  description = "Object Lock mode for the CloudTrail log bucket (ADR 0042): GOVERNANCE, COMPLIANCE or null."
+  type        = string
+  default     = "GOVERNANCE"
+}
+
+variable "restore_drill_role" {
+  description = "Create the role the restore drill workflow assumes (ADR 0042, .github/workflows/restore-drill.yml)."
+  type        = bool
+  default     = true
+}
+
+variable "evidence_role" {
+  description = "Create the read-only role the evidence workflow assumes (ADR 0044, .github/workflows/evidence.yml)."
+  type        = bool
+  default     = true
+}

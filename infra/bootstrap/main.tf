@@ -163,10 +163,18 @@ module "github_oidc" {
   plan_role_name  = "outpost-${var.environment}-github-plan"
   apply_role_name = "outpost-${var.environment}-github-apply"
 
-  # Plan reads the Cognito identity provider secrets through data sources.
+  # Plan reads the Cognito identity provider secrets and the on-call endpoint
+  # (ADR 0043) through data sources.
   plan_readable_secret_arns = [
     "arn:aws:secretsmanager:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:secret:outpost/${var.environment}/idp/*",
+    "arn:aws:secretsmanager:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:secret:outpost/${var.environment}/oncall/*",
   ]
+
+  # Assurance roles (ADR 0042 and 0044).
+  create_restore_drill_role = var.restore_drill_role
+  restore_drill_role_name   = "outpost-${var.environment}-github-restore-drill"
+  create_evidence_role      = var.evidence_role
+  evidence_role_name        = "outpost-${var.environment}-github-evidence"
 }
 
 # ---------------------------------------------------------------------------
@@ -180,4 +188,7 @@ module "account_security" {
   name             = "outpost-${var.environment}"
   state_bucket_arn = aws_s3_bucket.state.arn
   alert_email      = var.security_alert_email
+
+  oncall_endpoint_secret_arn = var.security_oncall_endpoint_secret_arn
+  trail_object_lock_mode     = var.trail_object_lock_mode
 }

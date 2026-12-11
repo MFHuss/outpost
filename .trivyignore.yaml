@@ -1,0 +1,6 @@
+# Accepted vulnerability findings for Trivy (.github/workflows/security.yml).
+# Each entry needs a statement (why it does not apply or why it can wait) and
+# an expired_at date no more than 90 days out, after which the finding fails
+# the build again. See docs/compliance/policies/secure-development.md.
+vulnerabilities: []
+misconfigurations: []

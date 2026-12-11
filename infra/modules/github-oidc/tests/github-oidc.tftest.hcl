@@ -123,3 +123,39 @@ run "plan_role_when_asked" {
     error_message = "The plan role must be limited to terraform.yml."
   }
 }
+
+run "assurance_roles_are_scoped" {
+  command = apply
+
+  variables {
+    create_restore_drill_role = true
+    restore_drill_role_name   = "outpost-prod-github-restore-drill"
+    create_evidence_role      = true
+    evidence_role_name        = "outpost-prod-github-evidence"
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.restore_drill[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:job_workflow_ref"] == "example-owner/example-repo/.github/workflows/restore-drill.yml@refs/heads/main"
+    error_message = "The restore drill role must trust only restore-drill.yml on main."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.restore_drill[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example-owner/example-repo:environment:prod"
+    error_message = "The restore drill role must need the GitHub environment (and its reviewers)."
+  }
+
+  assert {
+    condition     = one([for s in jsondecode(aws_iam_role_policy.restore_drill[0].policy).Statement : s.Resource if s.Sid == "DeleteDrillInstanceOnly"]) == "arn:aws:rds:ca-west-1:123456789012:db:outpost-prod-drill-*"
+    error_message = "The restore drill role may delete drill instances only."
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.evidence[0].policy_arn == "arn:aws:iam::aws:policy/SecurityAudit"
+    error_message = "The evidence role must be read-only (SecurityAudit)."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.evidence[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:job_workflow_ref"] == "example-owner/example-repo/.github/workflows/evidence.yml@refs/heads/main"
+    error_message = "The evidence role must trust only evidence.yml on main."
+  }
+}

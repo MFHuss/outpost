@@ -136,3 +136,9 @@ variable "api_domain_name" {
   type        = string
   default     = null
 }
+
+variable "oncall_endpoint_secret_arn" {
+  description = "Secrets Manager secret (outpost/<env>/oncall/...) holding an HTTPS URL that pages the on-call person (ADR 0043). null for email only."
+  type        = string
+  default     = null
+}

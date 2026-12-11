@@ -128,7 +128,12 @@ variable "log_level" {
 variable "log_retention_days" {
   description = "CloudWatch log retention for the app."
   type        = number
-  default     = 30
+  default     = 90
+
+  validation {
+    condition     = var.environment == "dev" || var.log_retention_days >= 90
+    error_message = "Staging and prod keep application, flow and WAF logs for at least 90 days (ADR 0042)."
+  }
 }
 
 variable "container_insights" {
@@ -236,9 +241,14 @@ variable "db_multi_az" {
 }
 
 variable "db_backup_retention_days" {
-  description = "Automated backup and point-in-time recovery window."
+  description = "Automated backup and point-in-time recovery window, in days. At least 14 outside dev (ADR 0042)."
   type        = number
-  default     = 7
+  default     = 14
+
+  validation {
+    condition     = var.environment == "dev" || var.db_backup_retention_days >= 14
+    error_message = "Staging and prod keep at least 14 days of point-in-time recovery (ADR 0042)."
+  }
 }
 
 variable "db_skip_final_snapshot" {
@@ -416,6 +426,11 @@ variable "deletion_protection" {
   description = "Deletion protection on the database, user pool and load balancer."
   type        = bool
   default     = true
+
+  validation {
+    condition     = var.environment == "dev" || var.deletion_protection
+    error_message = "Deletion protection stays on outside dev (ADR 0042)."
+  }
 }
 
 variable "force_destroy" {
@@ -428,4 +443,24 @@ variable "alert_email" {
   description = "Email address subscribed to the alerts topic (needs confirming by email). null for none."
   type        = string
   default     = null
+}
+
+variable "oncall_endpoint_secret_arn" {
+  description = "Secrets Manager secret (under outpost/<env>/oncall/) whose value is an HTTPS URL that pages the on-call person, subscribed to the alerts topic (ADR 0043). null for email only."
+  type        = string
+  default     = null
+}
+
+variable "alarms" {
+  description = "Thresholds for the service alarms in alarms.tf (ADR 0043)."
+  type = object({
+    alb_5xx_per_5_minutes      = optional(number, 10)
+    target_5xx_per_5_minutes   = optional(number, 10)
+    app_errors_per_5_minutes   = optional(number, 5)
+    db_cpu_percent             = optional(number, 80)
+    db_free_storage_bytes      = optional(number, 2147483648)
+    db_free_memory_bytes       = optional(number, 67108864)
+    target_p95_latency_seconds = optional(number, 2)
+  })
+  default = {}
 }

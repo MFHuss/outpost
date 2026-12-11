@@ -39,3 +39,7 @@ enable_map_tiles = false
 # App email through SES (needs a verified identity), and where report alerts go:
 # email_from = "hello@example.com"
 # ops_email  = "ops@example.com"
+
+# On-call paging for alarms (ADR 0043): store the paging tool's HTTPS
+# integration URL as a secret under outpost/staging/oncall/ and name it here.
+# oncall_endpoint_secret_arn = "arn:aws:secretsmanager:ca-west-1:<account-id>:secret:outpost/staging/oncall/endpoint-AbCdEf"

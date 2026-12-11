@@ -199,7 +199,7 @@ locals {
           "iam:UpdateAssumeRolePolicy",
           "iam:UpdateRole",
         ]
-        Resource = [local.plan_role_arn, local.apply_role_arn]
+        Resource = [local.plan_role_arn, local.apply_role_arn, local.restore_drill_role_arn, local.evidence_role_arn]
       },
       {
         Sid    = "NoNewIdentities"
