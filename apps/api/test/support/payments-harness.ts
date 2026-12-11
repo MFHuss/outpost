@@ -151,19 +151,11 @@ export class PaymentsHarness {
 
   api = () => request(this.server());
 
-  /** A host with a payout account that can take payouts (Connect onboarding is part 4). */
+  /** A host whose payout account finished (fake) Connect onboarding. */
   host = async (name = 'Maya'): Promise<Person> => {
     const p = await this.person(name);
-    await this.prisma.paymentAccount.create({
-      data: {
-        userId: p.id,
-        provider: 'fake',
-        providerAccountId: `acct_test_${p.id}`,
-        status: 'active',
-        detailsSubmitted: true,
-        payoutsEnabled: true,
-      },
-    });
+    await this.api().post('/v1/me/payout-account/onboarding').set(p.auth).expect(200);
+    await this.api().post('/v1/payments/fake/complete-onboarding').set(p.auth).expect(200);
     return p;
   };
 

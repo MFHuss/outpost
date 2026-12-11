@@ -5,6 +5,7 @@ import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { PaymentEngine } from './engine.js';
 import type { PaymentJobKind, PaymentJobPayload } from './payment-jobs.js';
+import { Payouts } from './payouts.js';
 import { Refunds } from './refunds.js';
 import { Waitlist } from './waitlist.js';
 
@@ -42,6 +43,7 @@ export class PaymentsWorker {
     private readonly logger: PinoLogger,
     private readonly refunds: Refunds,
     private readonly waitlist: Waitlist,
+    private readonly payouts: Payouts,
     @Optional() private readonly eventJobs?: JobScheduler,
   ) {
     logger.setContext(PaymentsWorker.name);
@@ -54,6 +56,8 @@ export class PaymentsWorker {
       this.waitlist.offerExpired(j.payload.participationId!),
     );
     this.jobHandlers.set('pay_refill_settle', (j) => this.refunds.settleRefills(j.eventId!));
+    this.jobHandlers.set('pay_payout_early', (j) => this.payouts.early(j.eventId!));
+    this.jobHandlers.set('pay_payout_final', (j) => this.payouts.final(j.eventId!));
   }
 
   onJob(kind: PaymentJobKind, handler: PaymentJobHandler) {
@@ -83,6 +87,10 @@ export class PaymentsWorker {
 
   capture(paymentId: string) {
     return this.engine.capture(paymentId);
+  }
+
+  recoverTransfer(transferId: string) {
+    return this.payouts.recover(transferId);
   }
 
   refund(refundId: string) {
@@ -154,6 +162,7 @@ export class PaymentsWorker {
           where: { id: eventId },
           data: { status: 'confirmed', confirmedAt: now },
         });
+        await this.payouts.afterConfirmed(tx, eventId);
         for (const p of people) {
           const pay = hold(p);
           if (pay) {
