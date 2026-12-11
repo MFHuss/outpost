@@ -82,8 +82,9 @@ export class EventViews {
 
   /** Screen 4.12: everyone counted, only the people this viewer may see named. */
   async going(eventId: string, user?: User): Promise<GoingDto> {
+    // Suspended and deleted accounts are neither named nor counted (API-13).
     const rows = await this.prisma.participation.findMany({
-      where: { eventId, status: { in: ['going', 'attended'] } },
+      where: { eventId, status: { in: ['going', 'attended'] }, user: { status: 'active' } },
       include: { user: { select: personSelect } },
       orderBy: { committedAt: 'asc' },
     });

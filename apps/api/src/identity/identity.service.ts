@@ -212,6 +212,13 @@ export class IdentityService {
   }
 
   async setupProfile(user: User, input: ProfileSetupInput) {
+    // A username is permanent once set (API-14, OQ-9): renaming would let
+    // someone shed reports or take over a name others know. Sending the same
+    // one again (a repeated onboarding step) still updates the display name.
+    const existing = await this.prisma.profile.findUnique({ where: { userId: user.id } });
+    if (existing && existing.username !== input.username) {
+      throw new ConflictException({ code: 'username_fixed' });
+    }
     try {
       return await this.prisma.profile.upsert({
         where: { userId: user.id },

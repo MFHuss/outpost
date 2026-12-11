@@ -496,6 +496,8 @@ export class ModerationService {
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-|-$/g, '');
+        // A label with no letters or digits would make an empty slug (API-12).
+        if (!finalSlug) throw new BadRequestException({ code: 'tag_slug_empty' });
         if (await tx.tag.findUnique({ where: { slug: finalSlug } })) {
           throw new ConflictException({ code: 'tag_exists' });
         }

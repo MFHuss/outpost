@@ -68,11 +68,30 @@ export class CommunitiesController {
   @ApiQuery({ name: 'q', required: false, type: String })
   @ApiOkResponse({ type: [CommunitySummaryDto] })
   list(
-    @Query('tag') tag?: string,
-    @Query('q') q?: string,
+    // Strings only: a repeated ?q= is an array and is a 400 (API-12).
+    @Query(
+      'tag',
+      new ZodBody(
+        z
+          .string()
+          .transform((s) => s.slice(0, 60))
+          .optional(),
+      ),
+    )
+    tag?: string,
+    @Query(
+      'q',
+      new ZodBody(
+        z
+          .string()
+          .transform((s) => s.slice(0, 100))
+          .optional(),
+      ),
+    )
+    q?: string,
     @ViewerUser() user?: User,
   ): Promise<CommunitySummaryDto[]> {
-    return this.communities.list({ tag: tag?.slice(0, 60), q: q?.slice(0, 100) }, user);
+    return this.communities.list({ tag, q }, user);
   }
 
   @Get('mine')

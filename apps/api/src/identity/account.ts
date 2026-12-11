@@ -266,12 +266,25 @@ export class AccountService {
       update: { userId: user.id, platform, lastSeenAt: new Date() },
       create: { userId: user.id, token, platform },
     });
+    // Keep the newest few per person (WRK-16): each one is a push per notice.
+    const stale = await this.prisma.pushToken.findMany({
+      where: { userId: user.id },
+      orderBy: { lastSeenAt: 'desc' },
+      skip: PUSH_TOKENS_MAX,
+      select: { id: true },
+    });
+    if (stale.length) {
+      await this.prisma.pushToken.deleteMany({ where: { id: { in: stale.map((t) => t.id) } } });
+    }
   }
 
   async removePushToken(user: User, token: string) {
     await this.prisma.pushToken.deleteMany({ where: { token, userId: user.id } });
   }
 }
+
+/** Devices one person can get pushes on; the oldest is dropped past this. */
+export const PUSH_TOKENS_MAX = 10;
 
 @ApiTags('me')
 @ApiBearerAuth()

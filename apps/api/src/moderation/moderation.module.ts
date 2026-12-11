@@ -29,6 +29,7 @@ import { Roles, RolesGuard } from './roles.guard.js';
 
 const TARGETS = ['user', 'event', 'community', 'announcement'] as const;
 const REASONS = ['harassment', 'hate', 'spam', 'fraud', 'safety', 'tag_misuse', 'other'] as const;
+const REPORT_STATUSES = ['open', 'in_review', 'actioned', 'dismissed'] as const;
 const ACTIONS = ['dismiss', 'warn', 'remove_content', 'suspend', 'restore'] as const;
 const CATEGORIES = [
   'activity',
@@ -170,11 +171,13 @@ export class AdminController {
   @ApiQuery({
     name: 'status',
     required: false,
-    enum: ['open', 'in_review', 'actioned', 'dismissed'],
+    enum: REPORT_STATUSES,
   })
   @ApiOkResponse({ type: [ReportItemDto] })
   queue(
-    @Query('status') status?: 'open' | 'in_review' | 'actioned' | 'dismissed',
+    // Validated, so an unknown status is a 400 and not a database error (API-12).
+    @Query('status', new ZodBody(z.enum(REPORT_STATUSES).optional()))
+    status?: (typeof REPORT_STATUSES)[number],
   ): Promise<ReportItemDto[]> {
     return this.moderation.queue(status);
   }

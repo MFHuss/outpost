@@ -76,7 +76,11 @@ export class VenuesService {
               ST_SetSRID(ST_MakePoint(${place.lng}, ${place.lat}), 4326)::geography,
               ${place.placeId}, true, ${user.id}::uuid)
       ON CONFLICT (google_place_id) DO NOTHING`;
-    return (await this.byPlaceId(placeId))!;
+    // Google can answer with a newer id for the same place (WRK-16): look up by
+    // the id it gave back.
+    const venue = (await this.byPlaceId(place.placeId)) ?? (await this.byPlaceId(placeId));
+    if (!venue) throw new NotFoundException({ code: 'place_not_found' });
+    return venue;
   }
 
   private async byPlaceId(placeId: string): Promise<VenueDto | null> {

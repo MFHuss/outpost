@@ -69,8 +69,17 @@ describe('Security review fixes (e2e)', () => {
     }[];
   }
 
+  let signIns = 0;
   async function signIn(email: string) {
-    const { body } = await request(server()).post('/local-auth/token').send({ email }).expect(200);
+    // Each sign-in comes from its own address, so the many people these tests
+    // make don't run into the per-IP limit on the token route.
+    signIns += 1;
+    const ip = `198.51.${Math.floor(signIns / 250)}.${signIns % 250}`;
+    const { body } = await request(server())
+      .post('/local-auth/token')
+      .set('x-forwarded-for', ip)
+      .send({ email })
+      .expect(200);
     const auth = { authorization: `Bearer ${body.idToken}` };
     await request(server()).get('/v1/me').set(auth).expect(200);
     return auth;
@@ -164,7 +173,10 @@ describe('Security review fixes (e2e)', () => {
   }
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(MEDIA_STORAGE)
+      .useValue(storage)
+      .compile();
     app = moduleRef.createNestApplication();
     await app.init();
     worker = await Test.createTestingModule({ imports: [WorkerModule] })
@@ -624,5 +636,238 @@ describe('Security review fixes (e2e)', () => {
       .expect((r) => expect(r.ok).toBe(true));
     expect((await inbox(muter.auth)).map((n) => n.kind)).not.toContain('invited');
     expect((await inbox(late.auth)).map((n) => n.kind)).not.toContain('invited');
+  });
+
+  // T11 (API-7, API-11, WRK-9) --------------------------------------------------
+
+  it('T11: tag requests are limited per person per hour', async () => {
+    const asker = await person('Tag Asker');
+    const ask = (p: Person, i: number) =>
+      request(server())
+        .post('/v1/tag-requests')
+        .set(p.auth)
+        .send({ label: `Pickleball ${i}`, category: 'activity' });
+    for (let i = 0; i < 10; i++) expect((await ask(asker, i)).status).toBe(201);
+    expect((await ask(asker, 10)).status).toBe(429);
+    // Someone else still has their own allowance.
+    expect((await ask(await person('Other Asker'), 0)).status).toBe(201);
+  });
+
+  it('T11: reporting the same thing twice keeps one open report', async () => {
+    const reporter = await person('Reporter');
+    const target = await person('Reported');
+    const send = () =>
+      request(server())
+        .post('/v1/reports')
+        .set(reporter.auth)
+        .send({ targetType: 'user', targetId: target.id, reason: 'spam' })
+        .expect(201);
+    const first = await send();
+    const second = await send();
+    expect(second.body.id).toBe(first.body.id);
+    expect(await prisma.report.count({ where: { reporterId: reporter.id } })).toBe(1);
+  });
+
+  it('T11: a person can hold at most ten open upload tickets', async () => {
+    const uploader = await person('Uploader');
+    const ticket = () =>
+      request(server())
+        .post('/v1/media')
+        .set(uploader.auth)
+        .send({ purpose: 'avatar', contentType: 'image/jpeg', byteSize: 1000 });
+    for (let i = 0; i < 10; i++) expect((await ticket()).status).toBe(201);
+    expect((await ticket()).status).toBe(429);
+    expect(await prisma.media.count({ where: { ownerId: uploader.id } })).toBe(10);
+  });
+
+  it('T11: saving, unsaving and saving again tells the other person once', async () => {
+    const saver = await person('Repeat Saver');
+    const saved = await person('Saved Once');
+    const save = () =>
+      request(server()).post(`/v1/people/${saved.username}/save`).set(saver.auth).send({});
+    await save().expect(200);
+    await relay();
+    await request(server())
+      .delete(`/v1/people/${saved.username}/save`)
+      .set(saver.auth)
+      .expect((r) => expect(r.ok).toBe(true));
+    await save().expect(200);
+    const told = (await inbox(saved.auth)).filter((n) => n.kind === 'saved_you');
+    expect(told).toHaveLength(1);
+  });
+
+  it('T11: two invite requests at once cannot pass the daily cap together', async () => {
+    const host = await person('Busy Inviter');
+    const e = await event(host.auth);
+    const friends: Person[] = [];
+    for (let i = 0; i < 32; i++) friends.push(await person(`Friend ${i}`));
+    await prisma.friendship.createMany({
+      data: friends.map((f) =>
+        host.id < f.id
+          ? { userLowId: host.id, userHighId: f.id }
+          : { userLowId: f.id, userHighId: host.id },
+      ),
+    });
+    const send = (group: Person[]) =>
+      request(server())
+        .post(`/v1/events/${e.id}/invites`)
+        .set(host.auth)
+        .send({ usernames: group.map((f) => f.username) });
+    // 16 + 16 is over the cap of 30; checked one after the other, the second fails.
+    const results = await Promise.all([send(friends.slice(0, 16)), send(friends.slice(16))]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await prisma.eventInvite.count({ where: { fromUserId: host.id } })).toBe(16);
+  });
+
+  // T19 (API-12, WRK-16) --------------------------------------------------------
+
+  it('T19: search treats % and _ as plain characters', async () => {
+    const host = await person('Wildcard Host');
+    const tag = randomUUID().replace(/-/g, '').slice(0, 8);
+    const exact = await event(host.auth, { title: `Wild_${tag} night` });
+    const other = await event(host.auth, { title: `Wildx${tag} night` });
+    const found = await request(server())
+      .get('/v1/explore')
+      .query({ q: `Wild_${tag}` })
+      .set(host.auth)
+      .expect(200);
+    const ids = found.body.items.map((x: { id: string }) => x.id);
+    expect(ids).toContain(exact.id);
+    expect(ids).not.toContain(other.id);
+
+    await request(server())
+      .post('/v1/communities')
+      .set(host.auth)
+      .send({
+        name: `Percent ${tag}`,
+        description: 'Anything goes.',
+        tagIds: [tagIds['board-games']],
+        joinPolicy: 'open',
+        memberListVisibility: 'public',
+      })
+      .expect(201);
+    const all = await request(server()).get('/v1/communities').query({ q: '%%%' }).expect(200);
+    expect(all.body).toEqual([]);
+  });
+
+  it('T19: malformed query strings are a 400, not a 500', async () => {
+    const p = await person('Query Tester');
+    await request(server()).get('/v1/venues/search?q=hall&q=park').set(p.auth).expect(400);
+    await request(server()).get('/v1/communities?q=a&q=b').expect(400);
+    await request(server())
+      .get('/v1/notifications')
+      .query({ before: 'not a date' })
+      .set(p.auth)
+      .expect(400);
+    await prisma.userRole.create({ data: { userId: p.id, role: 'admin' } });
+    await request(server())
+      .get('/v1/admin/reports')
+      .query({ status: 'bogus' })
+      .set(p.auth)
+      .expect(400);
+    await request(server())
+      .get('/v1/admin/reports')
+      .query({ status: 'open' })
+      .set(p.auth)
+      .expect(200);
+  });
+
+  it('T19: approving a tag whose label has no letters or digits is refused', async () => {
+    const asker = await person('Symbol Asker');
+    const admin = await person('Tag Admin');
+    await prisma.userRole.create({ data: { userId: admin.id, role: 'admin' } });
+    const { body: r } = await request(server())
+      .post('/v1/tag-requests')
+      .set(asker.auth)
+      .send({ label: '!!!', category: 'activity' })
+      .expect(201);
+    await request(server())
+      .post(`/v1/admin/tag-requests/${r.id}`)
+      .set(admin.auth)
+      .send({ approve: true })
+      .expect(400);
+    expect(await prisma.tag.count({ where: { slug: '' } })).toBe(0);
+  });
+
+  it('T19: control characters in a title are stripped', async () => {
+    const host = await person('Control Host');
+    const e = await event(host.auth, { title: 'Trivia\rnight\u0007 at the hall' });
+    const saved = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
+    expect(saved.title).toBe('Trivia night at the hall');
+  });
+
+  // T20 (API-10, API-13, API-14) --------------------------------------------------
+
+  it('T20: usernames are reserved for staff words and fixed once set', async () => {
+    const auth = await signIn(`${randomUUID()}@example.com`);
+    await request(server())
+      .post('/v1/onboarding/date-of-birth')
+      .set(auth)
+      .send({ dateOfBirth: '1990-03-03' })
+      .expect(200);
+    await request(server())
+      .put('/v1/me/profile')
+      .set(auth)
+      .send({ displayName: 'Not Staff', username: 'outpost_support' })
+      .expect(400);
+    const username = `u${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    const put = (name: string, displayName = 'Renamer') =>
+      request(server()).put('/v1/me/profile').set(auth).send({ displayName, username: name });
+    await put(username).expect(200);
+    // The same username again (a repeated onboarding step) is fine.
+    await put(username, 'Renamer Again').expect(200);
+    const renamed = await put(`${username}x`);
+    expect(renamed.status).toBe(409);
+    expect(renamed.body.code).toBe('username_fixed');
+  });
+
+  it('T20: friends in a members-only community show only to members', async () => {
+    const host = await person('Quiet Group Host');
+    const member = await person('Quiet Member');
+    const viewer = await person('Friend Outside');
+    await befriend(member, viewer);
+    const { body: c } = await request(server())
+      .post('/v1/communities')
+      .set(host.auth)
+      .send({
+        name: `Prayer circle ${randomUUID().slice(0, 6)}`,
+        description: 'Weekly gathering.',
+        tagIds: [tagIds['board-games']],
+        joinPolicy: 'open',
+        memberListVisibility: 'members',
+      })
+      .expect(201);
+    await request(server())
+      .post(`/v1/communities/${c.slug}/membership`)
+      .set(member.auth)
+      .send({})
+      .expect(200);
+    const seen = async (p: Person) =>
+      (await request(server()).get(`/v1/communities/${c.slug}`).set(p.auth).expect(200)).body
+        .friendsInIt as { username: string }[];
+    expect(await seen(viewer)).toEqual([]);
+    // Once the friend joins too, they see each other.
+    await request(server())
+      .post(`/v1/communities/${c.slug}/membership`)
+      .set(viewer.auth)
+      .send({})
+      .expect(200);
+    expect((await seen(viewer)).map((f) => f.username)).toContain(member.username);
+  });
+
+  it('T20: suspended attendees are neither named nor counted', async () => {
+    const host = await person('Count Host');
+    const kept = await person('Still Going');
+    const gone = await person('Suspended Guest');
+    const e = await event(host.auth);
+    for (const p of [kept, gone]) expect((await join(p, e.id)).ok).toBe(true);
+    const going = async () =>
+      (await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(host.auth).expect(200)).body
+        .going as { count: number; named: { username: string }[] };
+    const before = await going();
+    await prisma.user.update({ where: { id: gone.id }, data: { status: 'suspended' } });
+    const after = await going();
+    expect(after.count).toBe(before.count - 1);
+    expect(after.named.map((n) => n.username)).not.toContain(gone.username);
   });
 });

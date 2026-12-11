@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { singleLine } from './text.js';
 import { CALGARY_NEIGHBOURHOODS } from './calgary.js';
 
 export const COMMUNITY_NAME_MAX = 60;
@@ -14,6 +15,7 @@ const chatLink = z
 const fields = {
   name: z
     .string()
+    .overwrite(singleLine)
     .trim()
     .min(3, 'errors.community.nameShort')
     .max(COMMUNITY_NAME_MAX, 'errors.community.nameLong'),

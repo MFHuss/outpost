@@ -30,7 +30,9 @@ import {
   MAX_UPLOAD_BYTES,
   MEDIA_STORAGE,
   MediaStorage,
+  uploadKey,
 } from './storage.js';
+import { v7 as uuidv7 } from 'uuid';
 import { MediaPurgeQueue } from './purge.js';
 
 const PURPOSES = ['avatar', 'event_cover', 'community_cover'] as const;
@@ -101,18 +103,18 @@ export class MediaService {
     if (open >= OPEN_UPLOADS_MAX) {
       throw new HttpException({ code: 'too_many_open_uploads' }, HttpStatus.TOO_MANY_REQUESTS);
     }
+    // One insert with the final key; an empty key against the unique column
+    // could collide between two requests (WRK-16).
+    const id = uuidv7();
     const media = await this.prisma.media.create({
       data: {
+        id,
         ownerId: user.id,
         purpose: input.purpose,
         mime: input.contentType,
         byteSize: input.byteSize,
-        s3Key: '',
+        s3Key: uploadKey(id),
       },
-    });
-    await this.prisma.media.update({
-      where: { id: media.id },
-      data: { s3Key: `uploads/${media.id}` },
     });
     return {
       mediaId: media.id,

@@ -17,6 +17,12 @@ describe('buildIcs', () => {
     expect(ics.split('\r\n').at(-1)).toBe('');
   });
 
+  it('escapes a lone carriage return, so a title cannot start a new property (API-12)', () => {
+    const ics = buildIcs({ ...event, title: 'Trivia\rATTENDEE:mailto:x@example.com' });
+    expect(ics).toContain('SUMMARY:Trivia\\nATTENDEE:mailto:x@example.com');
+    expect(ics).not.toContain('\rATTENDEE');
+  });
+
   it('folds long lines at 75 octets', () => {
     const ics = buildIcs({ ...event, description: 'x'.repeat(200) });
     for (const line of ics.split('\r\n')) {

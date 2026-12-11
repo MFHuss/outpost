@@ -65,6 +65,9 @@ export async function saveProfile(_prev: FormState, formData: FormData): Promise
     if (errorCode(error) === 'username_taken') {
       return { values, fieldErrors: { username: 'errors.username.taken' } };
     }
+    if (errorCode(error) === 'username_fixed') {
+      return { values, fieldErrors: { username: 'errors.username.fixed' } };
+    }
     return { values, error: 'errors.generic' };
   }
   redirect('/onboarding/area');
