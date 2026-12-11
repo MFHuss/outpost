@@ -1,8 +1,60 @@
 # Checkov settings for infra/ (run by .github/workflows/terraform.yml).
-# Every skipped check needs a reason.
+# Every skipped check needs a reason. Costs are UNVERIFIED estimates; the cost
+# trade-offs are worth revisiting before launch (docs/adr/0025).
 directory:
   - infra
 framework:
   - terraform
 compact: true
 quiet: true
+skip-check:
+  # --- HTTP and the load balancer ---
+  - CKV_AWS_2 # HTTP listener exists only in dev without a certificate; staging and prod require one (variable validation).
+  - CKV_AWS_103 # Same listener: it is plain HTTP, so has no TLS policy.
+  - CKV2_AWS_20 # Port 80 redirects to HTTPS whenever there is a certificate.
+  - CKV_AWS_260 # Port 80 is open for that redirect.
+  - CKV_AWS_378 # ALB to task traffic is HTTP inside the VPC; TLS ends at the ALB.
+  - CKV_AWS_150 # Deletion protection is a per-environment variable (on outside dev).
+  - CKV2_AWS_28 # WAF is attached by count: on in staging and prod.
+  - CKV_AWS_91 # ALB access logs: another bucket and storage cost; WAF and flow logs cover the need for now.
+  # --- Customer managed keys: AWS managed encryption is on; a CMK each adds cost and key policy upkeep ---
+  - CKV_AWS_35 # CloudTrail logs (SSE-S3, log file validation on).
+  - CKV_AWS_26 # SNS alerts carry no user data; CloudWatch and EventBridge cannot publish with the AWS managed SNS key.
+  - CKV_AWS_136 # ECR images contain no secrets.
+  - CKV_AWS_145 # Media, tiles and trail buckets use SSE-S3. The state bucket does use a CMK.
+  - CKV_AWS_149 # Secrets Manager with the AWS managed key.
+  - CKV_AWS_158 # CloudWatch log groups with the default encryption.
+  - CKV2_AWS_34 # SSM parameters hold non-secret config only.
+  # --- Retention, redundancy and monitoring: cost, set per environment ---
+  - CKV_AWS_338 # Log retention is 90 days in staging and prod, not a year.
+  - CKV_AWS_144 # No cross-region replication; data stays in one Canadian region.
+  - CKV_AWS_18 # No S3 access logs; state access is in CloudTrail data events.
+  - CKV2_AWS_62 # No consumer for S3 event notifications.
+  - CKV_AWS_65 # Container Insights is a variable, off for cost.
+  - CKV_AWS_118 # RDS enhanced monitoring: cost.
+  - CKV_AWS_353 # RDS Performance Insights is a variable, off for cost.
+  - CKV_AWS_157 # Multi-AZ is a per-environment decision (security review INF-15).
+  - CKV_AWS_293 # RDS deletion protection is a variable, on outside dev.
+  - CKV_AWS_252 # No SNS notification per CloudTrail delivery; GuardDuty findings are what get emailed.
+  - CKV2_AWS_10 # CloudTrail is not copied to CloudWatch Logs: cost, and nothing queries it there yet.
+  - CKV2_AWS_57 # App secrets are third-party API keys, rotated by hand.
+  # --- CloudFront: public static images and map tiles on the default domain ---
+  - CKV_AWS_68 # No WAF on CloudFront (ADR 0025).
+  - CKV2_AWS_47 # Same.
+  - CKV_AWS_86 # No access logs: cost.
+  - CKV_AWS_174 # The default *.cloudfront.net certificate fixes the TLS policy; revisit with a custom domain.
+  - CKV2_AWS_42 # No custom domain yet.
+  - CKV_AWS_259 # HSTS preload settings do not apply to a shared cloudfront.net domain.
+  - CKV_AWS_305 # No default root object: nothing should be served at /.
+  - CKV_AWS_310 # No origin failover.
+  - CKV_AWS_374 # No geo restriction.
+  # --- IAM wildcards ---
+  - CKV_AWS_111 # X-Ray, CloudWatch metrics and similar take no resource ARN (security review INF-25).
+  - CKV_AWS_356 # Same.
+  - CKV_AWS_290 # The permissions boundary is a ceiling, not a grant.
+  - CKV_AWS_355 # Same.
+  # --- Checkov cannot see across modules or conditions ---
+  - CKV2_AWS_3 # A GuardDuty detector is enabled; the check expects an organization setup.
+  - CKV2_AWS_5 # The security groups are attached inside the ecs-service module.
+  - CKV2_AWS_64 # The state key uses the default policy on purpose, so IAM policies grant it.
+  - CKV_AWS_394 # Taking the first available zones is intended.
