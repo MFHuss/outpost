@@ -42,7 +42,7 @@ data "aws_iam_policy_document" "assume" {
 resource "aws_iam_role" "this" {
   name                 = "${var.name}-scheduler"
   permissions_boundary = var.permissions_boundary_arn
-  assume_role_policy = data.aws_iam_policy_document.assume.json
+  assume_role_policy   = data.aws_iam_policy_document.assume.json
 }
 
 data "aws_iam_policy_document" "send" {

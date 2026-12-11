@@ -101,7 +101,7 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
 resource "aws_iam_role" "execution" {
   name                 = "${var.name}-execution"
   permissions_boundary = var.permissions_boundary_arn
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
 }
 
 # ECR pull and CloudWatch Logs write.
@@ -150,7 +150,7 @@ resource "aws_iam_role_policy" "execution_secrets" {
 resource "aws_iam_role" "task" {
   name                 = "${var.name}-task"
   permissions_boundary = var.permissions_boundary_arn
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
 }
 
 resource "aws_iam_role_policy" "task" {
