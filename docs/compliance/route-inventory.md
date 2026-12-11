@@ -26,6 +26,7 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 | `DELETE /v1/me/crews/:id` | signed in (active account) |
 | `DELETE /v1/me/crews/:id/members/:username` | signed in (active account) |
 | `DELETE /v1/me/open-to-plans` | signed in (active account) |
+| `DELETE /v1/me/payment-methods/:id` | signed in (active account) |
 | `DELETE /v1/me/private-interests` | signed in (active account) |
 | `DELETE /v1/me/push-tokens/:token` | signed in (active account) |
 | `DELETE /v1/people/:username/block` | signed in (active account) |
@@ -45,6 +46,9 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 | `GET /v1/communities/mine` | signed in (active account) |
 | `GET /v1/events/:id/invitable` | signed in (active account) |
 | `GET /v1/events/:id/manage` | signed in (active account) |
+| `GET /v1/events/:id/payment/cancel-impact` | signed in (active account) |
+| `GET /v1/events/:id/payment/cancel-preview` | signed in (active account) |
+| `GET /v1/events/:id/payment/me` | signed in (active account) |
 | `GET /v1/events/:id/people` | signed in (active account) |
 | `GET /v1/events/by-slug/:slug` | optional (anonymous allowed, signed-in viewer recognised) |
 | `GET /v1/events/by-slug/:slug/calendar.ics` | optional (anonymous allowed, signed-in viewer recognised) |
@@ -54,6 +58,9 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 | `GET /v1/home` | signed in (active account) |
 | `GET /v1/me` | signed in, including people still onboarding |
 | `GET /v1/me/crews` | signed in (active account) |
+| `GET /v1/me/payment-methods` | signed in (active account) |
+| `GET /v1/me/payout-account` | signed in (active account) |
+| `GET /v1/me/payouts` | signed in (active account) |
 | `GET /v1/me/people` | signed in (active account) |
 | `GET /v1/me/plans` | signed in (active account) |
 | `GET /v1/me/privacy` | signed in (active account) |
@@ -62,6 +69,7 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 | `GET /v1/media/:id` | signed in (active account) |
 | `GET /v1/notifications` | signed in (active account) |
 | `GET /v1/notifications/unread-count` | signed in (active account) |
+| `GET /v1/payments/config` | public |
 | `GET /v1/people/:username` | signed in (active account) |
 | `GET /v1/series/:id` | signed in (active account) |
 | `GET /v1/tags` | public |
@@ -90,18 +98,28 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 | `POST /v1/events/:id/invite-link` | signed in (active account) |
 | `POST /v1/events/:id/invites` | signed in (active account) |
 | `POST /v1/events/:id/participation` | signed in (active account) |
+| `POST /v1/events/:id/payment/fix` | signed in (active account) |
 | `POST /v1/events/:id/publish` | signed in (active account) |
 | `POST /v1/events/:id/requests/:participationId/approve` | signed in (active account) |
 | `POST /v1/events/:id/requests/:participationId/decline` | signed in (active account) |
 | `POST /v1/me/crews` | signed in (active account) |
 | `POST /v1/me/crews/:id/members` | signed in (active account) |
 | `POST /v1/me/delete-account` | signed in (active account) |
+| `POST /v1/me/payment-methods` | signed in (active account) |
+| `POST /v1/me/payment-methods/:id/default` | signed in (active account) |
+| `POST /v1/me/payment-methods/setup` | signed in (active account) |
+| `POST /v1/me/payout-account/onboarding` | signed in (active account) |
+| `POST /v1/me/payout-account/refresh` | signed in (active account) |
 | `POST /v1/me/push-tokens` | signed in (active account) |
 | `POST /v1/media` | signed in (active account) |
 | `POST /v1/media/:id/complete` | signed in (active account) |
 | `POST /v1/notifications/read` | signed in (active account) |
 | `POST /v1/onboarding/age-waitlist` | public |
 | `POST /v1/onboarding/date-of-birth` | signed in, including people still onboarding |
+| `POST /v1/payments/:id/fake/complete-action` | signed in (active account) |
+| `POST /v1/payments/:id/refresh` | signed in (active account) |
+| `POST /v1/payments/fake/complete-onboarding` | signed in (active account) |
+| `POST /v1/payments/fake/confirm-setup` | signed in (active account) |
 | `POST /v1/payments/webhook` | public |
 | `POST /v1/people/:username/block` | signed in (active account) |
 | `POST /v1/people/:username/mute-invites` | signed in (active account) |
@@ -119,6 +137,8 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 
 Notes:
 
+- `POST /v1/payments/fake/confirm-setup`, `POST /v1/payments/:id/fake/complete-action` and `POST /v1/payments/fake/complete-onboarding` need a signed-in user like any route, and the code refuses them (403 `fake_provider_only`) unless the payment provider is the local fake, so they do nothing in staging or prod.
+- `GET /v1/payments/config` is public: it returns only whether payments are on, the provider name, the service fee rate and the currency, nothing about any person.
 - `POST /v1/payments/webhook` is public because Stripe cannot sign in; it is authenticated by the webhook signature over the raw body ([payments architecture](../architecture/payments.md)).
 - `POST /local-auth/token` exists only when `AUTH_MODE=local`, which configuration refuses outside `APP_ENV=local`.
 - `GET /health` and `GET /health/ready` are the load balancer and deploy probes. They return no data.
