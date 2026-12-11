@@ -18,7 +18,7 @@ import { api, errorKey, unwrap } from '@/lib/api';
 import { config } from '@/lib/config';
 import { DURATIONS, emptyDraft, toEventInput, type CreateDraft } from '@/lib/create-event';
 import { keys, useTags } from '@/lib/queries';
-import { colors, radius, shadows, space } from '@/lib/theme';
+import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 
 type Venue = Schemas['VenueDto'];
 
@@ -408,14 +408,14 @@ const styles = StyleSheet.create({
     padding: space[4],
     borderRadius: radius.md,
     borderWidth: 2,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
   },
   optionOn: { borderColor: colors.accent, backgroundColor: colors.accentSurface },
   results: {
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
     overflow: 'hidden',
     ...shadows.card,
@@ -424,7 +424,7 @@ const styles = StyleSheet.create({
   web: {
     gap: space[3],
     padding: space[5],
-    borderRadius: radius.lg,
+    ...handRadius,
     backgroundColor: colors.surfaceMuted,
   },
 });

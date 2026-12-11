@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import { tDynamic } from '@outpost/i18n';
 import { errorKey } from '@/lib/api';
-import { colors, radius, space } from '@/lib/theme';
+import { colors, handRadius, space } from '@/lib/theme';
 import { Text } from './text';
 
 type Tone = 'danger' | 'neutral' | 'success';
@@ -46,7 +46,7 @@ export function Notice({
 
 const styles = StyleSheet.create({
   box: {
-    borderRadius: radius.md,
+    ...handRadius,
     paddingHorizontal: space[4],
     paddingVertical: space[3],
     gap: space[1],

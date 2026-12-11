@@ -14,22 +14,23 @@ import { t } from '@outpost/i18n';
 import { PersonChip } from '@/components/avatar';
 import { AfterEvent } from '@/components/after-event';
 import { Button } from '@/components/button';
+import { SectionTitle } from '@/components/card';
 import { GoQuietly } from '@/components/go-quietly';
 import { InvitePanel } from '@/components/invite-panel';
 import { FilterChip } from '@/components/chip';
 import { JoinPanel } from '@/components/join-panel';
 import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
-import { SpotsBar } from '@/components/spots-bar';
+import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { ApiRequestError } from '@/lib/api';
 import { config } from '@/lib/config';
 import { eventShareUrl, eventState, socialState } from '@/lib/event-state';
-import { eventDay, eventTimes } from '@/lib/format';
+import { dateBlock, eventDay, eventTimes } from '@/lib/format';
 import { useEvent } from '@/lib/queries';
 import { useSessionStatus } from '@/lib/session';
-import { colors, radius, shadows, space, tapTarget } from '@/lib/theme';
+import { colors, handRadius, radius, shadows, space, tapTarget } from '@/lib/theme';
 
 /**
  * Screen 4.1, the key screen. Opens from Explore, Plans, the inbox, a push, or
@@ -88,6 +89,7 @@ export default function EventPage() {
   const social = socialState(event, signedIn);
   const shareUrl = eventShareUrl(config.webUrl, event, invite);
   const shareText = t('event.shareText', { title: event.title });
+  const date = dateBlock(event.startsAt, event.timezone);
 
   return (
     <Screen
@@ -103,88 +105,104 @@ export default function EventPage() {
         />
       )}
 
-      <View style={styles.head}>
-        <Text variant="smallStrong" tone="accent">
-          {eventDay(event.startsAt, event.timezone)}
-        </Text>
-        <Text variant="display">{event.title}</Text>
-        <Text tone="muted">{t('event.hostedBy', { name: event.host.displayName })}</Text>
-      </View>
+      <TearOffProvider>
+        {/* The flyer: date note, title, details and the tear-off tabs at its foot. It
+          sits right above Count me in, so it stays straight (ADR 0028). */}
+        <View style={styles.flyer}>
+          <View style={styles.headRow}>
+            <View style={styles.dateNote} importantForAccessibility="no-hide-descendants">
+              <Text variant="caption">{date.weekday.toUpperCase()}</Text>
+              <Text variant="title">{date.day}</Text>
+              <Text variant="caption">{date.month}</Text>
+            </View>
+            <View style={styles.head}>
+              <Text variant="smallStrong" tone="accent">
+                {eventDay(event.startsAt, event.timezone)}
+              </Text>
+              <Text variant="title">{event.title}</Text>
+              <Text tone="muted">{t('event.hostedBy', { name: event.host.displayName })}</Text>
+            </View>
+          </View>
+
+          <View style={styles.facts}>
+            <View style={styles.fact}>
+              <Clock size={22} color={colors.accentPressed} />
+              <View style={styles.flex}>
+                <Text
+                  variant="bodyStrong"
+                  accessibilityLabel={`${t('event.when')}: ${eventTimes(event.startsAt, event.endsAt, event.timezone)}`}
+                >
+                  {eventTimes(event.startsAt, event.endsAt, event.timezone)}
+                </Text>
+                {event.repeat !== 'none' && (
+                  <View style={styles.inline}>
+                    <ArrowsClockwise size={16} color={colors.textMuted} />
+                    <Text variant="small" tone="muted">
+                      {event.repeat === 'weekly'
+                        ? t('event.recurring')
+                        : t('event.recurringBiweekly')}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            </View>
+            <View style={styles.fact}>
+              {event.place ? (
+                <MapPin size={22} color={colors.pin} weight="fill" />
+              ) : (
+                <LockSimple size={22} color={colors.accentPressed} />
+              )}
+              <View style={styles.flex}>
+                {event.place ? (
+                  <>
+                    <Text variant="bodyStrong">{event.place.name}</Text>
+                    <Text variant="small" tone="muted">
+                      {event.place.address}
+                    </Text>
+                    <Button
+                      tone="quiet"
+                      label={t('event.openMap')}
+                      onPress={() =>
+                        void Linking.openURL(
+                          `https://www.google.com/maps/search/?api=1&query=${event.place!.lat},${event.place!.lng}`,
+                        )
+                      }
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Text variant="bodyStrong">{event.cityName}</Text>
+                    <Text variant="small" tone="muted">
+                      {t('event.locationHidden')}
+                    </Text>
+                  </>
+                )}
+              </View>
+            </View>
+          </View>
+
+          <SpotsBar spots={event.spots} mode="free" />
+        </View>
+
+        <View style={styles.section}>
+          {event.visibility === 'approval' && !s.hosting && (
+            <Text variant="small" tone="muted">
+              {t('event.approvalNeeded')}
+            </Text>
+          )}
+          <JoinPanel event={event} state={s.panel} invite={invite} shareUrl={shareUrl} />
+          {social.canGoQuietly && (
+            <GoQuietly eventId={event.id} visibility={event.attendanceVisibility ?? 'friends'} />
+          )}
+          {social.canInvite && <InvitePanel eventId={event.id} />}
+        </View>
+      </TearOffProvider>
 
       {social.wasThere && <AfterEvent eventId={event.id} />}
 
-      <View style={styles.facts}>
-        <View style={styles.fact}>
-          <Clock size={22} color={colors.accent} />
-          <View style={styles.flex}>
-            <Text
-              variant="bodyStrong"
-              accessibilityLabel={`${t('event.when')}: ${eventTimes(event.startsAt, event.endsAt, event.timezone)}`}
-            >
-              {eventTimes(event.startsAt, event.endsAt, event.timezone)}
-            </Text>
-            {event.repeat !== 'none' && (
-              <View style={styles.inline}>
-                <ArrowsClockwise size={16} color={colors.textMuted} />
-                <Text variant="small" tone="muted">
-                  {event.repeat === 'weekly' ? t('event.recurring') : t('event.recurringBiweekly')}
-                </Text>
-              </View>
-            )}
-          </View>
-        </View>
-        <View style={styles.fact}>
-          {event.place ? (
-            <MapPin size={22} color={colors.accent} weight="fill" />
-          ) : (
-            <LockSimple size={22} color={colors.accent} />
-          )}
-          <View style={styles.flex}>
-            {event.place ? (
-              <>
-                <Text variant="bodyStrong">{event.place.name}</Text>
-                <Text variant="small" tone="muted">
-                  {event.place.address}
-                </Text>
-                <Button
-                  tone="quiet"
-                  label={t('event.openMap')}
-                  onPress={() =>
-                    void Linking.openURL(
-                      `https://www.google.com/maps/search/?api=1&query=${event.place!.lat},${event.place!.lng}`,
-                    )
-                  }
-                />
-              </>
-            ) : (
-              <>
-                <Text variant="bodyStrong">{event.cityName}</Text>
-                <Text variant="small" tone="muted">
-                  {t('event.locationHidden')}
-                </Text>
-              </>
-            )}
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <SpotsBar spots={event.spots} mode="free" />
-        {event.visibility === 'approval' && !s.hosting && (
-          <Text variant="small" tone="muted">
-            {t('event.approvalNeeded')}
-          </Text>
-        )}
-        <JoinPanel event={event} state={s.panel} invite={invite} shareUrl={shareUrl} />
-        {social.canGoQuietly && (
-          <GoQuietly eventId={event.id} visibility={event.attendanceVisibility ?? 'friends'} />
-        )}
-        {social.canInvite && <InvitePanel eventId={event.id} />}
-      </View>
-
       {event.description ? (
         <View style={styles.section}>
-          <Text variant="heading">{t('event.about')}</Text>
+          <SectionTitle>{t('event.about')}</SectionTitle>
           <Text>{event.description}</Text>
         </View>
       ) : null}
@@ -262,13 +280,31 @@ export default function EventPage() {
 }
 
 const styles = StyleSheet.create({
-  head: { gap: space[2] },
-  facts: {
-    gap: space[4],
+  flyer: {
+    gap: space[5],
     padding: space[5],
-    borderRadius: radius.lg,
+    ...handRadius,
     backgroundColor: colors.surface,
     ...shadows.card,
+  },
+  headRow: { flexDirection: 'row', gap: space[4] },
+  dateNote: {
+    width: 72,
+    paddingVertical: space[2],
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+    borderRadius: radius.sm,
+    backgroundColor: colors.note,
+    ...shadows.card,
+  },
+  head: { flex: 1, gap: space[2] },
+  facts: {
+    gap: space[4],
+    paddingVertical: space[4],
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: colors.border,
   },
   fact: { flexDirection: 'row', gap: space[3] },
   flex: { flex: 1, gap: 2, alignItems: 'flex-start' },

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
-import { colors, radius, shadows, space } from '@/lib/theme';
+import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 import { Button } from './button';
 import { Text } from './text';
 
@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: space[4],
     padding: space[4],
-    borderRadius: radius.lg,
+    ...handRadius,
     backgroundColor: colors.surface,
     ...shadows.card,
   },
@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
   card: {
     gap: space[4],
     padding: space[6],
-    borderRadius: radius.lg,
+    ...handRadius,
     backgroundColor: colors.surface,
     alignItems: 'flex-start',
     ...shadows.card,

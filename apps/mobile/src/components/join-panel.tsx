@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { CalendarPlus, CheckCircle } from 'phosphor-react-native';
-import { useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
@@ -12,9 +13,10 @@ import { addToCalendar } from '@/lib/calendar';
 import { config } from '@/lib/config';
 import type { JoinPanelState } from '@/lib/event-state';
 import { useParticipation } from '@/lib/queries';
-import { colors, radius, space } from '@/lib/theme';
+import { colors, handRadius, space } from '@/lib/theme';
 import { Button } from './button';
 import { Notice } from './notice';
+import { useTearOff } from './spots-bar';
 import { Text } from './text';
 import { TextField } from './text-field';
 
@@ -38,6 +40,11 @@ export function JoinPanel({
   const [error, setError] = useState<string | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [calendarSaved, setCalendarSaved] = useState(false);
+  const { setTearing } = useTearOff();
+
+  // The Count me in moment: while the join is on its way, the next tab tears off the
+  // flyer (spots-bar.tsx). If the join fails, the tab comes back.
+  useEffect(() => setTearing(join.isPending), [join.isPending, setTearing]);
 
   async function submit() {
     const parsed = joinEventSchema.safeParse({ note: note.trim() || undefined, invite });
@@ -46,6 +53,8 @@ export function JoinPanel({
       return;
     }
     setError(null);
+    // A light tap as the tab tears. Not every phone has haptics; that's fine.
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     join.mutate(parsed.data, { onError: (e) => setError(tDynamic(errorKey(e))) });
   }
 
@@ -176,7 +185,7 @@ const styles = StyleSheet.create({
   confirm: {
     gap: space[3],
     padding: space[4],
-    borderRadius: radius.md,
+    ...handRadius,
     backgroundColor: colors.surfaceMuted,
   },
 });
