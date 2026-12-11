@@ -629,9 +629,10 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
         .set(reporter.auth)
         .send({ targetType: 'event', targetId: event.id, reason: 'fraud' })
         .expect(201);
+      const mod = await moderator();
       await api()
         .post(`/v1/admin/reports/${report.id}/actions`)
-        .set((await moderator()).auth)
+        .set(mod.auth)
         .send({ action: 'remove_content', reason: 'Not a real event.' })
         .expect(200);
       await h.relay();
@@ -653,9 +654,10 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       const pay = (await part(event.id, a.id)).payments[0]!;
       expect(pay.status).toBe('held');
 
+      const mod = await moderator();
       await api()
         .post(`/v1/admin/users/${hostP.id}/suspend`)
-        .set((await moderator()).auth)
+        .set(mod.auth)
         .send({ reason: 'Repeated no-shows with paid guests.' })
         .expect(200);
       await h.relay();
