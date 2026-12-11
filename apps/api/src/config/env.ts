@@ -18,6 +18,13 @@ const schema = z
     DB_NAME: optional,
     DB_USER: optional,
     DB_PASSWORD: optional,
+    /**
+     * How the API and worker sign in to Postgres (ADR 0022). `master`: the URL
+     * or password above. `iam`: no password; each connection gets an RDS IAM
+     * token for DB_USER, signed for DB_REGION.
+     */
+    DB_AUTH: z.enum(['master', 'iam']).default('master'),
+    DB_REGION: optional,
 
     /**
      * Proxies in front of the API whose X-Forwarded-For entries are trusted for
@@ -152,12 +159,24 @@ const schema = z
     if (env.STRIPE_API_BASE && env.APP_ENV !== 'local') {
       fail('STRIPE_API_BASE (stripe-mock) is only allowed when APP_ENV=local');
     }
-    if (!env.DATABASE_URL && !(env.DB_HOST && env.DB_NAME && env.DB_USER && env.DB_PASSWORD)) {
+    if (env.DB_AUTH === 'iam') {
+      if (!(env.DB_HOST && env.DB_NAME && env.DB_USER && env.DB_REGION)) {
+        fail('DB_AUTH=iam needs DB_HOST, DB_NAME, DB_USER and DB_REGION');
+      }
+      // Refuse a mix rather than guess which one wins.
+      if (env.DATABASE_URL || env.DB_PASSWORD) {
+        fail('DB_AUTH=iam does not use DATABASE_URL or DB_PASSWORD; unset them');
+      }
+    } else if (
+      !env.DATABASE_URL &&
+      !(env.DB_HOST && env.DB_NAME && env.DB_USER && env.DB_PASSWORD)
+    ) {
       fail('Set DATABASE_URL, or DB_HOST, DB_NAME, DB_USER and DB_PASSWORD');
     }
   });
 
-export type Env = z.infer<typeof schema> & { databaseUrl: string };
+/** `databaseUrl` is undefined when DB_AUTH=iam: there is no URL to build without a password. */
+export type Env = z.infer<typeof schema> & { databaseUrl: string | undefined };
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = schema.safeParse(source);
@@ -166,6 +185,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`Invalid environment:\n${issues.join('\n')}`);
   }
   const env = parsed.data;
+  if (env.DB_AUTH === 'iam') return { ...env, databaseUrl: undefined };
   const databaseUrl =
     env.DATABASE_URL ??
     `postgresql://${encodeURIComponent(env.DB_USER!)}:${encodeURIComponent(env.DB_PASSWORD!)}` +

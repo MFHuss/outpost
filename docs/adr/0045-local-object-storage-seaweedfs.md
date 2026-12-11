@@ -1,6 +1,6 @@
 # 0045. Local object storage: SeaweedFS instead of MinIO
 
-- Status: Proposed (2026-12-11; awaiting Fahad's confirmation)
+- Status: Accepted (Fahad accepted it on 2026-12-11)
 - Related: [0018](0018-photo-uploads-and-moderation.md), [0003](0003-backend-stack.md)
 
 ## Context
