@@ -1,3 +1,4 @@
+import { LimitPerMinute } from '../auth/throttle.js';
 import {
   Body,
   Controller,
@@ -19,6 +20,7 @@ import type { User } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TaxonomyModule, TaxonomyService } from '../taxonomy/taxonomy.js';
 import {
+  CachedPlacesProvider,
   DatabasePlacesProvider,
   GooglePlacesProvider,
   PLACES_PROVIDER,
@@ -99,13 +101,27 @@ export class VenuesController {
   constructor(private readonly venues: VenuesService) {}
 
   /** Screen 5.2 venue search. */
+  @LimitPerMinute(30)
   @Get('search')
   @ApiQuery({ name: 'q', required: true, type: String })
   @ApiOkResponse({ type: [PlaceCandidateDto] })
-  search(@Query('q') q = ''): Promise<PlaceCandidateDto[]> {
-    return this.venues.search(q.slice(0, 100));
+  search(
+    @Query(
+      'q',
+      new ZodBody(
+        z
+          .string()
+          .default('')
+          .transform((s) => s.slice(0, 100)),
+      ),
+    )
+    q: string,
+  ): Promise<PlaceCandidateDto[]> {
+    // A repeated ?q= arrives as an array; it is a 400 now, not a 500 (T19, WRK-16).
+    return this.venues.search(q);
   }
 
+  @LimitPerMinute(20)
   @Post()
   @ApiOkResponse({ type: VenueDto })
   pick(
@@ -126,7 +142,7 @@ export class VenuesController {
       inject: [ENV, PrismaService],
       useFactory: (env: Env, prisma: PrismaService): PlacesProvider =>
         env.GOOGLE_MAPS_API_KEY
-          ? new GooglePlacesProvider(env.GOOGLE_MAPS_API_KEY)
+          ? new CachedPlacesProvider(new GooglePlacesProvider(env.GOOGLE_MAPS_API_KEY))
           : new DatabasePlacesProvider(prisma),
     },
   ],

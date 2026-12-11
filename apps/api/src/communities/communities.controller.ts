@@ -1,3 +1,4 @@
+import { LimitPerHour, LimitPerMinute } from '../auth/throttle.js';
 import {
   Body,
   Controller,
@@ -88,6 +89,7 @@ export class CommunitiesController {
     return this.communities.hostedBy(user);
   }
 
+  @LimitPerHour(10)
   @Post()
   @ApiBearerAuth()
   @ApiOkResponse({ type: CommunityDetailDto })
@@ -131,6 +133,7 @@ export class CommunitiesController {
     return this.communities.members(slug, user);
   }
 
+  @LimitPerMinute(30)
   @Post(':slug/membership')
   @HttpCode(200)
   @ApiBearerAuth()
@@ -197,6 +200,7 @@ export class CommunitiesController {
     return this.communities.remove(user, slug, username);
   }
 
+  @LimitPerHour(20)
   @Post(':slug/announcements')
   @ApiBearerAuth()
   @ApiOkResponse({ type: CommunityDetailDto })

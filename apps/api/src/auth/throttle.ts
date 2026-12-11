@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { AuthedRequest } from './decorators.js';
 
 /**
@@ -26,3 +26,11 @@ export class UserThrottlerGuard extends ThrottlerGuard {
     return throttleTracker(req as unknown as AuthedRequest);
   }
 }
+
+/**
+ * Per-user limits on routes that cost money or reach other people (T11,
+ * API-7). Each route has its own bucket per user (or per IP when signed out),
+ * on top of the global 120 a minute.
+ */
+export const LimitPerMinute = (limit: number) => Throttle({ default: { limit, ttl: 60_000 } });
+export const LimitPerHour = (limit: number) => Throttle({ default: { limit, ttl: 3_600_000 } });

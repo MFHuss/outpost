@@ -1,3 +1,4 @@
+import { LimitPerHour } from '../auth/throttle.js';
 import {
   Body,
   Controller,
@@ -116,6 +117,7 @@ const reasonText = z.string().trim().min(3, 'errors.moderation.reason').max(1000
 export class SafetyController {
   constructor(private readonly moderation: ModerationService) {}
 
+  @LimitPerHour(30)
   @Post('reports')
   @ApiOkResponse({ type: IdDto })
   report(
@@ -135,6 +137,7 @@ export class SafetyController {
     return this.moderation.report(user, body);
   }
 
+  @LimitPerHour(10)
   @Post('tag-requests')
   @ApiOkResponse({ type: IdDto })
   requestTag(
