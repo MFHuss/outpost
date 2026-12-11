@@ -82,11 +82,16 @@ const tag = (...slugs) =>
     return tags[s];
   });
 
+/** Searches the seeded venues, then picks the first match (the same two calls the create screen makes). */
 async function venue(q) {
-  const found = await api(`/v1/venues/search?q=${encodeURIComponent(q)}`);
-  const list = Array.isArray(found) ? found : (found.items ?? found.venues ?? []);
-  if (!list.length) throw new Error(`No venue matches ${q}`);
-  return list[0].id;
+  const found = await api(`/v1/venues/search?q=${encodeURIComponent(q)}`, { token: maya.token });
+  if (!found.length) throw new Error(`No venue matches ${q}`);
+  const picked = await api('/v1/venues', {
+    method: 'POST',
+    token: maya.token,
+    body: { placeId: found[0].placeId },
+  });
+  return picked.id;
 }
 
 async function host(person, input, joiners = []) {
