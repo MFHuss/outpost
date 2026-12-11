@@ -62,7 +62,7 @@ You need Node 22 or later, Docker, and pnpm (`corepack enable pnpm`). No cloud a
 
 ```bash
 pnpm install
-pnpm db:up                                   # Postgres + PostGIS on port 5434, MinIO (photos) on 9000
+pnpm db:up                                   # Postgres + PostGIS on port 5434, SeaweedFS (photos) on 9000
 cp apps/api/.env.example apps/api/.env       # then set LOCAL_AUTH_SECRET and LOCAL_FIELD_KEY (see the comments)
 cp apps/web/.env.example apps/web/.env.local
 pnpm build

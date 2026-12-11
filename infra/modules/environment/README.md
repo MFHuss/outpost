@@ -39,7 +39,7 @@ Only when set:
 - `MEDIA_PUBLIC_BASE_URL`: `https://<cloudfront domain>` with no trailing slash, when `enable_media_cdn` is true (the default). The CloudFront origin path is `/public`, so the app's `<base>/<id>.<ext>` maps to `public/<id>.<ext>`. With CloudFront off the variable is unset, photos cannot be shown, and a `check` block warns at plan time.
 - `APP_URL` (`app_url`), `EMAIL_FROM` (`email_from`), `OPS_EMAIL` (`ops_email`, report alerts; sent through SES from `EMAIL_FROM`, so it needs that too).
 
-`S3_ENDPOINT` is never set in AWS; it exists only for MinIO on a developer machine.
+`S3_ENDPOINT` is never set in AWS; it exists only for the local SeaweedFS on a developer machine.
 
 Per service: `PORT` (API only, 3001) and `OTEL_SERVICE_NAME` (`outpost-api` or `outpost-worker`). `OTEL_EXPORTER_OTLP_ENDPOINT` is set only when `enable_otel_sidecar` is true; the app should skip exporting when it is unset.
 

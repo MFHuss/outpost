@@ -59,11 +59,11 @@ const schema = z
     /** Google Places (venue search). Unset: search covers venues already in the database. */
     GOOGLE_MAPS_API_KEY: optional,
 
-    /** Photos (ADR 0003 storage notes). Locally MinIO from docker-compose. */
+    /** Photos (ADR 0003 storage notes). Locally SeaweedFS from docker-compose (ADR 0045). */
     MEDIA_BUCKET: z.string().default('outpost-media'),
-    /** Only for S3-compatible stand-ins (MinIO). Unset in AWS. */
+    /** Only for S3-compatible stand-ins (SeaweedFS). Unset in AWS. */
     S3_ENDPOINT: optional,
-    /** Where approved images are served: CloudFront in AWS, MinIO locally. */
+    /** Where approved images are served: CloudFront in AWS, SeaweedFS locally. */
     MEDIA_PUBLIC_BASE_URL: z.url().default('http://localhost:9000/outpost-media/public'),
     /** CloudFront distribution in front of public/, for removing deleted photos from its cache. */
     MEDIA_CDN_DISTRIBUTION_ID: optional,
