@@ -40,6 +40,9 @@ export class MediaStorage {
     this.bucket = env.MEDIA_BUCKET;
     this.client = new S3Client({
       region: env.AWS_REGION,
+      // Without this the SDK signs a CRC32 of an empty body into presigned PUT URLs,
+      // which S3-compatible servers (SeaweedFS) reject as BadDigest. AWS S3 does not need it.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
       ...(env.S3_ENDPOINT && { endpoint: env.S3_ENDPOINT, forcePathStyle: true }),
     });
   }

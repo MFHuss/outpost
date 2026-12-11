@@ -73,7 +73,7 @@ describe('Content-Security-Policy', () => {
     expect(policy.match(/script-src/g)).toHaveLength(1);
   });
 
-  it('works on a developer machine: MinIO, no https upgrade, eval for next dev only', () => {
+  it('works on a developer machine: local storage, no https upgrade, eval for next dev only', () => {
     const local = directives(
       contentSecurityPolicy({ nonce: 'abc', appUrl: 'http://localhost:3000', dev: true }),
     );

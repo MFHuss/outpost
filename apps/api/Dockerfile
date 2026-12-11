@@ -10,7 +10,7 @@
 # The exact Node release in .nvmrc: its bundled ICU must have tzdata 2026c or
 # newer (ADR 0035). Change all three together; the check below fails the build.
 # Both FROM lines are pinned by the digest of the multi-architecture index
-# (ADR 0045). Keep the tag in front of the digest: Dependabot's Docker updates
+# (ADR 0046). Keep the tag in front of the digest: Dependabot's Docker updates
 # bump both, and the .nvmrc check in ci.yml reads the tag.
 FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0

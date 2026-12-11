@@ -1,0 +1,13 @@
+{
+  "identities": [
+    {
+      "name": "outpost-api",
+      "credentials": [{ "accessKey": "outpost", "secretKey": "outpost-local-only" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    },
+    {
+      "name": "anonymous",
+      "actions": ["Read:outpost-media/public/*"]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # ADR 0035: Calgary stays on UTC-6, even on devices with old time zone data
 
-- **Status:** Proposed
+- **Status:** Accepted (Fahad accepted it on 2026-12-11)
 - **Date:** 2026-12-11
 - **Related:** [data-model.md](../architecture/data-model.md), [ADR 0006](0006-async-and-scheduling.md) (scheduled jobs)
 

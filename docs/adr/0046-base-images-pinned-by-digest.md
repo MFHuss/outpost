@@ -1,4 +1,4 @@
-# 0045. Base images pinned by digest
+# 0046. Base images pinned by digest
 
 - **Status:** Proposed (2026-12-11), awaiting Fahad's confirmation
 - **Related:** [ADR 0035](0035-calgary-time-and-stale-time-zone-data.md), [ADR 0041](0041-security-scanning-in-ci.md); SOC-APP-03 in [gaps.md](../compliance/gaps.md); security review INF-16

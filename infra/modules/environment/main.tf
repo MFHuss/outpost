@@ -339,7 +339,7 @@ locals {
       SCHEDULER_GROUP_NAME    = module.scheduler.group_name
       SCHEDULER_ROLE_ARN      = module.scheduler.role_arn
     },
-    # S3_ENDPOINT is deliberately never set in AWS (MinIO only).
+    # S3_ENDPOINT is deliberately never set in AWS (local SeaweedFS only).
     var.enable_media_cdn ? {
       MEDIA_PUBLIC_BASE_URL     = module.media.public_base_url
       MEDIA_CDN_DISTRIBUTION_ID = module.media.cdn_distribution_id

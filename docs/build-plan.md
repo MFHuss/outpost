@@ -52,7 +52,7 @@
 - [x] Plans (8.1), notifications inbox (8.2), onboarding steps 1.6 and 1.7, edit profile (9.1), email settings (9.3)
 - [x] Emails with calendar files (You're in, requests, changes, cancellations, reminders) through SES, or written to files locally
 - [x] Reminders and completion through scheduled jobs ([ADR 0017](adr/0017-scheduled-jobs.md), proposed); 17 end-to-end tests
-- [x] Photos (ADR 0018, proposed): avatars (1.5, 9.1), event and community covers; direct upload to S3 (MinIO locally), moderated by Rekognition in the worker before anyone sees them
+- [x] Photos (ADR 0018, proposed): avatars (1.5, 9.1), event and community covers; direct upload to S3 (SeaweedFS locally), moderated by Rekognition in the worker before anyone sees them
 - [x] Series edits (5.12): change the time, length, title, description, venue, spots and tags of all upcoming dates (the form offers all of them since 2026-12-06; the web app has no Playwright suite, so the form logic is covered by unit tests)
 - [x] Account deletion (9.8): purges personal data, anonymises history, cancels upcoming hosted events (ADR 0019, proposed)
 - [x] Help and safety (9.9) and draft community guidelines; terms, privacy and refund policy still need a lawyer

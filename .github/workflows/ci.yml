@@ -28,7 +28,7 @@ jobs:
       - name: Time zone data (CI runner and API image base)
         run: |
           node scripts/check-tzdata.mjs
-          # The FROM line is node:<tag>@sha256:<digest> (ADR 0045): compare the tag
+          # The FROM line is node:<tag>@sha256:<digest> (ADR 0046): compare the tag
           # with .nvmrc, then run the check on the pinned image itself.
           pinned=$(sed -n 's/^FROM \(node:[^ ]*\) AS app$/\1/p' apps/api/Dockerfile)
           image=${pinned%%@*}

@@ -15,7 +15,7 @@ export interface CspSettings {
   mapStyleUrl?: string;
 }
 
-/** MinIO from docker-compose. */
+/** SeaweedFS from docker-compose. */
 const LOCAL_STORAGE = 'http://localhost:9000';
 // Used when the settings above are empty. The media CDN has no custom domain
 // yet, and presigned uploads go to the bucket's regional S3 host (UNVERIFIED

@@ -80,7 +80,7 @@ export class CloudFrontInvalidator implements CdnInvalidator {
   }
 }
 
-/** No CDN in front of the bucket (a developer machine with MinIO). */
+/** No CDN in front of the bucket (a developer machine with the local SeaweedFS). */
 export class NoCdnInvalidator implements CdnInvalidator {
   async invalidate(): Promise<void> {}
 }
