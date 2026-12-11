@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { signPayload, verifySignature } from './signature.js';
 import {
   ProviderError,
@@ -59,6 +59,11 @@ interface FakePaymentIntent {
 }
 
 interface FakeState {
+  /**
+   * Makes ids unique across runs: the DB outlives the fake (CI runs the e2e
+   * suites twice on one database), and ids like pm_fake_1 must not repeat.
+   */
+  run: string;
   seq: number;
   customers: Map<string, CustomerRef>;
   setupIntents: Map<string, SetupIntentResult & { customerId: string }>;
@@ -79,6 +84,7 @@ interface FakeState {
 
 function freshState(): FakeState {
   return {
+    run: randomBytes(4).toString('hex'),
     seq: 0,
     customers: new Map(),
     setupIntents: new Map(),
@@ -156,7 +162,7 @@ export class FakePaymentProvider implements PaymentProvider {
   confirmSetupIntent(setupIntentId: string, card: FakeCard = 'visa'): SetupIntentResult {
     const si = this.s.setupIntents.get(setupIntentId);
     if (!si) throw new ProviderError('No such setup intent', 'resource_missing');
-    const pmId = `pm_fake_${++this.s.seq}_${card}`;
+    const pmId = `pm_fake_${this.s.run}${++this.s.seq}_${card}`;
     const saved: SavedCard = { providerPaymentMethodId: pmId, ...CARD_DETAILS[card] };
     this.s.paymentMethods.set(pmId, { ...saved, card, customerId: si.customerId });
     si.status = 'succeeded';
@@ -217,7 +223,7 @@ export class FakePaymentProvider implements PaymentProvider {
   openDispute(paymentIntentId: string, amountCents?: number) {
     const pi = this.pi(paymentIntentId);
     this.emit('charge.dispute.created', {
-      id: `dp_fake_${++this.s.seq}`,
+      id: `dp_fake_${this.s.run}${++this.s.seq}`,
       object: 'dispute',
       charge: pi.chargeId,
       payment_intent: pi.id,
@@ -267,7 +273,7 @@ export class FakePaymentProvider implements PaymentProvider {
 
   /** Adds a balance line the ledger knows nothing about (reconciliation tests). */
   injectBalanceLine(line: Omit<BalanceLine, 'id' | 'createdAt'> & { createdAt?: Date }) {
-    this.s.balance.push({ id: `txn_fake_${++this.s.seq}`, createdAt: new Date(), ...line });
+    this.s.balance.push({ id: `txn_fake_${this.s.run}${++this.s.seq}`, createdAt: new Date(), ...line });
   }
 
   // -------------------------------------------------------------------------
@@ -275,7 +281,7 @@ export class FakePaymentProvider implements PaymentProvider {
   // -------------------------------------------------------------------------
 
   private id(prefix: string) {
-    return `${prefix}_fake_${++this.s.seq}`;
+    return `${prefix}_fake_${this.s.run}${++this.s.seq}`;
   }
 
   private emit(type: string, object: Record<string, unknown>) {
