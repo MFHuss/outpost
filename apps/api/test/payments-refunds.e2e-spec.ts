@@ -49,7 +49,7 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
 
   describe('waitlist', () => {
     it('joins when full, offers the spot that opens, and holds it for the offer', async () => {
-      const event = await paidEvent(await host(), 10 * DAY, { maxSpots: 1 });
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 1 });
       const a = await player('Ana');
       const b = await player('Ben');
       const c = await player('Cleo');
@@ -77,7 +77,7 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
     });
 
     it('moves to the next person when an offer runs out', async () => {
-      const event = await paidEvent(await host(), 10 * DAY, { maxSpots: 1 });
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 1 });
       const a = await player('Dana');
       const b = await player('Eon');
       const c = await player('Fay');
@@ -99,7 +99,7 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
     });
 
     it('leaving the list passes the offer on', async () => {
-      const event = await paidEvent(await host(), 10 * DAY, { maxSpots: 1 });
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 1 });
       const a = await player('Gil');
       const b = await player('Hal');
       const c = await player('Ida');
