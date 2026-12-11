@@ -20,9 +20,12 @@ cognito_logout_urls   = ["https://staging.example.com/"]
 # google_identity_provider = { client_id = "...", client_secret_arn = "arn:aws:secretsmanager:..." }
 # apple_identity_provider  = { services_id = "...", team_id = "...", key_id = "...", private_key_secret_arn = "arn:aws:secretsmanager:..." }
 
-# HTTPS should be on before real users touch this environment.
-# certificate_arn = "arn:aws:acm:ca-west-1:<account-id>:certificate/<id>"
-enable_waf = false
+# HTTPS is required here: terraform refuses to plan without both.
+certificate_arn = "arn:aws:acm:ca-west-1:<account-id>:certificate/<id>"
+api_domain_name = "api-staging.example.com"
+
+# WAF is on by default. Set false only if it is not available in the region.
+# enable_waf = false
 
 # Own database role with IAM auth (ADR 0022). Keep "master" until the deployed
 # API supports DB_AUTH=iam and a migrate run has created the role.

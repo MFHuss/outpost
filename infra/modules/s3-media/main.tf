@@ -137,6 +137,35 @@ resource "aws_cloudfront_origin_access_control" "this" {
   signing_protocol                  = "sigv4"
 }
 
+# Uploads are user content: stop browsers guessing a different type, and stop
+# anything served from this domain running script.
+resource "aws_cloudfront_response_headers_policy" "this" {
+  count = var.enable_cloudfront ? 1 : 0
+
+  name = "${var.name}-media-security"
+
+  security_headers_config {
+    content_type_options {
+      override = true
+    }
+
+    content_security_policy {
+      content_security_policy = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+      override                = true
+    }
+
+    strict_transport_security {
+      access_control_max_age_sec = 31536000
+      override                   = true
+    }
+
+    referrer_policy {
+      referrer_policy = "no-referrer"
+      override        = true
+    }
+  }
+}
+
 resource "aws_cloudfront_distribution" "this" {
   count = var.enable_cloudfront ? 1 : 0
 
@@ -161,6 +190,8 @@ resource "aws_cloudfront_distribution" "this" {
     cached_methods         = ["GET", "HEAD"]
     compress               = true
     cache_policy_id        = data.aws_cloudfront_cache_policy.caching_optimized[0].id
+
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.this[0].id
   }
 
   restrictions {

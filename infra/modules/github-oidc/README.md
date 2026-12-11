@@ -1,19 +1,26 @@
 # github-oidc
 
-GitHub Actions OIDC provider plus two IAM roles for Terraform in CI. Used by [`bootstrap`](../../bootstrap/).
+GitHub Actions OIDC provider, the CI roles for Terraform, and the workload permissions boundary. Used by [`bootstrap`](../../bootstrap/), which a person applies. Reasons in [ADR 0025](../../../docs/adr/0025-ci-roles-detection-and-database-roles.md).
 
 | Role | Who can assume it | Permissions |
 |---|---|---|
-| plan | `repo:<owner>/<repo>:pull_request` and `repo:<owner>/<repo>:ref:refs/heads/main` | `ReadOnlyAccess`, write the state lock file, and read the listed secrets |
-| apply | `repo:<owner>/<repo>:environment:<env>` only | `AdministratorAccess` by default, with a deny guard on the CI roles, the OIDC provider and the state bucket |
+| plan (dev only) | `sub` is `repo:<owner>/<repo>:pull_request` or `...:ref:refs/heads/main`, from `terraform.yml` | `ReadOnlyAccess`, the state lock file and key, and the listed secrets |
+| apply | `sub` is `repo:<owner>/<repo>:environment:<env>` and `job_workflow_ref` is `deploy.yml@refs/heads/main` | Three scoped policies (`apply-policy*.tf`) plus a deny guard |
 
-## GitHub settings this relies on
+Every role Terraform creates in an environment carries the boundary `outpost-<env>-workload-boundary` (`boundary.tf`). The apply role cannot create a role, or give one permissions, without it.
 
-- Create GitHub environments `dev`, `staging` and `prod`, each limited to deployments from `main`. Add required reviewers on `staging` and `prod`. The trust policy only sees the environment name, so these settings are what restrict apply to `main`.
-- Pull request workflows from forks do not receive OIDC tokens, so outside contributors cannot assume the plan role.
+## When something fails with AccessDenied
 
-## Review points
+- **A deploy step:** the apply role is missing an action. Add it to `apply-policy*.tf`, then re-apply bootstrap.
+- **A running task, although its own policy allows the action:** add it to `boundary.tf` too.
 
-- `ReadOnlyAccess` lets the plan role read S3 objects in the account (including state). Narrow it with a custom policy once the resource set settles.
-- `AdministratorAccess` on the apply role is the usual starting point for Terraform, but should be replaced with a scoped policy or a permissions boundary before prod holds real data.
+None of this has run against AWS yet (UNVERIFIED), so expect both on the first apply.
+
+## Notes
+
+- AWS evaluates `job_workflow_ref` in trust policies (IAM condition keys docs, checked 2026-12-11). GitHub documents the claim for reusable workflows; whether ordinary jobs carry it is UNVERIFIED. If they do not, assuming the role fails (it fails closed).
+- `ReadOnlyAccess` lets the plan role read S3 objects in the dev account, including state.
 - No thumbprint is set on the OIDC provider; AWS no longer requires one for GitHub (UNVERIFIED).
+- GitHub settings this relies on: [infra/README.md](../../README.md#settings-to-make-by-hand).
+
+Tests: `terraform test` in this folder.

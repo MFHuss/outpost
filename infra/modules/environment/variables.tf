@@ -154,21 +154,42 @@ variable "enable_execute_command" {
 # ---------------------------------------------------------------------------
 
 variable "certificate_arn" {
-  description = "ACM certificate for the API domain. null means HTTP only (no domain yet)."
+  description = "ACM certificate for the API domain. Required outside dev. null (dev only) means HTTP only."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.environment == "dev" || var.certificate_arn != null
+    error_message = "certificate_arn is required in staging and prod: tokens and personal data must not cross plain HTTP."
+  }
+}
+
+variable "api_domain_name" {
+  description = "Domain that points at the load balancer and is covered by certificate_arn, for example api.example.com. Required outside dev."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.environment == "dev" || var.api_domain_name != null
+    error_message = "api_domain_name is required in staging and prod: the certificate does not cover the load balancer's own host name."
+  }
 }
 
 variable "enable_waf" {
-  description = "Attach AWS WAF to the ALB. Off until WAF is verified in the region."
+  description = "Attach AWS WAF (with logging) to the ALB. null: on in staging and prod, off in dev."
   type        = bool
-  default     = false
+  default     = null
 }
 
 variable "app_url" {
   description = "Public origin of the web app (APP_URL), used for links in emails. null leaves it unset."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.environment == "dev" || var.app_url == null || can(regex("^https://", var.app_url))
+    error_message = "app_url must be https outside dev."
+  }
 }
 
 variable "email_from" {
@@ -190,6 +211,11 @@ variable "cors_origins" {
   validation {
     condition     = length(var.cors_origins) > 0
     error_message = "At least one CORS origin is required."
+  }
+
+  validation {
+    condition     = var.environment == "dev" || alltrue([for o in var.cors_origins : can(regex("^https://[^*]+$", o))])
+    error_message = "Outside dev every CORS origin must be an https origin without wildcards."
   }
 }
 
@@ -238,14 +264,24 @@ variable "cognito_domain_prefix" {
 }
 
 variable "cognito_callback_urls" {
-  description = "OAuth redirect URLs for the web client."
+  description = "OAuth redirect URLs for the web client. Outside dev, no plain http (a mobile app scheme is fine)."
   type        = list(string)
+
+  validation {
+    condition     = var.environment == "dev" || alltrue([for u in var.cognito_callback_urls : !startswith(lower(u), "http://")])
+    error_message = "Callback URLs must not use plain http outside dev."
+  }
 }
 
 variable "cognito_logout_urls" {
-  description = "Sign-out redirect URLs."
+  description = "Sign-out redirect URLs. Outside dev, no plain http."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = var.environment == "dev" || alltrue([for u in var.cognito_logout_urls : !startswith(lower(u), "http://")])
+    error_message = "Sign-out URLs must not use plain http outside dev."
+  }
 }
 
 variable "cognito_ses_email" {

@@ -18,6 +18,11 @@ variable "state_bucket_arn" {
   type        = string
 }
 
+variable "state_kms_key_arn" {
+  description = "ARN of the KMS key that encrypts the state bucket."
+  type        = string
+}
+
 variable "create_oidc_provider" {
   description = "Create the GitHub OIDC provider. Set false if the account already has one (only one per URL is allowed)."
   type        = bool
@@ -28,6 +33,12 @@ variable "existing_oidc_provider_arn" {
   description = "ARN of an existing GitHub OIDC provider, used when create_oidc_provider is false."
   type        = string
   default     = null
+}
+
+variable "create_plan_role" {
+  description = "Create the read-only plan role. Only dev needs it: pull requests plan against dev, and the role can read state."
+  type        = bool
+  default     = false
 }
 
 variable "plan_role_name" {
@@ -42,10 +53,22 @@ variable "apply_role_name" {
   default     = "github-terraform-apply"
 }
 
-variable "apply_role_policy_arns" {
-  description = "Managed policies for the apply role. AdministratorAccess by default because Terraform creates IAM roles, networking and more; the guard policy stops it touching the bootstrap resources."
+variable "apply_workflow_file" {
+  description = "Workflow file (under .github/workflows) allowed to assume the apply role, from main only."
+  type        = string
+  default     = "deploy.yml"
+}
+
+variable "plan_workflow_file" {
+  description = "Workflow file allowed to assume the plan role."
+  type        = string
+  default     = "terraform.yml"
+}
+
+variable "apply_role_extra_policy_arns" {
+  description = "Extra managed policies for the apply role, on top of the scoped ones. Leave empty; for emergencies only."
   type        = list(string)
-  default     = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+  default     = []
 }
 
 variable "plan_readable_secret_arns" {

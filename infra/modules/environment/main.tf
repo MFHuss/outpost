@@ -15,6 +15,13 @@ locals {
   migrate_image = "${module.ecr.repository_url}:${var.image_tag}-migrate"
 
   iam_db_auth = var.db_auth == "iam"
+
+  # Created by bootstrap (modules/github-oidc/boundary.tf). Every role must
+  # carry it, or the CI apply role is not allowed to create it.
+  permissions_boundary_arn = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:policy/${local.name}-workload-boundary"
+
+  # On outside dev unless set explicitly (ADR 0025).
+  enable_waf = var.enable_waf == null ? var.environment != "dev" : var.enable_waf
 }
 
 # ---------------------------------------------------------------------------
@@ -26,6 +33,9 @@ module "network" {
 
   name       = local.name
   cidr_block = var.vpc_cidr_block
+
+  permissions_boundary_arn = local.permissions_boundary_arn
+  flow_log_retention_days  = var.log_retention_days
 }
 
 module "ecr" {
@@ -118,16 +128,19 @@ module "alb" {
   target_port         = var.api_port
   health_check_path   = "/health"
   certificate_arn     = var.certificate_arn
+  domain_name         = var.api_domain_name
   deletion_protection = var.deletion_protection
 }
 
-# Off by default: WAF availability in ca-west-1 is UNVERIFIED (2026-09-29).
+# WAF availability in ca-west-1 is UNVERIFIED; if it is missing, set
+# enable_waf = false or move the region.
 module "waf" {
   source = "../waf"
-  count  = var.enable_waf ? 1 : 0
+  count  = local.enable_waf ? 1 : 0
 
-  name         = "${local.name}-api"
-  resource_arn = module.alb.arn
+  name               = "${local.name}-api"
+  resource_arn       = module.alb.arn
+  log_retention_days = var.log_retention_days
 }
 
 # ---------------------------------------------------------------------------
@@ -192,6 +205,8 @@ module "scheduler" {
 
   name              = local.name
   target_queue_arns = values(module.queues.queue_arns)
+
+  permissions_boundary_arn = local.permissions_boundary_arn
 }
 
 module "media" {
@@ -235,11 +250,10 @@ check "media_is_served" {
   }
 }
 
-# Customer managed key for application-layer encryption of sensitive columns
-# (private identity interests, ADR 0008). The API encrypts and decrypts small
-# values with it directly. The default key policy lets IAM policies in the
-# account grant use; only the API task role is granted it, and only with the
-# encryption context purpose=sensitive_interests.
+# Customer managed key for application-layer encryption of sensitive columns:
+# private identity interests (ADR 0008, purpose=sensitive_interests) and
+# private places (ADR 0023, purpose=event_private_place). The app encrypts and
+# decrypts small values with it directly. The key policy in kms.tf decides who.
 resource "aws_kms_key" "fields" {
   description             = "${local.name} application field encryption (ADR 0008)"
   enable_key_rotation     = true
@@ -326,7 +340,10 @@ locals {
       SCHEDULER_ROLE_ARN      = module.scheduler.role_arn
     },
     # S3_ENDPOINT is deliberately never set in AWS (MinIO only).
-    var.enable_media_cdn ? { MEDIA_PUBLIC_BASE_URL = module.media.public_base_url } : {},
+    var.enable_media_cdn ? {
+      MEDIA_PUBLIC_BASE_URL     = module.media.public_base_url
+      MEDIA_CDN_DISTRIBUTION_ID = module.media.cdn_distribution_id
+    } : {},
     var.app_url != null ? { APP_URL = var.app_url } : {},
     var.email_from != null ? { EMAIL_FROM = var.email_from } : {},
     var.ops_email != null ? { OPS_EMAIL = var.ops_email } : {},
@@ -358,8 +375,8 @@ data "aws_iam_policy_document" "api" {
     resources = [module.media.uploads_objects_arn]
   }
 
-  # Private identity interests (ADR 0008). The encryption context condition
-  # keeps this grant from being used to encrypt or decrypt anything else.
+  # Private identity interests and private places. The encryption context
+  # condition keeps this grant from being used for anything else.
   statement {
     sid       = "FieldEncryption"
     actions   = ["kms:Encrypt", "kms:Decrypt"]
@@ -368,7 +385,7 @@ data "aws_iam_policy_document" "api" {
     condition {
       test     = "StringEquals"
       variable = "kms:EncryptionContext:purpose"
-      values   = ["sensitive_interests"]
+      values   = local.api_key_purposes
     }
   }
 
@@ -438,10 +455,35 @@ data "aws_iam_policy_document" "worker" {
     resources = [module.media.uploads_objects_arn]
   }
 
+  # DeleteObject: photos leave the public prefix on account deletion and
+  # moderation removal.
   statement {
     sid       = "MediaPublish"
-    actions   = ["s3:PutObject"]
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
     resources = [module.media.public_objects_arn]
+  }
+
+  dynamic "statement" {
+    for_each = var.enable_media_cdn ? [1] : []
+    content {
+      sid       = "PurgeCdn"
+      actions   = ["cloudfront:CreateInvalidation"]
+      resources = [module.media.cdn_distribution_arn]
+    }
+  }
+
+  # Reminder emails include a private place's address (ADR 0023). Decrypt only,
+  # and never private interests.
+  statement {
+    sid       = "ReadPrivatePlaces"
+    actions   = ["kms:Decrypt"]
+    resources = [aws_kms_key.fields.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "kms:EncryptionContext:purpose"
+      values   = local.worker_key_purposes
+    }
   }
 
   # DetectModerationLabels takes no resource ARN (UNVERIFIED). Rekognition
@@ -520,7 +562,8 @@ module "api" {
   secrets     = merge(local.secrets_for.api, local.app_db_secrets)
   secret_arns = concat(local.app_db_secret_arns, values(local.secrets_for.api))
 
-  task_role_policies = { api = data.aws_iam_policy_document.api.json }
+  task_role_policies       = { api = data.aws_iam_policy_document.api.json }
+  permissions_boundary_arn = local.permissions_boundary_arn
 
   subnet_ids         = module.network.public_subnet_ids
   security_group_ids = [aws_security_group.api.id]
@@ -552,7 +595,8 @@ module "worker" {
   secrets     = merge(local.secrets_for.worker, local.app_db_secrets)
   secret_arns = concat(local.app_db_secret_arns, values(local.secrets_for.worker))
 
-  task_role_policies = { worker = data.aws_iam_policy_document.worker.json }
+  task_role_policies       = { worker = data.aws_iam_policy_document.worker.json }
+  permissions_boundary_arn = local.permissions_boundary_arn
 
   subnet_ids         = module.network.public_subnet_ids
   security_group_ids = [aws_security_group.worker.id]
@@ -597,6 +641,8 @@ module "migrate" {
   }
   secrets     = local.db_secrets
   secret_arns = [local.db_secret_arn]
+
+  permissions_boundary_arn = local.permissions_boundary_arn
 
   subnet_ids         = module.network.public_subnet_ids
   security_group_ids = [aws_security_group.worker.id]

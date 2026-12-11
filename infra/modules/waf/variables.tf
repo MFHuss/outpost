@@ -13,3 +13,9 @@ variable "rate_limit_per_5_minutes" {
   type        = number
   default     = 2000
 }
+
+variable "log_retention_days" {
+  description = "CloudWatch retention for WAF logs."
+  type        = number
+  default     = 30
+}
