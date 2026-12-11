@@ -375,7 +375,7 @@ This is the single source for both state machines; [payments.md](payments.md) re
   - participations and recaps are anonymized (user shown as "Former member");
   - **financial records** (payments, ledger, refunds, transfers) are kept with a pseudonymous reference for the legally required period. That's about 6 years for CRA records (UNVERIFIED; confirm with the accountant).
 - **Sensitive interests** are hard-deleted immediately on removal or when consent is withdrawn.
-- **Webhook inbox and outbox** rows older than 90 days are purged. The **audit log** is kept for 2 years (to confirm).
+- **Webhook inbox and outbox** rows older than 90 days are purged. Outbox rows that gave up after 10 attempts are purged after 30 days (as of 2026-12-11, security review WRK-14). The **audit log** is kept for 2 years (to confirm).
 
 ## Open questions
 
@@ -393,7 +393,8 @@ This is the single source for both state machines; [payments.md](payments.md) re
 - **Private places** (2026-12-06, [ADR 0023](../adr/0023-private-places.md)): `events.venue_id` is nullable, and `event_private_places` (`event_id`, `address_enc` 🔒, `area_name`, `area_lat`, `area_lng` rounded to 2 decimals) holds a host's own address. This replaces the `custom_location` / `custom_address` columns sketched above. A recurring event can't use one yet.
 - **`location_reveal`** is `public` or `after_approval` in the API; `after_confirm` needs paid events.
 - **`scheduled_jobs`** gained `attempts` and `last_error`. Job kinds so far: `reminder_24h`, `reminder_2h`, `event_complete` ([ADR 0017](../adr/0017-scheduled-jobs.md)).
-- **`processed_messages`** (new): message ids the worker has handled, so a second SQS delivery is skipped. Purge after 90 days, like the outbox.
+- **`processed_messages`** (new): message ids the worker has handled, so a second SQS delivery is skipped. Purge after 90 days, like the outbox. Since 2026-12-11 a row is a claim first (`done = false`) and is marked done when the handler finishes (security review WRK-3).
+- **`notification_deliveries`** (2026-12-11): one row per message, recipient and kind of notice, so a message handled again doesn't notify anyone twice. Purged after 90 days; cleared on account deletion.
 - **`event_series`** stores `first_starts_at`, `duration_minutes`, `paused_at` and `materialized_until` alongside the rule and template.
 - **Payments (M3, 2026-12-11).** Migration `20261211150000_payments` adds the payment columns to `events` (price, fee, all-in price, refund policy, go/no-go, confirmed at) and the tables `payment_customers`, `payment_methods` (saved cards for screen 9.4: brand, last four digits, expiry, default), `payment_accounts` (with `trusted_override` for founding hosts), `payments`, `refunds`, `transfers`, `disputes`, `ledger_transactions`, `ledger_entries`, `webhook_inbox` and `reconciliation_runs`. Differences from the design above:
   - **The paid state machine lives in `participations.payment_state`,** not in `status` ([ADR 0030](../adr/0030-paid-participation-model.md)). `status` stays `going` for anyone with a spot, paid or free; the paid values in the `participation_status` enum are unused.
