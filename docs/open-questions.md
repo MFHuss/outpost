@@ -94,7 +94,15 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [x] [ADR 0031](adr/0031-payments-ledger.md) (ledger accounts and postings) and [ADR 0034](adr/0034-payment-provider-interface.md) (provider interface, fake, stripe-mock) are accepted (2026-12-11).
 - [ ] **Capture that fails after go/no-go (assumption, 2026-12-11):** the event stays confirmed; that person loses the spot (status `capture_failed`), the spot goes to the waitlist, and the host is told about the shortfall. The alternative, re-checking the minimum, would cancel an event others already paid for.
 - [ ] **Short-notice decline (assumption):** when someone commits inside the hold window and the card is declined on the spot, the spot is given back straight away and they can try another card. An off-session failure (the three-day hold run) keeps the spot for 24 hours, or until go/no-go if sooner.
-- [ ] **Host cancelling after charges:** refused with `cancel_after_charge_unavailable` until refunds land (the next PR); then it refunds everyone in full. Since the review of 2026-12-11 the refusal also covers a confirmed event whose captures are still on their way.
+- [ ] **Refund policy details (assumptions, 2026-12-11), from the draft table in payments.md:**
+  - the service fee is never refunded when the attendee cancels; the host cancelling refunds it;
+  - `half` is half the host's price, rounded down to the cent;
+  - `full_until_48h` gives the whole price until 48 hours before the start and nothing after;
+  - when several people cancel early, a refill pays the oldest cancellation first;
+  - someone who cancels early and is waiting for a refill gets the host's whole price back if the host then cancels.
+- [ ] **Waitlist offers (assumptions):** an offer lasts 2 hours, or until an hour before the start if that's sooner, and no offers are sent inside that last hour. An open offer holds the spot, so new joiners go on the list. A missed offer takes the person off the list. Waitlists exist for paid events only for now; free events still say "full".
+- [ ] **Reconciliation alarm:** the nightly job logs `payments_reconciliation_mismatch` ([ADR 0032](adr/0032-nightly-payments-reconciliation.md)); the CloudWatch metric filter and alarm on it still need adding in `infra/`.
+- [ ] **Deleting an account with paid commitments:** not handled specially yet. Proposal: refuse deletion while the person has a hold or a spot in a confirmed event that hasn't happened, and say why.
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## Resolved

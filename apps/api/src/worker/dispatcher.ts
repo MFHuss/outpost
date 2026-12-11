@@ -83,6 +83,7 @@ export class Dispatcher {
       'payments.place_hold': ({ paymentId }) => payments.placeHold(paymentId),
       'payments.capture': ({ paymentId }) => payments.capture(paymentId),
       'payments.cancel': ({ paymentId }) => payments.cancel(paymentId),
+      'payments.refund': ({ refundId }) => payments.refund(refundId),
       'notifications.payment': ({ participationId, notice }) =>
         paymentNotices.send(participationId, notice),
     };

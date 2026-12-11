@@ -39,8 +39,13 @@ export function captureMode(payment: Pick<Payment, 'idempotencyKey'>): 'manual' 
  *   participation. A row left over from before someone left and rejoined, or
  *   from before a new card, is recorded and nothing more.
  */
+type EventHook = (tx: Tx, eventId: string) => Promise<void>;
+
 @Injectable()
 export class PaymentEngine {
+  private readonly spotHooks: EventHook[] = [];
+  private readonly chargeHooks: EventHook[] = [];
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
@@ -50,6 +55,16 @@ export class PaymentEngine {
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider | null,
   ) {
     logger.setContext(PaymentEngine.name);
+  }
+
+  /** The waitlist registers here: a paid spot opened up. */
+  onSpotOpened(hook: EventHook) {
+    this.spotHooks.push(hook);
+  }
+
+  /** Refunds register here: someone paid for a spot on a confirmed event (a refill). */
+  onCharged(hook: EventHook) {
+    this.chargeHooks.push(hook);
   }
 
   get enabled() {
@@ -268,6 +283,9 @@ export class PaymentEngine {
               data: { paymentState: 'captured', holdFixBy: null },
             });
             await this.notice(tx, part.id, 'happening');
+          }
+          if (captureMode(p) === 'automatic' && p.event.status === 'confirmed') {
+            for (const hook of this.chargeHooks) await hook(tx, p.eventId);
           }
           break;
         }
@@ -512,9 +530,8 @@ export class PaymentEngine {
     await this.jobs.cancel(tx, 'pay_hold_fix', participationId);
   }
 
-  /**
-   * A paid spot opened up. The waitlist (screen 4.8) picks it up; until the
-   * waitlist is built this is where it would hook in.
-   */
-  async spotOpened(_tx: Tx, _eventId: string): Promise<void> {}
+  /** A paid spot opened up: the waitlist (screen 4.8) offers it to the next person. */
+  async spotOpened(tx: Tx, eventId: string): Promise<void> {
+    for (const hook of this.spotHooks) await hook(tx, eventId);
+  }
 }

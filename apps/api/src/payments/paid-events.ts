@@ -8,8 +8,9 @@ import {
 import { ENV, type Env } from '../config/env.js';
 import type { Event, RefundPolicy } from '../generated/prisma/client.js';
 import type { Tx } from '../prisma/prisma.service.js';
-import { OPEN_PAYMENT, PaymentEngine } from './engine.js';
+import { PaymentEngine } from './engine.js';
 import { PaymentJobs } from './payment-jobs.js';
+import { Refunds } from './refunds.js';
 import { allInPriceCents } from './pricing.js';
 import { GO_NO_GO_DEFAULT_HOURS, goNoGoAt, HOUR_MS } from './timeline.js';
 
@@ -31,6 +32,7 @@ export class PaidEvents {
     @Inject(ENV) private readonly env: Env,
     private readonly engine: PaymentEngine,
     private readonly jobs: PaymentJobs,
+    private readonly refunds: Refunds,
   ) {}
 
   /** Columns for a new event (or a draft being edited). Free events get zeros. */
@@ -100,27 +102,51 @@ export class PaidEvents {
   }
 
   /**
-   * The host cancels (screen 5.11), called with the event row locked. Before
-   * go/no-go nobody has been charged and every hold is released. Once the event
-   * is confirmed, captures and late joiners' charges are on their way to the
-   * provider, and one that lands after the cancel would charge someone for a
-   * cancelled event. So a confirmed event is refused while any payment is
-   * captured or still open. Cancelling with refunds arrives with the refunds
-   * part of M3.
+   * The host cancels (screen 5.11). Holds are released; anyone already charged
+   * gets everything back, the service fee included (payments.md, refund
+   * policy); the waitlist and its offers close.
    */
   async onCancelled(tx: Tx, event: Event) {
     if (event.allInPriceCents <= 0) return;
-    const charged = await tx.payment.count({
+    await this.jobs.cancelEvent(tx, event.id);
+    await this.refunds.hostCancelled(tx, event.id);
+    const people = await tx.participation.findMany({
       where: {
         eventId: event.id,
-        status: { in: event.status === 'open' ? ['captured'] : ['captured', ...OPEN_PAYMENT] },
+        paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
+        status: 'going',
       },
     });
-    if (charged > 0) throw new ConflictException({ code: 'cancel_after_charge_unavailable' });
-    await this.jobs.cancelEvent(tx, event.id);
-    const people = await tx.participation.findMany({
-      where: { eventId: event.id, paymentState: { not: null }, status: 'going' },
-    });
     for (const p of people) await this.engine.release(tx, p.id, { freeSpot: false });
+    const waiting = await tx.participation.findMany({
+      where: { eventId: event.id, status: 'waitlisted' },
+    });
+    for (const p of waiting) {
+      await this.jobs.cancel(tx, 'pay_offer_expiry', p.id);
+      await tx.participation.update({
+        where: { id: p.id },
+        data: { status: 'cancelled', cancelledAt: new Date(), offerExpiresAt: null },
+      });
+    }
+  }
+
+  /** Screen 5.11: who would be refunded, and how much, if the host cancels now. */
+  async cancelImpact(tx: Tx, eventId: string) {
+    const charged = await tx.payment.findMany({
+      where: { eventId, status: 'captured', participation: { status: 'going' } },
+      include: { refunds: { where: { status: { in: ['pending', 'succeeded'] } } } },
+    });
+    const refundCents = charged.reduce(
+      (s, p) => s + p.amountCents - p.refunds.reduce((r, x) => r + x.amountCents, 0),
+      0,
+    );
+    const released = await tx.participation.count({
+      where: {
+        eventId,
+        status: 'going',
+        paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
+      },
+    });
+    return { refunded: charged.length, refundCents, released };
   }
 }

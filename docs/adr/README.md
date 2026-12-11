@@ -34,6 +34,7 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0029](0029-photo-checks-in-the-worker.md) | Photo checks in the worker: real type, no metadata, the checked bytes are the published bytes | Accepted (supersedes part of 0018) |
 | [0030](0030-paid-participation-model.md) | Paid participation: a spot and a payment state, fee on top, go/no-go locked at publish | Accepted (refines 0005) |
 | [0031](0031-payments-ledger.md) | The payments ledger: accounts, postings and database guarantees | Accepted |
+| [0032](0032-nightly-payments-reconciliation.md) | Nightly payments reconciliation against the provider's balance history | Proposed |
 | [0034](0034-payment-provider-interface.md) | Payment provider behind an interface, an in-memory fake, and stripe-mock in CI | Accepted |
 | [0035](0035-calgary-time-and-stale-time-zone-data.md) | Calgary stays on UTC-6, even on devices with old time zone data | Accepted |
 | [0040](0040-soc2-readiness-programme.md) | SOC 2 readiness from the start, with controls and evidence kept in the repository | Accepted |

@@ -3569,6 +3569,76 @@
         ]
       }
     },
+    "/v1/events/{id}/payment/cancel-preview": {
+      "get": {
+        "operationId": "PaymentsController_cancelPreview",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelPreviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/events/{id}/payment/cancel-impact": {
+      "get": {
+        "operationId": "PaymentsController_cancelImpact",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelImpactDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/v1/payments/{id}/refresh": {
       "post": {
         "operationId": "PaymentsController_refresh",
@@ -4305,6 +4375,7 @@
             "enum": [
               "requested",
               "going",
+              "waitlisted",
               "declined",
               "cancelled",
               "attended"
@@ -5101,6 +5172,7 @@
             "enum": [
               "requested",
               "going",
+              "waitlisted",
               "declined",
               "cancelled",
               "attended"
@@ -6878,6 +6950,58 @@
         },
         "required": [
           "paymentMethodId"
+        ]
+      },
+      "CancelPreviewDto": {
+        "type": "object",
+        "properties": {
+          "paidCents": {
+            "type": "number",
+            "description": "What was charged (0 before go/no-go)."
+          },
+          "refundCents": {
+            "type": "number",
+            "description": "Given back by the refund policy."
+          },
+          "ifRefilledCents": {
+            "type": "number",
+            "description": "Given back instead if the spot is refilled from the waitlist."
+          },
+          "waitsForRefill": {
+            "type": "boolean"
+          },
+          "waitEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "paidCents",
+          "refundCents",
+          "ifRefilledCents",
+          "waitsForRefill"
+        ]
+      },
+      "CancelImpactDto": {
+        "type": "object",
+        "properties": {
+          "refunded": {
+            "type": "number",
+            "description": "People charged who would get everything back."
+          },
+          "refundCents": {
+            "type": "number"
+          },
+          "released": {
+            "type": "number",
+            "description": "People with a hold or a commitment, released at no charge."
+          }
+        },
+        "required": [
+          "refunded",
+          "refundCents",
+          "released"
         ]
       },
       "FakeConfirmBody": {

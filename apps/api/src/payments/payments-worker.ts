@@ -5,6 +5,8 @@ import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { PaymentEngine } from './engine.js';
 import type { PaymentJobKind, PaymentJobPayload } from './payment-jobs.js';
+import { Refunds } from './refunds.js';
+import { Waitlist } from './waitlist.js';
 
 /** A handler for payment jobs added by later parts of M3 (refunds, waitlist, payouts, reconciliation). */
 export type PaymentJobHandler = (job: {
@@ -38,6 +40,8 @@ export class PaymentsWorker {
     private readonly engine: PaymentEngine,
     private readonly outbox: OutboxService,
     private readonly logger: PinoLogger,
+    private readonly refunds: Refunds,
+    private readonly waitlist: Waitlist,
     @Optional() private readonly eventJobs?: JobScheduler,
   ) {
     logger.setContext(PaymentsWorker.name);
@@ -46,6 +50,10 @@ export class PaymentsWorker {
       await this.goNoGo(j.eventId!);
     });
     this.jobHandlers.set('pay_hold_fix', (j) => this.holdFixExpired(j.payload.participationId!));
+    this.jobHandlers.set('pay_offer_expiry', (j) =>
+      this.waitlist.offerExpired(j.payload.participationId!),
+    );
+    this.jobHandlers.set('pay_refill_settle', (j) => this.refunds.settleRefills(j.eventId!));
   }
 
   onJob(kind: PaymentJobKind, handler: PaymentJobHandler) {
@@ -75,6 +83,10 @@ export class PaymentsWorker {
 
   capture(paymentId: string) {
     return this.engine.capture(paymentId);
+  }
+
+  refund(refundId: string) {
+    return this.refunds.execute(refundId);
   }
 
   cancel(paymentId: string) {

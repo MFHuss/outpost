@@ -2,6 +2,7 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
 import { PaymentEngine } from './engine.js';
+import { Refunds } from './refunds.js';
 import type { PaymentIntentResult, ProviderEvent } from './provider/types.js';
 import { WebhookProcessor } from './webhooks.js';
 
@@ -42,6 +43,7 @@ export class PaymentWebhooks implements OnModuleInit {
     private readonly processor: WebhookProcessor,
     private readonly engine: PaymentEngine,
     private readonly cards: CardsService,
+    private readonly refunds: Refunds,
   ) {}
 
   onModuleInit() {
@@ -55,6 +57,10 @@ export class PaymentWebhooks implements OnModuleInit {
       this.processor.on(type, (e) => this.paymentIntent(e));
     }
     this.processor.on('setup_intent.succeeded', (e) => this.setupIntent(e));
+    this.processor.on('charge.refunded', (e) => this.chargeRefunded(e));
+    // Stripe's refund events (UNVERIFIED which of the two an account sends).
+    this.processor.on('charge.refund.updated', (e) => this.refundObject(e.object));
+    this.processor.on('refund.updated', (e) => this.refundObject(e.object));
   }
 
   private async paymentIntent(event: ProviderEvent) {
@@ -68,6 +74,31 @@ export class PaymentWebhooks implements OnModuleInit {
         : null);
     if (!payment) return; // Not ours (another integration on the account), or a test event.
     await this.engine.apply(payment.id, intentFromWebhook(event.type, o));
+  }
+
+  /** A charge's refunds, if the event lists them (UNVERIFIED for newer API versions). */
+  private async chargeRefunded(event: ProviderEvent) {
+    const refunds = (event.object.refunds as { data?: Record<string, unknown>[] } | undefined)
+      ?.data;
+    for (const r of refunds ?? []) await this.refundObject(r);
+  }
+
+  /** One refund object: ours when its metadata carries our refund id. */
+  private async refundObject(o: Record<string, unknown>) {
+    const metadata = (o.metadata ?? {}) as Record<string, string>;
+    const id = String(o.id ?? '');
+    const ours =
+      (id ? await this.prisma.refund.findUnique({ where: { providerRefundId: id } }) : null) ??
+      (metadata.refund_id
+        ? await this.prisma.refund.findUnique({ where: { id: metadata.refund_id } })
+        : null);
+    if (!ours) return;
+    const raw = String(o.status ?? 'pending');
+    const known = ['pending', 'succeeded', 'failed', 'canceled', 'requires_action'] as const;
+    const status = (known as readonly string[]).includes(raw)
+      ? (raw as (typeof known)[number])
+      : 'pending';
+    await this.refunds.apply(ours.id, { id, status, amountCents: Number(o.amount ?? 0) });
   }
 
   private async setupIntent(event: ProviderEvent) {

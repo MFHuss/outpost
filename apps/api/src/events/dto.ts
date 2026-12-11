@@ -15,7 +15,14 @@ const STATUSES = [
 ] as const;
 const VISIBILITIES = ['open', 'approval', 'invite_link'] as const;
 const REVEALS = ['public', 'after_approval'] as const;
-const PARTICIPATION = ['requested', 'going', 'declined', 'cancelled', 'attended'] as const;
+const PARTICIPATION = [
+  'requested',
+  'going',
+  'waitlisted',
+  'declined',
+  'cancelled',
+  'attended',
+] as const;
 
 export type EventStatusValue = (typeof STATUSES)[number];
 export type ViewerParticipationStatus = (typeof PARTICIPATION)[number];
