@@ -598,7 +598,9 @@
     "cancel": "Cancel"
   },
   "push": {
-    "channelName": "Your plans"
+    "channelName": "Your plans",
+    "genericTitle": "Outpost",
+    "genericEventBody": "You have an update about an event."
   },
   "photo": {
     "add": "Add a photo",
