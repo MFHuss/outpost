@@ -8,7 +8,7 @@ Takes about an hour. Write the record as you go (template at the end) and file i
 
 - The latest monthly evidence bundle (run [`evidence.yml`](../../../.github/workflows/evidence.yml) by hand if it is more than two weeks old) and decrypt it.
 - From it: `github/collaborators.json`, `github/environments.json`, `github/deploy-keys.json`, `github/webhooks.json`, `aws-<env>/iam-roles.json`, `aws-<env>/iam-credential-report.csv`, `aws-<env>/iam-users.json`, `checks.tsv`.
-- App staff roles: run [`scripts/compliance/staff-roles.sql`](../../../scripts/compliance/staff-roles.sql) against prod as the read-only database role (through a one-off task, never a laptop connection), which lists staff with their roles, when granted, by whom, and last sign-in.
+- App staff roles: run [`scripts/compliance/staff-roles.sql`](../../../scripts/compliance/staff-roles.sql) against prod as the read-only database role (through a one-off task, never a laptop connection), which lists staff with their roles, when granted, by whom, and whether the account was deleted. Last sign-in is not stored yet; check it in the Cognito console.
 
 ## 2. Review each system
 
