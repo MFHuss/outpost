@@ -483,7 +483,8 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
       await h.relay();
 
       const row = await part(event.id, gus!.id);
-      expect(row).toMatchObject({ status: 'cancelled', paymentState: 'refunded' });
+      // The fee is kept, as for anyone who leaves after go/no-go.
+      expect(row).toMatchObject({ status: 'cancelled', paymentState: 'partially_refunded' });
       expect(row.payments[0]!.refunds).toMatchObject([
         { status: 'succeeded', amountCents: 1500, reason: 'attendee_cancelled' },
       ]);
