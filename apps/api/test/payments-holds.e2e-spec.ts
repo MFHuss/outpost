@@ -519,11 +519,12 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       const { body: report } = await api()
         .post('/v1/reports')
         .set(reporter.auth)
-        .send({ targetType: 'event', targetId: event.id, reason: 'scam' })
+        .send({ targetType: 'event', targetId: event.id, reason: 'fraud' })
         .expect(201);
+      const mod = await moderator();
       await api()
         .post(`/v1/admin/reports/${report.id}/actions`)
-        .set((await moderator()).auth)
+        .set(mod.auth)
         .send({ action: 'remove_content', reason: 'Not a real event.' })
         .expect(200);
       await h.relay();
@@ -545,9 +546,10 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       const pay = (await part(event.id, a.id)).payments[0]!;
       expect(pay.status).toBe('held');
 
+      const mod = await moderator();
       await api()
         .post(`/v1/admin/users/${hostP.id}/suspend`)
-        .set((await moderator()).auth)
+        .set(mod.auth)
         .send({ reason: 'Repeated no-shows with paid guests.' })
         .expect(200);
       await h.relay();
@@ -567,11 +569,7 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       await join(a, event.id).expect(200);
       const pay = (await part(event.id, a.id)).payments[0]!;
 
-      await api()
-        .post('/v1/me/delete-account')
-        .set(hostP.auth)
-        .send({ confirm: true })
-        .expect(204);
+      await api().post('/v1/me/delete-account').set(hostP.auth).send({ confirm: true }).expect(204);
       await h.relay();
 
       expect(h.fake.paymentIntent(pay.providerPaymentIntentId!)?.status).toBe('canceled');
@@ -641,11 +639,12 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       const pay = (await part(event.id, a.id)).payments[0]!;
       expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
 
-      // The first copy's capture reaches the provider and succeeds; its answer
-      // has not been recorded yet. The second copy meets the key in use.
-      await h.fake.capturePayment(pay.providerPaymentIntentId!, `capture:${pay.id}`);
+      // Two copies of the capture message run at once. This one meets the key
+      // in use; the other copy's capture succeeds at the provider, and its
+      // answer has not been recorded yet.
       h.fake.failNext('capturePayment', inProgress());
       await expect((await worker()).capture(pay.id)).rejects.toBeInstanceOf(ProviderUnknownOutcome);
+      await h.fake.capturePayment(pay.providerPaymentIntentId!, `capture:${pay.id}`);
       let row = await part(event.id, a.id);
       expect(row).toMatchObject({ status: 'going', paymentState: 'held' });
       expect(row.payments[0]!.status).toBe('held');
