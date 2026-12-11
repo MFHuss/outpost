@@ -1,3 +1,4 @@
+import { toZonedIso } from '@outpost/validation';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { MediaUrls } from '../media/media.js';
 import { personSelect, toPerson, type PersonDto } from '../social/person.js';
@@ -86,6 +87,8 @@ export function toSummary(
     title: event.title,
     startsAt: event.startsAt.toISOString(),
     endsAt: event.endsAt.toISOString(),
+    startsAtLocal: toZonedIso(event.startsAt, event.timezone),
+    endsAtLocal: toZonedIso(event.endsAt, event.timezone),
     timezone: event.timezone,
     status: event.status,
     visibility: event.visibility,

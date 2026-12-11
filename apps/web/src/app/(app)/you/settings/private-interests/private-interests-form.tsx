@@ -5,6 +5,7 @@ import { useState, useTransition } from 'react';
 import { Label, Tag, TagGroup, TagList } from 'react-aria-components';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic, type MessageKey } from '@outpost/i18n';
+import { formatInZone } from '@outpost/validation';
 import { Button } from '@/components/button';
 import { Checkbox, FormError } from '@/components/fields';
 import { deletePrivateInterests, setPrivateInterests } from '../../../social-actions';
@@ -19,12 +20,11 @@ const GROUPS: { category: Tag['category']; label: MessageKey }[] = [
   { category: 'identity', label: 'privacy.quietIdentity' },
 ];
 
-const dateFmt = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Edmonton',
+const DATE: Intl.DateTimeFormatOptions = {
   year: 'numeric',
   month: 'long',
   day: 'numeric',
-});
+};
 
 /**
  * Screens 1.8 (onboarding, skippable) and 9.2 (settings: view, change, delete).
@@ -96,7 +96,7 @@ export function PrivateInterestsForm({
         <p className="text-sm text-text-muted">
           {hasSaved
             ? t('privateInterests.consentedOn', {
-                date: dateFmt.format(new Date(current!.consentedAt!)),
+                date: formatInZone(current!.consentedAt!, 'America/Edmonton', DATE),
               })
             : t('privateInterests.none')}
         </p>

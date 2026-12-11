@@ -455,6 +455,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
+      - name: Time zone data
+        if: steps.config.outputs.enabled == 'true'
+        run: node scripts/check-tzdata.mjs
+
       - name: vercel pull
         if: steps.config.outputs.enabled == 'true'
         env:

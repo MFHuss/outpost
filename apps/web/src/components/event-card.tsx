@@ -1,12 +1,14 @@
 import Link from 'next/link';
 import { MapPin, UsersThree } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
+import { formatInZone } from '@outpost/validation';
 import { AvatarStack, type Person } from './person-chip';
 import { SpotsBar } from './spots-bar';
 
 export interface EventCardProps {
   title: string;
-  startsAt: Date;
+  /** A Date, or the API's `startsAtLocal`, which is shown as written. */
+  startsAt: Date | string;
   timeZone?: string;
   place: string;
   neighbourhood?: string;
@@ -91,8 +93,7 @@ export function EventCard({
   community,
   pinned = true,
 }: EventCardProps) {
-  const part = (opts: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat('en-CA', { timeZone, ...opts }).format(startsAt);
+  const part = (opts: Intl.DateTimeFormatOptions) => formatInZone(startsAt, timeZone, opts);
   const price =
     priceCents === null
       ? t('event.free')

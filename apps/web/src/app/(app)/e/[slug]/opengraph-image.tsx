@@ -44,11 +44,11 @@ export default async function Image({ params }: { params: Promise<{ slug: string
       {event ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div style={{ fontSize: 36, color: role('accent-pressed'), fontWeight: 700 }}>
-            {eventDay(event.startsAt, event.timezone)}
+            {eventDay(event.startsAtLocal, event.timezone)}
           </div>
           <div style={{ fontSize: 76, fontWeight: 800, lineHeight: 1.05 }}>{event.title}</div>
           <div style={{ fontSize: 34, color: role('text-muted') }}>
-            {`${eventTimes(event.startsAt, event.endsAt, event.timezone)} · ${event.placeName ?? event.cityName}`}
+            {`${eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)} · ${event.placeName ?? event.cityName}`}
           </div>
         </div>
       ) : (

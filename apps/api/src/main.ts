@@ -1,4 +1,5 @@
 import './load-env.js';
+import './tzdata-guard.js';
 import './instrumentation.js';
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule } from '@nestjs/swagger';

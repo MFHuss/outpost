@@ -105,7 +105,7 @@ export default function EventPage() {
 
       <View style={styles.head}>
         <Text variant="smallStrong" tone="accent">
-          {eventDay(event.startsAt, event.timezone)}
+          {eventDay(event.startsAtLocal, event.timezone)}
         </Text>
         <Text variant="display">{event.title}</Text>
         <Text tone="muted">{t('event.hostedBy', { name: event.host.displayName })}</Text>
@@ -119,9 +119,9 @@ export default function EventPage() {
           <View style={styles.flex}>
             <Text
               variant="bodyStrong"
-              accessibilityLabel={`${t('event.when')}: ${eventTimes(event.startsAt, event.endsAt, event.timezone)}`}
+              accessibilityLabel={`${t('event.when')}: ${eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}`}
             >
-              {eventTimes(event.startsAt, event.endsAt, event.timezone)}
+              {eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}
             </Text>
             {event.repeat !== 'none' && (
               <View style={styles.inline}>

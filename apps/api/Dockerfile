@@ -7,7 +7,9 @@
 #   migrate  runtime plus the Prisma CLI under /opt/migrate, for the one-off
 #            migration and seed task (ADR 0022). Build it with --target migrate.
 
-FROM node:22-slim AS base
+# The exact Node release in .nvmrc: its bundled ICU must have tzdata 2026e or
+# newer (ADR 0035). Change all three together; the check below fails the build.
+FROM node:22.23.5-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /repo
@@ -24,7 +26,9 @@ RUN pnpm --filter=@outpost/api deploy --prod --legacy /out \
 # and everything that only it pulled in.
 RUN node scripts/docker/prune-pnpm-orphans.mjs /out/node_modules prisma
 
-FROM node:22-slim AS app
+FROM node:22.23.5-slim AS app
+COPY scripts/check-tzdata.mjs /tmp/check-tzdata.mjs
+RUN node /tmp/check-tzdata.mjs && rm /tmp/check-tzdata.mjs
 # Amazon RDS certificate bundle, so the app can connect with sslmode=verify-full.
 RUN mkdir -p /opt/rds
 ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /opt/rds/global-bundle.pem

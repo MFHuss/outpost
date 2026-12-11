@@ -22,7 +22,7 @@ export function EventSummaryCard({ event }: { event: Summary }) {
     <EventCard
       href={`/e/${event.slug}`}
       title={event.title}
-      startsAt={new Date(event.startsAt)}
+      startsAt={event.startsAtLocal}
       timeZone={event.timezone}
       place={event.placeName ?? event.cityName}
       spots={event.spots}

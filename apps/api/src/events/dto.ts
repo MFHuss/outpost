@@ -122,6 +122,19 @@ export class EventSummaryDto {
   @ApiProperty() title!: string;
   @ApiProperty({ format: 'date-time' }) startsAt!: string;
   @ApiProperty({ format: 'date-time' }) endsAt!: string;
+  @ApiProperty({
+    format: 'date-time',
+    example: '2026-12-03T18:30:00-06:00',
+    description:
+      "startsAt as the event's own wall clock, with its UTC offset. Show this one: it stays right on devices with old time zone data.",
+  })
+  startsAtLocal!: string;
+  @ApiProperty({
+    format: 'date-time',
+    example: '2026-12-03T20:00:00-06:00',
+    description: 'endsAt, the same way.',
+  })
+  endsAtLocal!: string;
   @ApiProperty() timezone!: string;
   @ApiProperty({ enum: STATUSES }) status!: EventStatusValue;
   @ApiProperty({ enum: VISIBILITIES }) visibility!: (typeof VISIBILITIES)[number];

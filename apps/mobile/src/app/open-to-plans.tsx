@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { t, type MessageKey } from '@outpost/i18n';
+import { formatInZone } from '@outpost/validation';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ErrorNotice, Notice } from '@/components/notice';
@@ -15,12 +16,11 @@ import { UNTIL_CHOICES, untilFor, type UntilChoice } from '@/lib/social';
 import { space } from '@/lib/theme';
 
 const TEXT_MAX = 120;
-const whenFmt = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Edmonton',
+const WHEN: Intl.DateTimeFormatOptions = {
   weekday: 'long',
   hour: 'numeric',
   minute: '2-digit',
-});
+};
 
 /** Screen 2.2: "Free Saturday, down for food or climbing", and when it ends. Friends only. */
 export default function OpenToPlans() {
@@ -60,7 +60,9 @@ export default function OpenToPlans() {
         <Card tone="warm">
           <Text variant="bodyStrong">{t('openToPlans.yours', { text: current.text })}</Text>
           <Text variant="small">
-            {t('openToPlans.showingUntil', { when: whenFmt.format(new Date(current.until)) })}
+            {t('openToPlans.showingUntil', {
+              when: formatInZone(current.until, 'America/Edmonton', WHEN),
+            })}
           </Text>
           <ErrorNotice error={clear.error} />
           <Button

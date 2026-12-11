@@ -1,3 +1,5 @@
+import { wallTimeIn } from './time.js';
+
 /** Launch minimum age (ADR 0007). The API enforces it during onboarding (ADR 0011). */
 export const MINIMUM_AGE = 18;
 
@@ -15,11 +17,6 @@ export function ageOn(dateOfBirth: string, today: string): number {
 
 /** Today's calendar date in a given IANA time zone, as `YYYY-MM-DD`. */
 export function todayIn(timeZone: string, now: Date = new Date()): string {
-  // en-CA formats dates as YYYY-MM-DD.
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
+  const w = wallTimeIn(now, timeZone);
+  return `${w.year}-${String(w.month).padStart(2, '0')}-${String(w.day).padStart(2, '0')}`;
 }
