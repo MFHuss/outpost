@@ -273,7 +273,11 @@ export class FakePaymentProvider implements PaymentProvider {
 
   /** Adds a balance line the ledger knows nothing about (reconciliation tests). */
   injectBalanceLine(line: Omit<BalanceLine, 'id' | 'createdAt'> & { createdAt?: Date }) {
-    this.s.balance.push({ id: `txn_fake_${this.s.run}${++this.s.seq}`, createdAt: new Date(), ...line });
+    this.s.balance.push({
+      id: `txn_fake_${this.s.run}${++this.s.seq}`,
+      createdAt: new Date(),
+      ...line,
+    });
   }
 
   // -------------------------------------------------------------------------
