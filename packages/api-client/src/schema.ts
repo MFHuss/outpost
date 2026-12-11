@@ -1399,6 +1399,18 @@ export interface components {
             startsAt: string;
             /** Format: date-time */
             endsAt: string;
+            /**
+             * Format: date-time
+             * @description startsAt as the event's own wall clock, with its UTC offset. Show this one: it stays right on devices with old time zone data.
+             * @example 2026-12-03T18:30:00-06:00
+             */
+            startsAtLocal: string;
+            /**
+             * Format: date-time
+             * @description endsAt, the same way.
+             * @example 2026-12-03T20:00:00-06:00
+             */
+            endsAtLocal: string;
             timezone: string;
             /** @enum {string} */
             status: "draft" | "open" | "confirmed" | "not_happening" | "cancelled_by_host" | "completed" | "paid_out";
@@ -1447,6 +1459,18 @@ export interface components {
             startsAt: string;
             /** Format: date-time */
             endsAt: string;
+            /**
+             * Format: date-time
+             * @description startsAt as the event's own wall clock, with its UTC offset. Show this one: it stays right on devices with old time zone data.
+             * @example 2026-12-03T18:30:00-06:00
+             */
+            startsAtLocal: string;
+            /**
+             * Format: date-time
+             * @description endsAt, the same way.
+             * @example 2026-12-03T20:00:00-06:00
+             */
+            endsAtLocal: string;
             timezone: string;
             /** @enum {string} */
             status: "draft" | "open" | "confirmed" | "not_happening" | "cancelled_by_host" | "completed" | "paid_out";

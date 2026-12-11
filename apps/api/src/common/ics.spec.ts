@@ -17,6 +17,18 @@ describe('buildIcs', () => {
     expect(ics.split('\r\n').at(-1)).toBe('');
   });
 
+  // UTC needs no time zone rules from the calendar app, old or new (ADR 0035).
+  it('gives a December Calgary event as a UTC instant with no time zone name', () => {
+    const ics = buildIcs({
+      ...event,
+      startsAt: new Date('2026-12-04T00:30:00Z'), // 6:30 pm in Calgary
+      endsAt: new Date('2026-12-04T02:00:00Z'),
+    });
+    expect(ics).toContain('DTSTART:20261204T003000Z');
+    expect(ics).toContain('DTEND:20261204T020000Z');
+    expect(ics).not.toContain('TZID');
+  });
+
   it('escapes a lone carriage return, so a title cannot start a new property (API-12)', () => {
     const ics = buildIcs({ ...event, title: 'Trivia\rATTENDEE:mailto:x@example.com' });
     expect(ics).toContain('SUMMARY:Trivia\\nATTENDEE:mailto:x@example.com');

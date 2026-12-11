@@ -23,6 +23,16 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      # Calgary has been on UTC-6 all year since 2026 (ADR 0035). Both the Node
+      # the tests run on and the API image's base must know that.
+      - name: Time zone data (CI runner and API image base)
+        run: |
+          node scripts/check-tzdata.mjs
+          image=$(sed -n 's/^FROM \(node:[^ ]*\) AS app$/\1/p' apps/api/Dockerfile)
+          if [ "$image" != "node:$(cat .nvmrc)-slim" ]; then
+            echo "::error::apps/api/Dockerfile ($image) and .nvmrc disagree."; exit 1
+          fi
+          docker run --rm -v "$PWD/scripts:/scripts:ro" "$image" node /scripts/check-tzdata.mjs
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm build

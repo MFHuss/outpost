@@ -89,7 +89,7 @@ export default function EventPage() {
   const social = socialState(event, signedIn);
   const shareUrl = eventShareUrl(config.webUrl, event, invite);
   const shareText = t('event.shareText', { title: event.title });
-  const date = dateBlock(event.startsAt, event.timezone);
+  const date = dateBlock(event.startsAtLocal, event.timezone);
 
   return (
     <Screen
@@ -117,7 +117,7 @@ export default function EventPage() {
             </View>
             <View style={styles.head}>
               <Text variant="smallStrong" tone="accent">
-                {eventDay(event.startsAt, event.timezone)}
+                {eventDay(event.startsAtLocal, event.timezone)}
               </Text>
               <Text variant="title">{event.title}</Text>
               <Text tone="muted">{t('event.hostedBy', { name: event.host.displayName })}</Text>
@@ -130,9 +130,9 @@ export default function EventPage() {
               <View style={styles.flex}>
                 <Text
                   variant="bodyStrong"
-                  accessibilityLabel={`${t('event.when')}: ${eventTimes(event.startsAt, event.endsAt, event.timezone)}`}
+                  accessibilityLabel={`${t('event.when')}: ${eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}`}
                 >
-                  {eventTimes(event.startsAt, event.endsAt, event.timezone)}
+                  {eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}
                 </Text>
                 {event.repeat !== 'none' && (
                   <View style={styles.inline}>

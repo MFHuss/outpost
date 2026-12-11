@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { CheckCircle, Megaphone } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
+import { formatInZone } from '@outpost/validation';
 import { PageTitle, Paper, SectionHeading } from '@/components/board';
 import { EventBoard, EventList } from '@/components/event-summary-card';
 import { LinkButton } from '@/components/link-button';
@@ -15,12 +16,11 @@ export const metadata = { title: t('nav.home') };
 const YOURS_SHOWN = 3;
 
 const today = () =>
-  new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Edmonton',
+  formatInZone(new Date(), 'America/Edmonton', {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
-  }).format(new Date());
+  });
 
 /**
  * Screen 2.1, "your people": friends' plans and your communities' events,

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { SealCheck } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
+import { formatInZone } from '@outpost/validation';
 import { EventSummaryCard } from '@/components/event-summary-card';
 import { LinkButton } from '@/components/link-button';
 import { ReportButton } from '@/components/report-button';
@@ -16,11 +17,10 @@ export async function generateMetadata({ params }: { params: Promise<{ username:
   return { title: `@${username}` };
 }
 
-const dayFmt = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Edmonton',
+const DAY: Intl.DateTimeFormatOptions = {
   month: 'long',
   day: 'numeric',
-});
+};
 
 /**
  * Screen 7.1. The API decides what this viewer may see (social-model.md):
@@ -101,7 +101,7 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
           <Link href={`/e/${rel.metAt.eventSlug}`} className="underline-offset-4 hover:underline">
             {t('people.metAt', { title: rel.metAt.eventTitle })}
           </Link>
-          {`, ${dayFmt.format(new Date(rel.metAt.date))}`}
+          {`, ${formatInZone(rel.metAt.date, 'America/Edmonton', DAY)}`}
         </p>
       )}
 

@@ -1,4 +1,5 @@
 import { t, type MessageKey } from '@outpost/i18n';
+import { formatInZone } from '@outpost/validation';
 import type { Email } from './email.js';
 
 export interface EventSummary {
@@ -10,14 +11,13 @@ export interface EventSummary {
 }
 
 export function formatWhen(startsAt: Date, timezone: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
+  return formatInZone(startsAt, timezone, {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
-  }).format(startsAt);
+  });
 }
 
 function escapeHtml(text: string): string {

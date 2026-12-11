@@ -23,7 +23,7 @@ export function EventSummaryCard({ event }: { event: Summary }) {
     <EventCard
       href={`/e/${event.slug}`}
       title={event.title}
-      startsAt={new Date(event.startsAt)}
+      startsAt={event.startsAtLocal}
       timeZone={event.timezone}
       place={event.placeName ?? event.cityName}
       spots={event.spots}
@@ -62,7 +62,7 @@ export function EventList({ events }: { events: Summary[] }) {
 export function EventBoard({ events }: { events: Summary[] }) {
   const days: { day: string; events: Summary[] }[] = [];
   for (const e of events) {
-    const day = eventDay(e.startsAt, e.timezone);
+    const day = eventDay(e.startsAtLocal, e.timezone);
     const last = days.at(-1);
     if (last?.day === day) last.events.push(e);
     else days.push({ day, events: [e] });

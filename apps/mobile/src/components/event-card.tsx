@@ -24,7 +24,7 @@ const BADGE: Record<BadgeTone, { bg: string; fg: string }> = {
  * Everything shown is real data from the API; nothing is invented.
  */
 export function EventCard({ event }: { event: Summary }) {
-  const d = dateBlock(event.startsAt, event.timezone);
+  const d = dateBlock(event.startsAtLocal, event.timezone);
   const badge = badgeFor(event);
   const place = event.placeName ?? event.cityName;
   const tags = event.tags.filter((tag) => tag.category !== 'activity').slice(0, 3);

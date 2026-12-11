@@ -21,7 +21,6 @@
 Tracked privately, outside this repository ([ADR 0015](adr/0015-public-repository.md)).
 
 ## Technical (to verify before building)
-- [ ] **Alberta time zone data.** Node 22.23.5 on the GitHub runners ships tzdata 2026e, which reports `America/Edmonton` at UTC-6 in December (no switch back to MST). Our tests assumed the old rules, so they now avoid hardcoding the winter offset. UNVERIFIED against the tzdata release notes: check whether Alberta really stopped changing clocks, and whether the app, the seed data and the weekly-repeat logic should follow it. Fahad to confirm.
 - [ ] Service availability in **ca-west-1**: Cognito and EventBridge Scheduler verified 2026-09-29; **SES still to confirm in the console**, plus WAF, Rekognition and anything else used ([plan review](plan-review-2026-09-29.md#2-facts-checked-on-2026-09-29)).
 - [ ] Stripe: Connect platform requirements in Canada; Stripe Identity pricing in CAD. (Hold windows verified 2026-09-29: Visa merchant-initiated is 4 days 18 hours, all others 7 days.)
 - [ ] Stripe Issuing in Canada (only if virtual cards come back).
@@ -96,6 +95,7 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## Resolved
+- 2026-12-11: **Alberta stays on UTC-6 all year.** Fahad confirmed it on 2026-12-11, and the tzdata release notes have it from 2026c ([NEWS](https://data.iana.org/time-zones/tzdb/NEWS), checked the same day). UNVERIFIED: release notes from Node, Apple, Google and browser vendors saying which of their versions carry it, and whether Vercel lets us pin a Node patch release. Handling, including devices with old data: [ADR 0035](adr/0035-calgary-time-and-stale-time-zone-data.md) (Proposed).
 - 2026-12-11: **Fahad accepted the open proposals.** ADRs 0016 to 0025 and 0027 are Accepted, and these questions are settled as built or as proposed:
   - OQ-1: a self-declared date of birth is enough for the 18+ gate at launch, with no retry lockout. Revisit with legal review before any under-18 rollout.
   - OQ-2: quiet attendees are hidden from other guests in the after-event list (the host still sees them).

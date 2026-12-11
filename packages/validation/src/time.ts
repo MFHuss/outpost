@@ -1,5 +1,16 @@
 // Wall-clock arithmetic in an IANA time zone without a date library.
 
+/**
+ * Zones whose rules changed more recently than the time zone data on many phones
+ * and browsers (ADR 0035). From `from` on, the offset below is used and the
+ * runtime's own data is not consulted. Earlier instants go through Intl: old and
+ * new data agree on them.
+ */
+const PINNED_OFFSETS: Record<string, { from: number; minutes: number }> = {
+  // Alberta's last clock change was 8 March 2026. It has stayed on UTC-6 since.
+  'America/Edmonton': { from: Date.UTC(2026, 2, 8, 9), minutes: -360 },
+};
+
 interface WallTime {
   year: number;
   month: number;
@@ -10,6 +21,17 @@ interface WallTime {
 
 /** The local wall time of an instant in a time zone. */
 export function wallTimeIn(instant: Date, timeZone: string): WallTime {
+  const pinned = PINNED_OFFSETS[timeZone];
+  if (pinned && instant.getTime() >= pinned.from) {
+    const shifted = new Date(instant.getTime() + pinned.minutes * 60_000);
+    return {
+      year: shifted.getUTCFullYear(),
+      month: shifted.getUTCMonth() + 1,
+      day: shifted.getUTCDate(),
+      hour: shifted.getUTCHours(),
+      minute: shifted.getUTCMinutes(),
+    };
+  }
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
       timeZone,
@@ -32,7 +54,7 @@ export function wallTimeIn(instant: Date, timeZone: string): WallTime {
   };
 }
 
-/** Offset of the zone from UTC at an instant, in minutes (Calgary: -360 or -420). */
+/** Offset of the zone from UTC at an instant, in minutes (Calgary: -360 since March 2026). */
 function offsetMinutes(instant: Date, timeZone: string): number {
   const w = wallTimeIn(instant, timeZone);
   const asUtc = Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute);
@@ -100,4 +122,65 @@ export function startOfLocalDay(instant: Date, timeZone: string, days = 0): Date
 export function localWeekday(instant: Date, timeZone: string): number {
   const w = wallTimeIn(instant, timeZone);
   return new Date(Date.UTC(w.year, w.month - 1, w.day)).getUTCDay();
+}
+
+/**
+ * An instant as the zone's wall clock with its offset: "2026-12-03T18:30:00-06:00".
+ * The API sends this next to each event's UTC times, so a client can show the
+ * right time without knowing the zone's rules (ADR 0035). To the second.
+ */
+export function toZonedIso(instant: Date, timeZone: string): string {
+  const w = wallTimeIn(instant, timeZone);
+  const offset = offsetMinutes(instant, timeZone);
+  const abs = Math.abs(offset);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return (
+    `${w.year}-${two(w.month)}-${two(w.day)}` +
+    `T${two(w.hour)}:${two(w.minute)}:${two(instant.getUTCSeconds())}` +
+    `${offset < 0 ? '-' : '+'}${two(Math.floor(abs / 60))}:${two(abs % 60)}`
+  );
+}
+
+const WITH_OFFSET = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?[+-]\d{2}:\d{2}$/;
+
+/**
+ * Date and time text for a zone. A string with a numeric offset (the API's
+ * `startsAtLocal`) is shown as written. A Date or a UTC string is converted with
+ * `wallTimeIn`. Either way Intl only supplies the words: it formats in UTC, so
+ * the device's zone rules are never used for a pinned zone.
+ */
+export function formatInZone(
+  at: Date | string,
+  timeZone: string,
+  options: Intl.DateTimeFormatOptions,
+): string {
+  const written = typeof at === 'string' ? WITH_OFFSET.exec(at) : null;
+  const w = written
+    ? {
+        year: Number(written[1]),
+        month: Number(written[2]),
+        day: Number(written[3]),
+        hour: Number(written[4]),
+        minute: Number(written[5]),
+      }
+    : wallTimeIn(new Date(at), timeZone);
+  return new Intl.DateTimeFormat('en-CA', { ...options, timeZone: 'UTC' }).format(
+    new Date(Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute)),
+  );
+}
+
+/**
+ * What is wrong with this runtime's own time zone data, or null. Asks Intl
+ * directly (not the pinned rule above): servers should run tzdata 2026c or newer.
+ * scripts/check-tzdata.mjs is the same check for CI and the Docker build.
+ */
+export function tzDataProblem(): string | null {
+  const hour = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Edmonton',
+    hourCycle: 'h23',
+    hour: '2-digit',
+  }).format(new Date('2026-12-15T12:00:00Z'));
+  return Number(hour) === 6
+    ? null
+    : 'Stale time zone data: this runtime does not have Calgary on UTC-6 in December 2026. Use a Node release with tzdata 2026c or newer (see .nvmrc).';
 }

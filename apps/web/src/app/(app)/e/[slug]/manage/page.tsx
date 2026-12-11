@@ -86,8 +86,8 @@ export default async function ManagePage({
           </Link>
         </PageTitle>
         <p className="text-text-muted">
-          {eventDay(event.startsAt, event.timezone)},{' '}
-          {eventTimes(event.startsAt, event.endsAt, event.timezone)}
+          {eventDay(event.startsAtLocal, event.timezone)},{' '}
+          {eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}
         </p>
         {(live || isDraft) && (
           <LinkButton href={`/e/${slug}/edit`} tone="secondary" className="mt-2 self-start">
