@@ -1,0 +1,13 @@
+{
+  "name": "deploy restore-point tags",
+  "target": "tag",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/tags/deploy-*"],
+      "exclude": []
+    }
+  },
+  "bypass_actors": [{ "actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always" }],
+  "rules": [{ "type": "creation" }, { "type": "update" }, { "type": "deletion" }]
+}

@@ -1,0 +1,179 @@
+# Accepted vulnerability findings for Trivy (.github/workflows/security.yml).
+# Each entry has a statement (why it does not apply, or why it can wait and
+# which ticket fixes it) and an expired_at date no more than 90 days out, after
+# which the finding fails the build again. Policy:
+# docs/compliance/policies/secure-development.md.
+#
+# Baseline taken 2026-12-11, the first scan: every HIGH and CRITICAL finding
+# with a fix, all tracked in docs/compliance/gaps.md. New findings are not
+# added here without the same review.
+vulnerabilities:
+  - id: CVE-2026-111181
+    statement: 'body-parser (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-137199
+    statement: 'cross-spawn (CRITICAL). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-137197
+    statement: 'cross-spawn (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-137198
+    statement: 'cross-spawn (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-118664
+    statement: 'decode-uri-component (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-40345
+    statement: 'deepmerge-ts (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-121707
+    statement: 'effect (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-113872
+    statement: 'multer (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: GHSA-3f6p-5ww8-9rcr
+    statement: 'mysql2 (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-118779
+    statement: 'node-forge (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-118782
+    statement: 'node-forge (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-119187
+    statement: 'node-forge (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-119188
+    statement: 'node-forge (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-119190
+    statement: 'node-forge (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-119191
+    statement: 'node-forge (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-119192
+    statement: 'node-forge (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-85393
+    statement: 'node-forge (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-93749
+    statement: 'source-map-js (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-116576
+    statement: 'systeminformation (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140009
+    statement: 'ws (HIGH). Fixed upstream; the bump is a package.json and lockfile change in apps/, owned by other work in progress (SOC-APP-02).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-53613
+    statement: 'bsdutils, libblkid1, libmount1, libsmartcols1, libuuid1, mount, util-linux, util-linux-extra (HIGH). Debian packages in the node:22-slim base of the API image. Rebuild on a current, digest-pinned base (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-136270
+    statement: 'libc-bin, libc6 (HIGH). Debian packages in the node:22-slim base of the API image. Rebuild on a current, digest-pinned base (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2025-6020
+    statement: 'libpam-modules, libpam-modules-bin, libpam-runtime, libpam0g (HIGH). Debian packages in the node:22-slim base of the API image. Rebuild on a current, digest-pinned base (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-124851
+    statement: 'libzstd1 (HIGH). Debian packages in the node:22-slim base of the API image. Rebuild on a current, digest-pinned base (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-85091
+    statement: 'zlib1g (HIGH). Debian packages in the node:22-slim base of the API image. Rebuild on a current, digest-pinned base (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-102276
+    statement: 'brace-expansion (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-102278
+    statement: 'brace-expansion (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-13149
+    statement: 'brace-expansion (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-14257
+    statement: 'brace-expansion (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-69152
+    statement: 'brace-expansion (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-69192
+    statement: 'ip-address (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-9496
+    statement: 'pacote (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-33671
+    statement: 'picomatch (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-48815
+    statement: 'sigstore (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140118
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140119
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140229
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140230
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140231
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140234
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140235
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140236
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140238
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140239
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140240
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140241
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140242
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140244
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140245
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140246
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140247
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140248
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140249
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140250
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140251
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+  - id: CVE-2026-140252
+    statement: 'tar (HIGH). The npm CLI bundled with the Node base image; the API never runs it. Remove npm and corepack from the runtime stage (SOC-APP-03).'
+    expired_at: 2027-01-31
+misconfigurations: []

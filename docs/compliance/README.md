@@ -39,7 +39,7 @@ Counted from the [control matrix](control-matrix.md):
 
 **The most important gaps** (all in [gaps.md](gaps.md)):
 
-1. **SOC-APP-01:** Next.js 16.3.8 had two CRITICAL advisories (remote code execution) fixed in 16.4.1. Upgraded to 16.4.6 on 2026-12-11; the accepted findings still have to come out of the scan's allow list.
+1. **SOC-APP-01:** Next.js 16.3.8 had two CRITICAL advisories (remote code execution) fixed in 16.4.1. Upgraded to 16.4.6 and removed from the scan's allow list on 2026-12-11; the scan passes without them. Closed.
 2. **SOC-ORG-01 to 03:** approve the policies, name the Privacy Officer publicly, and apply the GitHub settings and rulesets.
 3. **SOC-APP-05 and 06:** people cannot yet download their data or see what they agreed to and when; PIPEDA access requests would be handled by hand.
 4. **SOC-INF-01:** backups live in one region and one account.

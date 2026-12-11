@@ -19,6 +19,12 @@ locals {
 resource "aws_s3_bucket" "trail" {
   bucket = local.bucket
 
+  # Object Lock keeps each log file from being deleted or overwritten until
+  # its retention ends (ADR 0042). It can only be turned on when the bucket is
+  # created (UNVERIFIED: AWS now also allows it on existing versioned buckets,
+  # but the provider treats this argument as replace-only).
+  object_lock_enabled = var.trail_object_lock_mode != null
+
   lifecycle {
     prevent_destroy = true
   }
@@ -47,6 +53,24 @@ resource "aws_s3_bucket_versioning" "trail" {
   versioning_configuration {
     status = "Enabled"
   }
+}
+
+# GOVERNANCE: a principal with s3:BypassGovernanceRetention can still remove
+# a file (the break-glass path, recorded by CloudTrail). COMPLIANCE: nobody can,
+# root included, until retention ends. See ADR 0042 for why GOVERNANCE first.
+resource "aws_s3_bucket_object_lock_configuration" "trail" {
+  count = var.trail_object_lock_mode == null ? 0 : 1
+
+  bucket = aws_s3_bucket.trail.id
+
+  rule {
+    default_retention {
+      mode = var.trail_object_lock_mode
+      days = var.log_retention_days
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.trail]
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "trail" {
@@ -172,6 +196,26 @@ resource "aws_cloudtrail" "this" {
   depends_on = [aws_s3_bucket_policy.trail]
 }
 
+# ---------------------------------------------------------------------------
+# Account-wide guard rails (ADR 0042)
+# ---------------------------------------------------------------------------
+
+# No bucket in the account can be made public by policy or ACL. Media and map
+# tiles are served through CloudFront with Origin Access Control, which this
+# does not affect.
+resource "aws_s3_account_public_access_block" "this" {
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# Nothing uses EBS today (Fargate and RDS manage their own storage), so this
+# only makes sure anything added later is encrypted at rest.
+resource "aws_ebs_encryption_by_default" "this" {
+  enabled = true
+}
+
 resource "aws_guardduty_detector" "this" {
   enable = true
 }
@@ -188,6 +232,24 @@ resource "aws_sns_topic_subscription" "security_email" {
   topic_arn = aws_sns_topic.security.arn
   protocol  = "email"
   endpoint  = var.alert_email
+}
+
+# On-call paging (ADR 0043). The endpoint URL usually carries an integration
+# key, so it is read from Secrets Manager rather than written in tfvars. It
+# still ends up in state, which is encrypted and has its reads recorded.
+data "aws_secretsmanager_secret_version" "oncall" {
+  count = var.oncall_endpoint_secret_arn == null ? 0 : 1
+
+  secret_id = var.oncall_endpoint_secret_arn
+}
+
+resource "aws_sns_topic_subscription" "security_oncall" {
+  count = var.oncall_endpoint_secret_arn == null ? 0 : 1
+
+  topic_arn              = aws_sns_topic.security.arn
+  protocol               = "https"
+  endpoint               = data.aws_secretsmanager_secret_version.oncall[0].secret_string
+  endpoint_auto_confirms = true
 }
 
 data "aws_iam_policy_document" "events_publish" {
@@ -221,5 +283,64 @@ resource "aws_cloudwatch_event_rule" "findings" {
 
 resource "aws_cloudwatch_event_target" "findings" {
   rule = aws_cloudwatch_event_rule.findings.name
+  arn  = aws_sns_topic.security.arn
+}
+
+# ---------------------------------------------------------------------------
+# Changes to the controls themselves (ADR 0042)
+#
+# CloudTrail sends management events to EventBridge in the region where they
+# happen. IAM and console sign-in events are global and arrive in us-east-1
+# (UNVERIFIED), so the root sign-in rule below only fires for sign-ins that
+# CloudTrail records in this region. The event names are from the services' API
+# references and are UNVERIFIED against live events. The CI apply role is already denied these
+# actions (modules/github-oidc); these rules catch a person doing them.
+# ---------------------------------------------------------------------------
+
+locals {
+  tamper_events = {
+    trail     = { source = "cloudtrail.amazonaws.com", names = ["StopLogging", "DeleteTrail", "UpdateTrail", "PutEventSelectors"] }
+    guardduty = { source = "guardduty.amazonaws.com", names = ["DeleteDetector", "UpdateDetector", "DisassociateFromAdministratorAccount"] }
+    kms       = { source = "kms.amazonaws.com", names = ["DisableKey", "ScheduleKeyDeletion", "PutKeyPolicy"] }
+    s3_guard  = { source = "s3.amazonaws.com", names = ["DeleteAccountPublicAccessBlock", "PutAccountPublicAccessBlock", "PutObjectLockConfiguration"] }
+  }
+}
+
+resource "aws_cloudwatch_event_rule" "tamper" {
+  for_each = local.tamper_events
+
+  name        = "${var.name}-tamper-${replace(each.key, "_", "-")}"
+  description = "Someone changed a security control (${each.key})"
+
+  event_pattern = jsonencode({
+    detail-type = ["AWS API Call via CloudTrail"]
+    detail = {
+      eventSource = [each.value.source]
+      eventName   = each.value.names
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "tamper" {
+  for_each = local.tamper_events
+
+  rule = aws_cloudwatch_event_rule.tamper[each.key].name
+  arn  = aws_sns_topic.security.arn
+}
+
+resource "aws_cloudwatch_event_rule" "root_sign_in" {
+  name        = "${var.name}-root-sign-in"
+  description = "The account root user signed in"
+
+  event_pattern = jsonencode({
+    detail-type = ["AWS Console Sign In via CloudTrail"]
+    detail = {
+      userIdentity = { type = ["Root"] }
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "root_sign_in" {
+  rule = aws_cloudwatch_event_rule.root_sign_in.name
   arn  = aws_sns_topic.security.arn
 }

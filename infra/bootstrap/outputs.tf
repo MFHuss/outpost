@@ -35,3 +35,13 @@ output "permissions_boundary_arn" {
   description = "Boundary that every role in the environment carries."
   value       = module.github_oidc.permissions_boundary_arn
 }
+
+output "github_restore_drill_role_arn" {
+  description = "Role for the restore drill workflow. Store as AWS_RESTORE_DRILL_ROLE_ARN on the matching GitHub environment. null if not created."
+  value       = module.github_oidc.restore_drill_role_arn
+}
+
+output "github_evidence_role_arn" {
+  description = "Read-only role for the evidence workflow. Store as the AWS_EVIDENCE_ROLE_ARN repository variable. null if not created."
+  value       = module.github_oidc.evidence_role_arn
+}

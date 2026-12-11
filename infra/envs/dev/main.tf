@@ -60,5 +60,6 @@ module "outpost" {
   enable_execute_command         = local.settings.enable_execute_command
   field_key_deletion_window_days = local.settings.field_key_deletion_window_days
 
-  alert_email = var.alert_email
+  alert_email                = var.alert_email
+  oncall_endpoint_secret_arn = var.oncall_endpoint_secret_arn
 }

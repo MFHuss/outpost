@@ -5,3 +5,9 @@
 /scripts/deploy/   @MFHuss
 /infra/            @MFHuss
 /apps/api/Dockerfile @MFHuss
+# Scripts that run with the restore drill and evidence roles, and the
+# accepted-risk list that lets a known vulnerability through the scans.
+/scripts/compliance/ @MFHuss
+/scripts/github/   @MFHuss
+/.trivyignore.yaml @MFHuss
+/.semgrepignore    @MFHuss

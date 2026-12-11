@@ -1,0 +1,95 @@
+# Database restore drill (ADR 0042): restores an environment's database to a
+# throwaway instance, checks it, times it, and deletes it. The report is the
+# evidence that backups restore (docs/compliance/policies/backup-and-restore.md).
+#
+# Inert until configured:
+# - the quarterly run needs the repository variable RESTORE_DRILL_ENVIRONMENT
+#   (for example prod); unset, the schedule does nothing;
+# - every run needs AWS_RESTORE_DRILL_ROLE_ARN on the GitHub environment
+#   (bootstrap output github_restore_drill_role_arn) and AWS_REGION.
+#
+# The job runs inside the GitHub environment, so a staging or prod drill waits
+# for the same reviewer approval as a deploy. The role trusts only this file on
+# main (infra/modules/github-oidc/assurance-roles.tf).
+name: restore-drill
+
+on:
+  schedule:
+    - cron: '0 16 7 1,4,7,10 *' # 7th of each quarter's first month, about 9 a.m. in Calgary
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment whose database to restore
+        type: choice
+        options: [dev, staging, prod]
+        default: staging
+
+permissions: {}
+
+concurrency:
+  group: restore-drill
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: resolve target
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || vars.RESTORE_DRILL_ENVIRONMENT != ''
+    outputs:
+      environment: ${{ steps.pick.outputs.environment }}
+    steps:
+      - id: pick
+        env:
+          CHOSEN: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || vars.RESTORE_DRILL_ENVIRONMENT }}
+        run: |
+          case "$CHOSEN" in
+            dev|staging|prod) echo "environment=$CHOSEN" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Unknown environment '$CHOSEN'."; exit 1 ;;
+          esac
+
+  drill:
+    name: restore drill (${{ needs.resolve.outputs.environment }})
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    environment:
+      name: ${{ needs.resolve.outputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ENVIRONMENT: ${{ needs.resolve.outputs.environment }}
+    steps:
+      - name: Check configuration
+        id: config
+        env:
+          ROLE: ${{ vars.AWS_RESTORE_DRILL_ROLE_ARN }}
+          REGION: ${{ vars.AWS_REGION }}
+        run: |
+          if [ -z "$ROLE" ] || [ -z "$REGION" ]; then
+            echo "::notice::AWS_RESTORE_DRILL_ROLE_ARN or AWS_REGION is not set for $ENVIRONMENT; nothing to do."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.config.outputs.ready == 'true'
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        if: steps.config.outputs.ready == 'true'
+        with:
+          role-to-assume: ${{ vars.AWS_RESTORE_DRILL_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: restore-drill-${{ github.run_id }}
+          mask-aws-account-id: true # logs of a public repository are public
+          role-duration-seconds: 7200
+      - name: Restore, check and delete
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          OUT_DIR=restore-drill-out bash scripts/compliance/restore-drill.sh "$ENVIRONMENT"
+          cat restore-drill-out/restore-drill.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.config.outputs.ready == 'true'
+        with:
+          name: restore-drill-${{ env.ENVIRONMENT }}-${{ github.run_id }}
+          path: restore-drill-out/
+          retention-days: 90

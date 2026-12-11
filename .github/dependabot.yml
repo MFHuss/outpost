@@ -1,4 +1,9 @@
-# Actions are pinned to commit SHAs; this proposes the bumps.
+# Dependabot version updates (ADR 0041). Security updates for known
+# vulnerabilities are a repository setting (Settings, Code security:
+# "Dependabot security updates"), separate from this file, and are not
+# limited by the schedules below.
+#
+# Actions are pinned to commit SHAs; Dependabot proposes the bumps.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -7,4 +12,37 @@ updates:
       interval: monthly
     groups:
       actions:
+        patterns: ['*']
+
+  # The pnpm workspace (one lockfile at the root).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Major versions are planned work, not a monthly bump.
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
+
+  # Base images in the API Dockerfile.
+  - package-ecosystem: docker
+    directory: /apps/api
+    schedule:
+      interval: monthly
+
+  # Provider versions in the Terraform lock files.
+  - package-ecosystem: terraform
+    directories:
+      - /infra/bootstrap
+      - /infra/envs/dev
+      - /infra/envs/staging
+      - /infra/envs/prod
+    schedule:
+      interval: monthly
+    groups:
+      terraform:
         patterns: ['*']

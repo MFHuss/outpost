@@ -12,7 +12,7 @@ locals {
     deletion_protection            = true
     force_destroy                  = false
     db_skip_final_snapshot         = false
-    db_backup_retention_days       = 14
+    db_backup_retention_days       = 35 # the RDS maximum (ADR 0042)
     db_multi_az                    = false
     secret_recovery_window_days    = 30
     log_level                      = "info"
@@ -62,5 +62,6 @@ module "outpost" {
   enable_execute_command         = local.settings.enable_execute_command
   field_key_deletion_window_days = local.settings.field_key_deletion_window_days
 
-  alert_email = var.alert_email
+  alert_email                = var.alert_email
+  oncall_endpoint_secret_arn = var.oncall_endpoint_secret_arn
 }

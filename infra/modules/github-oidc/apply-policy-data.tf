@@ -69,8 +69,17 @@ locals {
           "${local.arn_prefix}:secretsmanager:${local.regional}:secret:rds!*",
         ]
       },
-      # Terraform reads the identity provider secrets through data sources.
-      { Sid = "ReadIdpSecrets", Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = "${local.arn_prefix}:secretsmanager:${local.regional}:secret:outpost/${var.apply_environment}/idp/*" },
+      # Terraform reads the identity provider secrets and the on-call endpoint
+      # (ADR 0043) through data sources.
+      {
+        Sid    = "ReadIdpSecrets"
+        Effect = "Allow"
+        Action = ["secretsmanager:GetSecretValue"]
+        Resource = [
+          "${local.arn_prefix}:secretsmanager:${local.regional}:secret:outpost/${var.apply_environment}/idp/*",
+          "${local.arn_prefix}:secretsmanager:${local.regional}:secret:outpost/${var.apply_environment}/oncall/*",
+        ]
+      },
       {
         Sid    = "Parameters"
         Effect = "Allow"
@@ -92,8 +101,10 @@ locals {
           "logs:CreateLogGroup",
           "logs:DeleteLogGroup",
           "logs:DeleteRetentionPolicy",
+          "logs:DeleteMetricFilter",
           "logs:GetLogEvents",
           "logs:ListTagsForResource",
+          "logs:PutMetricFilter",
           "logs:PutRetentionPolicy",
           "logs:TagResource",
           "logs:UntagResource",
@@ -120,6 +131,7 @@ locals {
           "logs:CreateLogDelivery",
           "logs:DeleteLogDelivery",
           "logs:DescribeLogGroups",
+          "logs:DescribeMetricFilters",
           "logs:DescribeResourcePolicies",
           "logs:PutResourcePolicy",
           "scheduler:ListScheduleGroups",

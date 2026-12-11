@@ -35,3 +35,8 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0031](0031-payments-ledger.md) | The payments ledger: accounts, postings and database guarantees | Proposed |
 | [0034](0034-payment-provider-interface.md) | Payment provider behind an interface, an in-memory fake, and stripe-mock in CI | Proposed |
 | [0035](0035-calgary-time-and-stale-time-zone-data.md) | Calgary stays on UTC-6, even on devices with old time zone data | Proposed |
+| [0040](0040-soc2-readiness-programme.md) | SOC 2 readiness from the start, with controls and evidence kept in the repository | Proposed |
+| [0041](0041-security-scanning-in-ci.md) | Security scanning in CI: Semgrep, Trivy, SBOMs and Dependabot | Proposed |
+| [0042](0042-log-retention-immutability-and-backups.md) | Log retention and immutability, backup floors, and a scripted restore drill | Proposed |
+| [0043](0043-alarms-and-on-call-routing.md) | Service alarms, routed to email and an on-call pager | Proposed |
+| [0044](0044-evidence-collection-and-repository-controls.md) | Evidence collection workflow and repository rules as code | Proposed |

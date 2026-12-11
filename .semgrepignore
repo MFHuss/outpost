@@ -1,0 +1,18 @@
+# Paths Semgrep skips (.github/workflows/security.yml).
+# Generated code, build output and vendored files: not ours to fix.
+node_modules/
+dist/
+.next/
+**/generated/
+**/storybook-static/
+**/public/maplibre/
+packages/api-client/src/schema.ts
+pnpm-lock.yaml
+# The private companion repository is never scanned or published here.
+private/
+# Tests are not shipped, and their fixtures hold fake credentials and tokens on
+# purpose (gitleaks still scans them for real ones).
+**/*.spec.ts
+**/*.e2e-spec.ts
+**/test/
+load-tests/

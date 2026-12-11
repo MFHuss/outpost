@@ -415,3 +415,62 @@ run "prod_with_https" {
     error_message = "WAF must be on by default outside dev."
   }
 }
+
+# Backups, log retention and deletion protection have floors outside dev
+# (ADR 0042).
+run "prod_rejects_weak_retention" {
+  command = plan
+
+  variables {
+    environment              = "prod"
+    certificate_arn          = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
+    api_domain_name          = "api.example.com"
+    cors_origins             = ["https://example.com"]
+    cognito_callback_urls    = ["https://example.com/auth/callback"]
+    cognito_logout_urls      = ["https://example.com/"]
+    db_backup_retention_days = 7
+    log_retention_days       = 30
+    deletion_protection      = false
+  }
+
+  expect_failures = [var.db_backup_retention_days, var.log_retention_days, var.deletion_protection]
+}
+
+# Service alarms (ADR 0043).
+run "alarms_are_wired" {
+  command = plan
+
+  assert {
+    condition     = length(aws_cloudwatch_log_metric_filter.app_errors) == 2 && length(aws_cloudwatch_metric_alarm.app_errors) == 2
+    error_message = "Expected an error metric filter and alarm for both the API and the worker."
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.api_no_healthy_hosts) == 0
+    error_message = "With api_desired_count 0 there should be no healthy-host alarm."
+  }
+
+  assert {
+    condition     = length(aws_sns_topic_subscription.alerts_oncall) == 0
+    error_message = "No on-call subscription without oncall_endpoint_secret_arn."
+  }
+}
+
+run "alarms_page_on_call" {
+  command = plan
+
+  variables {
+    api_desired_count          = 1
+    oncall_endpoint_secret_arn = "arn:aws:secretsmanager:ca-west-1:123456789012:secret:outpost/dev/oncall/endpoint"
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.api_no_healthy_hosts) == 1
+    error_message = "A running API needs a healthy-host alarm."
+  }
+
+  assert {
+    condition     = length(aws_sns_topic_subscription.alerts_oncall) == 1 && aws_sns_topic_subscription.alerts_oncall[0].protocol == "https"
+    error_message = "The on-call endpoint should be subscribed over HTTPS."
+  }
+}

@@ -76,3 +76,39 @@ variable "plan_readable_secret_arns" {
   type        = list(string)
   default     = []
 }
+
+variable "create_restore_drill_role" {
+  description = "Create the role the restore drill workflow assumes (ADR 0042)."
+  type        = bool
+  default     = false
+}
+
+variable "restore_drill_role_name" {
+  description = "Name of the restore drill role."
+  type        = string
+  default     = "github-restore-drill"
+}
+
+variable "restore_drill_workflow_file" {
+  description = "Workflow file allowed to assume the restore drill role, from main only."
+  type        = string
+  default     = "restore-drill.yml"
+}
+
+variable "create_evidence_role" {
+  description = "Create the read-only role the evidence workflow assumes (ADR 0044)."
+  type        = bool
+  default     = false
+}
+
+variable "evidence_role_name" {
+  description = "Name of the evidence role."
+  type        = string
+  default     = "github-evidence"
+}
+
+variable "evidence_workflow_file" {
+  description = "Workflow file allowed to assume the evidence role, from main only."
+  type        = string
+  default     = "evidence.yml"
+}

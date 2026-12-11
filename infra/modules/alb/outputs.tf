@@ -32,3 +32,13 @@ output "https_enabled" {
   description = "Whether an HTTPS listener exists."
   value       = local.https_enabled
 }
+
+output "arn_suffix" {
+  description = "ALB ARN suffix, the LoadBalancer dimension of its CloudWatch metrics."
+  value       = aws_lb.this.arn_suffix
+}
+
+output "target_group_arn_suffix" {
+  description = "API target group ARN suffix, the TargetGroup dimension of its CloudWatch metrics."
+  value       = aws_lb_target_group.api.arn_suffix
+}
