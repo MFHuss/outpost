@@ -26,7 +26,7 @@ export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
   const banner =
     event.status === 'cancelled_by_host'
       ? t('event.cancelled')
-      : event.status === 'completed'
+      : event.status === 'completed' || event.status === 'paid_out'
         ? t('event.completed')
         : event.status === 'draft'
           ? t('event.draft')
@@ -88,6 +88,9 @@ export function badgeFor(e: Summary): { label: string; tone: BadgeTone } | null 
   if (e.viewer.role === 'host') return { label: t('event.youreHosting'), tone: 'accent' };
   if (e.viewer.participationStatus === 'going')
     return { label: t('event.youreIn'), tone: 'success' };
+  if (e.viewer.participationStatus === 'waitlisted') {
+    return { label: t('pay.onWaitlist'), tone: 'muted' };
+  }
   if (e.viewer.participationStatus === 'requested') {
     return { label: t('plans.requested'), tone: 'muted' };
   }
@@ -118,7 +121,10 @@ export function socialState(event: Detail, signedIn: boolean, now = new Date()) 
   const hosting = event.viewer.role === 'host';
   const status = event.viewer.participationStatus ?? null;
   const going = status === 'going';
-  const ended = event.status === 'completed' || (live && new Date(event.endsAt) <= now);
+  const ended =
+    event.status === 'completed' ||
+    event.status === 'paid_out' ||
+    (live && new Date(event.endsAt) <= now);
   return {
     canInvite: signedIn && joinable && (hosting || (going && event.guestsCanInvite)),
     wasThere: signedIn && ended && (status === 'going' || status === 'attended'),

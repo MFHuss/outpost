@@ -70,7 +70,9 @@
 
 **M3b Mobile**
 - [x] Expo app (`apps/mobile`, [mobile.md](architecture/mobile.md)): onboarding, Home, Explore, event page with joining, Plans, inbox, profile and settings; push tokens registered with the API, sent through Expo's push service
-- [ ] Store builds, deep links on real domains, and the M3 screens
+- [x] **Paid events on mobile (2026-12-11):** price, go/no-go state, saved cards, joining with a hold, fixing a failed card, leaving with the refund the policy gives, the waitlist offer, payment states on the event page, saved cards (9.4) and payout status (9.6; setup opens the web). Card entry uses `@stripe/stripe-react-native` 0.64.0, the version Expo SDK 57 pins. Type-checked, linted, unit-tested and bundled; **not run on a device and never run against Stripe** ([mobile.md](architecture/mobile.md#paid-events-m3b))
+- [ ] Price and go/no-go fields in the mobile create form, the manage screen with its payout summary, and payment state on Plans rows (needs an API field)
+- [ ] Store builds and deep links on real domains
 
 **M4 Social** (API, web and mobile)
 - [x] Saves and friendships, blocks, muted inviters, crews, "open to plans" (2.2, 7.1 to 7.4, 9.7, 10.2)

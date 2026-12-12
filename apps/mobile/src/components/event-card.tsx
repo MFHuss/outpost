@@ -5,6 +5,8 @@ import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { badgeFor, type BadgeTone } from '@/lib/event-state';
 import { dateBlock } from '@/lib/format';
+import { money } from '@/lib/money';
+import { paidSpotsMode } from '@/lib/paid-state';
 import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 import { Tag } from './chip';
 import { Fastener, usePinning } from './pinning';
@@ -67,7 +69,8 @@ export function EventCard({ event }: { event: Summary }) {
               {event.title}
             </Text>
             <Text variant="small" tone="muted">
-              {d.time} · {t('event.free')}
+              {d.time} ·{' '}
+              {event.price ? money(event.price.allInCents, event.price.currency) : t('event.free')}
             </Text>
             <View style={styles.place}>
               <MapPin size={16} weight="fill" color={colors.pin} />
@@ -84,7 +87,12 @@ export function EventCard({ event }: { event: Summary }) {
             ))}
           </View>
         )}
-        <SpotsBar spots={event.spots} mode="free" />
+        <SpotsBar spots={event.spots} mode={paidSpotsMode(event)} />
+        {event.price && (
+          <Text variant="caption" tone="muted">
+            {t('event.chargeNotice')}
+          </Text>
+        )}
       </Pressable>
     </Link>
   );
