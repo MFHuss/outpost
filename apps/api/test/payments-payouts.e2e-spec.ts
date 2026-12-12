@@ -629,6 +629,41 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     expect(await payable(event.id)).toBe(0);
   });
 
+  it('a redriven early payout that lands after the cancel looked for it is recorded and taken back', async () => {
+    const hostP = await host('Ines');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    // The row is claimed, the worker dies before the call reaches the provider,
+    // and the message goes to the dead-letter queue.
+    h.fake.failNext('createTransfer', new Error('socket hang up') as never);
+    await expect(payouts.early(event.id)).rejects.toThrow('socket hang up');
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'sending' }]);
+    // An operator redrives it long after the first claim (review of #51). The
+    // retry asks, finds nothing and calls again; the host cancels while that
+    // call is on its way, and the cancel's lookup finds nothing yet.
+    await age(event.id);
+    h.fake.beforeNext('createTransfer', async () => {
+      await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+      await h.relay();
+    });
+    // Then the transfer is made, and the worker dies before recording it.
+    h.fake.crashAfterNext('createTransfer');
+    await expect(payouts.early(event.id)).rejects.toThrow();
+    expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 0 }]);
+    // The grace period counts from the second call, so the row was not dropped.
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'sending' }]);
+
+    await age(event.id);
+    await sweep();
+    expect(await transfers(event.id)).toMatchObject([
+      { part: 'early', status: 'reversed', amountCents: 1500, reversedCents: 1500 },
+    ]);
+    expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 1500 }]);
+    expect(await payable(event.id)).toBe(0);
+  });
+
   it('the sweeper settles transfers whose messages were lost, asking the provider first', async () => {
     const hostP = await host('Pim');
     await trust(hostP);

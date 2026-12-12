@@ -482,12 +482,12 @@ export class Payouts {
     });
     if (!claim) return;
     const t = claim.row;
-    if (claim.go === 'stopped') {
-      this.logger.warn(
-        { transferId, eventId: t.eventId, eventStatus: t.event.status },
-        'payout_transfer_not_sent',
-      );
+    const stopped = async (eventStatus: string) => {
+      this.logger.warn({ transferId, eventId: t.eventId, eventStatus }, 'payout_transfer_not_sent');
       await this.recover(t.id);
+    };
+    if (claim.go === 'stopped') {
+      await stopped(t.event.status);
       return;
     }
     if (claim.go === 'ask') {
@@ -499,6 +499,31 @@ export class Payouts {
           await tx.$queryRaw`SELECT id FROM events WHERE id = ${t.eventId}::uuid FOR UPDATE`;
           await this.recordSent(tx, t.id, found, { recoverIfCancelled: true });
         });
+        return;
+      }
+      // Nothing there: the call below is a new one, so the row is claimed
+      // again first, under the same lock and check as the first claim. Its
+      // claim time (`updated_at`) is what `settleUnsent` waits out before
+      // taking "not found" as final; counted from the first claim, a call
+      // retried long after it (a redriven message) could land after the row
+      // was dropped (review of #51).
+      const again = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM events WHERE id = ${t.eventId}::uuid FOR UPDATE`;
+        const row = await tx.transfer.findUniqueOrThrow({
+          where: { id: t.id },
+          include: { event: { select: { status: true } } },
+        });
+        // Settled meanwhile (by the cancel's `recover` or the sweeper, which sends it itself).
+        if (row.status !== 'sending') return { go: 'done' as const };
+        if (!PAYABLE.includes(row.event.status)) {
+          return { go: 'stopped' as const, eventStatus: row.event.status };
+        }
+        await tx.transfer.update({ where: { id: t.id }, data: { updatedAt: new Date() } });
+        return { go: 'send' as const };
+      });
+      if (again.go === 'done') return;
+      if (again.go === 'stopped') {
+        await stopped(again.eventStatus);
         return;
       }
     }
