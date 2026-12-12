@@ -196,7 +196,13 @@ export default function EventPage() {
             <PaidPanel event={event} joinable={s.joinable} invite={invite} />
           ) : (
             <>
-              {event.price && !s.hosting && s.joinable && <PriceBlock price={event.price} />}
+              {event.price && !s.hosting && s.joinable && (
+                <PriceBlock
+                  price={event.price}
+                  chargesNow={event.status === 'confirmed'}
+                  waitlist={event.spots.taken >= event.spots.max}
+                />
+              )}
               <JoinPanel event={event} state={s.panel} invite={invite} shareUrl={shareUrl} />
             </>
           )}

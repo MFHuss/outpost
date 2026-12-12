@@ -2,6 +2,8 @@
 // the rules are unit-tested (the native Stripe module is never imported here).
 // Mirrors apps/web's paid-panel.tsx, screens 4.2 and 4.6 to 4.9.
 import type { Schemas } from '@outpost/api-client';
+import { eventShareUrl } from './event-state';
+import { safeExternalUrl } from './safe-url';
 
 type Mine = Schemas['MyPaymentDto'];
 type Preview = Schemas['CancelPreviewDto'];
@@ -142,4 +144,77 @@ export function paidSpotsMode(event: Summary): 'threshold' | 'free' {
   // event; the bar must not say more are needed then.
   if (event.status === 'confirmed') return met ? 'threshold' : 'free';
   return event.status === 'open' && !met ? 'threshold' : 'free';
+}
+
+/**
+ * The card to pay with: the one picked just now, else the one used on the last try, else
+ * the default, else the first. Only ever an id that is in `cards`, so a card that was
+ * removed since the last attempt is never pre-chosen or submitted.
+ */
+export function chosenCard(
+  cards: readonly { id: string; isDefault?: boolean }[],
+  picked?: string,
+  lastUsed?: string | null,
+): string | undefined {
+  const has = (id?: string | null) => (id && cards.some((c) => c.id === id) ? id : undefined);
+  return has(picked) ?? has(lastUsed) ?? cards.find((c) => c.isDefault)?.id ?? cards[0]?.id;
+}
+
+/**
+ * What the commit view says and what its button does. One place for the amount, whether the card
+ * is charged straight away (the API has confirmed the event, so joining charges now and the
+ * "no charge unless it happens" line would be false), and whether the button joins the waitlist.
+ */
+export function commitView(i: {
+  eventStatus: string;
+  mine: Pick<Mine, 'status' | 'amountCents'> & { joinPriceCents?: number | null };
+  price: Pick<Schemas['PriceDto'], 'allInCents'>;
+  spots: { taken: number; max: number };
+}): { amountCents: number; chargesNow: boolean; feePaid: boolean; waitlist: boolean } {
+  const waitlist = i.spots.taken >= i.spots.max;
+  return {
+    amountCents: joinAmountCents(i.mine, i.price),
+    // On a confirmed event the card is charged as soon as a spot is taken: now, or on the
+    // waitlist when an offer is taken. Joining a full waitlist itself charges nothing.
+    chargesNow: i.eventStatus === 'confirmed',
+    feePaid: feePaidEarlier(i.mine, i.price),
+    waitlist,
+  };
+}
+
+/**
+ * Whether tapping "Join the waitlist" may go on: only if the event is still full once the
+ * numbers are fetched again. If a spot opened, the button now means "count me in for $X", so
+ * the tap just shows that instead of charging.
+ */
+export function stillFull(spots: { taken: number; max: number } | undefined): boolean {
+  return !spots || spots.taken >= spots.max;
+}
+
+/**
+ * Is the refund preview on screen one fetched after the leave sheet opened? A fetch cancelled
+ * by a newer one resolves early with no error, so "the promise resolved" is not enough: only
+ * data stamped after the open counts.
+ */
+export function previewState(i: {
+  openedAt: number;
+  dataUpdatedAt: number;
+  isFetching: boolean;
+  isError: boolean;
+}): 'loading' | 'ready' | 'failed' {
+  if (i.dataUpdatedAt >= i.openedAt) return 'ready';
+  if (i.isFetching) return 'loading';
+  return i.isError ? 'failed' : 'loading';
+}
+
+/**
+ * The event's page on the website, for finishing a card step this build cannot do. Same page
+ * as the share link; null unless it is plain https (so never in a local dev build).
+ */
+export function webEventUrl(
+  webUrl: string,
+  event: Parameters<typeof eventShareUrl>[1],
+  invite?: string,
+): string | null {
+  return safeExternalUrl(eventShareUrl(webUrl, event, invite));
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Label, Radio, RadioGroup } from 'react-aria-components';
 import { CheckCircle, Hourglass, WarningCircle } from '@phosphor-icons/react';
@@ -18,7 +18,15 @@ import {
 import { useTearOff } from '@/components/spots-bar';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
-import { commitPaid, fixCard, giveUpSpot, type CommitResult } from '../../pay-actions';
+import { chosenCard, commitView } from '@/lib/paid-state';
+import {
+  commitPaid,
+  fixCard,
+  getCancelPreview,
+  giveUpSpot,
+  type CommitResult,
+} from '../../pay-actions';
+import { PriceLines } from './price-lines';
 
 type Price = Schemas['PriceDto'];
 type Mine = Schemas['MyPaymentDto'];
@@ -30,13 +38,11 @@ export interface PaidPanelProps {
   invite?: string;
   eventStatus: string;
   joinable: boolean;
-  full: boolean;
-  minSpots: number;
+  spots: { taken: number; max: number; min: number };
   price: Price;
   mine: Mine;
   cards: SavedCard[];
   provider: CardProvider;
-  preview: Preview | null;
 }
 
 /** A saved card to pay with, or a new one (4.2 and 4.7). */
@@ -103,11 +109,14 @@ function Status({ tone, children }: { tone: 'ok' | 'wait' | 'warn'; children: Re
 function usePay(provider: CardProvider, slug: string) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
+  const [reopened, setReopened] = useState(false);
   const router = useRouter();
   const run = (fn: () => Promise<CommitResult>) =>
     start(async () => {
       setError(undefined);
+      setReopened(false);
       const res = await fn();
+      if (res.reopened) setReopened(true);
       if (res.error) return setError(tDynamic(res.error));
       if (res.action) {
         const failed = await finishAction(provider, slug, res.action);
@@ -115,21 +124,48 @@ function usePay(provider: CardProvider, slug: string) {
       }
       router.refresh();
     });
-  return { pending, error, run };
+  return { pending, error, reopened, run };
 }
 
-/** Screen 4.9: what giving up the spot gives back, before confirming. */
+/** Screen 4.9: what giving up the spot gives back, read again each time the sheet opens. */
 function CancelSpot({ props }: { props: PaidPanelProps }) {
   const [asking, setAsking] = useState(false);
+  const [preview, setPreview] = useState<
+    { state: 'loading' } | { state: 'failed' } | { state: 'ready'; data: Preview }
+  >({ state: 'loading' });
+  // Each open or retry gets a number; an answer to an earlier one is ignored.
+  const asked = useRef(0);
   const { pending, error, run } = usePay(props.provider, props.slug);
-  const p = props.preview;
+
+  function load() {
+    const n = ++asked.current;
+    setPreview({ state: 'loading' });
+    const settle = (next: typeof preview) => {
+      if (n === asked.current) setPreview(next);
+    };
+    getCancelPreview(props.eventId).then(
+      (res) =>
+        settle('preview' in res ? { state: 'ready', data: res.preview } : { state: 'failed' }),
+      () => settle({ state: 'failed' }),
+    );
+  }
+  function open() {
+    setAsking(true);
+    load();
+  }
+  function close() {
+    asked.current++;
+    setAsking(false);
+  }
+
   if (!asking) {
     return (
-      <Button tone="quiet" className="self-start px-0" onPress={() => setAsking(true)}>
+      <Button tone="quiet" className="self-start px-0" onPress={open}>
         {t('event.leave')}
       </Button>
     );
   }
+  const p = preview.state === 'ready' ? preview.data : null;
   return (
     <div
       role="group"
@@ -137,7 +173,18 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
       className="flex flex-col gap-3 rounded-md bg-surface-muted p-4"
     >
       <p className="font-body text-base font-bold text-text">{t('pay.cancelTitle')}</p>
-      {!p || p.paidCents === 0 ? (
+      {preview.state === 'loading' ? (
+        <p role="status" className="text-sm text-text-muted">
+          {t('common.loading')}
+        </p>
+      ) : preview.state === 'failed' ? (
+        <>
+          <FormError message={t('errors.generic')} />
+          <Button tone="secondary" className="self-start" onPress={load}>
+            {t('common.retry')}
+          </Button>
+        </>
+      ) : !p || p.paidCents === 0 ? (
         <p className="text-sm text-text">{t('pay.cancelFree')}</p>
       ) : (
         <>
@@ -160,12 +207,12 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
       <div className="flex flex-wrap gap-2">
         <Button
           tone="secondary"
-          isDisabled={pending}
+          isDisabled={pending || preview.state !== 'ready'}
           onPress={() => run(() => giveUpSpot({ eventId: props.eventId, slug: props.slug }))}
         >
           {t('pay.cancelYes')}
         </Button>
-        <Button tone="quiet" onPress={() => setAsking(false)}>
+        <Button tone="quiet" onPress={close}>
           {t('pay.keepSpot')}
         </Button>
       </div>
@@ -173,48 +220,20 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
   );
 }
 
-/** The price block on the commit sheet (4.2): one all-in price, nothing added later. */
-function PriceLines({ props }: { props: PaidPanelProps }) {
-  const { price, mine } = props;
-  // Rejoining after leaving: the fee paid the first time is not charged again (payments.md).
-  const feePaid = mine.joinPriceCents < price.allInCents;
-  return (
-    <div className="flex flex-col gap-1">
-      <p className="font-heading text-2xl font-bold text-text">
-        {t('pay.allIn', { amount: money(mine.joinPriceCents, price.currency) })}
-      </p>
-      <p className="text-sm text-text-muted">
-        {feePaid
-          ? t('pay.feePaidEarlier', { price: money(price.priceCents, price.currency) })
-          : t('pay.breakdown', {
-              price: money(price.priceCents, price.currency),
-              fee: money(price.serviceFeeCents, price.currency),
-            })}
-      </p>
-      <p className="text-sm font-semibold text-text">{t('pay.noChargeUnless')}</p>
-      {price.goNoGoAt && (
-        <p className="text-sm text-text-muted">
-          {t('pay.happensIf', { min: props.minSpots, when: shortDateTime(price.goNoGoAt) })}
-        </p>
-      )}
-      <p className="text-sm text-text-muted">
-        {t('pay.policyLabel')}: {tDynamic(`pay.policy_${price.refundPolicy}`)}
-      </p>
-    </div>
-  );
-}
-
 /** Screens 4.2 and 4.6 to 4.9 for a paid event, in whatever state the person is in. */
 export function PaidPanel(props: PaidPanelProps) {
   const { mine, price } = props;
-  // Going: the price frozen at commit. Otherwise what joining would charge now.
-  const amount = money(
-    mine.status === 'going' ? (mine.amountCents ?? mine.joinPriceCents) : mine.joinPriceCents,
-    price.currency,
-  );
-  const defaultCard = props.cards.find((c) => c.isDefault)?.id ?? props.cards[0]?.id;
-  const [card, setCard] = useState<string | undefined>(mine.paymentMethodId ?? defaultCard);
-  const { pending, error, run } = usePay(props.provider, props.slug);
+  const view = commitView({
+    eventStatus: props.eventStatus,
+    mine,
+    price,
+    spots: props.spots,
+  });
+  const amount = money(view.amountCents, price.currency);
+  // Never an id that is not in the list: a card removed since the last attempt is dropped.
+  const [picked, setCard] = useState<string | undefined>();
+  const card = chosenCard(props.cards, picked, mine.paymentMethodId);
+  const { pending, error, reopened, run } = usePay(props.provider, props.slug);
   const ids = { eventId: props.eventId, slug: props.slug, invite: props.invite };
   const { setTearing } = useTearOff();
   useEffect(
@@ -310,7 +329,11 @@ export function PaidPanel(props: PaidPanelProps) {
             : state === 'held'
               ? t('pay.state_held', { amount })
               : state === 'hold_pending'
-                ? t('pay.state_hold_pending')
+                ? t(
+                    props.eventStatus === 'confirmed'
+                      ? 'pay.state_charge_pending'
+                      : 'pay.state_hold_pending',
+                  )
                 : t('pay.state_committed')}
         </p>
         {refundLines}
@@ -391,16 +414,24 @@ export function PaidPanel(props: PaidPanelProps) {
   return (
     <div className="flex flex-col gap-4">
       {history}
-      <PriceLines props={props} />
+      <PriceLines
+        price={price}
+        amountCents={view.amountCents}
+        feePaid={view.feePaid}
+        chargesNow={view.chargesNow}
+        waitlist={view.waitlist}
+        minSpots={props.spots.min}
+      />
+      {reopened && <p className="text-sm font-semibold text-text">{t('pay.spotOpened')}</p>}
       <FormError message={error} />
       <CardPicker cards={props.cards} provider={props.provider} value={card} onChange={setCard} />
       <Button
         size="lg"
         block
         isDisabled={pending || !card}
-        onPress={() => run(() => commitPaid(ids, card))}
+        onPress={() => run(() => commitPaid(ids, card, view.waitlist))}
       >
-        {props.full ? t('pay.joinWaitlist') : t('pay.commitPaid', { amount })}
+        {view.waitlist ? t('pay.joinWaitlist') : t('pay.commitPaid', { amount })}
       </Button>
     </div>
   );
