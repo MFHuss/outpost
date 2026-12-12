@@ -321,6 +321,139 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 1500 }]);
   });
 
+  // Review follow-ups (2026-12-12): suspension and account deletion end an event
+  // after an early payout the same way, and neither undoes an event the worker
+  // completed while they were on their way.
+  async function moderator() {
+    const mod = await h.person('Mod');
+    await h.prisma.userRole.create({ data: { userId: mod.id, role: 'moderator' } });
+    return mod;
+  }
+  const suspend = async (mod: Person, p: Person) =>
+    api()
+      .post(`/v1/admin/users/${p.id}/suspend`)
+      .set(mod.auth)
+      .send({ reason: 'Took payment for an event that was never booked.' })
+      .expect(200);
+  const deleteAccount = async (p: Person) =>
+    api().post('/v1/me/delete-account').set(p.auth).send({ confirm: true }).expect(204);
+
+  async function refundedAndTakenBack(eventId: string, hostP: Person) {
+    await h.relay();
+    const people = await h.prisma.participation.findMany({
+      where: { eventId },
+      include: { payments: { include: { refunds: true } } },
+    });
+    expect(people).toHaveLength(2);
+    for (const p of people) {
+      expect(p.paymentState).toBe('refunded');
+      expect(p.payments[0]!.refunds).toMatchObject([
+        { status: 'succeeded', amountCents: 1650, feeCents: 150, reason: 'host_cancelled' },
+      ]);
+    }
+    expect(await transfers(eventId)).toMatchObject([
+      { part: 'early', status: 'reversed', reversedCents: 1500 },
+    ]);
+    expect(await payable(eventId)).toBe(0);
+    expect(await job('pay_payout_final', eventId)).toMatchObject({ status: 'cancelled' });
+    const acct = (await accountOf(hostP)).providerAccountId;
+    expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 1500 }]);
+  }
+
+  it('a host suspended after an early payout: attendees refunded, the payout taken back', async () => {
+    const hostP = await host('Mae');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', event.id);
+    await suspend(await moderator(), hostP);
+    await refundedAndTakenBack(event.id, hostP);
+  });
+
+  it('a host who deletes their account after an early payout: attendees refunded, the payout taken back', async () => {
+    const hostP = await host('Ned');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', event.id);
+    await deleteAccount(hostP);
+    await refundedAndTakenBack(event.id, hostP);
+  });
+
+  /**
+   * Another transaction holds the event's row lock and completes the event (as
+   * the worker's `event_complete` does); `act` starts while it is open and the
+   * completion commits once `act` is waiting on that lock.
+   */
+  async function completedWhile(eventId: string, act: () => Promise<unknown>) {
+    let open!: () => void;
+    let release!: () => void;
+    const opened = new Promise<void>((r) => (open = r));
+    const gate = new Promise<void>((r) => (release = r));
+    const completing = h.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
+        await tx.event.update({ where: { id: eventId }, data: { status: 'completed' } });
+        open();
+        await gate;
+      },
+      { timeout: 30_000 },
+    );
+    await opened;
+    const acting = act();
+    let waiting = false;
+    for (let i = 0; i < 200 && !waiting; i++) {
+      const [row] = await h.prisma.$queryRaw<{ n: bigint }[]>`
+        SELECT count(*) AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      waiting = (row?.n ?? 0n) > 0n;
+      if (!waiting) await new Promise((r) => setTimeout(r, 25));
+    }
+    release();
+    await completing;
+    await acting;
+    expect(waiting).toBe(true);
+  }
+
+  async function untouched(eventId: string) {
+    await h.relay();
+    expect((await h.prisma.event.findUniqueOrThrow({ where: { id: eventId } })).status).toBe(
+      'completed',
+    );
+    const people = await h.prisma.participation.findMany({
+      where: { eventId },
+      include: { payments: { include: { refunds: true } } },
+    });
+    for (const p of people) {
+      expect(p).toMatchObject({ status: 'going', paymentState: 'captured' });
+      expect(p.payments[0]!.refunds).toHaveLength(0);
+    }
+    expect(await transfers(eventId)).toMatchObject([
+      { part: 'early', status: 'paid', reversedCents: 0 },
+    ]);
+    expect(await payable(eventId)).toBe(-1500);
+  }
+
+  it('a suspension racing the event completing leaves the completed event and its payout alone', async () => {
+    const hostP = await host('Oli');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', event.id);
+    const mod = await moderator();
+    await completedWhile(event.id, () => suspend(mod, hostP));
+    expect((await h.prisma.user.findUniqueOrThrow({ where: { id: hostP.id } })).status).toBe(
+      'suspended',
+    );
+    await untouched(event.id);
+  });
+
+  it('an account deletion racing the event completing leaves the completed event and its payout alone', async () => {
+    const hostP = await host('Pip');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', event.id);
+    await completedWhile(event.id, () => deleteAccount(hostP));
+    await untouched(event.id);
+  });
+
   // Review of 2026-12-11, finding C on transfers: a key in use is not a refusal,
   // so the final payout is not retried under a new key (which could pay twice).
   it('a final payout that meets its key in use stays pending and is sent again under the same key', async () => {

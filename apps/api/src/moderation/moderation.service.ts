@@ -16,6 +16,7 @@ import type {
 import { JobScheduler } from '../platform/jobs.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidEvents } from '../payments/paid-events.js';
+import { lockEvents } from '../events/event-locks.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { MediaUrls } from '../media/media.js';
 import { MediaPurgeQueue } from '../media/purge.js';
@@ -368,13 +369,28 @@ export class ModerationService {
 
   /** Suspended people can't sign in; their upcoming hosted events are cancelled. */
   private async suspendUser(tx: Tx, userId: string, reason: string) {
-    await tx.user.update({ where: { id: userId }, data: { status: 'suspended' } });
+    const where = {
+      hostUserId: userId,
+      status: { in: ['open' as const, 'confirmed' as const] },
+      startsAt: { gt: new Date() },
+    };
+    const candidates = await tx.event.findMany({ where, select: { id: true } });
+    // Events first, by id, then the user row: the order account deletion takes,
+    // so the two cannot deadlock. Read again under the lock: an event the worker
+    // completed in between is not cancelled (its early payout would be reversed
+    // with nobody refunded).
+    const locked = await lockEvents(
+      tx,
+      candidates.map((c) => c.id),
+    );
     const upcoming = await tx.event.findMany({
-      where: {
-        hostUserId: userId,
-        status: { in: ['open', 'confirmed'] },
-        startsAt: { gt: new Date() },
-      },
+      where: { ...where, id: { in: [...locked.keys()] } },
+      orderBy: { id: 'asc' },
+    });
+    // Not over a deletion that committed while this waited for the locks.
+    await tx.user.updateMany({
+      where: { id: userId, status: { not: 'deleted' } },
+      data: { status: 'suspended' },
     });
     for (const e of upcoming) {
       // Holds released, charges dealt with, as when the host cancels.
