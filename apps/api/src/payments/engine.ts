@@ -93,13 +93,23 @@ export class PaymentEngine {
     return this.provider;
   }
 
-  /** A new payments row for a participation, in the caller's transaction. */
+  /**
+   * A new payments row for a participation, in the caller's transaction. The
+   * amount is the participation's frozen price: the all-in price, or the host's
+   * price alone on a rejoin that carries an earlier payment's fee
+   * (`PaidCommit.commit`). Whatever it holds above the host's price is the fee.
+   */
   async newPayment(
     tx: Tx,
     participation: { id: string; eventId: string; amountCents: number | null },
     mode: 'manual' | 'automatic',
   ) {
     const attempts = await tx.payment.count({ where: { participationId: participation.id } });
+    const { priceCents } = await tx.event.findUniqueOrThrow({
+      where: { id: participation.eventId },
+      select: { priceCents: true },
+    });
+    const amountCents = participation.amountCents ?? 0;
     const id = uuidv7();
     return tx.payment.create({
       data: {
@@ -108,7 +118,8 @@ export class PaymentEngine {
         eventId: participation.eventId,
         attempt: attempts + 1,
         idempotencyKey: `${mode === 'manual' ? 'hold' : 'charge'}:${id}`,
-        amountCents: participation.amountCents ?? 0,
+        amountCents,
+        serviceFeeCents: Math.min(amountCents, Math.max(0, amountCents - priceCents)),
       },
     });
   }
@@ -343,14 +354,13 @@ export class PaymentEngine {
     updated: Payment,
     now: Date,
   ): Promise<boolean> {
-    const fee = p.event.allInPriceCents - p.event.priceCents;
     await this.ledger.post(tx, {
       kind: 'capture',
       eventId: p.eventId,
       externalId: updated.providerChargeId ?? updated.providerPaymentIntentId ?? undefined,
       idempotencyKey: `capture:${p.id}`,
       occurredAt: now,
-      entries: capturePosting(p.eventId, p.amountCents, Math.min(fee, p.amountCents)),
+      entries: capturePosting(p.eventId, p.amountCents, p.serviceFeeCents),
     });
     if (updated.feeCents) {
       await this.ledger.post(tx, {

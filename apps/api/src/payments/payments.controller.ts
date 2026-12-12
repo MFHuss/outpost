@@ -80,8 +80,18 @@ class MyPaymentDto {
   status!: 'going' | 'waitlisted' | 'cancelled' | 'none';
   @ApiPropertyOptional({ enum: PAYMENT_STATES, nullable: true, type: String })
   paymentState!: (typeof PAYMENT_STATES)[number] | null;
-  @ApiPropertyOptional({ nullable: true, type: Number, description: 'The frozen all-in price.' })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: Number,
+    description:
+      'The frozen price of the spot: all in, or the host price alone on a rejoin that carries an earlier fee.',
+  })
   amountCents!: number | null;
+  @ApiProperty({
+    description:
+      'What joining charges: the all-in price, or the host price alone while a service fee this person paid earlier for this event is kept (payments.md).',
+  })
+  joinPriceCents!: number;
   @ApiPropertyOptional({ nullable: true, type: String, format: 'uuid' })
   paymentMethodId!: string | null;
   @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
@@ -216,6 +226,17 @@ export class PaymentsController {
     const sum = (rs: typeof refunds) => rs.reduce((s, r) => s + r.amountCents, 0);
     const captured = part?.payments.filter((p) => p.status === 'captured') ?? [];
     const refundedCents = sum(refunds.filter((r) => r.status === 'succeeded'));
+    const event = await this.prisma.event.findUnique({
+      where: { id: eventId },
+      select: { allInPriceCents: true, priceCents: true },
+    });
+    const joinPriceCents = event
+      ? await this.paid.joinPrice(
+          this.prisma,
+          { all_in_price_cents: event.allInPriceCents, price_cents: event.priceCents },
+          part?.id,
+        )
+      : 0;
     let action: PaymentActionDto | undefined;
     if (part?.status === 'going' && part.payments[0]?.status === 'requires_action') {
       const outcome = await this.paid.outcome(part.id);
@@ -225,6 +246,7 @@ export class PaymentsController {
       status,
       paymentState: part?.paymentState ?? null,
       amountCents: part?.amountCents ?? null,
+      joinPriceCents,
       paymentMethodId: part?.paymentMethodId ?? null,
       holdFixBy: part?.holdFixBy ?? null,
       offerExpiresAt: part?.offerExpiresAt ?? null,

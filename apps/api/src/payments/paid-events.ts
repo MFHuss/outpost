@@ -11,7 +11,7 @@ import type { Tx } from '../prisma/prisma.service.js';
 import { PaymentEngine } from './engine.js';
 import { PaymentJobs } from './payment-jobs.js';
 import { Payouts } from './payouts.js';
-import { Refunds } from './refunds.js';
+import { keptServiceFees, Refunds } from './refunds.js';
 import { allInPriceCents } from './pricing.js';
 import { GO_NO_GO_DEFAULT_HOURS, goNoGoAt, HOUR_MS } from './timeline.js';
 
@@ -161,10 +161,20 @@ export class PaidEvents {
       },
     });
     const charged = going.flatMap((g) => g.payments).filter((p) => p.status === 'captured');
-    const refundCents = charged.reduce(
+    let refundCents = charged.reduce(
       (s, p) => s + p.amountCents - p.refunds.reduce((r, x) => r + x.amountCents, 0),
       0,
     );
+    // The fee an earlier payment kept for someone who left and rejoined comes back too.
+    const rejoined = await tx.participation.findMany({
+      where: { eventId, status: 'going' },
+      include: { payments: { orderBy: { attempt: 'desc' }, take: 1, select: { id: true } } },
+    });
+    for (const part of rejoined) {
+      for (const k of await keptServiceFees(tx, part.id, part.payments[0]?.id)) {
+        refundCents += k.keptCents;
+      }
+    }
     const released = await tx.participation.count({
       where: {
         eventId,
