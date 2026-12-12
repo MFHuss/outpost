@@ -58,6 +58,22 @@ export const FreeAndFull: Story = {
   },
 };
 
+/** A paid event shows the all-in price from the API, fee included. */
+export const PaidAllIn: Story = {
+  args: {
+    title: 'Saturday morning pottery wheel night',
+    startsAt: new Date('2026-12-19T10:00:00-07:00'),
+    place: 'Inglewood Pottery Studio',
+    neighbourhood: 'Inglewood',
+    spots: { taken: 3, min: 4, max: 8 },
+    priceCents: 5175,
+    currency: 'CAD',
+    tags: ['Beginner friendly'],
+    friendsGoing: [],
+    comingSolo: 1,
+  },
+};
+
 export const LongTitleNoFriends: Story = {
   args: {
     title: 'Glenmore Reservoir sunrise paddle and coffee at the Heritage Park dock afterwards',

@@ -5404,6 +5404,11 @@
           "invite": {
             "type": "string",
             "description": "Invite-link token, for invite-link events."
+          },
+          "paymentMethodId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Paid events: the saved card to use. Omitted: the default card."
           }
         }
       },
