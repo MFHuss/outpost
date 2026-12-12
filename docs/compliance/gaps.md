@@ -141,6 +141,7 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
   - unit tests cover the error-to-screen helper (including that `account_deleted` and network errors do not show the suspended screen) and the unregister decision;
   - the screen has been checked once on a development build, with and without `EXPO_PUBLIC_SUPPORT_EMAIL`.
   - Rows: CC6.1, CC6.2, C1.1.
+- **Status (2026-12-11):** code and unit tests done. Not run on a device or simulator, so the development-build check above is still open. Push unregister retries three times (not on a 401 or 403 refusal), keeps the stored token when it fails, and `stopDeviceSide()` runs on every session end. On the settings screen a failed unregister keeps the session and offers "Try again" or "Sign out anyway"; a refusal goes straight through, so the suspended screen's sign-out never stops at that prompt. **Code done 2026-12-11; open until the device check.**
 
 ### SOC-APP-22 (P1): Mobile release build guard rails
 - **Why:** mobile review MOB-5, MOB-10, MOB-11 and MOB-13. A release build silently falls back to local auth and accepts an `http://` API URL; permissions and backup rules are plugin defaults; raw error objects go to the system log; Keychain items are not limited to this device.

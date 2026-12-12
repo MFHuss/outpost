@@ -9,7 +9,12 @@ import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { ToggleRow } from '@/components/toggle-row';
 import { signOut } from '@/lib/auth';
-import { permissionState, requestAndRegister, type PermissionState } from '@/lib/push';
+import {
+  permissionState,
+  requestAndRegister,
+  unregisterThisDevice,
+  type PermissionState,
+} from '@/lib/push';
 import { PrivacyCards } from '@/components/privacy-cards';
 import { useMe, useSetEmailPref, useSettings } from '@/lib/queries';
 import { colors, handRadius, shadows, space } from '@/lib/theme';
@@ -34,6 +39,7 @@ export default function Settings() {
   const setPref = useSetEmailPref();
   const [push, setPush] = useState<PermissionState | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [pushFailed, setPushFailed] = useState(false);
 
   // Re-check when coming back from the phone's settings app.
   useFocusEffect(
@@ -102,15 +108,38 @@ export default function Settings() {
           </Text>
           {me.data?.email}
         </Text>
+        {pushFailed && (
+          <Text variant="small" tone="danger" accessibilityRole="alert">
+            {t('you.signOutPushFailed')}
+          </Text>
+        )}
         <Button
           tone="secondary"
-          label={t('home.signOut')}
+          label={pushFailed ? t('common.retry') : t('home.signOut')}
           loading={signingOut}
           onPress={async () => {
             setSigningOut(true);
-            await signOut(qc);
+            // Offer a retry while the session still exists. A refusal (a suspended
+            // account) is not a failure to retry: carry on.
+            if ((await unregisterThisDevice()) === 'failed') {
+              setPushFailed(true);
+              setSigningOut(false);
+              return;
+            }
+            await signOut(qc, { skipPush: true });
           }}
         />
+        {pushFailed && (
+          <Button
+            tone="quiet"
+            label={t('you.signOutAnyway')}
+            disabled={signingOut}
+            onPress={async () => {
+              setSigningOut(true);
+              await signOut(qc, { skipPush: true });
+            }}
+          />
+        )}
       </View>
     </Screen>
   );

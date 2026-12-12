@@ -81,9 +81,13 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
 }
 
 /** Screen 9.8. Stops this phone's pushes, revokes the refresh token, clears local state. */
-export async function signOut(queryClient: QueryClient): Promise<void> {
+export async function signOut(
+  queryClient: QueryClient,
+  options: { skipPush?: boolean } = {},
+): Promise<void> {
   const session = currentSession();
-  await unregisterThisDevice().catch(() => {});
+  // A refused unregister (a suspended account) must never stop the sign-out.
+  if (!options.skipPush) await unregisterThisDevice().catch(() => {});
   if (session?.refreshToken && config.cognito.domain && config.cognito.clientId) {
     const discovery = cognitoDiscovery(config.cognito.domain);
     await AuthSession.revokeAsync(

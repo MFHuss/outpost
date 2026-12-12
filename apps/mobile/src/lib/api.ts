@@ -2,6 +2,7 @@
 // session's ID token attached, plus small helpers for TanStack Query.
 import { createApiClient, type ApiError } from '@outpost/api-client';
 import { config } from './config';
+import { pushTokenResult, type PushTokenResult } from './push-unregister';
 import { clearSession, getValidToken, hasSession } from './session';
 
 export const api = createApiClient({ baseUrl: config.apiUrl, getToken: getValidToken });
@@ -44,37 +45,24 @@ export function errorKey(error: unknown): string {
   return code ? `errors.api.${code}` : 'errors.generic';
 }
 
-/**
- * Push token endpoints. They may not be in the OpenAPI document yet, so these
- * use fetch directly and treat 404 (endpoint not deployed) as "not available".
- */
-export async function registerPushToken(token: string, platform: 'ios' | 'android') {
-  return pushTokenRequest('POST', '/v1/me/push-tokens', { token, platform });
-}
-
-export async function unregisterPushToken(token: string) {
-  return pushTokenRequest('DELETE', `/v1/me/push-tokens/${encodeURIComponent(token)}`);
-}
-
-async function pushTokenRequest(
-  method: 'POST' | 'DELETE',
-  path: string,
-  body?: unknown,
-): Promise<'ok' | 'unavailable' | 'failed'> {
-  const idToken = await getValidToken();
-  if (!idToken) return 'failed';
+export async function registerPushToken(
+  token: string,
+  platform: 'ios' | 'android',
+): Promise<PushTokenResult> {
   try {
-    const res = await fetch(`${config.apiUrl}${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${idToken}`,
-        ...(body !== undefined && { 'content-type': 'application/json' }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
+    const { response } = await api.POST('/v1/me/push-tokens', { body: { token, platform } });
+    return pushTokenResult(response.status, 'POST');
+  } catch {
+    return 'failed';
+  }
+}
+
+export async function unregisterPushToken(token: string): Promise<PushTokenResult> {
+  try {
+    const { response } = await api.DELETE('/v1/me/push-tokens/{token}', {
+      params: { path: { token } },
     });
-    if (res.status === 404 && method === 'POST') return 'unavailable';
-    // Deleting a token the API never had is fine.
-    return res.ok || res.status === 404 ? 'ok' : 'failed';
+    return pushTokenResult(response.status, 'DELETE');
   } catch {
     return 'failed';
   }
