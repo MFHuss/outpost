@@ -182,20 +182,33 @@ function serializeReq(req: unknown): unknown {
   return out;
 }
 
+/** Object-valued error fields that are kept: the AWS SDK's request metadata (ids and counts). */
+const KEPT_ERROR_OBJECTS = new Set(['$metadata']);
+
 /**
- * Error serializer: pino's standard one, minus Prisma's `meta` and, for Prisma
- * errors, a message cut down to its last line. Prisma prints the arguments of
- * the failed call (which can hold an email or a date of birth) before the
- * reason; the reason is the last line.
+ * Error serializer: pino's standard one, minus every nested object and, for
+ * Prisma errors, a message cut down to its last line.
+ * - Nested objects can hold personal data: Prisma's `meta`, an HTTP client's
+ *   `config`, and a Stripe SDK error's `raw`, `payment_method` or
+ *   `payment_intent` (a cardholder's name, a card's last four digits). What
+ *   identifies an error is plain values, which stay: type, code, decline code,
+ *   request id, status. A `cause` is serialized the same way.
+ * - Prisma prints the arguments of the failed call (which can hold an email or
+ *   a date of birth) before the reason; the reason is the last line.
  */
-export function serializeErr(err: unknown): unknown {
+export function serializeErr(err: unknown, depth = 0): unknown {
+  if (err === null || typeof err !== 'object') return err;
   // pino-http hands a custom serializer the error already serialized (a plain
-  // object); called directly it gets the Error itself.
-  const out = (err instanceof Error
-    ? pino.stdSerializers.err(err)
-    : { ...(err as object) }) as unknown as Record<string, unknown>;
-  delete out.meta;
-  delete out.config;
+  // object); called directly it gets the Error itself. Spread either way: pino's
+  // serialized error keeps the original error behind a `raw` getter.
+  const out = {
+    ...(err instanceof Error ? pino.stdSerializers.err(err) : err),
+  } as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(out)) {
+    if (value === null || typeof value !== 'object' || KEPT_ERROR_OBJECTS.has(key)) continue;
+    if (key === 'cause' && depth < 3) out.cause = serializeErr(value, depth + 1);
+    else delete out[key];
+  }
   const name = String(out.name ?? out.type ?? '');
   if (name.startsWith('PrismaClient')) {
     const lines = String(out.message ?? '')

@@ -15,6 +15,7 @@ import { Test } from '@nestjs/testing';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule, Logger, PinoLogger } from 'nestjs-pino';
 import { Writable } from 'node:stream';
+import pino from 'pino';
 import request from 'supertest';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { Public } from '../auth/decorators.js';
@@ -94,6 +95,56 @@ describe('redaction helpers (SOC-APP-09)', () => {
     const out = JSON.stringify(serializeErr(error));
     expect(out).not.toContain('a@b.ca');
     expect(out).toContain('Unique constraint failed');
+  });
+
+  // Review of #49: a Stripe SDK error carries the raw response and the objects
+  // it names (field names as in stripe-node; UNVERIFIED against every error type).
+  class StripeCardError extends Error {}
+  const stripeLike = () => {
+    const error = new StripeCardError('Your card was declined.');
+    Object.assign(error, {
+      type: 'StripeCardError',
+      code: 'card_declined',
+      decline_code: 'insufficient_funds',
+      requestId: 'req_123',
+      statusCode: 402,
+      raw: {
+        message: 'Your card was declined.',
+        payment_method: { billing_details: { name: 'Avery Lam' } },
+      },
+      payment_method: {
+        id: 'pm_1',
+        card: { last4: '9995' },
+        billing_details: { name: 'Avery Lam' },
+      },
+      payment_intent: {
+        id: 'pi_1',
+        last_payment_error: { payment_method: { card: { last4: '9995' } } },
+      },
+      headers: { 'request-id': 'req_123' },
+      cause: Object.assign(new Error('inner'), { raw: { billing_details: { name: 'Avery Lam' } } }),
+    });
+    return error;
+  };
+
+  it("drops a provider error's nested objects and keeps what identifies it", () => {
+    for (const input of [stripeLike(), pino.stdSerializers.err(stripeLike())]) {
+      const out = serializeErr(input) as Record<string, unknown>;
+      const json = JSON.stringify(out);
+      expect(json).not.toContain('Avery Lam');
+      expect(json).not.toContain('9995');
+      for (const key of ['raw', 'payment_method', 'payment_intent', 'headers']) {
+        expect(out).not.toHaveProperty(key);
+      }
+      expect(out).toMatchObject({
+        type: 'StripeCardError',
+        code: 'card_declined',
+        decline_code: 'insufficient_funds',
+        requestId: 'req_123',
+        statusCode: 402,
+        message: expect.stringContaining('Your card was declined.'),
+      });
+    }
   });
 
   it('covers the personal fields at several depths', () => {
