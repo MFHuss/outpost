@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import { resolveApiUrl } from './api-url';
+import { stripeKey } from './paid-state';
 
 export type AuthMode = 'local' | 'cognito';
 
@@ -29,6 +30,8 @@ export const config = {
     domain: process.env.EXPO_PUBLIC_COGNITO_DOMAIN ?? '',
     clientId: process.env.EXPO_PUBLIC_COGNITO_CLIENT_ID ?? '',
   },
+  /** Stripe's publishable key (not a secret). The API does not return it, so the build supplies it. */
+  stripePublishableKey: stripeKey(process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY),
   /** Set when `eas init` has created a project (EAS_PROJECT_ID at build time). */
   easProjectId: extra.eas?.projectId ?? null,
   linkDomain: extra.linkDomain ?? null,

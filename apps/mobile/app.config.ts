@@ -48,6 +48,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-secure-store',
     'expo-font',
     'expo-web-browser',
+    // Card entry (CardField and 3-D Secure). No Apple Pay or Google Pay, so the merchant ID is empty
+    // and adds no entitlement. Needs a development build, never Expo Go (UNVERIFIED).
+    ['@stripe/stripe-react-native', { merchantIdentifier: '', enableGooglePay: false }],
     ['expo-splash-screen', { backgroundColor: CANVAS, imageWidth: 120 }],
     ['expo-notifications', { color: BRAND }],
     [

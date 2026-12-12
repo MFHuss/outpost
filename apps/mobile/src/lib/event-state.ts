@@ -88,6 +88,9 @@ export function badgeFor(e: Summary): { label: string; tone: BadgeTone } | null 
   if (e.viewer.role === 'host') return { label: t('event.youreHosting'), tone: 'accent' };
   if (e.viewer.participationStatus === 'going')
     return { label: t('event.youreIn'), tone: 'success' };
+  if (e.viewer.participationStatus === 'waitlisted') {
+    return { label: t('pay.onWaitlist'), tone: 'muted' };
+  }
   if (e.viewer.participationStatus === 'requested') {
     return { label: t('plans.requested'), tone: 'muted' };
   }

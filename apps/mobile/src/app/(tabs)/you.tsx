@@ -77,6 +77,16 @@ export default function You() {
         <Button tone="secondary" label={t('community.explore')} onPress={() => router.push('/c')} />
         <Button
           tone="secondary"
+          label={t('pay.methodsTitle')}
+          onPress={() => router.push('/payment-methods')}
+        />
+        <Button
+          tone="secondary"
+          label={t('pay.payoutsTitle')}
+          onPress={() => router.push('/payouts')}
+        />
+        <Button
+          tone="secondary"
           label={`@${p.username}`}
           onPress={() => router.push(`/u/${encodeURIComponent(p.username)}` as never)}
         />

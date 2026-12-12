@@ -101,6 +101,9 @@ describe('badgeFor and share links', () => {
   it('puts the most useful status on the card', () => {
     expect(badgeFor(event({ viewer: { role: 'host' } }))?.label).toBe("You're hosting");
     expect(badgeFor(event())).toBeNull();
+    expect(
+      badgeFor(event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }))?.tone,
+    ).toBe('muted');
   });
 
   it('adds the invite token for invite-only events', () => {
