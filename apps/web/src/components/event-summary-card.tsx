@@ -27,7 +27,8 @@ export function EventSummaryCard({ event }: { event: Summary }) {
       timeZone={event.timezone}
       place={event.placeName ?? event.cityName}
       spots={event.spots}
-      priceCents={null}
+      priceCents={event.price?.allInCents ?? null}
+      currency={event.price?.currency}
       tags={event.tags
         .filter((tag) => tag.category !== 'activity')
         .slice(0, 3)
