@@ -17,6 +17,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { emailHash } from './email-hash.js';
+import { ensureUserSettings } from './user-settings.js';
 
 /** Calgary only at launch. Becomes the user's city time zone when cities arrive (M2). */
 const LAUNCH_TIME_ZONE = 'America/Edmonton';
@@ -188,11 +189,7 @@ export class IdentityService {
   }
 
   async settings(user: User) {
-    const s = await this.prisma.userSettings.upsert({
-      where: { userId: user.id },
-      update: {},
-      create: { userId: user.id },
-    });
+    const s = await ensureUserSettings(this.prisma, user.id);
     return {
       notificationPrefs: s.notificationPrefs as Record<string, boolean>,
       weeklyDigestOptIn: s.weeklyDigestOptIn,

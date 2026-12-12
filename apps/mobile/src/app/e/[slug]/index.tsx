@@ -183,7 +183,9 @@ export default function EventPage() {
             </View>
           </View>
 
-          <SpotsBar spots={event.spots} mode={paidSpotsMode(event)} />
+          {!s.calledOff && (
+            <SpotsBar spots={event.spots} mode={paidSpotsMode(event)} closed={!s.joinable} />
+          )}
         </View>
 
         <View style={styles.section}>
@@ -237,6 +239,9 @@ export default function EventPage() {
         </View>
       )}
 
+      {/* A cancelled or called-off event has nobody going: the list would count people whose
+          money is on its way back. */}
+      {!s.calledOff && (
       <View style={styles.section}>
         <View style={styles.inline}>
           <UsersThree size={24} color={colors.text} />
@@ -262,6 +267,7 @@ export default function EventPage() {
           </>
         )}
       </View>
+      )}
 
       {s.live && (
         <View style={styles.section}>

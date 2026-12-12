@@ -21,7 +21,7 @@ import { ShareButtons } from '@/components/share-buttons';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
 import { hasSession } from '@/lib/api';
 import { env } from '@/lib/env';
-import { isOverStatus } from '@/lib/event-status';
+import { isCalledOff, isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes } from '@/lib/format';
 import { money } from '@/lib/money';
 import { getEvent, getInviteOptions, getPaidState, getPeopleAtEvent } from './data';
@@ -91,7 +91,8 @@ export default async function EventPage({ params, searchParams }: Props) {
   ).toString();
   const quiet = event.going.count - event.going.named.length;
   const status = event.viewer.participationStatus;
-  const going = status === 'going';
+  const calledOff = isCalledOff(event.status);
+  const going = status === 'going' && !calledOff;
   const ended = isOverStatus(event.status) || (live && new Date(event.endsAt) <= new Date());
   const canInvite = signedIn && joinable && (hosting || (going && event.guestsCanInvite));
   const wasThere = signedIn && ended && (status === 'going' || status === 'attended');
@@ -243,7 +244,7 @@ export default async function EventPage({ params, searchParams }: Props) {
           )}
 
           {/* The tear-off tabs along the bottom of the flyer. */}
-          <SpotsBar {...event.spots} mode="free" />
+          {!calledOff && <SpotsBar {...event.spots} mode="free" closed={!joinable} />}
         </Paper>
 
         <section
@@ -318,7 +319,7 @@ export default async function EventPage({ params, searchParams }: Props) {
               <p className="text-sm text-text-muted">{t('pay.paymentsOff')}</p>
             )
           ) : (
-            (joinable || event.viewer.participationStatus === 'going') && (
+            (joinable || going) && (
               <JoinPanel
                 eventId={event.id}
                 slug={event.slug}
@@ -381,7 +382,9 @@ export default async function EventPage({ params, searchParams }: Props) {
         </ul>
       )}
 
-      <section className="flex flex-col gap-3">
+      {/* A cancelled or called-off event has nobody going: the list would count people whose
+          money is on its way back. */}
+      <section className={calledOff ? 'hidden' : 'flex flex-col gap-3'}>
         <SectionHeading icon={<UsersThree aria-hidden className="size-6" />}>
           {t('event.whosGoing')}
         </SectionHeading>

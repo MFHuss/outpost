@@ -13,6 +13,9 @@ describe('centsFrom', () => {
     expect(centsFrom('15.555')).toBeNaN();
     expect(centsFrom('ten')).toBeNaN();
     expect(centsFrom('-5')).toBeNaN();
+    // The form says "that is not a price" for these, and "at least $1" only for 0.50.
+    expect(centsFrom('15.')).toBeNaN();
+    expect(centsFrom('0.50')).toBe(50);
   });
 
   it('reads a comma as a decimal or thousands separator, never a guess', () => {

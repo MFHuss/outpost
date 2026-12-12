@@ -35,6 +35,7 @@ export function cardMode(config: Pick<Config, 'enabled' | 'provider'>, key?: str
 
 export type PaidKind =
   | 'notHappening'
+  | 'cancelled'
   | 'verify'
   | 'holdFailed'
   | 'going'
@@ -47,6 +48,9 @@ export type PaidKind =
 export function paidKind(i: { eventStatus: string; joinable: boolean; mine: Mine }): PaidKind {
   const { mine } = i;
   if (i.eventStatus === 'not_happening') return 'notHappening';
+  // The host called it off: only what happens to the money is still true. Whatever the person's
+  // spot said before (going, waitlisted, held) is over.
+  if (i.eventStatus === 'cancelled_by_host') return 'cancelled';
   if (mine.status === 'going') {
     if (mine.action) return 'verify';
     if (mine.paymentState === 'hold_failed') return 'holdFailed';
@@ -217,4 +221,17 @@ export function webEventUrl(
   invite?: string,
 ): string | null {
   return safeExternalUrl(eventShareUrl(webUrl, event, invite));
+}
+
+/**
+ * While the event is still open, a person who has committed is waiting to hear whether it
+ * happens, and that is when they find out whether they are charged: so the go/no-go time and
+ * the minimum stay on screen. Once the event is confirmed or over there is nothing to wait for.
+ */
+export function goNoGoNote(
+  eventStatus: string,
+  price: { goNoGoAt?: string | null },
+  minSpots: number,
+): { min: number; when: string } | null {
+  return eventStatus === 'open' && price.goNoGoAt ? { min: minSpots, when: price.goNoGoAt } : null;
 }

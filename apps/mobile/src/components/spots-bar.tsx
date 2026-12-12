@@ -38,17 +38,20 @@ export const useTearOff = () => useContext(TearOff);
 export function SpotsBar({
   spots,
   mode = 'free',
+  closed = false,
 }: {
   spots: { taken: number; min: number; max: number };
   mode?: 'threshold' | 'free';
+  /** No longer open to joining (over, called off, started): no "Full" or "N left" line. */
+  closed?: boolean;
 }) {
-  const s = spotsStatus(spots, mode);
+  const s = spotsStatus(spots, mode, closed);
   const { tearing } = useTearOff();
   return (
     <View
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={`${s.label}. ${s.status}`}
+      accessibilityLabel={s.status ? `${s.label}. ${s.status}` : s.label}
       accessibilityValue={{ min: 0, max: spots.max, now: spots.taken }}
       style={styles.wrap}
     >

@@ -33,6 +33,10 @@ export interface EventCardProps {
    * where the card sits inside a panel with controls.
    */
   pinned?: boolean;
+  /** Over, called off or started: no join, "Full" or waitlist wording on the card. */
+  closed?: boolean;
+  /** Say "You won't be charged unless it happens". Only true while the event is open. */
+  chargeNotice?: boolean;
 }
 
 const BADGE_TONES = {
@@ -62,6 +66,8 @@ export function EventCard({
   coverUrl,
   community,
   pinned = true,
+  closed = false,
+  chargeNotice = false,
 }: EventCardProps) {
   const part = (opts: Intl.DateTimeFormatOptions) => formatInZone(startsAt, timeZone, opts);
   const price =
@@ -149,7 +155,7 @@ export function EventCard({
         </ul>
       )}
 
-      <SpotsBar {...spots} mode={priceCents === null ? 'free' : 'threshold'} />
+      <SpotsBar {...spots} mode={priceCents === null ? 'free' : 'threshold'} closed={closed} />
 
       {(firstFriend || comingSolo) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-muted">
@@ -168,7 +174,7 @@ export function EventCard({
         </div>
       )}
 
-      {priceCents !== null && <p className="text-xs text-text-muted">{t('event.chargeNotice')}</p>}
+      {priceCents !== null && chargeNotice && <p className="text-xs text-text-muted">{t('event.chargeNotice')}</p>}
     </article>
   );
 }

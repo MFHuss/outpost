@@ -12,6 +12,7 @@ import { MediaUrls } from '../media/media.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { toTagDto } from '../taxonomy/taxonomy.js';
+import { ensureUserSettings } from '../identity/user-settings.js';
 import { friendPair, SocialGraph } from './graph.js';
 import { personSelect, toPerson } from './person.js';
 import type { CrewDto, MyPeopleDto, PersonProfileDto } from './people.dto.js';
@@ -407,11 +408,7 @@ export class PeopleService {
   // Privacy (screen 9.2) ---------------------------------------------------------
 
   async privacy(viewer: User) {
-    const s = await this.prisma.userSettings.upsert({
-      where: { userId: viewer.id },
-      update: {},
-      create: { userId: viewer.id },
-    });
+    const s = await ensureUserSettings(this.prisma, viewer.id);
     return {
       defaultAttendanceVisibility: s.defaultAttendanceVisibility,
       quietByTagCategory: s.quietByTagCategory as Record<string, boolean>,

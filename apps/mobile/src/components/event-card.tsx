@@ -3,7 +3,7 @@ import { MapPin } from 'phosphor-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
-import { badgeFor, type BadgeTone } from '@/lib/event-state';
+import { badgeFor, isJoinableNow, showsNoChargeNotice, type BadgeTone } from '@/lib/event-state';
 import { dateBlock } from '@/lib/format';
 import { money } from '@/lib/money';
 import { paidSpotsMode } from '@/lib/paid-state';
@@ -87,8 +87,8 @@ export function EventCard({ event }: { event: Summary }) {
             ))}
           </View>
         )}
-        <SpotsBar spots={event.spots} mode={paidSpotsMode(event)} />
-        {event.price && (
+        <SpotsBar spots={event.spots} mode={paidSpotsMode(event)} closed={!isJoinableNow(event)} />
+        {event.price && showsNoChargeNotice(event) && (
           <Text variant="caption" tone="muted">
             {t('event.chargeNotice')}
           </Text>

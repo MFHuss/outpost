@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
-import { badgeFor, eventShareUrl, eventState, socialState, spotsStatus } from './event-state';
+import {
+  badgeFor,
+  eventShareUrl,
+  eventState,
+  isJoinableNow,
+  showsNoChargeNotice,
+  socialState,
+  spotsStatus,
+} from './event-state';
 
 type Detail = Schemas['EventDetailDto'];
 
@@ -78,6 +86,39 @@ describe('eventState', () => {
 
   it('counts people going quietly', () => {
     expect(eventState(event(), true, before).quietCount).toBe(5);
+  });
+});
+
+describe('a cancelled event', () => {
+  it('offers nothing and does not say the person is in', () => {
+    const going = event({
+      status: 'cancelled_by_host',
+      viewer: { role: 'participant', participationStatus: 'going' },
+    });
+    const s = eventState(going, true, before);
+    expect(s.panel).toEqual({ kind: 'none' });
+    expect(s.calledOff).toBe(true);
+    expect(socialState(going, true, before).canGoQuietly).toBe(false);
+  });
+});
+
+describe('what an event still offers', () => {
+  const soon = '2026-12-13T18:00:00Z';
+  const past = '2026-12-11T18:00:00Z';
+  const now = new Date('2026-12-12T18:00:00Z');
+  it('offers joining only to an open or confirmed event that has not started', () => {
+    expect(isJoinableNow({ status: 'open', startsAt: soon }, now)).toBe(true);
+    expect(isJoinableNow({ status: 'open', startsAt: past }, now)).toBe(false);
+    expect(isJoinableNow({ status: 'completed', startsAt: soon }, now)).toBe(false);
+    expect(isJoinableNow({ status: 'cancelled_by_host', startsAt: soon }, now)).toBe(false);
+  });
+  it('promises no charge only while the event is open', () => {
+    expect(showsNoChargeNotice({ status: 'open', startsAt: soon }, now)).toBe(true);
+    expect(showsNoChargeNotice({ status: 'confirmed', startsAt: soon }, now)).toBe(false);
+    expect(showsNoChargeNotice({ status: 'completed', startsAt: past }, now)).toBe(false);
+  });
+  it('a closed spots line says neither full nor spots left', () => {
+    expect(spotsStatus({ taken: 10, min: 8, max: 10 }, 'free', true).status).toBe('');
   });
 });
 
