@@ -277,7 +277,13 @@ export async function updateCommunity(
   _prev: Result,
   formData: FormData,
 ): Promise<Result> {
-  const parsed = communityUpdateSchema.safeParse(readCommunity(formData));
+  const input: Partial<ReturnType<typeof readCommunity>> = readCommunity(formData);
+  // An unchanged chat link is not sent, so a link saved before the registry check
+  // survives an unrelated save (ADR 0047; review of #52).
+  if ((input.chatLink ?? '') === String(formData.get('chatLinkOriginal') ?? '')) {
+    delete input.chatLink;
+  }
+  const parsed = communityUpdateSchema.safeParse(input);
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error.issues) };
   const api = await serverApi();
   const { error, response } = await api.PATCH('/v1/communities/{slug}', {

@@ -145,6 +145,16 @@ Approved 2026-12-11; to be built after the payments stack merges. Everything her
 - **Repeating events** don't copy the link to later occurrences.
 - **"Share this week"** uses the community's next three events, not only this calendar week.
 
+**Review fixes (2026-12-11, PR #52).**
+
+- **The host's account must be active.** Attendees don't see the link while the event's host is suspended or deleted. A suspension also clears the link on all of the host's events, past and running ones included. Lifting the suspension does not bring the link back; the host can add it again.
+- **Paid events need a captured payment.** On a paid event the link needs `attended` (or `going`) and a `captured` payment, because the completion job marks everyone going as attended whatever happened to their charge (OQ-21).
+- **Stricter registry.** No query string on any link type, and no Telegram action paths (`t.me/proxy`, `t.me/share` and the like; the list is UNVERIFIED). A fragment only for Signal.
+- **`PUT /v1/events/:id/chat-link` needs `chatLink` in the body** (a link, `''` or `null`). An empty body is an error, not a clear.
+- **Audit event:** every set, change or clear writes `event.chat_link_changed`, with the link type and host but never the link itself ([logging-events.md](../compliance/logging-events.md)).
+- **Moderators see it.** The report queue (`GET /v1/admin/reports`) includes an event's chat link, so a report about it can be judged. Nowhere else outside the attendee rule returns it.
+- **Community hosts see their stored link** even when it fails the registry, with a note that members no longer see it. An unrelated save keeps it.
+
 **1. The event chat link field**
 
 - New optional column on events, `chat_link` (`VARCHAR(300)`, null by default), mirroring `Community.chatLink`. Migration and Prisma field with a doc comment. The host (and co-hosts who can edit the event) can set, change or clear it, before or after the event.

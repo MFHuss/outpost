@@ -7,6 +7,7 @@ import { NestFactory } from '@nestjs/core';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
+import { vi } from 'vitest';
 
 process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
@@ -21,6 +22,7 @@ const { PrismaService } = await import('../src/prisma/prisma.service.js');
 const { WorkerModule } = await import('../src/worker/worker.module.js');
 const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
+const { SecurityEvents } = await import('../src/common/logging.js');
 
 const DAY = 24 * 3600_000;
 const LINK = 'https://chat.whatsapp.com/Fk3Lq9ZpX2r8Bq1mN0aBcD';
@@ -391,6 +393,14 @@ describe('event chat link (e2e)', () => {
       .set(reporter.auth)
       .send({ targetType: 'event', targetId: removed.id, reason: 'spam' })
       .expect(201);
+    // The moderator can see the reported link in the queue (review of #52, item 4).
+    const queue = (await request(server()).get('/v1/admin/reports').set(mod.auth).expect(200)).body;
+    const items = (Array.isArray(queue) ? queue : queue.items) as {
+      id: string;
+      target: { chatLink?: string | null };
+    }[];
+    expect(items.find((i) => i.id === report.id)?.target.chatLink).toBe(LINK);
+    await request(server()).get('/v1/admin/reports').set(reporter.auth).expect(403);
     await request(server())
       .post(`/v1/admin/reports/${report.id}/actions`)
       .set(mod.auth)
@@ -411,5 +421,144 @@ describe('event chat link (e2e)', () => {
       .expect(204);
     const rows = await prisma.event.findMany({ where: { id: { in: [upcoming.id, done.id] } } });
     expect(rows.map((r) => r.chatLink)).toEqual([null, null]);
+  });
+
+  // Review of #52 (blocking): a suspended host's link must not reach anyone.
+  it('hides and clears it when the host is suspended before, during or after the event', async () => {
+    const mod = await person('Mod');
+    await prisma.userRole.create({ data: { userId: mod.id, role: 'moderator' } });
+    const suspend = (who: Person) =>
+      request(server())
+        .post(`/v1/admin/users/${who.id}/suspend`)
+        .set(mod.auth)
+        .send({ reason: 'Repeated reports.' })
+        .expect(200);
+
+    // After: the event is over and the guest attended.
+    const hostAfter = await person('Ana');
+    const guestAfter = await person('Gus');
+    const past = await hosted(hostAfter, { chatLink: LINK });
+    await placed(past.id, guestAfter, 'attended');
+    await endEvent(past.id);
+    expect(await linkFor(past.slug, guestAfter)).toBe(LINK);
+    // Even before the purge runs, a host who is not active hides it.
+    await prisma.user.update({ where: { id: hostAfter.id }, data: { status: 'suspended' } });
+    expect(await linkFor(past.slug, guestAfter)).toBeNull();
+    await prisma.user.update({ where: { id: hostAfter.id }, data: { status: 'active' } });
+    await suspend(hostAfter);
+    expect(await linkFor(past.slug, guestAfter)).toBeNull();
+    expect((await prisma.event.findUniqueOrThrow({ where: { id: past.id } })).chatLink).toBeNull();
+    // Lifting the suspension brings nothing back.
+    await prisma.user.update({ where: { id: hostAfter.id }, data: { status: 'active' } });
+    expect(await linkFor(past.slug, guestAfter)).toBeNull();
+
+    // During: the event has started (not cancelled by the suspension), then it ends and
+    // the completion job would mark the guest attended.
+    const hostDuring = await person('Bea');
+    const guestDuring = await person('Cal');
+    const running = await hosted(hostDuring, { chatLink: LINK });
+    await placed(running.id, guestDuring, 'going');
+    await prisma.event.update({
+      where: { id: running.id },
+      data: { startsAt: new Date(Date.now() - 3600_000), endsAt: new Date(Date.now() + 3600_000) },
+    });
+    await suspend(hostDuring);
+    const afterRun = await prisma.event.findUniqueOrThrow({ where: { id: running.id } });
+    expect(afterRun.chatLink).toBeNull();
+    await prisma.participation.updateMany({
+      where: { eventId: running.id },
+      data: { status: 'attended' },
+    });
+    await endEvent(running.id);
+    expect(await linkFor(running.slug, guestDuring)).toBeNull();
+
+    // Before: an upcoming event is cancelled and its link cleared.
+    const hostBefore = await person('Dev');
+    const upcoming = await hosted(hostBefore, { chatLink: LINK });
+    await suspend(hostBefore);
+    const row = await prisma.event.findUniqueOrThrow({ where: { id: upcoming.id } });
+    expect(row).toMatchObject({ status: 'cancelled_by_host', chatLink: null });
+  });
+
+  it('on a paid event, needs the payment captured as well as attended', async () => {
+    const host = await person('Maya');
+    const e = await hosted(host, { chatLink: LINK });
+    // Priced in the database: the paid flow itself is covered by the payments suites.
+    await prisma.event.update({
+      where: { id: e.id },
+      data: { priceCents: 2000, allInPriceCents: 2200 },
+    });
+    const cases: [string, ParticipationStatus, 'captured' | 'released' | null, boolean][] = [
+      ['attended, captured', 'attended', 'captured', true],
+      ['attended, capture failed', 'attended', 'released', false],
+      ['attended, no payment', 'attended', null, false],
+      ['going, captured', 'going', 'captured', true],
+    ];
+    const people: Record<string, Person> = {};
+    for (const [label, status, payment] of cases) {
+      people[label] = await person(label);
+      await placed(e.id, people[label]!, status, payment);
+    }
+    await endEvent(e.id);
+    for (const [label, , , sees] of cases) {
+      expect([label, await linkFor(e.slug, people[label])]).toEqual([label, sees ? LINK : null]);
+    }
+  });
+
+  it('refuses an empty body and writes an audit event without the link', async () => {
+    const host = await person('Maya');
+    const e = await hosted(host, { chatLink: LINK });
+    const events = app.get(SecurityEvents);
+    const emit = vi.spyOn(events, 'emit');
+    await request(server()).put(`/v1/events/${e.id}/chat-link`).set(host.auth).send({}).expect(400);
+    expect((await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).chatLink).toBe(LINK);
+
+    await setLink(host, e.id, 'https://t.me/+AbCdEf123').expect(200);
+    await setLink(host, e.id, null).expect(200);
+    const calls = emit.mock.calls.filter(([name]) => name === 'event.chat_link_changed');
+    expect(calls.map(([, f]) => f)).toEqual([
+      { userId: host.id, eventId: e.id, change: 'changed', linkType: 'telegram', linkHost: 't.me' },
+      { userId: host.id, eventId: e.id, change: 'cleared', linkType: 'telegram', linkHost: 't.me' },
+    ]);
+    expect(JSON.stringify(emit.mock.calls)).not.toContain('AbCdEf123');
+    emit.mockRestore();
+  });
+
+  it('shows a community host the stored link that members no longer see, and keeps it', async () => {
+    const owner = await person('Olu');
+    const member = await person('Mo');
+    const { body: c } = await request(server())
+      .post('/v1/communities')
+      .set(owner.auth)
+      .send({
+        name: `Bow River Run Club ${randomUUID().slice(0, 6)}`,
+        description: "Sunday 10K at Prince's Island.",
+        tagIds: [tagId],
+        joinPolicy: 'open',
+        memberListVisibility: 'public',
+      })
+      .expect(201);
+    await request(server()).post(`/v1/communities/${c.slug}/membership`).set(member.auth).send({});
+    // Saved before the registry check existed.
+    await prisma.community.update({
+      where: { id: c.id },
+      data: { chatLink: 'https://example.com/our-group' },
+    });
+    const get = (who: Person) =>
+      request(server()).get(`/v1/communities/${c.slug}`).set(who.auth).expect(200);
+    expect((await get(member)).body).toMatchObject({ chatLink: null, chatLinkHidden: false });
+    expect((await get(owner)).body).toMatchObject({
+      chatLink: 'https://example.com/our-group',
+      chatLinkHidden: true,
+    });
+    // An unrelated save keeps it.
+    await request(server())
+      .patch(`/v1/communities/${c.slug}`)
+      .set(owner.auth)
+      .send({ description: 'Sunday 10K, all paces.' })
+      .expect(200);
+    expect((await prisma.community.findUniqueOrThrow({ where: { id: c.id } })).chatLink).toBe(
+      'https://example.com/our-group',
+    );
   });
 });

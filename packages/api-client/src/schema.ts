@@ -2253,8 +2253,10 @@ export interface components {
             viewer: components["schemas"]["CommunityViewerDto"];
             /** @enum {string} */
             memberListVisibility: "public" | "members" | "hidden";
-            /** @description Members only. */
+            /** @description Members only, and only a link the registry accepts. Hosts get the stored link either way. */
             chatLink?: string | null;
+            /** @description Hosts only: the stored chat link is on a host outside the registry, so members do not see it (ADR 0047). */
+            chatLinkHidden: boolean;
             hosts: components["schemas"]["PersonDto"][];
             /** @description People who came 3+ times, when the member list is visible. */
             regulars: components["schemas"]["PersonDto"][];
@@ -2368,6 +2370,8 @@ export interface components {
             label: string;
             status: string;
             link?: string | null;
+            /** @description Events only: the group chat link, for moderators handling a report about it (ADR 0047). Not shown anywhere else outside the attendee rule. */
+            chatLink?: string | null;
         };
         ReportItemDto: {
             /** Format: uuid */

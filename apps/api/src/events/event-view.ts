@@ -81,22 +81,30 @@ export function eventHasEnded(event: { status: string; endsAt: Date }, now = new
 /**
  * The after-event chat link (ADR 0047; phase 1 spec, section 2). Hosts and co-hosts
  * always see it. Anyone else needs an active account, an event that has ended and
- * wasn't cancelled, and to have been there: `attended`, or a paid spot that was
- * captured and not marked a no-show. A block either way with the host never gets
- * here (the event is a 404), and suspended accounts are anonymous on optional-auth
- * routes; the account check is a second line. Everyone else gets null.
+ * wasn't cancelled, a host whose account is still active (the link points into
+ * their group; review of PR #52), and to have been there: on a free event
+ * `attended`; on a paid event `attended` or `going` and the payment `captured` (the
+ * completion job marks everyone going as attended, whether or not the charge went
+ * through). A block either way with the host never gets here (the event is a 404),
+ * and suspended accounts are anonymous on optional-auth routes; the account check
+ * is a second line. Everyone else gets null.
  */
 export function canSeeChatLink(
-  event: { status: string; endsAt: Date },
+  event: { status: string; endsAt: Date; allInPriceCents: number },
   viewer: ViewerDto,
   own: { status: string; paymentState: string | null } | null,
   user: { status: string } | undefined,
+  hostStatus: string | undefined,
   now = new Date(),
 ): boolean {
   if (viewer.role === 'host') return true;
+  if (hostStatus !== 'active') return false;
   if (!user || user.status !== 'active' || !own) return false;
   if (!eventHasEnded(event, now)) return false;
-  return own.status === 'attended' || (own.status === 'going' && own.paymentState === 'captured');
+  if (event.allInPriceCents > 0) {
+    return (own.status === 'attended' || own.status === 'going') && own.paymentState === 'captured';
+  }
+  return own.status === 'attended';
 }
 
 export function toSummary(

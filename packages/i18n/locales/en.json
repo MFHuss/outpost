@@ -877,7 +877,8 @@
     "privateFollowNote": "This doesn't show on your profile or in the member list.",
     "shareWeek": "Share this week on WhatsApp",
     "shareWeekHeading": "{{name}} this week:",
-    "shareWeekLine": "{{title}}, {{when}}, {{count}} going. Join here: {{url}}"
+    "shareWeekLine": "{{title}}, {{when}}, {{count}} going. Join here: {{url}}",
+    "chatHidden": "Members don't see this link any more: it isn't an invite link from a group chat app we know. Paste an invite link from WhatsApp, Discord, Telegram or Signal to show it again. Saving other changes keeps it as it is."
   },
   "privacy": {
     "title": "Privacy",

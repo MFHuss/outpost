@@ -20,8 +20,39 @@ export interface ChatLinkType {
 }
 
 /**
+ * Telegram's own action paths on t.me. They look like usernames but open a Telegram
+ * feature (proxy settings, sticker sets, sign-in, sharing) rather than a chat. Taken
+ * from Telegram's deep link list (core.telegram.org/api/links) from memory, not
+ * re-read for this change: **UNVERIFIED**. Paths with a second segment (`/s/...`,
+ * `/c/...`, `/m/...`, `/share/url`) already fail the username rule, which allows no
+ * slash, and `joinchat` passes only with a code after it.
+ */
+export const TELEGRAM_RESERVED = [
+  'addemoji',
+  'addlist',
+  'addstickers',
+  'addtheme',
+  'bg',
+  'boost',
+  'confirmphone',
+  'contact',
+  'giftcode',
+  'invoice',
+  'iv',
+  'joinchat',
+  'login',
+  'msg',
+  'msg_url',
+  'nft',
+  'proxy',
+  'setlanguage',
+  'share',
+  'socks',
+] as const;
+
+/**
  * The link type registry (messaging-platform-integrations.md, Architecture).
- * Adding a platform is one more line. Invite code shapes are deliberately loose:
+ * Adding a platform is one more entry. Invite code shapes are deliberately loose:
  * the vendors don't document their exact formats (UNVERIFIED), so the host name
  * is the check that matters and the path only has to look like an invite.
  */
@@ -51,13 +82,19 @@ export const CHAT_LINK_TYPES: readonly ChatLinkType[] = [
     key: 'telegram',
     label: 'Telegram',
     hosts: ['t.me', 'telegram.me'],
-    path: /^\/(\+[A-Za-z0-9_-]+|joinchat\/[A-Za-z0-9_-]+|[A-Za-z][A-Za-z0-9_]{3,31})\/?$/,
+    // A private invite (`/+code`, `/joinchat/code`) or a public username that is not
+    // one of Telegram's action paths.
+    path: new RegExp(
+      `^/(\\+[A-Za-z0-9_-]+|joinchat/[A-Za-z0-9_-]+|(?!(?:${TELEGRAM_RESERVED.join('|')})/?$)[A-Za-z][A-Za-z0-9_]{3,31})/?$`,
+      'i',
+    ),
     showsPhoneNumbers: false,
   },
   {
     key: 'signal',
     label: 'Signal',
     hosts: ['signal.group', 'signal.me'],
+    // Signal puts the group (or the person) in the fragment.
     path: /^\/#.+$/,
     showsPhoneNumbers: false,
   },
@@ -65,8 +102,9 @@ export const CHAT_LINK_TYPES: readonly ChatLinkType[] = [
 
 /**
  * The link type of a valid chat link, or null. Valid means: `https://`, no user
- * name or password, no port, a known host and an invite-shaped path, at most 300
- * characters. Use it to decide whether to show a stored link and how to label it.
+ * name or password, no port, no query string, a known host and an invite-shaped
+ * path (a fragment only where the path rule asks for one), at most 300 characters.
+ * Use it to decide whether to show a stored link and how to label it.
  */
 export function chatLinkType(value: string | null | undefined): ChatLinkType | null {
   const v = value?.trim();
@@ -76,7 +114,9 @@ export function chatLinkType(value: string | null | undefined): ChatLinkType | n
   // host part is a bare host name: no `user:pass@`, no `:port`, no `%` tricks.
   if (!/^[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]+$/.test(v)) return null;
   const m = /^https:\/\/([A-Za-z0-9.-]+)(\/[^?#]*)?(\?[^#]*)?(#.*)?$/i.exec(v);
-  if (!m) return null;
+  // No query string on any type: none of the invite formats needs one, and a query
+  // is how a link carries an action (`t.me/share?url=`) or tracking.
+  if (!m || m[3] !== undefined) return null;
   const host = m[1]!.toLowerCase();
   const target = `${m[2] ?? '/'}${m[4] ?? ''}`;
   return (
@@ -84,18 +124,29 @@ export function chatLinkType(value: string | null | undefined): ChatLinkType | n
   );
 }
 
+/** Only the parts of a link that are safe to log: its type and host, never the code. */
+export function chatLinkSummary(value: string): { linkType: string; linkHost: string } | null {
+  const type = chatLinkType(value);
+  const host = /^https:\/\/([A-Za-z0-9.-]+)/i.exec(value.trim())?.[1]?.toLowerCase();
+  return type && host ? { linkType: type.key, linkHost: host } : null;
+}
+
 /**
- * The form and API field: trimmed, an empty string clears it (null), anything
- * else must be a known chat link. Stored as typed (trimmed), so what was checked
- * is what is shown.
+ * The value of a chat link field: trimmed, an empty string clears it (null),
+ * anything else must be a known chat link. Stored as typed (trimmed), so what was
+ * checked is what is shown.
  */
-export function chatLinkField(errorKey: string) {
+export function chatLinkValue(errorKey: string) {
   return z
     .string()
     .trim()
     .max(CHAT_LINK_MAX, errorKey)
     .refine((v) => v === '' || chatLinkType(v) !== null, errorKey)
     .nullable()
-    .transform((v) => v || null)
-    .optional();
+    .transform((v) => v || null);
+}
+
+/** The same, optional: a form or update that doesn't send it leaves it alone. */
+export function chatLinkField(errorKey: string) {
+  return chatLinkValue(errorKey).optional();
 }

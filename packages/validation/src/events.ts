@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { singleLine } from './text.js';
-import { chatLinkField } from './chat-links.js';
+import { chatLinkField, chatLinkValue } from './chat-links.js';
 
 export const EVENT_TITLE_MAX = 80;
 /** 2,000 characters is the proposed limit (open-questions.md). */
@@ -140,7 +140,8 @@ export const eventUpdateSchema = z
 export type EventUpdate = z.infer<typeof eventUpdateSchema>;
 
 /** Set or clear the chat link, before or after the event (PUT /v1/events/:id/chat-link). */
-export const eventChatLinkSchema = z.object({ chatLink: chatLinkField('errors.event.chatLink') });
+// chatLink must be sent (a link, '' or null): an empty body is an error, not a clear.
+export const eventChatLinkSchema = z.object({ chatLink: chatLinkValue('errors.event.chatLink') });
 export type EventChatLinkInput = z.infer<typeof eventChatLinkSchema>;
 
 export const cancelEventSchema = z.object({

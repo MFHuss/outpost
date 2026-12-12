@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatLinkType, CHAT_LINK_MAX } from './chat-links.js';
+import { chatLinkSummary, chatLinkType, CHAT_LINK_MAX, TELEGRAM_RESERVED } from './chat-links.js';
 import { communityInputSchema, communityUpdateSchema } from './communities.js';
 import { eventChatLinkSchema, eventUpdateSchema } from './events.js';
 import { shareWeekText, SHARE_WEEK_MAX, telegramShareUrl, whatsAppShareUrl } from './share.js';
@@ -133,5 +133,57 @@ describe('share links', () => {
     expect(text2.length).toBeLessThanOrEqual(SHARE_WEEK_MAX);
     expect(text2.split('\n')).toHaveLength(3);
     expect(shareWeekText('Heading', [])).toBeNull();
+  });
+});
+
+describe('review fixes (PR #52)', () => {
+  it.each([...TELEGRAM_RESERVED])('rejects the Telegram action path t.me/%s', (path) => {
+    expect(chatLinkType('https://t.me/' + path)).toBeNull();
+    expect(chatLinkType('https://t.me/' + path.toUpperCase())).toBeNull();
+  });
+
+  it.each([
+    'https://t.me/proxy?server=1.2.3.4&port=443&secret=abc',
+    'https://t.me/socks?server=1.2.3.4&port=1080',
+    'https://t.me/share?url=https://evil.example',
+    'https://t.me/share/url?url=https://evil.example',
+    'https://t.me/s/yyc_runners',
+    'https://t.me/c/123456/7',
+    'https://t.me/joinchat',
+    'https://t.me/addstickers/SomeSet',
+  ])('rejects %s', (link) => {
+    expect(chatLinkType(link)).toBeNull();
+  });
+
+  it.each([
+    'https://chat.whatsapp.com/Fk3Lq9ZpX2r8?mode=r_c',
+    'https://chat.whatsapp.com/Fk3Lq9ZpX2r8#x',
+    'https://discord.gg/bowriver?ref=x',
+    'https://discord.com/invite/bowriver#x',
+    'https://t.me/+AbCdEf123?start=1',
+    'https://t.me/yyc_runners#x',
+    'https://signal.group/?x=1#CjQKIPXh3aBcDeF',
+    'https://signal.group/',
+  ])('rejects a query string or a fragment the format does not use: %s', (link) => {
+    expect(chatLinkType(link)).toBeNull();
+  });
+
+  it('still accepts a username that only starts like a reserved word', () => {
+    expect(chatLinkType('https://t.me/proxyrunners')?.key).toBe('telegram');
+    expect(chatLinkType('https://t.me/sharethefun')?.key).toBe('telegram');
+  });
+
+  it('the PUT body must name chatLink: {} is refused, null and empty clear', () => {
+    expect(eventChatLinkSchema.safeParse({}).success).toBe(false);
+    expect(eventChatLinkSchema.parse({ chatLink: null }).chatLink).toBeNull();
+    expect(eventChatLinkSchema.parse({ chatLink: '' }).chatLink).toBeNull();
+  });
+
+  it('summarises a link for logs without its code', () => {
+    expect(chatLinkSummary('https://chat.whatsapp.com/Fk3Lq9ZpX2r8')).toEqual({
+      linkType: 'whatsapp',
+      linkHost: 'chat.whatsapp.com',
+    });
+    expect(chatLinkSummary('https://example.com/x')).toBeNull();
   });
 });

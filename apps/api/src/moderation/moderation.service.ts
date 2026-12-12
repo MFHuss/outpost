@@ -126,6 +126,8 @@ export class ModerationService {
           label: e?.title ?? 'Deleted event',
           status: e?.status ?? 'deleted',
           link: e ? `/e/${e.slug}` : null,
+          // Moderators only (this view): a report may be about the group chat link.
+          chatLink: e?.chatLink ?? null,
         };
       }
       case 'community': {
@@ -373,6 +375,12 @@ export class ModerationService {
 
   /** Suspended people can't sign in; their upcoming hosted events are cancelled. */
   private async suspendUser(tx: Tx, userId: string, reason: string) {
+    // Every chat link they attached goes, past and running events included: it points
+    // into their group (ADR 0047). Lifting the suspension does not bring it back.
+    await tx.event.updateMany({
+      where: { hostUserId: userId, chatLink: { not: null } },
+      data: { chatLink: null },
+    });
     const where = {
       hostUserId: userId,
       status: { in: ['open' as const, 'confirmed' as const] },
