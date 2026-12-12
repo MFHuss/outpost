@@ -19,6 +19,7 @@ import { GoQuietly } from '@/components/go-quietly';
 import { InvitePanel } from '@/components/invite-panel';
 import { FilterChip } from '@/components/chip';
 import { JoinPanel } from '@/components/join-panel';
+import { PaidPanel, PriceBlock } from '@/components/paid-panel';
 import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
@@ -28,6 +29,7 @@ import { ApiRequestError } from '@/lib/api';
 import { config } from '@/lib/config';
 import { eventShareUrl, eventState, socialState } from '@/lib/event-state';
 import { dateBlock, eventDay, eventTimes } from '@/lib/format';
+import { paidSpotsMode } from '@/lib/paid-state';
 import { useEvent } from '@/lib/queries';
 import { useSessionStatus } from '@/lib/session';
 import { colors, handRadius, radius, shadows, space, tapTarget } from '@/lib/theme';
@@ -181,7 +183,7 @@ export default function EventPage() {
             </View>
           </View>
 
-          <SpotsBar spots={event.spots} mode="free" />
+          <SpotsBar spots={event.spots} mode={paidSpotsMode(event)} />
         </View>
 
         <View style={styles.section}>
@@ -190,7 +192,14 @@ export default function EventPage() {
               {t('event.approvalNeeded')}
             </Text>
           )}
-          <JoinPanel event={event} state={s.panel} invite={invite} shareUrl={shareUrl} />
+          {event.price && !s.hosting && signedIn ? (
+            <PaidPanel event={event} joinable={s.joinable} invite={invite} />
+          ) : (
+            <>
+              {event.price && !s.hosting && s.joinable && <PriceBlock price={event.price} />}
+              <JoinPanel event={event} state={s.panel} invite={invite} shareUrl={shareUrl} />
+            </>
+          )}
           {social.canGoQuietly && (
             <GoQuietly eventId={event.id} visibility={event.attendanceVisibility ?? 'friends'} />
           )}

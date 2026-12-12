@@ -101,6 +101,9 @@ describe('badgeFor and share links', () => {
   it('puts the most useful status on the card', () => {
     expect(badgeFor(event({ viewer: { role: 'host' } }))?.label).toBe("You're hosting");
     expect(badgeFor(event())).toBeNull();
+    expect(
+      badgeFor(event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }))?.tone,
+    ).toBe('muted');
   });
 
   it('adds the invite token for invite-only events', () => {
@@ -152,6 +155,12 @@ describe('socialState', () => {
       viewer: { role: 'none', participationStatus: 'declined' },
     });
     expect(socialState(declined, true, now).wasThere).toBe(false);
+    // A paid event stays "there" after the host is paid out.
+    const paidOut = event({
+      status: 'paid_out',
+      viewer: { role: 'none', participationStatus: 'attended' },
+    });
+    expect(socialState(paidOut, true, now).wasThere).toBe(true);
   });
 
   it('going quietly is for guests who are in, before it ends', () => {

@@ -16,8 +16,9 @@ The iOS and Android app lives in `apps/mobile` (package `@outpost/mobile`). It f
 | Copy | `t()` and `tDynamic()` from `@outpost/i18n`; mobile-only strings wait in `src/copy.ts` until they move to `en.json` |
 | Validation | the same zod schemas as the web and API (`@outpost/validation`) |
 | Auth | `expo-auth-session` (code flow with PKCE) and `expo-secure-store` |
+| Payments | `@stripe/stripe-react-native` 0.64.0 (the version Expo SDK 57 pins), loaded on demand; see [Paid events](#paid-events-m3b) |
 | Device features | `expo-notifications`, `expo-location` (on tap only), `expo-calendar` (system form), `@react-native-community/datetimepicker` |
-| Tests | Vitest for the pure helpers in `src/lib` (71 tests as of 2026-12-11) |
+| Tests | Vitest for the pure helpers in `src/lib` (87 tests as of 2026-12-11) |
 
 ## Running it
 
@@ -51,6 +52,7 @@ Real hosts are never rewritten.
 |---|---|---|
 | `EXPO_PUBLIC_API_URL` | `http://localhost:3001` | The API |
 | `EXPO_PUBLIC_WEB_URL` | `http://localhost:3000` | Share links, "Manage event" and "Open the web app" hand-offs |
+| `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` | | Stripe's publishable key (`pk_test_` or `pk_live_`). Public by design, but the API does not return it, so the build supplies it. Unset with the Stripe provider: the app says payments are off |
 | `EXPO_PUBLIC_AUTH_MODE` | `local` | `local` or `cognito` |
 | `EXPO_PUBLIC_COGNITO_DOMAIN` | | Managed login domain, e.g. `https://<prefix>.auth.<region>.amazoncognito.com` |
 | `EXPO_PUBLIC_COGNITO_CLIENT_ID` | | The user pool's public app client (no secret) |
@@ -76,6 +78,8 @@ Name per-environment files after the environment (`.env.development`, `.env.stag
 | `/plans` (tab) | Plans: Going, Hosting, Past (8.1) |
 | `/you` (tab) | Profile, self view (7.1), open to plans card (2.2), links to people, crews, communities and your public profile |
 | `/e/[slug]` | Event page (4.1): join, ask to join with a note (4.4), you're in, add to calendar, leave or withdraw (4.5), share (4.11), who's going (4.12) |
+| `/payment-methods` | Saved cards (9.4): list, make default, remove, add a card |
+| `/payouts` | Payouts (9.6), read only: status, early-payout terms, history; setup opens the web |
 | `/notifications` | Inbox (8.2), opened from the bell in the Home and Explore headers |
 | `/edit-profile`, `/settings` | Edit profile (9.1); privacy, private interests (view and delete), blocked and muted, email toggles, phone notifications and sign out (9.2, 9.7, 9.3, 9.8) |
 | `/u/[username]` | Person (7.1): save, save back, remove, mute invites, block and unblock (10.2) |
@@ -90,6 +94,20 @@ The event page also gains the M4 panels: invite friends or a crew (4.10), go qui
 Routing rules live in the root layout with Expo Router's `Stack.Protected`: the tabs and onboarding need a session, welcome and sign-in need none, and event pages and `/not-yet` are open to everyone. The tabs layout reads `GET /v1/me` and sends people who haven't finished onboarding to the right step. A link opened before signing in (for example "Sign in to join" on an event) is remembered and opened after onboarding.
 
 **Create on mobile is deliberately smaller than the web form:** one-off events, open or approval, with tags, date, time, duration, place search and spots. Repeats, invite links, hidden places, editing and the manage screen (5.8 to 5.12) stay on the web for now, and the app links there. The web keeps its own cookie session (ADR 0016), so the browser asks people to sign in again; a shared session would need a token hand-off that hasn't been designed.
+
+## Paid events (M3b)
+
+**Status (2026-12-11): written, type-checked, linted, unit-tested and bundled. Never run on a simulator or phone, and never run against Stripe (no account exists).** Everything about Stripe's SDK below is **UNVERIFIED** until a development build runs against a test account.
+
+**What is on screen.** A paid event's page (web 4.2, 4.6 to 4.9) shows a signed-in guest the all-in price, the breakdown (`pay.breakdown`), "No charge unless it happens", "Happens if N are in by the go/no-go time", the refund policy, a card picker (saved cards, or add one), and "Count me in for $X" ("Join the waitlist" when full). Once in, it shows where the money is (held, charged, nothing yet), the hold-failed state with its deadline and "Use this card", the 3-D Secure step, a waitlist offer with "Take the spot" or "Pass", the waitlist position, the refund lines, and "Give up my spot" with what the policy returns, from `GET /v1/events/{id}/payment/cancel-preview`. Signed out, the page shows the price and "No charge unless it happens" above "Sign in to join". Event cards show the all-in price instead of "Free". Every amount is the API's number formatted by `money()`; the app never adds a fee or works out a refund. While the payment data loads or fails, the panel shows a skeleton or an error with retry, never a guess. The words are the web's `pay.*` keys in `@outpost/i18n`; none were added.
+
+**Code map.** The rules (which view, which line, card mode) are in `src/lib/paid-state.ts` and unit tested. `src/lib/payments.ts` holds the queries and mutations. `src/lib/stripe.ts` and `src/components/stripe-card-field.tsx` are the only files that import the SDK, and both load it on demand, so a build without the native module still opens every other screen. `src/components/paid-panel.tsx` and `card-entry.tsx` are the UI.
+
+**Card entry.** The same flow as the web's card form. `POST /v1/me/payment-methods/setup` returns a SetupIntent and its client secret. Stripe's `CardField` (a native view: the number goes from the phone to Stripe and Outpost never sees it) is confirmed with `confirmSetupIntent(clientSecret, { paymentMethodType: 'Card' })`. Then `POST /v1/me/payment-methods` keeps the card. A bank's 3-D Secure check is `handleNextAction(clientSecret)` followed by `POST /v1/payments/{id}/refresh`. With the API's `fake` provider (local and CI only) the card form shows the web's test-card choices and calls the fake endpoints. If the API is on Stripe but the build has no `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY`, joining a paid event is off with the plain "Paid events aren't available yet" message (no card entry, no commit, no fix, no 3-D Secure button), even for cards saved on the web. The fake endpoints are called only when the API says the provider is `fake`; the app never falls back to test cards. The lazily loaded card field sits inside an error boundary that shows the usual "something went wrong" line if the module fails to load. The leave sheet fetches its refund preview again when it opens and waits for it before the confirm button works. When someone who already paid the fee rejoins, the price block and button use the API's `joinPriceCents` (host price only, with `pay.feePaidEarlier`), as the web does.
+
+**Stripe SDK facts (checked 2026-12-11).** Expo SDK 57's `bundledNativeModules.json` pins `@stripe/stripe-react-native` 0.64.0, and [Expo's Stripe page](https://docs.expo.dev/versions/v57.0.0/sdk/stripe/) recommends that version, lists it as included in Expo Go, and documents a config plugin (`merchantIdentifier`, `enableGooglePay`). The package's peer dependencies are `expo >=46.0.9`, `react *` and `react-native *`, so it forces no React or React Native version. It is added at exactly 0.64.0; 0.86 and later need Expo SDK 58. `expo-doctor` does not flag it. The app config adds the plugin with an empty merchant ID and Google Pay off (no wallets in this release). **UNVERIFIED:** that the native module builds in a development build with React Native 0.86, that `CardField` renders, that `confirmSetupIntent` and `handleNextAction` return what the code expects, that the `outpost` URL scheme brings 3-D Secure back to the app, and that Expo Go's bundled copy works with this app.
+
+**Not built.** Price and go/no-go fields in the create form (it stays free only), editing, the manage screen and a payout summary on it (all still web only). Plans rows show the price and a waitlist badge but not the payment state, because the API's plan rows carry none. Payout setup opens the web's payouts page in the in-app browser, which asks for sign-in again (the web keeps its own session). Apple Pay and Google Pay are off.
 
 ## Auth flow
 
@@ -159,5 +177,5 @@ Plain TanStack Query hooks in `src/lib/queries.ts` call the typed client and thr
 
 - Never run on a simulator, emulator or phone; only typechecked, linted, unit-tested and bundled (`expo export --platform android`).
 - No end-to-end tests (Maestro is the usual choice for Expo; not set up).
-- Map view (3.5), manage event and join requests (5.8, 5.9), editing (5.10), photos, and payments arrive with their milestones.
+- Map view (3.5), manage event and join requests (5.8, 5.9), editing (5.10) and photos arrive with their milestones. Paid events: [what is not built](#paid-events-m3b).
 - App icon and splash image are Expo defaults; the splash uses the canvas colour.
