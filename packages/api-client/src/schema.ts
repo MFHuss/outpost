@@ -1204,6 +1204,278 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payments/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentsController_config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payment-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentsController_list"];
+        put?: never;
+        post: operations["PaymentsController_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payment-methods/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentsController_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payment-methods/{id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentsController_setDefault"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payment-methods/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["PaymentsController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{id}/payment/fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentsController_fix"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{id}/payment/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentsController_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{id}/payment/cancel-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentsController_cancelPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{id}/payment/cancel-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentsController_cancelImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentsController_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments/fake/confirm-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentsController_fakeConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments/{id}/fake/complete-action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentsController_fakeCompleteAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payout-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayoutsController_account"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payout-account/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PayoutsController_onboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payout-account/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PayoutsController_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayoutsController_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments/fake/complete-onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PayoutsController_fakeCompleteOnboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1371,6 +1643,23 @@ export interface components {
             min: number;
             max: number;
         };
+        PriceDto: {
+            /** @description What a person pays, fee included, in cents. */
+            allInCents: number;
+            /** @description The host's part, in cents. */
+            priceCents: number;
+            /** @description Outpost's fee, in cents. Never refunded. */
+            serviceFeeCents: number;
+            /** @enum {string} */
+            refundPolicy: "none" | "half" | "full_until_48h";
+            /** @example CAD */
+            currency: string;
+            /**
+             * Format: date-time
+             * @description When it is decided whether the event happens; nobody is charged before.
+             */
+            goNoGoAt: string | null;
+        };
         PersonDto: {
             displayName: string;
             username: string;
@@ -1388,7 +1677,7 @@ export interface components {
             /** @enum {string} */
             role: "host" | "participant" | "none";
             /** @enum {string|null} */
-            participationStatus?: "requested" | "going" | "declined" | "cancelled" | "attended" | null;
+            participationStatus?: "requested" | "going" | "waitlisted" | "declined" | "cancelled" | "attended" | null;
         };
         EventSummaryDto: {
             /** Format: uuid */
@@ -1422,6 +1711,8 @@ export interface components {
             placePrivate: boolean;
             cityName: string;
             spots: components["schemas"]["SpotsDto"];
+            /** @description Null for a free event. */
+            price: components["schemas"]["PriceDto"] | null;
             tags: components["schemas"]["TagDto"][];
             host: components["schemas"]["PersonDto"];
             community: components["schemas"]["CommunityRefDto"] | null;
@@ -1482,6 +1773,8 @@ export interface components {
             placePrivate: boolean;
             cityName: string;
             spots: components["schemas"]["SpotsDto"];
+            /** @description Null for a free event. */
+            price: components["schemas"]["PriceDto"] | null;
             tags: components["schemas"]["TagDto"][];
             host: components["schemas"]["PersonDto"];
             community: components["schemas"]["CommunityRefDto"] | null;
@@ -1622,9 +1915,22 @@ export interface components {
             /** @description Fields that can no longer change because people have joined. */
             lockedFields: string[];
         };
+        PaymentActionDto: {
+            /** Format: uuid */
+            paymentId: string;
+            /** @description For Stripe.js to finish 3-D Secure in the browser. */
+            clientSecret: string;
+        };
         ParticipationResultDto: {
             /** @enum {string} */
-            status: "requested" | "going" | "declined" | "cancelled" | "attended";
+            status: "requested" | "going" | "waitlisted" | "declined" | "cancelled" | "attended";
+            /**
+             * @description Paid events only.
+             * @enum {string}
+             */
+            paymentState?: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed";
+            /** @description The card needs 3-D Secure; finish it, then refresh the payment. */
+            action?: components["schemas"]["PaymentActionDto"];
         };
         JoinEventDto: {
             note?: string;
@@ -1692,7 +1998,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning";
+            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired";
             payload: components["schemas"]["NotificationPayloadDto"];
             read: boolean;
             /** Format: date-time */
@@ -2086,6 +2392,129 @@ export interface components {
             approve: boolean;
             /** @description URL-safe slug; defaults from the label. */
             slug?: string;
+        };
+        PaymentsConfigDto: {
+            /** @description False when payments are off (no provider configured). */
+            enabled: boolean;
+            /** @enum {string} */
+            provider: "stripe" | "fake" | "none";
+            /** @description Outpost's fee, in basis points, added to the host's price. */
+            serviceFeeBps: number;
+            currency: string;
+        };
+        CardDto: {
+            /** Format: uuid */
+            id: string;
+            /** @example visa */
+            brand: string;
+            /** @example 4242 */
+            last4: string;
+            expMonth: number;
+            expYear: number;
+            isDefault: boolean;
+        };
+        SetupIntentDto: {
+            setupIntentId: string;
+            /** @description For Stripe.js (confirmCardSetup) in the browser. */
+            clientSecret: string;
+            /** @enum {string} */
+            provider: "stripe" | "fake";
+        };
+        ConfirmSetupBody: {
+            setupIntentId: string;
+        };
+        FixCardBody: {
+            /** Format: uuid */
+            paymentMethodId: string;
+        };
+        MyPaymentDto: {
+            /** @enum {string} */
+            status: "going" | "waitlisted" | "cancelled" | "none";
+            /** @enum {string|null} */
+            paymentState?: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
+            /** @description The frozen all-in price. */
+            amountCents?: number | null;
+            /** Format: uuid */
+            paymentMethodId?: string | null;
+            /** Format: date-time */
+            holdFixBy?: string | null;
+            /** Format: date-time */
+            offerExpiresAt?: string | null;
+            waitlistPosition?: number | null;
+            /** @description Charged and not refunded. */
+            chargedCents: number;
+            refundedCents: number;
+            /** @description Refunds sent or waiting for a refill. */
+            refundPendingCents: number;
+            /** @description 3-D Secure still to finish. */
+            action?: components["schemas"]["PaymentActionDto"];
+        };
+        CancelPreviewDto: {
+            /** @description What was charged (0 before go/no-go). */
+            paidCents: number;
+            /** @description Given back by the refund policy. */
+            refundCents: number;
+            /** @description Given back instead if the spot is refilled from the waitlist. */
+            ifRefilledCents: number;
+            waitsForRefill: boolean;
+            /** Format: date-time */
+            waitEndsAt?: string | null;
+        };
+        CancelImpactDto: {
+            /** @description People charged who would get everything back. */
+            refunded: number;
+            refundCents: number;
+            /** @description People with a hold or a commitment, released at no charge. */
+            released: number;
+        };
+        FakeConfirmBody: {
+            setupIntentId: string;
+            /** @enum {string} */
+            card?: "visa" | "declined" | "insufficient_funds" | "authentication_required";
+        };
+        EarlyPayoutTermsDto: {
+            /** @description Share of the host amount paid early, in basis points. */
+            shareBps: number;
+            capCents: number;
+            /** @description Completed paid events needed to qualify. */
+            minEvents: number;
+        };
+        PayoutAccountDto: {
+            /** @enum {string} */
+            status: "none" | "onboarding" | "restricted" | "active";
+            detailsSubmitted: boolean;
+            payoutsEnabled: boolean;
+            requirementsDue: string[];
+            /** @description Gets an early payout when an event confirms (ADR 0014). */
+            trusted: boolean;
+            completedPaidEvents: number;
+            early: components["schemas"]["EarlyPayoutTermsDto"];
+        };
+        OnboardingLinkDto: {
+            /** @description One-time link to the provider's hosted onboarding. */
+            url: string;
+        };
+        PayoutEventDto: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            slug: string;
+            /** Format: date-time */
+            startsAt: string;
+        };
+        PayoutDto: {
+            /** Format: uuid */
+            id: string;
+            event: components["schemas"]["PayoutEventDto"];
+            /** @enum {string} */
+            part: "early" | "final";
+            amountCents: number;
+            reversedCents: number;
+            currency: string;
+            /** @enum {string} */
+            status: "pending" | "paid" | "failed" | "reversed";
+            /** Format: date-time */
+            createdAt: string;
         };
     };
     responses: never;
@@ -4116,6 +4545,376 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DoneDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentsConfigDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardDto"][];
+                };
+            };
+        };
+    };
+    PaymentsController_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmSetupBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupIntentDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_setDefault: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardDto"][];
+                };
+            };
+        };
+    };
+    PaymentsController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardDto"][];
+                };
+            };
+        };
+    };
+    PaymentsController_fix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FixCardBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipationResultDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPaymentDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_cancelPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelPreviewDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_cancelImpact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelImpactDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipationResultDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_fakeConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FakeConfirmBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardDto"];
+                };
+            };
+        };
+    };
+    PaymentsController_fakeCompleteAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipationResultDto"];
+                };
+            };
+        };
+    };
+    PayoutsController_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutAccountDto"];
+                };
+            };
+        };
+    };
+    PayoutsController_onboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingLinkDto"];
+                };
+            };
+        };
+    };
+    PayoutsController_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutAccountDto"];
+                };
+            };
+        };
+    };
+    PayoutsController_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutDto"][];
+                };
+            };
+        };
+    };
+    PayoutsController_fakeCompleteOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutAccountDto"];
                 };
             };
         };

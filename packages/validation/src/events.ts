@@ -6,6 +6,13 @@ export const EVENT_TITLE_MAX = 80;
 export const EVENT_DESCRIPTION_MAX = 2000;
 export const EVENT_TAGS_MAX = 8;
 export const EVENT_SPOTS_MAX = 500;
+/** Paid events (M3), in cents. 0 is a free event; otherwise at least $1. */
+export const EVENT_PRICE_MIN_CENTS = 100;
+export const EVENT_PRICE_MAX_CENTS = 100_000;
+export const GO_NO_GO_HOURS_MIN = 2;
+export const GO_NO_GO_HOURS_MAX = 14 * 24;
+export const refundPolicySchema = z.enum(['none', 'half', 'full_until_48h']);
+export type RefundPolicy = z.infer<typeof refundPolicySchema>;
 
 export const repeatSchema = z.enum(['none', 'weekly', 'biweekly']);
 export type Repeat = z.infer<typeof repeatSchema>;
@@ -65,6 +72,22 @@ const eventFields = {
   coverMediaId: z.uuid().nullable().optional(),
   /** Off by default for approval and invite-link events (social-model.md). */
   guestsCanInvite: z.boolean().optional(),
+  /** Screen 5.4: the host's price per person in cents; Outpost's fee is added on top. 0 = free. */
+  priceCents: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(EVENT_PRICE_MAX_CENTS, 'errors.event.priceMax')
+    .refine((v) => v === 0 || v >= EVENT_PRICE_MIN_CENTS, 'errors.event.priceMin')
+    .optional(),
+  refundPolicy: refundPolicySchema.optional(),
+  /** Paid events: how long before the start it is decided whether it happens. Default 48. */
+  goNoGoHoursBefore: z.coerce
+    .number()
+    .int()
+    .min(GO_NO_GO_HOURS_MIN, 'errors.event.goNoGo')
+    .max(GO_NO_GO_HOURS_MAX, 'errors.event.goNoGo')
+    .optional(),
 };
 
 function spotsInOrder(v: { minSpots?: number; maxSpots?: number }) {
@@ -86,6 +109,15 @@ export const eventInputSchema = z
   .refine((v) => !v.privatePlace || v.repeat === 'none', {
     message: 'errors.event.privateNoRepeat',
     path: ['repeat'],
+  })
+  // M3: paid events are one-off and open or invite-link only (ADR 0030).
+  .refine((v) => !v.priceCents || v.repeat === 'none', {
+    message: 'errors.event.paidNoRepeat',
+    path: ['repeat'],
+  })
+  .refine((v) => !v.priceCents || v.visibility !== 'approval', {
+    message: 'errors.event.paidNoApproval',
+    path: ['visibility'],
   });
 export type EventInput = z.infer<typeof eventInputSchema>;
 
@@ -110,6 +142,8 @@ export const joinEventSchema = z.object({
   note: z.string().trim().max(280, 'errors.join.noteLong').optional(),
   /** Needed for invite-link events. */
   invite: z.string().max(64).optional(),
+  /** Paid events: the saved card to use (screen 4.2). Omitted: the default card. */
+  paymentMethodId: z.uuid().optional(),
 });
 export type JoinEventInput = z.infer<typeof joinEventSchema>;
 

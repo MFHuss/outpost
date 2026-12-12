@@ -32,7 +32,7 @@ function Card({
   );
 }
 
-/** Screens 9.2 privacy, 9.3 notifications, 9.7 blocked and muted, 9.8 account. */
+/** Screens 9.2 privacy, 9.3 notifications, links to 9.4 and 9.6, 9.7 blocked and muted, 9.8 account. */
 export default async function SettingsPage() {
   const me = await currentMe();
   if (!me?.profile) redirect('/onboarding');
@@ -71,6 +71,25 @@ export default async function SettingsPage() {
           </span>
           <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
         </Link>
+      </Card>
+
+      <Card title={t('pay.moneyTitle')}>
+        {[
+          ['/you/settings/payment-methods', t('pay.methodsTitle'), t('pay.methodsLinkHelp')],
+          ['/you/settings/payouts', t('pay.payoutsTitle'), t('pay.payoutsLinkHelp')],
+        ].map(([href, title, help], i) => (
+          <Link
+            key={href}
+            href={href!}
+            className={`flex items-center justify-between gap-3 rounded-md outline-none focus-visible:outline-3 focus-visible:outline-info ${i ? 'border-t border-border pt-4' : ''}`}
+          >
+            <span className="flex flex-col">
+              <span className="font-semibold text-text">{title}</span>
+              <span className="text-sm text-text-muted">{help}</span>
+            </span>
+            <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
+          </Link>
+        ))}
       </Card>
 
       <Card title={t('you.notificationsTitle')} body={t('you.notificationsBody')}>
