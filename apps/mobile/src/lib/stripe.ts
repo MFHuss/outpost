@@ -1,5 +1,5 @@
 // The only file (with components/stripe-card-field.tsx) that touches Stripe's
-// React Native SDK, a native module that needs a development build. It is loaded
+// React Native SDK, a native module. Expo lists it as included in Expo Go, but cards are only expected to work in a development build. It is loaded
 // on demand, so a build that lacks the module (Expo Go, UNVERIFIED) still opens
 // every other screen, and paying says something went wrong instead of crashing.
 // Vitest never imports this file; the rules live in paid-state.ts.

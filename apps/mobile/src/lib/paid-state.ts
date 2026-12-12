@@ -65,6 +65,29 @@ export function goingLine(mine: Mine): 'captured' | 'held' | 'hold_pending' | 'c
   return 'committed';
 }
 
+/**
+ * What the button charges (same rule as the web's commit sheet). Going: the price
+ * frozen at commit. Otherwise what joining would charge now, which is the host's price
+ * alone for someone who already paid the fee on an earlier try. Falls back to the
+ * all-in price only if the API sent no `joinPriceCents`.
+ */
+export function joinAmountCents(
+  mine: Pick<Mine, 'status' | 'amountCents'> & { joinPriceCents?: number | null },
+  price: Pick<Schemas['PriceDto'], 'allInCents'>,
+): number {
+  return mine.status === 'going'
+    ? (mine.amountCents ?? mine.joinPriceCents ?? price.allInCents)
+    : (mine.joinPriceCents ?? price.allInCents);
+}
+
+/** True when joining again would not charge the Outpost fee a second time. */
+export function feePaidEarlier(
+  mine: { joinPriceCents?: number | null },
+  price: Pick<Schemas['PriceDto'], 'allInCents'>,
+): boolean {
+  return mine.joinPriceCents != null && mine.joinPriceCents < price.allInCents;
+}
+
 /** Giving up a spot is offered while the event can still be joined, or after it confirmed. */
 export function canGiveUp(i: { eventStatus: string; joinable: boolean }): boolean {
   return i.joinable || i.eventStatus === 'confirmed';

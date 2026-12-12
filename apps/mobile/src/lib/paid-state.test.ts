@@ -4,7 +4,9 @@ import {
   cancelCopy,
   canGiveUp,
   cardMode,
+  feePaidEarlier,
   goingLine,
+  joinAmountCents,
   historyLines,
   paidKind,
   paidSpotsMode,
@@ -170,5 +172,33 @@ describe('paidSpotsMode', () => {
 
   it('leaves free events alone', () => {
     expect(paidSpotsMode({ status: 'open', price: null, spots })).toBe('free');
+  });
+});
+
+describe('what joining charges', () => {
+  const p = { allInCents: 1500 };
+
+  it('first join: the all-in price the API says joining costs', () => {
+    const m = mine({ joinPriceCents: 1500 });
+    expect(joinAmountCents(m, p)).toBe(1500);
+    expect(feePaidEarlier(m, p)).toBe(false);
+  });
+
+  it('rejoin after paying the fee: the host price alone, with the fee-paid wording', () => {
+    const m = mine({ status: 'cancelled', joinPriceCents: 1300 });
+    expect(joinAmountCents(m, p)).toBe(1300);
+    expect(feePaidEarlier(m, p)).toBe(true);
+  });
+
+  it('already going: the price frozen at commit, not the current join price', () => {
+    expect(
+      joinAmountCents(mine({ status: 'going', amountCents: 1500, joinPriceCents: 1300 }), p),
+    ).toBe(1500);
+    expect(joinAmountCents(mine({ status: 'going', joinPriceCents: 1300 }), p)).toBe(1300);
+  });
+
+  it('falls back to the all-in price when the field is absent', () => {
+    expect(joinAmountCents(mine(), p)).toBe(1500);
+    expect(feePaidEarlier(mine(), p)).toBe(false);
   });
 });

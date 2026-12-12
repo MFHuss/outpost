@@ -9,6 +9,7 @@ import { FAKE_CARDS, useCardActions, type FakeCard } from '@/lib/payments';
 import { confirmCard } from '@/lib/stripe';
 import { colors, handRadius, space } from '@/lib/theme';
 import { Button } from './button';
+import { ErrorBoundary } from './error-boundary';
 import { Notice } from './notice';
 import { OptionRow } from './option-row';
 import { Text } from './text';
@@ -109,9 +110,11 @@ export function CardEntry({
       {mode.kind === 'stripe' ? (
         <View style={styles.gap}>
           <Text variant="smallStrong">{t('pay.cardDetails')}</Text>
-          <Suspense fallback={<ActivityIndicator color={colors.text} />}>
-            <StripeCardField publishableKey={mode.publishableKey} onComplete={setComplete} />
-          </Suspense>
+          <ErrorBoundary>
+            <Suspense fallback={<ActivityIndicator color={colors.text} />}>
+              <StripeCardField publishableKey={mode.publishableKey} onComplete={setComplete} />
+            </Suspense>
+          </ErrorBoundary>
         </View>
       ) : (
         <View accessibilityRole="radiogroup" style={styles.gap}>

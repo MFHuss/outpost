@@ -9,7 +9,9 @@ import { money } from '@/lib/money';
 import {
   canGiveUp,
   cancelCopy,
+  feePaidEarlier,
   goingLine,
+  joinAmountCents,
   historyLines,
   paidKind,
   refundLines,
@@ -36,18 +38,32 @@ type Mine = Schemas['MyPaymentDto'];
 type Action = NonNullable<Mine['action']>;
 
 /** The price block (4.2): one all-in price, exactly as the API returned it. Nothing is added later. */
-export function PriceBlock({ price, minSpots }: { price: Price; minSpots?: number }) {
+export function PriceBlock({
+  price,
+  minSpots,
+  amountCents,
+  feePaid,
+}: {
+  price: Price;
+  minSpots?: number;
+  /** What joining charges now (the API's joinPriceCents); the all-in price when absent. */
+  amountCents?: number;
+  /** The Outpost fee was paid on an earlier try, so only the host's price is charged. */
+  feePaid?: boolean;
+}) {
   return (
     <View style={styles.gap}>
       <Text variant="title">
-        {t('pay.allIn', { amount: money(price.allInCents, price.currency) })}
+        {t('pay.allIn', { amount: money(amountCents ?? price.allInCents, price.currency) })}
       </Text>
       {minSpots !== undefined && (
         <Text variant="small" tone="muted">
-          {t('pay.breakdown', {
-            price: money(price.priceCents, price.currency),
-            fee: money(price.serviceFeeCents, price.currency),
-          })}
+          {feePaid
+            ? t('pay.feePaidEarlier', { price: money(price.priceCents, price.currency) })
+            : t('pay.breakdown', {
+                price: money(price.priceCents, price.currency),
+                fee: money(price.serviceFeeCents, price.currency),
+              })}
         </Text>
       )}
       <Text variant="smallStrong">{t('pay.noChargeUnless')}</Text>
@@ -127,7 +143,10 @@ export function PaidPanel({
   const cards = cardsQuery.data;
   const defaultCard = cards.find((c) => c.isDefault)?.id ?? cards[0]?.id;
   const chosen = card ?? mine.paymentMethodId ?? defaultCard;
-  const amount = money(mine.amountCents ?? price.allInCents, price.currency);
+  const amountCents = joinAmountCents(mine, price);
+  const amount = money(amountCents, price.currency);
+  // The API is on Stripe but this build has no publishable key: no card can be taken or checked.
+  const cannotPay = mode.kind === 'off';
   const kind = paidKind({ eventStatus: event.status, joinable, mine });
 
   /** Finishes 3-D Secure, or its test stand-in, then has the API read the outcome again. */
@@ -136,8 +155,11 @@ export function PaidPanel({
       const failed = await authenticate(mode.publishableKey, action.clientSecret);
       if (failed) return failed;
       await actions.readOutcome.mutateAsync(action.paymentId);
-    } else {
+    } else if (mode?.kind === 'fake') {
+      // Only when the API says the provider is the fake; Stripe refuses these endpoints.
       await actions.fakeComplete.mutateAsync(action.paymentId);
+    } else {
+      return t('pay.paymentsOff');
     }
     return undefined;
   }
@@ -164,8 +186,7 @@ export function PaidPanel({
   const giveUp = canGiveUp({ eventStatus: event.status, joinable }) && (
     <GiveUp
       preview={preview.data ?? null}
-      loading={preview.isPending}
-      failed={preview.isError}
+      refetchPreview={async () => !(await preview.refetch()).isError}
       busy={busy}
       error={error}
       onConfirm={() => run(() => actions.giveUp.mutateAsync())}
@@ -182,13 +203,19 @@ export function PaidPanel({
         <View style={styles.block}>
           <Status tone="warn">{t('pay.verifyTitle')}</Status>
           <Notice tone="danger" message={error} />
-          <Button
-            size="lg"
-            block
-            loading={busy}
-            label={mode.kind === 'fake' ? t('pay.verifyTest') : t('pay.verifyButton')}
-            onPress={() => void run(async () => ({ action }))}
-          />
+          {cannotPay ? (
+            <Text variant="small" tone="muted">
+              {t('pay.paymentsOff')}
+            </Text>
+          ) : (
+            <Button
+              size="lg"
+              block
+              loading={busy}
+              label={mode.kind === 'fake' ? t('pay.verifyTest') : t('pay.verifyButton')}
+              onPress={() => void run(async () => ({ action }))}
+            />
+          )}
           {giveUp}
         </View>
       );
@@ -206,15 +233,23 @@ export function PaidPanel({
             {t('pay.fixBody')}
           </Text>
           <Notice tone="danger" message={error} />
-          {picker}
-          <Button
-            size="lg"
-            block
-            loading={busy}
-            disabled={!chosen}
-            label={t('pay.fixTry')}
-            onPress={() => void run(() => actions.fix.mutateAsync(chosen!))}
-          />
+          {cannotPay ? (
+            <Text variant="small" tone="muted">
+              {t('pay.paymentsOff')}
+            </Text>
+          ) : (
+            <>
+              {picker}
+              <Button
+                size="lg"
+                block
+                loading={busy}
+                disabled={!chosen}
+                label={t('pay.fixTry')}
+                onPress={() => void run(() => actions.fix.mutateAsync(chosen!))}
+              />
+            </>
+          )}
           {giveUp}
         </View>
       );
@@ -250,17 +285,25 @@ export function PaidPanel({
             <Text variant="small">{t('pay.offerChargeNow', { amount })}</Text>
           )}
           <Notice tone="danger" message={error} />
-          {picker}
-          <Button
-            size="lg"
-            block
-            loading={busy}
-            disabled={!chosen}
-            label={t('pay.takeSpot')}
-            onPress={() =>
-              void run(() => actions.commit.mutateAsync({ paymentMethodId: chosen, invite }))
-            }
-          />
+          {cannotPay ? (
+            <Text variant="small" tone="muted">
+              {t('pay.paymentsOff')}
+            </Text>
+          ) : (
+            <>
+              {picker}
+              <Button
+                size="lg"
+                block
+                loading={busy}
+                disabled={!chosen}
+                label={t('pay.takeSpot')}
+                onPress={() =>
+                  void run(() => actions.commit.mutateAsync({ paymentMethodId: chosen, invite }))
+                }
+              />
+            </>
+          )}
           <Button
             tone="quiet"
             label={t('pay.passOffer')}
@@ -303,19 +346,32 @@ export function PaidPanel({
       return (
         <View style={styles.block}>
           {history}
-          <PriceBlock price={price} minSpots={event.spots.min} />
-          <Notice tone="danger" message={error} />
-          {picker}
-          <Button
-            size="lg"
-            block
-            loading={busy}
-            disabled={!chosen}
-            label={full ? t('pay.joinWaitlist') : t('pay.commitPaid', { amount })}
-            onPress={() =>
-              void run(() => actions.commit.mutateAsync({ paymentMethodId: chosen, invite }))
-            }
+          <PriceBlock
+            price={price}
+            minSpots={event.spots.min}
+            amountCents={amountCents}
+            feePaid={feePaidEarlier(mine, price)}
           />
+          <Notice tone="danger" message={error} />
+          {cannotPay ? (
+            <Text variant="small" tone="muted">
+              {t('pay.paymentsOff')}
+            </Text>
+          ) : (
+            <>
+              {picker}
+              <Button
+                size="lg"
+                block
+                loading={busy}
+                disabled={!chosen}
+                label={full ? t('pay.joinWaitlist') : t('pay.commitPaid', { amount })}
+                onPress={() =>
+                  void run(() => actions.commit.mutateAsync({ paymentMethodId: chosen, invite }))
+                }
+              />
+            </>
+          )}
         </View>
       );
     }
@@ -343,22 +399,33 @@ function RefundLines({ mine }: { mine: Mine }) {
 /** Screen 4.9: what giving up the spot gives back, before confirming. */
 function GiveUp({
   preview,
-  loading,
-  failed,
+  refetchPreview,
   busy,
   error,
   onConfirm,
 }: {
   preview: Schemas['CancelPreviewDto'] | null;
-  loading: boolean;
-  failed: boolean;
+  /** Fetches the preview again; resolves true when it worked. */
+  refetchPreview: () => Promise<boolean>;
   busy: boolean;
   error: string | null;
   onConfirm: () => void;
 }) {
+  // Opening the sheet fetches the preview again, so the refund shown is not an old one; the
+  // confirm button waits for it.
   const [asking, setAsking] = useState(false);
-  if (!asking)
-    return <Button tone="quiet" label={t('event.leave')} onPress={() => setAsking(true)} />;
+  const [fresh, setFresh] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const loading = fresh === 'loading';
+  const failed = fresh === 'failed';
+  function open() {
+    setFresh('loading');
+    setAsking(true);
+    void refetchPreview().then(
+      (ok) => setFresh(ok ? 'ready' : 'failed'),
+      () => setFresh('failed'),
+    );
+  }
+  if (!asking) return <Button tone="quiet" label={t('event.leave')} onPress={open} />;
   const copy = cancelCopy(preview);
   return (
     <View style={styles.sheet} accessibilityLabel={t('pay.cancelTitle')}>
