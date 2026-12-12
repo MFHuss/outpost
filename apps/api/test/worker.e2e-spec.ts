@@ -25,6 +25,10 @@ const { Housekeeping } = await import('../src/worker/housekeeping.js');
 const { IDENTITY_ADMIN } = await import('../src/worker/identity-admin.js');
 const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { IMAGE_MODERATOR } = await import('../src/media/moderation.js');
+const { PUSH_SENDER } = await import('../src/notifications/push.js');
+const { Notifier } = await import('../src/worker/notifier.js');
+const { PaymentNotices } = await import('../src/payments/notices.js');
+const { PAYMENT_NOTICES } = await import('../src/outbox/messages.js');
 import type { Envelope, OutboxMessages, OutboxMessageType } from '../src/outbox/messages.js';
 
 const DAY = 86_400_000;
@@ -61,6 +65,14 @@ class FakeBucket {
   }
 }
 
+/** Remembers the pushes the notifier asked for, instead of calling Expo. */
+class RecordingPush {
+  sent: { userId: string; message: { title: string; body: string; path: string } }[] = [];
+  async send(userId: string, message: { title: string; body: string; path: string }) {
+    this.sent.push({ userId, message });
+  }
+}
+
 /** Approves everything and remembers the bytes it was shown, by media id. */
 class RecordingModerator {
   checked = new Map<string, Uint8Array>();
@@ -80,6 +92,7 @@ describe('Worker correctness (e2e)', () => {
   const identity = new RecordingIdentityAdmin();
   const bucket = new FakeBucket();
   const moderator = new RecordingModerator();
+  const pushes = new RecordingPush();
   const server = () => app.getHttpServer();
 
   async function relay() {
@@ -168,6 +181,8 @@ describe('Worker correctness (e2e)', () => {
       .useValue(bucket)
       .overrideProvider(IMAGE_MODERATOR)
       .useValue(moderator)
+      .overrideProvider(PUSH_SENDER)
+      .useValue(pushes)
       .compile();
     await worker.init();
     prisma = app.get(PrismaService);
@@ -423,6 +438,202 @@ describe('Worker correctness (e2e)', () => {
     expect(bucket.published.has(id)).toBe(false);
     expect(moderator.checked.has(id)).toBe(false);
   });
+
+  // MOB-7: lock screen text --------------------------------------------------------------
+
+  const PUSH_KINDS = [
+    'join_request',
+    'request_approved',
+    'request_declined',
+    'joined',
+    'event_cancelled',
+    'event_changed',
+    'reminder',
+    'invited',
+    'community_event',
+    'after_event',
+  ] as const;
+
+  /** Runs one push kind for an event and returns what the recipient was sent. */
+  async function pushFor(kind: (typeof PUSH_KINDS)[number], sensitive: boolean) {
+    const notifier = worker.get(Notifier);
+    const hostName = `Hostess${randomUUID().slice(0, 6)}`;
+    const guestName = `Guestling${randomUUID().slice(0, 6)}`;
+    const host = await person(hostName);
+    const guest = await person(guestName);
+    const title = `Lantern Night ${randomUUID().slice(0, 6)}`;
+    const approval = ['join_request', 'request_approved', 'request_declined'].includes(kind);
+    const ev = await event(host.auth, { title, visibility: approval ? 'approval' : 'open' });
+    if (sensitive) {
+      const tag = await prisma.tag.findFirstOrThrow({ where: { isSensitive: true } });
+      await prisma.eventTag.create({ data: { eventId: ev.id, tagId: tag.id } });
+    }
+    const join = async () => {
+      await request(server())
+        .post(`/v1/events/${ev.id}/participation`)
+        .set(guest.auth)
+        .send({})
+        .expect(200);
+      return prisma.participation.findFirstOrThrow({
+        where: { eventId: ev.id, userId: guest.id },
+      });
+    };
+    let to = guest.id;
+    switch (kind) {
+      case 'join_request': {
+        const p = await join();
+        to = host.id;
+        await notifier.participationRequested(p.id);
+        break;
+      }
+      case 'request_approved': {
+        const p = await join();
+        await prisma.participation.update({ where: { id: p.id }, data: { status: 'going' } });
+        await notifier.participationDecided(p.id, true);
+        break;
+      }
+      case 'request_declined': {
+        const p = await join();
+        await prisma.participation.update({ where: { id: p.id }, data: { status: 'declined' } });
+        await notifier.participationDecided(p.id, false);
+        break;
+      }
+      case 'joined':
+        await notifier.participationJoined((await join()).id);
+        break;
+      case 'event_cancelled':
+        await join();
+        await prisma.event.update({ where: { id: ev.id }, data: { status: 'cancelled_by_host' } });
+        await notifier.eventCancelled(ev.id);
+        break;
+      case 'event_changed':
+        await join();
+        await notifier.eventChanged(ev.id);
+        break;
+      case 'reminder':
+        await join();
+        await notifier.reminder(ev.id, '24h');
+        break;
+      case 'invited': {
+        const invite = await prisma.eventInvite.create({
+          data: { eventId: ev.id, fromUserId: host.id, toUserId: guest.id },
+        });
+        await notifier.invited(invite.id);
+        break;
+      }
+      case 'community_event': {
+        const city = await prisma.city.findUniqueOrThrow({ where: { slug: 'calgary' } });
+        const slug = `lanterns-${randomUUID().slice(0, 8)}`;
+        const community = await prisma.community.create({
+          data: { slug, name: 'Lantern Club', cityId: city.id, createdById: host.id },
+        });
+        await prisma.communityMember.create({
+          data: { communityId: community.id, userId: guest.id },
+        });
+        await prisma.event.update({ where: { id: ev.id }, data: { communityId: community.id } });
+        await notifier.communityEvent(ev.id);
+        break;
+      }
+      case 'after_event': {
+        const p = await join();
+        await prisma.participation.update({ where: { id: p.id }, data: { status: 'attended' } });
+        await notifier.afterEvent(ev.id);
+        break;
+      }
+    }
+    const mine = pushes.sent.filter((s) => s.userId === to).map((s) => s.message);
+    return { mine, path: `/e/${ev.slug}`, title, hostName, guestName, to, kindId: ev.id };
+  }
+
+  it.each(PUSH_KINDS)(
+    'MOB-7: a %s push about an event with a sensitive tag has generic text and the event path',
+    async (kind) => {
+      const r = await pushFor(kind, true);
+      expect(r.mine).toHaveLength(1);
+      const [m] = r.mine;
+      expect(m!.path).toBe(r.path);
+      expect(m!.title).toBe('Outpost');
+      const text = `${m!.title} ${m!.body}`;
+      for (const secret of [r.title, r.hostName, r.guestName]) expect(text).not.toContain(secret);
+      // The inbox row keeps its detail.
+      const inboxKind = kind === 'joined' ? null : kind;
+      if (inboxKind) {
+        const row = await prisma.notification.findFirstOrThrow({
+          where: { userId: r.to, kind: inboxKind },
+          orderBy: { createdAt: 'desc' },
+        });
+        expect(JSON.stringify(row.payload)).toContain(r.title);
+      }
+    },
+  );
+
+  it.each(PUSH_KINDS)(
+    'MOB-7: a %s push about an event without a sensitive tag keeps its full text',
+    async (kind) => {
+      const r = await pushFor(kind, false);
+      expect(r.mine).toHaveLength(1);
+      const [m] = r.mine;
+      expect(m!.path).toBe(r.path);
+      expect(m!.title).not.toBe('Outpost');
+      expect(m!.body).not.toBe('You have an update about an event.');
+    },
+  );
+
+  /** Runs one paid-event notice and returns what its recipient was sent as a push. */
+  async function paymentPushFor(notice: (typeof PAYMENT_NOTICES)[number], sensitive: boolean) {
+    const hostName = `Hostess${randomUUID().slice(0, 6)}`;
+    const guestName = `Guestling${randomUUID().slice(0, 6)}`;
+    const host = await person(hostName);
+    const guest = await person(guestName);
+    const title = `Lantern Night ${randomUUID().slice(0, 6)}`;
+    const ev = await event(host.auth, { title });
+    if (sensitive) {
+      const tag = await prisma.tag.findFirstOrThrow({ where: { isSensitive: true } });
+      await prisma.eventTag.create({ data: { eventId: ev.id, tagId: tag.id } });
+    }
+    await request(server())
+      .post(`/v1/events/${ev.id}/participation`)
+      .set(guest.auth)
+      .send({})
+      .expect(200);
+    const p = await prisma.participation.findFirstOrThrow({
+      where: { eventId: ev.id, userId: guest.id },
+    });
+    await worker.get(PaymentNotices).send(p.id, notice);
+    const to = notice === 'capture_failed_host' ? host.id : guest.id;
+    const mine = pushes.sent.filter((s) => s.userId === to).map((s) => s.message);
+    return {
+      mine,
+      path: notice === 'capture_failed_host' ? `/e/${ev.slug}/manage` : `/e/${ev.slug}`,
+      title,
+      hostName,
+      guestName,
+    };
+  }
+
+  it.each(PAYMENT_NOTICES)(
+    'MOB-7: a paid-event %s push about an event with a sensitive tag has generic text and the event path',
+    async (notice) => {
+      const r = await paymentPushFor(notice, true);
+      expect(r.mine).toHaveLength(1);
+      const [m] = r.mine;
+      expect(m!.path).toBe(r.path);
+      expect(m!.title).toBe('Outpost');
+      const text = `${m!.title} ${m!.body}`;
+      for (const secret of [r.title, r.hostName, r.guestName]) expect(text).not.toContain(secret);
+    },
+  );
+
+  it.each(PAYMENT_NOTICES)(
+    'MOB-7: a paid-event %s push about an event without a sensitive tag keeps its full text',
+    async (notice) => {
+      const r = await paymentPushFor(notice, false);
+      expect(r.mine).toHaveLength(1);
+      const [m] = r.mine;
+      expect(m!.path).toBe(r.path);
+      expect(m!.title).not.toBe('Outpost');
+    },
+  );
 
   it('WRK-8: WebP is no longer accepted for upload', async () => {
     const p = await person('WebP Uploader');

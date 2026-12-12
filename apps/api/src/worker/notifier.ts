@@ -5,6 +5,7 @@ import { ENV, type Env } from '../config/env.js';
 import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
 import { eventEmail, plainEmail } from '../notifications/email-templates.js';
 import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
+import { eventHasSensitiveTag, genericEventPush } from '../notifications/push-text.js';
 import { t } from '@outpost/i18n';
 import {
   NotificationsService,
@@ -200,11 +201,19 @@ export class Notifier {
       }
       if (!(await this.wants(opts.userId, opts.pref))) return;
       const vars = { title: event.title, ...opts.bodyKeys[0]?.vars };
-      await this.push.send(opts.userId, {
-        title: t(opts.subjectKey, vars),
-        body: opts.bodyKeys[0] ? t(opts.bodyKeys[0].key, vars) : '',
-        path: `/e/${event.slug}`,
-      });
+      const path = `/e/${event.slug}`;
+      // A lock screen can be read by anyone: an event with a sensitive tag gets
+      // generic text, with the same path so a tap still opens it (MOB-7).
+      await this.push.send(
+        opts.userId,
+        (await eventHasSensitiveTag(this.prisma, event.id))
+          ? genericEventPush(path)
+          : {
+              title: t(opts.subjectKey, vars),
+              body: opts.bodyKeys[0] ? t(opts.bodyKeys[0].key, vars) : '',
+              path,
+            },
+      );
       if (opts.pushOnly) return;
       const place = await this.placeText(event, opts.withPlace);
       await this.email.send(
