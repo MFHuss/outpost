@@ -264,7 +264,9 @@ function PriceSection({
             {t('pay.priceHelp')}
           </Text>
           <FieldError className={errorText}>
-            {err('priceCents') ?? t('errors.event.priceMin')}
+            {Number.isNaN(cents)
+              ? t('errors.event.priceUnreadable')
+              : (err('priceCents') ?? t('errors.event.priceMin'))}
           </FieldError>
         </TextField>
       )}

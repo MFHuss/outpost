@@ -56,3 +56,16 @@ export function commitView(i: {
 export function stillFull(spots: { taken: number; max: number } | undefined): boolean {
   return !spots || spots.taken >= spots.max;
 }
+
+/**
+ * While the event is still open, a person who has committed is waiting to hear whether it
+ * happens, and that is when they find out whether they are charged: so the go/no-go time and
+ * the minimum stay on screen. Once the event is confirmed or over there is nothing to wait for.
+ */
+export function goNoGoNote(
+  eventStatus: string,
+  price: { goNoGoAt?: string | null },
+  minSpots: number,
+): { min: number; when: string } | null {
+  return eventStatus === 'open' && price.goNoGoAt ? { min: minSpots, when: price.goNoGoAt } : null;
+}

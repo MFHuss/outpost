@@ -200,7 +200,7 @@ export function toEventInput(
       errors[key] ??= issue.message;
     }
   }
-  // The web shows "at least $1" for a price it can't read.
-  if (priceUnreadable) errors.priceCents = 'errors.event.priceMin';
+  // Same as the web: a price it can't read is not a price, whatever its size.
+  if (priceUnreadable) errors.priceCents = 'errors.event.priceUnreadable';
   return { ok: false, errors };
 }

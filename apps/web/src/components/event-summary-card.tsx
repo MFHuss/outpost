@@ -2,6 +2,7 @@ import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { EventCard, type EventCardProps } from './event-card';
 import { eventDay } from '@/lib/format';
+import { isJoinableNow, showsNoChargeNotice } from '@/lib/event-status';
 
 type Summary = Schemas['EventSummaryDto'];
 
@@ -34,6 +35,8 @@ export function EventSummaryCard({ event }: { event: Summary }) {
         .slice(0, 3)
         .map((tag) => tag.label)}
       badge={badgeFor(event)}
+      closed={!isJoinableNow(event)}
+      chargeNotice={showsNoChargeNotice(event)}
       coverUrl={event.coverUrl}
       community={event.community?.name}
       friendsGoing={event.friendsGoing.map((p) => ({

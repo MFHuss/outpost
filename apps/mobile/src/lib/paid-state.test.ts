@@ -11,6 +11,7 @@ import {
   goingLine,
   joinAmountCents,
   historyLines,
+  goNoGoNote,
   paidKind,
   paidSpotsMode,
   previewState,
@@ -92,6 +93,18 @@ describe('paidKind', () => {
     expect(
       paidKind({ eventStatus: 'not_happening', joinable: false, mine: mine({ status: 'going' }) }),
     ).toBe('notHappening');
+  });
+
+  it('after a host cancel shows the money only, whatever the spot said before', () => {
+    for (const status of ['going', 'waitlisted', 'cancelled', 'none'] as const) {
+      expect(
+        paidKind({
+          eventStatus: 'cancelled_by_host',
+          joinable: false,
+          mine: mine({ status, paymentState: 'refund_pending', offerExpiresAt: null }),
+        }),
+      ).toBe('cancelled');
+    }
   });
 });
 
@@ -316,5 +329,15 @@ describe('webEventUrl', () => {
 
   it('gives no link for a local http origin', () => {
     expect(webEventUrl('http://localhost:3000', event)).toBeNull();
+  });
+});
+
+describe('goNoGoNote', () => {
+  const when = '2026-12-15T01:30:00Z';
+  it('keeps the decision time while the event is open, and only then', () => {
+    expect(goNoGoNote('open', { goNoGoAt: when }, 4)).toEqual({ min: 4, when });
+    expect(goNoGoNote('confirmed', { goNoGoAt: when }, 4)).toBeNull();
+    expect(goNoGoNote('cancelled_by_host', { goNoGoAt: when }, 4)).toBeNull();
+    expect(goNoGoNote('open', { goNoGoAt: null }, 4)).toBeNull();
   });
 });

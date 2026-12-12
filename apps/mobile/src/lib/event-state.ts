@@ -16,12 +16,36 @@ export type JoinPanelState =
   | { kind: 'join'; mode: 'open' | 'approval' }
   | { kind: 'none' };
 
+/** The host called it off, or go/no-go said no: nothing about it is still on offer. */
+export function isCalledOff(status: string): boolean {
+  return status === 'cancelled_by_host' || status === 'not_happening';
+}
+
+/** Whether a person can still take a spot or join the waitlist. Same rule as the web. */
+export function isJoinableNow(
+  event: { status: string; startsAt: string | Date },
+  now = new Date(),
+): boolean {
+  return (
+    (event.status === 'open' || event.status === 'confirmed') && new Date(event.startsAt) > now
+  );
+}
+
+/** "You won't be charged unless it happens" is only true while the event is open. */
+export function showsNoChargeNotice(
+  event: { status: string; startsAt: string | Date },
+  now = new Date(),
+): boolean {
+  return event.status === 'open' && isJoinableNow(event, now);
+}
+
 export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
   const live = event.status === 'open' || event.status === 'confirmed';
   const started = new Date(event.startsAt) <= now;
   const joinable = live && !started;
   const hosting = event.viewer.role === 'host';
   const status = event.viewer.participationStatus ?? null;
+  const calledOff = isCalledOff(event.status);
 
   const banner =
     event.status === 'cancelled_by_host'
@@ -37,6 +61,7 @@ export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
   let panel: JoinPanelState;
   if (hosting) panel = { kind: 'hosting' };
   else if (!signedIn) panel = joinable ? { kind: 'signInToJoin' } : { kind: 'none' };
+  else if (calledOff) panel = { kind: 'none' };
   else if (status === 'going') panel = { kind: 'going' };
   else if (!joinable) panel = { kind: 'none' };
   else if (status === 'requested') panel = { kind: 'requested' };
@@ -49,6 +74,7 @@ export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
     started,
     joinable,
     hosting,
+    calledOff,
     banner,
     panel,
     quietCount: Math.max(event.going.count - event.going.named.length, 0),
@@ -59,17 +85,20 @@ export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
 export function spotsStatus(
   spots: { taken: number; min: number; max: number },
   mode: 'threshold' | 'free' = 'free',
+  closed = false,
 ) {
   const needed = Math.max(spots.min - spots.taken, 0);
   const full = spots.taken >= spots.max;
-  const happening = mode === 'threshold' && needed === 0;
-  const status = full
-    ? t('event.full')
-    : mode === 'free'
-      ? t('event.spotsLeft', { count: spots.max - spots.taken })
-      : happening
-        ? t('event.happening')
-        : t('event.needed', { count: needed });
+  const happening = !closed && mode === 'threshold' && needed === 0;
+  const status = closed
+    ? ''
+    : full
+      ? t('event.full')
+      : mode === 'free'
+        ? t('event.spotsLeft', { count: spots.max - spots.taken })
+        : happening
+          ? t('event.happening')
+          : t('event.needed', { count: needed });
   return {
     label: t('event.spots', { count: spots.taken, max: spots.max }),
     status,
@@ -120,7 +149,7 @@ export function socialState(event: Detail, signedIn: boolean, now = new Date()) 
   const joinable = live && !started;
   const hosting = event.viewer.role === 'host';
   const status = event.viewer.participationStatus ?? null;
-  const going = status === 'going';
+  const going = status === 'going' && !isCalledOff(event.status);
   const ended =
     event.status === 'completed' ||
     event.status === 'paid_out' ||

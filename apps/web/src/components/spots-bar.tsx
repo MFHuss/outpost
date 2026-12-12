@@ -15,6 +15,8 @@ export interface SpotsBarProps {
   mode?: 'threshold' | 'free';
   /** Tear the next tab off now. Defaults to the surrounding <TearOffProvider>. */
   tearing?: boolean;
+  /** No longer open to joining (over, called off, started): no "Full" or "N left" line. */
+  closed?: boolean;
 }
 
 /** Up to this many spots show as tear-off tabs; bigger events get a bar. */
@@ -41,20 +43,29 @@ export const useTearOff = () => useContext(TearOff);
  * leaves a stub, and a full flyer has no tabs left. The copy says it plainly
  * ("6 of 8 in, it happens if 2 more join"), never as a percentage.
  */
-export function SpotsBar({ taken, min, max, mode = 'threshold', tearing }: SpotsBarProps) {
+export function SpotsBar({
+  taken,
+  min,
+  max,
+  mode = 'threshold',
+  tearing,
+  closed = false,
+}: SpotsBarProps) {
   const context = useTearOff();
   const tearNow = (tearing ?? context.tearing) && taken < max;
   const needed = Math.max(min - taken, 0);
   const full = taken >= max;
-  const happening = mode === 'threshold' && needed === 0;
+  const happening = !closed && mode === 'threshold' && needed === 0;
   const minPercent = (min / max) * 100;
-  const status = full
-    ? t('event.full')
-    : mode === 'free'
-      ? t('event.spotsLeft', { count: max - taken })
-      : happening
-        ? t('event.happening')
-        : t('event.needed', { count: needed });
+  const status = closed
+    ? ''
+    : full
+      ? t('event.full')
+      : mode === 'free'
+        ? t('event.spotsLeft', { count: max - taken })
+        : happening
+          ? t('event.happening')
+          : t('event.needed', { count: needed });
 
   return (
     <Meter value={taken} minValue={0} maxValue={max} className="flex w-full flex-col gap-2">

@@ -222,6 +222,7 @@
       "privateArea": "Pick the neighbourhood or a nearby landmark.",
       "privateNoRepeat": "An event at a private address can't repeat.",
       "priceMin": "A paid spot costs at least $1.",
+      "priceUnreadable": "That is not a price. Type dollars, like 15 or 15.50.",
       "priceMax": "The most a spot can cost is $1,000.",
       "goNoGo": "Pick a decision time between 2 hours and 14 days before the start.",
       "paidNoRepeat": "Paid events can't repeat yet. Make one event at a time.",
