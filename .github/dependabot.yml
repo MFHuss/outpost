@@ -41,6 +41,9 @@ updates:
       - dependency-name: 'react-native-*'
       - dependency-name: '@react-native/*'
       - dependency-name: '@react-native-community/*'
+      # Pinned by the Expo SDK too (bundledNativeModules.json). 0.86 needs
+      # Expo SDK 58 and React Native 0.87.
+      - dependency-name: '@stripe/stripe-react-native'
 
   # Base images in the API Dockerfile.
   # The Node release there is pinned together with .nvmrc and the time zone
