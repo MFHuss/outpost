@@ -399,8 +399,8 @@ variable "app_secrets" {
     consumers   = list(string)
   }))
   # None until a milestone needs one: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET
-  # arrive in M3, SENTRY_DSN when Sentry is set up, EXPO_ACCESS_TOKEN (worker)
-  # if push security is turned on in Expo. An empty secret stops tasks from
+  # arrive in M3, SENTRY_DSN when Sentry is set up, EXPO_ACCESS_TOKEN (api and
+  # worker; required in staging and prod, declared by those two envs). An empty secret stops tasks from
   # starting, so don't declare one before its value exists.
   default = {}
 

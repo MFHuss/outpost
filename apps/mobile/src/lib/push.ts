@@ -6,6 +6,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { registerPushToken, unregisterPushToken } from './api';
 import { config } from './config';
+import { tokenRemoved, unregisterWithRetry, type PushTokenResult } from './push-unregister';
 import { t } from '@outpost/i18n';
 
 export type PermissionState = 'granted' | 'denied' | 'undetermined';
@@ -80,12 +81,36 @@ export async function registerIfPermitted(): Promise<void> {
   logged(await register());
 }
 
-/** Before sign-out, so this phone stops getting someone else's notifications. */
-export async function unregisterThisDevice(): Promise<void> {
+/**
+ * Before sign-out, so this phone stops getting someone else's notifications. Tries the
+ * API a few times and keeps the stored token when it cannot be removed. A suspended
+ * account is refused by the API on every request, so this returns without throwing and
+ * the caller carries on with the Cognito revoke and the local clear. The notifier sends
+ * nothing to a non-active user, which covers the API side.
+ */
+export async function unregisterThisDevice(): Promise<PushTokenResult> {
   const token = await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
-  if (!token) return;
-  await unregisterPushToken(token);
-  await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
+  if (!token) return 'ok';
+  const result = await unregisterWithRetry(() => unregisterPushToken(token), {
+    attempts: 3,
+    delayMs: 500,
+  });
+  if (tokenRemoved(result)) await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
+  return result;
+}
+
+/**
+ * Runs on every session end (sign-out, a refused token, a failed refresh). Asks the
+ * push service to drop this device's registration, so that when the API still holds
+ * the token the next send gets DeviceNotRegistered and the worker deletes the row.
+ * Whether Expo reports it that way is UNVERIFIED. The next sign-in registers again.
+ */
+export async function stopDeviceSide(): Promise<void> {
+  try {
+    await Notifications.unregisterForNotificationsAsync();
+  } catch (e) {
+    console.warn('Could not stop push on this device', e);
+  }
 }
 
 function logged(result: PushSetup): PushSetup {

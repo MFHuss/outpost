@@ -643,6 +643,8 @@
     "account": "Account",
     "email": "Email",
     "pushTitle": "Phone notifications",
+    "signOutPushFailed": "We couldn't turn off notifications for this phone. Try again, or sign out anyway. Until they're off, this phone may still get your notifications.",
+    "signOutAnyway": "Sign out anyway",
     "pushOn": "On for this phone.",
     "pushOff": "Off for this phone.",
     "pushOpenSettings": "Open phone settings",
@@ -665,7 +667,16 @@
     "cancel": "Cancel"
   },
   "push": {
-    "channelName": "Your plans"
+    "channelName": "Your plans",
+    "genericTitle": "Outpost",
+    "genericEventBody": "You have an update about an event."
+  },
+  "suspended": {
+    "title": "Your account is suspended",
+    "body": "You can't use Outpost while your account is suspended.",
+    "guidelines": "Read the community guidelines",
+    "appeal": "To appeal, email {{email}}.",
+    "signOut": "Sign out"
   },
   "photo": {
     "add": "Add a photo",

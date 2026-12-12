@@ -61,7 +61,7 @@ const schema = z
     EMAIL_FROM: optional,
     /** Where report alerts go (the founder's inbox until there's a moderation team). */
     OPS_EMAIL: optional,
-    /** Optional: Expo push access token, if push security is turned on for the project. */
+    /** Expo push access token. Required when APP_ENV is staging or prod; optional elsewhere. */
     EXPO_ACCESS_TOKEN: optional,
     /** Google Places (venue search). Unset: search covers venues already in the database. */
     GOOGLE_MAPS_API_KEY: optional,
@@ -129,6 +129,11 @@ const schema = z
     }
     if (env.AUTH_MODE === 'cognito' && (!env.COGNITO_USER_POOL_ID || !env.COGNITO_CLIENT_ID)) {
       fail('COGNITO_USER_POOL_ID and COGNITO_CLIENT_ID are required when AUTH_MODE=cognito');
+    }
+    // Without the token, anyone who learns a device's push token can send it pushes
+    // that look like Outpost's (mobile review MOB-9).
+    if ((env.APP_ENV === 'staging' || env.APP_ENV === 'prod') && !env.EXPO_ACCESS_TOKEN) {
+      fail('EXPO_ACCESS_TOKEN is required when APP_ENV is staging or prod');
     }
     if (env.MEDIA_MODERATION === 'none' && env.APP_ENV !== 'local') {
       fail('MEDIA_MODERATION=none is only allowed when APP_ENV=local');

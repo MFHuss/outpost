@@ -141,6 +141,7 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
   - unit tests cover the error-to-screen helper (including that `account_deleted` and network errors do not show the suspended screen) and the unregister decision;
   - the screen has been checked once on a development build, with and without `EXPO_PUBLIC_SUPPORT_EMAIL`.
   - Rows: CC6.1, CC6.2, C1.1.
+- **Status (2026-12-11):** code and unit tests done. Not run on a device or simulator, so the development-build check above is still open. Push unregister retries three times (not on a 401 or 403 refusal), keeps the stored token when it fails, and `stopDeviceSide()` runs on every session end. On the settings screen a failed unregister keeps the session and offers "Try again" or "Sign out anyway"; a refusal goes straight through, so the suspended screen's sign-out never stops at that prompt. **Code done 2026-12-11; open until the device check.**
 
 ### SOC-APP-22 (P1): Mobile release build guard rails
 - **Why:** mobile review MOB-5, MOB-10, MOB-11 and MOB-13. A release build silently falls back to local auth and accepts an `http://` API URL; permissions and backup rules are plugin defaults; raw error objects go to the system log; Keychain items are not limited to this device.
@@ -168,6 +169,7 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
   - a config test shows the token is required in staging and prod;
   - the screen cover has been checked on a development build.
   - Rows: CC6.7, C1.1, P4.1.
+- **Status (2026-12-11):** code and tests done. Every push that names an event is composed in `Notifier.notify()` (including `invited`, `community_event` and `after_event`, which go through `notify()` with `pushOnly`, not `notifyPlain()`); `notifyPlain()` pushes name no event. The helper is `apps/api/src/notifications/push-text.ts`. Tests: `apps/api/test/worker.e2e-spec.ts` (ten push kinds, with and without a sensitive tag) and `apps/api/src/config/env.spec.ts`. The paid-event kinds from the payments PRs need the same rule when they land. The private interests card uses `expo-screen-capture` (Android capture block, iOS switcher blur). Not run on a device or simulator, so the cover check is open, and `EXPO_ACCESS_TOKEN` still has to be declared in `app_secrets` (api and worker) before the first staging or prod apply, and Expo's push security turned on when the project exists. **Code done 2026-12-11; open until the device check and the Expo setup.**
 
 ## Infrastructure and CI tickets
 

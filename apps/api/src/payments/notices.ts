@@ -4,6 +4,7 @@ import { ENV, type Env } from '../config/env.js';
 import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
 import { eventEmail } from '../notifications/email-templates.js';
 import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
+import { eventHasSensitiveTag, genericEventPush } from '../notifications/push-text.js';
 import {
   NotificationsService,
   type NotificationKind,
@@ -159,11 +160,16 @@ export class PaymentNotices {
       startsAt: event.startsAt.toISOString(),
       personName: copy.to === 'host' ? vars.name : undefined,
     });
-    await this.push.send(userId, {
-      title: t(copy.subject, vars),
-      body: t(copy.body, vars),
-      path: copy.path(event.slug),
-    });
+    // A lock screen can be read by anyone: an event with a sensitive tag gets generic
+    // text, with the same path so a tap still opens it (MOB-7, OQ-15). The inbox row
+    // and the email keep the full text.
+    const path = copy.path(event.slug);
+    await this.push.send(
+      userId,
+      (await eventHasSensitiveTag(this.prisma, event.id))
+        ? genericEventPush(path)
+        : { title: t(copy.subject, vars), body: t(copy.body, vars), path },
+    );
     await this.email.send(
       eventEmail({
         to: user.email,
