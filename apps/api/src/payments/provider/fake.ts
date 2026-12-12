@@ -223,6 +223,24 @@ export class FakePaymentProvider implements PaymentProvider {
     return this.view(pi);
   }
 
+  /**
+   * The intent goes through after we had given up on it: confirmed again from
+   * the client after it failed, or a success the provider reports for an
+   * intent we cancelled. Whether Stripe allows either is UNVERIFIED; the
+   * engine must be safe both ways. A hold waits for capture, a charge settles.
+   */
+  confirmAgain(paymentIntentId: string): PaymentIntentResult {
+    const pi = this.pi(paymentIntentId);
+    pi.failureCode = undefined;
+    if (pi.captureMethod === 'manual') {
+      pi.status = 'requires_capture';
+      this.emit('payment_intent.amount_capturable_updated', this.piObject(pi));
+    } else {
+      this.settle(pi);
+    }
+    return this.view(pi);
+  }
+
   /** Lets a hold lapse, as Stripe does after capture_before. */
   expireHold(paymentIntentId: string) {
     const pi = this.pi(paymentIntentId);

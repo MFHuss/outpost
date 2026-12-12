@@ -14,14 +14,17 @@ export const SWEEP_LIMIT = 50;
 export interface SweepResult {
   inFlight: number;
   recovered: number;
+  /** `sending` rows dropped as not found a day ago, asked about once more. */
+  rechecked: number;
   errors: number;
 }
 
 /**
  * Settles transfers the queue lost track of (ADR 0048): a `pending` or
  * `sending` row older than a call can take, a `reversing` row whose answer was
- * never recorded, and a paid transfer on a cancelled event with no reversal
- * decided (its message went to the dead-letter queue). Each goes back through
+ * never recorded, a paid transfer on a cancelled event with no reversal
+ * decided (its message went to the dead-letter queue), and, once, a day
+ * later, a `sending` row dropped because the provider's list did not show it. Each goes back through
  * the same code the queue uses, which asks the provider before calling it
  * again, so a sweep racing a redelivered message is harmless.
  *
@@ -60,9 +63,9 @@ export class TransferSweeper implements OnApplicationBootstrap {
   }
 
   async sweep(now = new Date()): Promise<SweepResult> {
-    const result: SweepResult = { inFlight: 0, recovered: 0, errors: 0 };
+    const result: SweepResult = { inFlight: 0, recovered: 0, rechecked: 0, errors: 0 };
     if (!this.provider) return result;
-    const { inFlight, toRecover } = await this.payouts.stuck(SWEEP_LIMIT, now);
+    const { inFlight, toRecover, unseen } = await this.payouts.stuck(SWEEP_LIMIT, now);
     const each = async (ids: string[], work: (id: string) => Promise<void>) => {
       let done = 0;
       for (const id of ids) {
@@ -78,7 +81,8 @@ export class TransferSweeper implements OnApplicationBootstrap {
     };
     result.inFlight = await each(inFlight, (id) => this.payouts.settleStuck(id));
     result.recovered = await each(toRecover, (id) => this.payouts.recover(id));
-    if (inFlight.length || toRecover.length) {
+    result.rechecked = await each(unseen, (id) => this.payouts.recheckUnseen(id));
+    if (inFlight.length || toRecover.length || unseen.length) {
       this.logger.warn({ ...result }, 'payout_transfer_sweep');
     }
     return result;

@@ -1308,6 +1308,10 @@ model Transfer {
   /// The reversal decided after a cancel, capped at the event's open debt (ADR 0048).
   /// Null until decided; 0 when nothing was left to take back.
   reversalCents      Int?           @map("reversal_cents")
+  /// Set when a `sending` row is dropped (`failed`) because the provider had no record
+  /// of it: its list may have lagged. The sweeper asks once more after 24 hours and
+  /// clears it if there is still nothing (ADR 0048).
+  failedUnseenAt     DateTime?      @map("failed_unseen_at") @db.Timestamptz(6)
   currency           String         @default("CAD") @db.Char(3)
   status             TransferStatus @default(pending)
   createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
