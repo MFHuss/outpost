@@ -61,6 +61,15 @@ export class EventInputDto {
   @ApiPropertyOptional({ format: 'uuid', nullable: true, type: String }) coverMediaId?:
     string | null;
   @ApiPropertyOptional() guestsCanInvite?: boolean;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: 300,
+    example: 'https://chat.whatsapp.com/Fk3Lq9ZpX2r8',
+    description:
+      'After-event group chat link (ADR 0047): https on a WhatsApp, Discord, Telegram or Signal invite host. Empty or null clears it.',
+  })
+  chatLink?: string | null;
 }
 
 export class EventUpdateDto {
@@ -80,6 +89,20 @@ export class EventUpdateDto {
   @ApiPropertyOptional({ format: 'uuid', nullable: true, type: String }) coverMediaId?:
     string | null;
   @ApiPropertyOptional() guestsCanInvite?: boolean;
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 300 })
+  chatLink?: string | null;
+}
+
+export class EventChatLinkDto {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    maxLength: 300,
+    example: 'https://chat.whatsapp.com/Fk3Lq9ZpX2r8',
+    description:
+      'After-event group chat link (ADR 0047): https on a WhatsApp, Discord, Telegram or Signal invite host. Empty or null clears it.',
+  })
+  chatLink!: string | null;
 }
 
 export class CancelEventDto {
@@ -254,6 +277,13 @@ export class EventDetailDto extends EventSummaryDto {
   })
   attendanceVisibility!: 'friends' | 'quiet' | 'public' | null;
   @ApiPropertyOptional({ type: String, nullable: true, format: 'uuid' }) seriesId!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'The after-event group chat link (ADR 0047). Null unless the viewer is a host, or attended and the event has ended.',
+  })
+  chatLink!: string | null;
   @ApiProperty({ enum: ['none', 'weekly', 'biweekly'] }) repeat!: 'none' | 'weekly' | 'biweekly';
 }
 

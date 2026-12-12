@@ -1,5 +1,7 @@
 export * from './age.js';
 export * from './calgary.js';
+export * from './chat-links.js';
+export * from './share.js';
 export * from './events.js';
 export * from './onboarding.js';
 export * from './profile.js';

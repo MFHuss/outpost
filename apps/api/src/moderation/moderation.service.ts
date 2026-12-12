@@ -17,6 +17,7 @@ import { JobScheduler } from '../platform/jobs.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidEvents } from '../payments/paid-events.js';
 import { lockEvents } from '../events/event-locks.js';
+import { chatLinksOf } from '../events/event-view.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { MediaUrls } from '../media/media.js';
 import { MediaPurgeQueue } from '../media/purge.js';
@@ -126,6 +127,8 @@ export class ModerationService {
           label: e?.title ?? 'Deleted event',
           status: e?.status ?? 'deleted',
           link: e ? `/e/${e.slug}` : null,
+          // Moderators only (this view): a report may be about the group chat link.
+          chatLink: e?.chatLink ?? null,
         };
       }
       case 'community': {
@@ -304,6 +307,13 @@ export class ModerationService {
       await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`;
       const e = await tx.event.findUnique({ where: { id } });
       await this.purgeCover(tx, e?.coverMediaId ?? null, { eventId: id });
+      // The chat link goes whatever the status, past events included (ADR 0047).
+      if (e?.chatLink) {
+        await tx.event.update({
+          where: { id },
+          data: { chatLink: null, chatLinkSetByUserId: null },
+        });
+      }
       if (e && ['open', 'confirmed', 'draft'].includes(e.status)) {
         // Holds released, charges dealt with, as when the host cancels.
         if (e.status !== 'draft') await this.paid.onCancelled(tx, e);
@@ -377,14 +387,25 @@ export class ModerationService {
       startsAt: { gt: new Date() },
     };
     const candidates = await tx.event.findMany({ where, select: { id: true } });
+    // Every chat link on an event they host, and every link they set on anyone's
+    // event (as a co-host), past and running events included: it points into their
+    // group (ADR 0047). A plain read here; the rows are locked below.
+    const chatLinked = chatLinksOf(userId);
+    const linked = await tx.event.findMany({ where: chatLinked, select: { id: true } });
     // Events first, by id, then the user row: the order account deletion takes,
-    // so the two cannot deadlock. Read again under the lock: an event the worker
-    // completed in between is not cancelled (its early payout would be reversed
-    // with nobody refunded).
-    const locked = await lockEvents(
-      tx,
-      candidates.map((c) => c.id),
-    );
+    // so the two cannot deadlock. Nothing above locks an event. Read again under the
+    // lock: an event the worker completed in between is not cancelled (its early
+    // payout would be reversed with nobody refunded).
+    const locked = await lockEvents(tx, [
+      ...candidates.map((c) => c.id),
+      ...linked.map((c) => c.id),
+    ]);
+    // Lifting the suspension does not bring a link back. A link set after the read
+    // above is not cleared, but attendees never see it: its setter is not active.
+    await tx.event.updateMany({
+      where: { ...chatLinked, id: { in: [...locked.keys()] } },
+      data: { chatLink: null, chatLinkSetByUserId: null },
+    });
     const upcoming = await tx.event.findMany({
       where: { ...where, id: { in: [...locked.keys()] } },
       orderBy: { id: 'asc' },
@@ -403,6 +424,8 @@ export class ModerationService {
           status: 'cancelled_by_host',
           cancelledAt: new Date(),
           cancelReason: 'The host is no longer available.',
+          chatLink: null,
+          chatLinkSetByUserId: null,
         },
       });
       // A private address goes with the event, as when the host cancels (ADR 0023).

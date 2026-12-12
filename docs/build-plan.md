@@ -84,6 +84,8 @@
 - [x] Private identity interests with consent, encrypted per field (1.8, [ADR 0008](adr/0008-identity-tags-and-sensitive-data.md)); privacy settings (9.2)
 - [x] The M4 database migration and end-to-end tests run in CI (since 2026-12-06, see the note at the top of this section)
 
+- [x] Messaging integrations, phase 1 (2026-12-11, [ADR 0047](adr/0047-links-first-messaging-integrations.md), [spec](product/messaging-platform-integrations.md#phase-1-build-spec)): an after-event group chat link on events, shown only to people who attended once it ends; a link type registry (WhatsApp, Discord, Telegram, Signal) checking event and community chat links; Telegram share and "Share this week". Manual checks on real phones are still open (see the spec).
+
 **M5 Beta hardening (safety set)**
 - [x] Reports (10.1) with priority for hate and safety, admin console (11.6) with moderation actions, audited user lookup, tag requests; roles granted from the command line ([ADR 0019](adr/0019-reports-moderation-and-account-deletion.md), proposed)
 - [x] Load test scripts (k6) with a manual `load-test` workflow ([load-tests/](../load-tests/README.md))

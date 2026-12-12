@@ -6,6 +6,7 @@ import { CurrentIdentity, CurrentUser } from '../auth/decorators.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import { lockEvents } from '../events/event-locks.js';
+import { chatLinksOf } from '../events/event-view.js';
 import type { User } from '../generated/prisma/client.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -29,6 +30,7 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'user_interests.user_id',
     'event_series.host_user_id',
     'event_cohosts.user_id',
+    'events.chat_link_set_by_user_id',
     'participations.invited_by_user_id',
     'notifications.user_id',
     'notification_deliveries.user_id',
@@ -135,9 +137,16 @@ export class AccountService {
         },
         select: { eventId: true },
       });
+      // And every event with a chat link that is theirs (hosted, or set by them as a
+      // co-host), past ones included: those links are cleared below (ADR 0047).
+      const linked = await tx.event.findMany({
+        where: chatLinksOf(user.id),
+        select: { id: true },
+      });
       const locked = await lockEvents(tx, [
         ...candidates.map((c) => c.id),
         ...spots.map((s) => s.eventId),
+        ...linked.map((l) => l.id),
       ]);
       const hosted = await tx.event.findMany({
         where: {
@@ -173,6 +182,13 @@ export class AccountService {
 
       // Private addresses go for every event they hosted, past ones included (ADR 0019).
       await tx.eventPrivatePlace.deleteMany({ where: { event: { hostUserId: user.id } } });
+      // So do their after-event chat links (ADR 0047): on events they host, and the
+      // ones they set as a co-host. Only rows locked above; a link set since is not
+      // shown to anyone but the hosts, because its setter's account is not active.
+      await tx.event.updateMany({
+        where: { ...chatLinksOf(user.id), id: { in: [...locked.keys()] } },
+        data: { chatLink: null, chatLinkSetByUserId: null },
+      });
 
       // Recurring series stop for good: no more occurrences, and the template (their
       // words) goes. Past occurrences stay as plain events.

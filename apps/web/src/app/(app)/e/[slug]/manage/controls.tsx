@@ -1,7 +1,16 @@
 'use client';
 
 import { useActionState, useState, useTransition } from 'react';
-import { Form, Input, Label, NumberField, TextArea, TextField } from 'react-aria-components';
+import {
+  FieldError,
+  Form,
+  Input,
+  Label,
+  NumberField,
+  Text,
+  TextArea,
+  TextField,
+} from 'react-aria-components';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import {
@@ -9,6 +18,7 @@ import {
   EVENT_SPOTS_MAX,
   EVENT_TAGS_MAX,
   EVENT_TITLE_MAX,
+  CHAT_LINK_MAX,
 } from '@outpost/validation';
 import { Button } from '@/components/button';
 import { FormError } from '@/components/fields';
@@ -20,6 +30,7 @@ import {
   decideRequest,
   publishEvent,
   rotateInviteLink,
+  setChatLink,
   setSeriesPaused,
   updateSeries,
   type ActionState,
@@ -97,6 +108,70 @@ export function InviteLink({ eventId, slug, url }: { eventId: string; slug: stri
         </Button>
       </div>
     </div>
+  );
+}
+
+/** ADR 0047: the host's after-event group chat link, before or after the event. */
+export function ChatLinkForm({
+  eventId,
+  slug,
+  current,
+}: {
+  eventId: string;
+  slug: string;
+  current: string | null;
+}) {
+  const [state, action, pending] = useActionState(setChatLink.bind(null, { eventId, slug }), {});
+  const [value, setValue] = useState(current ?? '');
+  return (
+    <Form action={action} className="flex flex-col gap-3">
+      <TextField
+        name="chatLink"
+        type="url"
+        value={value}
+        onChange={setValue}
+        maxLength={CHAT_LINK_MAX}
+        isInvalid={!!state.error}
+        className="flex flex-col gap-1.5"
+      >
+        <Label className="text-sm font-semibold text-text">{t('chatLink.hostLabel')}</Label>
+        <Input
+          placeholder="https://chat.whatsapp.com/…"
+          className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
+        />
+        <Text slot="description" className="flex flex-col gap-1 text-sm text-text-muted">
+          <span>{t('chatLink.hostWho')}</span>
+          <span className="font-semibold text-text">{t('chatLink.hostPhones')}</span>
+          <span>{t('chatLink.hostHelp')}</span>
+          <span>{t('chatLink.hostForwarded')}</span>
+        </Text>
+        <FieldError className="text-sm font-medium text-danger">
+          {state.error ? tDynamic(state.error) : null}
+        </FieldError>
+      </TextField>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" name="intent" value="save" isDisabled={pending}>
+          {t('chatLink.save')}
+        </Button>
+        {current && (
+          <Button
+            type="submit"
+            name="intent"
+            value="remove"
+            tone="quiet"
+            isDisabled={pending}
+            onPress={() => setValue('')}
+          >
+            {t('chatLink.remove')}
+          </Button>
+        )}
+        {state.done && !pending && (
+          <span role="status" className="text-sm font-semibold text-success">
+            {t('chatLink.saved')}
+          </span>
+        )}
+      </div>
+    </Form>
   );
 }
 

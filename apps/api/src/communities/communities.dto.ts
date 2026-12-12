@@ -61,8 +61,18 @@ export class AnnouncementDto {
 /** Screen 6.1. */
 export class CommunityDetailDto extends CommunitySummaryDto {
   @ApiProperty({ enum: LIST }) memberListVisibility!: (typeof LIST)[number];
-  @ApiPropertyOptional({ type: String, nullable: true, description: 'Members only.' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description:
+      'Members only, and only a link the registry accepts. Hosts get the stored link either way.',
+  })
   chatLink!: string | null;
+  @ApiProperty({
+    description:
+      'Hosts only: the stored chat link is on a host outside the registry, so members do not see it (ADR 0047).',
+  })
+  chatLinkHidden!: boolean;
   @ApiProperty({ type: [PersonDto] }) hosts!: PersonDto[];
   @ApiProperty({
     type: [PersonDto],

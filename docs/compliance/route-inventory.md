@@ -129,6 +129,7 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 | `POST /v1/series/:id/resume` | signed in (active account) |
 | `POST /v1/tag-requests` | signed in (active account) |
 | `POST /v1/venues` | signed in (active account) |
+| `PUT /v1/events/:id/chat-link` | signed in (active account) |
 | `PUT /v1/events/:id/feedback` | signed in (active account) |
 | `PUT /v1/me/interests` | signed in (active account) |
 | `PUT /v1/me/open-to-plans` | signed in (active account) |

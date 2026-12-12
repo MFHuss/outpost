@@ -12,6 +12,7 @@ import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
 import { getEvent } from '../data';
 import {
   CancelEvent,
+  ChatLinkForm,
   InviteLink,
   PublishButton,
   RequestActions,
@@ -110,6 +111,13 @@ export default async function ManagePage({
         <section className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
           <SpotsBar {...event.spots} mode="free" />
           <ShareButtons url={shareUrl} title={event.title} />
+        </section>
+      )}
+
+      {event.status !== 'cancelled_by_host' && event.status !== 'not_happening' && (
+        <section className="flex flex-col gap-2">
+          <SectionHeading>{t('chatLink.hostTitle')}</SectionHeading>
+          <ChatLinkForm {...ids} current={event.chatLink} />
         </section>
       )}
 

@@ -11,6 +11,7 @@ import {
 import { t } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
 import { Paper, Polaroid, SectionHeading } from '@/components/board';
+import { ChatLinkButton } from '@/components/chat-link';
 import { chipStyles } from '@/components/chip-styles';
 import { LinkButton } from '@/components/link-button';
 import { EventLocationMap } from '@/components/map/event-location-map';
@@ -353,6 +354,13 @@ export default async function EventPage({ params, searchParams }: Props) {
       </TearOffProvider>
 
       {peopleAtEvent && <AfterEvent slug={event.slug} data={peopleAtEvent} />}
+
+      {/* ADR 0047: the API returns the link only to the hosts and, after the event, to people who attended. */}
+      {event.chatLink && (
+        <section className="flex flex-col gap-3">
+          <ChatLinkButton link={event.chatLink} host={hosting} />
+        </section>
+      )}
 
       {event.description && (
         <section className="flex flex-col gap-3">

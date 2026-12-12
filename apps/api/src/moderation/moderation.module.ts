@@ -55,6 +55,13 @@ class ReportTargetDto {
   @ApiProperty() label!: string;
   @ApiProperty() status!: string;
   @ApiPropertyOptional({ type: String, nullable: true }) link!: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description:
+      'Events only: the group chat link, for moderators handling a report about it (ADR 0047). Not shown anywhere else outside the attendee rule.',
+  })
+  chatLink?: string | null;
 }
 class ReportItemDto {
   @ApiProperty({ format: 'uuid' }) id!: string;

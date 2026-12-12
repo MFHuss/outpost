@@ -7,13 +7,13 @@ import {
   MapPin,
   ShareNetwork,
   UsersThree,
-  WhatsappLogo,
 } from 'phosphor-react-native';
 import { Linking, Pressable, Share, StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
 import { PersonChip } from '@/components/avatar';
 import { AfterEvent } from '@/components/after-event';
 import { Button } from '@/components/button';
+import { ChatLinkButton, MessagingShareButtons } from '@/components/chat-link';
 import { SectionTitle } from '@/components/card';
 import { GoQuietly } from '@/components/go-quietly';
 import { InvitePanel } from '@/components/invite-panel';
@@ -214,6 +214,8 @@ export default function EventPage() {
       </TearOffProvider>
 
       {social.wasThere && <AfterEvent eventId={event.id} />}
+      {/* ADR 0047: the API returns it only to the hosts and, after the event, to people who attended. */}
+      {event.chatLink ? <ChatLinkButton link={event.chatLink} host={s.hosting} /> : null}
 
       {event.description ? (
         <View style={styles.section}>
@@ -277,16 +279,7 @@ export default function EventPage() {
                 })
               }
             />
-            <Button
-              tone="secondary"
-              label={t('event.shareWhatsApp')}
-              icon={<WhatsappLogo size={20} color={colors.text} />}
-              onPress={() =>
-                void Linking.openURL(
-                  `https://wa.me/?text=${encodeURIComponent(`${shareText} ${shareUrl}`)}`,
-                )
-              }
-            />
+            <MessagingShareButtons text={shareText} url={shareUrl} />
           </View>
         </View>
       )}
