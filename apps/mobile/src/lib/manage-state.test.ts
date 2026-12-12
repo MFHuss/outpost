@@ -4,6 +4,7 @@ import {
   cancelView,
   goNoGoLine,
   impactLine,
+  impactQueryFor,
   isPrimaryHost,
   payoutRows,
   safeErrorCode,
@@ -51,6 +52,20 @@ describe('cancel view', () => {
       expect(v.impact.key).toBe('pay.cancelImpact');
       expect(v.impact.values).toEqual({ refunded: 2, amount: '$31.50', released: 1 });
     }
+  });
+  it('does not trust an impact fetched before this open, or while it refetches', () => {
+    const q = {
+      data: impact,
+      isError: false,
+      isFetching: false,
+      dataUpdatedAt: 1000,
+      openedAt: 2000,
+    };
+    expect(impactQueryFor(q).status).toBe('pending'); // reopened: the old figure
+    expect(impactQueryFor({ ...q, isFetching: true, dataUpdatedAt: 3000 }).status).toBe('pending');
+    expect(impactQueryFor({ ...q, dataUpdatedAt: 2000 }).status).toBe('success');
+    expect(impactQueryFor({ ...q, data: undefined, dataUpdatedAt: 0 }).status).toBe('pending');
+    expect(impactQueryFor({ ...q, isError: true }).status).toBe('error');
   });
   it('says nobody was charged when nothing is refunded', () => {
     expect(impactLine({ refunded: 0, refundCents: 0, released: 2 }).key).toBe(

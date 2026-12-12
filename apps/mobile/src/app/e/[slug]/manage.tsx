@@ -19,6 +19,7 @@ import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
 import { useCancelEvent, useCancelImpact, useManage } from '@/lib/manage';
 import {
   cancelView,
+  impactQueryFor,
   goNoGoLine,
   isLive,
   isPrimaryHost,
@@ -271,6 +272,8 @@ function CancelEvent({
   onDone: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // When the card was last opened: an impact fetched before that is old and cannot enable Confirm.
+  const [openedAt, setOpenedAt] = useState(0);
   const [reason, setReason] = useState('');
   const live = isLive(status);
   const impact = useCancelImpact(eventId, open && live && paid && primaryHost);
@@ -280,17 +283,22 @@ function CancelEvent({
     paid,
     primaryHost,
     going,
-    impact: impact.isError
-      ? { status: 'error' }
-      : impact.data
-        ? { status: 'success', data: impact.data }
-        : { status: 'pending' },
+    impact: impactQueryFor({ ...impact, openedAt }),
   });
 
   if (view.kind === 'none') return null;
   if (view.kind === 'hostOnly') return <Text tone="muted">{t('manage.cancelHostOnly')}</Text>;
   if (!open) {
-    return <Button tone="quiet" label={t('manage.cancelEvent')} onPress={() => setOpen(true)} />;
+    return (
+      <Button
+        tone="quiet"
+        label={t('manage.cancelEvent')}
+        onPress={() => {
+          setOpenedAt(Date.now());
+          setOpen(true);
+        }}
+      />
+    );
   }
   const people = view.kind === 'free' || view.kind === 'paid' ? view.going : 0;
   return (

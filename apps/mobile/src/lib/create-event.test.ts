@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   centsFrom,
+  paymentsKnown,
+  payoutsUrl,
   emptyDraft,
   feeCents,
   goNoGoHours,
@@ -74,6 +76,61 @@ describe('paid create', () => {
     expect(centsFrom('1,000')).toBe(100_000);
     expect(centsFrom('abc')).toBeNaN();
     expect(centsFrom('1.234')).toBeNaN();
+  });
+
+  it('reads a comma as a decimal or thousands separator, never a guess', () => {
+    expect(centsFrom('5,50')).toBe(550);
+    expect(centsFrom('1,5')).toBe(150);
+    expect(centsFrom('19,99')).toBe(1999);
+    expect(centsFrom(' 5,50 ')).toBe(550);
+    expect(centsFrom('1,000')).toBe(100_000);
+    expect(centsFrom('1,000.50')).toBe(100_050);
+    for (const bad of [
+      '1.234,56',
+      '1,00,0',
+      '5,5,5',
+      '5,',
+      ',50',
+      '1,5.5',
+
+      '1e3',
+      '+5',
+      '-5',
+      '5.123',
+    ]) {
+      expect(centsFrom(bad), bad).toBeNaN();
+    }
+  });
+
+  it('round-trips every price from $1.00 to $1000.00', () => {
+    for (let cents = 100; cents <= 100_000; cents++) {
+      expect(centsFrom((cents / 100).toFixed(2))).toBe(cents);
+    }
+  });
+
+  it('lets a free event go out when the payments config read fails, with no payment fields', () => {
+    const base = { configPending: false, configError: true, enabled: false, accountPending: false };
+    expect(paymentsKnown(base)).toBe(true);
+    expect(paymentsKnown({ ...base, configPending: true, configError: false })).toBe(false);
+    expect(
+      paymentsKnown({ ...base, configError: false, enabled: true, accountPending: true }),
+    ).toBe(false);
+    const free = { ...ready, price: '' };
+    const out = toEventInput(free, undefined);
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      expect(out.value).not.toHaveProperty('priceCents');
+      expect(out.value).not.toHaveProperty('refundPolicy');
+      expect(out.value).not.toHaveProperty('goNoGoHoursBefore');
+    }
+  });
+
+  it('opens the payouts page only over https', () => {
+    expect(payoutsUrl('https://outpost.example/')).toBe(
+      'https://outpost.example/you/settings/payouts',
+    );
+    expect(payoutsUrl('http://outpost.example')).toBeNull();
+    expect(payoutsUrl('javascript:alert(1)')).toBeNull();
   });
 
   it('rounds the fee the way the web preview does', () => {

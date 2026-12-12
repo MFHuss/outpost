@@ -22,7 +22,9 @@ import {
   REFUND_POLICIES,
   emptyDraft,
   goNoGoHours,
+  paymentsKnown,
   paymentsSetupFrom,
+  payoutsUrl,
   pricePreview,
   toEventInput,
   withPrice,
@@ -63,8 +65,12 @@ export default function Create() {
   const cfg = usePaymentsConfig();
   const account = usePayoutAccount(!!cfg.data?.enabled);
   const payments = paymentsSetupFrom(cfg.data, account.data);
-  const paymentsKnown =
-    !cfg.isPending && !cfg.isError && (!cfg.data?.enabled || !account.isPending);
+  const saveReady = paymentsKnown({
+    configPending: cfg.isPending,
+    configError: cfg.isError,
+    enabled: !!cfg.data?.enabled,
+    accountPending: account.isPending,
+  });
   const activityTags = (tags.data ?? []).filter(
     (tag) => tag.category === 'activity' && tag.parentSlug,
   );
@@ -134,7 +140,7 @@ export default function Create() {
             tone="secondary"
             label={t('create.saveDraft')}
             loading={pending === 'draft'}
-            disabled={!!pending || !paymentsKnown}
+            disabled={!!pending || !saveReady}
             onPress={() => save('draft')}
           />
           <View style={styles.flex}>
@@ -142,7 +148,7 @@ export default function Create() {
               block
               label={t('create.publish')}
               loading={pending === 'publish'}
-              disabled={!!pending || !paymentsKnown}
+              disabled={!!pending || !saveReady}
               onPress={() => save('publish')}
             />
           </View>
@@ -377,6 +383,7 @@ function PriceFields({
   onPrice: (price: string) => void;
   onChange: (change: Partial<CreateDraft>) => void;
 }) {
+  const payoutsLink = payoutsUrl(config.webUrl);
   const preview = pricePreview(draft.price, setup.serviceFeeBps);
   return (
     <>
@@ -431,11 +438,8 @@ function PriceFields({
               <Button
                 tone="secondary"
                 label={t('pay.setUpPayouts')}
-                onPress={() =>
-                  void WebBrowser.openBrowserAsync(
-                    `${config.webUrl.replace(/\/+$/, '')}/you/settings/payouts`,
-                  )
-                }
+                disabled={!payoutsLink}
+                onPress={() => payoutsLink && void WebBrowser.openBrowserAsync(payoutsLink)}
               />
             </View>
           )}

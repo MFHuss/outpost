@@ -62,6 +62,25 @@ export type CancelView =
   /** Paid with the impact in hand: the confirm button works. */
   | { kind: 'paid'; going: number; impact: Line };
 
+/**
+ * What the cancel card may show from the impact query. The card stays mounted while it is
+ * closed, so the query still holds the figure from the last open: it counts only when it was
+ * fetched after this open and nothing is refetching. Otherwise Confirm waits.
+ */
+export function impactQueryFor(q: {
+  data: Impact | undefined;
+  isError: boolean;
+  isFetching: boolean;
+  dataUpdatedAt: number;
+  openedAt: number;
+}): ImpactQuery {
+  if (q.isError) return { status: 'error' };
+  if (q.data && !q.isFetching && q.dataUpdatedAt >= q.openedAt) {
+    return { status: 'success', data: q.data };
+  }
+  return { status: 'pending' };
+}
+
 export function cancelView(i: {
   status: Detail['status'];
   paid: boolean;

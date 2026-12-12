@@ -9,6 +9,7 @@ import {
   type RefundPolicy,
 } from '@outpost/validation';
 import { CITY_TIME_ZONE } from './format';
+import { safeExternalUrl } from './safe-url';
 
 /** The web form's own defaults (apps/web create/page.tsx). */
 export const DEFAULT_REFUND_POLICY: RefundPolicy = 'full_until_48h';
@@ -33,11 +34,44 @@ export function paymentsSetupFrom(
   return { serviceFeeBps: config.serviceFeeBps, payoutsReady: account?.status === 'active' };
 }
 
-/** Whole cents from a dollar amount as typed ("15", "15.5", "$15.50"); 0 when empty, NaN when unreadable. Same as the web's `centsFrom`. */
+/**
+ * Whether the draft can be saved: the price section is settled either way. A failed config
+ * read means payments are off (as on the web), so a free event still goes out, with no
+ * payment fields. Only while the answer is still loading is saving held back, so a priced
+ * event can never go out as free.
+ */
+export function paymentsKnown(i: {
+  configPending: boolean;
+  configError: boolean;
+  enabled: boolean;
+  accountPending: boolean;
+}): boolean {
+  if (i.configError) return true;
+  return !i.configPending && (!i.enabled || !i.accountPending);
+}
+
+/** The website's payouts page, only if it is plain https (as the other website rows). */
+export function payoutsUrl(webUrl: string): string | null {
+  return safeExternalUrl(`${webUrl.replace(/\/+$/, '')}/you/settings/payouts`);
+}
+
+/** Whole cents from a dollar amount as typed ("15", "15.5", "$15.50", "5,50"); 0 when empty, NaN when unreadable. A comma is a decimal separator only as "5,50" or "1,5" with no period, and a thousands separator only before exactly three digits. Mirrored in apps/web/src/app/(app)/create/price.ts: keep both identical. */
 export function centsFrom(price: string): number {
-  const clean = price.replace(/[$,\s]/g, '');
+  const clean = price.replace(/[$\s]/g, '');
   if (!clean) return 0;
-  return /^\d+(\.\d{1,2})?$/.test(clean) ? Math.round(Number(clean) * 100) : NaN;
+  let plain: string;
+  if (!clean.includes(',')) {
+    plain = clean;
+  } else if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(clean)) {
+    // "1,000" and "1,000.50": commas are thousands separators.
+    plain = clean.replace(/,/g, '');
+  } else if (/^\d+,\d{1,2}$/.test(clean)) {
+    // "5,50" and "1,5": a lone comma before one or two digits is the decimal separator.
+    plain = clean.replace(',', '.');
+  } else {
+    return NaN; // "1.234,56", "1,00,0", "5,5,5", "5,": never guess with money.
+  }
+  return /^\d+(\.\d{1,2})?$/.test(plain) ? Math.round(Number(plain) * 100) : NaN;
 }
 
 /** The web form's preview arithmetic, with the same rounding (apps/web create/event-form.tsx PriceSection). */
