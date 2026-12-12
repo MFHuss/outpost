@@ -126,7 +126,7 @@ module "alb" {
   vpc_cidr_block      = module.network.vpc_cidr_block
   public_subnet_ids   = module.network.public_subnet_ids
   target_port         = var.api_port
-  health_check_path   = "/health"
+  health_check_path   = "/health/ready"
   certificate_arn     = var.certificate_arn
   domain_name         = var.api_domain_name
   deletion_protection = var.deletion_protection

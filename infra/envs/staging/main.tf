@@ -64,4 +64,14 @@ module "outpost" {
 
   alert_email                = var.alert_email
   oncall_endpoint_secret_arn = var.oncall_endpoint_secret_arn
+
+  # The API and the worker refuse to start in staging without a push token
+  # (mobile review MOB-9). Terraform creates the secret empty: put the value
+  # in Secrets Manager by hand before the first task starts (README step 7).
+  app_secrets = {
+    EXPO_ACCESS_TOKEN = {
+      description = "Expo push access token (api sends, worker sends)"
+      consumers   = ["api", "worker"]
+    }
+  }
 }

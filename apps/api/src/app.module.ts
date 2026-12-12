@@ -4,6 +4,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module.js';
 import { ConfigModule } from './config/config.module.js';
+import { pinoHttpOptions, SecurityEventsModule } from './common/logging.js';
 import { loadEnv } from './config/env.js';
 import { HealthController } from './health.controller.js';
 import { IdentityModule } from './identity/identity.module.js';
@@ -31,14 +32,10 @@ const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'producti
   imports: [
     ConfigModule,
     LoggerModule.forRoot({
-      pinoHttp: {
-        level: env.LOG_LEVEL,
-        // Tokens and cookies never reach the logs.
-        redact: ['req.headers.authorization', 'req.headers.cookie'],
-        transport: prettyLogs ? { target: 'pino-pretty' } : undefined,
-        autoLogging: { ignore: (req) => req.url === '/health' },
-      },
+      // Levels, redaction and probe filtering are shared with the worker.
+      pinoHttp: pinoHttpOptions(env, prettyLogs),
     }),
+    SecurityEventsModule,
     // Per user (or per IP when signed out) defaults; tighter limits are set per
     // route. The guard is registered in AuthModule, after AuthGuard (T01).
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),

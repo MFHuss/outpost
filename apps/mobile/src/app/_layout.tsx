@@ -10,7 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { t } from '@outpost/i18n';
 import { fontAssets } from '@/lib/fonts';
 import { pathFromPushData } from '@/lib/notification-text';
-import { registerIfPermitted } from '@/lib/push';
+import { registerIfPermitted, stopDeviceSide } from '@/lib/push';
 import { onSessionCleared, restoreSession, useSessionStatus } from '@/lib/session';
 import { colors, fonts } from '@/lib/theme';
 
@@ -24,6 +24,9 @@ const queryClient = new QueryClient({
 // However the session ends (sign-out, a refused token, a failed refresh), drop
 // everything cached for that person before anyone else signs in (MOB-1).
 onSessionCleared(() => queryClient.clear());
+// And stop this phone's side of push, since the API call that removes the token
+// cannot run once the session is gone (or is refused for a suspended account).
+onSessionCleared(() => void stopDeviceSide());
 
 /** Opens the screen a tapped push notification points at. */
 function useNotificationTaps(enabled: boolean) {

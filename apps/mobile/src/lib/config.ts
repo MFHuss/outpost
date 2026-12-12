@@ -26,6 +26,8 @@ export const config = {
   /** Share links and hand-offs go to the public web app; a phone can't open your laptop's localhost anyway. */
   webUrl: resolveApiUrl(process.env.EXPO_PUBLIC_WEB_URL || 'http://localhost:3000', ctx),
   authMode,
+  /** Where a suspended person appeals. Not chosen yet, so empty means show no address. */
+  supportEmail: (process.env.EXPO_PUBLIC_SUPPORT_EMAIL ?? '').trim(),
   cognito: {
     domain: process.env.EXPO_PUBLIC_COGNITO_DOMAIN ?? '',
     clientId: process.env.EXPO_PUBLIC_COGNITO_CLIENT_ID ?? '',
