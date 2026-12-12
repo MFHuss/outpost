@@ -1,0 +1,26 @@
+-- Data only: existing `pending` transfer rows become `sending` (ADR 0048, review of #51).
+--
+-- Why: since 20261212100000_transfer_outcome_unknown, `pending` means "the provider was never
+-- called", and a `pending` row on a cancelled event is dropped (`failed`) without asking the
+-- provider. Earlier code wrote `pending`, then called the provider, then recorded the answer, so
+-- a `pending` row it left behind (the worker died after the call) may be a transfer that went
+-- through. As `sending`, such a row is settled by asking the provider first: found, it is
+-- recorded (and taken back if the event was cancelled); not found, it goes back to `pending`
+-- and is sent, or dropped if the event no longer stands.
+-- `updated_at` is set to now so the grace period before "not found" is final
+-- (`TRANSFER_STALE_MS`) also covers a call the earlier code may still have on its way.
+--
+-- A separate migration because Postgres does not let a new enum value be used in the
+-- transaction that added it ("unsafe use of new value"), and the previous migration adds
+-- `sending`.
+--
+-- Rolling deploy: a task still running the earlier code after this runs can write a new
+-- `pending` row. Stop the earlier worker first, or run this UPDATE again once the deploy has
+-- finished. Running it again is safe: a row the current code wrote as `pending` was never
+-- sent, so asking the provider finds nothing and it is sent as before.
+-- Nothing is deployed yet (as of 2026-12-12), so no such row exists today.
+--
+-- Rollback: nothing to undo. The sweeper settles `sending` rows (see the rollback steps in
+-- 20261212100000_transfer_outcome_unknown).
+
+UPDATE "transfers" SET "status" = 'sending', "updated_at" = now() WHERE "status" = 'pending';

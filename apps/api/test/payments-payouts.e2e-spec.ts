@@ -42,6 +42,22 @@ describe('M3 payments: Connect payouts (e2e)', () => {
   const trust = async (p: Person) =>
     h.prisma.paymentAccount.update({ where: { userId: p.id }, data: { trustedOverride: true } });
 
+  /** An event's transfers (and the event) as if last touched an hour ago: past TRANSFER_STALE_MS. */
+  const age = async (eventId: string) => {
+    await h.prisma
+      .$executeRaw`UPDATE transfers SET updated_at = now() - interval '1 hour' WHERE event_id = ${eventId}::uuid`;
+    await h.prisma
+      .$executeRaw`UPDATE events SET updated_at = now() - interval '1 hour' WHERE id = ${eventId}::uuid`;
+  };
+
+  /** The hourly sweeper (ADR 0048), imported here so the rest of the file loads without it. */
+  const sweep = async () => {
+    const { TransferSweeper } = await import('../src/payments/transfer-sweeper.js');
+    const result = await (await h.worker.resolve(TransferSweeper)).sweep();
+    await h.relay();
+    return result;
+  };
+
   it('onboards a payout account', async () => {
     const p = await h.person('Cyd');
     const { body: none } = await api().get('/v1/me/payout-account').set(p.auth).expect(200);
@@ -216,13 +232,19 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     // The row is written, the call to the provider drops, and the job waits for its retry.
     h.fake.failNext('createTransfer', new Error('socket hang up') as never);
     await expect(payouts.early(event.id)).rejects.toThrow('socket hang up');
-    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'pending' }]);
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'sending' }]);
 
     await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
     // The retry arrives before anything else: nothing is sent for a cancelled event.
     await payouts.early(event.id);
     await h.relay();
     const acct = (await accountOf(hostP)).providerAccountId;
+    expect(h.fake.transfersTo(acct)).toHaveLength(0);
+    // The call may still be on its way (ADR 0048): the row waits for the sweeper,
+    // which drops it once no call can still land.
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'sending' }]);
+    await age(event.id);
+    await sweep();
     expect(h.fake.transfersTo(acct)).toHaveLength(0);
     expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'failed' }]);
     expect(await payable(event.id)).toBe(0);
@@ -236,7 +258,7 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     // The provider makes the transfer; the worker dies before recording it.
     h.fake.crashAfterNext('createTransfer');
     await expect(payouts.early(event.id)).rejects.toThrow();
-    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'pending' }]);
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'sending' }]);
     const acct = (await accountOf(hostP)).providerAccountId;
     expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 0 }]);
 
@@ -457,7 +479,7 @@ describe('M3 payments: Connect payouts (e2e)', () => {
 
   // Review of 2026-12-11, finding C on transfers: a key in use is not a refusal,
   // so the final payout is not retried under a new key (which could pay twice).
-  it('a final payout that meets its key in use stays pending and is sent again under the same key', async () => {
+  it('a final payout that meets its key in use stays in flight and is sent again under the same key', async () => {
     const hostP = await host('Lux');
     const event = await confirmedEvent(hostP);
     const payouts = await h.worker.resolve(Payouts);
@@ -467,7 +489,7 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     );
     await expect(payouts.final(event.id)).rejects.toBeInstanceOf(ProviderUnknownOutcome);
     expect(await transfers(event.id)).toMatchObject([
-      { part: 'final', status: 'pending', idempotencyKey: `transfer:${event.id}:final` },
+      { part: 'final', status: 'sending', idempotencyKey: `transfer:${event.id}:final` },
     ]);
 
     // The message is handled again: same row, same key, paid once.
@@ -494,9 +516,9 @@ describe('M3 payments: Connect payouts (e2e)', () => {
       throw new ProviderUnknownOutcome('Another request with this idempotency key is in progress');
     };
     await expect(payouts.final(event.id)).rejects.toBeInstanceOf(ProviderUnknownOutcome);
-    expect(await transfers(event.id)).toMatchObject([{ part: 'final', status: 'pending' }]);
+    expect(await transfers(event.id)).toMatchObject([{ part: 'final', status: 'sending' }]);
 
-    // Handled again under the same key: the provider replays the transfer it made.
+    // Handled again: the provider is asked first and has the transfer it made.
     await payouts.final(event.id);
     expect(await transfers(event.id)).toMatchObject([
       { part: 'final', status: 'paid', amountCents: 3000 },
@@ -506,6 +528,280 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     expect(await payable(event.id)).toBe(0);
     const posted = (await h.ledgerFor(event.id)).filter((t) => t.kind === 'transfer');
     expect(posted).toHaveLength(1);
+  });
+
+  // Payout recovery (ADR 0048). Each of these fails on the code before it.
+  const providerTransfer = (acct: string, transferId: string) =>
+    h.fake.transfersTo(acct).find((t) => t.transferId === transferId);
+  /** As if the queued `recover_transfer` messages went to the dead-letter queue. */
+  const dropRecoverMessages = () => h.prisma.$executeRaw`
+    UPDATE outbox_messages SET published_at = now()
+    WHERE message_type = 'payments.recover_transfer' AND published_at IS NULL`;
+
+  it('a reversal delayed past the next payout is not netted as well: the debt is recovered once', async () => {
+    const hostP = await host('Mio');
+    await trust(hostP);
+    const first = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', first.id);
+    const early = (await transfers(first.id))[0]!;
+    const payouts = await h.worker.resolve(Payouts);
+    await api().post(`/v1/events/${first.id}/cancel`).set(hostP.auth).send({}).expect(200);
+    // The relay retries a failed message at once in tests, so this one is handled by hand.
+    await dropRecoverMessages();
+    await h.relay();
+    // The reversal's call drops; the message waits for the queue's next try.
+    h.fake.failNext('reverseTransfer', new Error('socket hang up') as never);
+    await expect(payouts.recover(early.id)).rejects.toThrow('socket hang up');
+    expect(await payable(first.id)).toBe(1500);
+
+    // The host's next event pays out in the meantime: the debt is being reversed, not netted.
+    const second = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', second.id);
+    await runJob('pay_payout_final', second.id);
+    expect((await transfers(second.id)).map((t) => [t.part, t.amountCents, t.status])).toEqual([
+      ['early', 1500, 'paid'],
+      ['final', 1500, 'paid'],
+    ]);
+
+    // The retry goes through.
+    await (await h.worker.resolve(Payouts)).recover(early.id);
+    expect(await transfers(first.id)).toMatchObject([
+      { status: 'reversed', reversalCents: 1500, reversedCents: 1500 },
+    ]);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    expect(providerTransfer(acct, early.id)).toMatchObject({ reversedCents: 1500 });
+    expect(await payable(first.id)).toBe(0);
+    expect(await payable(second.id)).toBe(0);
+  });
+
+  it('a reversal decided after the next payout netted the debt takes nothing back', async () => {
+    const hostP = await host('Nia');
+    await trust(hostP);
+    const first = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', first.id);
+    const early = (await transfers(first.id))[0]!;
+    await api().post(`/v1/events/${first.id}/cancel`).set(hostP.auth).send({}).expect(200);
+    // The recover message goes to the dead-letter queue; the refunds go through.
+    await dropRecoverMessages();
+    await h.relay();
+    expect(await payable(first.id)).toBe(1500);
+
+    const second = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', second.id);
+    await runJob('pay_payout_final', second.id);
+    expect(await payable(first.id)).toBe(0); // netted
+
+    // The message comes back from the dead-letter queue.
+    await (await h.worker.resolve(Payouts)).recover(early.id);
+    expect(await transfers(first.id)).toMatchObject([
+      { status: 'paid', reversalCents: 0, reversedCents: 0 },
+    ]);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    expect(providerTransfer(acct, early.id)).toMatchObject({ reversedCents: 0 });
+    expect(await payable(first.id)).toBe(0);
+    expect(await payable(second.id)).toBe(0);
+  });
+
+  it('an early payout that lands after the cancel looked for it is recorded and taken back', async () => {
+    const hostP = await host('Oto');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    // While the call is on its way, the host cancels and the cancel's messages are
+    // handled: the provider has no transfer yet.
+    h.fake.beforeNext('createTransfer', async () => {
+      await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+      await h.relay();
+    });
+    // Then the transfer is made, and the worker dies before recording it.
+    h.fake.crashAfterNext('createTransfer');
+    await expect(payouts.early(event.id)).rejects.toThrow();
+    const acct = (await accountOf(hostP)).providerAccountId;
+    expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 0 }]);
+
+    // The job's retry.
+    await payouts.early(event.id);
+    await h.relay();
+    expect(await transfers(event.id)).toMatchObject([
+      { part: 'early', status: 'reversed', amountCents: 1500, reversedCents: 1500 },
+    ]);
+    expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 1500 }]);
+    expect(await payable(event.id)).toBe(0);
+  });
+
+  it('a redriven early payout that lands after the cancel looked for it is recorded and taken back', async () => {
+    const hostP = await host('Ines');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    // The row is claimed, the worker dies before the call reaches the provider,
+    // and the message goes to the dead-letter queue.
+    h.fake.failNext('createTransfer', new Error('socket hang up') as never);
+    await expect(payouts.early(event.id)).rejects.toThrow('socket hang up');
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'sending' }]);
+    // An operator redrives it long after the first claim (review of #51). The
+    // retry asks, finds nothing and calls again; the host cancels while that
+    // call is on its way, and the cancel's lookup finds nothing yet.
+    await age(event.id);
+    h.fake.beforeNext('createTransfer', async () => {
+      await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+      await h.relay();
+    });
+    // Then the transfer is made, and the worker dies before recording it.
+    h.fake.crashAfterNext('createTransfer');
+    await expect(payouts.early(event.id)).rejects.toThrow();
+    expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 0 }]);
+    // The grace period counts from the second call, so the row was not dropped.
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'sending' }]);
+
+    await age(event.id);
+    await sweep();
+    expect(await transfers(event.id)).toMatchObject([
+      { part: 'early', status: 'reversed', amountCents: 1500, reversedCents: 1500 },
+    ]);
+    expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 1500 }]);
+    expect(await payable(event.id)).toBe(0);
+  });
+
+  it('a final payout that finds the early transfer in flight books itself again, a bounded number of times', async () => {
+    const hostP = await host('Joss');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    // The early call never reached the provider and its message went to the dead-letter queue.
+    h.fake.failNext('createTransfer', new Error('socket hang up') as never);
+    await expect(payouts.early(event.id)).rejects.toThrow('socket hang up');
+
+    // The final job runs while the early row is still `sending`: booked again
+    // for later, not thrown into the queue's retries (review of #51).
+    await runJob('pay_payout_final', event.id);
+    const booked = await job('pay_payout_final', event.id);
+    expect(booked).toMatchObject({ status: 'scheduled', payload: { earlyWaits: 1 } });
+    expect(booked!.runAt.getTime()).toBeGreaterThan(Date.now() + 50 * 60_000);
+    expect((await transfers(event.id)).map((t) => t.part)).toEqual(['early']);
+    // A redelivered copy of the message that ran it finds it booked for later
+    // and does nothing, so it cannot use up the waits (second review of #51).
+    const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
+    await (await h.worker.resolve(PaymentsWorker)).jobDue(booked!.id);
+    expect(await job('pay_payout_final', event.id)).toMatchObject({
+      status: 'scheduled',
+      payload: { earlyWaits: 1 },
+    });
+
+    // Bounded: once it has waited FINAL_WAITS times it stops and logs an error.
+    const { FINAL_WAITS } = await import('../src/payments/payouts.js');
+    await h.prisma.scheduledJob.update({
+      where: { id: booked!.id },
+      data: { payload: { earlyWaits: FINAL_WAITS } },
+    });
+    await runJob('pay_payout_final', event.id);
+    expect(await job('pay_payout_final', event.id)).toMatchObject({ status: 'done' });
+
+    // The event ends. The sweeper settles the early row and, since nothing
+    // would run the final payout now, books it again; it pays the rest.
+    await h.prisma.event.update({ where: { id: event.id }, data: { status: 'completed' } });
+    await age(event.id);
+    await sweep();
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'paid' }]);
+    expect(await job('pay_payout_final', event.id)).toMatchObject({ status: 'scheduled' });
+    await runJob('pay_payout_final', event.id);
+    expect(await transfers(event.id)).toMatchObject([
+      { part: 'early', status: 'paid', amountCents: 1500 },
+      { part: 'final', status: 'paid', amountCents: 1500 },
+    ]);
+    expect(h.fake.transfersTo(acct).map((t) => t.amountCents)).toEqual([1500, 1500]);
+    expect((await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } })).status).toBe(
+      'paid_out',
+    );
+  });
+
+  it('a retried send whose row changed while it asked the provider does not call it with the old amount', async () => {
+    const hostP = await host('Kiri');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    h.fake.failNext('createTransfer', new Error('socket hang up') as never);
+    await expect(payouts.early(event.id)).rejects.toThrow('socket hang up');
+    const [row] = await transfers(event.id);
+    // While the retry asks the provider, the row's amount changes (second review of #51).
+    const provider = h.worker.get<typeof h.fake>(PAYMENT_PROVIDER);
+    const findTransfer = provider.findTransfer.bind(provider);
+    provider.findTransfer = async (...args: Parameters<typeof findTransfer>) => {
+      provider.findTransfer = findTransfer;
+      await h.prisma.transfer.update({ where: { id: row!.id }, data: { amountCents: 1200 } });
+      return findTransfer(...args);
+    };
+    await expect(payouts.early(event.id)).rejects.toThrow('changed while it was being sent');
+    expect(h.fake.transfersTo(acct)).toHaveLength(0);
+    // The job's retry reads it again and sends what the row now says.
+    await payouts.early(event.id);
+    expect(h.fake.transfersTo(acct).map((t) => t.amountCents)).toEqual([1200]);
+    expect(await transfers(event.id)).toMatchObject([{ status: 'paid', amountCents: 1200 }]);
+  });
+
+  it('the sweeper settles transfers whose messages were lost, asking the provider first', async () => {
+    const hostP = await host('Pim');
+    await trust(hostP);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    const payouts = await h.worker.resolve(Payouts);
+
+    // 1. Sent, then the worker died, and the job went to the dead-letter queue.
+    const landed = await confirmedEvent(hostP);
+    h.fake.crashAfterNext('createTransfer');
+    await expect(payouts.early(landed.id)).rejects.toThrow();
+    // 2. The call never reached the provider, and the job went to the dead-letter queue.
+    const lost = await confirmedEvent(hostP);
+    h.fake.failNext('createTransfer', new Error('socket hang up') as never);
+    await expect(payouts.early(lost.id)).rejects.toThrow('socket hang up');
+    // 3. Cancelled; the reversal went through, then the worker died.
+    const reversing = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', reversing.id);
+    await api().post(`/v1/events/${reversing.id}/cancel`).set(hostP.auth).send({}).expect(200);
+    await dropRecoverMessages();
+    await h.relay();
+    h.fake.crashAfterNext('reverseTransfer');
+    const [toReverse] = await transfers(reversing.id);
+    await expect(payouts.recover(toReverse!.id)).rejects.toThrow();
+    // 4. Cancelled; the recover message went to the dead-letter queue.
+    const unrecovered = await confirmedEvent(hostP);
+    await runJob('pay_payout_early', unrecovered.id);
+    await api().post(`/v1/events/${unrecovered.id}/cancel`).set(hostP.auth).send({}).expect(200);
+    await dropRecoverMessages();
+    await h.relay();
+
+    const status = async (eventId: string) => (await transfers(eventId)).map((t) => t.status);
+    expect(await status(landed.id)).toEqual(['sending']);
+    expect(await status(lost.id)).toEqual(['sending']);
+    expect(await status(reversing.id)).toEqual(['reversing']);
+    expect(await status(unrecovered.id)).toEqual(['paid']);
+
+    // Too recent: a call may still be on its way.
+    await sweep();
+    expect(await status(landed.id)).toEqual(['sending']);
+    expect(await status(lost.id)).toEqual(['sending']);
+    expect(await status(reversing.id)).toEqual(['reversing']);
+
+    for (const e of [landed, lost, reversing, unrecovered]) await age(e.id);
+    await sweep();
+    expect(await status(landed.id)).toEqual(['paid']);
+    expect(await status(lost.id)).toEqual(['paid']);
+    expect(await status(reversing.id)).toEqual(['reversed']);
+    expect(await status(unrecovered.id)).toEqual(['reversed']);
+    // One transfer each, and each reversal made once.
+    const byEvent = async (eventId: string) =>
+      providerTransfer(acct, (await transfers(eventId))[0]!.id);
+    expect(h.fake.transfersTo(acct)).toHaveLength(4);
+    expect(await byEvent(landed.id)).toMatchObject({ amountCents: 1500, reversedCents: 0 });
+    expect(await byEvent(lost.id)).toMatchObject({ amountCents: 1500, reversedCents: 0 });
+    expect(await byEvent(reversing.id)).toMatchObject({ amountCents: 1500, reversedCents: 1500 });
+    expect(await byEvent(unrecovered.id)).toMatchObject({ reversedCents: 1500 });
+    expect(await payable(landed.id)).toBe(-1500);
+    expect(await payable(lost.id)).toBe(-1500);
+    expect(await payable(reversing.id)).toBe(0);
+    expect(await payable(unrecovered.id)).toBe(0);
   });
 
   it('reconciles transfers and reversals', async () => {

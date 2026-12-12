@@ -19,7 +19,7 @@ The application code, Terraform, GitHub workflows, database schema and data fixe
 5. **The pull request description** says what changed and why, how it was tested, and answers:
    - Does it change a control in the [control matrix](../control-matrix.md)? If so, the row is updated in the same pull request.
    - Does it add a new kind of personal data, a new vendor or a new place data goes? If so, the [data inventory](data-classification-and-retention.md#data-inventory) and [vendor register](../vendor-register.md) are updated.
-   - Does it need a migration? If so, it is backwards compatible (expand first, contract in a later release).
+   - Does it need a migration? If so, it is backwards compatible (expand first, contract in a later release; the rules are in [data-model.md](../../architecture/data-model.md#migrations-expand-then-contract)).
 6. **Deploys** happen only through [`deploy.yml`](../../../.github/workflows/deploy.yml) from `main`, after `ci` passed for that commit. Staging and prod deploys wait for a reviewer in the GitHub environment. Before migrations in staging and prod, the workflow takes an RDS snapshot and a `deploy-<env>-<sha>` git tag (the restore point), which nobody may move or delete ([`deploy-tags` ruleset](../../../.github/rulesets/deploy-tags.json)).
 7. **Rollback** is a revert on `main` and a redeploy; a schema rollback is a restore from the restore point ([infra/README.md](../../../infra/README.md#rolling-back)).
 8. **Emergency changes** (a console change to stop an attack or outage) are allowed when waiting would cause harm. Within one business day: write what was done and why in an incident record, and bring Terraform back in line with a pull request.

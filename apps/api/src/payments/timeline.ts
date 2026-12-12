@@ -28,8 +28,8 @@ export function holdWindowOpen(goNoGo: Date, now = new Date()): boolean {
 }
 
 /** Until when a person whose hold failed can fix their card: 24 hours, but never past go/no-go. */
-export function holdFixDeadline(goNoGo: Date, now = new Date()): Date {
-  return new Date(Math.min(now.getTime() + HOLD_FIX_MS, goNoGo.getTime()));
+export function holdFixDeadline(goNoGo: Date, now = new Date(), maxMs = HOLD_FIX_MS): Date {
+  return new Date(Math.min(now.getTime() + maxMs, goNoGo.getTime()));
 }
 
 /** Business days after `from` (Saturday and Sunday skipped; holidays are not known, UNVERIFIED). */
