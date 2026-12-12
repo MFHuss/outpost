@@ -19,6 +19,7 @@ Two rules constrain any fix. Stripe is never called inside a database transactio
   - `sending`: a call to Stripe may have been made and its answer is not recorded;
   - `reversing`: a reversal of `reversal_cents` was asked for and its answer is not recorded.
   - Rows in these states are settled only by asking Stripe. The payout history shows them as `pending` and `paid`, so the API contract does not change.
+  - Earlier code wrote `pending` before calling Stripe, so a `pending` row it left may have been sent. A data-only migration (`20261212120000_transfer_pending_rows_to_sending`, separate because Postgres does not allow a new enum value in the transaction that added it) moves existing `pending` rows to `sending`, so they are settled by asking.
 - **`send` claims the row before the call.** Under the event's row lock, after checking the event still stands, it moves the row from `pending` to `sending`, commits, then calls Stripe. The cancel takes the same lock.
   - A `pending` row on a cancelled event therefore never reached Stripe, and is dropped (`failed`) without asking.
   - A `sending` row may have. A retry of a `sending` row asks Stripe first (`findTransfer`, by transfer group and our row id) and only sends again under the same key if nothing is there. Before that second call it claims the row again, as the first claim does: under the event's row lock, after checking the event still stands, with a new claim time. Asking first also covers a retry after Stripe has forgotten the key (24 hours, UNVERIFIED).
