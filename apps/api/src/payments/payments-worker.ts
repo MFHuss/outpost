@@ -4,7 +4,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { PaymentEngine } from './engine.js';
-import type { PaymentJobKind, PaymentJobPayload } from './payment-jobs.js';
+import { JOB_EARLY_MS, type PaymentJobKind, type PaymentJobPayload } from './payment-jobs.js';
 import { Payouts } from './payouts.js';
 import { Refunds } from './refunds.js';
 import { Waitlist } from './waitlist.js';
@@ -52,6 +52,9 @@ export class PaymentsWorker {
       await this.goNoGo(j.eventId!);
     });
     this.jobHandlers.set('pay_hold_fix', (j) => this.holdFixExpired(j.payload.participationId!));
+    this.jobHandlers.set('pay_action_timeout', (j) =>
+      this.engine.actionTimedOut(j.payload.paymentId!),
+    );
     this.jobHandlers.set('pay_offer_expiry', (j) =>
       this.waitlist.offerExpired(j.payload.participationId!),
     );
@@ -73,7 +76,7 @@ export class PaymentsWorker {
     // redelivered message would otherwise run it early, with the new payload).
     if (
       job.status === 'cancelled' ||
-      (job.status === 'scheduled' && job.runAt.getTime() > Date.now() + 60_000)
+      (job.status === 'scheduled' && job.runAt.getTime() > Date.now() + JOB_EARLY_MS)
     ) {
       this.logger.info({ jobId, kind: job.kind, status: job.status }, 'Payment job not due');
       return;
@@ -211,7 +214,7 @@ export class PaymentsWorker {
       await this.lockEvent(tx, part.eventId);
       const fresh = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
       if (fresh.paymentState !== 'hold_failed' || fresh.status !== 'going') return;
-      if (fresh.holdFixBy && fresh.holdFixBy.getTime() > Date.now() + 60_000) return;
+      if (fresh.holdFixBy && fresh.holdFixBy.getTime() > Date.now() + JOB_EARLY_MS) return;
       await this.engine.release(tx, fresh.id, { freeSpot: true });
       await this.engine.notice(tx, fresh.id, 'hold_fix_expired');
       await this.engine.spotOpened(tx, fresh.eventId);

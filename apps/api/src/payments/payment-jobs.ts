@@ -14,6 +14,7 @@ export type PaymentJobKind =
   | 'pay_hold_window'
   | 'pay_go_no_go'
   | 'pay_hold_fix'
+  | 'pay_action_timeout'
   | 'pay_offer_expiry'
   | 'pay_refill_settle'
   | 'pay_payout_early'
@@ -23,12 +24,20 @@ export type PaymentJobKind =
 
 export interface PaymentJobPayload {
   participationId?: string;
+  /** `pay_action_timeout`: the payment waiting for its 3-D Secure step. */
+  paymentId?: string;
   /** Reconciliation window. */
   windowStart?: string;
   windowEnd?: string;
   /** `pay_payout_final`: times it was booked again because the early transfer was in flight. */
   earlyWaits?: number;
 }
+
+/**
+ * A job is run up to this long before its time (the poller's window, and
+ * `PaymentsWorker.jobDue`). A deadline closer than this is as good as passed.
+ */
+export const JOB_EARLY_MS = 60_000;
 
 export function isPaymentJob(kind: string): kind is PaymentJobKind {
   return kind.startsWith('pay_');

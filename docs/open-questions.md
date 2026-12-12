@@ -117,7 +117,7 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [ ] **"Get the app" after a web commit (11.3):** left out for now, since the mobile app isn't out. Add it when M3b ships.
 - [ ] **Payments follow-ups left open after the review fixes (2026-12-12):**
   - payout follow-up D: `Payouts.recover` takes neither the per-host lock nor a cap at the debt still open, and a transfer whose answer is lost after `recover` marked the row `failed` is never recorded or reversed. Needs a new transfer status and a migration; its own pull request;
-  - a 3-D Secure `hold_pending` spot the person abandons is held until go/no-go;
+  - (resolved 2026-12-12, follow-ups to #51) a 3-D Secure `hold_pending` spot the person abandons was held until go/no-go, or on a confirmed event until it completed: a `pay_action_timeout` job now cancels the intent after 15 minutes and gives the spot to the waitlist ([payments.md](architecture/payments.md#key-rules));
   - when a webhook records a capture before our own call does, Stripe's processing fee is not posted (the webhook carries no fee), and nightly reconciliation reports it (`payments-order.e2e-spec.ts` shows the case);
   - a hold cancelled at the provider between go/no-go and capture leaves the event short with nobody told;
   - no sweeper for dead-lettered `pending` transfers;

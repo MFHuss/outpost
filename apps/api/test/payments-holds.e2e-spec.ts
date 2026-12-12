@@ -831,4 +831,129 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       expect((await part(event.id, waiter.id)).offerExpiresAt).not.toBeNull();
     });
   });
+
+  // Follow-up to #51: an on-session payment whose 3-D Secure step is never
+  // finished gets no provider event at all, so a timeout gives the spot back.
+  describe('a 3-D Secure step that is never finished', () => {
+    const notices = async (participationId: string) =>
+      (
+        await h.prisma.outboxMessage.findMany({
+          where: { messageType: 'notifications.payment', aggregateId: participationId },
+        })
+      ).map((m) => (m.payload as { notice: string }).notice);
+    const timeoutJob = (paymentId: string) =>
+      h.prisma.scheduledJob.findUniqueOrThrow({
+        where: { scheduleName: `pay_action_timeout-${paymentId}` },
+      });
+
+    /** A confirmed event made full by a late joiner who is asked for 3-D Secure, with someone waiting. */
+    async function confirmedWithLateJoiner(name: string, opts: { startsAt?: Date } = {}) {
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 2 });
+      await join(await player(`${name} First`), event.id).expect(200);
+      await runJob('pay_hold_window', event.id);
+      await runJob('pay_go_no_go', event.id);
+      await h.deliverWebhooks();
+      if (opts.startsAt) await h.moveEvent(event.id, opts.startsAt);
+      const late = await player(name, 'authentication_required');
+      const { body } = await join(late, event.id).expect(200);
+      expect(body).toMatchObject({ paymentState: 'hold_pending', action: expect.anything() });
+      const waiter = await player(`${name} Waiting`);
+      expect((await join(waiter, event.id).expect(200)).body).toMatchObject({
+        status: 'waitlisted',
+      });
+      const payment = (await part(event.id, late.id)).payments.at(-1)!;
+      return { event, late, waiter, payment, piId: payment.providerPaymentIntentId! };
+    }
+
+    /** The intent was cancelled at the provider, the spot went back, and the next person waiting has the offer. */
+    async function expectReleased(eventId: string, userId: string, nextId: string, piId: string) {
+      const row = await part(eventId, userId);
+      expect(row).toMatchObject({ status: 'cancelled', paymentState: 'released' });
+      expect(row.payments.at(-1)).toMatchObject({ status: 'canceled' });
+      expect(h.fake.paymentIntent(piId).status).toBe('canceled');
+      expect(await notices(row.id)).toContain('hold_fix_expired');
+      expect((await part(eventId, nextId)).offerExpiresAt).not.toBeNull();
+    }
+
+    it('abandoned on a confirmed event: the intent is cancelled and the spot goes to the waitlist', async () => {
+      const { event, late, waiter, payment, piId } = await confirmedWithLateJoiner('Noor');
+      const job = await timeoutJob(payment.id);
+      expect(job.status).toBe('scheduled');
+      expect(job.runAt.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+      expect(job.runAt.getTime()).toBeLessThanOrEqual(Date.now() + 15 * 60_000);
+      // Nothing happens until then: no provider event arrives for a step never finished.
+      const events = await h.deliverWebhooks();
+      expect(events.filter((e) => e.type.startsWith('payment_intent.'))).toEqual([]);
+      expect(await part(event.id, late.id)).toMatchObject({ paymentState: 'hold_pending' });
+
+      await runJob('pay_action_timeout', payment.id);
+      await expectReleased(event.id, late.id, waiter.id, piId);
+      const ev = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
+      expect(ev.committedCount).toBe(1);
+    });
+
+    it('abandoned on a waitlist offer: the next person waiting is offered the spot', async () => {
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 1 });
+      const first = await player('Omar First');
+      await join(first, event.id).expect(200);
+      await runJob('pay_hold_window', event.id);
+      await runJob('pay_go_no_go', event.id);
+      const offered = await player('Omar', 'authentication_required');
+      const next = await player('Omar Next');
+      for (const p of [offered, next]) {
+        expect((await join(p, event.id).expect(200)).body).toMatchObject({ status: 'waitlisted' });
+      }
+      await h.leave(first, event.id).expect(200);
+      expect((await part(event.id, offered.id)).offerExpiresAt).not.toBeNull();
+
+      const { body } = await join(offered, event.id).expect(200);
+      expect(body).toMatchObject({ paymentState: 'hold_pending', action: expect.anything() });
+      const payment = (await part(event.id, offered.id)).payments.at(-1)!;
+      expect((await timeoutJob(payment.id)).status).toBe('scheduled');
+
+      await runJob('pay_action_timeout', payment.id);
+      await expectReleased(event.id, offered.id, next.id, payment.providerPaymentIntentId!);
+    });
+
+    it('finished just before the timeout: the charge is recorded and the spot kept', async () => {
+      // The event starts in 10 minutes: the timeout is never later than the start.
+      const startsAt = new Date(Date.now() + 10 * 60_000);
+      const { event, late, waiter, payment, piId } = await confirmedWithLateJoiner('Pia', {
+        startsAt,
+      });
+      expect((await timeoutJob(payment.id)).runAt).toEqual(startsAt);
+      // The person finishes the step while the timeout asks to cancel: the
+      // provider settles the charge first and refuses the cancel.
+      h.fake.beforeNext('cancelPayment', async () => {
+        h.fake.completeAction(piId);
+      });
+      await runJob('pay_action_timeout', payment.id);
+      await h.deliverWebhooks();
+
+      const row = await part(event.id, late.id);
+      expect(row).toMatchObject({ status: 'going', paymentState: 'captured' });
+      expect(row.payments.at(-1)).toMatchObject({ status: 'captured', refunds: [] });
+      expect(h.fake.paymentIntent(piId).status).toBe('succeeded');
+      expect((await part(event.id, waiter.id)).offerExpiresAt).toBeNull();
+      expect(await notices(row.id)).not.toContain('hold_fix_expired');
+      // Over, so it does not crowd explore for the suites that run after this one.
+      await h.moveEvent(event.id, new Date(Date.now() - 3 * HOUR));
+    });
+
+    it('a success that lands after the spot went back is refunded in full', async () => {
+      const { event, late, waiter, payment, piId } = await confirmedWithLateJoiner('Quinn');
+      await runJob('pay_action_timeout', payment.id);
+      await expectReleased(event.id, late.id, waiter.id, piId);
+
+      h.fake.confirmAgain(piId);
+      await h.deliverWebhooks();
+      const row = await part(event.id, late.id);
+      expect(row.status).toBe('cancelled');
+      const paid = row.payments.at(-1)!;
+      expect(paid.status).toBe('captured');
+      expect(paid.refunds).toMatchObject([{ reason: 'no_spot', amountCents: paid.amountCents }]);
+      // The person waiting keeps the offer.
+      expect((await part(event.id, waiter.id)).offerExpiresAt).not.toBeNull();
+    });
+  });
 });
