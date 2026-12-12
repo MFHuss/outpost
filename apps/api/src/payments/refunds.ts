@@ -64,6 +64,23 @@ export async function keptServiceFees(
 }
 
 /**
+ * The kept fees that come back when the host cancels (payments.md, "Leaving
+ * and rejoining"; review of #49). The fee comes back with the spot the person
+ * holds now, so only if their current payment was captured or is held. A
+ * charge still on its way gets it back when it lands (`captureWithoutSpot`).
+ * A declined charge, or a 3-D Secure step never finished, paid for no spot:
+ * the fee stays kept, as when they left.
+ */
+export async function keptFeesBackOnHostCancel(tx: Tx | PrismaService, participationId: string) {
+  const current = await tx.payment.findFirst({
+    where: { participationId },
+    orderBy: { attempt: 'desc' },
+  });
+  if (!current || !['captured', 'held'].includes(current.status)) return [];
+  return keptServiceFees(tx, participationId, current.id);
+}
+
+/**
  * Refunds (screens 4.9 and 5.11; payments.md, refund policy). A refund row is
  * written in the caller's transaction and sent by the worker with the row's
  * own idempotency key; the ledger posting and the person's payment state
@@ -129,6 +146,22 @@ export class Refunds {
         where: { id: payment.participation.id },
         data: { paymentState: 'refund_pending' },
       });
+    }
+    // A rejoin charge that was on its way when the host cancelled: the fee an
+    // earlier payment kept comes back now that this one has landed.
+    if (reason === 'host_cancelled' && payment.current) {
+      await this.refundKeptFees(
+        tx,
+        await keptServiceFees(tx, payment.participation.id, payment.id),
+      );
+    }
+  }
+
+  private async refundKeptFees(tx: Tx, kept: { payment: Payment; keptCents: number }[]) {
+    for (const { payment, keptCents } of kept) {
+      const key = `refund:${payment.id}:host_cancelled`;
+      if (await tx.refund.findUnique({ where: { idempotencyKey: key } })) continue;
+      await this.newRefund(tx, payment, keptCents, keptCents, 'host_cancelled', 'pending');
     }
   }
 
@@ -323,20 +356,15 @@ export class Refunds {
 
     // Someone still in who left and rejoined paid the fee on an earlier payment
     // (the rejoin carried it, charging the host's price alone). It is part of
-    // what they paid for the spot, so it comes back like everyone else's fee.
-    // Whatever state their current payment is in: a charge still in flight is
-    // refunded in full when it lands (`captureWithoutSpot`).
+    // what they paid for the spot, so it comes back like everyone else's fee,
+    // if they hold the spot now (`keptFeesBackOnHostCancel`). A charge still in
+    // flight gets it back when it lands (`captureWithoutSpot`).
     const rejoined = await tx.participation.findMany({
       where: { eventId, status: 'going' },
       select: { id: true },
     });
     for (const part of rejoined) {
-      const current = await this.engine.currentPayment(tx, part.id);
-      for (const { payment, keptCents } of await keptServiceFees(tx, part.id, current?.id)) {
-        const key = `refund:${payment.id}:host_cancelled`;
-        if (await tx.refund.findUnique({ where: { idempotencyKey: key } })) continue;
-        await this.newRefund(tx, payment, keptCents, keptCents, 'host_cancelled', 'pending');
-      }
+      await this.refundKeptFees(tx, await keptFeesBackOnHostCancel(tx, part.id));
     }
 
     // Each person's current payment. An earlier one (they cancelled it themselves

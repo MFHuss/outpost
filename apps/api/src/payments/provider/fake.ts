@@ -83,6 +83,8 @@ interface FakeState {
   outbox: ProviderEvent[];
   failures: Map<FakeOperation, (ProviderError | ProviderUnknownOutcome)[]>;
   crashes: Map<FakeOperation, number>;
+  /** Test code to run just before the next call to an operation takes effect. */
+  before: Map<FakeOperation, (() => Promise<void>)[]>;
   calls: { op: FakeOperation; idempotencyKey: string }[];
 }
 
@@ -102,6 +104,7 @@ function freshState(): FakeState {
     outbox: [],
     failures: new Map(),
     crashes: new Map(),
+    before: new Map(),
     calls: [],
   };
 }
@@ -166,6 +169,14 @@ export class FakePaymentProvider implements PaymentProvider {
     this.s.crashes.set(op, (this.s.crashes.get(op) ?? 0) + 1);
   }
 
+  /**
+   * Runs `fn` while the next call to `op` is on its way: after it was sent,
+   * before it takes effect. For races with work done in the meantime.
+   */
+  beforeNext(op: FakeOperation, fn: () => Promise<void>) {
+    this.s.before.set(op, [...(this.s.before.get(op) ?? []), fn]);
+  }
+
   /** What the "browser" does with Stripe.js: confirm a SetupIntent with a test card. */
   confirmSetupIntent(setupIntentId: string, card: FakeCard = 'visa'): SetupIntentResult {
     const si = this.s.setupIntents.get(setupIntentId);
@@ -195,6 +206,20 @@ export class FakePaymentProvider implements PaymentProvider {
     } else {
       this.settle(pi);
     }
+    return this.view(pi);
+  }
+
+  /**
+   * Fails 3-D Secure in the "browser": the PaymentIntent goes back to needing a
+   * payment method and the failure event is sent (Stripe's code for this,
+   * `payment_intent_authentication_failure`, UNVERIFIED).
+   */
+  failAction(paymentIntentId: string): PaymentIntentResult {
+    const pi = this.pi(paymentIntentId);
+    if (pi.status !== 'requires_action') return this.view(pi);
+    pi.status = 'failed';
+    pi.failureCode = 'payment_intent_authentication_failure';
+    this.emit('payment_intent.payment_failed', this.piObject(pi));
     return this.view(pi);
   }
 
@@ -326,6 +351,8 @@ export class FakePaymentProvider implements PaymentProvider {
     }
     const failure = this.s.failures.get(op)?.shift();
     if (failure) throw failure;
+    const before = this.s.before.get(op)?.shift();
+    if (before) await before();
     let response: T;
     try {
       response = effect();

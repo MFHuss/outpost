@@ -157,6 +157,21 @@ export function scrubEmails(text: string): string {
   return text.replace(EMAIL_IN_TEXT, '[email]');
 }
 
+/** A stack frame line (`    at fn (/path/file.js:1:2)`): code locations, never personal data. */
+const STACK_FRAME = /^\s+at\s/;
+
+/**
+ * Blanks email-like strings in a stack's message lines only. Frames are left
+ * alone: pnpm's paths (`.pnpm/vitest@5.0.2_@types+node@22.1.0/...`) look
+ * like addresses to the email pattern.
+ */
+export function scrubStack(stack: string): string {
+  return stack
+    .split('\n')
+    .map((line) => (STACK_FRAME.test(line) ? line : scrubEmails(line)))
+    .join('\n');
+}
+
 /** Removes what must not be logged from a request URL: the query string and path tokens. */
 export function sanitizeUrl(url: string | undefined): string | undefined {
   if (!url) return url;
@@ -182,20 +197,107 @@ function serializeReq(req: unknown): unknown {
   return out;
 }
 
+/** Object-valued error fields that are kept: the AWS SDK's request metadata (ids and counts). */
+const KEPT_ERROR_OBJECTS = new Set(['$metadata']);
+
 /**
- * Error serializer: pino's standard one, minus Prisma's `meta` and, for Prisma
- * errors, a message cut down to its last line. Prisma prints the arguments of
- * the failed call (which can hold an email or a date of birth) before the
- * reason; the reason is the last line.
+ * Plain-value error fields that are kept; every other field is dropped. Names
+ * as in Node, stripe-node, Prisma and the AWS SDK (UNVERIFIED for every error
+ * class). None is free text except `message` and `stack`, which are scrubbed.
  */
-export function serializeErr(err: unknown): unknown {
+const KEPT_ERROR_FIELDS = new Set([
+  'type',
+  'name',
+  'message',
+  'stack',
+  'code',
+  'errno',
+  'syscall',
+  'status',
+  'statusCode',
+  // stripe-node
+  'rawType',
+  'decline_code',
+  'doc_url',
+  'param',
+  'requestId',
+  'charge',
+  'payment_method_type',
+  // Prisma
+  'clientVersion',
+  'errorCode',
+  // AWS SDK
+  '$fault',
+]);
+
+/** Objects on a Stripe error whose id is kept, as `<name>_id`. */
+const ID_OF_ERROR_OBJECTS = ['payment_intent', 'setup_intent'];
+
+const isScalar = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+
+/**
+ * An error's own fields and its cause. From the Error itself where there is one:
+ * pino's serialized form folds every cause's message and stack into its own,
+ * which would carry a wrapped Prisma error's message past the trimming.
+ */
+function errorParts(err: object): { fields: Record<string, unknown>; cause: unknown } {
+  // pino's serialized error keeps the original behind a `raw` getter.
+  const original = err instanceof Error ? err : (err as { raw?: unknown }).raw;
+  if (original instanceof Error) {
+    const fields: Record<string, unknown> = {
+      type: original.constructor.name || original.name,
+      message: original.message,
+      stack: original.stack,
+    };
+    for (const key in original) {
+      if (fields[key] === undefined)
+        fields[key] = (original as unknown as Record<string, unknown>)[key];
+    }
+    return { fields, cause: original.cause };
+  }
+  const fields = { ...err } as Record<string, unknown>;
+  return { fields, cause: fields.cause };
+}
+
+/**
+ * Error serializer: an allow-list of plain-value fields, and, for Prisma
+ * errors, a message cut down to its last line. A `cause` (an Error or not) is
+ * serialized by the same rules, three levels deep.
+ * - Other fields can hold personal data: Prisma's `meta`, an HTTP client's
+ *   `config`, a Stripe SDK error's `raw`, `payment_method` or `payment_intent`
+ *   (a cardholder's name, a card's last four digits), or a plain `email` on a
+ *   non-Error cause. What identifies an error stays: type, code, decline code,
+ *   request id, status, the AWS SDK's `$metadata`, the ids of the PaymentIntent
+ *   or SetupIntent a Stripe error names (`payment_intent_id`,
+ *   `setup_intent_id`), and an HTTP exception's own error code (as `code`).
+ * - Prisma prints the arguments of the failed call (which can hold an email or
+ *   a date of birth) before the reason; the reason is the last line.
+ */
+export function serializeErr(err: unknown, depth = 0): unknown {
+  if (err === null || typeof err !== 'object') {
+    return depth > 0 && typeof err === 'string' ? scrubEmails(err) : err;
+  }
   // pino-http hands a custom serializer the error already serialized (a plain
   // object); called directly it gets the Error itself.
-  const out = (err instanceof Error
-    ? pino.stdSerializers.err(err)
-    : { ...(err as object) }) as unknown as Record<string, unknown>;
-  delete out.meta;
-  delete out.config;
+  const { fields, cause } = errorParts(err);
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (KEPT_ERROR_OBJECTS.has(key) && value !== null && typeof value === 'object') {
+      out[key] = value;
+    } else if (KEPT_ERROR_FIELDS.has(key) && isScalar(value)) out[key] = value;
+  }
+  for (const key of ID_OF_ERROR_OBJECTS) {
+    const value = fields[key];
+    const id = typeof value === 'object' && value !== null ? (value as { id?: unknown }).id : value;
+    if (typeof id === 'string') out[`${key}_id`] = id;
+  }
+  // Nest's HttpException carries our error body (`{ code: 'card_declined', ... }`) as `response`.
+  const response = fields.response as { code?: unknown } | null | undefined;
+  if (out.code === undefined && typeof response?.code === 'string') out.code = response.code;
+  if (cause !== undefined && cause !== null && depth < 3)
+    out.cause = serializeErr(cause, depth + 1);
+
   const name = String(out.name ?? out.type ?? '');
   if (name.startsWith('PrismaClient')) {
     const lines = String(out.message ?? '')
@@ -208,7 +310,7 @@ export function serializeErr(err: unknown): unknown {
   }
   // Provider errors (SES, Expo, S3) can name the recipient or the object.
   if (typeof out.message === 'string') out.message = scrubEmails(out.message);
-  if (typeof out.stack === 'string') out.stack = scrubEmails(out.stack);
+  if (typeof out.stack === 'string') out.stack = scrubStack(out.stack);
   return out;
 }
 

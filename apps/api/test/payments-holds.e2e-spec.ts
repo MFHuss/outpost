@@ -251,6 +251,43 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       expect(ev.committedCount).toBe(0);
     });
 
+    // Review of #49: the provider's failure webhook can be recorded before the
+    // API records its own answer (the API waits on the event's lock meanwhile).
+    it('gives the spot back on a decline whose webhook was recorded first', async () => {
+      const event = await paidEvent(await host(), 3 * DAY);
+      const a = await player('Hedy', 'declined');
+      const createPayment = h.fake.createPayment.bind(h.fake);
+      h.fake.createPayment = async (...args: Parameters<typeof createPayment>) => {
+        h.fake.createPayment = createPayment;
+        try {
+          return await createPayment(...args);
+        } finally {
+          await h.deliverWebhooks();
+        }
+      };
+      const res = await join(a, event.id).expect(402);
+      expect(res.body).toMatchObject({ code: 'card_declined' });
+      expect(await part(event.id, a.id)).toMatchObject({
+        status: 'cancelled',
+        paymentState: 'released',
+      });
+      const ev = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
+      expect(ev.committedCount).toBe(0);
+      // No "fix your card" notice for an on-session decline, and no deadline
+      // left for a spot that went back (reviews of #51).
+      const { id: participationId } = await part(event.id, a.id);
+      const notices = await h.prisma.outboxMessage.findMany({
+        where: { messageType: 'notifications.payment', aggregateId: participationId },
+      });
+      expect(notices.map((n) => (n.payload as { notice: string }).notice)).not.toContain(
+        'hold_failed',
+      );
+      const fix = await h.prisma.scheduledJob.findUnique({
+        where: { scheduleName: `pay_hold_fix-${participationId}` },
+      });
+      expect(fix?.status ?? 'none').not.toBe('scheduled');
+    });
+
     it('hands back a 3-D Secure step, then holds once it is done', async () => {
       const event = await paidEvent(await host(), 3 * DAY);
       const a = await player('Iris', 'authentication_required');
@@ -687,5 +724,111 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
   it('reports whether payments are on', async () => {
     const { body } = await api().get('/v1/payments/config').expect(200);
     expect(body).toEqual({ enabled: true, provider: 'fake', serviceFeeBps: 1000, currency: 'CAD' });
+  });
+  // Second review of #51: an on-session payment that fails however it is
+  // recorded frees the spot, and the waitlist gets its offer.
+  describe('an on-session payment that fails outside the request', () => {
+    const notices = async (participationId: string) =>
+      (
+        await h.prisma.outboxMessage.findMany({
+          where: { messageType: 'notifications.payment', aggregateId: participationId },
+          orderBy: { createdAt: 'asc' },
+        })
+      ).map((m) => (m.payload as { notice: string }).notice);
+
+    /** A confirmed event made full by a late joiner whose card asks for 3-D Secure, with someone waiting. */
+    async function lateJoinerWithWaiter(name: string) {
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 2 });
+      await join(await player(`${name} First`), event.id).expect(200);
+      await runJob('pay_hold_window', event.id);
+      await runJob('pay_go_no_go', event.id);
+      const late = await player(name, 'authentication_required');
+      const { body } = await join(late, event.id).expect(200);
+      expect(body).toMatchObject({ paymentState: 'hold_pending', action: expect.anything() });
+      const waiter = await player(`${name} Waiting`);
+      expect((await join(waiter, event.id).expect(200)).body).toMatchObject({
+        status: 'waitlisted',
+      });
+      const row = await part(event.id, late.id);
+      const payment = row.payments.at(-1)!;
+      return { event, late, waiter, row, payment, piId: payment.providerPaymentIntentId! };
+    }
+
+    /** Short deadline and no notice; once it passes, the spot goes to the person waiting. */
+    async function expectFreed(eventId: string, lateId: string, waiterId: string) {
+      const row = await part(eventId, lateId);
+      expect(row).toMatchObject({ status: 'going', paymentState: 'hold_failed' });
+      expect(row.holdFixBy!.getTime()).toBeLessThanOrEqual(Date.now() + 5 * 60_000);
+      expect(await notices(row.id)).not.toContain('hold_failed');
+      await h.prisma.participation.update({
+        where: { id: row.id },
+        data: { holdFixBy: new Date(Date.now() - 1000) },
+      });
+      await runJob('pay_hold_fix', row.id);
+      expect(await part(eventId, lateId)).toMatchObject({
+        status: 'cancelled',
+        paymentState: 'released',
+      });
+      expect((await part(eventId, waiterId)).offerExpiresAt).not.toBeNull();
+    }
+
+    it('3-D Secure fails and the webhook reports it', async () => {
+      const { event, late, waiter, piId } = await lateJoinerWithWaiter('Kofi');
+      h.fake.failAction(piId);
+      await h.deliverWebhooks();
+      await expectFreed(event.id, late.id, waiter.id);
+    });
+
+    it('3-D Secure fails and the app reads the payment again', async () => {
+      const { event, late, waiter, piId, payment } = await lateJoinerWithWaiter('Lena');
+      h.fake.failAction(piId);
+      h.fake.takeEvents();
+      const { body } = await api()
+        .post(`/v1/payments/${payment.id}/refresh`)
+        .set(late.auth)
+        .expect(200);
+      expect(body).toMatchObject({ paymentState: 'hold_failed' });
+      await expectFreed(event.id, late.id, waiter.id);
+    });
+
+    it('a new card for a failed hold fails 3-D Secure: the deadline already set still frees the spot', async () => {
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 1 });
+      const a = await player('Milo', 'insufficient_funds');
+      await join(a, event.id).expect(200);
+      const waiter = await player('Milo Waiting');
+      expect((await join(waiter, event.id).expect(200)).body).toMatchObject({
+        status: 'waitlisted',
+      });
+      await runJob('pay_hold_window', event.id);
+      const failed = await part(event.id, a.id);
+      expect(failed.paymentState).toBe('hold_failed');
+
+      const card = await addCard(a, 'authentication_required');
+      const { body } = await api()
+        .post(`/v1/events/${event.id}/payment/fix`)
+        .set(a.auth)
+        .send({ paymentMethodId: card.id })
+        .expect(200);
+      expect(body).toMatchObject({ paymentState: 'hold_pending', action: expect.anything() });
+      const retry = (await part(event.id, a.id)).payments.at(-1)!;
+      h.fake.failAction(retry.providerPaymentIntentId!);
+      await h.deliverWebhooks();
+
+      const row = await part(event.id, a.id);
+      expect(row).toMatchObject({ status: 'going', paymentState: 'hold_failed' });
+      expect(row.holdFixBy).toEqual(failed.holdFixBy);
+      // One notice, from the off-session failure; none for the attempt made on the page.
+      expect((await notices(row.id)).filter((n) => n === 'hold_failed')).toHaveLength(1);
+      await h.prisma.participation.update({
+        where: { id: row.id },
+        data: { holdFixBy: new Date(Date.now() - 1000) },
+      });
+      await runJob('pay_hold_fix', row.id);
+      expect(await part(event.id, a.id)).toMatchObject({
+        status: 'cancelled',
+        paymentState: 'released',
+      });
+      expect((await part(event.id, waiter.id)).offerExpiresAt).not.toBeNull();
+    });
   });
 });

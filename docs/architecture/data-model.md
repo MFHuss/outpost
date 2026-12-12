@@ -14,6 +14,15 @@
 | Audit columns | `created_at`, `updated_at` on every table; `deleted_at` only where soft delete is needed (noted) |
 | Encryption | Columns marked 🔒 are encrypted at the application layer with a KMS data key ([ADR 0008](../adr/0008-identity-tags-and-sensitive-data.md)) |
 | Ownership | Each table belongs to one NestJS module. Modules read each other's data through services, not by joining across module tables in business logic (reporting views excepted). |
+| Migrations | Expand, then contract (below). Each migration's header says how to roll it back. |
+
+### Migrations: expand, then contract
+
+*Added 2026-12-12 after the review of #49.* A deploy runs the migration first, then replaces API and worker tasks one at a time. For a few minutes the new schema serves the earlier code, so every migration must work with the code before it:
+- **Expand in one release.** Add tables, nullable columns, or columns with a default; add enum values; add indexes. A new `NOT NULL` column needs a default (the earlier code doesn't write it), or it is added nullable and filled by the code first.
+- **Contract in a later release,** once no running code uses the old shape. Drop or rename columns, tighten to `NOT NULL` without a default, remove enum values, or change a type.
+- **A rename is an expand and a contract.** Add the new column, write both, backfill, switch reads, then drop the old column a release later.
+- `20261212090000_payment_service_fee` broke the first rule (`NOT NULL` with no default), and `20261212110000_payment_service_fee_default` fixes it. Nothing had been deployed in between.
 
 ## Modules and tables at a glance
 
