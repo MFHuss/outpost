@@ -175,14 +175,17 @@ export class PaidCommit {
     if (payment.status === 'failed') {
       // Checked again under the lock: a `failed` row can still become `captured`
       // (the provider's webhook reports the charge went through after all), and
-      // then the person keeps the spot they paid for.
+      // then the person keeps the spot they paid for. The failure webhook may
+      // also have been recorded first and treated it as an off-session failure
+      // (`hold_failed`, 24 hours to fix the card); this is the same decline, and
+      // the person is here, so the spot still goes back (review of #49).
       const released = await this.prisma.$transaction(async (tx) => {
         const p = await this.engine.lockPayment(tx, payment.id);
         const declined =
           p.status === 'failed' &&
           p.current &&
           p.participation.status === 'going' &&
-          p.participation.paymentState === 'hold_pending';
+          ['hold_pending', 'hold_failed'].includes(p.participation.paymentState ?? '');
         if (!declined) return false;
         await this.engine.release(tx, payment.participationId, { freeSpot: true });
         await this.engine.spotOpened(tx, payment.eventId);

@@ -251,6 +251,30 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       expect(ev.committedCount).toBe(0);
     });
 
+    // Review of #49: the provider's failure webhook can be recorded before the
+    // API records its own answer (the API waits on the event's lock meanwhile).
+    it('gives the spot back on a decline whose webhook was recorded first', async () => {
+      const event = await paidEvent(await host(), 3 * DAY);
+      const a = await player('Hedy', 'declined');
+      const createPayment = h.fake.createPayment.bind(h.fake);
+      h.fake.createPayment = async (...args: Parameters<typeof createPayment>) => {
+        h.fake.createPayment = createPayment;
+        try {
+          return await createPayment(...args);
+        } finally {
+          await h.deliverWebhooks();
+        }
+      };
+      const res = await join(a, event.id).expect(402);
+      expect(res.body).toMatchObject({ code: 'card_declined' });
+      expect(await part(event.id, a.id)).toMatchObject({
+        status: 'cancelled',
+        paymentState: 'released',
+      });
+      const ev = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
+      expect(ev.committedCount).toBe(0);
+    });
+
     it('hands back a 3-D Secure step, then holds once it is done', async () => {
       const event = await paidEvent(await host(), 3 * DAY);
       const a = await player('Iris', 'authentication_required');
