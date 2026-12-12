@@ -1936,6 +1936,11 @@ export interface components {
             note?: string;
             /** @description Invite-link token, for invite-link events. */
             invite?: string;
+            /**
+             * Format: uuid
+             * @description Paid events: the saved card to use. Omitted: the default card.
+             */
+            paymentMethodId?: string;
         };
         SeriesDto: {
             /** Format: uuid */

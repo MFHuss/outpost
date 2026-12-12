@@ -90,6 +90,11 @@ export class JoinEventDto {
   @ApiPropertyOptional({ maxLength: 280 }) note?: string;
   @ApiPropertyOptional({ description: 'Invite-link token, for invite-link events.' })
   invite?: string;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Paid events: the saved card to use. Omitted: the default card.',
+  })
+  paymentMethodId?: string;
 }
 
 export { PersonDto };
