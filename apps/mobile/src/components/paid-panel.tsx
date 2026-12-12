@@ -148,6 +148,7 @@ export function PaidPanel({
   const [card, setCard] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reopened, setReopened] = useState(false);
   const mode = config.mode;
 
   useEffect(() => setTearing(busy && mine?.status === 'none'), [busy, mine?.status, setTearing]);
@@ -193,11 +194,13 @@ export function PaidPanel({
     return undefined;
   }
 
-  async function run(fn: () => Promise<{ action?: Action }>) {
+  async function run(fn: () => Promise<{ action?: Action; reopened?: boolean }>) {
     setError(null);
+    setReopened(false);
     setBusy(true);
     try {
       const res = await fn();
+      if (res.reopened) setReopened(true);
       if (res.action) {
         const failed = await finish(res.action);
         if (failed) setError(failed);
@@ -222,7 +225,7 @@ export function PaidPanel({
       .getQueriesData<Detail>({ queryKey: keys.event(event.slug) })
       .map(([, data]) => data)
       .find((d) => d?.id === event.id);
-    if (!stillFull(fresh?.spots)) return {};
+    if (!stillFull(fresh?.spots)) return { reopened: true };
     return actions.commit.mutateAsync({ paymentMethodId: chosen, invite });
   }
 
@@ -401,6 +404,7 @@ export function PaidPanel({
             chargesNow={view.chargesNow}
             waitlist={view.waitlist}
           />
+          {reopened && <Text variant="smallStrong">{t('pay.spotOpened')}</Text>}
           <Notice tone="danger" message={error} />
           {cannotPay ? (
             <Text variant="small" tone="muted">

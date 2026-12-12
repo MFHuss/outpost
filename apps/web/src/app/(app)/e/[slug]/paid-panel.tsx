@@ -109,11 +109,14 @@ function Status({ tone, children }: { tone: 'ok' | 'wait' | 'warn'; children: Re
 function usePay(provider: CardProvider, slug: string) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
+  const [reopened, setReopened] = useState(false);
   const router = useRouter();
   const run = (fn: () => Promise<CommitResult>) =>
     start(async () => {
       setError(undefined);
+      setReopened(false);
       const res = await fn();
+      if (res.reopened) setReopened(true);
       if (res.error) return setError(tDynamic(res.error));
       if (res.action) {
         const failed = await finishAction(provider, slug, res.action);
@@ -121,7 +124,7 @@ function usePay(provider: CardProvider, slug: string) {
       }
       router.refresh();
     });
-  return { pending, error, run };
+  return { pending, error, reopened, run };
 }
 
 /** Screen 4.9: what giving up the spot gives back, read again each time the sheet opens. */
@@ -230,7 +233,7 @@ export function PaidPanel(props: PaidPanelProps) {
   // Never an id that is not in the list: a card removed since the last attempt is dropped.
   const [picked, setCard] = useState<string | undefined>();
   const card = chosenCard(props.cards, picked, mine.paymentMethodId);
-  const { pending, error, run } = usePay(props.provider, props.slug);
+  const { pending, error, reopened, run } = usePay(props.provider, props.slug);
   const ids = { eventId: props.eventId, slug: props.slug, invite: props.invite };
   const { setTearing } = useTearOff();
   useEffect(
@@ -419,6 +422,7 @@ export function PaidPanel(props: PaidPanelProps) {
         waitlist={view.waitlist}
         minSpots={props.spots.min}
       />
+      {reopened && <p className="text-sm font-semibold text-text">{t('pay.spotOpened')}</p>}
       <FormError message={error} />
       <CardPicker cards={props.cards} provider={props.provider} value={card} onChange={setCard} />
       <Button

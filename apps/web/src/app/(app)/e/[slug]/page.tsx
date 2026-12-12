@@ -277,7 +277,16 @@ export default async function EventPage({ params, searchParams }: Props) {
                         amount: money(event.price.allInCents, event.price.currency),
                       })}
                     </p>
-                    <p className="text-sm font-semibold text-text">{t('pay.noChargeUnless')}</p>
+                    <p className="text-sm font-semibold text-text">
+                      {event.status === 'confirmed'
+                        ? t(
+                            event.spots.taken >= event.spots.max
+                              ? 'pay.waitlistChargeLater'
+                              : 'pay.chargedNow',
+                            { amount: money(event.price.allInCents, event.price.currency) },
+                          )
+                        : t('pay.noChargeUnless')}
+                    </p>
                   </div>
                 )}
                 <LinkButton
