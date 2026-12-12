@@ -1,5 +1,4 @@
 import { useRouter } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
 import { CalendarPlus, CheckCircle } from 'phosphor-react-native';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
@@ -10,7 +9,6 @@ import { joinEventSchema } from '@outpost/validation';
 import { errorKey } from '@/lib/api';
 import { setPendingPath } from '@/lib/auth';
 import { addToCalendar } from '@/lib/calendar';
-import { config } from '@/lib/config';
 import type { JoinPanelState } from '@/lib/event-state';
 import { useParticipation } from '@/lib/queries';
 import { colors, handRadius, space } from '@/lib/theme';
@@ -97,9 +95,7 @@ export function JoinPanel({
             tone="secondary"
             label={t('event.manage')}
             onPress={() =>
-              void WebBrowser.openBrowserAsync(
-                `${config.webUrl}/e/${encodeURIComponent(event.slug)}/manage`,
-              )
+              router.push({ pathname: '/e/[slug]/manage', params: { slug: event.slug } })
             }
           />
         </View>

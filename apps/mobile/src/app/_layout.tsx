@@ -90,13 +90,14 @@ export default function RootLayout() {
             <Stack.Screen name="c/new" options={{ title: t('community.new') }} />
             <Stack.Screen name="c/[slug]/index" options={{ title: '' }} />
             <Stack.Screen name="c/[slug]/members" options={{ title: t('community.members') }} />
+            <Stack.Screen name="e/[slug]/manage" options={{ title: t('manage.title') }} />
           </Stack.Protected>
           <Stack.Protected guard={!signedIn}>
             <Stack.Screen name="welcome" options={{ headerShown: false }} />
             <Stack.Screen name="sign-in" options={{ title: t('nav.signIn') }} />
           </Stack.Protected>
           {/* Open to everyone: shared event links, and the under-18 screen after the account is gone. */}
-          <Stack.Screen name="e/[slug]" options={{ title: '' }} />
+          <Stack.Screen name="e/[slug]/index" options={{ title: '' }} />
           <Stack.Screen name="not-yet" options={{ headerShown: false }} />
           <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
           <Stack.Screen name="+not-found" options={{ title: '' }} />

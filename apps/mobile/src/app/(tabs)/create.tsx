@@ -14,9 +14,22 @@ import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
-import { api, errorKey, unwrap } from '@/lib/api';
+import { CardSkeletons, ErrorState } from '@/components/states';
+import { api, ApiRequestError, errorKey, unwrap } from '@/lib/api';
 import { config } from '@/lib/config';
-import { DURATIONS, emptyDraft, toEventInput, type CreateDraft } from '@/lib/create-event';
+import {
+  DURATIONS,
+  REFUND_POLICIES,
+  emptyDraft,
+  paymentsSetupFrom,
+  pricePreview,
+  toEventInput,
+  withPrice,
+  type CreateDraft,
+  type PaymentsSetup,
+} from '@/lib/create-event';
+import { money } from '@/lib/money';
+import { usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
 import { keys, useTags } from '@/lib/queries';
 import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 
@@ -44,13 +57,20 @@ export default function Create() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<'draft' | 'publish' | null>(null);
   const set = (change: Partial<CreateDraft>) => setDraft((d) => ({ ...d, ...change }));
+  // The API decides whether the price section exists (as the web's create page does). The
+  // draft is never saved while that is unknown, or a priced event could go out as free.
+  const cfg = usePaymentsConfig();
+  const account = usePayoutAccount(!!cfg.data?.enabled);
+  const payments = paymentsSetupFrom(cfg.data, account.data);
+  const paymentsKnown =
+    !cfg.isPending && !cfg.isError && (!cfg.data?.enabled || !account.isPending);
   const activityTags = (tags.data ?? []).filter(
     (tag) => tag.category === 'activity' && tag.parentSlug,
   );
   const inclusionTags = (tags.data ?? []).filter((tag) => tag.category === 'inclusion');
 
   async function save(intent: 'draft' | 'publish') {
-    const input = toEventInput(draft);
+    const input = toEventInput(draft, payments);
     if (!input.ok) {
       setErrors(Object.fromEntries(Object.entries(input.errors).map(([k, v]) => [k, tDynamic(v)])));
       setError(null);
@@ -61,15 +81,35 @@ export default function Create() {
     setPending(intent);
     try {
       const created = await unwrap(api.POST('/v1/events', { body: input.value }));
+      // The draft now exists, so whatever happens next the form is done: a second tap must
+      // never create a second event. As the web does, a failed publish sends the host to the
+      // draft with the reason (here the manage screen, which has no publish: that is on the web).
+      let publishError: string | null = null;
       if (intent === 'publish') {
-        await unwrap(api.POST('/v1/events/{id}/publish', { params: { path: { id: created.id } } }));
+        try {
+          await unwrap(
+            api.POST('/v1/events/{id}/publish', { params: { path: { id: created.id } } }),
+          );
+        } catch (e) {
+          publishError = (e instanceof ApiRequestError && e.code) || 'unknown';
+        }
       }
       await qc.invalidateQueries({ queryKey: keys.plans });
       setDraft(emptyDraft());
       setDayValue(null);
       setTimeValue(null);
       setVenue(null);
-      router.push({ pathname: '/e/[slug]', params: { slug: created.slug } });
+      router.push({
+        pathname: '/e/[slug]/manage',
+        params: {
+          slug: created.slug,
+          ...(publishError
+            ? { error: publishError }
+            : intent === 'publish'
+              ? { published: '1' }
+              : { saved: 'draft' }),
+        },
+      });
     } catch (e) {
       setError(tDynamic(errorKey(e)));
     } finally {
@@ -93,7 +133,7 @@ export default function Create() {
             tone="secondary"
             label={t('create.saveDraft')}
             loading={pending === 'draft'}
-            disabled={!!pending}
+            disabled={!!pending || !paymentsKnown}
             onPress={() => save('draft')}
           />
           <View style={styles.flex}>
@@ -101,7 +141,7 @@ export default function Create() {
               block
               label={t('create.publish')}
               loading={pending === 'publish'}
-              disabled={!!pending}
+              disabled={!!pending || !paymentsKnown}
               onPress={() => save('publish')}
             />
           </View>
@@ -251,7 +291,32 @@ export default function Create() {
         </Text>
       </Section>
 
+      <Section title={t('pay.createTitle')}>
+        {cfg.isPending || (cfg.data?.enabled && account.isPending) ? (
+          <CardSkeletons count={1} />
+        ) : cfg.isError ? (
+          <ErrorState onRetry={() => void cfg.refetch()} />
+        ) : payments ? (
+          <PriceFields
+            draft={draft}
+            setup={payments}
+            errors={errors}
+            onPrice={(price) => setDraft((d) => withPrice(d, price))}
+            onChange={set}
+          />
+        ) : (
+          <Text variant="small" tone="muted">
+            {t('pay.paymentsOff')}
+          </Text>
+        )}
+      </Section>
+
       <Section title={t('create.whoCanJoin')}>
+        {errors.visibility ? (
+          <Text variant="smallStrong" tone="danger">
+            {errors.visibility}
+          </Text>
+        ) : null}
         {(['open', 'approval'] as const).map((v) => (
           <Pressable
             key={v}
@@ -291,6 +356,90 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <Text variant="heading">{title}</Text>
       {children}
     </View>
+  );
+}
+
+/**
+ * Screen 5.4: price per person, the all-in preview, refund policy and go/no-go time, as the
+ * web's PriceSection. The fee is the API's `serviceFeeBps`, rounded as the web rounds it.
+ */
+function PriceFields({
+  draft,
+  setup,
+  errors,
+  onPrice,
+  onChange,
+}: {
+  draft: CreateDraft;
+  setup: PaymentsSetup;
+  errors: Record<string, string>;
+  onPrice: (price: string) => void;
+  onChange: (change: Partial<CreateDraft>) => void;
+}) {
+  const preview = pricePreview(draft.price, setup.serviceFeeBps);
+  return (
+    <>
+      <TextField
+        label={t('pay.priceLabel')}
+        help={t('pay.priceHelp')}
+        placeholder="0.00"
+        value={draft.price}
+        onChangeText={onPrice}
+        error={errors.priceCents}
+        keyboardType="decimal-pad"
+        maxLength={10}
+      />
+      {preview.paid && (
+        <>
+          <Text variant="bodyStrong" accessibilityLiveRegion="polite">
+            {t('pay.pricePreview', {
+              allIn: money(preview.allInCents),
+              price: money(preview.priceCents),
+            })}
+          </Text>
+          <View style={styles.group}>
+            <Text variant="smallStrong">{t('pay.policyLabel')}</Text>
+            {REFUND_POLICIES.map((p) => (
+              <Pressable
+                key={p}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: draft.refundPolicy === p }}
+                onPress={() => onChange({ refundPolicy: p })}
+                style={[styles.option, draft.refundPolicy === p && styles.optionOn]}
+              >
+                <Text variant="bodyStrong">{tDynamic(`pay.policy_${p}`)}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <TextField
+            label={t('pay.goNoGoLabel')}
+            help={t('pay.goNoGoHelp')}
+            value={draft.goNoGoHours}
+            onChangeText={(v) => onChange({ goNoGoHours: v.replace(/\D/g, '') })}
+            error={errors.goNoGoHoursBefore}
+            keyboardType="number-pad"
+            maxLength={3}
+          />
+          <Text variant="small" tone="muted">
+            {t('pay.paidLimits')}
+          </Text>
+          {!setup.payoutsReady && (
+            <View style={styles.note}>
+              <Text variant="small">{t('pay.payoutNeeded')}</Text>
+              <Button
+                tone="secondary"
+                label={t('pay.setUpPayouts')}
+                onPress={() =>
+                  void WebBrowser.openBrowserAsync(
+                    `${config.webUrl.replace(/\/+$/, '')}/you/settings/payouts`,
+                  )
+                }
+              />
+            </View>
+          )}
+        </>
+      )}
+    </>
   );
 }
 
@@ -421,6 +570,7 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   result: { padding: space[3], gap: 2 },
+  note: { gap: space[2], padding: space[4], ...handRadius, backgroundColor: colors.surfaceMuted },
   web: {
     gap: space[3],
     padding: space[5],

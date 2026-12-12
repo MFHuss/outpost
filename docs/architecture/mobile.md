@@ -18,7 +18,7 @@ The iOS and Android app lives in `apps/mobile` (package `@outpost/mobile`). It f
 | Auth | `expo-auth-session` (code flow with PKCE) and `expo-secure-store` |
 | Payments | `@stripe/stripe-react-native` 0.64.0 (the version Expo SDK 57 pins), loaded on demand; see [Paid events](#paid-events-m3b) |
 | Device features | `expo-notifications`, `expo-location` (on tap only), `expo-calendar` (system form), `@react-native-community/datetimepicker` |
-| Tests | Vitest for the pure helpers in `src/lib` (87 tests as of 2026-12-11) |
+| Tests | Vitest for the pure helpers in `src/lib` (138 tests as of 2026-12-11) |
 
 ## Running it
 
@@ -78,6 +78,7 @@ Name per-environment files after the environment (`.env.development`, `.env.stag
 | `/plans` (tab) | Plans: Going, Hosting, Past (8.1) |
 | `/you` (tab) | Profile, self view (7.1), open to plans card (2.2), links to people, crews, communities and your public profile |
 | `/e/[slug]` | Event page (4.1): join, ask to join with a note (4.4), you're in, add to calendar, leave or withdraw (4.5), share (4.11), who's going (4.12) |
+| `/e/[slug]/manage` | Manage (5.8, 5.11), read mostly: who is going, go/no-go line, this event's payouts, cancel with its refund impact, website rows |
 | `/payment-methods` | Saved cards (9.4): list, make default, remove, add a card |
 | `/payouts` | Payouts (9.6), read only: status, early-payout terms, history; setup opens the web |
 | `/notifications` | Inbox (8.2), opened from the bell in the Home and Explore headers |
@@ -93,7 +94,7 @@ The event page also gains the M4 panels: invite friends or a crew (4.10), go qui
 
 Routing rules live in the root layout with Expo Router's `Stack.Protected`: the tabs and onboarding need a session, welcome and sign-in need none, and event pages and `/not-yet` are open to everyone. The tabs layout reads `GET /v1/me` and sends people who haven't finished onboarding to the right step. A link opened before signing in (for example "Sign in to join" on an event) is remembered and opened after onboarding.
 
-**Create on mobile is deliberately smaller than the web form:** one-off events, open or approval, with tags, date, time, duration, place search and spots. Repeats, invite links, hidden places, editing and the manage screen (5.8 to 5.12) stay on the web for now, and the app links there. The web keeps its own cookie session (ADR 0016), so the browser asks people to sign in again; a shared session would need a token hand-off that hasn't been designed.
+**Create on mobile is deliberately smaller than the web form:** one-off events, open or approval, with tags, date, time, duration, place search, spots and, when payments are on, a price ([host side](#host-side-of-paid-events-m3b)). Repeats, invite links, hidden places, editing and join requests (5.9 to 5.12) stay on the web for now, and the app links there. The web keeps its own cookie session (ADR 0016), so the browser asks people to sign in again; a shared session would need a token hand-off that hasn't been designed.
 
 ## Paid events (M3b)
 
@@ -107,7 +108,17 @@ Routing rules live in the root layout with Expo Router's `Stack.Protected`: the 
 
 **Stripe SDK facts (checked 2026-12-11).** Expo SDK 57's `bundledNativeModules.json` pins `@stripe/stripe-react-native` 0.64.0, and [Expo's Stripe page](https://docs.expo.dev/versions/v57.0.0/sdk/stripe/) recommends that version, lists it as included in Expo Go, and documents a config plugin (`merchantIdentifier`, `enableGooglePay`). The package's peer dependencies are `expo >=46.0.9`, `react *` and `react-native *`, so it forces no React or React Native version. It is added at exactly 0.64.0; 0.86 and later need Expo SDK 58. `expo-doctor` does not flag it. The app config adds the plugin with an empty merchant ID and Google Pay off (no wallets in this release). **UNVERIFIED:** that the native module builds in a development build with React Native 0.86, that `CardField` renders, that `confirmSetupIntent` and `handleNextAction` return what the code expects, that the `outpost` URL scheme brings 3-D Secure back to the app, and that Expo Go's bundled copy works with this app.
 
-**Not built.** Price and go/no-go fields in the create form (it stays free only), editing, the manage screen and a payout summary on it (all still web only). Plans rows show the price and a waitlist badge but not the payment state, because the API's plan rows carry none. Payout setup opens the web's payouts page in the in-app browser, which asks for sign-in again (the web keeps its own session). Apple Pay and Google Pay are off.
+**Not built.** Editing, requests, invite link and repeats (web only; see [the host side](#host-side-of-paid-events-m3b) for what is built). Plans rows show the price and a waitlist badge but not the payment state, because the API's plan rows carry none. Payout setup opens the web's payouts page in the in-app browser, which asks for sign-in again (the web keeps its own session). Apple Pay and Google Pay are off.
+
+## Host side of paid events (M3b)
+
+**Status (2026-12-11): written, type-checked, linted, unit-tested and bundled. Never run on a simulator, emulator or phone, and never run against Stripe.**
+
+**Create form (5.4).** The price section is the web's `PriceSection`. It exists only when `GET /v1/payments/config` says payments are on (otherwise it says "Paid events aren't available yet"), and the host's payout account counts as ready only when `GET /v1/me/payout-account` is `active` (a failed read counts as not ready), as the web's `paymentsSetup` does. Fields: price per person (empty means free), then, for a price above zero, "People pay X. You receive Y each." (the fee is `Math.round(cents * serviceFeeBps / 10000)`, the web's own line and rounding), the refund policy, and the go/no-go hours (default 48, 2 to 336, an unreadable value falls back to 48 as on the web). When payments are on, the request always carries `priceCents` (0 for a free event), `refundPolicy` and `goNoGoHoursBefore`, exactly as the web form posts; when off, none of the three. Validation is `eventInputSchema` from `@outpost/validation`. Typing a price turns "approval" into "open", and the schema refuses paid and approval together (`errors.event.paidNoApproval`). Without finished payouts the form shows "Set up payouts before you publish a paid event" with a button that opens the web's payouts page, and does not block saving (the API refuses the publish, as for the web). Save and publish stay disabled while the config is loading or failed, so a priced event can never go out as free. After the draft is created the app goes to the manage screen (as the web does): "Publish" that fails there shows the API's reason, and the form is already cleared, so a retry cannot create a second event. Logic: `src/lib/create-event.ts`.
+
+**Manage screen (5.8, 5.11), `/e/[slug]/manage`**, opened from "Manage event" on the event page, from a push or inbox path ending in `/manage`, and after create. Hosts and co-hosts only (others are sent to the event page). It shows: who is going (name, username, "Joined <time>", all from `GET /v1/events/{id}/manage`), the spots bar and the go/no-go line (`price.goNoGoAt`, `spots.min`), this event's payouts (from `GET /v1/me/payouts`, filtered to the event, each as `amountCents - reversedCents` with the payout's part and status; the event's own host only, because the list is the viewer's own), and cancel. Cancel for a paid, live event shows the API's `GET /v1/events/{id}/payment/cancel-impact` first (people refunded in full and the total, holds released) and its confirm button stays off until that has loaded; if it fails there is a retry and no cancel. Cancel-impact answers the event's own host only, so a co-host sees "Ask the host to cancel a paid event" instead of a button. A free event shows the number of people who will get an email. Everything else the web manage page does (edit, publish or delete a draft, requests, invite link, repeats) is a "Do this on the website" row that opens the web page, left out when the web URL is not plain https. Logic: `src/lib/manage-state.ts`; queries: `src/lib/manage.ts`.
+
+**Needs an API change (not done, API is out of scope for this work).** Per-person payment state on the manage list (`AttendeeDto` has none; the web page shows none either); the host's payouts for one event without fetching them all and filtering; cancel-impact for co-hosts (or a flag on the event that says whether the viewer is the primary host).
 
 ## Auth flow
 
@@ -177,5 +188,5 @@ Plain TanStack Query hooks in `src/lib/queries.ts` call the typed client and thr
 
 - Never run on a simulator, emulator or phone; only typechecked, linted, unit-tested and bundled (`expo export --platform android`).
 - No end-to-end tests (Maestro is the usual choice for Expo; not set up).
-- Map view (3.5), manage event and join requests (5.8, 5.9), editing (5.10) and photos arrive with their milestones. Paid events: [what is not built](#paid-events-m3b).
+- Map view (3.5), join requests (5.9), editing (5.10) and photos arrive with their milestones. Paid events: [what is not built](#paid-events-m3b).
 - App icon and splash image are Expo defaults; the splash uses the canvas colour.

@@ -1,0 +1,330 @@
+import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import { useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { t, tDynamic } from '@outpost/i18n';
+import { PersonChip } from '@/components/avatar';
+import { Button } from '@/components/button';
+import { Card, SectionTitle } from '@/components/card';
+import { Notice } from '@/components/notice';
+import { Screen } from '@/components/screen';
+import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
+import { CardSkeletons, ErrorState } from '@/components/states';
+import { Text, type TextTone } from '@/components/text';
+import { TextField } from '@/components/text-field';
+import { errorKey } from '@/lib/api';
+import { config } from '@/lib/config';
+import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
+import { useCancelEvent, useCancelImpact, useManage } from '@/lib/manage';
+import {
+  cancelView,
+  goNoGoLine,
+  isLive,
+  isPrimaryHost,
+  payoutRows,
+  safeErrorCode,
+  webRows,
+  webRowUrl,
+  type Line,
+} from '@/lib/manage-state';
+import { money } from '@/lib/money';
+import { paidSpotsMode } from '@/lib/paid-state';
+import { usePayouts } from '@/lib/payments';
+import { useEvent, useMe } from '@/lib/queries';
+import { colors, space } from '@/lib/theme';
+
+const STATUS_TONE: Record<string, TextTone> = {
+  pending: 'default',
+  paid: 'success',
+  failed: 'danger',
+  reversed: 'muted',
+};
+
+const say = (l: Line) => t(l.key, l.values);
+
+/**
+ * Screens 5.8 and 5.11 for the event's host and co-hosts, read mostly. Who is going,
+ * the go/no-go line, this event's payouts and the host's cancel with its money impact
+ * shown first. Everything else the web's manage page does is a row that opens it.
+ */
+export default function Manage() {
+  const router = useRouter();
+  const {
+    slug,
+    published,
+    saved,
+    error: errorParam,
+  } = useLocalSearchParams<{
+    slug: string;
+    published?: string;
+    saved?: string;
+    error?: string;
+  }>();
+  const eventQuery = useEvent(slug);
+  const event = eventQuery.data;
+  const isHost = event?.viewer.role === 'host';
+  const manage = useManage(event?.id, isHost);
+  const me = useMe();
+
+  if (eventQuery.isPending) return <Shell body={<CardSkeletons count={3} />} />;
+  if (eventQuery.isError || !event) {
+    return <Shell body={<ErrorState onRetry={() => void eventQuery.refetch()} />} />;
+  }
+  // Same as the web: anyone who isn't a host goes to the public page.
+  if (!isHost) return <Redirect href={{ pathname: '/e/[slug]', params: { slug } }} />;
+  if (manage.isPending || me.isPending) return <Shell body={<CardSkeletons count={3} />} />;
+  if (manage.isError || !manage.data || me.isError) {
+    return (
+      <Shell
+        body={
+          <ErrorState
+            onRetry={() => {
+              void manage.refetch();
+              void me.refetch();
+            }}
+          />
+        }
+      />
+    );
+  }
+
+  const { event: detail, requests, attendees } = manage.data;
+  const primaryHost = isPrimaryHost(event.host.username, me.data?.profile?.username);
+  const notice =
+    published === '1' ? t('create.published') : saved === 'draft' ? t('create.draftSaved') : null;
+  const failed = safeErrorCode(errorParam);
+  const status = goNoGoLine({ status: detail.status, price: detail.price, spots: detail.spots });
+  const rows = webRows(detail, requests.length)
+    .map((row) => ({ row, url: webRowUrl(row.kind, config.webUrl, slug) }))
+    .filter((r): r is { row: (typeof r)['row']; url: string } => r.url !== null);
+
+  return (
+    <Shell
+      body={
+        <>
+          <Notice tone="success" message={notice} />
+          <Notice tone="danger" message={failed ? tDynamic(`errors.api.${failed}`) : null} />
+          <View style={styles.head}>
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel={detail.title}
+              onPress={() => router.push({ pathname: '/e/[slug]', params: { slug } })}
+            >
+              <Text variant="title">{detail.title}</Text>
+            </Pressable>
+            <Text tone="muted">
+              {eventDay(detail.startsAtLocal, detail.timezone)},{' '}
+              {eventTimes(detail.startsAtLocal, detail.endsAtLocal, detail.timezone)}
+            </Text>
+          </View>
+
+          {isLive(detail.status) && (
+            <Card>
+              <TearOffProvider>
+                <SpotsBar spots={detail.spots} mode={paidSpotsMode(detail)} />
+              </TearOffProvider>
+              {status && <Text variant="small">{say(status)}</Text>}
+            </Card>
+          )}
+          {!isLive(detail.status) && status && <Text variant="small">{say(status)}</Text>}
+
+          <View style={styles.block}>
+            <SectionTitle>{`${t('manage.going')} (${attendees.length})`}</SectionTitle>
+            {attendees.length === 0 ? (
+              <Text tone="muted">{t('manage.noOneYet')}</Text>
+            ) : (
+              attendees.map((a) => (
+                <View key={a.participationId} style={styles.person}>
+                  <View style={styles.flex}>
+                    <PersonChip name={a.person.displayName} />
+                    <Text variant="small" tone="muted">
+                      @{a.person.username}
+                    </Text>
+                  </View>
+                  <Text variant="small" tone="muted">
+                    {t('manage.joined', { when: shortDateTime(a.joinedAt, detail.timezone) })}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+
+          {detail.price && primaryHost && <PayoutSummary eventId={detail.id} />}
+
+          {rows.length > 0 && (
+            <Card title={t('manage.onWebTitle')} body={t('manage.onWebHelp')}>
+              {rows.map(({ row, url }) => (
+                <Button
+                  key={row.kind}
+                  tone="secondary"
+                  label={
+                    row.kind === 'requests'
+                      ? `${say(row.label)} (${requests.length})`
+                      : say(row.label)
+                  }
+                  onPress={() => void WebBrowser.openBrowserAsync(url)}
+                />
+              ))}
+            </Card>
+          )}
+
+          <CancelEvent
+            eventId={detail.id}
+            slug={slug}
+            title={detail.title}
+            status={detail.status}
+            paid={!!detail.price}
+            primaryHost={primaryHost}
+            going={attendees.length}
+            onDone={() => router.replace({ pathname: '/e/[slug]', params: { slug } })}
+          />
+        </>
+      }
+    />
+  );
+}
+
+function Shell({ body }: { body: React.ReactNode }) {
+  return (
+    <Screen edges={['bottom']}>
+      <Stack.Screen options={{ title: t('manage.title') }} />
+      {body}
+    </Screen>
+  );
+}
+
+/** This event's payouts from the host's own history: the API's amounts, net of any reversal. */
+function PayoutSummary({ eventId }: { eventId: string }) {
+  const payouts = usePayouts();
+  return (
+    <View style={styles.block}>
+      <SectionTitle>{t('pay.payoutsTitle')}</SectionTitle>
+      {payouts.isPending ? (
+        <CardSkeletons count={1} />
+      ) : payouts.isError ? (
+        <ErrorState onRetry={() => void payouts.refetch()} />
+      ) : (
+        <PayoutRows rows={payoutRows(payouts.data, eventId)} />
+      )}
+    </View>
+  );
+}
+
+function PayoutRows({ rows }: { rows: ReturnType<typeof payoutRows> }) {
+  if (rows.length === 0) {
+    return (
+      <>
+        <Text tone="muted">{t('pay.payoutsHistoryEmpty')}</Text>
+        <Text variant="small" tone="muted">
+          {t('pay.payoutEarly')} {t('pay.payoutAfter')}
+        </Text>
+      </>
+    );
+  }
+  return (
+    <>
+      {rows.map((p) => (
+        <View key={p.id} style={styles.person}>
+          <View style={styles.flex}>
+            <Text variant="bodyStrong">{tDynamic(`pay.payoutPart_${p.part}`)}</Text>
+            <Text variant="small" tone="muted">
+              {shortDateTime(p.createdAt)}
+            </Text>
+          </View>
+          <View style={styles.amount}>
+            <Text variant="bodyStrong">{money(p.netCents, p.currency)}</Text>
+            <Text variant="small" tone={STATUS_TONE[p.status] ?? 'default'}>
+              {tDynamic(`pay.payoutStatus_${p.status}`)}
+            </Text>
+          </View>
+        </View>
+      ))}
+    </>
+  );
+}
+
+/** Screen 5.11. For a paid event the confirm button waits for the money impact to load. */
+function CancelEvent({
+  eventId,
+  slug,
+  title,
+  status,
+  paid,
+  primaryHost,
+  going,
+  onDone,
+}: {
+  eventId: string;
+  slug: string;
+  title: string;
+  status: Parameters<typeof cancelView>[0]['status'];
+  paid: boolean;
+  primaryHost: boolean;
+  going: number;
+  onDone: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const live = isLive(status);
+  const impact = useCancelImpact(eventId, open && live && paid && primaryHost);
+  const cancel = useCancelEvent(eventId, slug);
+  const view = cancelView({
+    status,
+    paid,
+    primaryHost,
+    going,
+    impact: impact.isError
+      ? { status: 'error' }
+      : impact.data
+        ? { status: 'success', data: impact.data }
+        : { status: 'pending' },
+  });
+
+  if (view.kind === 'none') return null;
+  if (view.kind === 'hostOnly') return <Text tone="muted">{t('manage.cancelHostOnly')}</Text>;
+  if (!open) {
+    return <Button tone="quiet" label={t('manage.cancelEvent')} onPress={() => setOpen(true)} />;
+  }
+  const people = view.kind === 'free' || view.kind === 'paid' ? view.going : 0;
+  return (
+    <Card tone="warm" title={t('manage.cancelTitle', { title })}>
+      {people > 0 && <Text tone="muted">{t('manage.cancelBody', { count: people })}</Text>}
+      {view.kind === 'impactLoading' && <CardSkeletons count={1} />}
+      {view.kind === 'impactFailed' && <ErrorState onRetry={() => void impact.refetch()} />}
+      {view.kind === 'paid' && <Text variant="bodyStrong">{say(view.impact)}</Text>}
+      <Notice tone="danger" message={cancel.error ? tDynamic(errorKey(cancel.error)) : null} />
+      <TextField
+        label={t('manage.cancelReasonLabel')}
+        value={reason}
+        onChangeText={setReason}
+        maxLength={500}
+        multiline
+      />
+      <View style={styles.row}>
+        <Button
+          label={t('manage.cancelConfirm')}
+          loading={cancel.isPending}
+          disabled={view.kind !== 'free' && view.kind !== 'paid'}
+          onPress={() => cancel.mutate(reason, { onSuccess: onDone })}
+        />
+        <Button tone="secondary" label={t('manage.cancelKeep')} onPress={() => setOpen(false)} />
+      </View>
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: { gap: space[1] },
+  block: { gap: space[3] },
+  flex: { flex: 1, gap: 2 },
+  person: {
+    flexDirection: 'row',
+    gap: space[3],
+    alignItems: 'center',
+    paddingBottom: space[3],
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  amount: { alignItems: 'flex-end' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+});
