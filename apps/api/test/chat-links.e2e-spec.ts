@@ -209,12 +209,13 @@ describe('event chat link (e2e)', () => {
     expect(cleared.body.chatLink).toBeNull();
   });
 
-  it('shows it after the event only to people who attended or whose paid spot was captured', async () => {
+  it('shows it after a free event only to people who attended', async () => {
     const host = await person('Maya');
     const e = await hosted(host, { chatLink: LINK });
     const cases: [string, ParticipationStatus, 'captured' | 'released' | null, boolean][] = [
       ['attended', 'attended', null, true],
-      ['paid spot captured', 'going', 'captured', true],
+      // A free event: a payment state means nothing; the paid rule has its own test.
+      ['paid spot captured', 'going', 'captured', false],
       ['going but never marked attended', 'going', null, false],
       ['paid spot released', 'cancelled', 'released', false],
       ['interested (requested)', 'requested', null, false],
@@ -486,7 +487,7 @@ describe('event chat link (e2e)', () => {
     // Priced in the database: the paid flow itself is covered by the payments suites.
     await prisma.event.update({
       where: { id: e.id },
-      data: { priceCents: 2000, allInPriceCents: 2200 },
+      data: { priceCents: 2000, allInPriceCents: 2200, goNoGoAt: new Date() },
     });
     const cases: [string, ParticipationStatus, 'captured' | 'released' | null, boolean][] = [
       ['attended, captured', 'attended', 'captured', true],
