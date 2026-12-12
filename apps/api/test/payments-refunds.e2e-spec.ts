@@ -338,6 +338,25 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
       expect(await payable(event.id)).toBe(0);
     });
 
+    // Review follow-up (2026-12-12): deleting the account afterwards must not
+    // turn `refunded` into `released`.
+    it('a ticket holder who deletes their account after the host cancelled keeps the refund as it was', async () => {
+      const { event, people, hostP } = await confirmed(['Max', 'Nia']);
+      const [max] = people;
+      await cancelEvent(hostP, event.id).expect(200);
+      await h.relay();
+      expect(await part(event.id, max!.id)).toMatchObject({ paymentState: 'refunded' });
+
+      await api().post('/v1/me/delete-account').set(max!.auth).send({ confirm: true }).expect(204);
+      await h.relay();
+      const row = await part(event.id, max!.id);
+      expect(row).toMatchObject({ status: 'cancelled', paymentState: 'refunded' });
+      expect(row.payments[0]!.refunds).toMatchObject([
+        { status: 'succeeded', amountCents: 1650, reason: 'host_cancelled' },
+      ]);
+      expect(await payable(event.id)).toBe(0);
+    });
+
     it('after someone left and rejoined: refunds the payment they are in on', async () => {
       const { event, people, hostP } = await confirmed(['Zed', 'Ari'], { refundPolicy: 'none' });
       const [zed] = people;

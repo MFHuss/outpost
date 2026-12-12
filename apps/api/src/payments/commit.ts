@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
 import type { PaymentState, User } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
@@ -62,7 +63,10 @@ export class PaidCommit {
     private readonly cards: CardsService,
     private readonly waitlist: Waitlist,
     private readonly refunds: Refunds,
-  ) {}
+    private readonly logger: PinoLogger,
+  ) {
+    logger.setContext(PaidCommit.name);
+  }
 
   async commit(
     tx: Tx,
@@ -169,11 +173,22 @@ export class PaidCommit {
     const payment = await this.engine.execute(result.placeNow, { offSession: false });
     if (!payment) return { status: 'going', paymentState: result.paymentState };
     if (payment.status === 'failed') {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM events WHERE id = ${payment.eventId}::uuid FOR UPDATE`;
+      // Checked again under the lock: a `failed` row can still become `captured`
+      // (the provider's webhook reports the charge went through after all), and
+      // then the person keeps the spot they paid for.
+      const released = await this.prisma.$transaction(async (tx) => {
+        const p = await this.engine.lockPayment(tx, payment.id);
+        const declined =
+          p.status === 'failed' &&
+          p.current &&
+          p.participation.status === 'going' &&
+          p.participation.paymentState === 'hold_pending';
+        if (!declined) return false;
         await this.engine.release(tx, payment.participationId, { freeSpot: true });
         await this.engine.spotOpened(tx, payment.eventId);
+        return true;
       });
+      if (!released) return this.outcome(payment.participationId);
       throw new HttpException(
         { code: 'card_declined', reason: payment.failureCode ?? 'card_declined' },
         HttpStatus.PAYMENT_REQUIRED,
@@ -284,12 +299,49 @@ export class PaidCommit {
       return;
     }
     if (part.status !== 'going') return;
+    const event = await tx.event.findUniqueOrThrow({
+      where: { id: part.eventId },
+      select: { status: true },
+    });
+    const log = {
+      participationId: part.id,
+      eventId: part.eventId,
+      eventStatus: event.status,
+      paymentState: part.paymentState,
+    };
+    if (!['open', 'confirmed'].includes(event.status)) {
+      // The event is over or was cancelled: its own refunds and releases already
+      // ran and stand (a `refunded` state must not become `released`). Only the
+      // spot goes.
+      await tx.participation.update({
+        where: { id: part.id },
+        data: { status: 'cancelled', cancelledAt: new Date() },
+      });
+      this.logger.info({ ...log, outcome: 'left_ended_event' }, 'paid_spot_account_deleted');
+      return;
+    }
     const current = await this.engine.currentPayment(tx, part.id);
     if (part.paymentState === 'captured' && current?.status === 'captured') {
-      await this.refunds.attendeeCancelled(tx, part.id);
+      const refund = await this.refunds.attendeeCancelled(tx, part.id);
+      // Someone who was charged: a person may need to answer for the money later.
+      this.logger.info(
+        {
+          ...log,
+          outcome: 'refund_policy',
+          paymentId: current.id,
+          paidCents: current.amountCents,
+          refundCents: refund.refundCents,
+          waitsForRefill: refund.waitsForRefill,
+        },
+        'paid_spot_account_deleted',
+      );
       return;
     }
     await this.engine.release(tx, part.id, { freeSpot: true });
     await this.engine.spotOpened(tx, part.eventId);
+    this.logger.info(
+      { ...log, outcome: 'released', paymentId: current?.id, paymentStatus: current?.status },
+      'paid_spot_account_deleted',
+    );
   }
 }
