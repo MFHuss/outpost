@@ -57,7 +57,9 @@ export class PaymentsWorker {
     );
     this.jobHandlers.set('pay_refill_settle', (j) => this.refunds.settleRefills(j.eventId!));
     this.jobHandlers.set('pay_payout_early', (j) => this.payouts.early(j.eventId!));
-    this.jobHandlers.set('pay_payout_final', (j) => this.payouts.final(j.eventId!));
+    this.jobHandlers.set('pay_payout_final', (j) =>
+      this.payouts.final(j.eventId!, { earlyWaits: j.payload.earlyWaits }),
+    );
   }
 
   onJob(kind: PaymentJobKind, handler: PaymentJobHandler) {

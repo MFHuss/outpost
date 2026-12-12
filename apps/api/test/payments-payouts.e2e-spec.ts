@@ -664,6 +664,48 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     expect(await payable(event.id)).toBe(0);
   });
 
+  it('a final payout that finds the early transfer in flight books itself again, a bounded number of times', async () => {
+    const hostP = await host('Joss');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    // The early call never reached the provider and its message went to the dead-letter queue.
+    h.fake.failNext('createTransfer', new Error('socket hang up') as never);
+    await expect(payouts.early(event.id)).rejects.toThrow('socket hang up');
+
+    // The final job runs while the early row is still `sending`: booked again
+    // for later, not thrown into the queue's retries (review of #51).
+    await runJob('pay_payout_final', event.id);
+    const booked = await job('pay_payout_final', event.id);
+    expect(booked).toMatchObject({ status: 'scheduled', payload: { earlyWaits: 1 } });
+    expect(booked!.runAt.getTime()).toBeGreaterThan(Date.now() + 50 * 60_000);
+    expect((await transfers(event.id)).map((t) => t.part)).toEqual(['early']);
+
+    // Bounded: once it has waited FINAL_WAITS times it stops and logs an error.
+    const { FINAL_WAITS } = await import('../src/payments/payouts.js');
+    await h.prisma.scheduledJob.update({
+      where: { id: booked!.id },
+      data: { payload: { earlyWaits: FINAL_WAITS } },
+    });
+    await runJob('pay_payout_final', event.id);
+    expect(await job('pay_payout_final', event.id)).toMatchObject({ status: 'done' });
+
+    // The sweeper settles the early row; the final job, booked again by a person, pays the rest.
+    await age(event.id);
+    await sweep();
+    expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'paid' }]);
+    await payouts.final(event.id);
+    expect(await transfers(event.id)).toMatchObject([
+      { part: 'early', status: 'paid', amountCents: 1500 },
+      { part: 'final', status: 'paid', amountCents: 1500 },
+    ]);
+    expect(h.fake.transfersTo(acct).map((t) => t.amountCents)).toEqual([1500, 1500]);
+    expect((await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } })).status).toBe(
+      'paid_out',
+    );
+  });
+
   it('the sweeper settles transfers whose messages were lost, asking the provider first', async () => {
     const hostP = await host('Pim');
     await trust(hostP);

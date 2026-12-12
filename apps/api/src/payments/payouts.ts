@@ -62,6 +62,16 @@ const IN_FLIGHT: TransferStatus[] = ['pending', 'sending'];
  */
 export const TRANSFER_STALE_MS = 15 * 60_000;
 
+/**
+ * A final payout that finds the early transfer still in flight waits for the
+ * sweeper to settle it (within about `TRANSFER_STALE_MS` plus one hourly
+ * sweep), trying again every `FINAL_WAIT_MS`, at most `FINAL_WAITS` times.
+ * Past that, the early row is stuck for a reason the sweeper cannot fix (the
+ * provider keeps failing), and a person has to look: `payout_final_blocked`.
+ */
+const FINAL_WAIT_MS = 3_600_000;
+export const FINAL_WAITS = 24;
+
 /** What the host's payout history shows: the outcome-unknown states read as the one before. */
 export function publicStatus(s: TransferStatus): 'pending' | 'paid' | 'failed' | 'reversed' {
   if (s === 'sending') return 'pending';
@@ -335,7 +345,7 @@ export class Payouts {
    * Final part, after the event and the dispute buffer: what's still owed,
    * less any debt the host has from another event, then the event is paid out.
    */
-  async final(eventId: string) {
+  async final(eventId: string, opts: { earlyWaits?: number } = {}) {
     const transferId = await this.prisma.$transaction(async (tx) => {
       // One final payout at a time per host, so two of their events cannot both
       // net the same debt. Lock order: the host, then the event.
@@ -354,12 +364,29 @@ export class Payouts {
       }
       const event = await tx.event.findUniqueOrThrow({ where: { id: eventId } });
       if (!PAYABLE.includes(event.status)) return null;
-      // The early transfer, if one is still in flight, must land first.
+      // The early transfer, if one is still in flight, must land first. Not
+      // thrown: the queue's retries would end in the dead-letter queue long
+      // before the sweeper settles the early row, and nothing would book this
+      // job again (review of #51). Booked again instead, a bounded number of times.
       const early = await tx.transfer.findUnique({
         where: { eventId_part: { eventId, part: 'early' } },
       });
       if (early && IN_FLIGHT.includes(early.status)) {
-        throw new Error(`Early transfer ${early.id} still ${early.status}`);
+        const waits = opts.earlyWaits ?? 0;
+        const context = { eventId, transferId: early.id, status: early.status, waits };
+        if (waits >= FINAL_WAITS) {
+          this.logger.error(context, 'payout_final_blocked');
+          return null;
+        }
+        this.logger.warn(context, 'Final payout waiting for the early transfer');
+        await this.jobs.schedule(
+          tx,
+          'pay_payout_final',
+          eventId,
+          new Date(Date.now() + FINAL_WAIT_MS),
+          { eventId, payload: { earlyWaits: waits + 1 } },
+        );
+        return null;
       }
 
       let owed = await this.owed(tx, eventId);
