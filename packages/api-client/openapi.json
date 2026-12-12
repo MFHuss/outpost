@@ -969,6 +969,51 @@
         ]
       }
     },
+    "/v1/events/{id}/chat-link": {
+      "put": {
+        "operationId": "EventsController_setChatLink",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventChatLinkDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "events"
+        ]
+      }
+    },
     "/v1/events/{id}/manage": {
       "get": {
         "operationId": "EventsController_manage",
@@ -4993,6 +5038,11 @@
             "nullable": true,
             "format": "uuid"
           },
+          "chatLink": {
+            "type": "string",
+            "nullable": true,
+            "description": "The after-event group chat link (ADR 0047). Null unless the viewer is a host, or attended and the event has ended."
+          },
           "repeat": {
             "type": "string",
             "enum": [
@@ -5037,6 +5087,7 @@
           "coverMediaId",
           "guestsCanInvite",
           "attendanceVisibility",
+          "chatLink",
           "repeat"
         ]
       },
@@ -5154,6 +5205,13 @@
           },
           "guestsCanInvite": {
             "type": "boolean"
+          },
+          "chatLink": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 300,
+            "example": "https://chat.whatsapp.com/Fk3Lq9ZpX2r8",
+            "description": "After-event group chat link (ADR 0047): https on a WhatsApp, Discord, Telegram or Signal invite host. Empty or null clears it."
           }
         },
         "required": [
@@ -5233,6 +5291,11 @@
           },
           "guestsCanInvite": {
             "type": "boolean"
+          },
+          "chatLink": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 300
           }
         }
       },
@@ -5244,6 +5307,21 @@
             "maxLength": 500
           }
         }
+      },
+      "EventChatLinkDto": {
+        "type": "object",
+        "properties": {
+          "chatLink": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 300,
+            "example": "https://chat.whatsapp.com/Fk3Lq9ZpX2r8",
+            "description": "After-event group chat link (ADR 0047): https on a WhatsApp, Discord, Telegram or Signal invite host. Empty or null clears it."
+          }
+        },
+        "required": [
+          "chatLink"
+        ]
       },
       "JoinRequestDto": {
         "type": "object",
@@ -6381,7 +6459,11 @@
           "chatLink": {
             "type": "string",
             "nullable": true,
-            "description": "Members only."
+            "description": "Members only, and only a link the registry accepts. Hosts get the stored link either way."
+          },
+          "chatLinkHidden": {
+            "type": "boolean",
+            "description": "Hosts only: the stored chat link is on a host outside the registry, so members do not see it (ADR 0047)."
           },
           "hosts": {
             "type": "array",
@@ -6439,6 +6521,7 @@
           "friendsInIt",
           "viewer",
           "memberListVisibility",
+          "chatLinkHidden",
           "hosts",
           "regulars",
           "upcoming",
@@ -6809,6 +6892,11 @@
           "link": {
             "type": "string",
             "nullable": true
+          },
+          "chatLink": {
+            "type": "string",
+            "nullable": true,
+            "description": "Events only: the group chat link, for moderators handling a report about it (ADR 0047). Not shown anywhere else outside the attendee rule."
           }
         },
         "required": [

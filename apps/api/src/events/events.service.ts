@@ -4,9 +4,11 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { EventInput, EventUpdate, ExploreQuery, SeriesUpdate } from '@outpost/validation';
-import { toMinute, wallTimeIn, zonedTimeToUtc } from '@outpost/validation';
+import { chatLinkSummary, toMinute, wallTimeIn, zonedTimeToUtc } from '@outpost/validation';
+import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import { likeLiteral } from '../common/like.js';
 import { eventSlug, inviteToken } from '../common/slug.js';
 import { MediaService } from '../media/media.js';
@@ -29,7 +31,10 @@ import type {
   SeriesDto,
 } from './dto.js';
 import {
+  type ChatLinkOwners,
   canSeeAddress,
+  canSeeChatLink,
+  chatLinkSetter,
   canSeeLocation,
   isManager,
   repeatFromRrule,
@@ -86,6 +91,9 @@ export class EventsService {
     private readonly privatePlaces: PrivatePlaces,
     private readonly graph: SocialGraph,
     private readonly paid: PaidEvents,
+    // Global in the API; the worker builds EventsService without it, and only API
+    // routes change a chat link, so the audit line is written there.
+    @Optional() private readonly securityEvents?: SecurityEvents,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -176,6 +184,8 @@ export class EventsService {
           guestsCanInvite: input.guestsCanInvite ?? input.visibility === 'open',
           communityId: input.communityId ?? null,
           coverMediaId: input.coverMediaId ?? null,
+          chatLink: input.chatLink ?? null,
+          chatLinkSetByUserId: input.chatLink ? user.id : null,
           tags: { create: input.tagIds.map((tagId) => ({ tagId })) },
           ...paidFields,
         },
@@ -184,6 +194,7 @@ export class EventsService {
       if (input.privatePlace) await this.privatePlaces.set(tx, created.id, input.privatePlace);
       return created;
     });
+    this.auditChatLink(user.id, event.id, null, input.chatLink ?? null);
     return this.detailById(event.id, user);
   }
 
@@ -217,6 +228,7 @@ export class EventsService {
 
   /** Screen 5.10. People who joined hear about time and place changes. */
   async update(user: User, id: string, input: EventUpdate): Promise<EventDetailDto> {
+    let chatLinkBefore: { value: string | null } | null = null;
     await this.checkRefs(input);
     await this.checkOwnership(user, input);
     await this.prisma.$transaction(async (tx) => {
@@ -265,6 +277,10 @@ export class EventsService {
           communityId: input.communityId,
           coverMediaId: input.coverMediaId,
           guestsCanInvite: input.guestsCanInvite,
+          ...(input.chatLink !== undefined && {
+            chatLink: input.chatLink,
+            chatLinkSetByUserId: chatLinkSetter(event, input.chatLink, user.id),
+          }),
           ...(event.status === 'draft' &&
             (input.priceCents !== undefined ||
               input.goNoGoHoursBefore !== undefined ||
@@ -284,6 +300,7 @@ export class EventsService {
       if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
       else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
 
+      if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
       if (event.status === 'draft') return;
       const changed: ('time' | 'venue')[] = [];
       if (
@@ -308,6 +325,9 @@ export class EventsService {
         );
       }
     });
+    // Assigned inside the transaction callback, which TypeScript does not follow.
+    const prev = chatLinkBefore as { value: string | null } | null;
+    if (prev) this.auditChatLink(user.id, id, prev.value, input.chatLink ?? null);
     return this.detailById(id, user);
   }
 
@@ -394,6 +414,9 @@ export class EventsService {
           status: 'cancelled_by_host',
           cancelledAt: new Date(),
           cancelReason: reason || null,
+          // A cancelled event never shows its chat link; drop it with the address.
+          chatLink: null,
+          chatLinkSetByUserId: null,
         },
       });
       await this.privatePlaces.purge(tx, { eventId: id });
@@ -507,7 +530,97 @@ export class EventsService {
       venueId: manager ? event.venueId : null,
       seriesId: event.seriesId,
       repeat: repeatFromRrule(event.series?.rrule),
+      // ADR 0047: null for everyone canSeeChatLink refuses, never an empty string.
+      chatLink:
+        event.chatLink &&
+        canSeeChatLink(
+          event,
+          viewer,
+          own,
+          user,
+          manager ? null : await this.chatLinkOwners(event, user),
+        )
+          ? event.chatLink
+          : null,
     };
+  }
+
+  /**
+   * What canSeeChatLink needs about the two accounts behind a link: the event's
+   * host and whoever set the link (a co-host's link points into their group, not
+   * the host's; second review of PR #52).
+   */
+  private async chatLinkOwners(
+    event: {
+      hostUserId: string;
+      chatLinkSetByUserId: string | null;
+      cohosts: { userId: string }[];
+    },
+    user: User | undefined,
+  ): Promise<ChatLinkOwners> {
+    const setterId = event.chatLinkSetByUserId;
+    const ids = [event.hostUserId, ...(setterId ? [setterId] : [])];
+    const rows = await this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, status: true },
+    });
+    const status = (id: string) => rows.find((r) => r.id === id)?.status;
+    return {
+      hostStatus: status(event.hostUserId),
+      setter: setterId
+        ? {
+            status: status(setterId),
+            stillManages: isManager(event, setterId),
+            // A block with the host already made the event a 404.
+            blocked:
+              !!user && setterId !== event.hostUserId
+                ? await this.graph.isBlocked(user.id, setterId)
+                : false,
+          }
+        : null,
+    };
+  }
+
+  /** Audit trail for the chat link (logging-events.md): its type and host, never the link. */
+  private auditChatLink(
+    userId: string,
+    eventId: string,
+    before: string | null,
+    after: string | null,
+  ) {
+    if ((before ?? null) === (after ?? null)) return;
+    const summary = chatLinkSummary(after ?? before ?? '');
+    this.securityEvents?.emit(SECURITY_EVENTS.chatLinkChanged, {
+      userId,
+      eventId,
+      change: !after ? 'cleared' : before ? 'changed' : 'set',
+      ...(summary ?? {}),
+    });
+  }
+
+  /**
+   * Set or clear the after-event chat link (ADR 0047). Hosts and co-hosts only,
+   * before or after the event, so not through `update` (which locks once it's over).
+   */
+  async setChatLink(user: User, id: string, chatLink: string | null): Promise<EventDetailDto> {
+    let before: string | null = null;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`;
+      const event = await this.managedEvent(tx, id, user);
+      if (
+        chatLink &&
+        !['draft', 'open', 'confirmed', 'completed', 'paid_out'].includes(event.status)
+      ) {
+        throw new ConflictException({ code: 'event_not_editable' });
+      }
+      await tx.event.update({
+        where: { id },
+        data: { chatLink, chatLinkSetByUserId: chatLinkSetter(event, chatLink, user.id) },
+      });
+      before = event.chatLink;
+    });
+    this.auditChatLink(user.id, id, before, chatLink);
+    return this.detailById(id, user);
   }
 
   /** Screens 5.8 and 5.9. */

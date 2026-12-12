@@ -177,7 +177,8 @@
     "guestsCanInviteHelp": "People going can invite their friends on Outpost.",
     "communityLabel": "Post in a community (optional)",
     "noCommunity": "Just me",
-    "cover": "Cover photo (optional)"
+    "cover": "Cover photo (optional)",
+    "shareTelegram": "Send on Telegram"
   },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
@@ -230,7 +231,9 @@
       "spots": "Use a number of at least 1.",
       "spotsMax": "The most is 500.",
       "minOverMax": "The minimum can't be more than the room you have.",
-      "tooManyTags": "Pick up to 8 tags."
+      "tooManyTags": "Pick up to 8 tags.",
+      "chatLink": "Paste an invite link from WhatsApp, Discord, Telegram or Signal.",
+      "chatLinkQuery": "Remove everything from the question mark (?) onward, then save the link again."
     },
     "join": {
       "noteLong": "Keep the note to 280 characters."
@@ -301,7 +304,8 @@
       "nameLong": "Keep the name to 60 characters.",
       "descriptionLong": "Keep it to 1,000 characters.",
       "tooManyTags": "Pick up to 6 tags.",
-      "chatLink": "Use a full https link to the group chat."
+      "chatLink": "Paste an invite link from WhatsApp, Discord, Telegram or Signal.",
+      "chatLinkQuery": "Remove everything from the question mark (?) onward, then save the link again."
     },
     "announcement": {
       "empty": "Write something first.",
@@ -806,7 +810,7 @@
     "listHidden": "Only hosts",
     "listHiddenHelp": "Use this for faith, identity or other groups where membership is personal.",
     "chatLabel": "Group chat link (optional)",
-    "chatHelp": "A WhatsApp, Signal or Discord link. Members see it; conversation happens there.",
+    "chatHelp": "A WhatsApp, Discord, Telegram or Signal invite link. Members see it; conversation happens there.",
     "save": "Save",
     "follow": "Follow",
     "followPrivately": "Follow privately",
@@ -872,7 +876,11 @@
     "removeConfirm": "Remove {{name}}? They won't be able to follow again.",
     "backTo": "Back to {{name}}",
     "postedBy": "{{name}}, {{when}}",
-    "privateFollowNote": "This doesn't show on your profile or in the member list."
+    "privateFollowNote": "This doesn't show on your profile or in the member list.",
+    "shareWeek": "Share this week on WhatsApp",
+    "shareWeekHeading": "{{name}} this week:",
+    "shareWeekLine": "{{title}}, {{when}}, {{count}} going. Join here: {{url}}",
+    "chatHidden": "Members don't see this link any more: it isn't an invite link from a group chat app we know. Paste an invite link from WhatsApp, Discord, Telegram or Signal to show it again. Saving other changes keeps it as it is."
   },
   "privacy": {
     "title": "Privacy",
@@ -1173,5 +1181,22 @@
     "moneyTitle": "Money",
     "methodsLinkHelp": "Saved cards for paid events",
     "payoutsLinkHelp": "Get paid for the events you host"
+  },
+  "chatLink": {
+    "open": "Keep talking: join the {{platform}} group",
+    "noticeTitle": "Before you join the group",
+    "noticeWhatsApp": "Everyone in a WhatsApp group can see the phone numbers of the other members. Outpost cannot see the group or remove anyone from it. If you have blocked someone on Outpost, they can still be in the group.",
+    "noticeOther": "People in this group may see your username or phone number, depending on your settings there. Outpost cannot see the group or remove anyone from it.",
+    "continue": "Continue to {{platform}}",
+    "notNow": "Not now",
+    "hostTitle": "After-event group chat",
+    "hostLabel": "Group chat invite link (optional)",
+    "hostWho": "Only people who attended see it, once the event is over. Not shown on the public page.",
+    "hostPhones": "Everyone in a WhatsApp group can see the phone numbers of the other members.",
+    "hostHelp": "Turn on Approve new members in your group, and use Reset link when the chat winds down. People you remove from the event can still use a link they already have.",
+    "hostForwarded": "A forwarded invite link works for anyone who has it. Outpost cannot see the group or who joins it.",
+    "save": "Save link",
+    "remove": "Remove link",
+    "saved": "Saved."
   }
 }

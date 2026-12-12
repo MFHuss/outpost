@@ -71,6 +71,88 @@ export function canSeeAddress(viewer: ViewerDto): boolean {
   );
 }
 
+/** Over and not called off: what "after the event" means for the chat link and recaps. */
+export function eventHasEnded(event: { status: string; endsAt: Date }, now = new Date()): boolean {
+  if (event.status === 'completed' || event.status === 'paid_out') return true;
+  // The status job may not have run yet; the end time is an instant, so no time zone maths.
+  return (event.status === 'open' || event.status === 'confirmed') && event.endsAt <= now;
+}
+
+/**
+ * The events whose chat link belongs to someone: they host the event, or they set
+ * the link (as a co-host). Suspension and account deletion clear these (ADR 0047).
+ */
+export function chatLinksOf(userId: string) {
+  return {
+    chatLink: { not: null },
+    OR: [{ hostUserId: userId }, { chatLinkSetByUserId: userId }],
+  } satisfies Prisma.EventWhereInput;
+}
+
+/** The accounts behind an event's chat link, as canSeeChatLink needs them. */
+export interface ChatLinkOwners {
+  /** The event host's account status. */
+  hostStatus: string | undefined;
+  /** Whoever set the link; null when nobody is recorded (their row is gone). */
+  setter: {
+    status: string | undefined;
+    /** Still the host or a co-host of this event. */
+    stillManages: boolean;
+    /** A block either way between the viewer and the setter. */
+    blocked: boolean;
+  } | null;
+}
+
+/**
+ * The after-event chat link (ADR 0047; phase 1 spec, section 2). Hosts and co-hosts
+ * always see it. Anyone else needs an active account, an event that has ended and
+ * wasn't cancelled, and to have been there: on a free event `attended`; on a paid
+ * event `attended` or `going` and the payment `captured` (the completion job marks
+ * everyone going as attended, whether or not the charge went through).
+ *
+ * The link points into the group of whoever set it, so both the host and that
+ * person must have active accounts, the setter must still host or co-host the
+ * event, and there must be no block either way between the viewer and the setter
+ * (reviews of PR #52). A link with no recorded setter is for the hosts only. A
+ * block either way with the host never gets here (the event is a 404), and
+ * suspended viewers are anonymous on optional-auth routes; the account check is a
+ * second line. Everyone else gets null.
+ */
+export function canSeeChatLink(
+  event: { status: string; endsAt: Date; allInPriceCents: number },
+  viewer: ViewerDto,
+  own: { status: string; paymentState: string | null } | null,
+  user: { status: string } | undefined,
+  owners: ChatLinkOwners | null,
+  now = new Date(),
+): boolean {
+  if (viewer.role === 'host') return true;
+  if (!owners || owners.hostStatus !== 'active') return false;
+  const setter = owners.setter;
+  if (!setter || setter.status !== 'active' || !setter.stillManages || setter.blocked) return false;
+  if (!user || user.status !== 'active' || !own) return false;
+  if (!eventHasEnded(event, now)) return false;
+  if (event.allInPriceCents > 0) {
+    return (own.status === 'attended' || own.status === 'going') && own.paymentState === 'captured';
+  }
+  return own.status === 'attended';
+}
+
+/**
+ * Who a chat link belongs to after a write: the person who saved a new link. The
+ * same link sent again (an unrelated save) keeps its setter, so re-saving a
+ * co-host's link does not move it onto the host. A cleared link has no setter.
+ */
+export function chatLinkSetter(
+  before: { chatLink: string | null; chatLinkSetByUserId: string | null },
+  next: string | null,
+  actorId: string,
+): string | null {
+  if (!next) return null;
+  if (next === before.chatLink) return before.chatLinkSetByUserId ?? actorId;
+  return actorId;
+}
+
 export function toSummary(
   event: SummaryEvent,
   viewer: ViewerDto,

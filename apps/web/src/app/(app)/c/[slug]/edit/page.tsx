@@ -39,6 +39,7 @@ export default async function EditCommunityPage({ params }: { params: Promise<{ 
         tags={tags ?? []}
         action={updateCommunity.bind(null, c.slug)}
         submitLabel={t('community.save')}
+        chatLinkHidden={c.chatLinkHidden}
         initial={{
           name: c.name,
           description: c.description,

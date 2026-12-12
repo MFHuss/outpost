@@ -10,11 +10,13 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   cancelEventSchema,
+  eventChatLinkSchema,
   eventInputSchema,
   eventUpdateSchema,
   exploreQuerySchema,
@@ -35,6 +37,7 @@ import type { User } from '../generated/prisma/client.js';
 import { Inject } from '@nestjs/common';
 import {
   CancelEventDto,
+  EventChatLinkDto,
   EventDetailDto,
   EventInputDto,
   EventPageDto,
@@ -186,6 +189,18 @@ export class EventsController {
     @Param('id', id) eventId: string,
   ): Promise<EventDetailDto> {
     return this.events.rotateInviteLink(user, eventId);
+  }
+
+  /** ADR 0047: the after-event group chat link. Hosts and co-hosts, before or after the event. */
+  @Put('events/:id/chat-link')
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: EventDetailDto })
+  setChatLink(
+    @CurrentUser() user: User,
+    @Param('id', id) eventId: string,
+    @Body(new ZodBody(eventChatLinkSchema)) body: EventChatLinkDto,
+  ): Promise<EventDetailDto> {
+    return this.events.setChatLink(user, eventId, body.chatLink ?? null);
   }
 
   @Get('events/:id/manage')

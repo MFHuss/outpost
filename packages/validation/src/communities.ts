@@ -1,16 +1,14 @@
 import { z } from 'zod';
 import { singleLine } from './text.js';
 import { CALGARY_NEIGHBOURHOODS } from './calgary.js';
+import { chatLinkField } from './chat-links.js';
 
 export const COMMUNITY_NAME_MAX = 60;
 export const COMMUNITY_DESCRIPTION_MAX = 1000;
 export const ANNOUNCEMENT_MAX = 500;
 
-/** Only chat apps people already use (social-model.md: conversation happens elsewhere). */
-const chatLink = z
-  .url('errors.community.chatLink')
-  .max(300)
-  .refine((v) => v.startsWith('https://'), 'errors.community.chatLink');
+/** Only chat apps people already use (social-model.md: conversation happens elsewhere; ADR 0047). */
+const chatLink = chatLinkField('errors.community.chatLink');
 
 const fields = {
   name: z
@@ -29,11 +27,7 @@ const fields = {
   tagIds: z.array(z.uuid()).max(6, 'errors.community.tooManyTags'),
   joinPolicy: z.enum(['open', 'request']),
   memberListVisibility: z.enum(['public', 'members', 'hidden']),
-  chatLink: z
-    .union([chatLink, z.literal('')])
-    .nullable()
-    .optional()
-    .transform((v) => v || null),
+  chatLink,
   coverMediaId: z.uuid().nullable().optional(),
 };
 

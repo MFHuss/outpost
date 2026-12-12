@@ -2,26 +2,29 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
-  ChatsCircle,
   CrownSimple,
   GearSix,
   MapPin,
   Medal,
   Megaphone,
   UsersThree,
+  WhatsappLogo,
 } from '@phosphor-icons/react/dist/ssr';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
+import { shareWeekText, whatsAppShareUrl } from '@outpost/validation';
 import { ActionButton } from '@/components/action-button';
+import { buttonStyles } from '@/components/button-styles';
 import { EventList } from '@/components/event-summary-card';
 import { LinkButton } from '@/components/link-button';
 import { AvatarStack, PersonChip } from '@/components/person-chip';
 import { ReportButton } from '@/components/report-button';
+import { ChatLinkButton } from '@/components/chat-link';
 import { ShareButtons } from '@/components/share-buttons';
 import { deleteAnnouncement } from '@/app/(app)/social-actions';
 import { hasSession, serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
-import { shortDateTime } from '@/lib/format';
+import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
 import { safeExternalHref } from '@/lib/safe-href';
 import { CommunityList, friendsLine } from '../community-card';
 import { AnnouncementForm } from './announcement-form';
@@ -98,6 +101,19 @@ export default async function CommunityPage({ params }: Props) {
     (c.memberListVisibility === 'members' && member);
   const pageUrl = new URL(`/c/${c.slug}`, env().APP_URL).toString();
   const chatHref = safeExternalHref(c.chatLink);
+  // "Share this week" (phase 1 spec, section 5): the next three events, one line each.
+  const weekText = shareWeekText(
+    t('community.shareWeekHeading', { name: c.name }),
+    c.upcoming.map((e) =>
+      t('community.shareWeekLine', {
+        title: e.title,
+        when: `${eventDay(e.startsAtLocal, e.timezone)}, ${eventTimes(e.startsAtLocal, e.endsAtLocal, e.timezone)}`,
+        count: e.spots.taken,
+        url: new URL(`/e/${e.slug}`, env().APP_URL).toString(),
+      }),
+    ),
+  );
+  const shareWeekHref = weekText ? whatsAppShareUrl(weekText, pageUrl) : null;
 
   return (
     <article className="flex flex-col gap-8">
@@ -201,17 +217,8 @@ export default async function CommunityPage({ params }: Props) {
         </ul>
       )}
 
-      {chatHref && (
-        <a
-          href={chatHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-3 self-start rounded-hand bg-surface px-5 py-4 font-semibold text-text shadow-card hover:bg-surface-muted"
-        >
-          <ChatsCircle aria-hidden className="size-6 text-accent" />
-          {t('community.chatOpen')}
-        </a>
-      )}
+      {/* Members only (the API); the same notice and label as the event link (ADR 0047). */}
+      {chatHref && <ChatLinkButton link={chatHref} host={hosting} />}
 
       <section className="flex flex-col gap-4" aria-labelledby="upcoming">
         <SectionHeading id="upcoming">{t('community.upcoming')}</SectionHeading>
@@ -324,6 +331,21 @@ export default async function CommunityPage({ params }: Props) {
         <section className="flex flex-col gap-3">
           <SectionHeading>{t('event.share')}</SectionHeading>
           <ShareButtons url={pageUrl} title={c.name} />
+          {hosting && shareWeekHref && (
+            <a
+              href={shareWeekHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonStyles({
+                tone: 'secondary',
+                className:
+                  'self-start focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info',
+              })}
+            >
+              <WhatsappLogo aria-hidden className="size-5" />
+              {t('community.shareWeek')}
+            </a>
+          )}
         </section>
       )}
 

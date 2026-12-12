@@ -171,6 +171,7 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 | cover_media_id | |
 | join_policy | enum `open, request` |
 | member_list_visibility | enum `public, members, hidden` |
+| chat_link | Nullable `varchar(300)`. Members only. Since 2026-12-11 a link must pass the link type registry to be saved or shown; an older link that fails it is kept but not shown ([ADR 0047](../adr/0047-links-first-messaging-integrations.md)). |
 | status | enum `active, suspended, archived` |
 | created_by | |
 
@@ -224,6 +225,8 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 | status | See state machine below |
 | committed_count | Kept in the same transaction as participation changes (see "Capacity") |
 | published_at, confirmed_at, cancelled_at, cancel_reason | |
+| chat_link | Nullable `varchar(300)`. The after-event group chat link ([ADR 0047](../adr/0047-links-first-messaging-integrations.md)). Returned only to hosts and co-hosts, and to people who attended once the event has ended; null for everyone else. Cleared on cancellation, moderation removal, and the suspension or account deletion of the host or of the person who set it (on every event, past ones included; lifting the suspension does not restore it). Attendees see it only while the host and the setter both have active accounts, the setter still hosts or co-hosts the event, and there is no block either way between the viewer and the setter (or the host). A WhatsApp link is stored without its query string. |
+| chat_link_set_by_user_id | Nullable FK to users, `ON DELETE SET NULL`, indexed. Who set `chat_link` (the host or a co-host); null when there is no link. Set when a new link is saved, kept when the same link is saved again, cleared with the link. A link with no setter is shown to the hosts only. A co-host who stops being one no longer has their link shown; any route that removes a co-host must clear the link they set. |
 
 **`event_tags`**: `event_id, tag_id` (activity, focus and inclusion tags).
 
@@ -412,3 +415,4 @@ This is the single source for both state machines; [payments.md](payments.md) re
   - The ledger is enforced in the database: entries must balance per transaction (deferred trigger), rows are append-only (triggers plus revoked grants), and each money movement has one idempotency key ([ADR 0031](../adr/0031-payments-ledger.md)).
   - `identity_verifications` is not built (screen 9.5 is M5).
   - **No tax columns,** on purpose: the accountant hasn't answered. They will be added as nullable columns, with a `tax` ledger account, without rewriting anything.
+- **Chat links (2026-12-11, [ADR 0047](../adr/0047-links-first-messaging-integrations.md)).** Migration `20261212130000_event_chat_link` adds `events.chat_link` and `events.chat_link_set_by_user_id` (FK to users, `ON DELETE SET NULL`, indexed) and prints a count of community chat links on hosts outside the registry (a `NOTICE`; nothing is changed). The registry is `CHAT_LINK_TYPES` in `packages/validation/src/chat-links.ts`.

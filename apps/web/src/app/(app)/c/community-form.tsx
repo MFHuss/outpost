@@ -126,11 +126,14 @@ export function CommunityForm({
   initial,
   action,
   submitLabel,
+  chatLinkHidden = false,
 }: {
   tags: TagDto[];
   initial: CommunityFormValues;
   action: (state: Result, formData: FormData) => Promise<Result>;
   submitLabel: string;
+  /** The stored link fails the registry check: members don't see it (ADR 0047). */
+  chatLinkHidden?: boolean;
 }) {
   const [v, setV] = useState(initial);
   const set = <K extends keyof CommunityFormValues>(k: K, value: CommunityFormValues[K]) =>
@@ -307,6 +310,12 @@ export function CommunityForm({
           </Text>
           <FieldError className={errorText}>{err('chatLink')}</FieldError>
         </TextField>
+        <input type="hidden" name="chatLinkOriginal" value={initial.chatLink} />
+        {chatLinkHidden && v.chatLink === initial.chatLink && (
+          <p role="status" className="rounded-md bg-surface-muted px-4 py-3 text-sm text-text">
+            {t('community.chatHidden')}
+          </p>
+        )}
       </Section>
 
       <Button

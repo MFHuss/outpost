@@ -40,6 +40,8 @@ export const SECURITY_EVENTS = {
   accountDeleted: 'account.deleted',
   /** A person's data export was produced. Reserved: emitted once SOC-APP-05 ships. */
   dataExported: 'data.exported',
+  /** A host set, changed or cleared an event's group chat link (ADR 0047). */
+  chatLinkChanged: 'event.chat_link_changed',
 } as const;
 
 export type SecurityEventName = (typeof SECURITY_EVENTS)[keyof typeof SECURITY_EVENTS];
@@ -53,6 +55,7 @@ export const SECURITY_EVENT_LEVEL: Record<SecurityEventName, 'info' | 'warn'> = 
   'throttle.limited': 'warn',
   'account.deleted': 'info',
   'data.exported': 'info',
+  'event.chat_link_changed': 'info',
 };
 
 /** Fields allowed on a security event: identifiers and routes only, never contact details. */
@@ -62,6 +65,12 @@ export interface SecurityEventFields {
   role?: string;
   via?: string;
   reason?: string;
+  eventId?: string;
+  /** `set`, `changed` or `cleared`. */
+  change?: string;
+  /** A chat link's registry key and host name, never the link itself (it is an invite). */
+  linkType?: string;
+  linkHost?: string;
 }
 
 interface LevelLogger {
