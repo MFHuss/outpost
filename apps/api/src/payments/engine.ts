@@ -289,10 +289,14 @@ export class PaymentEngine {
       };
 
       if (!next) {
-        // A hold that went through after we gave up on it (the spot was released
-        // while the call was in flight): cancel it at the provider.
+        // A hold that went through after we gave up on it: the spot was released
+        // while the call was in flight (`canceled`), or the intent was confirmed
+        // again from the client after it failed (`failed`; whether the provider
+        // allows that is UNVERIFIED). A `failed` row is final and its spot is
+        // gone or waits for a new card, so nothing will capture this hold:
+        // cancel it at the provider, as a late capture is refunded.
         if (
-          p.status === 'canceled' &&
+          (p.status === 'canceled' || p.status === 'failed') &&
           (result.status === 'requires_capture' || result.status === 'requires_action')
         ) {
           await this.outbox.add(
@@ -724,7 +728,12 @@ export class PaymentEngine {
       }
       return;
     }
-    if (p.status === 'captured' || p.status === 'failed') return;
+    if (p.status === 'captured') return;
+    if (p.status === 'failed') {
+      // Only a hold placed after the row failed (confirmed again) is left to cancel.
+      const seen = await provider.retrievePayment(p.providerPaymentIntentId);
+      if (seen.status !== 'requires_capture' && seen.status !== 'requires_action') return;
+    }
     try {
       await this.apply(
         p.id,

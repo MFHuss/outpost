@@ -288,6 +288,40 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       expect(fix?.status ?? 'none').not.toBe('scheduled');
     });
 
+    // Follow-up to #51: only `canceled` rows had a late hold cancelled.
+    it('a hold that arrives for a failed payment whose spot is gone is cancelled at the provider', async () => {
+      // Four days out: short notice, and listed after the events suite's own
+      // three-day event in explore when both e2e passes share a database.
+      const event = await paidEvent(await host(), 4 * DAY);
+      const a = await player('Ulla', 'authentication_required');
+      await join(a, event.id).expect(200);
+      const payment = (await part(event.id, a.id)).payments.at(-1)!;
+      const piId = payment.providerPaymentIntentId!;
+      h.fake.failAction(piId);
+      await h.deliverWebhooks();
+      const failed = await part(event.id, a.id);
+      expect(failed).toMatchObject({ paymentState: 'hold_failed' });
+      await h.prisma.participation.update({
+        where: { id: failed.id },
+        data: { holdFixBy: new Date(Date.now() - 1000) },
+      });
+      await runJob('pay_hold_fix', failed.id);
+      expect(await part(event.id, a.id)).toMatchObject({
+        status: 'cancelled',
+        paymentState: 'released',
+      });
+
+      // The person confirms the intent again from the page they left open.
+      h.fake.confirmAgain(piId);
+      expect(h.fake.paymentIntent(piId).status).toBe('requires_capture');
+      await h.deliverWebhooks();
+      expect(h.fake.paymentIntent(piId).status).toBe('canceled');
+      expect(keyed('cancelPayment', `cancel:${payment.id}`)).toBe(1);
+      const row = await part(event.id, a.id);
+      expect(row).toMatchObject({ status: 'cancelled', paymentState: 'released' });
+      expect(row.payments.at(-1)).toMatchObject({ status: 'failed' });
+    });
+
     it('hands back a 3-D Secure step, then holds once it is done', async () => {
       const event = await paidEvent(await host(), 3 * DAY);
       const a = await player('Iris', 'authentication_required');
