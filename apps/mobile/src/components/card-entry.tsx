@@ -110,7 +110,7 @@ export function CardEntry({
       {mode.kind === 'stripe' ? (
         <View style={styles.gap}>
           <Text variant="smallStrong">{t('pay.cardDetails')}</Text>
-          <ErrorBoundary>
+          <ErrorBoundary where="Card field">
             <Suspense fallback={<ActivityIndicator color={colors.text} />}>
               <StripeCardField publishableKey={mode.publishableKey} onComplete={setComplete} />
             </Suspense>
