@@ -178,9 +178,9 @@ export class PaidCommit {
       // Checked again under the lock: a `failed` row can still become `captured`
       // (the provider's webhook reports the charge went through after all), and
       // then the person keeps the spot they paid for. A failure webhook recorded
-      // first leaves the row to us (its key says on-session, review of #51); a
-      // row keyed before that may have been treated as an off-session failure
-      // (`hold_failed`), and the spot still goes back (review of #49).
+      // first moves an on-session row to `hold_failed` with a short deadline and
+      // no notice (review of #51); this is the same decline, and the person is
+      // here, so the spot goes back now (review of #49).
       const released = await this.prisma.$transaction(async (tx) => {
         const p = await this.engine.lockPayment(tx, payment.id);
         const declined =

@@ -209,6 +209,20 @@ export class FakePaymentProvider implements PaymentProvider {
     return this.view(pi);
   }
 
+  /**
+   * Fails 3-D Secure in the "browser": the PaymentIntent goes back to needing a
+   * payment method and the failure event is sent (Stripe's code for this,
+   * `payment_intent_authentication_failure`, UNVERIFIED).
+   */
+  failAction(paymentIntentId: string): PaymentIntentResult {
+    const pi = this.pi(paymentIntentId);
+    if (pi.status !== 'requires_action') return this.view(pi);
+    pi.status = 'failed';
+    pi.failureCode = 'payment_intent_authentication_failure';
+    this.emit('payment_intent.payment_failed', this.piObject(pi));
+    return this.view(pi);
+  }
+
   /** Lets a hold lapse, as Stripe does after capture_before. */
   expireHold(paymentIntentId: string) {
     const pi = this.pi(paymentIntentId);

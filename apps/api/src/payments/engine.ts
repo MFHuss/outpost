@@ -24,6 +24,13 @@ export function captureMode(payment: Pick<Payment, 'idempotencyKey'>): 'manual' 
   return payment.idempotencyKey.startsWith('charge:') ? 'automatic' : 'manual';
 }
 
+/**
+ * How long a spot whose on-session payment failed outside the request (a 3-D
+ * Secure step that failed later, say) waits for another card before it is
+ * released, at most until go/no-go.
+ */
+const ON_SESSION_FIX_MS = 5 * 60_000;
+
 /** The key prefix of a hold placed while the person is on the page (short notice, a new card). */
 const ON_SESSION_HOLD = 'hold_now:';
 
@@ -337,18 +344,24 @@ export class PaymentEngine {
         }
 
         case 'failed':
-          // On-session (short notice, a new card) the request undoes the commit
-          // itself, also when this is the provider's webhook recorded before the
-          // request's own answer: no "fix your card" notice or deadline for a
-          // spot the request is about to give back (review of #51).
-          if (
-            opts.offSession !== false &&
-            !placedOnSession(p) &&
-            stillIn &&
-            part.paymentState === 'hold_pending'
-          ) {
+          if (!stillIn || part.paymentState !== 'hold_pending') break;
+          if (opts.offSession !== false && !placedOnSession(p)) {
             await this.holdFailed(tx, part.id, p.event.goNoGoAt ?? now, now);
+            break;
           }
+          // Placed on-session, from the request's own answer, a webhook recorded
+          // before it, a 3-D Secure step that failed later, or a refresh. The
+          // spot must come free even if the request never finishes (review of
+          // #51): "fix your card" with a short deadline (the deadline already
+          // set, for a new card), and no notice, since the person was on the
+          // page. A request still running sees `hold_failed` and gives the spot
+          // back at once with its 402 (short notice), or keeps the deadline (a
+          // new card).
+          await this.holdFailed(tx, part.id, p.event.goNoGoAt ?? now, now, {
+            fixBy: part.holdFixBy ?? undefined,
+            maxMs: ON_SESSION_FIX_MS,
+            notice: false,
+          });
           break;
 
         case 'canceled':
@@ -429,8 +442,14 @@ export class PaymentEngine {
   }
 
   /** Screen 4.7: the spot is kept until the deadline, then released. */
-  private async holdFailed(tx: Tx, participationId: string, goNoGo: Date, now: Date) {
-    const holdFixBy = holdFixDeadline(goNoGo, now);
+  private async holdFailed(
+    tx: Tx,
+    participationId: string,
+    goNoGo: Date,
+    now: Date,
+    opts: { fixBy?: Date; maxMs?: number; notice?: boolean } = {},
+  ) {
+    const holdFixBy = opts.fixBy ?? holdFixDeadline(goNoGo, now, opts.maxMs);
     await tx.participation.update({
       where: { id: participationId },
       data: { paymentState: 'hold_failed', holdFixBy },
@@ -438,7 +457,7 @@ export class PaymentEngine {
     await this.jobs.schedule(tx, 'pay_hold_fix', participationId, holdFixBy, {
       payload: { participationId },
     });
-    await this.notice(tx, participationId, 'hold_failed');
+    if (opts.notice !== false) await this.notice(tx, participationId, 'hold_failed');
   }
 
   /** Reads the PaymentIntent again (after 3-D Secure in the browser, or when a webhook is late). */
@@ -578,6 +597,8 @@ export class PaymentEngine {
         ...(opts.freeSpot && part.status === 'going' && { status: 'cancelled', cancelledAt: now }),
       },
     });
+    // Nothing left to fix: the "fix your card" deadline goes with the spot.
+    await this.jobs.cancel(tx, 'pay_hold_fix', part.id);
     if (opts.freeSpot && part.status === 'going') {
       await tx.$executeRaw`UPDATE events SET committed_count = committed_count - 1 WHERE id = ${part.eventId}::uuid AND committed_count > 0`;
     }
