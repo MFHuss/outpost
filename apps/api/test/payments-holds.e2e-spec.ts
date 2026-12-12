@@ -273,6 +273,20 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       });
       const ev = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
       expect(ev.committedCount).toBe(0);
+      // The webhook left the on-session decline to the request (review of #51):
+      // no "fix your card" notice and no deadline for a spot that went back.
+      const { id: participationId } = await part(event.id, a.id);
+      const notices = await h.prisma.outboxMessage.findMany({
+        where: { messageType: 'notifications.payment', aggregateId: participationId },
+      });
+      expect(notices.map((n) => (n.payload as { notice: string }).notice)).not.toContain(
+        'hold_failed',
+      );
+      expect(
+        await h.prisma.scheduledJob.findUnique({
+          where: { scheduleName: `pay_hold_fix-${participationId}` },
+        }),
+      ).toBeNull();
     });
 
     it('hands back a 3-D Secure step, then holds once it is done', async () => {

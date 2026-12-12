@@ -140,7 +140,9 @@ export class PaidCommit {
       },
     });
     if (!chargeNow && !holdNow) return { paid: true, status: 'going', paymentState: 'committed' };
-    const payment = await this.engine.newPayment(tx, p, chargeNow ? 'automatic' : 'manual');
+    const payment = await this.engine.newPayment(tx, p, chargeNow ? 'automatic' : 'manual', {
+      onSession: true,
+    });
     return { paid: true, status: 'going', paymentState: 'hold_pending', placeNow: payment.id };
   }
 
@@ -175,10 +177,10 @@ export class PaidCommit {
     if (payment.status === 'failed') {
       // Checked again under the lock: a `failed` row can still become `captured`
       // (the provider's webhook reports the charge went through after all), and
-      // then the person keeps the spot they paid for. The failure webhook may
-      // also have been recorded first and treated it as an off-session failure
-      // (`hold_failed`, 24 hours to fix the card); this is the same decline, and
-      // the person is here, so the spot still goes back (review of #49).
+      // then the person keeps the spot they paid for. A failure webhook recorded
+      // first leaves the row to us (its key says on-session, review of #51); a
+      // row keyed before that may have been treated as an off-session failure
+      // (`hold_failed`), and the spot still goes back (review of #49).
       const released = await this.prisma.$transaction(async (tx) => {
         const p = await this.engine.lockPayment(tx, payment.id);
         const declined =
@@ -243,7 +245,7 @@ export class PaidCommit {
         data: { paymentMethodId: card.id, paymentState: 'hold_pending' },
       });
       const mode = part.event.status === 'confirmed' ? 'automatic' : 'manual';
-      return (await this.engine.newPayment(tx, updated, mode)).id;
+      return (await this.engine.newPayment(tx, updated, mode, { onSession: true })).id;
     });
     const payment = await this.engine.execute(paymentId, { offSession: false });
     if (payment?.status === 'failed') {

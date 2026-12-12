@@ -24,6 +24,24 @@ export function captureMode(payment: Pick<Payment, 'idempotencyKey'>): 'manual' 
   return payment.idempotencyKey.startsWith('charge:') ? 'automatic' : 'manual';
 }
 
+/** The key prefix of a hold placed while the person is on the page (short notice, a new card). */
+const ON_SESSION_HOLD = 'hold_now:';
+
+/**
+ * Placed while the person is on the page, read from the row's key: a charge
+ * always is (only the hold window places payments off-session, and those are
+ * holds), and so is a hold keyed `hold_now:`. A provider webhook uses this to
+ * leave an on-session decline to the request that placed it (review of #51).
+ * A `hold:` row may be either: off-session, or on-session from before the
+ * `hold_now:` key.
+ */
+export function placedOnSession(payment: Pick<Payment, 'idempotencyKey'>): boolean {
+  return (
+    payment.idempotencyKey.startsWith('charge:') ||
+    payment.idempotencyKey.startsWith(ON_SESSION_HOLD)
+  );
+}
+
 /**
  * Every call that moves money goes through here (payments.md; ADR 0034). Each
  * method is safe to run twice: it reads the row, calls the provider with the
@@ -103,6 +121,7 @@ export class PaymentEngine {
     tx: Tx,
     participation: { id: string; eventId: string; amountCents: number | null },
     mode: 'manual' | 'automatic',
+    opts: { onSession?: boolean } = {},
   ) {
     const attempts = await tx.payment.count({ where: { participationId: participation.id } });
     const { priceCents } = await tx.event.findUniqueOrThrow({
@@ -117,7 +136,10 @@ export class PaymentEngine {
         participationId: participation.id,
         eventId: participation.eventId,
         attempt: attempts + 1,
-        idempotencyKey: `${mode === 'manual' ? 'hold' : 'charge'}:${id}`,
+        idempotencyKey:
+          mode === 'automatic'
+            ? `charge:${id}`
+            : `${opts.onSession ? ON_SESSION_HOLD : 'hold:'}${id}`,
         amountCents,
         serviceFeeCents: Math.min(amountCents, Math.max(0, amountCents - priceCents)),
       },
@@ -315,8 +337,16 @@ export class PaymentEngine {
         }
 
         case 'failed':
-          // On-session (short notice) the request undoes the commit itself.
-          if (opts.offSession !== false && stillIn && part.paymentState === 'hold_pending') {
+          // On-session (short notice, a new card) the request undoes the commit
+          // itself, also when this is the provider's webhook recorded before the
+          // request's own answer: no "fix your card" notice or deadline for a
+          // spot the request is about to give back (review of #51).
+          if (
+            opts.offSession !== false &&
+            !placedOnSession(p) &&
+            stillIn &&
+            part.paymentState === 'hold_pending'
+          ) {
             await this.holdFailed(tx, part.id, p.event.goNoGoAt ?? now, now);
           }
           break;
