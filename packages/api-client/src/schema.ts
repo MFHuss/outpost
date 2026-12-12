@@ -2432,8 +2432,10 @@ export interface components {
             status: "going" | "waitlisted" | "cancelled" | "none";
             /** @enum {string|null} */
             paymentState?: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
-            /** @description The frozen all-in price. */
+            /** @description The frozen price of the spot: all in, or the host price alone on a rejoin that carries an earlier fee. */
             amountCents?: number | null;
+            /** @description What joining charges: the all-in price, or the host price alone while a service fee this person paid earlier for this event is kept (payments.md). */
+            joinPriceCents: number;
             /** Format: uuid */
             paymentMethodId?: string | null;
             /** Format: date-time */

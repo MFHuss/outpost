@@ -21,6 +21,7 @@ interface LockedEvent {
   committed_count: number;
   max_spots: number;
   all_in_price_cents: number;
+  price_cents: number;
   go_no_go_at: Date | null;
 }
 
@@ -40,7 +41,7 @@ export class ParticipationService {
   private async lockEvent(tx: Tx, eventId: string): Promise<LockedEvent> {
     const [event] = await tx.$queryRaw<LockedEvent[]>`
       SELECT id, host_user_id, status, visibility, invite_link_token, starts_at, committed_count, max_spots,
-             all_in_price_cents, go_no_go_at
+             all_in_price_cents, price_cents, go_no_go_at
       FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
     if (!event) throw new NotFoundException({ code: 'event_not_found' });
     return event;

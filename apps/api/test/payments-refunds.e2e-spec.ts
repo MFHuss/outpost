@@ -216,11 +216,12 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
       // Three captures and one refund of the host's price.
       expect(await payable(event.id)).toBe(-3000);
 
+      // The second payment is the host's price alone: the fee was paid once (payments.md).
       const { body: preview } = await api()
         .get(`/v1/events/${event.id}/payment/cancel-preview`)
         .set(xan!.auth)
         .expect(200);
-      expect(preview).toMatchObject({ paidCents: 1650, ifRefilledCents: 1500 });
+      expect(preview).toMatchObject({ paidCents: 1500, ifRefilledCents: 1500 });
 
       // Leaving again is about the second payment only.
       await leave(xan!, event.id).expect(200);
@@ -354,12 +355,14 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
       await h.relay();
       const row = await part(event.id, zed!.id);
       expect(row.paymentState).toBe('refunded');
-      // The first payment keeps the refund Zed's own cancellation earned (fee not returned).
+      // The first payment keeps the refund Zed's own cancellation earned, and its
+      // fee, which the rejoin carried, comes back with the host's cancel.
       expect(row.payments[0]!.refunds).toMatchObject([
         { status: 'succeeded', amountCents: 1500, reason: 'attendee_cancelled' },
+        { status: 'succeeded', amountCents: 150, feeCents: 150, reason: 'host_cancelled' },
       ]);
       expect(row.payments[1]!.refunds).toMatchObject([
-        { status: 'succeeded', amountCents: 1650, feeCents: 150, reason: 'host_cancelled' },
+        { status: 'succeeded', amountCents: 1500, feeCents: 0, reason: 'host_cancelled' },
       ]);
       expect(await payable(event.id)).toBe(0);
     });

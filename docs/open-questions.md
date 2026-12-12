@@ -106,7 +106,7 @@ Built while Fahad is travelling, so each open item below was built on the propos
   - `full_until_48h` gives the whole price until 48 hours before the start and nothing after;
   - when several people cancel early, a refill pays the oldest cancellation first;
   - someone who cancels early and is waiting for a refill gets the host's whole price back if the host then cancels.
-  - someone who cancels and then rejoins is charged again in full, service fee included; that charge counts as the refill of their own earlier spot, so the first payment's price comes back and its fee does not (added after the review of 2026-12-11);
+  - [x] someone who cancels and then rejoins pays the service fee once: Fahad decided on 2026-12-11 that the rejoin is charged the host's price alone while the earlier fee is kept, and a host cancel refunds that kept fee too (built 2026-12-12; [payments.md, Leaving and rejoining](architecture/payments.md#leaving-and-rejoining)). The rejoin's charge still counts as the refill of their own earlier spot, so the first payment's price comes back;
   - a charge that reaches the provider while the host is cancelling is refunded in full straight away, fee included.
 - [ ] **Waitlist offers (assumptions):** an offer lasts 2 hours, or until an hour before the start if that's sooner, and no offers are sent inside that last hour. An open offer holds the spot, so new joiners go on the list. A missed offer takes the person off the list. Waitlists exist for paid events only for now; free events still say "full".
 - [ ] **Reconciliation alarm:** the nightly job logs `payments_reconciliation_mismatch` ([ADR 0032](adr/0032-nightly-payments-reconciliation.md)); the CloudWatch metric filter and alarm on it still need adding in `infra/`.

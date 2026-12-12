@@ -1057,6 +1057,7 @@
   "pay": {
     "allIn": "{{amount}} all in",
     "breakdown": "{{price}} for the host, plus {{fee}} Outpost fee",
+    "feePaidEarlier": "{{price}} for the host. You already paid the Outpost fee for this event.",
     "noChargeUnless": "No charge unless it happens.",
     "happensIf": "Happens if {{min}} are in by {{when}}.",
     "policyLabel": "Refund policy",

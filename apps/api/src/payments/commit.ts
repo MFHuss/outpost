@@ -9,7 +9,7 @@ import type { PaymentState, User } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
 import { PaymentEngine } from './engine.js';
-import { Refunds } from './refunds.js';
+import { keptServiceFees, Refunds } from './refunds.js';
 import { holdWindowOpen } from './timeline.js';
 import { Waitlist } from './waitlist.js';
 
@@ -18,6 +18,7 @@ export interface PaidEventRow {
   id: string;
   status: string;
   all_in_price_cents: number;
+  price_cents: number;
   go_no_go_at: Date | null;
   committed_count: number;
   max_spots: number;
@@ -83,6 +84,7 @@ export class PaidCommit {
     if (existing?.status === 'going') {
       return { paid: true, status: 'going', paymentState: existing.paymentState ?? 'committed' };
     }
+    const amountCents = await this.joinPrice(tx, event, existing?.id);
 
     // Offers still open hold a spot each; the person holding one may take it.
     const offer = this.waitlist.hasOffer(existing);
@@ -97,7 +99,7 @@ export class PaidCommit {
         await this.waitlist.add(tx, {
           eventId: event.id,
           userId: user.id,
-          amountCents: event.all_in_price_cents,
+          amountCents,
           paymentMethodId: card.id,
           attendanceVisibility: ctx.attendanceVisibility,
           invitedByUserId: ctx.invitedByUserId,
@@ -116,7 +118,7 @@ export class PaidCommit {
       committedAt: now,
       cancelledAt: null,
       paymentState: chargeNow || holdNow ? ('hold_pending' as const) : ('committed' as const),
-      amountCents: event.all_in_price_cents,
+      amountCents,
       paymentMethodId: card.id,
       holdFixBy: null,
       waitlistPosition: null,
@@ -136,6 +138,23 @@ export class PaidCommit {
     if (!chargeNow && !holdNow) return { paid: true, status: 'going', paymentState: 'committed' };
     const payment = await this.engine.newPayment(tx, p, chargeNow ? 'automatic' : 'manual');
     return { paid: true, status: 'going', paymentState: 'hold_pending', placeNow: payment.id };
+  }
+
+  /**
+   * What joining charges (payments.md, "Leaving and rejoining"): the all-in
+   * price, or the host's price alone while a service fee from an earlier
+   * payment by the same person for this event is kept. A fee is only ever kept
+   * after go/no-go (leaving before it charges nothing), and a fee refunded in
+   * full is not kept, so then the all-in price applies again.
+   */
+  async joinPrice(
+    db: Tx | PrismaService,
+    event: Pick<PaidEventRow, 'all_in_price_cents' | 'price_cents'>,
+    participationId: string | undefined,
+  ) {
+    if (!participationId) return event.all_in_price_cents;
+    const kept = await keptServiceFees(db, participationId);
+    return kept.length > 0 ? event.price_cents : event.all_in_price_cents;
   }
 
   /**
