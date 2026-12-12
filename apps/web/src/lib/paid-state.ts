@@ -22,10 +22,8 @@ export function chosenCard(
 /** What the button charges. Going: the price frozen at commit. Otherwise what joining charges now. */
 export function joinAmountCents(
   mine: Pick<Mine, 'status' | 'amountCents' | 'joinPriceCents'>,
-  price: { allInCents: number },
 ): number {
-  const joinNow = mine.joinPriceCents ?? price.allInCents;
-  return mine.status === 'going' ? (mine.amountCents ?? joinNow) : joinNow;
+  return mine.status === 'going' ? (mine.amountCents ?? mine.joinPriceCents) : mine.joinPriceCents;
 }
 
 /**
@@ -40,12 +38,12 @@ export function commitView(i: {
   price: { allInCents: number };
   spots: { taken: number; max: number };
 }): { amountCents: number; chargesNow: boolean; feePaid: boolean; waitlist: boolean } {
-  const amountCents = joinAmountCents(i.mine, i.price);
+  const amountCents = joinAmountCents(i.mine);
   return {
     amountCents,
     chargesNow: i.eventStatus === 'confirmed',
     // Rejoining after leaving: the fee paid the first time is not charged again (payments.md).
-    feePaid: (i.mine.joinPriceCents ?? i.price.allInCents) < i.price.allInCents,
+    feePaid: i.mine.joinPriceCents < i.price.allInCents,
     waitlist: i.spots.taken >= i.spots.max,
   };
 }

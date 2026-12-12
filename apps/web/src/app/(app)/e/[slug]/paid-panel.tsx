@@ -326,7 +326,11 @@ export function PaidPanel(props: PaidPanelProps) {
             : state === 'held'
               ? t('pay.state_held', { amount })
               : state === 'hold_pending'
-                ? t('pay.state_hold_pending')
+                ? t(
+                    props.eventStatus === 'confirmed'
+                      ? 'pay.state_charge_pending'
+                      : 'pay.state_hold_pending',
+                  )
                 : t('pay.state_committed')}
         </p>
         {refundLines}

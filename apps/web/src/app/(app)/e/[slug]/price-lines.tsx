@@ -44,7 +44,7 @@ export function PriceLines({
       </p>
       {chargesNow ? (
         <p className="text-sm font-semibold text-text">
-          {t(waitlist ? 'pay.offerChargeNow' : 'pay.chargedNow', {
+          {t(waitlist ? 'pay.waitlistChargeLater' : 'pay.chargedNow', {
             amount: money(amountCents, price.currency),
           })}
         </p>

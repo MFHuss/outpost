@@ -39,9 +39,9 @@ describe('commitView', () => {
       spots: open,
     });
     expect(v).toMatchObject({ amountCents: 1300, feePaid: true });
-    expect(
-      joinAmountCents({ status: 'going', amountCents: 1500, joinPriceCents: 1300 }, price),
-    ).toBe(1500);
+    expect(joinAmountCents({ status: 'going', amountCents: 1500, joinPriceCents: 1300 })).toBe(
+      1500,
+    );
   });
 
   it('a full event waitlists instead of charging; an open one commits', () => {

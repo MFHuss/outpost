@@ -81,7 +81,7 @@ export function PriceBlock({
       )}
       {chargesNow ? (
         <Text variant="smallStrong">
-          {t(waitlist ? 'pay.offerChargeNow' : 'pay.chargedNow', {
+          {t(waitlist ? 'pay.waitlistChargeLater' : 'pay.chargedNow', {
             amount: money(amountCents ?? price.allInCents, price.currency),
           })}
         </Text>
@@ -98,7 +98,7 @@ export function PriceBlock({
           {t('pay.policyLabel')}: {tDynamic(`pay.policy_${price.refundPolicy}`)}
         </Text>
       )}
-      {chargesNow && !feePaid && (
+      {chargesNow && !feePaid && minSpots !== undefined && (
         <Text variant="small" tone="muted">
           {t('pay.feeNotRefunded')}
         </Text>
@@ -313,7 +313,11 @@ export function PaidPanel({
             {line === 'captured' || line === 'held'
               ? t(line === 'captured' ? 'pay.state_captured' : 'pay.state_held', { amount })
               : line === 'hold_pending'
-                ? t('pay.state_hold_pending')
+                ? t(
+                    event.status === 'confirmed'
+                      ? 'pay.state_charge_pending'
+                      : 'pay.state_hold_pending',
+                  )
                 : t('pay.state_committed')}
           </Text>
           {refunds}
