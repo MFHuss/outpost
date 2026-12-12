@@ -40,6 +40,7 @@ import { PaymentNotices } from '../payments/notices.js';
 import { PaymentWebhooks } from '../payments/payment-webhooks.js';
 import { PaymentsWorker } from '../payments/payments-worker.js';
 import { Reconciliation } from '../payments/reconciliation.js';
+import { TransferSweeper } from '../payments/transfer-sweeper.js';
 
 const env = loadEnv();
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
@@ -92,6 +93,7 @@ export function usesSqs(env: Env): boolean {
     PaymentWebhooks,
     PaymentsWorker,
     Reconciliation,
+    TransferSweeper,
     PaymentNotices,
     MediaModeration,
     MediaPurger,

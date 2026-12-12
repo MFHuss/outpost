@@ -83,6 +83,8 @@ interface FakeState {
   outbox: ProviderEvent[];
   failures: Map<FakeOperation, (ProviderError | ProviderUnknownOutcome)[]>;
   crashes: Map<FakeOperation, number>;
+  /** Test code to run just before the next call to an operation takes effect. */
+  before: Map<FakeOperation, (() => Promise<void>)[]>;
   calls: { op: FakeOperation; idempotencyKey: string }[];
 }
 
@@ -102,6 +104,7 @@ function freshState(): FakeState {
     outbox: [],
     failures: new Map(),
     crashes: new Map(),
+    before: new Map(),
     calls: [],
   };
 }
@@ -164,6 +167,14 @@ export class FakePaymentProvider implements PaymentProvider {
   /** The next call to `op` takes effect, then throws, as if the worker was killed mid-call. */
   crashAfterNext(op: FakeOperation) {
     this.s.crashes.set(op, (this.s.crashes.get(op) ?? 0) + 1);
+  }
+
+  /**
+   * Runs `fn` while the next call to `op` is on its way: after it was sent,
+   * before it takes effect. For races with work done in the meantime.
+   */
+  beforeNext(op: FakeOperation, fn: () => Promise<void>) {
+    this.s.before.set(op, [...(this.s.before.get(op) ?? []), fn]);
   }
 
   /** What the "browser" does with Stripe.js: confirm a SetupIntent with a test card. */
@@ -326,6 +337,8 @@ export class FakePaymentProvider implements PaymentProvider {
     }
     const failure = this.s.failures.get(op)?.shift();
     if (failure) throw failure;
+    const before = this.s.before.get(op)?.shift();
+    if (before) await before();
     let response: T;
     try {
       response = effect();

@@ -18,7 +18,8 @@ export type PaymentJobKind =
   | 'pay_refill_settle'
   | 'pay_payout_early'
   | 'pay_payout_final'
-  | 'pay_reconcile';
+  | 'pay_reconcile'
+  | 'pay_transfer_sweep';
 
 export interface PaymentJobPayload {
   participationId?: string;

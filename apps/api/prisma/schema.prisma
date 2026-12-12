@@ -1267,9 +1267,15 @@ enum TransferPart {
 }
 
 enum TransferStatus {
+  /// Written, not yet sent: no call for it has been made (ADR 0048).
   pending
+  /// A call to the provider may have been made and its answer is not recorded:
+  /// the outcome is unknown until the provider is asked (ADR 0048).
+  sending
   paid
   failed
+  /// A reversal of `reversal_cents` was asked for and its answer is not recorded (ADR 0048).
+  reversing
   /// Fully or partly taken back (a host cancelled after an early payout).
   reversed
 
@@ -1286,6 +1292,9 @@ model Transfer {
   providerTransferId String?        @unique @map("provider_transfer_id")
   amountCents        Int            @map("amount_cents")
   reversedCents      Int            @default(0) @map("reversed_cents")
+  /// The reversal decided after a cancel, capped at the event's open debt (ADR 0048).
+  /// Null until decided; 0 when nothing was left to take back.
+  reversalCents      Int?           @map("reversal_cents")
   currency           String         @default("CAD") @db.Char(3)
   status             TransferStatus @default(pending)
   createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1295,6 +1304,7 @@ model Transfer {
   paymentAccount PaymentAccount @relation(fields: [paymentAccountId], references: [id], onDelete: Restrict)
 
   @@unique([eventId, part])
+  @@index([status, updatedAt])
   @@map("transfers")
 }
 
