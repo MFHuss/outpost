@@ -59,4 +59,14 @@ describe('payment status transitions', () => {
     expect(nextPaymentStatus('held', 'failed')).toBeNull();
     expect(nextPaymentStatus('pending', 'processing')).toBeNull();
   });
+
+  // The one move back: money the provider took is always recorded as a capture.
+  it('records a charge that went through on a row given up as canceled or failed', () => {
+    expect(nextPaymentStatus('canceled', 'succeeded')).toBe('captured');
+    expect(nextPaymentStatus('failed', 'succeeded')).toBe('captured');
+    // Nothing else reopens a row that was given up.
+    expect(nextPaymentStatus('failed', 'requires_capture')).toBeNull();
+    expect(nextPaymentStatus('failed', 'canceled')).toBeNull();
+    expect(nextPaymentStatus('canceled', 'failed')).toBeNull();
+  });
 });

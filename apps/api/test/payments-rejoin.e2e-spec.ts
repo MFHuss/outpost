@@ -1,0 +1,212 @@
+// Leaving a confirmed paid event and coming back (payments.md, "Leaving and
+// rejoining"; Fahad's decision of 2026-12-11): the service fee is paid once per
+// person and event. A rejoin is charged the host's price alone while a fee
+// from an earlier payment for the same event is kept, and that kept fee comes
+// back if the host cancels while the person is in.
+import { DAY, PaymentsHarness, type Person } from './support/payments-harness.js';
+
+describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
+  const h = new PaymentsHarness();
+  beforeAll(() => h.start());
+  afterAll(() => h.stop());
+
+  const { api, host, player, paidEvent, join, leave, part, runJob, ledgerFor, payable } = h;
+
+  // $15.00 from the host, $1.50 service fee, $16.50 all in.
+  const PRICE = 1500;
+  const FEE = 150;
+  const ALL_IN = 1650;
+
+  async function confirmed(names: string[], maxSpots: number) {
+    const hostP = await host();
+    const event = await paidEvent(hostP, 10 * DAY, {
+      minSpots: 1,
+      maxSpots,
+      refundPolicy: 'none',
+    });
+    const people: (Person & { cardId: string })[] = [];
+    for (const name of names) {
+      const p = await player(name);
+      await join(p, event.id).expect(200);
+      people.push(p);
+    }
+    await runJob('pay_hold_window', event.id);
+    await runJob('pay_go_no_go', event.id);
+    return { event, people, hostP };
+  }
+
+  /** Every transaction balances; returns the balance of one account for the event. */
+  async function account(eventId: string, name: string) {
+    const txs = await ledgerFor(eventId);
+    for (const t of txs) expect(t.entries.reduce((s, e) => s + e.amountCents, 0)).toBe(0);
+    return txs
+      .flatMap((t) => t.entries)
+      .filter((e) => e.account === name)
+      .reduce((s, e) => s + e.amountCents, 0);
+  }
+
+  /** Money still on the platform for the event, before Stripe's processing fees came out of it. */
+  const cash = async (eventId: string) =>
+    (await account(eventId, 'platform_clearing')) + (await account(eventId, 'stripe_fees'));
+
+  /** What the person paid and got back for this event, across all their payments. */
+  async function net(eventId: string, userId: string) {
+    const row = await part(eventId, userId);
+    const paid = row.payments
+      .filter((p) => p.status === 'captured')
+      .reduce((s, p) => s + p.amountCents, 0);
+    const back = row.payments
+      .flatMap((p) => p.refunds)
+      .filter((r) => r.status === 'succeeded')
+      .reduce((s, r) => s + r.amountCents, 0);
+    return paid - back;
+  }
+
+  const mine = async (p: Person, eventId: string) =>
+    (await api().get(`/v1/events/${eventId}/payment/me`).set(p.auth).expect(200)).body;
+
+  /** Leaves, sees the fee-free price offered, and comes back on a charge of the host's price. */
+  async function leaveAndRejoin(p: Person, eventId: string) {
+    await leave(p, eventId).expect(200);
+    expect(await mine(p, eventId)).toMatchObject({ status: 'cancelled', joinPriceCents: PRICE });
+    await join(p, eventId).expect(200, { status: 'going', paymentState: 'captured' });
+    await h.relay();
+  }
+
+  it('leave, rejoin, attend: the fee once, and the host is paid for one spot each', async () => {
+    const { event, people, hostP } = await confirmed(['Ana', 'Ben'], 2);
+    const [ana, ben] = people;
+    expect(await mine(ana!, event.id)).toMatchObject({
+      amountCents: ALL_IN,
+      chargedCents: ALL_IN,
+    });
+    await leaveAndRejoin(ana!, event.id);
+
+    const row = await part(event.id, ana!.id);
+    expect(row).toMatchObject({ status: 'going', paymentState: 'captured', amountCents: PRICE });
+    expect(row.payments).toMatchObject([
+      { status: 'captured', amountCents: ALL_IN, serviceFeeCents: FEE },
+      { status: 'captured', amountCents: PRICE, serviceFeeCents: 0 },
+    ]);
+    // Her rejoin is the refill of the spot she gave up: the first price comes back.
+    expect(row.payments[0]!.refunds).toMatchObject([
+      { status: 'succeeded', amountCents: PRICE, feeCents: 0, reason: 'attendee_cancelled' },
+    ]);
+    expect(row.payments[1]!.refunds).toHaveLength(0);
+    expect(await net(event.id, ana!.id)).toBe(ALL_IN);
+    expect(await mine(ana!, event.id)).toMatchObject({
+      status: 'going',
+      amountCents: PRICE,
+      joinPriceCents: PRICE,
+      chargedCents: ALL_IN,
+      refundedCents: PRICE,
+      refundPendingCents: 0,
+    });
+    // Someone who never left still sees the all-in price.
+    expect(await mine(ben!, event.id)).toMatchObject({ amountCents: ALL_IN, chargedCents: ALL_IN });
+
+    // Ledger: three captures (one without a fee) and one refund of the host's price.
+    expect(await payable(event.id)).toBe(-2 * PRICE);
+    expect(await account(event.id, 'revenue:service_fee')).toBe(-2 * FEE);
+    expect(await cash(event.id)).toBe(2 * ALL_IN);
+    const captures = (await ledgerFor(event.id)).filter((t) => t.kind === 'capture');
+    expect(captures).toHaveLength(3);
+
+    // The event happens; the host is paid for two spots.
+    await runJob('pay_payout_final', event.id);
+    expect(await h.prisma.transfer.findMany({ where: { eventId: event.id } })).toMatchObject([
+      { part: 'final', amountCents: 2 * PRICE, status: 'paid' },
+    ]);
+    expect(await payable(event.id)).toBe(0);
+    expect(await account(event.id, 'revenue:service_fee')).toBe(-2 * FEE);
+    expect(await cash(event.id)).toBe(2 * FEE);
+    const { body: payouts } = await api().get('/v1/me/payouts').set(hostP.auth).expect(200);
+    expect(payouts).toMatchObject([{ part: 'final', amountCents: 2 * PRICE, status: 'paid' }]);
+  });
+
+  it('leave, rejoin, leave again, and a third join: still the fee once', async () => {
+    const { event, people } = await confirmed(['Cy', 'Dee'], 3);
+    const [cy] = people;
+    await leaveAndRejoin(cy!, event.id);
+
+    // Cancelling the second spot: what is at stake is the host's price alone.
+    const { body: preview } = await api()
+      .get(`/v1/events/${event.id}/payment/cancel-preview`)
+      .set(cy!.auth)
+      .expect(200);
+    expect(preview).toMatchObject({ paidCents: PRICE, refundCents: 0, ifRefilledCents: PRICE });
+    await leave(cy!, event.id).expect(200);
+    let row = await part(event.id, cy!.id);
+    expect(row).toMatchObject({ status: 'cancelled', paymentState: 'refund_pending' });
+    expect(row.payments[1]!.refunds).toMatchObject([
+      { status: 'awaiting_refill', amountCents: 0, feeCents: 0 },
+    ]);
+
+    // Someone new takes the spot: Cy's second price comes back in full.
+    const eve = await player('Eve');
+    await join(eve, event.id).expect(200, { status: 'going', paymentState: 'captured' });
+    await h.relay();
+    row = await part(event.id, cy!.id);
+    expect(row.payments[1]!.refunds).toMatchObject([
+      { status: 'succeeded', amountCents: PRICE, feeCents: 0, reason: 'attendee_cancelled' },
+    ]);
+    expect(await net(event.id, cy!.id)).toBe(FEE);
+
+    // A third join: the fee from the first payment is still kept, so the host's price alone.
+    expect(await mine(cy!, event.id)).toMatchObject({ joinPriceCents: PRICE });
+    await join(cy!, event.id).expect(200, { status: 'going', paymentState: 'captured' });
+    await h.relay();
+    row = await part(event.id, cy!.id);
+    expect(row.payments.map((p) => [p.amountCents, p.serviceFeeCents])).toEqual([
+      [ALL_IN, FEE],
+      [PRICE, 0],
+      [PRICE, 0],
+    ]);
+    expect(await net(event.id, cy!.id)).toBe(ALL_IN);
+
+    // Cy, Dee and Eve are in: three host prices owed, three fees earned.
+    expect(await payable(event.id)).toBe(-3 * PRICE);
+    expect(await account(event.id, 'revenue:service_fee')).toBe(-3 * FEE);
+    expect(await cash(event.id)).toBe(3 * ALL_IN);
+  });
+
+  it('leave, rejoin, host cancels: everything back, the kept fee included', async () => {
+    const { event, people, hostP } = await confirmed(['Fay', 'Gus'], 2);
+    const [fay, gus] = people;
+    await leaveAndRejoin(fay!, event.id);
+
+    const { body: impact } = await api()
+      .get(`/v1/events/${event.id}/payment/cancel-impact`)
+      .set(hostP.auth)
+      .expect(200);
+    // Gus's all-in price, Fay's second payment and the fee her first one kept.
+    expect(impact).toEqual({ refunded: 2, refundCents: ALL_IN + PRICE + FEE, released: 0 });
+
+    await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+    await h.relay();
+
+    const row = await part(event.id, fay!.id);
+    expect(row.paymentState).toBe('refunded');
+    expect(
+      row.payments[0]!.refunds.map((r) => [r.reason, r.status, r.amountCents, r.feeCents]),
+    ).toEqual([
+      ['attendee_cancelled', 'succeeded', PRICE, 0],
+      ['host_cancelled', 'succeeded', FEE, FEE],
+    ]);
+    expect(row.payments[1]!.refunds).toMatchObject([
+      { status: 'succeeded', amountCents: PRICE, feeCents: 0, reason: 'host_cancelled' },
+    ]);
+    expect(await net(event.id, fay!.id)).toBe(0);
+    expect(await net(event.id, gus!.id)).toBe(0);
+    expect(await mine(fay!, event.id)).toMatchObject({ chargedCents: 0 });
+
+    expect(await payable(event.id)).toBe(0);
+    expect(await account(event.id, 'revenue:service_fee')).toBe(0);
+    expect(await cash(event.id)).toBe(0);
+    // The provider agrees: every charge for Fay is refunded to the cent.
+    for (const p of row.payments) {
+      const pi = h.fake.paymentIntent(p.providerPaymentIntentId!);
+      expect(pi?.status).toBe('succeeded');
+    }
+  });
+});

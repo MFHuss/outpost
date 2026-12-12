@@ -17,9 +17,50 @@ import { attendeeRefund, type AttendeeRefund } from './refund-policy.js';
 /** `no_spot`: a charge that landed with no spot behind it (see `captureWithoutSpot`). */
 type RefundReason = 'attendee_cancelled' | 'host_cancelled' | 'no_spot';
 
-/** Outpost's part of a payment: the all-in price minus the host's price. */
-function serviceFeeOf(payment: Payment, event: { allInPriceCents: number; priceCents: number }) {
-  return Math.min(payment.amountCents, Math.max(0, event.allInPriceCents - event.priceCents));
+/**
+ * Outpost's part of a payment, as recorded when it was written: the all-in
+ * price minus the host's price, or nothing on a rejoin that carries an earlier
+ * payment's fee.
+ */
+function serviceFeeOf(payment: Pick<Payment, 'amountCents' | 'serviceFeeCents'>) {
+  return Math.min(payment.amountCents, payment.serviceFeeCents);
+}
+
+/** Refunds that have given, or will give, money back. */
+const GIVING_BACK = ['pending', 'succeeded', 'awaiting_refill'] as const;
+
+/**
+ * The service fee each earlier payment of a participation has kept: what it
+ * charged as fee, less any fee refunded or on its way back. Someone who left a
+ * confirmed event after go/no-go keeps paying the fee (the refund policy never
+ * returns it when the attendee cancels); a fee refunded in full (a charge that
+ * landed with no spot behind it) is not kept.
+ */
+export async function keptServiceFees(
+  tx: Tx | PrismaService,
+  participationId: string,
+  exceptPaymentId?: string,
+): Promise<{ payment: Payment; keptCents: number }[]> {
+  const payments = await tx.payment.findMany({
+    where: {
+      participationId,
+      status: 'captured',
+      serviceFeeCents: { gt: 0 },
+      ...(exceptPaymentId && { id: { not: exceptPaymentId } }),
+    },
+    include: { refunds: true },
+    orderBy: { attempt: 'asc' },
+  });
+  return payments
+    .map(({ refunds, ...payment }) => ({
+      payment,
+      keptCents:
+        serviceFeeOf(payment) -
+        refunds
+          .filter((r) => (GIVING_BACK as readonly string[]).includes(r.status))
+          .reduce((s, r) => s + r.feeCents, 0),
+    }))
+    .filter((k) => k.keptCents > 0);
 }
 
 /**
@@ -79,7 +120,7 @@ export class Refunds {
       tx,
       payment,
       left,
-      Math.min(left, serviceFeeOf(payment, payment.event)),
+      Math.min(left, serviceFeeOf(payment)),
       reason,
       'pending',
     );
@@ -113,7 +154,7 @@ export class Refunds {
       ...attendeeRefund({
         policy: part.event.refundPolicy,
         paidCents: payment.amountCents,
-        serviceFeeCents: serviceFeeOf(payment, part.event),
+        serviceFeeCents: serviceFeeOf(payment),
         startsAt: part.event.startsAt,
       }),
     };
@@ -170,7 +211,7 @@ export class Refunds {
     const outcome = attendeeRefund({
       policy: part.event.refundPolicy,
       paidCents: payment.amountCents,
-      serviceFeeCents: serviceFeeOf(payment, part.event),
+      serviceFeeCents: serviceFeeOf(payment),
       startsAt: part.event.startsAt,
     });
 
@@ -219,8 +260,7 @@ export class Refunds {
       where: { id: waiting.id },
       include: { payment: { include: { event: true } } },
     });
-    const hostPart =
-      refund.payment.amountCents - serviceFeeOf(refund.payment, refund.payment.event);
+    const hostPart = refund.payment.amountCents - serviceFeeOf(refund.payment);
     const updated = await tx.refund.update({
       where: { id: refund.id },
       data: { status: 'pending', amountCents: hostPart, reason: 'attendee_cancelled' },
@@ -265,7 +305,6 @@ export class Refunds {
    * gets the host's price back, as if the spot were refilled.
    */
   async hostCancelled(tx: Tx, eventId: string) {
-    const event = await tx.event.findUniqueOrThrow({ where: { id: eventId } });
     await this.jobs.cancel(tx, 'pay_refill_settle', eventId);
     const waiting = await tx.refund.findMany({
       where: { status: 'awaiting_refill', payment: { eventId } },
@@ -276,14 +315,32 @@ export class Refunds {
         where: { id: r.id },
         data: {
           status: 'pending',
-          amountCents: r.payment.amountCents - serviceFeeOf(r.payment, event),
+          amountCents: r.payment.amountCents - serviceFeeOf(r.payment),
         },
       });
       await this.send(tx, updated);
     }
 
+    // Someone still in who left and rejoined paid the fee on an earlier payment
+    // (the rejoin carried it, charging the host's price alone). It is part of
+    // what they paid for the spot, so it comes back like everyone else's fee.
+    // Whatever state their current payment is in: a charge still in flight is
+    // refunded in full when it lands (`captureWithoutSpot`).
+    const rejoined = await tx.participation.findMany({
+      where: { eventId, status: 'going' },
+      select: { id: true },
+    });
+    for (const part of rejoined) {
+      const current = await this.engine.currentPayment(tx, part.id);
+      for (const { payment, keptCents } of await keptServiceFees(tx, part.id, current?.id)) {
+        const key = `refund:${payment.id}:host_cancelled`;
+        if (await tx.refund.findUnique({ where: { idempotencyKey: key } })) continue;
+        await this.newRefund(tx, payment, keptCents, keptCents, 'host_cancelled', 'pending');
+      }
+    }
+
     // Each person's current payment. An earlier one (they cancelled it themselves
-    // and rejoined) keeps the refund it already has.
+    // and rejoined) keeps the refund it already has, plus its fee as above.
     const people = await tx.participation.findMany({
       where: { eventId, status: 'going', paymentState: 'captured' },
       include: { payments: { orderBy: { attempt: 'desc' }, take: 1, include: { refunds: true } } },
@@ -300,7 +357,7 @@ export class Refunds {
           tx,
           payment,
           left,
-          Math.min(left, serviceFeeOf(payment, event)),
+          Math.min(left, serviceFeeOf(payment)),
           'host_cancelled',
           'pending',
         );

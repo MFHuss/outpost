@@ -7183,7 +7183,11 @@
           "amountCents": {
             "type": "number",
             "nullable": true,
-            "description": "The frozen all-in price."
+            "description": "The frozen price of the spot: all in, or the host price alone on a rejoin that carries an earlier fee."
+          },
+          "joinPriceCents": {
+            "type": "number",
+            "description": "What joining charges: the all-in price, or the host price alone while a service fee this person paid earlier for this event is kept (payments.md)."
           },
           "paymentMethodId": {
             "type": "string",
@@ -7226,6 +7230,7 @@
         },
         "required": [
           "status",
+          "joinPriceCents",
           "chargedCents",
           "refundedCents",
           "refundPendingCents"

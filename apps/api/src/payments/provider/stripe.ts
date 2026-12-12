@@ -19,15 +19,20 @@ import {
 /**
  * Turns a Stripe SDK error into what the payment code acts on.
  * - A card error or an invalid request is a definite "no": `ProviderError`.
- * - An idempotency error is not. Stripe sends one when another request with the
- *   same key is still in progress (409), and when a key is reused with other
- *   parameters (400); UNVERIFIED that the SDK raises `StripeIdempotencyError`
- *   for both and nothing else. In the first case the other request may succeed,
- *   so reading it as a refusal would record a failure for a hold, a capture or
- *   a transfer that went through. It becomes `ProviderUnknownOutcome` and the
- *   queue retries under the same key. The second case is a bug in our keys;
- *   retrying it fails the same way until the message is dead-lettered, which is
- *   where a person should look at it.
+ * - "Another request with this key is in progress" is not. The other request
+ *   may succeed, so reading it as a refusal would record a failure for a hold,
+ *   a capture or a transfer that went through. It becomes
+ *   `ProviderUnknownOutcome` and the queue retries under the same key, which
+ *   replays the real answer. In stripe-node 23 (read from its source,
+ *   2026-12-12) a 409 response is retried by the SDK and then thrown as
+ *   `StripeAPIError` whatever the error's type; only a 400 or 404 of type
+ *   `idempotency_error` becomes `StripeIdempotencyError`. Which status, type
+ *   and code Stripe actually sends for a key in use is UNVERIFIED, so all of
+ *   these count: a 409, the code `idempotency_key_in_use` on any error, and
+ *   `StripeIdempotencyError`.
+ * - `StripeIdempotencyError` is also what a key reused with other parameters
+ *   gives (400). That is a bug in our keys; retrying it fails the same way
+ *   until the message is dead-lettered, which is where a person should look.
  * - Anything else (connection errors, 5xx, rate limits) is left as it is: the
  *   caller retries.
  */
@@ -35,7 +40,11 @@ export function mapStripeError(error: unknown): unknown {
   if (error instanceof Stripe.errors.StripeCardError) {
     return new ProviderError(error.message, error.code ?? 'card_declined', true);
   }
-  if (error instanceof Stripe.errors.StripeIdempotencyError) {
+  if (
+    error instanceof Stripe.errors.StripeIdempotencyError ||
+    (error instanceof Stripe.errors.StripeError &&
+      (error.code === 'idempotency_key_in_use' || error.statusCode === 409))
+  ) {
     return new ProviderUnknownOutcome(error.message);
   }
   if (error instanceof Stripe.errors.StripeInvalidRequestError) {

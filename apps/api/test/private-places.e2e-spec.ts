@@ -308,6 +308,45 @@ describe('private places (e2e)', () => {
     expect(await prisma.eventPrivatePlace.count({ where: { eventId: draft.id } })).toBe(0);
   });
 
+  // Review follow-up (2026-12-12): every way an event is cancelled purges, not only the host's.
+  it('purges the address when a moderator removes the event or suspends the host', async () => {
+    const mod = await person('Mod');
+    const idOf = async (p: Person) =>
+      (await prisma.user.findFirstOrThrow({ where: { email: p.email } })).id;
+    await prisma.userRole.create({ data: { userId: await idOf(mod), role: 'moderator' } });
+    const reporter = await person('Rae');
+
+    const host = await person('Maya');
+    const removed = await hosted(host, { visibility: 'open' });
+    const { body: report } = await request(server())
+      .post('/v1/reports')
+      .set(reporter.auth)
+      .send({ targetType: 'event', targetId: removed.id, reason: 'safety' })
+      .expect(201);
+    await request(server())
+      .post(`/v1/admin/reports/${report.id}/actions`)
+      .set(mod.auth)
+      .send({ action: 'remove_content', reason: 'Not a safe place to meet.' })
+      .expect(200);
+    expect(await prisma.eventPrivatePlace.count({ where: { eventId: removed.id } })).toBe(0);
+
+    const other = await person('Odin');
+    const e1 = await hosted(other);
+    const e2 = await hosted(other, { title: 'Second night' });
+    await request(server())
+      .post(`/v1/admin/users/${await idOf(other)}/suspend`)
+      .set(mod.auth)
+      .send({ reason: 'Repeated reports of unsafe meetups.' })
+      .expect(200);
+    expect(await prisma.event.findMany({ where: { id: { in: [e1.id, e2.id] } } })).toMatchObject([
+      { status: 'cancelled_by_host' },
+      { status: 'cancelled_by_host' },
+    ]);
+    expect(
+      await prisma.eventPrivatePlace.count({ where: { eventId: { in: [e1.id, e2.id] } } }),
+    ).toBe(0);
+  });
+
   it('purges every address a host has when the account is deleted', async () => {
     const host = await person('Maya');
     const e1 = await hosted(host);

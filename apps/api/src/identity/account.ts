@@ -5,6 +5,7 @@ import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import { CurrentIdentity, CurrentUser } from '../auth/decorators.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
+import { lockEvents } from '../events/event-locks.js';
 import type { User } from '../generated/prisma/client.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -114,11 +115,37 @@ export class AccountService {
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       // Every draft, and every live event that hasn't ended yet, in progress included (T07).
-      const hosted = await tx.event.findMany({
+      const candidates = await tx.event.findMany({
         where: {
           hostUserId: user.id,
           OR: [{ status: 'draft' }, { status: { in: ['open', 'confirmed'] }, endsAt: { gt: now } }],
         },
+        select: { id: true },
+      });
+      // Every event this transaction will lock, theirs and the ones they are going
+      // to, is locked here in one go, by id, before anything else (and before the
+      // user row, as suspension does). Then their events are read again: the
+      // worker may have completed one since, and a completed event is not
+      // cancelled (its early payout must not be reversed with nobody refunded).
+      const spots = await tx.participation.findMany({
+        where: {
+          userId: user.id,
+          status: { in: ['going', 'requested', 'waitlisted'] },
+          event: { startsAt: { gt: now } },
+        },
+        select: { eventId: true },
+      });
+      const locked = await lockEvents(tx, [
+        ...candidates.map((c) => c.id),
+        ...spots.map((s) => s.eventId),
+      ]);
+      const hosted = await tx.event.findMany({
+        where: {
+          id: { in: [...locked.keys()] },
+          hostUserId: user.id,
+          OR: [{ status: 'draft' }, { status: { in: ['open', 'confirmed'] }, endsAt: { gt: now } }],
+        },
+        orderBy: { id: 'asc' },
       });
       for (const e of hosted) {
         if (e.status === 'draft') {

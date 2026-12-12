@@ -175,17 +175,21 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
 
 /** The price block on the commit sheet (4.2): one all-in price, nothing added later. */
 function PriceLines({ props }: { props: PaidPanelProps }) {
-  const { price } = props;
+  const { price, mine } = props;
+  // Rejoining after leaving: the fee paid the first time is not charged again (payments.md).
+  const feePaid = mine.joinPriceCents < price.allInCents;
   return (
     <div className="flex flex-col gap-1">
       <p className="font-heading text-2xl font-bold text-text">
-        {t('pay.allIn', { amount: money(price.allInCents, price.currency) })}
+        {t('pay.allIn', { amount: money(mine.joinPriceCents, price.currency) })}
       </p>
       <p className="text-sm text-text-muted">
-        {t('pay.breakdown', {
-          price: money(price.priceCents, price.currency),
-          fee: money(price.serviceFeeCents, price.currency),
-        })}
+        {feePaid
+          ? t('pay.feePaidEarlier', { price: money(price.priceCents, price.currency) })
+          : t('pay.breakdown', {
+              price: money(price.priceCents, price.currency),
+              fee: money(price.serviceFeeCents, price.currency),
+            })}
       </p>
       <p className="text-sm font-semibold text-text">{t('pay.noChargeUnless')}</p>
       {price.goNoGoAt && (
@@ -203,7 +207,11 @@ function PriceLines({ props }: { props: PaidPanelProps }) {
 /** Screens 4.2 and 4.6 to 4.9 for a paid event, in whatever state the person is in. */
 export function PaidPanel(props: PaidPanelProps) {
   const { mine, price } = props;
-  const amount = money(mine.amountCents ?? price.allInCents, price.currency);
+  // Going: the price frozen at commit. Otherwise what joining would charge now.
+  const amount = money(
+    mine.status === 'going' ? (mine.amountCents ?? mine.joinPriceCents) : mine.joinPriceCents,
+    price.currency,
+  );
   const defaultCard = props.cards.find((c) => c.isDefault)?.id ?? props.cards[0]?.id;
   const [card, setCard] = useState<string | undefined>(mine.paymentMethodId ?? defaultCard);
   const { pending, error, run } = usePay(props.provider, props.slug);

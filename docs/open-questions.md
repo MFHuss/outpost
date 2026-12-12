@@ -106,7 +106,7 @@ Built while Fahad is travelling, so each open item below was built on the propos
   - `full_until_48h` gives the whole price until 48 hours before the start and nothing after;
   - when several people cancel early, a refill pays the oldest cancellation first;
   - someone who cancels early and is waiting for a refill gets the host's whole price back if the host then cancels.
-  - someone who cancels and then rejoins is charged again in full, service fee included; that charge counts as the refill of their own earlier spot, so the first payment's price comes back and its fee does not (added after the review of 2026-12-11);
+  - [x] someone who cancels and then rejoins pays the service fee once: Fahad decided on 2026-12-11 that the rejoin is charged the host's price alone while the earlier fee is kept, and a host cancel refunds that kept fee too (built 2026-12-12; [payments.md, Leaving and rejoining](architecture/payments.md#leaving-and-rejoining)). The rejoin's charge still counts as the refill of their own earlier spot, so the first payment's price comes back;
   - a charge that reaches the provider while the host is cancelling is refunded in full straight away, fee included.
 - [ ] **Waitlist offers (assumptions):** an offer lasts 2 hours, or until an hour before the start if that's sooner, and no offers are sent inside that last hour. An open offer holds the spot, so new joiners go on the list. A missed offer takes the person off the list. Waitlists exist for paid events only for now; free events still say "full".
 - [ ] **Reconciliation alarm:** the nightly job logs `payments_reconciliation_mismatch` ([ADR 0032](adr/0032-nightly-payments-reconciliation.md)); the CloudWatch metric filter and alarm on it still need adding in `infra/`.
@@ -115,6 +115,14 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [ ] **Deleting an account with paid commitments:** not handled specially yet. Proposal: refuse deletion while the person has a hold or a spot in a confirmed event that hasn't happened, and say why.
 - [ ] **Web card entry ([ADR 0036](adr/0036-card-entry-on-the-web.md)):** Stripe.js loads from js.stripe.com through our own loader; the CSP origins for its frames and API, and the shapes of the three calls we make, are UNVERIFIED until a browser run in test mode. Apple Pay and Google Pay wait for a registered domain.
 - [ ] **"Get the app" after a web commit (11.3):** left out for now, since the mobile app isn't out. Add it when M3b ships.
+- [ ] **Payments follow-ups left open after the review fixes (2026-12-12):**
+  - payout follow-up D: `Payouts.recover` takes neither the per-host lock nor a cap at the debt still open, and a transfer whose answer is lost after `recover` marked the row `failed` is never recorded or reversed. Needs a new transfer status and a migration; its own pull request;
+  - a 3-D Secure `hold_pending` spot the person abandons is held until go/no-go;
+  - when a webhook records a capture before our own call does, Stripe's processing fee is not posted (the webhook carries no fee), and nightly reconciliation reports it (`payments-order.e2e-spec.ts` shows the case);
+  - a hold cancelled at the provider between go/no-go and capture leaves the event short with nobody told;
+  - no sweeper for dead-lettered `pending` transfers;
+  - deleting or suspending a host with many paid events runs in one transaction with a 5 second timeout;
+  - owner question: does a suspended host still receive the final payout for events already under way or completed? (Today: yes.)
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)
