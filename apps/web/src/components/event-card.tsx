@@ -174,7 +174,9 @@ export function EventCard({
         </div>
       )}
 
-      {priceCents !== null && chargeNotice && <p className="text-xs text-text-muted">{t('event.chargeNotice')}</p>}
+      {priceCents !== null && chargeNotice && (
+        <p className="text-xs text-text-muted">{t('event.chargeNotice')}</p>
+      )}
     </article>
   );
 }
