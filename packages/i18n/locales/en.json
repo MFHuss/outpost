@@ -232,7 +232,8 @@
       "spotsMax": "The most is 500.",
       "minOverMax": "The minimum can't be more than the room you have.",
       "tooManyTags": "Pick up to 8 tags.",
-      "chatLink": "Paste an invite link from WhatsApp, Discord, Telegram or Signal."
+      "chatLink": "Paste an invite link from WhatsApp, Discord, Telegram or Signal.",
+      "chatLinkQuery": "Remove everything from the question mark (?) onward, then save the link again."
     },
     "join": {
       "noteLong": "Keep the note to 280 characters."
@@ -303,7 +304,8 @@
       "nameLong": "Keep the name to 60 characters.",
       "descriptionLong": "Keep it to 1,000 characters.",
       "tooManyTags": "Pick up to 6 tags.",
-      "chatLink": "Paste an invite link from WhatsApp, Discord, Telegram or Signal."
+      "chatLink": "Paste an invite link from WhatsApp, Discord, Telegram or Signal.",
+      "chatLinkQuery": "Remove everything from the question mark (?) onward, then save the link again."
     },
     "announcement": {
       "empty": "Write something first.",

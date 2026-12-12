@@ -155,6 +155,15 @@ Approved 2026-12-11; to be built after the payments stack merges. Everything her
 - **Moderators see it.** The report queue (`GET /v1/admin/reports`) includes an event's chat link, so a report about it can be judged. Nowhere else outside the attendee rule returns it.
 - **Community hosts see their stored link** even when it fails the registry, with a note that members no longer see it. An unrelated save keeps it.
 
+**Second review fixes (2026-12-11, PR #52).**
+
+- **The link belongs to whoever set it.** Co-hosts can set the link too, and a co-host's link points into the co-host's group, not the host's. `events.chat_link_set_by_user_id` records who set it: the person who saved a new link through create, edit or `PUT /v1/events/:id/chat-link`. Sending the same link again (an unrelated save) keeps its setter, so re-saving a co-host's link does not move it onto the host; saving a different link makes the person who saved it the setter. Clearing the link clears the setter.
+- **Attendees see it only while both accounts are fine.** On top of section 2: the host and the setter both have active accounts, the setter is still the host or a co-host of the event, and there is no block either way between the viewer and the setter (a block with the host still makes the event a 404). A link with no recorded setter is shown to the hosts only. Hosts and co-hosts always see it.
+- **Suspension and account deletion clear every link the person set,** on any event (hosted by them or by someone else; past, running or upcoming), as well as every link on events they host. The event itself is untouched when they only co-host it. Lifting a suspension brings nothing back.
+- **A co-host who stops being a co-host** (decided 2026-12-11): their link stops showing to attendees at once, because the setter must still manage the event. Today the only way a co-host stops being one is deleting their account, which clears the link. Any route that removes a co-host later must also clear the link that co-host set, in the same transaction, so the host is not left looking at a link attendees no longer get.
+- **Lock order.** Suspension and account deletion lock every event they will change (including the ones whose link they clear) by id first, then the user row, so the two cannot deadlock.
+- **A WhatsApp link loses its query string on save** (OQ-22). `https://chat.whatsapp.com/<code>?mode=ac_t` is stored as `https://chat.whatsapp.com/<code>`, and a fragment goes too. That WhatsApp adds `?mode=` is **UNVERIFIED**. The other three types still refuse a query string, now with `errors.event.chatLinkQuery` / `errors.community.chatLinkQuery`: "Remove everything from the question mark (?) onward, then save the link again."
+
 **1. The event chat link field**
 
 - New optional column on events, `chat_link` (`VARCHAR(300)`, null by default), mirroring `Community.chatLink`. Migration and Prisma field with a doc comment. The host (and co-hosts who can edit the event) can set, change or clear it, before or after the event.

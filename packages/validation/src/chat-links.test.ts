@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { chatLinkSummary, chatLinkType, CHAT_LINK_MAX, TELEGRAM_RESERVED } from './chat-links.js';
+import {
+  chatLinkSummary,
+  chatLinkType,
+  CHAT_LINK_MAX,
+  normaliseChatLink,
+  TELEGRAM_RESERVED,
+} from './chat-links.js';
 import { communityInputSchema, communityUpdateSchema } from './communities.js';
 import { eventChatLinkSchema, eventUpdateSchema } from './events.js';
 import { shareWeekText, SHARE_WEEK_MAX, telegramShareUrl, whatsAppShareUrl } from './share.js';
@@ -84,6 +90,59 @@ describe('chat link fields', () => {
       );
     },
   );
+
+  // OQ-22: WhatsApp may hand out the invite with `?mode=...` on it (UNVERIFIED).
+  it.each(Object.entries(schemas))(
+    '%s: stores a WhatsApp link without its query string or fragment',
+    (_, parse) => {
+      for (const pasted of [
+        'https://chat.whatsapp.com/Fk3Lq9ZpX2r8?mode=ac_t',
+        ' https://chat.whatsapp.com/Fk3Lq9ZpX2r8?mode=ac_t&x=1#top ',
+        'https://chat.whatsapp.com/Fk3Lq9ZpX2r8#frag',
+        'https://chat.whatsapp.com/Fk3Lq9ZpX2r8?utm=a b',
+      ]) {
+        const r = parse(pasted);
+        expect([pasted, r.success && r.data.chatLink]).toEqual([
+          pasted,
+          'https://chat.whatsapp.com/Fk3Lq9ZpX2r8',
+        ]);
+      }
+      // Stripping never makes a bad link good.
+      for (const bad of [
+        'https://chat.whatsapp.com/?mode=ac_t',
+        'https://chat.whatsapp.com?x@evil.example/abc',
+        'http://chat.whatsapp.com/Fk3Lq9ZpX2r8?mode=ac_t',
+        'https://chat.whatsapp.com.evil.example/abc?mode=ac_t',
+      ]) {
+        expect([bad, parse(bad).success]).toEqual([bad, false]);
+      }
+    },
+  );
+
+  it.each(Object.entries(schemas))(
+    '%s: refuses a query string on the other types, saying to remove it',
+    (name, parse) => {
+      const key = name === 'community' ? 'errors.community.chatLink' : 'errors.event.chatLink';
+      for (const link of [
+        'https://discord.gg/bowriver?event=1',
+        'https://t.me/+AbCdEf123?start=x',
+        'https://signal.group/?x=1#CjQKIPXh3aBcDeF',
+      ]) {
+        const r = parse(link);
+        expect([link, r.error?.issues[0]?.message]).toEqual([link, `${key}Query`]);
+      }
+      // A link that is wrong anyway gets the plain message.
+      expect(parse('https://example.com/group?x=1').error?.issues[0]?.message).toBe(key);
+      expect(parse('https://t.me/share/url?url=x').error?.issues[0]?.message).toBe(key);
+    },
+  );
+
+  it('keeps the stored-link check strict: a WhatsApp query is still not shown', () => {
+    expect(chatLinkType('https://chat.whatsapp.com/Fk3Lq9ZpX2r8?mode=ac_t')).toBeNull();
+    expect(normaliseChatLink('https://discord.gg/bowriver?event=1')).toBe(
+      'https://discord.gg/bowriver?event=1',
+    );
+  });
 
   it('leaves the field alone when it is not sent', () => {
     expect(eventUpdateSchema.parse({ title: 'Trivia night' }).chatLink).toBeUndefined();

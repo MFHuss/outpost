@@ -31,8 +31,10 @@ import type {
   SeriesDto,
 } from './dto.js';
 import {
+  type ChatLinkOwners,
   canSeeAddress,
   canSeeChatLink,
+  chatLinkSetter,
   canSeeLocation,
   isManager,
   repeatFromRrule,
@@ -183,6 +185,7 @@ export class EventsService {
           communityId: input.communityId ?? null,
           coverMediaId: input.coverMediaId ?? null,
           chatLink: input.chatLink ?? null,
+          chatLinkSetByUserId: input.chatLink ? user.id : null,
           tags: { create: input.tagIds.map((tagId) => ({ tagId })) },
           ...paidFields,
         },
@@ -274,7 +277,10 @@ export class EventsService {
           communityId: input.communityId,
           coverMediaId: input.coverMediaId,
           guestsCanInvite: input.guestsCanInvite,
-          chatLink: input.chatLink,
+          ...(input.chatLink !== undefined && {
+            chatLink: input.chatLink,
+            chatLinkSetByUserId: chatLinkSetter(event, input.chatLink, user.id),
+          }),
           ...(event.status === 'draft' &&
             (input.priceCents !== undefined ||
               input.goNoGoHoursBefore !== undefined ||
@@ -410,6 +416,7 @@ export class EventsService {
           cancelReason: reason || null,
           // A cancelled event never shows its chat link; drop it with the address.
           chatLink: null,
+          chatLinkSetByUserId: null,
         },
       });
       await this.privatePlaces.purge(tx, { eventId: id });
@@ -531,19 +538,47 @@ export class EventsService {
           viewer,
           own,
           user,
-          manager ? undefined : await this.hostStatus(event.hostUserId),
+          manager ? null : await this.chatLinkOwners(event, user),
         )
           ? event.chatLink
           : null,
     };
   }
 
-  private async hostStatus(hostUserId: string): Promise<string | undefined> {
-    const host = await this.prisma.user.findUnique({
-      where: { id: hostUserId },
-      select: { status: true },
+  /**
+   * What canSeeChatLink needs about the two accounts behind a link: the event's
+   * host and whoever set the link (a co-host's link points into their group, not
+   * the host's; second review of PR #52).
+   */
+  private async chatLinkOwners(
+    event: {
+      hostUserId: string;
+      chatLinkSetByUserId: string | null;
+      cohosts: { userId: string }[];
+    },
+    user: User | undefined,
+  ): Promise<ChatLinkOwners> {
+    const setterId = event.chatLinkSetByUserId;
+    const ids = [event.hostUserId, ...(setterId ? [setterId] : [])];
+    const rows = await this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, status: true },
     });
-    return host?.status;
+    const status = (id: string) => rows.find((r) => r.id === id)?.status;
+    return {
+      hostStatus: status(event.hostUserId),
+      setter: setterId
+        ? {
+            status: status(setterId),
+            stillManages: isManager(event, setterId),
+            // A block with the host already made the event a 404.
+            blocked:
+              !!user && setterId !== event.hostUserId
+                ? await this.graph.isBlocked(user.id, setterId)
+                : false,
+          }
+        : null,
+    };
   }
 
   /** Audit trail for the chat link (logging-events.md): its type and host, never the link. */
@@ -578,7 +613,10 @@ export class EventsService {
       ) {
         throw new ConflictException({ code: 'event_not_editable' });
       }
-      await tx.event.update({ where: { id }, data: { chatLink } });
+      await tx.event.update({
+        where: { id },
+        data: { chatLink, chatLinkSetByUserId: chatLinkSetter(event, chatLink, user.id) },
+      });
       before = event.chatLink;
     });
     this.auditChatLink(user.id, id, before, chatLink);

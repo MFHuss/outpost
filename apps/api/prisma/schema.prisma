@@ -54,6 +54,7 @@ model User {
   homeCity        City?                   @relation(fields: [homeCityId], references: [id])
   interests       UserInterest[]
   hostedEvents    Event[]                 @relation("host")
+  chatLinksSet    Event[]                 @relation("chatLinkSetBy")
   participations  Participation[]         @relation("participant")
   notifications   Notification[]
   media           Media[]                 @relation("mediaOwner")
@@ -401,10 +402,15 @@ model Event {
   publishedAt     DateTime?       @map("published_at") @db.Timestamptz(6)
   cancelledAt     DateTime?       @map("cancelled_at") @db.Timestamptz(6)
   cancelReason    String?         @map("cancel_reason") @db.VarChar(500)
-  /// The after-event group chat link the host attaches (ADR 0047). Shown only through
-  /// canSeeChatLink (event-view.ts): the hosts, and people who attended once it ends.
-  /// Cleared when the event is cancelled or removed and when the host deletes their account.
+  /// The after-event group chat link a host or co-host attaches (ADR 0047). Shown only
+  /// through canSeeChatLink (event-view.ts): the hosts, and people who attended once it
+  /// ends. Cleared when the event is cancelled or removed, and when the host or the
+  /// person who set it is suspended or deletes their account.
   chatLink        String?         @map("chat_link") @db.VarChar(300)
+  /// Who set the chat link (the host or a co-host); null when there is no link. The
+  /// link points into their group, so attendees see it only while this account is
+  /// active, still manages the event and has no block with them.
+  chatLinkSetByUserId String?     @map("chat_link_set_by_user_id") @db.Uuid
   /// The host's price per person, in cents. 0 means a free event.
   priceCents      Int             @default(0) @map("price_cents")
   currency        String          @default("CAD") @db.Char(3)
@@ -420,6 +426,7 @@ model Event {
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   host           User               @relation("host", fields: [hostUserId], references: [id])
+  chatLinkSetBy  User?              @relation("chatLinkSetBy", fields: [chatLinkSetByUserId], references: [id], onDelete: SetNull)
   series         EventSeries?       @relation(fields: [seriesId], references: [id])
   community      Community?         @relation(fields: [communityId], references: [id], onDelete: SetNull)
   coverMedia     Media?             @relation(fields: [coverMediaId], references: [id], onDelete: SetNull)
@@ -438,6 +445,7 @@ model Event {
   @@index([hostUserId, startsAt])
   @@index([seriesId, startsAt])
   @@index([communityId, startsAt])
+  @@index([chatLinkSetByUserId])
   @@map("events")
 }
 

@@ -481,6 +481,201 @@ describe('event chat link (e2e)', () => {
     expect(row).toMatchObject({ status: 'cancelled_by_host', chatLink: null });
   });
 
+  // Second review of #52 (blocking): a co-host's link points into the co-host's group.
+  describe("a co-host's link", () => {
+    let mod: Person;
+    const suspend = (who: Person) =>
+      request(server())
+        .post(`/v1/admin/users/${who.id}/suspend`)
+        .set(mod.auth)
+        .send({ reason: 'Repeated reports.' })
+        .expect(200);
+    const row = (id: string) => prisma.event.findUniqueOrThrow({ where: { id } });
+
+    /** Host A's event, co-hosted by B, with B's own group link on it. */
+    async function cohosted(overrides: Record<string, unknown> = {}) {
+      const host = await person('Ana');
+      const cohost = await person('Ben');
+      const e = await hosted(host, overrides);
+      await prisma.eventCohost.create({ data: { eventId: e.id, userId: cohost.id } });
+      await setLink(cohost, e.id, LINK).expect(200);
+      return { host, cohost, e };
+    }
+
+    beforeAll(async () => {
+      mod = await person('Mod');
+      await prisma.userRole.create({ data: { userId: mod.id, role: 'moderator' } });
+    });
+
+    it('records who set it, on the PUT route, create and edit', async () => {
+      const { host, cohost, e } = await cohosted();
+      expect(await row(e.id)).toMatchObject({ chatLink: LINK, chatLinkSetByUserId: cohost.id });
+      const viaCreate = await hosted(host, { chatLink: LINK });
+      expect((await row(viaCreate.id)).chatLinkSetByUserId).toBe(host.id);
+      const viaEdit = await hosted(host);
+      await request(server())
+        .patch(`/v1/events/${viaEdit.id}`)
+        .set(host.auth)
+        .send({ chatLink: LINK })
+        .expect(200);
+      expect((await row(viaEdit.id)).chatLinkSetByUserId).toBe(host.id);
+      // Cleared with the link.
+      await request(server())
+        .patch(`/v1/events/${viaEdit.id}`)
+        .set(host.auth)
+        .send({ chatLink: '' })
+        .expect(200);
+      expect(await row(viaEdit.id)).toMatchObject({ chatLink: null, chatLinkSetByUserId: null });
+      await setLink(host, viaCreate.id, null).expect(200);
+      expect(await row(viaCreate.id)).toMatchObject({ chatLink: null, chatLinkSetByUserId: null });
+    });
+
+    it('is cleared and hidden when the co-host is suspended after the event', async () => {
+      const { host, cohost, e } = await cohosted();
+      const guest = await person('Gus');
+      await placed(e.id, guest, 'attended');
+      await endEvent(e.id);
+      expect(await linkFor(e.slug, guest)).toBe(LINK);
+      // Hidden as soon as the co-host's account is not active, before any purge.
+      await prisma.user.update({ where: { id: cohost.id }, data: { status: 'suspended' } });
+      expect(await linkFor(e.slug, guest)).toBeNull();
+      expect(await linkFor(e.slug, host)).toBe(LINK);
+      await prisma.user.update({ where: { id: cohost.id }, data: { status: 'active' } });
+
+      await suspend(cohost);
+      expect(await row(e.id)).toMatchObject({
+        status: 'completed',
+        chatLink: null,
+        chatLinkSetByUserId: null,
+      });
+      await prisma.user.update({ where: { id: cohost.id }, data: { status: 'active' } });
+      expect(await linkFor(e.slug, guest)).toBeNull();
+    });
+
+    it('is cleared when the co-host is suspended during or before the event', async () => {
+      const during = await cohosted();
+      const guest = await person('Cal');
+      await placed(during.e.id, guest, 'going');
+      await prisma.event.update({
+        where: { id: during.e.id },
+        data: {
+          startsAt: new Date(Date.now() - 3600_000),
+          endsAt: new Date(Date.now() + 3600_000),
+        },
+      });
+      await suspend(during.cohost);
+      expect(await row(during.e.id)).toMatchObject({ chatLink: null, chatLinkSetByUserId: null });
+      await prisma.participation.updateMany({
+        where: { eventId: during.e.id },
+        data: { status: 'attended' },
+      });
+      await endEvent(during.e.id);
+      expect(await linkFor(during.e.slug, guest)).toBeNull();
+
+      // Before: the host's event goes ahead (the co-host is not its host); the link goes.
+      const before = await cohosted();
+      await suspend(before.cohost);
+      expect(await row(before.e.id)).toMatchObject({
+        status: 'open',
+        chatLink: null,
+        chatLinkSetByUserId: null,
+      });
+    });
+
+    it('is cleared when the co-host deletes their account', async () => {
+      const { host, cohost, e } = await cohosted();
+      const guest = await person('Gus');
+      await placed(e.id, guest, 'attended');
+      await endEvent(e.id);
+      await request(server())
+        .post('/v1/me/delete-account')
+        .set(cohost.auth)
+        .send({ confirm: true })
+        .expect(204);
+      expect(await row(e.id)).toMatchObject({ chatLink: null, chatLinkSetByUserId: null });
+      expect(await linkFor(e.slug, guest)).toBeNull();
+      expect(await linkFor(e.slug, host)).toBeNull();
+    });
+
+    it('is hidden from an attendee blocked by, or blocking, the co-host who set it', async () => {
+      const { host, cohost, e } = await cohosted();
+      const blockedByCohost = await person('Bo');
+      const blockedTheCohost = await person('Cy');
+      const other = await person('Di');
+      for (const who of [blockedByCohost, blockedTheCohost, other])
+        await placed(e.id, who, 'attended');
+      await endEvent(e.id);
+      expect(await linkFor(e.slug, blockedByCohost)).toBe(LINK);
+      await request(server())
+        .post(`/v1/people/${blockedByCohost.username}/block`)
+        .set(cohost.auth)
+        .send({})
+        .expect((r) => expect(r.status).toBeLessThan(300));
+      await request(server())
+        .post(`/v1/people/${cohost.username}/block`)
+        .set(blockedTheCohost.auth)
+        .send({})
+        .expect((r) => expect(r.status).toBeLessThan(300));
+      // No block with the host, so the event itself is still there for them.
+      for (const who of [blockedByCohost, blockedTheCohost]) {
+        const r = await detail(e.slug, who).expect(200);
+        expect(r.body.chatLink).toBeNull();
+        expect(JSON.stringify(r.body)).not.toContain(CODE);
+      }
+      expect(await linkFor(e.slug, other)).toBe(LINK);
+      expect(await linkFor(e.slug, host)).toBe(LINK);
+    });
+
+    it('is hidden from attendees once the co-host is no longer a co-host', async () => {
+      const { host, cohost, e } = await cohosted();
+      const guest = await person('Gus');
+      await placed(e.id, guest, 'attended');
+      await endEvent(e.id);
+      expect(await linkFor(e.slug, guest)).toBe(LINK);
+      await prisma.eventCohost.deleteMany({ where: { eventId: e.id, userId: cohost.id } });
+      expect(await linkFor(e.slug, guest)).toBeNull();
+      // The host still sees it, to replace or clear it.
+      expect(await linkFor(e.slug, host)).toBe(LINK);
+    });
+
+    it('belongs to the host once the host replaces it', async () => {
+      const { host, cohost, e } = await cohosted();
+      const guest = await person('Gus');
+      await placed(e.id, guest, 'attended');
+      // Sending the same link again is not a replacement: it stays the co-host's.
+      await setLink(host, e.id, LINK).expect(200);
+      expect((await row(e.id)).chatLinkSetByUserId).toBe(cohost.id);
+      const hostLink = 'https://chat.whatsapp.com/HostGroup12345';
+      await setLink(host, e.id, hostLink).expect(200);
+      expect(await row(e.id)).toMatchObject({ chatLink: hostLink, chatLinkSetByUserId: host.id });
+      await endEvent(e.id);
+      await suspend(cohost);
+      expect((await row(e.id)).chatLink).toBe(hostLink);
+      expect(await linkFor(e.slug, guest)).toBe(hostLink);
+    });
+
+    it('keeps hosted and co-hosted links of other people when one co-host is suspended', async () => {
+      const { host, e } = await cohosted();
+      const other = await hosted(host, { chatLink: LINK });
+      const second = await person('Eve');
+      await prisma.eventCohost.create({ data: { eventId: e.id, userId: second.id } });
+      await suspend(second);
+      expect((await row(e.id)).chatLink).toBe(LINK);
+      expect((await row(other.id)).chatLink).toBe(LINK);
+    });
+  });
+
+  // OQ-22: what WhatsApp hands out is accepted, stored without the query string.
+  it('stores a pasted WhatsApp link without its query string', async () => {
+    const host = await person('Maya');
+    const e = await hosted(host);
+    const r = await setLink(host, e.id, `${LINK}?mode=ac_t`).expect(200);
+    expect(r.body.chatLink).toBe(LINK);
+    expect((await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).chatLink).toBe(LINK);
+    const bad = await setLink(host, e.id, 'https://discord.gg/bowriver?event=1').expect(400);
+    expect(JSON.stringify(bad.body)).toContain('errors.event.chatLinkQuery');
+  });
+
   it('on a paid event, needs the payment captured as well as attended', async () => {
     const host = await person('Maya');
     const e = await hosted(host, { chatLink: LINK });

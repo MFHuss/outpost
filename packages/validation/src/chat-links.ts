@@ -131,19 +131,51 @@ export function chatLinkSummary(value: string): { linkType: string; linkHost: st
   return type && host ? { linkType: type.key, linkHost: host } : null;
 }
 
+/** WhatsApp's invite hosts: the one type whose query string is dropped on save. */
+const WHATSAPP_HOSTS = CHAT_LINK_TYPES.filter((t) => t.key === 'whatsapp').flatMap((t) => t.hosts);
+
+/**
+ * A link as it is stored. A WhatsApp invite is its path alone, and WhatsApp's own
+ * share sheet may add a query string to it (for example `?mode=ac_t`; **UNVERIFIED**,
+ * OQ-22), so a WhatsApp link loses its query string and fragment. Every other type
+ * is only trimmed: a query on those is refused (chatLinkType).
+ */
+export function normaliseChatLink(value: string): string {
+  const v = value.trim();
+  const m = /^https:\/\/([A-Za-z0-9.-]+)(\/[^?#]*)?[?#]/i.exec(v);
+  if (m && WHATSAPP_HOSTS.includes(m[1]!.toLowerCase())) return `https://${m[1]}${m[2] ?? ''}`;
+  return v;
+}
+
+/** The link would pass without its query string: tell the host to cut it off. */
+function onlyTheQueryIsWrong(value: string): boolean {
+  const m = /^([^?#]*)\?[^#]*(#.*)?$/.exec(value);
+  return !!m && chatLinkType(`${m[1]}${m[2] ?? ''}`) !== null;
+}
+
 /**
  * The value of a chat link field: trimmed, an empty string clears it (null),
- * anything else must be a known chat link. Stored as typed (trimmed), so what was
- * checked is what is shown.
+ * anything else must be a known chat link. Stored as typed (trimmed), except that a
+ * WhatsApp link drops its query string and fragment (normaliseChatLink), so what
+ * was checked is what is shown. A query string on any other type is refused with
+ * `<errorKey>Query`, which says to remove everything from the question mark on.
  */
 export function chatLinkValue(errorKey: string) {
-  return z
-    .string()
-    .trim()
-    .max(CHAT_LINK_MAX, errorKey)
-    .refine((v) => v === '' || chatLinkType(v) !== null, errorKey)
-    .nullable()
-    .transform((v) => v || null);
+  return (
+    z
+      .string()
+      .trim()
+      // A loose cap before any parsing; the real limit applies to what is stored.
+      .max(CHAT_LINK_MAX * 4, errorKey)
+      .transform(normaliseChatLink)
+      .superRefine((v, ctx) => {
+        if (v === '' || (v.length <= CHAT_LINK_MAX && chatLinkType(v) !== null)) return;
+        const query = v.length <= CHAT_LINK_MAX && onlyTheQueryIsWrong(v);
+        ctx.addIssue({ code: 'custom', message: query ? `${errorKey}Query` : errorKey });
+      })
+      .nullable()
+      .transform((v) => v || null)
+  );
 }
 
 /** The same, optional: a form or update that doesn't send it leaves it alone. */
