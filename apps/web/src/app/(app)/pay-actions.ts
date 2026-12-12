@@ -2,8 +2,10 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import type { Schemas } from '@outpost/api-client';
 import { errorKey, serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
+import { stillFull } from '@/lib/paid-state';
 
 export interface CardResult {
   error?: string;
@@ -65,14 +67,30 @@ export interface CommitResult {
   done?: boolean;
   /** 3-D Secure to finish in the browser (screen 4.2). */
   action?: { paymentId: string; clientSecret: string };
+  /** A spot opened while the waitlist button was showing: nothing was charged, the view now says so. */
+  reopened?: boolean;
 }
 
 /** Screen 4.2: commit to a paid event with a saved card, or take a waitlist offer (4.8). */
 export async function commitPaid(
   ids: { eventId: string; slug: string; invite?: string },
   paymentMethodId?: string,
+  /** The button said "Join the waitlist": check the event is still full before committing. */
+  expectWaitlist = false,
 ): Promise<CommitResult> {
   const api = await serverApi();
+  if (expectWaitlist) {
+    // If a spot freed up since the page loaded, joining would charge the card, which the button
+    // did not say. Stop and let the page show the normal commit view with the amount.
+    const { data: event } = await api.GET('/v1/events/by-slug/{slug}', {
+      params: { path: { slug: ids.slug }, query: ids.invite ? { invite: ids.invite } : {} },
+    });
+    if (!event) return { error: 'errors.generic' };
+    if (!stillFull(event.spots)) {
+      revalidatePath(`/e/${ids.slug}`);
+      return { reopened: true };
+    }
+  }
   const { data, error, response } = await api.POST('/v1/events/{id}/participation', {
     params: { path: { id: ids.eventId } },
     body: { invite: ids.invite, paymentMethodId },
@@ -81,6 +99,17 @@ export async function commitPaid(
   revalidatePath(`/e/${ids.slug}`);
   if (!data) return { error: errorKey(error) };
   return { done: true, action: data.action };
+}
+
+/** Screen 4.9: what giving up the spot gives back right now, read again when the sheet opens. */
+export async function getCancelPreview(
+  eventId: string,
+): Promise<{ error: string } | { preview: Schemas['CancelPreviewDto'] }> {
+  const api = await serverApi();
+  const { data, error } = await api.GET('/v1/events/{id}/payment/cancel-preview', {
+    params: { path: { id: eventId } },
+  });
+  return data ? { preview: data } : { error: errorKey(error) };
 }
 
 /** Screen 4.7: try the hold again with another card. */

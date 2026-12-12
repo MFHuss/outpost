@@ -1,17 +1,23 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
 import {
   cancelCopy,
   canGiveUp,
   cardMode,
+  chosenCard,
+  commitView,
   feePaidEarlier,
   goingLine,
   joinAmountCents,
   historyLines,
   paidKind,
   paidSpotsMode,
+  previewState,
   refundLines,
+  stillFull,
   stripeKey,
+  webEventUrl,
 } from './paid-state';
 
 type Mine = Schemas['MyPaymentDto'];
@@ -200,5 +206,115 @@ describe('what joining charges', () => {
   it('falls back to the all-in price when the field is absent', () => {
     expect(joinAmountCents(mine(), p)).toBe(1500);
     expect(feePaidEarlier(mine(), p)).toBe(false);
+  });
+});
+
+describe('a waitlist offer', () => {
+  const offer = mine({
+    status: 'waitlisted',
+    offerExpiresAt: '2026-10-08T20:00:00-06:00',
+    joinPriceCents: 1300,
+  });
+
+  it('is the offer view, charging what joining charges now (not the frozen or all-in price)', () => {
+    expect(paidKind({ eventStatus: 'confirmed', joinable: true, mine: offer })).toBe('offer');
+    expect(joinAmountCents(offer, { allInCents: 1500 })).toBe(1300);
+  });
+
+  it('on a confirmed event says the card is charged when the spot is taken', () => {
+    const v = commitView({
+      eventStatus: 'confirmed',
+      mine: offer,
+      price: { allInCents: 1500 },
+      spots: { taken: 8, max: 8 },
+    });
+    expect(v).toMatchObject({ amountCents: 1300, chargesNow: true, feePaid: true });
+  });
+});
+
+describe('commitView', () => {
+  const base = { mine: mine({ joinPriceCents: 1500 }), price: { allInCents: 1500 } };
+
+  it('a confirmed event charges now; an open one does not', () => {
+    const spots = { taken: 3, max: 8 };
+    expect(commitView({ ...base, eventStatus: 'confirmed', spots }).chargesNow).toBe(true);
+    expect(commitView({ ...base, eventStatus: 'open', spots }).chargesNow).toBe(false);
+  });
+
+  it('a full event waitlists; a spot opening turns the button back into a commit', () => {
+    const args = { ...base, eventStatus: 'confirmed' };
+    expect(commitView({ ...args, spots: { taken: 8, max: 8 } }).waitlist).toBe(true);
+    expect(commitView({ ...args, spots: { taken: 7, max: 8 } }).waitlist).toBe(false);
+  });
+});
+
+describe('the panel uses the amount helper', () => {
+  const panel = readFileSync(new URL('../components/paid-panel.tsx', import.meta.url), 'utf8');
+  const state = readFileSync(new URL('./paid-state.ts', import.meta.url), 'utf8');
+
+  it('takes the amount from commitView, which takes it from joinAmountCents', () => {
+    expect(panel).toMatch(/commitView\(/);
+    expect(state).toMatch(/amountCents: joinAmountCents\(/);
+  });
+
+  it('never reads the amount fields off the API object itself', () => {
+    expect(panel).not.toMatch(/mine\.(amountCents|joinPriceCents)/);
+  });
+});
+
+describe('chosenCard', () => {
+  const cards = [{ id: 'a' }, { id: 'b', isDefault: true }];
+
+  it('falls back to the default, or to none, when the last card was removed', () => {
+    expect(chosenCard(cards, undefined, 'removed')).toBe('b');
+    expect(chosenCard(cards, 'removed', 'removed')).toBe('b');
+    expect(chosenCard([], undefined, 'removed')).toBeUndefined();
+  });
+
+  it('keeps the last card used while it is still in the list, and a fresh pick over it', () => {
+    expect(chosenCard(cards, undefined, 'a')).toBe('a');
+    expect(chosenCard(cards, 'b', 'a')).toBe('b');
+  });
+});
+
+describe('stillFull', () => {
+  it('only goes on with the waitlist while the event is full after the refetch', () => {
+    expect(stillFull({ taken: 8, max: 8 })).toBe(true);
+    expect(stillFull({ taken: 7, max: 8 })).toBe(false);
+  });
+});
+
+describe('previewState', () => {
+  const at = (over: object) => ({
+    openedAt: 1000,
+    dataUpdatedAt: 500,
+    isFetching: false,
+    isError: false,
+    ...over,
+  });
+
+  it('cached data from before the open is not ready, even when a cancelled fetch ended quietly', () => {
+    expect(previewState(at({}))).toBe('loading');
+    expect(previewState(at({ isFetching: true }))).toBe('loading');
+  });
+
+  it('is ready once data newer than the open arrives, and failed after a failed fetch', () => {
+    expect(previewState(at({ dataUpdatedAt: 1200 }))).toBe('ready');
+    expect(previewState(at({ isError: true }))).toBe('failed');
+    expect(previewState(at({ isError: true, isFetching: true }))).toBe('loading');
+  });
+});
+
+describe('webEventUrl', () => {
+  const event = { slug: 'pickup-soccer', visibility: 'public', inviteLinkToken: null } as never;
+
+  it('opens the event page on the https web origin', () => {
+    expect(webEventUrl('https://outpost.example/', event)).toBe(
+      'https://outpost.example/e/pickup-soccer',
+    );
+  });
+
+  it('gives no link for a local http origin', () => {
+    expect(webEventUrl('http://localhost:3000', event)).toBeNull();
   });
 });

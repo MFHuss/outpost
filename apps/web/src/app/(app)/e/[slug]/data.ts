@@ -36,7 +36,10 @@ export async function getPeopleAtEvent(eventId: string) {
   return data ?? null;
 }
 
-/** Everything the paid panel needs (screens 4.2, 4.6 to 4.9), for a signed-in guest. */
+/**
+ * Everything the paid panel needs (screens 4.2, 4.6 to 4.9), for a signed-in guest. The refund
+ * preview for the leave sheet is not here: the sheet asks for it each time it opens.
+ */
 export async function getPaidState(eventId: string) {
   const api = await serverApi();
   const [{ data: mine }, { data: cards }, provider] = await Promise.all([
@@ -45,13 +48,5 @@ export async function getPaidState(eventId: string) {
     cardProvider(api),
   ]);
   if (!mine || !provider) return null;
-  const preview =
-    mine.status === 'going'
-      ? (
-          await api.GET('/v1/events/{id}/payment/cancel-preview', {
-            params: { path: { id: eventId } },
-          })
-        ).data
-      : undefined;
-  return { mine, cards: cards ?? [], provider, preview: preview ?? null };
+  return { mine, cards: cards ?? [], provider };
 }

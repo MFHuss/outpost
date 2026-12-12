@@ -1,20 +1,26 @@
+import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import * as WebBrowser from 'expo-web-browser';
 import { CheckCircle, Hourglass, WarningCircle } from 'phosphor-react-native';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { errorKey } from '@/lib/api';
+import { config } from '@/lib/config';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
 import {
   canGiveUp,
   cancelCopy,
-  feePaidEarlier,
+  chosenCard,
+  commitView,
   goingLine,
-  joinAmountCents,
   historyLines,
   paidKind,
+  previewState,
   refundLines,
+  stillFull,
+  webEventUrl,
 } from '@/lib/paid-state';
 import {
   useCancelPreview,
@@ -23,6 +29,7 @@ import {
   useMyPayment,
   usePaidActions,
 } from '@/lib/payments';
+import { keys } from '@/lib/queries';
 import { authenticate } from '@/lib/stripe';
 import { colors, handRadius, space } from '@/lib/theme';
 import { Button } from './button';
@@ -43,6 +50,8 @@ export function PriceBlock({
   minSpots,
   amountCents,
   feePaid,
+  chargesNow,
+  waitlist,
 }: {
   price: Price;
   minSpots?: number;
@@ -50,6 +59,10 @@ export function PriceBlock({
   amountCents?: number;
   /** The Outpost fee was paid on an earlier try, so only the host's price is charged. */
   feePaid?: boolean;
+  /** The event is confirmed, so joining charges the card straight away. */
+  chargesNow?: boolean;
+  /** The event is full, so the button joins the waitlist and nothing is charged until an offer is taken. */
+  waitlist?: boolean;
 }) {
   return (
     <View style={styles.gap}>
@@ -66,8 +79,16 @@ export function PriceBlock({
               })}
         </Text>
       )}
-      <Text variant="smallStrong">{t('pay.noChargeUnless')}</Text>
-      {minSpots !== undefined && price.goNoGoAt && (
+      {chargesNow ? (
+        <Text variant="smallStrong">
+          {t(waitlist ? 'pay.offerChargeNow' : 'pay.chargedNow', {
+            amount: money(amountCents ?? price.allInCents, price.currency),
+          })}
+        </Text>
+      ) : (
+        <Text variant="smallStrong">{t('pay.noChargeUnless')}</Text>
+      )}
+      {minSpots !== undefined && !chargesNow && price.goNoGoAt && (
         <Text variant="small" tone="muted">
           {t('pay.happensIf', { min: minSpots, when: shortDateTime(price.goNoGoAt) })}
         </Text>
@@ -75,6 +96,11 @@ export function PriceBlock({
       {minSpots !== undefined && (
         <Text variant="small" tone="muted">
           {t('pay.policyLabel')}: {tDynamic(`pay.policy_${price.refundPolicy}`)}
+        </Text>
+      )}
+      {chargesNow && !feePaid && (
+        <Text variant="small" tone="muted">
+          {t('pay.feeNotRefunded')}
         </Text>
       )}
     </View>
@@ -116,6 +142,7 @@ export function PaidPanel({
   const cardsQuery = useCards(configured);
   const preview = useCancelPreview(event.id, configured && mine?.status === 'going');
   const actions = usePaidActions(event.id, event.slug);
+  const qc = useQueryClient();
   const { setTearing } = useTearOff();
 
   const [card, setCard] = useState<string | undefined>();
@@ -141,10 +168,12 @@ export function PaidPanel({
   }
 
   const cards = cardsQuery.data;
-  const defaultCard = cards.find((c) => c.isDefault)?.id ?? cards[0]?.id;
-  const chosen = card ?? mine.paymentMethodId ?? defaultCard;
-  const amountCents = joinAmountCents(mine, price);
+  // Never an id that is not in the list: a card removed since the last attempt is dropped.
+  const chosen = chosenCard(cards, card, mine.paymentMethodId);
+  const view = commitView({ eventStatus: event.status, mine, price, spots: event.spots });
+  const amountCents = view.amountCents;
   const amount = money(amountCents, price.currency);
+  const webUrl = webEventUrl(config.webUrl, event, invite);
   // The API is on Stripe but this build has no publishable key: no card can be taken or checked.
   const cannotPay = mode.kind === 'off';
   const kind = paidKind({ eventStatus: event.status, joinable, mine });
@@ -180,13 +209,29 @@ export function PaidPanel({
     }
   }
 
+  /**
+   * "Join the waitlist" reads the event again first. If a spot opened since the page loaded,
+   * the same tap would charge the card, so it stops: the view now says "Count me in for $X".
+   */
+  async function joinFromCommit() {
+    await Promise.all([
+      qc.refetchQueries({ queryKey: keys.event(event.slug) }, { throwOnError: true }),
+      mineQuery.refetch({ throwOnError: true }),
+    ]);
+    const fresh = qc
+      .getQueriesData<Detail>({ queryKey: keys.event(event.slug) })
+      .map(([, data]) => data)
+      .find((d) => d?.id === event.id);
+    if (!stillFull(fresh?.spots)) return {};
+    return actions.commit.mutateAsync({ paymentMethodId: chosen, invite });
+  }
+
   const picker = (
     <CardPicker cards={cards} mode={mode} value={chosen} onChange={(id) => setCard(id)} />
   );
   const giveUp = canGiveUp({ eventStatus: event.status, joinable }) && (
     <GiveUp
-      preview={preview.data ?? null}
-      refetchPreview={async () => !(await preview.refetch()).isError}
+      preview={preview}
       busy={busy}
       error={error}
       onConfirm={() => run(() => actions.giveUp.mutateAsync())}
@@ -204,9 +249,7 @@ export function PaidPanel({
           <Status tone="warn">{t('pay.verifyTitle')}</Status>
           <Notice tone="danger" message={error} />
           {cannotPay ? (
-            <Text variant="small" tone="muted">
-              {t('pay.paymentsOff')}
-            </Text>
+            <WebHandoff url={webUrl} />
           ) : (
             <Button
               size="lg"
@@ -228,15 +271,18 @@ export function PaidPanel({
               deadline: mine.holdFixBy ? shortDateTime(mine.holdFixBy) : '',
             })}
           </Status>
-          <Text variant="bodyStrong">{t('pay.fixTitle')}</Text>
-          <Text variant="small" tone="muted">
-            {t('pay.fixBody')}
-          </Text>
+          {/* "Pick another card" is no use in a build that cannot take cards: say where to go. */}
+          {!cannotPay && (
+            <>
+              <Text variant="bodyStrong">{t('pay.fixTitle')}</Text>
+              <Text variant="small" tone="muted">
+                {t('pay.fixBody')}
+              </Text>
+            </>
+          )}
           <Notice tone="danger" message={error} />
           {cannotPay ? (
-            <Text variant="small" tone="muted">
-              {t('pay.paymentsOff')}
-            </Text>
+            <WebHandoff url={webUrl} />
           ) : (
             <>
               {picker}
@@ -286,9 +332,7 @@ export function PaidPanel({
           )}
           <Notice tone="danger" message={error} />
           {cannotPay ? (
-            <Text variant="small" tone="muted">
-              {t('pay.paymentsOff')}
-            </Text>
+            <WebHandoff url={webUrl} />
           ) : (
             <>
               {picker}
@@ -342,7 +386,6 @@ export function PaidPanel({
           </View>
         ) : null;
       if (kind === 'history') return history;
-      const full = event.spots.taken >= event.spots.max;
       return (
         <View style={styles.block}>
           {history}
@@ -350,7 +393,9 @@ export function PaidPanel({
             price={price}
             minSpots={event.spots.min}
             amountCents={amountCents}
-            feePaid={feePaidEarlier(mine, price)}
+            feePaid={view.feePaid}
+            chargesNow={view.chargesNow}
+            waitlist={view.waitlist}
           />
           <Notice tone="danger" message={error} />
           {cannotPay ? (
@@ -365,9 +410,13 @@ export function PaidPanel({
                 block
                 loading={busy}
                 disabled={!chosen}
-                label={full ? t('pay.joinWaitlist') : t('pay.commitPaid', { amount })}
+                label={view.waitlist ? t('pay.joinWaitlist') : t('pay.commitPaid', { amount })}
                 onPress={() =>
-                  void run(() => actions.commit.mutateAsync({ paymentMethodId: chosen, invite }))
+                  void run(() =>
+                    view.waitlist
+                      ? joinFromCommit()
+                      : actions.commit.mutateAsync({ paymentMethodId: chosen, invite }),
+                  )
                 }
               />
             </>
@@ -376,6 +425,27 @@ export function PaidPanel({
       );
     }
   }
+}
+
+/**
+ * This build cannot take or check a card (the API is on Stripe and the app has no publishable
+ * key), but the person has a step to finish before a deadline. Tell them to finish on the
+ * website, with a button when the web address is a safe https one.
+ */
+function WebHandoff({ url }: { url: string | null }) {
+  return (
+    <View style={styles.gap}>
+      <Text variant="small">{t('pay.needsWeb')}</Text>
+      {url && (
+        <Button
+          size="lg"
+          block
+          label={t('pay.openWeb')}
+          onPress={() => void WebBrowser.openBrowserAsync(url)}
+        />
+      )}
+    </View>
+  );
 }
 
 function RefundLines({ mine }: { mine: Mine }) {
@@ -399,58 +469,65 @@ function RefundLines({ mine }: { mine: Mine }) {
 /** Screen 4.9: what giving up the spot gives back, before confirming. */
 function GiveUp({
   preview,
-  refetchPreview,
   busy,
   error,
   onConfirm,
 }: {
-  preview: Schemas['CancelPreviewDto'] | null;
-  /** Fetches the preview again; resolves true when it worked. */
-  refetchPreview: () => Promise<boolean>;
+  preview: Pick<
+    UseQueryResult<Schemas['CancelPreviewDto']>,
+    'data' | 'dataUpdatedAt' | 'isFetching' | 'isError' | 'refetch'
+  >;
   busy: boolean;
   error: string | null;
   onConfirm: () => void;
 }) {
-  // Opening the sheet fetches the preview again, so the refund shown is not an old one; the
-  // confirm button waits for it.
-  const [asking, setAsking] = useState(false);
-  const [fresh, setFresh] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const loading = fresh === 'loading';
-  const failed = fresh === 'failed';
+  // Opening the sheet fetches the preview again, so the refund shown is not an old one. The
+  // confirm button waits for data stamped after the open: a fetch cancelled by a newer one
+  // resolves early with no error, so only the data's own timestamp says it is fresh.
+  const [openedAt, setOpenedAt] = useState<number | null>(null);
+  const state = previewState({
+    openedAt: openedAt ?? Number.POSITIVE_INFINITY,
+    dataUpdatedAt: preview.dataUpdatedAt,
+    isFetching: preview.isFetching,
+    isError: preview.isError,
+  });
+  const loading = state === 'loading';
+  const failed = state === 'failed';
+  // Opening, and trying again after a failure, both ask for the preview again.
   function open() {
-    setFresh('loading');
-    setAsking(true);
-    void refetchPreview().then(
-      (ok) => setFresh(ok ? 'ready' : 'failed'),
-      () => setFresh('failed'),
-    );
+    setOpenedAt(Date.now());
+    void preview.refetch();
   }
-  if (!asking) return <Button tone="quiet" label={t('event.leave')} onPress={open} />;
-  const copy = cancelCopy(preview);
+  if (openedAt === null) return <Button tone="quiet" label={t('event.leave')} onPress={open} />;
+  const data = preview.data ?? null;
+  const copy = cancelCopy(data);
   return (
     <View style={styles.sheet} accessibilityLabel={t('pay.cancelTitle')}>
       <Text variant="bodyStrong">{t('pay.cancelTitle')}</Text>
       {loading ? (
         <CardSkeletons count={1} />
       ) : failed ? (
-        <Notice tone="danger" message={t('errors.generic')} />
-      ) : copy.kind === 'free' || !preview ? (
+        <>
+          <Notice tone="danger" message={t('errors.generic')} />
+          <Button tone="secondary" label={t('common.retry')} onPress={open} />
+        </>
+      ) : copy.kind === 'free' || !data ? (
         <Text variant="small">{t('pay.cancelFree')}</Text>
       ) : (
         <>
           <Text variant="small">
             {copy.kind === 'refund'
               ? t('pay.cancelRefund', {
-                  paid: money(preview.paidCents),
-                  refund: money(preview.refundCents),
+                  paid: money(data.paidCents),
+                  refund: money(data.refundCents),
                 })
-              : t('pay.cancelNoRefund', { paid: money(preview.paidCents) })}
+              : t('pay.cancelNoRefund', { paid: money(data.paidCents) })}
           </Text>
-          {copy.refill && preview.waitEndsAt && (
+          {copy.refill && data.waitEndsAt && (
             <Text variant="small" tone="muted">
               {t('pay.cancelRefill', {
-                when: shortDateTime(preview.waitEndsAt),
-                refill: money(preview.ifRefilledCents),
+                when: shortDateTime(data.waitEndsAt),
+                refill: money(data.ifRefilledCents),
               })}
             </Text>
           )}
@@ -465,7 +542,7 @@ function GiveUp({
           disabled={loading || failed}
           onPress={onConfirm}
         />
-        <Button tone="quiet" label={t('pay.keepSpot')} onPress={() => setAsking(false)} />
+        <Button tone="quiet" label={t('pay.keepSpot')} onPress={() => setOpenedAt(null)} />
       </View>
     </View>
   );
