@@ -5,7 +5,8 @@
 import { DAY, PaymentsHarness, type Person } from './support/payments-harness.js';
 
 const { Reconciliation } = await import('../src/payments/reconciliation.js');
-const { ProviderError, ProviderUnknownOutcome } = await import('../src/payments/provider/types.js');
+const { PAYMENT_PROVIDER, ProviderError, ProviderUnknownOutcome } =
+  await import('../src/payments/provider/types.js');
 const { Payouts } = await import('../src/payments/payouts.js');
 
 describe('M3 payments: Connect payouts (e2e)', () => {
@@ -484,9 +485,11 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     const hostP = await host('Quin');
     const event = await confirmedEvent(hostP);
     const payouts = await h.worker.resolve(Payouts);
-    const createTransfer = h.fake.createTransfer.bind(h.fake);
-    h.fake.createTransfer = async (...args: Parameters<typeof createTransfer>) => {
-      h.fake.createTransfer = createTransfer;
+    // The worker's own provider instance: payouts run there.
+    const fake = h.worker.get<typeof h.fake>(PAYMENT_PROVIDER);
+    const createTransfer = fake.createTransfer.bind(fake);
+    fake.createTransfer = async (...args: Parameters<typeof createTransfer>) => {
+      fake.createTransfer = createTransfer;
       await createTransfer(...args);
       throw new ProviderUnknownOutcome('Another request with this idempotency key is in progress');
     };
