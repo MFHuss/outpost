@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { EventInput, EventUpdate, ExploreQuery, SeriesUpdate } from '@outpost/validation';
 import { chatLinkSummary, toMinute, wallTimeIn, zonedTimeToUtc } from '@outpost/validation';
@@ -88,7 +89,9 @@ export class EventsService {
     private readonly privatePlaces: PrivatePlaces,
     private readonly graph: SocialGraph,
     private readonly paid: PaidEvents,
-    private readonly securityEvents: SecurityEvents,
+    // Global in the API; the worker builds EventsService without it, and only API
+    // routes change a chat link, so the audit line is written there.
+    @Optional() private readonly securityEvents?: SecurityEvents,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -552,7 +555,7 @@ export class EventsService {
   ) {
     if ((before ?? null) === (after ?? null)) return;
     const summary = chatLinkSummary(after ?? before ?? '');
-    this.securityEvents.emit(SECURITY_EVENTS.chatLinkChanged, {
+    this.securityEvents?.emit(SECURITY_EVENTS.chatLinkChanged, {
       userId,
       eventId,
       change: !after ? 'cleared' : before ? 'changed' : 'set',
