@@ -13,6 +13,8 @@ const deployed = {
   SQS_QUEUE_ARN_PLATFORM: 'arn:aws:sqs:ca-west-1:1:platform',
   SCHEDULER_GROUP_NAME: 'outpost',
   SCHEDULER_ROLE_ARN: 'arn:aws:iam::1:role/scheduler',
+  // Required in staging and prod (mobile review MOB-9).
+  EXPO_ACCESS_TOKEN: 'expo-token',
 };
 
 describe('workerBackends (T08)', () => {

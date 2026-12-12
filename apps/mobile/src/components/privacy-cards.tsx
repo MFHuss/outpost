@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 import { t } from '@outpost/i18n';
+import { usePrivateScreen } from '@/lib/private-screen';
 import {
   useDeletePrivateInterests,
   useMyCommunities,
@@ -107,6 +108,8 @@ function PrivateInterestsCard() {
   const interests = usePrivateInterests();
   const tags = useTags();
   const remove = useDeletePrivateInterests();
+  // Cover the app in the switcher and block capture while this card shows (MOB-8).
+  usePrivateScreen(!!interests.data);
   // Switched off or not reachable: say nothing rather than show a broken card.
   if (!interests.data) return null;
   const chosen = (tags.data ?? []).filter((tag) => interests.data.tagIds.includes(tag.id));
