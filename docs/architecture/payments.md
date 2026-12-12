@@ -128,6 +128,8 @@ The participant and event state machines, and the rule for who may change state,
 | After go/no-go, ≥ 48 h before start | Refund minus service fee, **if** the spot is refilled from the waitlist; otherwise the host's policy applies | Full refund including fee |
 | < 48 h before start | Host's policy (none / 50%) | Full refund including fee |
 
+**The cancel preview** (screen 4.9, `GET /v1/events/{id}/payment/cancel-preview`) gives what leaving now would give back. On a confirmed event where the person's payment has not landed yet (a capture still queued, or a late joiner's charge waiting for 3-D Secure), leaving is refused with 409 `payment_in_progress`, and since 2026-12-12 (follow-up to #51) the preview answers the same 409 instead of claiming the cancellation is free. The response has no field for "not yet", so the apps show their generic error with a retry. The pull request that changes the DTOs should add one (for example a `paymentInProgress` flag) so the apps can say the payment is still going through.
+
 ### Leaving and rejoining
 
 *Decided by Fahad on 2026-12-11; built 2026-12-12.* Someone who leaves a confirmed paid event and comes back pays Outpost's service fee once, not once per join.

@@ -951,6 +951,36 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
     });
   });
 
+  // Follow-up to #51: the preview said "free" while leaving was refused.
+  it('the cancel preview on a confirmed event with the payment still on its way says what leaving says', async () => {
+    const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 3 });
+    await join(await player('Vera First'), event.id).expect(200);
+    await runJob('pay_hold_window', event.id);
+    await runJob('pay_go_no_go', event.id);
+    const late = await player('Vera', 'authentication_required');
+    const { body } = await join(late, event.id).expect(200);
+    expect(body).toMatchObject({ paymentState: 'hold_pending', action: expect.anything() });
+
+    const preview = await api()
+      .get(`/v1/events/${event.id}/payment/cancel-preview`)
+      .set(late.auth)
+      .expect(409);
+    expect(preview.body).toMatchObject({ code: 'payment_in_progress' });
+    const left = await h.leave(late, event.id).expect(409);
+    expect(left.body).toMatchObject({ code: 'payment_in_progress' });
+
+    // Once the charge lands, the preview gives the policy's outcome.
+    await api()
+      .post(`/v1/payments/${body.action.paymentId}/fake/complete-action`)
+      .set(late.auth)
+      .expect(200);
+    const { body: after } = await api()
+      .get(`/v1/events/${event.id}/payment/cancel-preview`)
+      .set(late.auth)
+      .expect(200);
+    expect(after.paidCents).toBe(1650);
+  });
+
   // Follow-up to #51: an on-session payment whose 3-D Secure step is never
   // finished gets no provider event at all, so a timeout gives the spot back.
   describe('a 3-D Secure step that is never finished', () => {
