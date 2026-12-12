@@ -315,6 +315,8 @@ export class ModerationService {
             cancelReason: 'Removed by Outpost for breaking the community guidelines.',
           },
         });
+        // A private address goes with the event, as when the host cancels (ADR 0023).
+        await tx.eventPrivatePlace.deleteMany({ where: { eventId: id } });
         await this.jobs.cancelEventJobs(tx, id);
         await this.outbox.add(
           tx,
@@ -403,6 +405,8 @@ export class ModerationService {
           cancelReason: 'The host is no longer available.',
         },
       });
+      // A private address goes with the event, as when the host cancels (ADR 0023).
+      await tx.eventPrivatePlace.deleteMany({ where: { eventId: e.id } });
       await this.jobs.cancelEventJobs(tx, e.id);
       await this.outbox.add(
         tx,
