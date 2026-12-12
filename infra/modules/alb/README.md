@@ -1,6 +1,6 @@
 # alb
 
-Internet-facing Application Load Balancer for the API, with one IP target group (health check `/health`).
+Internet-facing Application Load Balancer for the API, with one IP target group (health check path set by the caller; the environment module uses `/health/ready`, which also needs the database).
 
 ## HTTPS
 

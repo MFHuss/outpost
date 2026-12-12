@@ -7,6 +7,7 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import { IdentityService } from '../identity/identity.service.js';
 import {
   ALLOW_PENDING_ONBOARDING,
@@ -26,6 +27,7 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     @Inject(TOKEN_VERIFIER) private readonly verifier: TokenVerifier,
     private readonly identity: IdentityService,
+    private readonly securityEvents: SecurityEvents,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -58,6 +60,9 @@ export class AuthGuard implements CanActivate {
     try {
       verified = await this.verifier.verify(token);
     } catch {
+      this.securityEvents.emit(SECURITY_EVENTS.tokenInvalid, {
+        route: `${request.method} ${request.route?.path ?? 'unknown'}`,
+      });
       throw new UnauthorizedException({ code: 'invalid_token' });
     }
 

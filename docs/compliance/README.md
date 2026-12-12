@@ -10,6 +10,8 @@ Outpost is being built so that it can pass a SOC 2 examination and meet its duti
 |---|---|
 | [control-matrix.md](control-matrix.md) | Every SOC 2 criterion in scope (CC1 to CC9, A1, C1, P1 to P8), how Outpost meets it, where it is implemented, what evidence an auditor would ask for, and whether it is met, partial or a gap |
 | [gaps.md](gaps.md) | Numbered tickets for the gaps: app changes (SOC-APP-nn), infrastructure (SOC-INF-nn) and things only the owner can do (SOC-ORG-nn) |
+| [route-inventory.md](route-inventory.md) | Every API route and who may call it; compared with the code by a test |
+| [logging-events.md](logging-events.md) | Security event names, log levels, and what is kept out of logs |
 | [evidence.md](evidence.md) | What evidence is produced, by what, how often, and where it is kept |
 | [policies/](policies/README.md) | The policy set, each with an owner and a review date |
 | [vendor-register.md](vendor-register.md) | Vendors that store or process Outpost data, what they get, where, and their assurance reports |
