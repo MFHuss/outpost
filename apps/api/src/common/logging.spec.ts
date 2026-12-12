@@ -4,6 +4,8 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  HttpException,
+  HttpStatus,
   Module,
   NotFoundException,
   Post,
@@ -144,6 +146,67 @@ describe('redaction helpers (SOC-APP-09)', () => {
         statusCode: 402,
         message: expect.stringContaining('Your card was declined.'),
       });
+    }
+  });
+
+  // Review of #51: the ids operators look a payment up by, and our own error code.
+  it("keeps a Stripe error's PaymentIntent and SetupIntent ids as flat fields", () => {
+    const setup = Object.assign(new StripeCardError('declined'), {
+      setup_intent: { id: 'seti_1', payment_method: { card: { last4: '9995' } } },
+    });
+    for (const input of [stripeLike(), pino.stdSerializers.err(stripeLike())]) {
+      expect(serializeErr(input)).toMatchObject({ payment_intent_id: 'pi_1' });
+    }
+    const out = serializeErr(setup) as Record<string, unknown>;
+    expect(out).toMatchObject({ setup_intent_id: 'seti_1' });
+    expect(out).not.toHaveProperty('setup_intent');
+    expect(JSON.stringify(out)).not.toContain('9995');
+  });
+
+  it("keeps an HTTP exception's own error code, not its body", () => {
+    const error = new HttpException(
+      { code: 'card_declined', reason: 'insufficient_funds', email: 'a@b.ca' },
+      HttpStatus.PAYMENT_REQUIRED,
+    );
+    for (const input of [error, pino.stdSerializers.err(error)]) {
+      const out = serializeErr(input) as Record<string, unknown>;
+      expect(out).toMatchObject({ code: 'card_declined', status: 402 });
+      expect(out).not.toHaveProperty('response');
+      expect(JSON.stringify(out)).not.toContain('a@b.ca');
+    }
+  });
+
+  it('serializes a cause by the same rules: a wrapped Prisma error is cut down', () => {
+    const prisma = new Error(
+      'Invalid `prisma.user.create()` invocation:\n\n{ data: { email: "a@b.ca", name: "Avery Lam" } }\n\nUnique constraint failed on the fields: (`email`)',
+    );
+    prisma.name = 'PrismaClientKnownRequestError';
+    Object.assign(prisma, { code: 'P2002', meta: { target: ['email'] } });
+    const wrapped = new Error('Join failed', { cause: prisma });
+    for (const input of [wrapped, pino.stdSerializers.err(wrapped)]) {
+      const out = serializeErr(input) as Record<string, unknown>;
+      const json = JSON.stringify(out);
+      expect(json).not.toContain('a@b.ca');
+      expect(json).not.toContain('Avery Lam');
+      expect(out.message).toBe('Join failed');
+      expect(out.cause).toMatchObject({
+        code: 'P2002',
+        message: expect.stringContaining('Unique constraint failed'),
+      });
+    }
+  });
+
+  it('keeps only the allowed plain fields of a cause that is not an Error', () => {
+    const plain = { code: 'E_SEND', email: 'a@b.ca', recipient: 'Avery Lam', attempt: 2 };
+    for (const error of [
+      new Error('Send failed', { cause: plain }),
+      Object.assign(new Error('Send failed'), { cause: plain }),
+    ]) {
+      for (const input of [error, pino.stdSerializers.err(error)]) {
+        const out = serializeErr(input) as Record<string, unknown>;
+        expect(out.cause).toEqual({ code: 'E_SEND' });
+        expect(JSON.stringify(out)).not.toMatch(/a@b\.ca|Avery Lam/);
+      }
     }
   });
 
