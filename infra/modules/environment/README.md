@@ -48,7 +48,7 @@ Injected from Secrets Manager at task start:
 - `DB_USER`, `DB_PASSWORD` from the RDS-managed secret. The app builds `DATABASE_URL` itself (URL-encoding the password). There is no `DATABASE_URL` secret, because ECS cannot assemble one from the managed secret's JSON.
 - Each entry of `app_secrets` for the services listed in its `consumers` (none by default; Stripe keys arrive in M3 and `SENTRY_DSN` when Sentry is set up).
 
-Required in staging and prod: `EXPO_ACCESS_TOKEN` for push. The API's config check (`apps/api/src/config/env.ts`) fails at start-up without it when `APP_ENV` is `staging` or `prod`, and both the api and the worker load that config, so both are consumers. It is not declared by default because an empty secret stops tasks from starting. Declare it, then set a value for the secret right after the apply that creates it (or keep tasks at 0 until then). Turn on push security for the Expo project when it is created (setting name UNVERIFIED):
+Required in staging and prod: `EXPO_ACCESS_TOKEN` for push. The API's config check (`apps/api/src/config/env.ts`) fails at start-up without it when `APP_ENV` is `staging` or `prod`, and both the api and the worker load that config, so both are consumers. It is not declared by default in the module because an empty secret stops tasks from starting; `envs/staging` and `envs/prod` declare it. Declared like this (value put in by hand), then set a value for the secret right after the apply that creates it (or keep tasks at 0 until then). Turn on push security for the Expo project when it is created (setting name UNVERIFIED):
 
 ```hcl
 app_secrets = {

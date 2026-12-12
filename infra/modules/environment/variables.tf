@@ -400,7 +400,7 @@ variable "app_secrets" {
   }))
   # None until a milestone needs one: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET
   # arrive in M3, SENTRY_DSN when Sentry is set up, EXPO_ACCESS_TOKEN (api and
-  # worker; required in staging and prod). An empty secret stops tasks from
+  # worker; required in staging and prod, declared by those two envs). An empty secret stops tasks from
   # starting, so don't declare one before its value exists.
   default = {}
 

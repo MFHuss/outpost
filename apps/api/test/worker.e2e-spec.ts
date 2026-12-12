@@ -27,6 +27,8 @@ const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { IMAGE_MODERATOR } = await import('../src/media/moderation.js');
 const { PUSH_SENDER } = await import('../src/notifications/push.js');
 const { Notifier } = await import('../src/worker/notifier.js');
+const { PaymentNotices } = await import('../src/payments/notices.js');
+const { PAYMENT_NOTICES } = await import('../src/outbox/messages.js');
 import type { Envelope, OutboxMessages, OutboxMessageType } from '../src/outbox/messages.js';
 
 const DAY = 86_400_000;
@@ -574,6 +576,62 @@ describe('Worker correctness (e2e)', () => {
       expect(m!.path).toBe(r.path);
       expect(m!.title).not.toBe('Outpost');
       expect(m!.body).not.toBe('You have an update about an event.');
+    },
+  );
+
+  /** Runs one paid-event notice and returns what its recipient was sent as a push. */
+  async function paymentPushFor(notice: (typeof PAYMENT_NOTICES)[number], sensitive: boolean) {
+    const hostName = `Hostess${randomUUID().slice(0, 6)}`;
+    const guestName = `Guestling${randomUUID().slice(0, 6)}`;
+    const host = await person(hostName);
+    const guest = await person(guestName);
+    const title = `Lantern Night ${randomUUID().slice(0, 6)}`;
+    const ev = await event(host.auth, { title });
+    if (sensitive) {
+      const tag = await prisma.tag.findFirstOrThrow({ where: { isSensitive: true } });
+      await prisma.eventTag.create({ data: { eventId: ev.id, tagId: tag.id } });
+    }
+    await request(server())
+      .post(`/v1/events/${ev.id}/participation`)
+      .set(guest.auth)
+      .send({})
+      .expect(200);
+    const p = await prisma.participation.findFirstOrThrow({
+      where: { eventId: ev.id, userId: guest.id },
+    });
+    await worker.get(PaymentNotices).send(p.id, notice);
+    const to = notice === 'capture_failed_host' ? host.id : guest.id;
+    const mine = pushes.sent.filter((s) => s.userId === to).map((s) => s.message);
+    return {
+      mine,
+      path: notice === 'capture_failed_host' ? `/e/${ev.slug}/manage` : `/e/${ev.slug}`,
+      title,
+      hostName,
+      guestName,
+    };
+  }
+
+  it.each(PAYMENT_NOTICES)(
+    'MOB-7: a paid-event %s push about an event with a sensitive tag has generic text and the event path',
+    async (notice) => {
+      const r = await paymentPushFor(notice, true);
+      expect(r.mine).toHaveLength(1);
+      const [m] = r.mine;
+      expect(m!.path).toBe(r.path);
+      expect(m!.title).toBe('Outpost');
+      const text = `${m!.title} ${m!.body}`;
+      for (const secret of [r.title, r.hostName, r.guestName]) expect(text).not.toContain(secret);
+    },
+  );
+
+  it.each(PAYMENT_NOTICES)(
+    'MOB-7: a paid-event %s push about an event without a sensitive tag keeps its full text',
+    async (notice) => {
+      const r = await paymentPushFor(notice, false);
+      expect(r.mine).toHaveLength(1);
+      const [m] = r.mine;
+      expect(m!.path).toBe(r.path);
+      expect(m!.title).not.toBe('Outpost');
     },
   );
 

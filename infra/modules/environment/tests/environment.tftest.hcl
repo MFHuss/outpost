@@ -295,6 +295,24 @@ run "app_uses_master_secret_by_default" {
   }
 }
 
+run "app_secret_reaches_its_consumers" {
+  command = plan
+
+  variables {
+    app_secrets = {
+      EXPO_ACCESS_TOKEN = {
+        description = "Expo push access token"
+        consumers   = ["api", "worker"]
+      }
+    }
+  }
+
+  assert {
+    condition     = contains(keys(local.secrets_for.api), "EXPO_ACCESS_TOKEN") && contains(keys(local.secrets_for.worker), "EXPO_ACCESS_TOKEN")
+    error_message = "EXPO_ACCESS_TOKEN must be injected into both the api and the worker tasks."
+  }
+}
+
 run "app_uses_iam_auth_when_enabled" {
   command = plan
 
