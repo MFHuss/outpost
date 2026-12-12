@@ -115,6 +115,14 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [ ] **Deleting an account with paid commitments:** not handled specially yet. Proposal: refuse deletion while the person has a hold or a spot in a confirmed event that hasn't happened, and say why.
 - [ ] **Web card entry ([ADR 0036](adr/0036-card-entry-on-the-web.md)):** Stripe.js loads from js.stripe.com through our own loader; the CSP origins for its frames and API, and the shapes of the three calls we make, are UNVERIFIED until a browser run in test mode. Apple Pay and Google Pay wait for a registered domain.
 - [ ] **"Get the app" after a web commit (11.3):** left out for now, since the mobile app isn't out. Add it when M3b ships.
+- [ ] **Payments follow-ups left open after the review fixes (2026-12-12):**
+  - payout follow-up D: `Payouts.recover` takes neither the per-host lock nor a cap at the debt still open, and a transfer whose answer is lost after `recover` marked the row `failed` is never recorded or reversed. Needs a new transfer status and a migration; its own pull request;
+  - a 3-D Secure `hold_pending` spot the person abandons is held until go/no-go;
+  - when a webhook records a capture before our own call does, Stripe's processing fee is not posted (the webhook carries no fee), and nightly reconciliation reports it (`payments-order.e2e-spec.ts` shows the case);
+  - a hold cancelled at the provider between go/no-go and capture leaves the event short with nobody told;
+  - no sweeper for dead-lettered `pending` transfers;
+  - deleting or suspending a host with many paid events runs in one transaction with a 5 second timeout;
+  - owner question: does a suspended host still receive the final payout for events already under way or completed? (Today: yes.)
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)

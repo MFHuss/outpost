@@ -479,6 +479,32 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     expect(await payable(event.id)).toBe(0);
   });
 
+  // Review follow-up (2026-12-12): the competing request with the same key did move the money.
+  it('a final payout whose key was in use while the other request paid it is recorded once', async () => {
+    const hostP = await host('Quin');
+    const event = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    const createTransfer = h.fake.createTransfer.bind(h.fake);
+    h.fake.createTransfer = async (...args: Parameters<typeof createTransfer>) => {
+      h.fake.createTransfer = createTransfer;
+      await createTransfer(...args);
+      throw new ProviderUnknownOutcome('Another request with this idempotency key is in progress');
+    };
+    await expect(payouts.final(event.id)).rejects.toBeInstanceOf(ProviderUnknownOutcome);
+    expect(await transfers(event.id)).toMatchObject([{ part: 'final', status: 'pending' }]);
+
+    // Handled again under the same key: the provider replays the transfer it made.
+    await payouts.final(event.id);
+    expect(await transfers(event.id)).toMatchObject([
+      { part: 'final', status: 'paid', amountCents: 3000 },
+    ]);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    expect(h.fake.transfersTo(acct).map((t) => t.amountCents)).toEqual([3000]);
+    expect(await payable(event.id)).toBe(0);
+    const posted = (await h.ledgerFor(event.id)).filter((t) => t.kind === 'transfer');
+    expect(posted).toHaveLength(1);
+  });
+
   it('reconciles transfers and reversals', async () => {
     const rec = await h.worker.resolve(Reconciliation);
     const run = await rec.run({ start: t0, end: new Date(Date.now() + 60_000) });
