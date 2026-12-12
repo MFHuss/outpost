@@ -1,0 +1,95 @@
+import { Injectable } from '@nestjs/common';
+import type { Prisma } from '../generated/prisma/client.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import type { Tx } from '../prisma/prisma.service.js';
+import { holdWindowOpensAt } from './timeline.js';
+
+/**
+ * Timed payment work. Kept apart from JobScheduler's event jobs, which run for
+ * every event: these exist only for paid events (and the nightly
+ * reconciliation). The job runner hands every `pay_` job to the payments queue
+ * (payments.job_due); the handler does the work.
+ */
+export type PaymentJobKind =
+  | 'pay_hold_window'
+  | 'pay_go_no_go'
+  | 'pay_hold_fix'
+  | 'pay_offer_expiry'
+  | 'pay_refill_settle'
+  | 'pay_payout_early'
+  | 'pay_payout_final'
+  | 'pay_reconcile';
+
+export interface PaymentJobPayload {
+  participationId?: string;
+  /** Reconciliation window. */
+  windowStart?: string;
+  windowEnd?: string;
+}
+
+export function isPaymentJob(kind: string): kind is PaymentJobKind {
+  return kind.startsWith('pay_');
+}
+
+@Injectable()
+export class PaymentJobs {
+  constructor(private readonly outbox: OutboxService) {}
+
+  /**
+   * Creates or moves a job by name. A time in the past is fine: the poller runs it
+   * on its next pass.
+   */
+  async schedule(
+    tx: Tx,
+    kind: PaymentJobKind,
+    name: string,
+    runAt: Date,
+    opts: { eventId?: string; payload?: PaymentJobPayload } = {},
+  ) {
+    const scheduleName = `${kind}-${name}`;
+    const payload = (opts.payload ?? {}) as Prisma.InputJsonValue;
+    const job = await tx.scheduledJob.upsert({
+      where: { scheduleName },
+      update: { runAt, status: 'scheduled', attempts: 0, lastError: null, payload },
+      create: { scheduleName, kind, runAt, eventId: opts.eventId, payload },
+    });
+    await this.outbox.add(
+      tx,
+      'platform.schedule_sync',
+      { type: 'scheduled_job', id: job.id },
+      { jobId: job.id },
+    );
+    return job;
+  }
+
+  async cancel(tx: Tx, kind: PaymentJobKind, name: string) {
+    const job = await tx.scheduledJob.findUnique({ where: { scheduleName: `${kind}-${name}` } });
+    if (!job || job.status !== 'scheduled') return;
+    await tx.scheduledJob.update({ where: { id: job.id }, data: { status: 'cancelled' } });
+    await this.outbox.add(
+      tx,
+      'platform.schedule_sync',
+      { type: 'scheduled_job', id: job.id },
+      { jobId: job.id },
+    );
+  }
+
+  /** On publish: the hold window and the go/no-go itself. */
+  async scheduleEvent(tx: Tx, event: { id: string; goNoGoAt: Date }) {
+    await this.schedule(tx, 'pay_hold_window', event.id, holdWindowOpensAt(event.goNoGoAt), {
+      eventId: event.id,
+    });
+    await this.schedule(tx, 'pay_go_no_go', event.id, event.goNoGoAt, { eventId: event.id });
+  }
+
+  async cancelEvent(tx: Tx, eventId: string) {
+    for (const kind of [
+      'pay_hold_window',
+      'pay_go_no_go',
+      'pay_refill_settle',
+      'pay_payout_early',
+    ] as const) {
+      await this.cancel(tx, kind, eventId);
+    }
+  }
+}

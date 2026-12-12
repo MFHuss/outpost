@@ -1,12 +1,15 @@
 import { Body, Controller, Delete, HttpCode, Injectable, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import { CurrentIdentity, CurrentUser } from '../auth/decorators.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import type { User } from '../generated/prisma/client.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import { PaidCommit } from '../payments/commit.js';
+import { PaidEvents } from '../payments/paid-events.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { emailHash } from './email-hash.js';
@@ -102,6 +105,9 @@ export class AccountService {
     private readonly outbox: OutboxService,
     private readonly jobs: JobScheduler,
     private readonly mediaPurge: MediaPurgeQueue,
+    private readonly securityEvents: SecurityEvents,
+    private readonly paidEvents: PaidEvents,
+    private readonly paidCommit: PaidCommit,
   ) {}
 
   async delete(user: User, identity: VerifiedIdentity): Promise<void> {
@@ -119,6 +125,8 @@ export class AccountService {
           await tx.event.delete({ where: { id: e.id } });
           continue;
         }
+        // Holds released, charges dealt with, as when the host cancels.
+        await this.paidEvents.onCancelled(tx, e);
         await tx.event.update({
           where: { id: e.id },
           data: {
@@ -159,11 +167,16 @@ export class AccountService {
       const going = await tx.participation.findMany({
         where: {
           userId: user.id,
-          status: { in: ['going', 'requested'] },
+          status: { in: ['going', 'requested', 'waitlisted'] },
           event: { startsAt: { gt: now } },
         },
       });
       for (const p of going) {
+        if ((p.status === 'going' && p.paymentState) || p.status === 'waitlisted') {
+          // A paid spot: the payments side decides what happens to the money.
+          await this.paidCommit.leaveOnAccountDeletion(tx, p.id);
+          continue;
+        }
         if (p.status === 'going') {
           await tx.$executeRaw`UPDATE events SET committed_count = committed_count - 1 WHERE id = ${p.eventId}::uuid AND committed_count > 0`;
         }
@@ -264,6 +277,8 @@ export class AccountService {
         data: { actorId: user.id, action: 'user.deleted', subjectType: 'user', subjectId: user.id },
       });
     });
+    // After the commit: a rolled-back deletion must not be counted.
+    this.securityEvents.emit(SECURITY_EVENTS.accountDeleted, { userId: user.id });
   }
 
   async registerPushToken(user: User, token: string, platform: 'ios' | 'android') {

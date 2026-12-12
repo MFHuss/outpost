@@ -39,6 +39,25 @@ export function notificationText(n: Notification): string {
       return t('inbox.afterEvent', { title });
     case 'warning':
       return t('inbox.warning');
+    case 'payment_hold_failed':
+      return t('inbox.paymentHoldFailed', { title });
+    case 'payment_spot_released':
+      return t('inbox.paymentSpotReleased', { title });
+    case 'payment_happening':
+      return t('inbox.paymentHappening', { title });
+    case 'payment_not_happening':
+      return t('inbox.paymentNotHappening', { title });
+    case 'payment_host_shortfall':
+      return t('inbox.paymentHostShortfall', { title });
+    case 'payment_refunded':
+      return t('inbox.paymentRefunded', { title });
+    case 'waitlist_offer':
+      return t('inbox.waitlistOffer', { title });
+    case 'waitlist_offer_expired':
+      return t('inbox.waitlistOfferExpired', { title });
+    default:
+      // A kind added to the API after this build of the app shipped.
+      return title;
   }
 }
 

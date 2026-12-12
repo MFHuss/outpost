@@ -3332,6 +3332,586 @@
           "admin"
         ]
       }
+    },
+    "/v1/payments/config": {
+      "get": {
+        "operationId": "PaymentsController_config",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentsConfigDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/me/payment-methods": {
+      "get": {
+        "operationId": "PaymentsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CardDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      },
+      "post": {
+        "operationId": "PaymentsController_confirm",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmSetupBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/me/payment-methods/setup": {
+      "post": {
+        "operationId": "PaymentsController_setup",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupIntentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/me/payment-methods/{id}/default": {
+      "post": {
+        "operationId": "PaymentsController_setDefault",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CardDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/me/payment-methods/{id}": {
+      "delete": {
+        "operationId": "PaymentsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CardDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/events/{id}/payment/fix": {
+      "post": {
+        "operationId": "PaymentsController_fix",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixCardBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParticipationResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/events/{id}/payment/me": {
+      "get": {
+        "operationId": "PaymentsController_mine",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPaymentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/events/{id}/payment/cancel-preview": {
+      "get": {
+        "operationId": "PaymentsController_cancelPreview",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelPreviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/events/{id}/payment/cancel-impact": {
+      "get": {
+        "operationId": "PaymentsController_cancelImpact",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelImpactDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/{id}/refresh": {
+      "post": {
+        "operationId": "PaymentsController_refresh",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParticipationResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/fake/confirm-setup": {
+      "post": {
+        "operationId": "PaymentsController_fakeConfirm",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FakeConfirmBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/{id}/fake/complete-action": {
+      "post": {
+        "operationId": "PaymentsController_fakeCompleteAction",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParticipationResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/me/payout-account": {
+      "get": {
+        "operationId": "PayoutsController_account",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutAccountDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/me/payout-account/onboarding": {
+      "post": {
+        "operationId": "PayoutsController_onboarding",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingLinkDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/me/payout-account/refresh": {
+      "post": {
+        "operationId": "PayoutsController_refresh",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutAccountDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/me/payouts": {
+      "get": {
+        "operationId": "PayoutsController_history",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PayoutDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payments/fake/complete-onboarding": {
+      "post": {
+        "operationId": "PayoutsController_fakeCompleteOnboarding",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutAccountDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ]
+      }
     }
   },
   "info": {
@@ -3874,6 +4454,49 @@
           "max"
         ]
       },
+      "PriceDto": {
+        "type": "object",
+        "properties": {
+          "allInCents": {
+            "type": "number",
+            "description": "What a person pays, fee included, in cents."
+          },
+          "priceCents": {
+            "type": "number",
+            "description": "The host's part, in cents."
+          },
+          "serviceFeeCents": {
+            "type": "number",
+            "description": "Outpost's fee, in cents. Never refunded."
+          },
+          "refundPolicy": {
+            "type": "string",
+            "enum": [
+              "none",
+              "half",
+              "full_until_48h"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "example": "CAD"
+          },
+          "goNoGoAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When it is decided whether the event happens; nobody is charged before."
+          }
+        },
+        "required": [
+          "allInCents",
+          "priceCents",
+          "serviceFeeCents",
+          "refundPolicy",
+          "currency",
+          "goNoGoAt"
+        ]
+      },
       "PersonDto": {
         "type": "object",
         "properties": {
@@ -3939,6 +4562,7 @@
             "enum": [
               "requested",
               "going",
+              "waitlisted",
               "declined",
               "cancelled",
               "attended"
@@ -4021,6 +4645,16 @@
           "spots": {
             "$ref": "#/components/schemas/SpotsDto"
           },
+          "price": {
+            "nullable": true,
+            "description": "Null for a free event.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PriceDto"
+              }
+            ]
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -4083,6 +4717,7 @@
           "placePrivate",
           "cityName",
           "spots",
+          "price",
           "tags",
           "host",
           "community",
@@ -4224,6 +4859,16 @@
           },
           "spots": {
             "$ref": "#/components/schemas/SpotsDto"
+          },
+          "price": {
+            "nullable": true,
+            "description": "Null for a free event.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PriceDto"
+              }
+            ]
           },
           "tags": {
             "type": "array",
@@ -4372,6 +5017,7 @@
           "placePrivate",
           "cityName",
           "spots",
+          "price",
           "tags",
           "host",
           "community",
@@ -4688,6 +5334,23 @@
           "lockedFields"
         ]
       },
+      "PaymentActionDto": {
+        "type": "object",
+        "properties": {
+          "paymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientSecret": {
+            "type": "string",
+            "description": "For Stripe.js to finish 3-D Secure in the browser."
+          }
+        },
+        "required": [
+          "paymentId",
+          "clientSecret"
+        ]
+      },
       "ParticipationResultDto": {
         "type": "object",
         "properties": {
@@ -4696,9 +5359,34 @@
             "enum": [
               "requested",
               "going",
+              "waitlisted",
               "declined",
               "cancelled",
               "attended"
+            ]
+          },
+          "paymentState": {
+            "type": "string",
+            "enum": [
+              "committed",
+              "hold_pending",
+              "held",
+              "hold_failed",
+              "captured",
+              "released",
+              "refund_pending",
+              "refunded",
+              "partially_refunded",
+              "capture_failed"
+            ],
+            "description": "Paid events only."
+          },
+          "action": {
+            "description": "The card needs 3-D Secure; finish it, then refresh the payment.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentActionDto"
+              }
             ]
           }
         },
@@ -4902,7 +5590,15 @@
               "community_request",
               "community_approved",
               "after_event",
-              "warning"
+              "warning",
+              "payment_hold_failed",
+              "payment_spot_released",
+              "payment_happening",
+              "payment_not_happening",
+              "payment_host_shortfall",
+              "payment_refunded",
+              "waitlist_offer",
+              "waitlist_offer_expired"
             ]
           },
           "payload": {
@@ -6338,6 +7034,422 @@
         },
         "required": [
           "approve"
+        ]
+      },
+      "PaymentsConfigDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "False when payments are off (no provider configured)."
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "stripe",
+              "fake",
+              "none"
+            ]
+          },
+          "serviceFeeBps": {
+            "type": "number",
+            "description": "Outpost's fee, in basis points, added to the host's price."
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "provider",
+          "serviceFeeBps",
+          "currency"
+        ]
+      },
+      "CardDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "brand": {
+            "type": "string",
+            "example": "visa"
+          },
+          "last4": {
+            "type": "string",
+            "example": "4242"
+          },
+          "expMonth": {
+            "type": "number"
+          },
+          "expYear": {
+            "type": "number"
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "brand",
+          "last4",
+          "expMonth",
+          "expYear",
+          "isDefault"
+        ]
+      },
+      "SetupIntentDto": {
+        "type": "object",
+        "properties": {
+          "setupIntentId": {
+            "type": "string"
+          },
+          "clientSecret": {
+            "type": "string",
+            "description": "For Stripe.js (confirmCardSetup) in the browser."
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "stripe",
+              "fake"
+            ]
+          }
+        },
+        "required": [
+          "setupIntentId",
+          "clientSecret",
+          "provider"
+        ]
+      },
+      "ConfirmSetupBody": {
+        "type": "object",
+        "properties": {
+          "setupIntentId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "setupIntentId"
+        ]
+      },
+      "FixCardBody": {
+        "type": "object",
+        "properties": {
+          "paymentMethodId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "paymentMethodId"
+        ]
+      },
+      "MyPaymentDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "going",
+              "waitlisted",
+              "cancelled",
+              "none"
+            ]
+          },
+          "paymentState": {
+            "type": "string",
+            "enum": [
+              "committed",
+              "hold_pending",
+              "held",
+              "hold_failed",
+              "captured",
+              "released",
+              "refund_pending",
+              "refunded",
+              "partially_refunded",
+              "capture_failed"
+            ],
+            "nullable": true
+          },
+          "amountCents": {
+            "type": "number",
+            "nullable": true,
+            "description": "The frozen all-in price."
+          },
+          "paymentMethodId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "holdFixBy": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "offerExpiresAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "waitlistPosition": {
+            "type": "number",
+            "nullable": true
+          },
+          "chargedCents": {
+            "type": "number",
+            "description": "Charged and not refunded."
+          },
+          "refundedCents": {
+            "type": "number"
+          },
+          "refundPendingCents": {
+            "type": "number",
+            "description": "Refunds sent or waiting for a refill."
+          },
+          "action": {
+            "description": "3-D Secure still to finish.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentActionDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "chargedCents",
+          "refundedCents",
+          "refundPendingCents"
+        ]
+      },
+      "CancelPreviewDto": {
+        "type": "object",
+        "properties": {
+          "paidCents": {
+            "type": "number",
+            "description": "What was charged (0 before go/no-go)."
+          },
+          "refundCents": {
+            "type": "number",
+            "description": "Given back by the refund policy."
+          },
+          "ifRefilledCents": {
+            "type": "number",
+            "description": "Given back instead if the spot is refilled from the waitlist."
+          },
+          "waitsForRefill": {
+            "type": "boolean"
+          },
+          "waitEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "paidCents",
+          "refundCents",
+          "ifRefilledCents",
+          "waitsForRefill"
+        ]
+      },
+      "CancelImpactDto": {
+        "type": "object",
+        "properties": {
+          "refunded": {
+            "type": "number",
+            "description": "People charged who would get everything back."
+          },
+          "refundCents": {
+            "type": "number"
+          },
+          "released": {
+            "type": "number",
+            "description": "People with a hold or a commitment, released at no charge."
+          }
+        },
+        "required": [
+          "refunded",
+          "refundCents",
+          "released"
+        ]
+      },
+      "FakeConfirmBody": {
+        "type": "object",
+        "properties": {
+          "setupIntentId": {
+            "type": "string"
+          },
+          "card": {
+            "type": "string",
+            "enum": [
+              "visa",
+              "declined",
+              "insufficient_funds",
+              "authentication_required"
+            ]
+          }
+        },
+        "required": [
+          "setupIntentId"
+        ]
+      },
+      "EarlyPayoutTermsDto": {
+        "type": "object",
+        "properties": {
+          "shareBps": {
+            "type": "number",
+            "description": "Share of the host amount paid early, in basis points."
+          },
+          "capCents": {
+            "type": "number"
+          },
+          "minEvents": {
+            "type": "number",
+            "description": "Completed paid events needed to qualify."
+          }
+        },
+        "required": [
+          "shareBps",
+          "capCents",
+          "minEvents"
+        ]
+      },
+      "PayoutAccountDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "none",
+              "onboarding",
+              "restricted",
+              "active"
+            ]
+          },
+          "detailsSubmitted": {
+            "type": "boolean"
+          },
+          "payoutsEnabled": {
+            "type": "boolean"
+          },
+          "requirementsDue": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "trusted": {
+            "type": "boolean",
+            "description": "Gets an early payout when an event confirms (ADR 0014)."
+          },
+          "completedPaidEvents": {
+            "type": "number"
+          },
+          "early": {
+            "$ref": "#/components/schemas/EarlyPayoutTermsDto"
+          }
+        },
+        "required": [
+          "status",
+          "detailsSubmitted",
+          "payoutsEnabled",
+          "requirementsDue",
+          "trusted",
+          "completedPaidEvents",
+          "early"
+        ]
+      },
+      "OnboardingLinkDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "One-time link to the provider's hosted onboarding."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "PayoutEventDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "startsAt"
+        ]
+      },
+      "PayoutDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event": {
+            "$ref": "#/components/schemas/PayoutEventDto"
+          },
+          "part": {
+            "type": "string",
+            "enum": [
+              "early",
+              "final"
+            ]
+          },
+          "amountCents": {
+            "type": "number"
+          },
+          "reversedCents": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "failed",
+              "reversed"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "part",
+          "amountCents",
+          "reversedCents",
+          "currency",
+          "status",
+          "createdAt"
         ]
       }
     }

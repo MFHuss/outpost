@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { Logger, LoggerModule } from 'nestjs-pino';
 import { ConfigModule } from '../config/config.module.js';
+import { pinoHttpOptions } from '../common/logging.js';
 import { ENV, loadEnv, type Env } from '../config/env.js';
 import { EventsModule } from '../events/events.module.js';
 import { PrivatePlacesModule } from '../events/private-place.js';
@@ -35,6 +36,10 @@ import { InProcessPublisher, PUBLISHER, SqsPublisher } from './publisher.js';
 import { workerBackends } from './backends.js';
 import { PaymentsCoreModule } from '../payments/payments-core.module.js';
 import { WebhookProcessor } from '../payments/webhooks.js';
+import { PaymentNotices } from '../payments/notices.js';
+import { PaymentWebhooks } from '../payments/payment-webhooks.js';
+import { PaymentsWorker } from '../payments/payments-worker.js';
+import { Reconciliation } from '../payments/reconciliation.js';
 
 const env = loadEnv();
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
@@ -70,10 +75,7 @@ export function usesSqs(env: Env): boolean {
   imports: [
     ConfigModule,
     LoggerModule.forRoot({
-      pinoHttp: {
-        level: env.LOG_LEVEL,
-        transport: prettyLogs ? { target: 'pino-pretty' } : undefined,
-      },
+      pinoHttp: pinoHttpOptions(env, prettyLogs),
     }),
     PrismaModule,
     OutboxModule,
@@ -87,6 +89,10 @@ export function usesSqs(env: Env): boolean {
   providers: [
     Housekeeping,
     WebhookProcessor,
+    PaymentWebhooks,
+    PaymentsWorker,
+    Reconciliation,
+    PaymentNotices,
     MediaModeration,
     MediaPurger,
     {

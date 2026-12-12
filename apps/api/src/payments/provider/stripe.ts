@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { parseEvent } from './fake.js';
 import {
   ProviderError,
+  ProviderUnknownOutcome,
   WebhookSignatureError,
   type BalanceLine,
   type ConnectedAccount,
@@ -14,6 +15,34 @@ import {
   type SetupIntentResult,
   type TransferResult,
 } from './types.js';
+
+/**
+ * Turns a Stripe SDK error into what the payment code acts on.
+ * - A card error or an invalid request is a definite "no": `ProviderError`.
+ * - An idempotency error is not. Stripe sends one when another request with the
+ *   same key is still in progress (409), and when a key is reused with other
+ *   parameters (400); UNVERIFIED that the SDK raises `StripeIdempotencyError`
+ *   for both and nothing else. In the first case the other request may succeed,
+ *   so reading it as a refusal would record a failure for a hold, a capture or
+ *   a transfer that went through. It becomes `ProviderUnknownOutcome` and the
+ *   queue retries under the same key. The second case is a bug in our keys;
+ *   retrying it fails the same way until the message is dead-lettered, which is
+ *   where a person should look at it.
+ * - Anything else (connection errors, 5xx, rate limits) is left as it is: the
+ *   caller retries.
+ */
+export function mapStripeError(error: unknown): unknown {
+  if (error instanceof Stripe.errors.StripeCardError) {
+    return new ProviderError(error.message, error.code ?? 'card_declined', true);
+  }
+  if (error instanceof Stripe.errors.StripeIdempotencyError) {
+    return new ProviderUnknownOutcome(error.message);
+  }
+  if (error instanceof Stripe.errors.StripeInvalidRequestError) {
+    return new ProviderError(error.message, error.code ?? error.type);
+  }
+  return error;
+}
 
 /**
  * Stripe (ADR 0005, ADR 0034). Request shapes follow stripe-node's types for API
@@ -48,17 +77,7 @@ export class StripePaymentProvider implements PaymentProvider {
     try {
       return await fn();
     } catch (error) {
-      if (error instanceof Stripe.errors.StripeCardError) {
-        throw new ProviderError(error.message, error.code ?? 'card_declined', true);
-      }
-      if (
-        error instanceof Stripe.errors.StripeInvalidRequestError ||
-        error instanceof Stripe.errors.StripeIdempotencyError
-      ) {
-        throw new ProviderError(error.message, error.code ?? error.type);
-      }
-      // Connection errors, 5xx and rate limits are left as they are: the caller retries.
-      throw error;
+      throw mapStripeError(error);
     }
   }
 
@@ -290,6 +309,16 @@ export class StripePaymentProvider implements PaymentProvider {
       ),
     );
     return { id: t.id, amountCents: t.amount, reversedCents: t.amount_reversed };
+  }
+
+  async findTransfer(transferGroup: string, transferId: string): Promise<TransferResult | null> {
+    // UNVERIFIED: that the list filters by transfer_group and already includes a
+    // transfer made a moment ago. An event has two transfers at most.
+    const list = await this.call(() =>
+      this.stripe.transfers.list({ transfer_group: transferGroup, limit: 100 }),
+    );
+    const t = list.data.find((x) => x.metadata?.transfer_id === transferId);
+    return t ? { id: t.id, amountCents: t.amount, reversedCents: t.amount_reversed } : null;
   }
 
   async reverseTransfer(transferId: string, amountCents: number, idempotencyKey: string) {

@@ -52,7 +52,33 @@ export interface OutboxMessages {
 
   /** A verified provider webhook was stored in webhook_inbox (payments.md). */
   'payments.webhook_received': { inboxId: string };
+  /** A payment job is due (hold window, go/no-go, deadlines, payouts, reconciliation). */
+  'payments.job_due': { jobId: string };
+  /** Place a hold (or a charge) for a payments row, off-session. */
+  'payments.place_hold': { paymentId: string };
+  /** Capture a held payment (the event is confirmed). */
+  'payments.capture': { paymentId: string };
+  /** Cancel a hold (not happening, or the spot was given up before go/no-go). */
+  'payments.refund': { refundId: string };
+  /** Take back an early payout after the host cancelled (ADR 0014). */
+  'payments.recover_transfer': { transferId: string };
+  'payments.cancel': { paymentId: string };
+  /** Tell people about money: holds, outcomes, failures (screens 4.6 and 4.7). */
+  'notifications.payment': { participationId: string; notice: PaymentNotice };
 }
+
+export const PAYMENT_NOTICES = [
+  'hold_failed',
+  'hold_fix_expired',
+  'happening',
+  'not_happening',
+  'capture_failed',
+  'capture_failed_host',
+  'refunded',
+  'waitlist_offer',
+  'waitlist_offer_expired',
+] as const;
+export type PaymentNotice = (typeof PAYMENT_NOTICES)[number];
 
 export type OutboxMessageType = keyof OutboxMessages;
 
@@ -112,6 +138,13 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'notifications.warning': z.object({ userId: id }),
   'identity.user_deleted': z.object({ userId: id, cognitoUsername: z.string().min(1) }),
   'payments.webhook_received': z.object({ inboxId: id }),
+  'payments.job_due': z.object({ jobId: id }),
+  'payments.place_hold': z.object({ paymentId: id }),
+  'payments.capture': z.object({ paymentId: id }),
+  'payments.cancel': z.object({ paymentId: id }),
+  'payments.refund': z.object({ refundId: id }),
+  'payments.recover_transfer': z.object({ transferId: id }),
+  'notifications.payment': z.object({ participationId: id, notice: z.enum(PAYMENT_NOTICES) }),
 };
 
 const envelopeShape = z.object({

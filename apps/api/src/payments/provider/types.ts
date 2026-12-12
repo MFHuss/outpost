@@ -122,6 +122,24 @@ export interface ProviderEvent {
   object: Record<string, unknown>;
 }
 
+/**
+ * The provider could not say what happened to a request: another request with
+ * the same idempotency key is still in progress (two copies of one queue
+ * message, say), or the key's earlier request cannot be replayed. The first
+ * request may well have taken effect, so this is never a refusal. It is
+ * deliberately not a `ProviderError`: callers let it through, and the queue
+ * retries the message later under the same key, which then replays the
+ * provider's real answer.
+ */
+export class ProviderUnknownOutcome extends Error {
+  readonly code = 'idempotency_key_in_use';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProviderUnknownOutcome';
+  }
+}
+
 /** A failure the provider reported about the request itself, not a crash or timeout. */
 export class ProviderError extends Error {
   constructor(
@@ -179,6 +197,12 @@ export interface PaymentProvider {
     },
     idempotencyKey: string,
   ): Promise<TransferResult>;
+  /**
+   * The transfer made for one of our transfer rows (`metadata.transfer_id`), or
+   * null when no call for it reached the provider. Settles a transfer whose
+   * result was never recorded without sending it again.
+   */
+  findTransfer(transferGroup: string, transferId: string): Promise<TransferResult | null>;
   /** Takes back part or all of a transfer (a host cancelled after an early payout). */
   reverseTransfer(
     transferId: string,

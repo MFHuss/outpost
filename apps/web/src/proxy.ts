@@ -30,6 +30,7 @@ export async function proxy(request: NextRequest) {
     mediaOrigins: process.env.MEDIA_ORIGIN,
     uploadOrigins: process.env.UPLOAD_ORIGIN,
     mapStyleUrl: process.env.NEXT_PUBLIC_MAP_STYLE_URL,
+    stripe: !!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim(),
   });
 
   const secured = (response: NextResponse) => {
