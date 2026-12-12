@@ -830,6 +830,91 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       });
       expect((await part(event.id, waiter.id)).offerExpiresAt).not.toBeNull();
     });
+
+    // Follow-up to #51: the tests above run go/no-go early, so `goNoGoAt` is
+    // still ahead. These put it in the past, as in production.
+    describe('after the go/no-go time', () => {
+      const pastGoNoGo = (eventId: string) =>
+        h.prisma.event.update({
+          where: { id: eventId },
+          data: { goNoGoAt: new Date(Date.now() - HOUR) },
+        });
+
+      it('a confirmed event: a failed 3-D Secure step leaves a fix window that is still open and works', async () => {
+        const { event, late, waiter, piId } = await lateJoinerWithWaiter('Rhea');
+        await pastGoNoGo(event.id);
+        h.fake.failAction(piId);
+        await h.deliverWebhooks();
+        // The app reads the state: "Update it by" a time still ahead, not the go/no-go time.
+        const { body } = await api()
+          .get(`/v1/events/${event.id}/payment/me`)
+          .set(late.auth)
+          .expect(200);
+        expect(body).toMatchObject({ status: 'going', paymentState: 'hold_failed' });
+        const by = new Date(body.holdFixBy).getTime();
+        expect(by).toBeGreaterThan(Date.now() + 4 * 60_000);
+        expect(by).toBeLessThanOrEqual(Date.now() + 5 * 60_000);
+        // And the fix it offers is accepted: a new charge on another card.
+        const card = await addCard(late, 'visa');
+        const { body: fixed } = await api()
+          .post(`/v1/events/${event.id}/payment/fix`)
+          .set(late.auth)
+          .send({ paymentMethodId: card.id })
+          .expect(200);
+        expect(fixed).toMatchObject({ status: 'going', paymentState: 'captured' });
+        expect((await part(event.id, waiter.id)).offerExpiresAt).toBeNull();
+      });
+
+      it('a confirmed event: a decline whose webhook and the job poller run before the request answers is still a 402', async () => {
+        const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 2 });
+        await join(await player('Sami First'), event.id).expect(200);
+        await runJob('pay_hold_window', event.id);
+        await runJob('pay_go_no_go', event.id);
+        await pastGoNoGo(event.id);
+        const late = await player('Sami', 'declined');
+        const createPayment = h.fake.createPayment.bind(h.fake);
+        h.fake.createPayment = async (...args: Parameters<typeof createPayment>) => {
+          h.fake.createPayment = createPayment;
+          try {
+            return await createPayment(...args);
+          } finally {
+            // Between the provider's answer and the API recording it: the
+            // failure webhook is recorded, then the job poller runs.
+            await h.deliverWebhooks();
+            await h.runJobs();
+          }
+        };
+        const res = await join(late, event.id).expect(402);
+        expect(res.body).toMatchObject({ code: 'card_declined' });
+        const row = await part(event.id, late.id);
+        expect(row).toMatchObject({ status: 'cancelled', paymentState: 'released' });
+        expect(await notices(row.id)).not.toContain('hold_fix_expired');
+        const ev = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
+        expect(ev.committedCount).toBe(1);
+      });
+
+      it('an open event whose go/no-go is due: a failed 3-D Secure step frees the spot at once', async () => {
+        const event = await paidEvent(await host(), 4 * DAY);
+        const a = await player('Tove', 'authentication_required');
+        const { body } = await join(a, event.id).expect(200);
+        expect(body).toMatchObject({ paymentState: 'hold_pending', action: expect.anything() });
+        // The go/no-go time has passed and its job has not run yet.
+        await pastGoNoGo(event.id);
+        const payment = (await part(event.id, a.id)).payments.at(-1)!;
+        h.fake.failAction(payment.providerPaymentIntentId!);
+        h.fake.takeEvents();
+        const { body: after } = await api()
+          .post(`/v1/payments/${payment.id}/refresh`)
+          .set(a.auth)
+          .expect(200);
+        expect(after).toMatchObject({ paymentState: 'released' });
+        expect(await part(event.id, a.id)).toMatchObject({
+          status: 'cancelled',
+          paymentState: 'released',
+          holdFixBy: null,
+        });
+      });
+    });
   });
 
   // Follow-up to #51: an on-session payment whose 3-D Secure step is never

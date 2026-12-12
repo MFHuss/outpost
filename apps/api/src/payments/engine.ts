@@ -32,11 +32,30 @@ export function captureMode(payment: Pick<Payment, 'idempotencyKey'>): 'manual' 
 const ON_SESSION_FIX_MS = 5 * 60_000;
 
 /**
+ * A "fix your card" deadline closer than this is not offered: the spot goes
+ * straight away instead. Twice the time a job may run early, so the
+ * `pay_hold_fix` job cannot release the spot between recording an on-session
+ * failure and the request's own answer (unless the request stalls for a
+ * minute between its two transactions).
+ */
+const FIX_WINDOW_MIN_MS = 2 * JOB_EARLY_MS;
+
+/**
  * How long an on-session payment waits for its 3-D Secure step before it counts
  * as abandoned (`actionTimedOut`), never past the event's start. Nothing else
  * would end it: no provider event arrives for a step that was never finished.
  */
 export const ACTION_TIMEOUT_MS = 15 * 60_000;
+
+/**
+ * Whether a "fix your card" deadline can still be offered: far enough ahead
+ * (`FIX_WINDOW_MIN_MS`), on an open event (before go/no-go), or on a confirmed
+ * one for an on-session payment (a new card is a new charge, `fixCard`).
+ */
+function usableWindow(event: { status: string }, fixBy: Date, now: Date, onSession: boolean) {
+  const open = event.status === 'open' || (onSession && event.status === 'confirmed');
+  return open && fixBy.getTime() > now.getTime() + FIX_WINDOW_MIN_MS;
+}
 
 /** The key prefix of a hold placed while the person is on the page (short notice, a new card). */
 const ON_SESSION_HOLD = 'hold_now:';
@@ -355,21 +374,23 @@ export class PaymentEngine {
         case 'failed':
           if (!stillIn || part.paymentState !== 'hold_pending') break;
           if (opts.offSession !== false && !placedOnSession(p)) {
-            await this.holdFailed(tx, part.id, p.event.goNoGoAt ?? now, now);
+            await this.holdFailed(tx, p, now, { onSession: false });
             break;
           }
           // Placed on-session, from the request's own answer, a webhook recorded
           // before it, a 3-D Secure step that failed later, or a refresh. The
           // spot must come free even if the request never finishes (review of
-          // #51): "fix your card" with a short deadline (the deadline already
-          // set, for a new card), and no notice, since the person was on the
-          // page. A request still running sees `hold_failed` and gives the spot
-          // back at once with its 402 (short notice), or keeps the deadline (a
-          // new card).
-          await this.holdFailed(tx, part.id, p.event.goNoGoAt ?? now, now, {
+          // #51), and there is no notice, since the person was on the page:
+          // "fix your card" with a short deadline (the deadline already set,
+          // for a new card); a request still running sees
+          // `hold_failed` and gives the spot back at once with its 402 (short
+          // notice), or keeps the deadline (a new card). On a confirmed event
+          // the deadline counts from now (go/no-go has passed); `holdFailed`
+          // releases the spot here instead when no usable window is left.
+          await this.holdFailed(tx, p, now, {
             fixBy: part.holdFixBy ?? undefined,
             maxMs: ON_SESSION_FIX_MS,
-            notice: false,
+            onSession: true,
           });
           break;
 
@@ -393,7 +414,7 @@ export class PaymentEngine {
             p.event.goNoGoAt &&
             p.event.goNoGoAt > now
           ) {
-            await this.holdFailed(tx, part.id, p.event.goNoGoAt, now);
+            await this.holdFailed(tx, p, now, { onSession: false });
           }
           break;
 
@@ -478,13 +499,8 @@ export class PaymentEngine {
   private async abandoned(tx: Tx, p: LockedPayment, now: Date) {
     const part = p.participation;
     const fixBy = part.holdFixBy;
-    if (
-      p.event.status === 'open' &&
-      p.event.goNoGoAt &&
-      fixBy &&
-      fixBy.getTime() > now.getTime() + JOB_EARLY_MS
-    ) {
-      await this.holdFailed(tx, part.id, p.event.goNoGoAt, now, { fixBy, notice: false });
+    if (fixBy && usableWindow(p.event, fixBy, now, true)) {
+      await this.holdFailed(tx, p, now, { fixBy, onSession: true });
       return;
     }
     await this.releaseSpot(tx, part.id, p.eventId, 'hold_fix_expired');
@@ -558,23 +574,45 @@ export class PaymentEngine {
     return expected;
   }
 
-  /** Screen 4.7: the spot is kept until the deadline, then released. */
+  /**
+   * Screen 4.7: the spot is kept until the deadline, then released.
+   * - Before go/no-go the deadline is never past it (`holdFixDeadline`).
+   * - On a confirmed event go/no-go has passed, so an on-session failure (a
+   *   late joiner or a waitlist offer) counts its short deadline from now,
+   *   never past the start: a new card is a new charge (`fixCard`). Capping it
+   *   at go/no-go, as before, wrote a deadline already past.
+   * - A window that cannot be used (a deadline already past or about to be:
+   *   go/no-go or the start is due) is not offered: the spot goes now. So the
+   *   person is never shown "Update it by" a time they cannot meet, `fixCard`
+   *   never answers `fix_window_closed` for a state just written, and no job
+   *   releases the spot before a request still running gives its answer.
+   * Notices go only to someone who was not on the page: "fix your card" when
+   * the spot is kept, "spot released" when it goes.
+   */
   private async holdFailed(
     tx: Tx,
-    participationId: string,
-    goNoGo: Date,
+    p: LockedPayment,
     now: Date,
-    opts: { fixBy?: Date; maxMs?: number; notice?: boolean } = {},
+    opts: { fixBy?: Date; maxMs?: number; onSession: boolean },
   ) {
-    const holdFixBy = opts.fixBy ?? holdFixDeadline(goNoGo, now, opts.maxMs);
+    const part = p.participation;
+    const holdFixBy =
+      opts.fixBy ??
+      (p.event.status === 'open'
+        ? holdFixDeadline(p.event.goNoGoAt ?? now, now, opts.maxMs)
+        : holdFixDeadline(p.event.startsAt, now, opts.maxMs));
+    if (!usableWindow(p.event, holdFixBy, now, opts.onSession)) {
+      await this.releaseSpot(tx, part.id, p.eventId, opts.onSession ? null : 'hold_fix_expired');
+      return;
+    }
     await tx.participation.update({
-      where: { id: participationId },
+      where: { id: part.id },
       data: { paymentState: 'hold_failed', holdFixBy },
     });
-    await this.jobs.schedule(tx, 'pay_hold_fix', participationId, holdFixBy, {
-      payload: { participationId },
+    await this.jobs.schedule(tx, 'pay_hold_fix', part.id, holdFixBy, {
+      payload: { participationId: part.id },
     });
-    if (opts.notice !== false) await this.notice(tx, participationId, 'hold_failed');
+    if (!opts.onSession) await this.notice(tx, part.id, 'hold_failed');
   }
 
   /** Reads the PaymentIntent again (after 3-D Secure in the browser, or when a webhook is late). */
