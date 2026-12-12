@@ -95,14 +95,12 @@ function useRefreshPaid(eventId: string, slug: string) {
 /** Commit, fix a card, finish 3-D Secure, or give the spot up. */
 export function usePaidActions(eventId: string, slug: string) {
   const refresh = useRefreshPaid(eventId, slug);
-  // The API's join body takes `paymentMethodId` (validation's joinEventSchema), but the
-  // OpenAPI document's JoinEventDto leaves it out. The web passes it the same way.
   const commit = useMutation({
     mutationFn: (v: { paymentMethodId?: string; invite?: string }) =>
       unwrap(
         api.POST('/v1/events/{id}/participation', {
           params: { path: { id: eventId } },
-          body: v as { invite?: string },
+          body: v,
         }),
       ),
     onSettled: refresh,
