@@ -112,15 +112,17 @@ describe('share links', () => {
     expect(link).toBe(
       "https://t.me/share/url?url=https%3A%2F%2Foutpost.example%2Fe%2Ftrivia-k3m9qa&text=Trivia%20%26%20wings%20at%20Ship%20%232%2C%20Fahad's%20pick",
     );
-    const parsed = new URL(link);
-    expect(parsed.searchParams.get('url')).toBe(url);
-    expect(parsed.searchParams.get('text')).toBe(text);
+    const [, query] = link.split('?');
+    const params = Object.fromEntries(
+      query!.split('&').map((kv) => kv.split('=').map(decodeURIComponent) as [string, string]),
+    );
+    expect(params).toEqual({ url, text });
   });
 
   it('puts the text and the link in one WhatsApp message', () => {
-    const parsed = new URL(whatsAppShareUrl(text, url));
-    expect(parsed.host).toBe('wa.me');
-    expect(parsed.searchParams.get('text')).toBe(`${text} ${url}`);
+    const link = whatsAppShareUrl(text, url);
+    expect(link.startsWith('https://wa.me/?text=')).toBe(true);
+    expect(decodeURIComponent(link.slice('https://wa.me/?text='.length))).toBe(`${text} ${url}`);
   });
 
   it('"Share this week" keeps three events at most and stays under the limit', () => {
