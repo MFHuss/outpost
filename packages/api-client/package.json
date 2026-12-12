@@ -28,7 +28,7 @@
     "@outpost/config": "workspace:*",
     "eslint": "^9",
     "openapi-typescript": "^7.13.0",
-    "@tanstack/react-query": "^5.104.0"
+    "@tanstack/react-query": "^5.108.7"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5",
