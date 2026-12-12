@@ -18,7 +18,7 @@ The iOS and Android app lives in `apps/mobile` (package `@outpost/mobile`). It f
 | Auth | `expo-auth-session` (code flow with PKCE) and `expo-secure-store` |
 | Payments | `@stripe/stripe-react-native` 0.64.0 (the version Expo SDK 57 pins), loaded on demand; see [Paid events](#paid-events-m3b) |
 | Device features | `expo-notifications`, `expo-location` (on tap only), `expo-calendar` (system form), `@react-native-community/datetimepicker` |
-| Tests | Vitest for the pure helpers in `src/lib` (71 tests as of 2026-12-11) |
+| Tests | Vitest for the pure helpers in `src/lib` (87 tests as of 2026-12-11) |
 
 ## Running it
 

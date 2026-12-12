@@ -155,6 +155,12 @@ describe('socialState', () => {
       viewer: { role: 'none', participationStatus: 'declined' },
     });
     expect(socialState(declined, true, now).wasThere).toBe(false);
+    // A paid event stays "there" after the host is paid out.
+    const paidOut = event({
+      status: 'paid_out',
+      viewer: { role: 'none', participationStatus: 'attended' },
+    });
+    expect(socialState(paidOut, true, now).wasThere).toBe(true);
   });
 
   it('going quietly is for guests who are in, before it ends', () => {

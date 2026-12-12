@@ -164,6 +164,10 @@ describe('paidSpotsMode', () => {
     );
   });
 
+  it('does not say more are needed on a confirmed event that dropped below the minimum', () => {
+    expect(paidSpotsMode({ status: 'confirmed', price, spots })).toBe('free');
+  });
+
   it('leaves free events alone', () => {
     expect(paidSpotsMode({ status: 'open', price: null, spots })).toBe('free');
   });

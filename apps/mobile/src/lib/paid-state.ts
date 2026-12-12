@@ -114,6 +114,9 @@ export function cancelCopy(
  */
 export function paidSpotsMode(event: Summary): 'threshold' | 'free' {
   if (!event.price) return 'free';
-  if (event.status === 'confirmed') return 'threshold';
-  return event.status === 'open' && event.spots.taken < event.spots.min ? 'threshold' : 'free';
+  const met = event.spots.taken >= event.spots.min;
+  // After go/no-go someone can give a spot up, leaving fewer than the minimum on a confirmed
+  // event; the bar must not say more are needed then.
+  if (event.status === 'confirmed') return met ? 'threshold' : 'free';
+  return event.status === 'open' && !met ? 'threshold' : 'free';
 }
