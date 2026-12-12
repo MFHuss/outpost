@@ -3,6 +3,7 @@
 - **Status:** Proposed (2026-12-11)
 - **Date:** 2026-12-11
 - **Refines:** [ADR 0014](0014-host-payout-timing.md), [payments.md](../architecture/payments.md#payout-timing)
+- **Refined by:** [ADR 0048](0048-transfer-outcome-unknown-and-sweeper.md) (2026-12-12): the `sending` and `reversing` states, reversals capped at the open debt under the host's lock, and the transfer sweeper. Where the two differ on settling an unsent transfer or a reversal, 0048 applies.
 
 ## Context
 

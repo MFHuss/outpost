@@ -4,6 +4,8 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  HttpException,
+  HttpStatus,
   Module,
   NotFoundException,
   Post,
@@ -15,6 +17,7 @@ import { Test } from '@nestjs/testing';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule, Logger, PinoLogger } from 'nestjs-pino';
 import { Writable } from 'node:stream';
+import pino from 'pino';
 import request from 'supertest';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { Public } from '../auth/decorators.js';
@@ -95,6 +98,128 @@ describe('redaction helpers (SOC-APP-09)', () => {
     const out = JSON.stringify(serializeErr(error));
     expect(out).not.toContain('a@b.ca');
     expect(out).toContain('Unique constraint failed');
+  });
+
+  // Review of #49: a Stripe SDK error carries the raw response and the objects
+  // it names (field names as in stripe-node; UNVERIFIED against every error type).
+  class StripeCardError extends Error {}
+  const stripeLike = () => {
+    const error = new StripeCardError('Your card was declined.');
+    Object.assign(error, {
+      type: 'StripeCardError',
+      code: 'card_declined',
+      decline_code: 'insufficient_funds',
+      requestId: 'req_123',
+      statusCode: 402,
+      raw: {
+        message: 'Your card was declined.',
+        payment_method: { billing_details: { name: 'Avery Lam' } },
+      },
+      payment_method: {
+        id: 'pm_1',
+        card: { last4: '9995' },
+        billing_details: { name: 'Avery Lam' },
+      },
+      payment_intent: {
+        id: 'pi_1',
+        last_payment_error: { payment_method: { card: { last4: '9995' } } },
+      },
+      headers: { 'request-id': 'req_123' },
+      cause: Object.assign(new Error('inner'), { raw: { billing_details: { name: 'Avery Lam' } } }),
+    });
+    return error;
+  };
+
+  it("drops a provider error's nested objects and keeps what identifies it", () => {
+    for (const input of [stripeLike(), pino.stdSerializers.err(stripeLike())]) {
+      const out = serializeErr(input) as Record<string, unknown>;
+      const json = JSON.stringify(out);
+      expect(json).not.toContain('Avery Lam');
+      expect(json).not.toContain('9995');
+      for (const key of ['raw', 'payment_method', 'payment_intent', 'headers']) {
+        expect(out).not.toHaveProperty(key);
+      }
+      expect(out).toMatchObject({
+        type: 'StripeCardError',
+        code: 'card_declined',
+        decline_code: 'insufficient_funds',
+        requestId: 'req_123',
+        statusCode: 402,
+        message: expect.stringContaining('Your card was declined.'),
+      });
+    }
+  });
+
+  // Review of #51: the ids operators look a payment up by, and our own error code.
+  it("keeps a Stripe error's PaymentIntent and SetupIntent ids as flat fields", () => {
+    const setup = Object.assign(new StripeCardError('declined'), {
+      setup_intent: { id: 'seti_1', payment_method: { card: { last4: '9995' } } },
+    });
+    for (const input of [stripeLike(), pino.stdSerializers.err(stripeLike())]) {
+      expect(serializeErr(input)).toMatchObject({ payment_intent_id: 'pi_1' });
+    }
+    const out = serializeErr(setup) as Record<string, unknown>;
+    expect(out).toMatchObject({ setup_intent_id: 'seti_1' });
+    expect(out).not.toHaveProperty('setup_intent');
+    expect(JSON.stringify(out)).not.toContain('9995');
+  });
+
+  it("keeps an HTTP exception's own error code, not its body", () => {
+    const error = new HttpException(
+      { code: 'card_declined', reason: 'insufficient_funds', email: 'a@b.ca' },
+      HttpStatus.PAYMENT_REQUIRED,
+    );
+    for (const input of [error, pino.stdSerializers.err(error)]) {
+      const out = serializeErr(input) as Record<string, unknown>;
+      expect(out).toMatchObject({ code: 'card_declined', status: 402 });
+      expect(out).not.toHaveProperty('response');
+      expect(JSON.stringify(out)).not.toContain('a@b.ca');
+    }
+  });
+
+  it('serializes a cause by the same rules: a wrapped Prisma error is cut down', () => {
+    const prisma = new Error(
+      'Invalid `prisma.user.create()` invocation:\n\n{ data: { email: "a@b.ca", name: "Avery Lam" } }\n\nUnique constraint failed on the fields: (`email`)',
+    );
+    prisma.name = 'PrismaClientKnownRequestError';
+    Object.assign(prisma, { code: 'P2002', meta: { target: ['email'] } });
+    const wrapped = new Error('Join failed', { cause: prisma });
+    for (const input of [wrapped, pino.stdSerializers.err(wrapped)]) {
+      const out = serializeErr(input) as Record<string, unknown>;
+      const json = JSON.stringify(out);
+      expect(json).not.toContain('a@b.ca');
+      expect(json).not.toContain('Avery Lam');
+      expect(out.message).toBe('Join failed');
+      expect(out.cause).toMatchObject({
+        code: 'P2002',
+        message: expect.stringContaining('Unique constraint failed'),
+      });
+    }
+  });
+
+  it('keeps only the allowed plain fields of a cause that is not an Error', () => {
+    const plain = { code: 'E_SEND', email: 'a@b.ca', recipient: 'Avery Lam', attempt: 2 };
+    for (const error of [
+      new Error('Send failed', { cause: plain }),
+      Object.assign(new Error('Send failed'), { cause: plain }),
+    ]) {
+      for (const input of [error, pino.stdSerializers.err(error)]) {
+        const out = serializeErr(input) as Record<string, unknown>;
+        expect(out.cause).toEqual({ code: 'E_SEND' });
+        expect(JSON.stringify(out)).not.toMatch(/a@b\.ca|Avery Lam/);
+      }
+    }
+  });
+
+  // Second review of #51: pnpm paths in stack frames look like email addresses.
+  it('scrubs emails from the message lines of a stack, not from its frames', () => {
+    const frame =
+      '    at run (/w/node_modules/.pnpm/vitest@5.0.2_@types+node@22.1.0_jsdom@26.1.0/node_modules/vitest/dist/index.js:10:5)';
+    const error = new Error('No user person@example.ca');
+    error.stack = `Error: No user person@example.ca\n${frame}`;
+    const out = serializeErr(error) as { stack: string; message: string };
+    expect(out.stack).toBe(`Error: No user [email]\n${frame}`);
+    expect(out.message).toBe('No user [email]');
   });
 
   it('covers the personal fields at several depths', () => {

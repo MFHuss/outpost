@@ -140,7 +140,9 @@ export class PaidCommit {
       },
     });
     if (!chargeNow && !holdNow) return { paid: true, status: 'going', paymentState: 'committed' };
-    const payment = await this.engine.newPayment(tx, p, chargeNow ? 'automatic' : 'manual');
+    const payment = await this.engine.newPayment(tx, p, chargeNow ? 'automatic' : 'manual', {
+      onSession: true,
+    });
     return { paid: true, status: 'going', paymentState: 'hold_pending', placeNow: payment.id };
   }
 
@@ -175,14 +177,17 @@ export class PaidCommit {
     if (payment.status === 'failed') {
       // Checked again under the lock: a `failed` row can still become `captured`
       // (the provider's webhook reports the charge went through after all), and
-      // then the person keeps the spot they paid for.
+      // then the person keeps the spot they paid for. A failure webhook recorded
+      // first moves an on-session row to `hold_failed` with a short deadline and
+      // no notice (review of #51); this is the same decline, and the person is
+      // here, so the spot goes back now (review of #49).
       const released = await this.prisma.$transaction(async (tx) => {
         const p = await this.engine.lockPayment(tx, payment.id);
         const declined =
           p.status === 'failed' &&
           p.current &&
           p.participation.status === 'going' &&
-          p.participation.paymentState === 'hold_pending';
+          ['hold_pending', 'hold_failed'].includes(p.participation.paymentState ?? '');
         if (!declined) return false;
         await this.engine.release(tx, payment.participationId, { freeSpot: true });
         await this.engine.spotOpened(tx, payment.eventId);
@@ -240,7 +245,7 @@ export class PaidCommit {
         data: { paymentMethodId: card.id, paymentState: 'hold_pending' },
       });
       const mode = part.event.status === 'confirmed' ? 'automatic' : 'manual';
-      return (await this.engine.newPayment(tx, updated, mode)).id;
+      return (await this.engine.newPayment(tx, updated, mode, { onSession: true })).id;
     });
     const payment = await this.engine.execute(paymentId, { offSession: false });
     if (payment?.status === 'failed') {

@@ -123,6 +123,9 @@ Built while Fahad is travelling, so each open item below was built on the propos
   - no sweeper for dead-lettered `pending` transfers;
   - deleting or suspending a host with many paid events runs in one transaction with a 5 second timeout;
   - owner question: does a suspended host still receive the final payout for events already under way or completed? (Today: yes.)
+  - (added 2026-12-12, review of #51) a `sending` transfer dropped as `failed` because Stripe's list did not show it within 15 minutes is never asked about again; needs a way to tell such rows apart (a column), see the open item in [ADR 0048](adr/0048-transfer-outcome-unknown-and-sweeper.md#consequences);
+  - (resolved 2026-12-12, second review of #51) an on-session decline whose request dies before giving the spot back: the spot now goes to "fix your card" with a 5 minute deadline whenever an on-session payment fails, so `pay_hold_fix` frees it;
+  - (added 2026-12-12, review of #51) a final payout that waited 24 times for its early transfer logs `payout_final_blocked`; the sweeper books it again once it settles the early row, so a person is needed only if the sweeper cannot settle it.
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)
