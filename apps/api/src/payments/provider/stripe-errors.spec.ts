@@ -30,15 +30,42 @@ describe('mapStripeError', () => {
 
   // Review of 2026-12-11, finding C: two copies of one capture or transfer
   // message at once. The loser must not record a failure for money that moved.
-  it('a key still in use is an unknown outcome, never a refusal', () => {
-    const e = mapStripeError(
-      new Stripe.errors.StripeIdempotencyError({
-        type: 'idempotency_error',
-        message: 'There is currently another in-progress request using this Idempotent Key.',
+  // Which form Stripe sends is UNVERIFIED, so every form counts.
+  const IN_USE = 'There is currently another in-progress request using this Idempotent Key.';
+  it.each([
+    [
+      'a 409 (stripe-node retries it, then throws StripeAPIError)',
+      new Stripe.errors.StripeAPIError({
+        type: 'api_error',
+        message: IN_USE,
+        statusCode: 409,
+      } as ConstructorParameters<typeof Stripe.errors.StripeAPIError>[0]),
+    ],
+    [
+      'the code idempotency_key_in_use on an invalid request',
+      new Stripe.errors.StripeInvalidRequestError({
+        type: 'invalid_request_error',
+        message: IN_USE,
+        code: 'idempotency_key_in_use',
       }),
-    );
+    ],
+    [
+      'an idempotency error',
+      new Stripe.errors.StripeIdempotencyError({ type: 'idempotency_error', message: IN_USE }),
+    ],
+  ])('a key still in use is an unknown outcome, never a refusal: %s', (_, raw) => {
+    const e = mapStripeError(raw);
     expect(e).toBeInstanceOf(ProviderUnknownOutcome);
     expect(e).not.toBeInstanceOf(ProviderError);
+  });
+
+  it('another 5xx is left for the caller to retry', () => {
+    const raw = new Stripe.errors.StripeAPIError({
+      type: 'api_error',
+      message: 'Internal error',
+      statusCode: 500,
+    } as ConstructorParameters<typeof Stripe.errors.StripeAPIError>[0]);
+    expect(mapStripeError(raw)).toBe(raw);
   });
 
   it('leaves connection errors for the caller to retry', () => {
@@ -51,10 +78,12 @@ describe('mapStripeError', () => {
 
   it('a capture that meets a key in use rejects as unknown, not as a ProviderError', async () => {
     const provider = new StripePaymentProvider('sk_test_x', 'whsec_x');
-    const inUse = new Stripe.errors.StripeIdempotencyError({
-      type: 'idempotency_error',
-      message: 'There is currently another in-progress request using this Idempotent Key.',
-    });
+    // What stripe-node 23 throws after its own retries of a 409.
+    const inUse = new Stripe.errors.StripeAPIError({
+      type: 'api_error',
+      message: IN_USE,
+      statusCode: 409,
+    } as ConstructorParameters<typeof Stripe.errors.StripeAPIError>[0]);
     (provider as unknown as { stripe: unknown }).stripe = {
       paymentIntents: { capture: () => Promise.reject(inUse) },
     };
