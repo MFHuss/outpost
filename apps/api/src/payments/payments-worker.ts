@@ -69,6 +69,15 @@ export class PaymentsWorker {
   async jobDue(jobId: string) {
     const job = await this.prisma.scheduledJob.findUnique({ where: { id: jobId } });
     if (!job) return;
+    // Cancelled, or booked again for later since this message was sent (a
+    // redelivered message would otherwise run it early, with the new payload).
+    if (
+      job.status === 'cancelled' ||
+      (job.status === 'scheduled' && job.runAt.getTime() > Date.now() + 60_000)
+    ) {
+      this.logger.info({ jobId, kind: job.kind, status: job.status }, 'Payment job not due');
+      return;
+    }
     const handler = this.jobHandlers.get(job.kind as PaymentJobKind);
     if (!handler) {
       this.logger.warn({ jobId, kind: job.kind }, 'No handler for payment job');

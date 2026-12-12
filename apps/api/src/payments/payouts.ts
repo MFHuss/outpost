@@ -67,7 +67,8 @@ export const TRANSFER_STALE_MS = 15 * 60_000;
  * sweeper to settle it (within about `TRANSFER_STALE_MS` plus one hourly
  * sweep), trying again every `FINAL_WAIT_MS`, at most `FINAL_WAITS` times.
  * Past that, the early row is stuck for a reason the sweeper cannot fix (the
- * provider keeps failing), and a person has to look: `payout_final_blocked`.
+ * provider keeps failing): `payout_final_blocked`. When the sweeper settles the
+ * row later, it books the final job again (`bookStrandedFinal`).
  */
 const FINAL_WAIT_MS = 3_600_000;
 export const FINAL_WAITS = 24;
@@ -542,6 +543,11 @@ export class Payouts {
         });
         // Settled meanwhile (by the cancel's `recover` or the sweeper, which sends it itself).
         if (row.status !== 'sending') return { go: 'done' as const };
+        // Changed since it was read: calling with the old key or amount would be wrong.
+        // The job's retry reads it again.
+        if (row.idempotencyKey !== t.idempotencyKey || row.amountCents !== t.amountCents) {
+          throw new Error(`Transfer ${t.id} changed while it was being sent`);
+        }
         if (!PAYABLE.includes(row.event.status)) {
           return { go: 'stopped' as const, eventStatus: row.event.status };
         }
@@ -856,9 +862,35 @@ export class Payouts {
         });
         return count === 0;
       });
-      if (settled) return;
+      if (!settled) await this.send(t.id);
+    } else {
+      await this.send(t.id);
     }
-    await this.send(t.id);
+    if (t.part === 'early') await this.bookStrandedFinal(t.eventId);
+  }
+
+  /**
+   * After the sweeper settles an early transfer: a completed event with no final
+   * transfer and no final job booked has a final payout nobody will run (it
+   * gave up waiting for this row, `payout_final_blocked`). Booked now.
+   */
+  private async bookStrandedFinal(eventId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
+      const event = await tx.event.findUniqueOrThrow({ where: { id: eventId } });
+      if (event.status !== 'completed') return;
+      const rows = await tx.transfer.findMany({ where: { eventId } });
+      const early = rows.find((r) => r.part === 'early');
+      if (!early || IN_FLIGHT.includes(early.status) || rows.some((r) => r.part === 'final')) {
+        return;
+      }
+      const job = await tx.scheduledJob.findUnique({
+        where: { scheduleName: `pay_payout_final-${eventId}` },
+      });
+      if (job?.status === 'scheduled') return;
+      this.logger.warn({ eventId }, 'payout_final_booked_by_sweep');
+      await this.jobs.schedule(tx, 'pay_payout_final', eventId, new Date(), { eventId });
+    });
   }
 
   /**

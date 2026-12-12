@@ -681,6 +681,14 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     expect(booked).toMatchObject({ status: 'scheduled', payload: { earlyWaits: 1 } });
     expect(booked!.runAt.getTime()).toBeGreaterThan(Date.now() + 50 * 60_000);
     expect((await transfers(event.id)).map((t) => t.part)).toEqual(['early']);
+    // A redelivered copy of the message that ran it finds it booked for later
+    // and does nothing, so it cannot use up the waits (second review of #51).
+    const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
+    await (await h.worker.resolve(PaymentsWorker)).jobDue(booked!.id);
+    expect(await job('pay_payout_final', event.id)).toMatchObject({
+      status: 'scheduled',
+      payload: { earlyWaits: 1 },
+    });
 
     // Bounded: once it has waited FINAL_WAITS times it stops and logs an error.
     const { FINAL_WAITS } = await import('../src/payments/payouts.js');
@@ -691,11 +699,14 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     await runJob('pay_payout_final', event.id);
     expect(await job('pay_payout_final', event.id)).toMatchObject({ status: 'done' });
 
-    // The sweeper settles the early row; the final job, booked again by a person, pays the rest.
+    // The event ends. The sweeper settles the early row and, since nothing
+    // would run the final payout now, books it again; it pays the rest.
+    await h.prisma.event.update({ where: { id: event.id }, data: { status: 'completed' } });
     await age(event.id);
     await sweep();
     expect(await transfers(event.id)).toMatchObject([{ part: 'early', status: 'paid' }]);
-    await payouts.final(event.id);
+    expect(await job('pay_payout_final', event.id)).toMatchObject({ status: 'scheduled' });
+    await runJob('pay_payout_final', event.id);
     expect(await transfers(event.id)).toMatchObject([
       { part: 'early', status: 'paid', amountCents: 1500 },
       { part: 'final', status: 'paid', amountCents: 1500 },
@@ -704,6 +715,31 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     expect((await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } })).status).toBe(
       'paid_out',
     );
+  });
+
+  it('a retried send whose row changed while it asked the provider does not call it with the old amount', async () => {
+    const hostP = await host('Kiri');
+    await trust(hostP);
+    const event = await confirmedEvent(hostP);
+    const payouts = await h.worker.resolve(Payouts);
+    const acct = (await accountOf(hostP)).providerAccountId;
+    h.fake.failNext('createTransfer', new Error('socket hang up') as never);
+    await expect(payouts.early(event.id)).rejects.toThrow('socket hang up');
+    const [row] = await transfers(event.id);
+    // While the retry asks the provider, the row's amount changes (second review of #51).
+    const provider = h.worker.get<typeof h.fake>(PAYMENT_PROVIDER);
+    const findTransfer = provider.findTransfer.bind(provider);
+    provider.findTransfer = async (...args: Parameters<typeof findTransfer>) => {
+      provider.findTransfer = findTransfer;
+      await h.prisma.transfer.update({ where: { id: row!.id }, data: { amountCents: 1200 } });
+      return findTransfer(...args);
+    };
+    await expect(payouts.early(event.id)).rejects.toThrow('changed while it was being sent');
+    expect(h.fake.transfersTo(acct)).toHaveLength(0);
+    // The job's retry reads it again and sends what the row now says.
+    await payouts.early(event.id);
+    expect(h.fake.transfersTo(acct).map((t) => t.amountCents)).toEqual([1200]);
+    expect(await transfers(event.id)).toMatchObject([{ status: 'paid', amountCents: 1200 }]);
   });
 
   it('the sweeper settles transfers whose messages were lost, asking the provider first', async () => {
