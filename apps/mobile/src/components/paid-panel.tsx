@@ -6,7 +6,7 @@ import { StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { errorKey } from '@/lib/api';
-import { config } from '@/lib/config';
+import { config as appConfig } from '@/lib/config';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
 import {
@@ -173,7 +173,7 @@ export function PaidPanel({
   const view = commitView({ eventStatus: event.status, mine, price, spots: event.spots });
   const amountCents = view.amountCents;
   const amount = money(amountCents, price.currency);
-  const webUrl = webEventUrl(config.webUrl, event, invite);
+  const webUrl = webEventUrl(appConfig.webUrl, event, invite);
   // The API is on Stripe but this build has no publishable key: no card can be taken or checked.
   const cannotPay = mode.kind === 'off';
   const kind = paidKind({ eventStatus: event.status, joinable, mine });
