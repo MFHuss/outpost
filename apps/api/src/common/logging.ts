@@ -157,6 +157,21 @@ export function scrubEmails(text: string): string {
   return text.replace(EMAIL_IN_TEXT, '[email]');
 }
 
+/** A stack frame line (`    at fn (/path/file.js:1:2)`): code locations, never personal data. */
+const STACK_FRAME = /^\s+at\s/;
+
+/**
+ * Blanks email-like strings in a stack's message lines only. Frames are left
+ * alone: pnpm's paths (`.pnpm/vitest@5.0.2_@types+node@22.1.0/...`) look
+ * like addresses to the email pattern.
+ */
+export function scrubStack(stack: string): string {
+  return stack
+    .split('\n')
+    .map((line) => (STACK_FRAME.test(line) ? line : scrubEmails(line)))
+    .join('\n');
+}
+
 /** Removes what must not be logged from a request URL: the query string and path tokens. */
 export function sanitizeUrl(url: string | undefined): string | undefined {
   if (!url) return url;
@@ -295,7 +310,7 @@ export function serializeErr(err: unknown, depth = 0): unknown {
   }
   // Provider errors (SES, Expo, S3) can name the recipient or the object.
   if (typeof out.message === 'string') out.message = scrubEmails(out.message);
-  if (typeof out.stack === 'string') out.stack = scrubEmails(out.stack);
+  if (typeof out.stack === 'string') out.stack = scrubStack(out.stack);
   return out;
 }
 

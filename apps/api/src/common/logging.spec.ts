@@ -210,6 +210,17 @@ describe('redaction helpers (SOC-APP-09)', () => {
     }
   });
 
+  // Second review of #51: pnpm paths in stack frames look like email addresses.
+  it('scrubs emails from the message lines of a stack, not from its frames', () => {
+    const frame =
+      '    at run (/w/node_modules/.pnpm/vitest@5.0.2_@types+node@22.1.0_jsdom@26.1.0/node_modules/vitest/dist/index.js:10:5)';
+    const error = new Error('No user person@example.ca');
+    error.stack = `Error: No user person@example.ca\n${frame}`;
+    const out = serializeErr(error) as { stack: string; message: string };
+    expect(out.stack).toBe(`Error: No user [email]\n${frame}`);
+    expect(out.message).toBe('No user [email]');
+  });
+
   it('covers the personal fields at several depths', () => {
     for (const key of ['email', 'dateOfBirth', 'address', 'token', 'invite']) {
       expect(REDACT_PATHS).toContain(key);
