@@ -404,6 +404,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/events/{id}/chat-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["EventsController_setChatLink"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/events/{id}/manage": {
         parameters: {
             query?: never;
@@ -1822,6 +1838,8 @@ export interface components {
             attendanceVisibility: "friends" | "quiet" | "public" | null;
             /** Format: uuid */
             seriesId?: string | null;
+            /** @description The after-event group chat link (ADR 0047). Null unless the viewer is a host, or attended and the event has ended. */
+            chatLink: string | null;
             /** @enum {string} */
             repeat: "none" | "weekly" | "biweekly";
         };
@@ -1865,6 +1883,11 @@ export interface components {
             /** Format: uuid */
             coverMediaId?: string | null;
             guestsCanInvite?: boolean;
+            /**
+             * @description After-event group chat link (ADR 0047): https on a WhatsApp, Discord, Telegram or Signal invite host. Empty or null clears it.
+             * @example https://chat.whatsapp.com/Fk3Lq9ZpX2r8
+             */
+            chatLink?: string | null;
         };
         EventUpdateDto: {
             title?: string;
@@ -1887,9 +1910,17 @@ export interface components {
             /** Format: uuid */
             coverMediaId?: string | null;
             guestsCanInvite?: boolean;
+            chatLink?: string | null;
         };
         CancelEventDto: {
             reason?: string;
+        };
+        EventChatLinkDto: {
+            /**
+             * @description After-event group chat link (ADR 0047): https on a WhatsApp, Discord, Telegram or Signal invite host. Empty or null clears it.
+             * @example https://chat.whatsapp.com/Fk3Lq9ZpX2r8
+             */
+            chatLink: string | null;
         };
         JoinRequestDto: {
             /** Format: uuid */
@@ -3112,6 +3143,31 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDetailDto"];
+                };
+            };
+        };
+    };
+    EventsController_setChatLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventChatLinkDto"];
+            };
+        };
         responses: {
             200: {
                 headers: {

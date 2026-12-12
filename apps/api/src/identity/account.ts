@@ -173,6 +173,11 @@ export class AccountService {
 
       // Private addresses go for every event they hosted, past ones included (ADR 0019).
       await tx.eventPrivatePlace.deleteMany({ where: { event: { hostUserId: user.id } } });
+      // So do their after-event chat links (ADR 0047).
+      await tx.event.updateMany({
+        where: { hostUserId: user.id, chatLink: { not: null } },
+        data: { chatLink: null },
+      });
 
       // Recurring series stop for good: no more occurrences, and the template (their
       // words) goes. Past occurrences stay as plain events.

@@ -30,6 +30,7 @@ import type {
 } from './dto.js';
 import {
   canSeeAddress,
+  canSeeChatLink,
   canSeeLocation,
   isManager,
   repeatFromRrule,
@@ -176,6 +177,7 @@ export class EventsService {
           guestsCanInvite: input.guestsCanInvite ?? input.visibility === 'open',
           communityId: input.communityId ?? null,
           coverMediaId: input.coverMediaId ?? null,
+          chatLink: input.chatLink ?? null,
           tags: { create: input.tagIds.map((tagId) => ({ tagId })) },
           ...paidFields,
         },
@@ -265,6 +267,7 @@ export class EventsService {
           communityId: input.communityId,
           coverMediaId: input.coverMediaId,
           guestsCanInvite: input.guestsCanInvite,
+          chatLink: input.chatLink,
           ...(event.status === 'draft' &&
             (input.priceCents !== undefined ||
               input.goNoGoHoursBefore !== undefined ||
@@ -394,6 +397,8 @@ export class EventsService {
           status: 'cancelled_by_host',
           cancelledAt: new Date(),
           cancelReason: reason || null,
+          // A cancelled event never shows its chat link; drop it with the address.
+          chatLink: null,
         },
       });
       await this.privatePlaces.purge(tx, { eventId: id });
@@ -507,7 +512,28 @@ export class EventsService {
       venueId: manager ? event.venueId : null,
       seriesId: event.seriesId,
       repeat: repeatFromRrule(event.series?.rrule),
+      // ADR 0047: null for everyone canSeeChatLink refuses, never an empty string.
+      chatLink: event.chatLink && canSeeChatLink(event, viewer, own, user) ? event.chatLink : null,
     };
+  }
+
+  /**
+   * Set or clear the after-event chat link (ADR 0047). Hosts and co-hosts only,
+   * before or after the event, so not through `update` (which locks once it's over).
+   */
+  async setChatLink(user: User, id: string, chatLink: string | null): Promise<EventDetailDto> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`;
+      const event = await this.managedEvent(tx, id, user);
+      if (
+        chatLink &&
+        !['draft', 'open', 'confirmed', 'completed', 'paid_out'].includes(event.status)
+      ) {
+        throw new ConflictException({ code: 'event_not_editable' });
+      }
+      await tx.event.update({ where: { id }, data: { chatLink } });
+    });
+    return this.detailById(id, user);
   }
 
   /** Screens 5.8 and 5.9. */

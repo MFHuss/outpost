@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { joinEventSchema } from '@outpost/validation';
+import { eventChatLinkSchema, joinEventSchema } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
 import { parseSeriesForm, type SeriesInitial } from './series-form';
 
@@ -88,6 +88,26 @@ export async function cancelEvent(
   if (error) return { error: errorKey(error) };
   refresh(ids.slug);
   redirect(`/e/${ids.slug}`);
+}
+
+/** ADR 0047: the host attaches, changes or removes the after-event group chat link. */
+export async function setChatLink(
+  ids: { eventId: string; slug: string },
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const parsed = eventChatLinkSchema.safeParse({
+    chatLink: formData.get('intent') === 'remove' ? null : String(formData.get('chatLink') ?? ''),
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'errors.generic' };
+  const api = await serverApi();
+  const { error } = await api.PUT('/v1/events/{id}/chat-link', {
+    params: { path: { id: ids.eventId } },
+    body: { chatLink: parsed.data.chatLink ?? null },
+  });
+  if (error) return { error: errorKey(error) };
+  refresh(ids.slug);
+  return { done: true };
 }
 
 export async function rotateInviteLink(ids: { eventId: string; slug: string }): Promise<void> {

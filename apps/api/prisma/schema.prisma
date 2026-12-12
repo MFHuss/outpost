@@ -401,6 +401,10 @@ model Event {
   publishedAt     DateTime?       @map("published_at") @db.Timestamptz(6)
   cancelledAt     DateTime?       @map("cancelled_at") @db.Timestamptz(6)
   cancelReason    String?         @map("cancel_reason") @db.VarChar(500)
+  /// The after-event group chat link the host attaches (ADR 0047). Shown only through
+  /// canSeeChatLink (event-view.ts): the hosts, and people who attended once it ends.
+  /// Cleared when the event is cancelled or removed and when the host deletes their account.
+  chatLink        String?         @map("chat_link") @db.VarChar(300)
   /// The host's price per person, in cents. 0 means a free event.
   priceCents      Int             @default(0) @map("price_cents")
   currency        String          @default("CAD") @db.Char(3)
@@ -816,7 +820,8 @@ model Community {
   coverMediaId         String?              @map("cover_media_id") @db.Uuid
   joinPolicy           JoinPolicy           @default(open) @map("join_policy")
   memberListVisibility MemberListVisibility @default(members) @map("member_list_visibility")
-  /// A WhatsApp, Discord or similar link. Conversation happens there, not here.
+  /// A WhatsApp, Discord, Telegram or Signal link (ADR 0047). Members only. A link saved
+  /// before the known-host check that fails it is kept but not shown (chatLinkType).
   chatLink             String?              @map("chat_link") @db.VarChar(300)
   status               CommunityStatus      @default(active)
   createdById          String               @map("created_by") @db.Uuid

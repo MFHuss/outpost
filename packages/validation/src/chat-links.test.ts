@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import { chatLinkType, CHAT_LINK_MAX } from './chat-links.js';
+import { communityInputSchema, communityUpdateSchema } from './communities.js';
+import { eventChatLinkSchema, eventUpdateSchema } from './events.js';
+import { shareWeekText, SHARE_WEEK_MAX, telegramShareUrl, whatsAppShareUrl } from './share.js';
+
+const good: [string, string][] = [
+  ['https://chat.whatsapp.com/Fk3Lq9ZpX2r8Bq1mN0aBcD', 'whatsapp'],
+  ['https://chat.whatsapp.com/invite/Fk3Lq9ZpX2r8Bq1mN0aBcD', 'whatsapp'],
+  ['https://discord.gg/bowriver', 'discord'],
+  ['https://discord.com/invite/bow-river-run', 'discord'],
+  ['https://t.me/+AbCdEf123_x', 'telegram'],
+  ['https://t.me/joinchat/AbCdEf123', 'telegram'],
+  ['https://t.me/yyc_runners', 'telegram'],
+  ['https://telegram.me/yyc_runners', 'telegram'],
+  ['https://signal.group/#CjQKIPXh3aBcDeF', 'signal'],
+  ['https://signal.me/#eu/abcdef', 'signal'],
+  ['  https://chat.whatsapp.com/Fk3Lq9ZpX2r8  ', 'whatsapp'],
+];
+
+const bad = [
+  'http://chat.whatsapp.com/Fk3Lq9ZpX2r8',
+  'javascript:alert(1)',
+  'data:text/html,hi',
+  'ftp://chat.whatsapp.com/abc',
+  'https://chat.whatsapp.com.evil.example/abc',
+  'https://whatsapp.com.chat.example/abc',
+  'https://evil.example/chat.whatsapp.com/abc',
+  'https://user:pass@chat.whatsapp.com/abc',
+  'https://me@chat.whatsapp.com/abc',
+  'https://chat.whatsapp.com:8443/abc',
+  'https://chat.whatsapp.com/',
+  'https://www.whatsapp.com/abc',
+  'https://discord.com/channels/1/2',
+  'https://discord.com/',
+  'https://signal.group/',
+  'https://t.me/share/url?url=x',
+  'https://example.com/group',
+  `https://chat.whatsapp.com/${'a'.repeat(CHAT_LINK_MAX)}`,
+  'not a link',
+];
+
+describe('chat link registry', () => {
+  it.each(good)('accepts %s', (link, key) => {
+    expect(chatLinkType(link)?.key).toBe(key);
+  });
+
+  it.each(bad)('rejects %s', (link) => {
+    expect(chatLinkType(link)).toBeNull();
+  });
+
+  it('only WhatsApp carries the phone number notice', () => {
+    expect(chatLinkType(good[0]![0])?.showsPhoneNumbers).toBe(true);
+    expect(chatLinkType('https://discord.gg/bowriver')?.showsPhoneNumbers).toBe(false);
+  });
+});
+
+describe('chat link fields', () => {
+  const schemas = {
+    event: (v: unknown) => eventUpdateSchema.safeParse({ chatLink: v }),
+    eventChatLink: (v: unknown) => eventChatLinkSchema.safeParse({ chatLink: v }),
+    community: (v: unknown) => communityUpdateSchema.safeParse({ chatLink: v }),
+  };
+
+  it.each(Object.entries(schemas))('%s: accepts a known link, trimmed', (_, parse) => {
+    const r = parse('  https://chat.whatsapp.com/Fk3Lq9ZpX2r8 ');
+    expect(r.success && r.data.chatLink).toBe('https://chat.whatsapp.com/Fk3Lq9ZpX2r8');
+  });
+
+  it.each(Object.entries(schemas))('%s: an empty string or null clears it', (_, parse) => {
+    for (const v of ['', '   ', null]) {
+      const r = parse(v);
+      expect(r.success && r.data.chatLink).toBeNull();
+    }
+  });
+
+  it.each(Object.entries(schemas))(
+    '%s: rejects unknown hosts with the error key',
+    (name, parse) => {
+      const r = parse('https://example.com/group');
+      expect(r.success).toBe(false);
+      expect(r.error?.issues[0]?.message).toBe(
+        name === 'community' ? 'errors.community.chatLink' : 'errors.event.chatLink',
+      );
+    },
+  );
+
+  it('leaves the field alone when it is not sent', () => {
+    expect(eventUpdateSchema.parse({ title: 'Trivia night' }).chatLink).toBeUndefined();
+    expect(communityUpdateSchema.parse({ name: 'Bow River Run Club' }).chatLink).toBeUndefined();
+  });
+
+  it('works on a new community', () => {
+    const r = communityInputSchema.safeParse({
+      name: 'Bow River Run Club',
+      description: '',
+      tagIds: [],
+      joinPolicy: 'open',
+      memberListVisibility: 'public',
+      chatLink: 'https://evil.example/x',
+    });
+    expect(r.success).toBe(false);
+  });
+});
+
+describe('share links', () => {
+  const url = 'https://outpost.example/e/trivia-k3m9qa';
+  const text = "Trivia & wings at Ship #2, Fahad's pick";
+
+  it('encodes Telegram text with spaces, &, # and an apostrophe', () => {
+    const link = telegramShareUrl(text, url);
+    expect(link).toBe(
+      "https://t.me/share/url?url=https%3A%2F%2Foutpost.example%2Fe%2Ftrivia-k3m9qa&text=Trivia%20%26%20wings%20at%20Ship%20%232%2C%20Fahad's%20pick",
+    );
+    const parsed = new URL(link);
+    expect(parsed.searchParams.get('url')).toBe(url);
+    expect(parsed.searchParams.get('text')).toBe(text);
+  });
+
+  it('puts the text and the link in one WhatsApp message', () => {
+    const parsed = new URL(whatsAppShareUrl(text, url));
+    expect(parsed.host).toBe('wa.me');
+    expect(parsed.searchParams.get('text')).toBe(`${text} ${url}`);
+  });
+
+  it('"Share this week" keeps three events at most and stays under the limit', () => {
+    const lines = ['a', 'b', 'c', 'd'].map((x) => `Sunday 10K ${x}. Join here: ${url}`);
+    expect(shareWeekText('Bow River Run Club this week:', lines)?.split('\n')).toHaveLength(4);
+    const long = ['x'.repeat(400), 'y'.repeat(400), 'z'.repeat(400)];
+    const text2 = shareWeekText('Heading', long)!;
+    expect(text2.length).toBeLessThanOrEqual(SHARE_WEEK_MAX);
+    expect(text2.split('\n')).toHaveLength(3);
+    expect(shareWeekText('Heading', [])).toBeNull();
+  });
+});

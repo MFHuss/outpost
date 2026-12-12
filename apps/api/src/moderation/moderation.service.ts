@@ -304,6 +304,8 @@ export class ModerationService {
       await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`;
       const e = await tx.event.findUnique({ where: { id } });
       await this.purgeCover(tx, e?.coverMediaId ?? null, { eventId: id });
+      // The chat link goes whatever the status, past events included (ADR 0047).
+      if (e?.chatLink) await tx.event.update({ where: { id }, data: { chatLink: null } });
       if (e && ['open', 'confirmed', 'draft'].includes(e.status)) {
         // Holds released, charges dealt with, as when the host cancels.
         if (e.status !== 'draft') await this.paid.onCancelled(tx, e);
@@ -403,6 +405,7 @@ export class ModerationService {
           status: 'cancelled_by_host',
           cancelledAt: new Date(),
           cancelReason: 'The host is no longer available.',
+          chatLink: null,
         },
       });
       // A private address goes with the event, as when the host cancels (ADR 0023).

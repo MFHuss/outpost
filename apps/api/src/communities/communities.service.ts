@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { likeLiteral } from '../common/like.js';
 import type { CommunityInput, CommunityUpdate } from '@outpost/validation';
+import { chatLinkType } from '@outpost/validation';
 import { eventSlug } from '../common/slug.js';
 import { EventsService } from '../events/events.service.js';
 import { summaryInclude } from '../events/event-view.js';
@@ -232,7 +233,9 @@ export class CommunitiesService {
     return {
       ...summary!,
       memberListVisibility: c.memberListVisibility,
-      chatLink: member ? c.chatLink : null,
+      // Members only, and only a link the registry still accepts: one saved before the
+      // known-host check stays stored but hidden until the host saves a valid one (ADR 0047).
+      chatLink: member && chatLinkType(c.chatLink) ? c.chatLink : null,
       hosts: hostRows
         .filter((h) => !blocked.has(h.userId))
         .map((h) => toPerson(h.user.profile, this.urls)),

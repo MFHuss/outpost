@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { singleLine } from './text.js';
+import { chatLinkField } from './chat-links.js';
 
 export const EVENT_TITLE_MAX = 80;
 /** 2,000 characters is the proposed limit (open-questions.md). */
@@ -88,6 +89,11 @@ const eventFields = {
     .min(GO_NO_GO_HOURS_MIN, 'errors.event.goNoGo')
     .max(GO_NO_GO_HOURS_MAX, 'errors.event.goNoGo')
     .optional(),
+  /**
+   * The after-event group chat (ADR 0047): shown only to people who attended, after
+   * the event ends. Empty string or null clears it.
+   */
+  chatLink: chatLinkField('errors.event.chatLink'),
 };
 
 function spotsInOrder(v: { minSpots?: number; maxSpots?: number }) {
@@ -132,6 +138,10 @@ export const eventUpdateSchema = z
     path: ['venueId'],
   });
 export type EventUpdate = z.infer<typeof eventUpdateSchema>;
+
+/** Set or clear the chat link, before or after the event (PUT /v1/events/:id/chat-link). */
+export const eventChatLinkSchema = z.object({ chatLink: chatLinkField('errors.event.chatLink') });
+export type EventChatLinkInput = z.infer<typeof eventChatLinkSchema>;
 
 export const cancelEventSchema = z.object({
   reason: z.string().trim().max(500).optional(),

@@ -1,6 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  ChatsCircle,
   CheckCircle,
   CrownSimple,
   Hourglass,
@@ -12,6 +11,7 @@ import {
 } from 'phosphor-react-native';
 import { useState } from 'react';
 import { Linking, Pressable, Share, StyleSheet, View } from 'react-native';
+import { ChatLinkButton, MessagingShareButtons } from '@/components/chat-link';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { ANNOUNCEMENT_MAX } from '@outpost/validation';
@@ -168,14 +168,8 @@ function Community({
         </View>
       )}
 
-      {chatUrl ? (
-        <Button
-          tone="secondary"
-          label={t('community.chatOpen')}
-          icon={<ChatsCircle size={22} color={colors.accent} />}
-          onPress={() => void Linking.openURL(chatUrl)}
-        />
-      ) : null}
+      {/* Members only (the API); the same notice and label as the event link (ADR 0047). */}
+      {chatUrl ? <ChatLinkButton link={chatUrl} host={hosting} /> : null}
 
       <View style={styles.gap}>
         <Text variant="heading">{t('community.upcoming')}</Text>
@@ -253,14 +247,17 @@ function Community({
       )}
 
       {active && (
-        <Button
-          tone="secondary"
-          label={t('event.share')}
-          icon={<ShareNetwork size={20} color={colors.text} />}
-          onPress={() =>
-            void Share.share({ message: `${c.name} ${pageUrl}`, url: pageUrl, title: c.name })
-          }
-        />
+        <View style={styles.gap}>
+          <Button
+            tone="secondary"
+            label={t('event.share')}
+            icon={<ShareNetwork size={20} color={colors.text} />}
+            onPress={() =>
+              void Share.share({ message: `${c.name} ${pageUrl}`, url: pageUrl, title: c.name })
+            }
+          />
+          <MessagingShareButtons text={t('event.shareText', { title: c.name })} url={pageUrl} />
+        </View>
       )}
     </Screen>
   );

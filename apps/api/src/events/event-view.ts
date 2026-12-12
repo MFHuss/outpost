@@ -71,6 +71,34 @@ export function canSeeAddress(viewer: ViewerDto): boolean {
   );
 }
 
+/** Over and not called off: what "after the event" means for the chat link and recaps. */
+export function eventHasEnded(event: { status: string; endsAt: Date }, now = new Date()): boolean {
+  if (event.status === 'completed' || event.status === 'paid_out') return true;
+  // The status job may not have run yet; the end time is an instant, so no time zone maths.
+  return (event.status === 'open' || event.status === 'confirmed') && event.endsAt <= now;
+}
+
+/**
+ * The after-event chat link (ADR 0047; phase 1 spec, section 2). Hosts and co-hosts
+ * always see it. Anyone else needs an active account, an event that has ended and
+ * wasn't cancelled, and to have been there: `attended`, or a paid spot that was
+ * captured and not marked a no-show. A block either way with the host never gets
+ * here (the event is a 404), and suspended accounts are anonymous on optional-auth
+ * routes; the account check is a second line. Everyone else gets null.
+ */
+export function canSeeChatLink(
+  event: { status: string; endsAt: Date },
+  viewer: ViewerDto,
+  own: { status: string; paymentState: string | null } | null,
+  user: { status: string } | undefined,
+  now = new Date(),
+): boolean {
+  if (viewer.role === 'host') return true;
+  if (!user || user.status !== 'active' || !own) return false;
+  if (!eventHasEnded(event, now)) return false;
+  return own.status === 'attended' || (own.status === 'going' && own.paymentState === 'captured');
+}
+
 export function toSummary(
   event: SummaryEvent,
   viewer: ViewerDto,

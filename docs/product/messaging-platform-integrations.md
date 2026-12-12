@@ -125,7 +125,7 @@ Nothing here needs a connector, because nothing sends anything in phase 1. Keep 
 
 | Phase | Needs | Work | Not in this phase |
 |---|---|---|---|
-| **1. Now (approved)** | No accounts | The [Phase 1 build spec](#phase-1-build-spec) below | Any message sent by Outpost |
+| **1. Now (built 2026-12-11)** | No accounts | The [Phase 1 build spec](#phase-1-build-spec) below | Any message sent by Outpost |
 | **2. With the domain** | A real domain on the web and the app stores | Universal links and App Links; check the in-app browser flow; the Story card image | Deferred deep link vendor |
 | **3. Decide later, with the SMS provider (OQ-18)** | A Meta business portfolio, business verification, a phone number, a payment method, template approvals, legal review | Transactional messages by WhatsApp template (for example "your spot is confirmed" to people who opted in), if text sending is wanted ([ADR 0013](../adr/0013-sign-in-methods-at-launch.md)) | Marketing messages; groups |
 | **4. Not planned** | | Discord is links only; no connector (Fahad, 2026-12-11). A later ADR can reopen it | Any Telegram or Discord bot |
@@ -133,6 +133,17 @@ Nothing here needs a connector, because nothing sends anything in phase 1. Keep 
 ### Phase 1 build spec
 
 Approved 2026-12-11; to be built after the payments stack merges. Everything here needs no outside account.
+
+**Built (2026-12-11).** Done: the event field and its visibility rule, the registry for both fields, the notice, the host field, the Telegram share and "Share this week", web and mobile. Open: the manual checks on real phones (none could be run). Where the build differs from the text below, or the text was silent:
+
+- **A separate route sets the link** (`PUT /v1/events/:id/chat-link`). The event edit route refuses events that are over, and the spec wants the host to set the link "before or after the event". The create and edit routes accept `chatLink` too. The web host field is on the manage screen, which works before and after the event; the create and edit forms don't repeat it. The app has a manage screen only on the web, so hosts set it there.
+- **Section 2 says a block makes the event 404,** and it does; so a blocked person gets no link because they get no event.
+- **Section 2 says suspended accounts are "refused by the auth guard".** On the event page (optional sign-in) a suspended account is treated as signed out rather than refused, so it gets `null`. The API also checks the account is active.
+- **"Paid spot captured" means** participation `going` with payment state `captured`. A `no_show` with a captured payment does not see the link (the not-shown list wins).
+- **Registry path rules.** Discord `discord.gg/<code>` is allowed with no path prefix; `chat.whatsapp.com/invite/<code>` is accepted as well as `/<code>`; Signal links carry the group in the fragment (`signal.group/#...`). The exact invite code shapes are **UNVERIFIED**, so the check is the host plus an invite-shaped path.
+- **Host guidance (section 6)** is short help text on the field rather than a separate help page.
+- **Repeating events** don't copy the link to later occurrences.
+- **"Share this week"** uses the community's next three events, not only this calendar week.
 
 **1. The event chat link field**
 

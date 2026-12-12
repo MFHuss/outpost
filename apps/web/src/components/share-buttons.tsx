@@ -1,12 +1,16 @@
 'use client';
 
 import { useState, useSyncExternalStore } from 'react';
-import { Check, Copy, ShareNetwork, WhatsappLogo } from '@phosphor-icons/react';
+import { Check, Copy, ShareNetwork, TelegramLogo, WhatsappLogo } from '@phosphor-icons/react';
 import { t } from '@outpost/i18n';
+import { telegramShareUrl, whatsAppShareUrl } from '@outpost/validation';
 import { Button } from './button';
 import { buttonStyles } from './button-styles';
 
-/** Screen 4.11. The OS share sheet where there is one; copy and WhatsApp everywhere. */
+/**
+ * Screen 4.11. The OS share sheet where there is one; copy, WhatsApp and Telegram
+ * everywhere (ADR 0047: links only, the person sends it from their own app).
+ */
 export function ShareButtons({ url, title }: { url: string; title: string }) {
   const [copied, setCopied] = useState(false);
   // False on the server, the real answer in the browser.
@@ -44,7 +48,7 @@ export function ShareButtons({ url, title }: { url: string; title: string }) {
         <span aria-live="polite">{copied ? t('event.copied') : t('event.copyLink')}</span>
       </Button>
       <a
-        href={`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`}
+        href={whatsAppShareUrl(text, url)}
         target="_blank"
         rel="noopener noreferrer"
         className={buttonStyles({
@@ -55,6 +59,19 @@ export function ShareButtons({ url, title }: { url: string; title: string }) {
       >
         <WhatsappLogo aria-hidden className="size-5" />
         {t('event.shareWhatsApp')}
+      </a>
+      <a
+        href={telegramShareUrl(text, url)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={buttonStyles({
+          tone: 'secondary',
+          className:
+            'focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info',
+        })}
+      >
+        <TelegramLogo aria-hidden className="size-5" />
+        {t('event.shareTelegram')}
       </a>
     </div>
   );
