@@ -138,11 +138,18 @@ describe('paid create', () => {
     const garbled = toEventInput({ ...ready, price: 'ten' }, on);
     expect(garbled.ok).toBe(false);
     if (!garbled.ok) expect(garbled.errors.priceCents).toBe('errors.event.priceMin');
-    const soon = toEventInput({ ...ready, price: '20', goNoGoHours: '1' }, on);
-    expect(soon.ok).toBe(false);
-    if (!soon.ok) expect(soon.errors.goNoGoHoursBefore).toBe('errors.event.goNoGo');
-    const late = toEventInput({ ...ready, price: '20', goNoGoHours: '337' }, on);
-    expect(late.ok).toBe(false);
+  });
+
+  it('holds the decision time to 2..336 hours like the web number field, even when hidden', () => {
+    expect(goNoGoHours('1')).toBe(2);
+    expect(goNoGoHours('0')).toBe(2);
+    expect(goNoGoHours('999')).toBe(336);
+    for (const hours of ['1', '999']) {
+      // A price typed and then cleared leaves the field hidden: it must not block saving.
+      expect(toEventInput({ ...ready, price: '', goNoGoHours: hours }, on).ok).toBe(true);
+    }
+    const r = toEventInput({ ...ready, price: '20', goNoGoHours: '1' }, on);
+    expect(r.ok && r.value.goNoGoHoursBefore).toBe(2);
   });
 
   it('refuses approval for a paid event, and a typed price switches it to open', () => {

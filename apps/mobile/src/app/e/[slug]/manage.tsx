@@ -1,7 +1,7 @@
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, Share, StyleSheet, View } from 'react-native';
 import { t, tDynamic } from '@outpost/i18n';
 import { PersonChip } from '@/components/avatar';
 import { Button } from '@/components/button';
@@ -14,6 +14,7 @@ import { Text, type TextTone } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { errorKey } from '@/lib/api';
 import { config } from '@/lib/config';
+import { eventShareUrl } from '@/lib/event-state';
 import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
 import { useCancelEvent, useCancelImpact, useManage } from '@/lib/manage';
 import {
@@ -124,6 +125,18 @@ export default function Manage() {
                 <SpotsBar spots={detail.spots} mode={paidSpotsMode(detail)} />
               </TearOffProvider>
               {status && <Text variant="small">{say(status)}</Text>}
+              <Button
+                tone="secondary"
+                label={t('event.share')}
+                onPress={() => {
+                  const url = eventShareUrl(config.webUrl, detail);
+                  void Share.share({
+                    message: `${t('event.shareText', { title: detail.title })} ${url}`,
+                    url,
+                    title: detail.title,
+                  });
+                }}
+              />
             </Card>
           )}
           {!isLive(detail.status) && status && <Text variant="small">{say(status)}</Text>}
@@ -196,6 +209,9 @@ function Shell({ body }: { body: React.ReactNode }) {
 /** This event's payouts from the host's own history: the API's amounts, net of any reversal. */
 function PayoutSummary({ eventId }: { eventId: string }) {
   const payouts = usePayouts();
+  const summary = payouts.data ? payoutRows(payouts.data, eventId) : null;
+  // The API's history is capped; when it may be missing this event, say nothing.
+  if (summary?.unknown) return null;
   return (
     <View style={styles.block}>
       <SectionTitle>{t('pay.payoutsTitle')}</SectionTitle>
@@ -204,23 +220,14 @@ function PayoutSummary({ eventId }: { eventId: string }) {
       ) : payouts.isError ? (
         <ErrorState onRetry={() => void payouts.refetch()} />
       ) : (
-        <PayoutRows rows={payoutRows(payouts.data, eventId)} />
+        <PayoutRows rows={summary?.rows ?? []} />
       )}
     </View>
   );
 }
 
-function PayoutRows({ rows }: { rows: ReturnType<typeof payoutRows> }) {
-  if (rows.length === 0) {
-    return (
-      <>
-        <Text tone="muted">{t('pay.payoutsHistoryEmpty')}</Text>
-        <Text variant="small" tone="muted">
-          {t('pay.payoutEarly')} {t('pay.payoutAfter')}
-        </Text>
-      </>
-    );
-  }
+function PayoutRows({ rows }: { rows: ReturnType<typeof payoutRows>['rows'] }) {
+  if (rows.length === 0) return <Text tone="muted">{t('pay.payoutsHistoryEmpty')}</Text>;
   return (
     <>
       {rows.map((p) => (

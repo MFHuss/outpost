@@ -556,7 +556,7 @@
     "title": "Manage",
     "onWebTitle": "Do this on the website",
     "onWebHelp": "The app can't do these yet. Each one opens the website, which asks you to sign in again.",
-    "confirmedPaid": "It's happening. Cards are charged at the go/no-go time, or when someone joins after it.",
+    "confirmedPaid": "It's happening. Cards were charged at the go/no-go time, and anyone who joins now is charged straight away.",
     "cancelHostOnly": "Ask the host to cancel a paid event. Only the host can see what it would refund.",
     "going": "Going",
     "requests": "Requests",

@@ -101,9 +101,19 @@ export interface PayoutRow {
   createdAt: string;
 }
 
-/** This event's payouts, newest first as the API sends them, with the amount net of reversals. */
-export function payoutRows(payouts: Payout[], eventId: string): PayoutRow[] {
-  return payouts
+/** `GET /v1/me/payouts` returns at most this many rows (the API's `take`). */
+export const PAYOUT_HISTORY_LIMIT = 100;
+
+/**
+ * This event's payouts, newest first as the API sends them, with the amount net of
+ * reversals. The API caps the history, so when the list is full and has nothing for this
+ * event we cannot say "no payouts yet": `unknown` is true and the screen shows nothing.
+ */
+export function payoutRows(
+  payouts: Payout[],
+  eventId: string,
+): { rows: PayoutRow[]; unknown: boolean } {
+  const rows = payouts
     .filter((p) => p.event.id === eventId)
     .map((p) => ({
       id: p.id,
@@ -113,6 +123,7 @@ export function payoutRows(payouts: Payout[], eventId: string): PayoutRow[] {
       currency: p.currency,
       createdAt: p.createdAt,
     }));
+  return { rows, unknown: rows.length === 0 && payouts.length >= PAYOUT_HISTORY_LIMIT };
 }
 
 export type WebRowKind = 'edit' | 'publish' | 'deleteDraft' | 'requests' | 'inviteLink' | 'series';

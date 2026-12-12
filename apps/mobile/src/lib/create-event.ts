@@ -1,6 +1,8 @@
 // The simplified mobile create flow (screens 5.1 to 5.6). Times are Calgary
 // wall-clock times, whatever zone the phone is in, as on the web form.
 import {
+  GO_NO_GO_HOURS_MAX,
+  GO_NO_GO_HOURS_MIN,
   eventInputSchema,
   zonedTimeToUtc,
   type EventInput,
@@ -69,10 +71,15 @@ export function withPrice(d: CreateDraft, price: string): CreateDraft {
   };
 }
 
-/** Go/no-go hours as typed; empty or unreadable falls back to 48, as the web's number field does. */
+/**
+ * Go/no-go hours as typed. Empty or unreadable falls back to 48 and anything else is held
+ * to 2..336, as the web's number field does (it clamps, so the web can never post an
+ * out-of-range value, and a bad value in a hidden field can never block saving).
+ */
 export function goNoGoHours(raw: string): number {
   const n = Number(raw.trim());
-  return raw.trim() !== '' && Number.isFinite(n) ? n : DEFAULT_GO_NO_GO_HOURS;
+  if (raw.trim() === '' || !Number.isFinite(n)) return DEFAULT_GO_NO_GO_HOURS;
+  return Math.min(GO_NO_GO_HOURS_MAX, Math.max(GO_NO_GO_HOURS_MIN, Math.round(n)));
 }
 
 export interface CreateDraft {

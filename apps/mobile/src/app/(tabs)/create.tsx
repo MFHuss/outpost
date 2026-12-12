@@ -21,6 +21,7 @@ import {
   DURATIONS,
   REFUND_POLICIES,
   emptyDraft,
+  goNoGoHours,
   paymentsSetupFrom,
   pricePreview,
   toEventInput,
@@ -416,6 +417,7 @@ function PriceFields({
             help={t('pay.goNoGoHelp')}
             value={draft.goNoGoHours}
             onChangeText={(v) => onChange({ goNoGoHours: v.replace(/\D/g, '') })}
+            onBlur={() => onChange({ goNoGoHours: String(goNoGoHours(draft.goNoGoHours)) })}
             error={errors.goNoGoHoursBefore}
             keyboardType="number-pad"
             maxLength={3}

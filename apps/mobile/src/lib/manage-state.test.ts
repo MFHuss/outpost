@@ -104,10 +104,16 @@ describe('payout rows', () => {
       ],
       'e1',
     );
-    expect(rows.map((r) => [r.id, r.netCents, r.part, r.status])).toEqual([
+    expect(rows.rows.map((r) => [r.id, r.netCents, r.part, r.status])).toEqual([
       ['a', 1500, 'early', 'pending'],
       ['c', 4000, 'final', 'paid'],
     ]);
+    expect(rows.unknown).toBe(false);
+  });
+  it('does not claim "no payouts" when the capped history may be missing this event', () => {
+    const full = Array.from({ length: 100 }, (_, i) => p({ id: `x${i}`, eventId: 'other' }));
+    expect(payoutRows(full, 'e1')).toEqual({ rows: [], unknown: true });
+    expect(payoutRows(full.slice(1), 'e1')).toEqual({ rows: [], unknown: false });
   });
 });
 
