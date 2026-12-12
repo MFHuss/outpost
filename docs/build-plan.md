@@ -71,7 +71,8 @@
 **M3b Mobile**
 - [x] Expo app (`apps/mobile`, [mobile.md](architecture/mobile.md)): onboarding, Home, Explore, event page with joining, Plans, inbox, profile and settings; push tokens registered with the API, sent through Expo's push service
 - [x] **Paid events on mobile (2026-12-11):** price, go/no-go state, saved cards, joining with a hold, fixing a failed card, leaving with the refund the policy gives, the waitlist offer, payment states on the event page, saved cards (9.4) and payout status (9.6; setup opens the web). Card entry uses `@stripe/stripe-react-native` 0.64.0, the version Expo SDK 57 pins. Type-checked, linted, unit-tested and bundled; **not run on a device and never run against Stripe** ([mobile.md](architecture/mobile.md#paid-events-m3b))
-- [ ] Price and go/no-go fields in the mobile create form, the manage screen with its payout summary, and payment state on Plans rows (needs an API field)
+- [x] **Paid events, host side, on mobile (2026-12-11):** the create form has the web's price section (price, all-in preview, refund policy, go/no-go time, payouts-needed note, hidden when payments are off), and a read-mostly manage screen at `/e/[slug]/manage` (who is going, the go/no-go line, this event's payouts, cancel with the refund impact shown first, and "Do this on the website" rows). Type-checked, linted, unit-tested and bundled; **not run on a device or simulator and never run against Stripe** ([mobile.md](architecture/mobile.md#host-side-of-paid-events-m3b))
+- [ ] Still open on mobile: payment state per person on the manage screen and on Plans rows (the API's attendee and plan rows carry none), a co-host's view of a paid event's cancel impact (the API answers the host only), editing, requests, invite link and repeats (web only)
 - [ ] Store builds and deep links on real domains
 
 **M4 Social** (API, web and mobile)

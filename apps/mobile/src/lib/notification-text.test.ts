@@ -96,7 +96,7 @@ describe('push paths from the worker', () => {
   it('maps the web paths that differ, and drops web-only pages', () => {
     expect(pathFromPushData({ path: '/you/settings' })).toBe('/settings');
     expect(pathFromPushData({ path: '/you/people' })).toBe('/people');
-    expect(pathFromPushData({ path: '/e/pottery-night/manage' })).toBe('/e/pottery-night');
+    expect(pathFromPushData({ path: '/e/pottery-night/manage' })).toBe('/e/pottery-night/manage');
     expect(pathFromPushData({ path: '/help/guidelines' })).toBeNull();
     expect(pathFromPushData({ path: '/admin' })).toBeNull();
   });

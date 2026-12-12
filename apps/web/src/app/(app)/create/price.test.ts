@@ -14,4 +14,34 @@ describe('centsFrom', () => {
     expect(centsFrom('ten')).toBeNaN();
     expect(centsFrom('-5')).toBeNaN();
   });
+
+  it('reads a comma as a decimal or thousands separator, never a guess', () => {
+    expect(centsFrom('5,50')).toBe(550);
+    expect(centsFrom('1,5')).toBe(150);
+    expect(centsFrom('19,99')).toBe(1999);
+    expect(centsFrom(' 5,50 ')).toBe(550);
+    expect(centsFrom('1,000')).toBe(100_000);
+    expect(centsFrom('1,000.50')).toBe(100_050);
+    for (const bad of [
+      '1.234,56',
+      '1,00,0',
+      '5,5,5',
+      '5,',
+      ',50',
+      '1,5.5',
+
+      '1e3',
+      '+5',
+      '-5',
+      '5.123',
+    ]) {
+      expect(centsFrom(bad), bad).toBeNaN();
+    }
+  });
+
+  it('round-trips every price from $1.00 to $1000.00', () => {
+    for (let cents = 100; cents <= 100_000; cents++) {
+      expect(centsFrom((cents / 100).toFixed(2))).toBe(cents);
+    }
+  });
 });

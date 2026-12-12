@@ -63,7 +63,7 @@ export function notificationText(n: Notification): string {
 
 /**
  * Where tapping an inbox row goes, the same places as the web's inbox. Joining
- * requests open the event (the manage screen is web only); the account warning
+ * requests open the event; the account warning
  * opens nothing.
  */
 export function notificationPath(n: Pick<Notification, 'kind' | 'payload'>): string | null {
@@ -115,7 +115,7 @@ export function appPath(path: string): string | null {
   if (pathname === '/you/settings') return '/settings';
   if (pathname === '/you/people') return '/people';
   if (pathname === '/you/crews') return '/crews';
-  if (/^\/e\/[^/]+\/manage$/.test(pathname)) return withQuery(pathname.replace(/\/manage$/, ''));
+  if (/^\/e\/[^/]+\/manage$/.test(pathname)) return withQuery(pathname);
   if (/^\/(e|u)\/[^/]+$/.test(pathname)) return withQuery(pathname);
   if (/^\/c(\/[^/]+(\/members)?)?$/.test(pathname)) return withQuery(pathname);
   if (['/people', '/crews', '/settings', '/notifications', '/open-to-plans'].includes(pathname)) {
