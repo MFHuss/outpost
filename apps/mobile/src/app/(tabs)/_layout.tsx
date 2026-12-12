@@ -13,9 +13,11 @@ import { StyleSheet, View, type ColorValue } from 'react-native';
 import { t } from '@outpost/i18n';
 import { BellButton } from '@/components/bell-button';
 import { ErrorState } from '@/components/states';
+import { SuspendedScreen } from '@/components/suspended-screen';
 import { Wordmark } from '@/components/wordmark';
 import { errorCode } from '@/lib/api';
 import { takePendingPath } from '@/lib/auth';
+import { meErrorScreen } from '@/lib/me-error';
 import { useMe } from '@/lib/queries';
 import { clearSession } from '@/lib/session';
 import { colors, fonts, space } from '@/lib/theme';
@@ -68,6 +70,15 @@ export default function TabsLayout() {
 
   if (me.isPending || conflict) return <View style={styles.fill} />;
   if (me.isError) {
+    const screen = meErrorScreen(errorCode(me.error));
+    if (screen === 'none') return <View style={styles.fill} />;
+    if (screen === 'suspended') {
+      return (
+        <View style={styles.fill}>
+          <SuspendedScreen />
+        </View>
+      );
+    }
     return (
       <View style={[styles.fill, styles.center]}>
         <ErrorState onRetry={() => me.refetch()} />
