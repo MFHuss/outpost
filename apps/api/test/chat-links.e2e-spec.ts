@@ -322,17 +322,23 @@ describe('event chat link (e2e)', () => {
   it('never puts it in Explore, plans, calendar files, emails or notifications', async () => {
     const host = await person('Maya');
     const guest = await person('Gus');
-    const e = await hosted(host, { chatLink: LINK });
+    // A title of its own, so Explore's first page has it whatever else the database holds.
+    const title = `Chat probe ${randomUUID().slice(0, 8)}`;
+    const e = await hosted(host, { chatLink: LINK, title });
     await request(server())
       .post(`/v1/events/${e.id}/participation`)
       .set(guest.auth)
       .send({})
       .expect(200);
 
-    const explore = await request(server()).get('/v1/explore').set(guest.auth).expect(200);
+    const explore = await request(server())
+      .get('/v1/explore')
+      .query({ q: title })
+      .set(guest.auth)
+      .expect(200);
     expect(explore.body.items.map((x: { id: string }) => x.id)).toContain(e.id);
     expect(JSON.stringify(explore.body)).not.toContain(CODE);
-    const anonExplore = await request(server()).get('/v1/explore').expect(200);
+    const anonExplore = await request(server()).get('/v1/explore').query({ q: title }).expect(200);
     expect(JSON.stringify(anonExplore.body)).not.toContain(CODE);
 
     // A time change and a cancellation both email and notify the guest.
