@@ -921,4 +921,20 @@ describe('Security review fixes (e2e)', () => {
     expect(after.count).toBe(before.count - 1);
     expect(after.named.map((n) => n.username)).not.toContain(gone.username);
   });
+
+  it('SOC-APP-12: /health/ready answers 200 with the database and needs no sign-in', async () => {
+    await request(server()).get('/health/ready').expect(200, { status: 'ok' });
+    await request(server()).get('/health').expect(200, { status: 'ok' });
+  });
+
+  it('SOC-APP-12: /health/ready answers 503 when the database does not answer', async () => {
+    const original = prisma.$queryRaw;
+    // Stand-in for a lost connection: the query never settles, so only the timeout ends it.
+    (prisma as { $queryRaw: unknown }).$queryRaw = () => new Promise(() => {});
+    try {
+      await request(server()).get('/health/ready').expect(503);
+    } finally {
+      (prisma as { $queryRaw: unknown }).$queryRaw = original;
+    }
+  }, 10_000);
 });
