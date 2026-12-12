@@ -20,11 +20,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@outpost/config": "workspace:*",
     "eslint": "^9",
-    "vitest": "^5.0.2"
+    "vitest": "^5.1.2"
   }
 }

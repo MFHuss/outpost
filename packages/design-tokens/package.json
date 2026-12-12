@@ -23,8 +23,8 @@
     "test": "node build.mjs && node --test \"test/*.test.mjs\""
   },
   "devDependencies": {
-    "@maplibre/maplibre-gl-style-spec": "^26.4.4",
+    "@maplibre/maplibre-gl-style-spec": "^26.11.0",
     "@protomaps/basemaps": "^5.7.2",
-    "style-dictionary": "^5.5.5"
+    "style-dictionary": "^5.8.0"
   }
 }
