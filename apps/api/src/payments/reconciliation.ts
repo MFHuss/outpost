@@ -60,7 +60,8 @@ export function windowFor(runAt: Date): { start: Date; end: Date } {
  *
  * - A payment line (sourceId = charge) matches the `capture` posting with that
  *   external id; its fee matches the `fee` posting.
- * - A refund line (sourceId = refund) matches the `refund` posting.
+ * - A refund line (sourceId = refund) matches the `refund` posting; a refund the
+ *   bank returned matches the `adjustment` that reversed it.
  * - A transfer line matches the `transfer` or `early_transfer` posting.
  * Amounts compare on `platform_clearing` (and `stripe_fees` for fees). Items
  * near the window's edges are looked up in a wider window on the other side,
@@ -138,6 +139,17 @@ export function compare(
           if (t) matched.add(t.id);
         }
         break;
+      case 'refund_failure':
+        // A refund the bank returned (sourceId = the refund, UNVERIFIED): the
+        // adjustment that reversed its posting.
+        if (counts) {
+          totals.refundsCents += line.amountCents;
+          check('refund', ['adjustment'], id, line.amountCents, clearing);
+        } else {
+          const t = byKey.get(`adjustment:${id}`);
+          if (t) matched.add(t.id);
+        }
+        break;
       case 'transfer_refund':
       case 'transfer_cancel':
         // A reversal of our transfer (sourceId = the transfer): the recovery posting.
@@ -167,6 +179,8 @@ export function compare(
     capture: 'payment',
     fee: 'fee',
     refund: 'refund',
+    // Only a returned refund has an external id; netting moves no money at the provider.
+    adjustment: 'refund',
     transfer: 'transfer',
     early_transfer: 'transfer',
     transfer_recovery: 'transfer',

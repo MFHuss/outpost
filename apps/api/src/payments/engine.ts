@@ -204,6 +204,18 @@ export class PaymentEngine {
     });
   }
 
+  /** The same notice to many people, in one statement. */
+  async notices(tx: Tx, participationIds: string[], notice: PaymentNotice) {
+    await this.outbox.addMany(
+      tx,
+      'notifications.payment',
+      participationIds.map((id) => ({
+        aggregate: { type: 'participation', id },
+        payload: { participationId: id, notice },
+      })),
+    );
+  }
+
   async notice(tx: Tx, participationId: string, notice: PaymentNotice) {
     await this.outbox.add(
       tx,

@@ -3,6 +3,7 @@
 // and PKCE; the app keeps the tokens in the platform keystore.
 // UNVERIFIED against a live user pool: the AWS account doesn't exist yet.
 import * as AuthSession from 'expo-auth-session';
+import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import type { QueryClient } from '@tanstack/react-query';
 import {
@@ -14,6 +15,13 @@ import {
 } from './cognito';
 import { config } from './config';
 import { logWarning } from './log';
+import {
+  base64UrlFromBytes,
+  idTokenProblem,
+  RANDOM_BYTES,
+  revocationFor,
+  type Revocation,
+} from './oidc';
 import { unregisterThisDevice } from './push';
 import { clearSession, currentSession, fetchLocalToken, saveSession } from './session';
 
@@ -45,6 +53,11 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
   }
   const discovery = cognitoDiscovery(domain);
   const redirectUri = cognitoRedirectUri();
+  // expo-auth-session 57 checks the returned state itself (state_mismatch in
+  // AuthRequest.parseReturnUrl) and uses S256 PKCE by default; its own state is 10
+  // characters, so pass one with the web's 16 bytes. The nonce ties the ID token to
+  // this attempt (MOB-6), as on the web.
+  const nonce = base64UrlFromBytes(Crypto.getRandomBytes(RANDOM_BYTES));
   try {
     const request = new AuthSession.AuthRequest({
       clientId,
@@ -52,7 +65,9 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
       scopes: SCOPES,
       responseType: AuthSession.ResponseType.Code,
       usePKCE: true,
-      extraParams: provider ? { identity_provider: provider } : {},
+      codeChallengeMethod: AuthSession.CodeChallengeMethod.S256,
+      state: base64UrlFromBytes(Crypto.getRandomBytes(RANDOM_BYTES)),
+      extraParams: { nonce, ...(provider ? { identity_provider: provider } : {}) },
     });
     const result = await request.promptAsync(discovery);
     if (result.type === 'cancel' || result.type === 'dismiss')
@@ -69,6 +84,11 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
       discovery,
     );
     if (!tokens.idToken) return { ok: false, reason: 'failed' };
+    const problem = idTokenProblem(tokens.idToken, { nonce, clientId });
+    if (problem) {
+      logWarning('Cognito sign-in refused the ID token', { code: problem });
+      return { ok: false, reason: 'failed' };
+    }
     await saveSession({
       idToken: tokens.idToken,
       refreshToken: tokens.refreshToken ?? null,
@@ -86,23 +106,37 @@ export async function signOut(
   queryClient: QueryClient,
   options: { skipPush?: boolean } = {},
 ): Promise<void> {
-  const session = currentSession();
+  // Read the session first: a 401 during the push unregister clears it, and the refresh
+  // token must still be revoked and the managed login ended after that.
+  const revoke = sessionRevocation();
   // A refused unregister (a suspended account) must never stop the sign-out.
   if (!options.skipPush) await unregisterThisDevice().catch(() => {});
-  if (session?.refreshToken && config.cognito.domain && config.cognito.clientId) {
-    const discovery = cognitoDiscovery(config.cognito.domain);
-    await AuthSession.revokeAsync(
-      { token: session.refreshToken, clientId: config.cognito.clientId },
-      discovery,
-    ).catch((e: unknown) => logWarning('Revoking the refresh token failed', e));
+  if (revoke) {
+    await revokeRefreshToken(revoke);
     // End the managed login's browser session too, or the next sign-in skips the login page.
     await WebBrowser.openAuthSessionAsync(
-      logoutUrl(config.cognito.domain, config.cognito.clientId),
+      logoutUrl(revoke.domain, revoke.clientId),
       SIGN_OUT_URI,
     ).catch(() => {});
   }
   await clearSession();
   queryClient.clear();
+}
+
+/** What to revoke for the current session, captured before anything can clear it. */
+export function sessionRevocation(): Revocation | null {
+  return revocationFor(currentSession(), config.cognito);
+}
+
+/**
+ * Ends a refresh token at Cognito, so a copy of it stops working. Best effort, like the
+ * web's: never throws. Used on sign-out and on the under-18 path (MOB-6, WEB-3).
+ */
+export async function revokeRefreshToken(revoke: Revocation): Promise<void> {
+  await AuthSession.revokeAsync(
+    { token: revoke.token, clientId: revoke.clientId },
+    cognitoDiscovery(revoke.domain),
+  ).catch((e: unknown) => logWarning('Revoking the refresh token failed', e));
 }
 
 /** Where to go after sign-in and onboarding, e.g. the event someone opened from a link. */

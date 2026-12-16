@@ -255,7 +255,7 @@
       "noteLong": "Keep the note to 280 characters."
     },
     "api": {
-      "recent_sign_in_required": "Sign in again first. Suspending someone or removing something needs a sign-in from the last 10 minutes.",
+      "recent_sign_in_required": "Sign in again first. Staff tools need a sign-in from the last 12 hours, and suspending someone or removing something needs one from the last 10 minutes.",
       "event_full": "It's full. Try another date, or check back in case someone drops out.",
       "event_not_joinable": "This event isn't taking new people.",
       "request_declined": "The host couldn't fit you in this time.",
@@ -295,7 +295,7 @@
       "card_not_found": "That card isn't saved any more.",
       "setup_not_finished": "The card wasn't saved. Try again.",
       "setup_not_found": "The card wasn't saved. Try again.",
-      "paid_terms_locked": "The price, refund policy and go/no-go time can't change once it's published.",
+      "paid_terms_locked": "The price, refund policy and go/no-go time can't change once it's published, and the minimum can't change once someone has joined.",
       "payout_account_required": "Set up payouts before you publish a paid event.",
       "payments_off": "Paid events aren't available yet.",
       "go_no_go_passed": "The go/no-go time has already passed. Start the event later.",
@@ -473,6 +473,12 @@
       "waitlistExpired": {
         "subject": "The spot went to the next person: {{title}}",
         "body": "The offer for {{title}} ran out, so we offered the spot to the next person on the waitlist."
+      },
+      "waitlistNotHappening": {
+        "body": "Not enough people joined {{title}} this time, so the waitlist is closed. You weren't charged."
+      },
+      "waitlistEventCancelled": {
+        "body": "{{title}} was cancelled, so the waitlist is closed. You weren't charged."
       }
     }
   },
@@ -1031,7 +1037,8 @@
     "signInAgain": {
       "title": "Sign in again",
       "body": "Moderation locks after 15 minutes without use, and 12 hours after you signed in. Sign in again to carry on.",
-      "action": "Sign in again"
+      "action": "Sign in again",
+      "locked": "Moderation is locked. It locks after 15 minutes without use, and 12 hours after you sign in. Sign in again to carry on."
     },
     "target": {
       "user": "Person",
@@ -1212,7 +1219,7 @@
     "payoutAfter": "You're paid after the event, once the 7-day dispute window has passed.",
     "payoutNeeded": "Set up payouts before you publish a paid event.",
     "setUpPayouts": "Set up payouts",
-    "lockedAfterPublish": "The price, refund policy and go/no-go time can't change once it's published.",
+    "lockedAfterPublish": "The price, refund policy and go/no-go time can't change once it's published, and the minimum can't change once someone has joined.",
     "cancelImpact": "Refunded in full: {{refunded}} people, {{amount}} in all. Card holds released: {{released}}.",
     "cancelImpact_one": "Refunded in full: 1 person, {{amount}}. Card holds released: {{released}}.",
     "cancelImpactNone": "Nobody has been charged yet. Any holds are released.",
