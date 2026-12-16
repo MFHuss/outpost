@@ -118,6 +118,10 @@ describe('names and alt text', () => {
   it('tells the uploader who sees their photo', () => {
     expect(audienceLine(recap())).toBeNull();
     expect(audienceLine(recap({ mine: true, audience: 'guests' }))).toBe('guests');
+    // A photo that is down, hidden or turned down is seen by nobody.
+    for (const state of ['removed', 'held', 'rejected'] as const) {
+      expect(audienceLine(recap({ mine: true, audience: 'guests', state }))).toBeNull();
+    }
     expect(
       audienceLine(
         recap({

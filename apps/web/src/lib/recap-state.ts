@@ -44,6 +44,8 @@ export const showable = (r: Recap): r is Recap & { url: string } =>
 /** Who sees the uploader's own photo, said to the uploader. */
 export function audienceLine(r: Recap): string | null {
   if (!r.mine) return null;
+  // Down, hidden or turned down: nobody sees it, so don't say who does.
+  if (r.state === 'removed' || r.state === 'held' || r.state === 'rejected') return null;
   if (r.audience === 'community' && r.communityFrom) return 'community';
   return r.audience ? 'guests' : null;
 }

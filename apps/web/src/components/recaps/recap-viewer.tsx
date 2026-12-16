@@ -41,7 +41,8 @@ export function RecapViewer({
       isOpen
       isDismissable
       onOpenChange={(open) => !open && onClose()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3"
+      // The tokens reset Tailwind's colours (no `black`), so the scrim is the ink colour by value.
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(20_16_12/0.72)] p-3"
     >
       <Modal className="max-h-full w-full max-w-3xl overflow-y-auto rounded-hand bg-surface shadow-card">
         <Dialog className="outline-none">
@@ -92,12 +93,12 @@ export function RecapViewer({
               <p className="text-sm text-text-muted">{t('recap.quietNote')}</p>
             )}
             {count > 1 && (
-              <div className="flex gap-2">
-                <Button tone="secondary" onPress={() => go(-1)}>
+              <div className="grid grid-cols-2 gap-2 sm:flex">
+                <Button tone="secondary" className="px-3 whitespace-nowrap" onPress={() => go(-1)}>
                   <CaretLeft aria-hidden className="size-4" />
                   {t('recap.previous')}
                 </Button>
-                <Button tone="secondary" onPress={() => go(1)}>
+                <Button tone="secondary" className="px-3 whitespace-nowrap" onPress={() => go(1)}>
                   {t('recap.next')}
                   <CaretRight aria-hidden className="size-4" />
                 </Button>
