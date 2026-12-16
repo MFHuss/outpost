@@ -68,6 +68,9 @@ export class Housekeeping {
     });
     for (const m of stale) {
       try {
+        // A photo rejected after it was published (moderation stopped between the
+        // two, then gave up) has a public copy too; nothing else would delete it.
+        if (m.moderationStatus === 'rejected') await this.storage.deletePublic(m.id, m.mime);
         await this.storage.discardUpload(m.id);
       } catch (error) {
         this.logger.warn({ err: error, mediaId: m.id }, 'Could not delete upload');

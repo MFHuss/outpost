@@ -43,7 +43,7 @@ class FakeStorage {
     return null;
   }
   async uploadedSize() {
-    return null;
+    return 1000;
   }
   async presignUpload() {
     return 'http://example.invalid/upload';
@@ -310,6 +310,47 @@ describe('Trust fixes (e2e)', () => {
     }
     expect((await prisma.report.findUniqueOrThrow({ where: { id: aboutMo } })).status).toBe('open');
     await act(other, aboutMo, 'dismiss').expect(200);
+  });
+
+  // B095, B135 --------------------------------------------------------------------
+
+  it('B095: two completes of one upload queue one moderation check', async () => {
+    const owner = await person('Double Complete');
+    const { body } = await request(server())
+      .post('/v1/media')
+      .set(owner.auth)
+      .send({ purpose: 'avatar', contentType: 'image/jpeg', byteSize: 1000 })
+      .expect(201);
+    const complete = () =>
+      request(server()).post(`/v1/media/${body.mediaId}/complete`).set(owner.auth);
+    const results = await Promise.all([complete(), complete()]);
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    expect(
+      await prisma.outboxMessage.count({
+        where: { aggregateId: body.mediaId, messageType: 'platform.media_moderate' },
+      }),
+    ).toBe(1);
+  });
+
+  it('B135: housekeeping deletes the public copy of a rejected photo it sweeps', async () => {
+    const owner = await person('Swept Photo');
+    const id = uuidv7();
+    await prisma.media.create({
+      data: {
+        id,
+        ownerId: owner.id,
+        purpose: 'avatar',
+        mime: 'image/jpeg',
+        byteSize: 1000,
+        s3Key: `uploads/${id}`,
+        moderationStatus: 'rejected',
+      },
+    });
+    await prisma.$executeRaw`UPDATE media SET updated_at = now() - interval '31 days' WHERE id = ${id}::uuid`;
+    await worker.get(Housekeeping).run();
+    expect(await prisma.media.count({ where: { id } })).toBe(0);
+    expect(storage.deleted).toContain(id);
+    expect(storage.discarded).toContain(id);
   });
 
   it('B009: housekeeping forgets a removed sign-in once its tokens have expired', async () => {
