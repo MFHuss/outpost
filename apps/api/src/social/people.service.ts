@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { EventsService } from '../events/events.service.js';
@@ -29,6 +30,8 @@ export const CREW_SIZE_MAX = 30;
 
 @Injectable()
 export class PeopleService {
+  private readonly logger = new Logger(PeopleService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly graph: SocialGraph,
@@ -354,10 +357,21 @@ export class PeopleService {
     });
     for (const spot of spots) {
       try {
-        await this.participation.leave(spot.user, spot.eventId);
+        // Read again under the event's lock: a waitlist place whose offer was taken
+        // meanwhile is now a paid spot, which stays (as above).
+        await this.participation.leave(
+          spot.user,
+          spot.eventId,
+          {},
+          spot.status === 'waitlisted' ? ['waitlisted'] : ['going', 'requested'],
+        );
       } catch (err) {
-        // Started or already left in the meantime: nothing left to end.
-        if (!(err instanceof ConflictException || err instanceof NotFoundException)) throw err;
+        // Started, left or paid for in the meantime: nothing left to end.
+        if (err instanceof ConflictException || err instanceof NotFoundException) continue;
+        // Anything else: the other places still end. Logged without names.
+        this.logger.error(
+          `Ending a place across a block failed for participation ${spot.id}: ${(err as Error)?.name}`,
+        );
       }
     }
   }

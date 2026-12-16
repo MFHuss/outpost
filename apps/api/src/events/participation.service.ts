@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { JoinEventInput } from '@outpost/validation';
-import type { User } from '../generated/prisma/client.js';
+import type { ParticipationStatus, User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
 import { leaveExpectationSent, type LeaveExpectation } from '../payments/leave-expectation.js';
@@ -233,11 +233,15 @@ export class ParticipationService {
   /**
    * Free events: leave any time before the start. Paid events: screen 4.9 (payments).
    * `expected` is what the paid leave sheet showed; it is checked under the event's lock.
+   * `only` (internal callers) ends the place only while it still has one of these
+   * statuses under the lock, so a waitlist place that became a paid spot in between
+   * is left alone (answers `not_participating`).
    */
   async leave(
     user: User,
     eventId: string,
     expected: LeaveExpectation = {},
+    only?: ParticipationStatus[],
   ): Promise<ParticipationResultDto> {
     leaveExpectationSent(expected);
     return this.prisma.$transaction(async (tx) => {
@@ -245,7 +249,11 @@ export class ParticipationService {
       const p = await tx.participation.findUnique({
         where: { eventId_userId: { eventId, userId: user.id } },
       });
-      if (!p || !['going', 'requested', 'waitlisted'].includes(p.status)) {
+      if (
+        !p ||
+        !['going', 'requested', 'waitlisted'].includes(p.status) ||
+        (only && !only.includes(p.status))
+      ) {
         throw new NotFoundException({ code: 'not_participating' });
       }
       if (event.starts_at <= new Date()) throw new ConflictException({ code: 'event_started' });

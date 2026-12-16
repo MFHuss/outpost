@@ -6,6 +6,7 @@ import { Test } from '@nestjs/testing';
 import { randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { v7 as uuidv7 } from 'uuid';
+import { vi } from 'vitest';
 
 process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
@@ -23,6 +24,7 @@ const { WorkerModule } = await import('../src/worker/worker.module.js');
 const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
 const { JobPoller } = await import('../src/worker/jobs-runtime.js');
 const { emailHash } = await import('../src/identity/email-hash.js');
+const { ParticipationService } = await import('../src/events/participation.service.js');
 const { startOfLocalDay } = await import('@outpost/validation');
 
 const DAY = 86_400_000;
@@ -514,6 +516,49 @@ describe('M4 social and safety (e2e)', () => {
     expect(byUser[wen.id]!.offerExpiresAt).not.toBeNull();
     // Gus is told nothing, as when he leaves the list himself.
     expect((await inbox(gus.auth)).filter((n) => n.kind.startsWith('waitlist'))).toEqual([]);
+  });
+
+  it('a waitlist offer taken while a block ends the place keeps the paid spot (E012 review)', async () => {
+    const host = await person('Hana');
+    const gus = await person('Gus');
+    const e = await event(host.auth, { maxSpots: 1 });
+    await prisma.event.update({ where: { id: e.id }, data: { priceCents: 2500 } });
+    const row = await prisma.participation.create({
+      data: {
+        eventId: e.id,
+        userId: gus.id,
+        status: 'waitlisted',
+        waitlistPosition: 1,
+        offerExpiresAt: new Date(Date.now() + 60 * 60_000),
+      },
+    });
+    // Gus takes the offer after the block picked his place and before it ends it.
+    const participation = app.get(ParticipationService);
+    const leave = participation.leave.bind(participation);
+    const spy = vi.spyOn(participation, 'leave').mockImplementation(async (...args) => {
+      await prisma.participation.update({
+        where: { id: row.id },
+        data: {
+          status: 'going',
+          paymentState: 'hold_pending',
+          waitlistPosition: null,
+          offerExpiresAt: null,
+        },
+      });
+      return leave(...args);
+    });
+    let calls = 0;
+    try {
+      await request(server()).post(`/v1/people/${gus.username}/block`).set(host.auth).expect(200);
+      calls = spy.mock.calls.length;
+    } finally {
+      spy.mockRestore();
+    }
+    expect(calls).toBe(1);
+    expect(await prisma.participation.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+      status: 'going',
+      paymentState: 'hold_pending',
+    });
   });
 
   it("a friend's profile leaves out plans hosted by someone in a block with the viewer", async () => {
