@@ -17,6 +17,7 @@ import { JobScheduler } from '../platform/jobs.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
+import { personRemovalTx } from '../payments/settle-tx.js';
 import { lockEvents } from '../events/event-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
@@ -242,6 +243,8 @@ export class ModerationService {
     const report = await this.prisma.report.findUnique({ where: { id: reportId } });
     if (!report) throw new NotFoundException({ code: 'report_not_found' });
     const { targetType, targetId } = report;
+    const suspended = input.action === 'suspend' && (await this.ownerOf(targetType, targetId));
+    const limits = suspended ? await personRemovalTx(this.prisma, suspended) : undefined;
     await this.prisma.$transaction(async (tx) => {
       switch (input.action) {
         case 'dismiss':
@@ -282,7 +285,7 @@ export class ModerationService {
           assignedTo: actor.id,
         },
       });
-    });
+    }, limits);
     return { done: true };
   }
 
@@ -514,6 +517,7 @@ export class ModerationService {
   async setUserStatus(actor: User, userId: string, suspend: boolean, reason: string) {
     const u = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!u || u.status === 'deleted') throw new NotFoundException({ code: 'person_not_found' });
+    const limits = suspend ? await personRemovalTx(this.prisma, userId) : undefined;
     return this.prisma.$transaction(async (tx) => {
       let status: string;
       if (suspend) {
@@ -530,7 +534,7 @@ export class ModerationService {
         reason,
       });
       return { status };
-    });
+    }, limits);
   }
 
   // Tag requests (identity-communities.md: hosts request, Outpost reviews) --------

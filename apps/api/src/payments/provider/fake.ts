@@ -565,6 +565,13 @@ export class FakePaymentProvider implements PaymentProvider {
     return this.view(this.pi(id));
   }
 
+  async findPayment(customerId: string, paymentId: string, _since: Date) {
+    const pi = [...this.s.paymentIntents.values()].find(
+      (x) => x.customerId === customerId && x.metadata.payment_id === paymentId,
+    );
+    return pi ? this.view(pi) : null;
+  }
+
   capturePayment(id: string, key: string) {
     return this.once('capturePayment', key, { id }, () => {
       const pi = this.pi(id);
