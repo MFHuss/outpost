@@ -115,13 +115,21 @@ export class PaidEvents {
    * An open waitlist offer holds a spot for someone told it is theirs, so a
    * lower maximum must leave room for the spots taken plus those offers. The
    * host can lower it further once the offers are taken or run out (two hours
-   * at most). The caller holds the event's lock.
+   * at most). An offer that ran out still counts until it is ended, since it
+   * can still be taken (`Waitlist.hasOffer`). The caller holds the event's
+   * lock. The error names the date, for a series edit.
    */
   async assertMaxCoversOffers(tx: Tx, event: Event, maxSpots: number) {
     if (maxSpots >= event.maxSpots) return;
-    const offers = await this.waitlist.openOffers(tx, event.id);
+    const offers = await tx.participation.count({
+      where: { eventId: event.id, status: 'waitlisted', offerExpiresAt: { not: null } },
+    });
     if (offers > 0 && maxSpots < event.committedCount + offers) {
-      throw new ConflictException({ code: 'max_below_offers', offers });
+      throw new ConflictException({
+        code: 'max_below_offers',
+        offers,
+        startsAt: event.startsAt.toISOString(),
+      });
     }
   }
 

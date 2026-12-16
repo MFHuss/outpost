@@ -129,7 +129,13 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
       const edit = (maxSpots: number) =>
         api().patch(`/v1/events/${event.id}`).set(hostP.auth).send({ maxSpots });
       const { body } = await edit(1).expect(409);
-      expect(body.code).toBe('max_below_offers');
+      // The date, so a series edit says which one has the open offer.
+      const { startsAt } = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
+      expect(body).toMatchObject({
+        code: 'max_below_offers',
+        offers: 1,
+        startsAt: startsAt.toISOString(),
+      });
       // The promise stands: Lea takes the spot she was offered.
       await join(w, event.id).expect(200, { status: 'going', paymentState: 'committed' });
       await edit(2).expect(200);
@@ -310,6 +316,48 @@ describe('M3 payments: waitlist, refunds, reconciliation (e2e)', () => {
       const txs = await ledgerFor(event.id);
       for (const t of txs) expect(t.entries.reduce((s, e) => s + e.amountCents, 0)).toBe(0);
       expect(txs.filter((t) => t.kind === 'refund')).toHaveLength(1);
+    });
+
+    // Review of #93: an offer that ran out before its expiry job ran.
+    async function offerRunOut(names: [string, string, string], nextInLine?: string) {
+      const { event, people } = await confirmed(names.slice(0, 2), { refundPolicy: 'none' });
+      const [ann] = people;
+      const offered = await player(names[2]);
+      await join(offered, event.id).expect(200, { status: 'waitlisted' });
+      await leave(ann!, event.id).expect(200);
+      const next = nextInLine ? await player(nextInLine) : undefined;
+      if (next) await join(next, event.id).expect(200, { status: 'waitlisted' });
+      const row = await part(event.id, offered.id);
+      expect(row.offerExpiresAt).not.toBeNull();
+      await h.prisma.participation.update({
+        where: { id: row.id },
+        data: { offerExpiresAt: new Date(Date.now() - 1000) },
+      });
+      return { event, ann: ann!, offered, next };
+    }
+
+    it('taking an offer that ran out before its job ran is still a refill', async () => {
+      const { event, ann, offered } = await offerRunOut(['Ama', 'Ben', 'Cal']);
+      await join(offered, event.id).expect(200, { status: 'going', paymentState: 'captured' });
+      await h.relay();
+      expect((await part(event.id, ann.id)).payments[0]!.refunds).toMatchObject([
+        { status: 'succeeded', amountCents: 1500 },
+      ]);
+    });
+
+    it('a direct join cannot take a spot the next person waiting is owed', async () => {
+      const { event, ann, offered, next } = await offerRunOut(['Dot', 'Eli', 'Fen'], 'Gia');
+      const second = next!;
+      // Hugo joins before the expiry job ran: Fen's offer ends now and Gia is next.
+      const hugo = await player('Hugo');
+      await join(hugo, event.id).expect(200, { status: 'waitlisted' });
+      expect(await part(event.id, offered.id)).toMatchObject({ status: 'cancelled' });
+      expect(await offerOf(event.id, second.id)).not.toBeNull();
+      await join(second, event.id).expect(200, { status: 'going', paymentState: 'captured' });
+      await h.relay();
+      expect((await part(event.id, ann.id)).payments[0]!.refunds).toMatchObject([
+        { status: 'succeeded', amountCents: 1500 },
+      ]);
     });
   });
 

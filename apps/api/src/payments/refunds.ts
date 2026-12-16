@@ -405,7 +405,8 @@ export class Refunds {
    *   is the refill of the spot they gave up, before anyone else's (decided
    *   2026-12-11);
    * - otherwise, if the payer took the spot through a waitlist offer
-   *   (`fromWaitlist`), the oldest cancellation waiting.
+   *   (`fromWaitlist`), the oldest cancellation waiting whose person does not
+   *   hold a spot again.
    * A direct join took a spot nobody was waiting for, so it refills nobody else.
    */
   async refilled(
@@ -418,9 +419,14 @@ export class Refunds {
         AND p.id <> ${payment.id}::uuid AND r.status = 'awaiting_refill'
       ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`;
     if (!waiting && fromWaitlist(payment)) {
+      // Not someone who holds a spot again: their own rejoin charge, still on
+      // its way, is the refill of their spot. If it never lands, they lose the
+      // spot and their refund waits for a refill again.
       [waiting] = await tx.$queryRaw<{ id: string }[]>`
         SELECT r.id FROM refunds r JOIN payments p ON p.id = r.payment_id
+        JOIN participations pa ON pa.id = p.participation_id
         WHERE p.event_id = ${payment.eventId}::uuid AND r.status = 'awaiting_refill'
+          AND pa.status <> 'going'
         ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`;
     }
     if (!waiting) return;

@@ -90,8 +90,16 @@ export class PaidCommit {
     }
     const amountCents = await this.joinPrice(tx, event, existing?.id);
 
+    // Anyone without an offer: offers that ran out end now and their spots go
+    // to the next in line first (perhaps this person), so a join never takes a
+    // spot someone on the waitlist is owed, whether or not the expiry job ran.
+    let mine = existing;
+    if (!this.waitlist.hasOffer(mine)) {
+      await this.waitlist.spotOpened(tx, event.id);
+      mine = existing && (await tx.participation.findUnique({ where: { id: existing.id } }));
+    }
     // Offers still open hold a spot each; the person holding one may take it.
-    const offer = this.waitlist.hasOffer(existing);
+    const offer = this.waitlist.hasOffer(mine);
     const held = await this.waitlist.openOffers(tx, event.id, existing?.id);
     if (!offer && event.committed_count + held >= event.max_spots) {
       if (existing?.status === 'waitlisted') {
