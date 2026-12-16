@@ -434,6 +434,7 @@
     "sent": "Asked by email on {{sent}}. They have until {{by}} to answer.",
     "held": "The venue said yes, if the event goes ahead.",
     "confirmed": "The venue confirmed on {{when}}.",
+    "confirmedNoDate": "The venue confirmed.",
     "declined": "The venue can't host this one.",
     "reason": {
       "fully_booked": "They're fully booked.",
@@ -480,7 +481,7 @@
     "group": "Group",
     "groupValue": "{{size}}, hosts included",
     "soFar": "People in so far",
-    "soFarValue": "{{count}} (this can still change)",
+    "soFarValue": "{{people}}, hosts included (this can still change)",
     "host": "Host",
     "hostNote": "Note from {{host}}",
     "hostEmail": "Reach {{host}} at",

@@ -9,6 +9,7 @@ import { isStaff, signInAgainPath } from '@/lib/staff-session';
 import { TagDecision } from './tag-decision';
 import { ReportActions } from './report-actions';
 import { UserLookup } from './user-lookup';
+import { VenuesTab } from './venues';
 import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('admin.title') };
@@ -18,6 +19,7 @@ const TABS = [
   { id: 'actioned', label: t('admin.actioned') },
   { id: 'people', label: t('admin.users') },
   { id: 'tags', label: t('admin.tags') },
+  { id: 'venues', label: t('adminVenues.tab'), adminOnly: true },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 
@@ -28,16 +30,19 @@ type Tab = (typeof TABS)[number]['id'];
 export default async function AdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; q?: string; cursor?: string }>;
 }) {
   const me = await currentMe();
   const isAdmin = me?.roles.includes('admin') ?? false;
   if (!me || !isStaff(me.roles)) notFound();
 
-  const requested = (await searchParams).tab;
+  const sp = await searchParams;
+  const requested = sp.tab;
   // The proxy locks by path; ask again here so no console data is read while locked.
   if (!(await staffConsoleIsOpen())) redirect(signInAgainPath(requested));
-  const tab: Tab = TABS.some((x) => x.id === requested) ? (requested as Tab) : 'reports';
+  // Venues is for admins only; moderators don't see the tab at all.
+  const tabs = TABS.filter((x) => !('adminOnly' in x) || isAdmin);
+  const tab: Tab = tabs.some((x) => x.id === requested) ? (requested as Tab) : 'reports';
 
   return (
     <div className="flex flex-col gap-6">
@@ -48,7 +53,7 @@ export default async function AdminPage({
 
       <nav aria-label={t('admin.title')}>
         <ul className="flex gap-1 border-b border-border">
-          {TABS.map(({ id, label }) => {
+          {tabs.map(({ id, label }) => {
             const on = id === tab;
             return (
               <li key={id}>
@@ -73,6 +78,9 @@ export default async function AdminPage({
       {tab === 'actioned' && <ReportsQueue actioned />}
       {tab === 'people' && <UserLookup />}
       {tab === 'tags' && <TagRequests isAdmin={isAdmin} />}
+      {tab === 'venues' && isAdmin && (
+        <VenuesTab q={sp.q?.slice(0, 120) || undefined} cursor={sp.cursor || undefined} />
+      )}
     </div>
   );
 }

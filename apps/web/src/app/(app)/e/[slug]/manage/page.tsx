@@ -20,6 +20,7 @@ import {
   SeriesEdit,
   SeriesToggle,
 } from './controls';
+import { VenueBookingSection } from './venue-booking';
 import { PageTitle, SectionHeading } from '@/components/board';
 import { money } from '@/lib/money';
 
@@ -116,6 +117,14 @@ export default async function ManagePage({
           <ShareButtons url={shareUrl} title={event.title} />
         </section>
       )}
+
+      <VenueBookingSection
+        {...ids}
+        venueBooking={data.venueBooking}
+        venueName={event.place && !event.placePrivate ? event.place.name : null}
+        timeZone={event.timezone}
+        paidOpen={!!event.price && event.status === 'open'}
+      />
 
       {event.status !== 'cancelled_by_host' && event.status !== 'not_happening' && (
         <section className="flex flex-col gap-2">
