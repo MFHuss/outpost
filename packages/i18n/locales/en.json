@@ -801,7 +801,7 @@
         "checking": "Not enough people joined {{title}} this time, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       },
       "waitlistEventCancelled": {
-        "body": "{{title}} was cancelled, so the waitlist is closed. You weren't charged.",
+        "body": "{{title}} was cancelled, so the waitlist is closed. Your place on the waitlist cost nothing.",
         "checking": "{{title}} was cancelled, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       }
     }
