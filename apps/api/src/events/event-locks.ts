@@ -11,7 +11,8 @@ import type { Tx } from '../prisma/prisma.service.js';
  * worker's `event_complete`, for example, which a cancel must not overwrite).
  *
  * Lock order across the codebase: event rows (by id), then the user row, then
- * vendor rows (by id), then vendor booking rows (by id) (ADR 0049).
+ * vendor rows (by id), then vendor booking rows (by id) (ADR 0049). Account
+ * deletion takes community rows (by id) after its event rows.
  */
 export async function lockEvents(tx: Tx, ids: string[]): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();
