@@ -997,8 +997,15 @@ describe('venue booking requests (e2e)', () => {
       expect((await link('view', { token: kept.token }).expect(200)).body.state).toBe('closed');
     }
     await relay();
-    // The venue is sent nothing; each host gets the neutral line, with no "contact them".
-    expect([to(v.contact).length, to(w.contact).length]).toEqual(venueBefore);
+    // The active venue that agreed hears the group isn't coming, with no reason; the
+    // paused vendor's address gets nothing. Each host gets the neutral line.
+    expect(
+      to(v.contact)
+        .slice(venueBefore[0])
+        .map((m) => m.subject),
+    ).toEqual([expect.stringMatching(/^Cancelled: the group on /)]);
+    expect(to(v.contact).at(-1)!.text).not.toMatch(/muted|there wasn't time/i);
+    expect(to(w.contact).length).toBe(venueBefore[1]);
     for (const host of [priya, raj]) {
       const notice = to(await emailOf(host)).filter((m) => m.text.includes("can't go ahead"));
       expect(notice.length).toBe(1);
@@ -1018,6 +1025,60 @@ describe('venue booking requests (e2e)', () => {
     await relay();
     expect(to(v.contact).length).toBe(before);
     expect(await bookingOf(e2.id)).toMatchObject({ status: 'cancelled', endedReason: 'not_asked' });
+  });
+
+  it('a running event moved a little later the same evening keeps its booking, which the host can still withdraw', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const e = await freeEvent(host, v.venueId);
+    const token = await asked(host, e.id, v.contact);
+    await link('answer', { token, answer: 'yes' }).expect(200);
+    await relay();
+    // Started 10 minutes ago.
+    const startsAt = new Date(Date.now() - 10 * 60_000);
+    const endsAt = new Date(Date.now() + 3 * 3600_000);
+    await h.prisma.event.update({ where: { id: e.id }, data: { startsAt, endsAt } });
+    const b = await bookingOf(e.id);
+    await h.prisma.vendorBooking.update({ where: { id: b.id }, data: { startsAt, endsAt } });
+    const venueBefore = to(v.contact).length;
+    await api()
+      .patch(`/v1/events/${e.id}`)
+      .set(host.auth)
+      .send({ startsAt: new Date(Date.now() + 20 * 60_000).toISOString() })
+      .expect(200);
+    expect(await bookingOf(e.id)).toMatchObject({ status: 'confirmed', endedReason: null });
+    // The event hasn't started at its new time, so the host can still withdraw.
+    await api().delete(`/v1/events/${e.id}/venue-booking`).set(host.auth).expect(204);
+    expect(await bookingOf(e.id)).toMatchObject({
+      status: 'cancelled',
+      endedReason: 'host_withdrew',
+    });
+    await relay();
+    expect(
+      to(v.contact)
+        .slice(venueBefore)
+        .map((m) => m.subject),
+    ).toEqual([expect.stringMatching(/^Cancelled: the group on /)]);
+  });
+
+  it('a paused vendor is not sent a new name', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const [e1, e2] = [await freeEvent(host, v.venueId), await freeEvent(host, v.venueId)];
+    const t1 = await asked(host, e1.id, v.contact);
+    const t2 = await asked(host, e2.id, v.contact);
+    for (const token of [t1, t2]) await link('answer', { token, answer: 'yes' }).expect(200);
+    await relay();
+    await link('flag', { token: t1, kind: 'not_us' }).expect(200);
+    await relay();
+    const before = to(v.contact).length;
+    await api()
+      .patch(`/v1/events/${e2.id}`)
+      .set(host.auth)
+      .send({ title: 'Board games and chili night' })
+      .expect(200);
+    await renameDue((await bookingOf(e2.id)).id);
+    expect(to(v.contact).length).toBe(before);
   });
 
   it('a started event moved to a later date frees its booking: change place, ask another venue', async () => {

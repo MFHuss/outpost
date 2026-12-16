@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { Schemas } from '@outpost/api-client';
-import { t } from '@outpost/i18n';
+import { t, tDynamic } from '@outpost/i18n';
 import { setBlocked } from '@/app/(app)/social-actions';
 import { ActionButton } from '@/components/action-button';
 import { buttonStyles } from '@/components/button-styles';
@@ -84,7 +84,11 @@ function text(n: Notification): string {
       // name saved before #103 can still hold direction marks. A row without them
       // (none are stored that way today) keeps the general line.
       return p.venueName && p.venueNotice
-        ? t(`venueNotice.${p.venueNotice}`, { venue: isolate(p.venueName), title: isolate(title) })
+        ? // A notice newer than this page falls back to the general line.
+          tDynamic(`venueNotice.${p.venueNotice}`, 'venueNotice.subject', {
+            venue: isolate(p.venueName),
+            title: isolate(title),
+          })
         : t('venueNotice.subject', { title });
     case 'data_export_ready':
       return t('inbox.dataExportReady');

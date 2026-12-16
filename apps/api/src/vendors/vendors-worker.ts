@@ -304,6 +304,9 @@ export class VendorsWorker {
         where: { bookingId_revision_kind: { bookingId: b.id, revision: b.revision, kind } },
       });
       if (sent || !(await this.bookings.contactUsable(tx, b.vendor))) return null;
+      // A paused vendor's address said it may not be the venue: nothing that names
+      // the event or the host goes to it until staff check the contact.
+      if ((notice === 'go' || notice === 'count') && b.vendor.status !== 'active') return null;
       if (notice === 'reminder' && (!b.sentAt || !stillSendable(b.respondBy, now))) return null;
       // A cancel only goes to a venue that was ever sent a link.
       if (
@@ -458,6 +461,8 @@ export class VendorsWorker {
       }
       const hash = titleHash(b.eventTitle);
       if (b.toldTitleHash === hash) return null;
+      // Not to a paused vendor (see sendNotice).
+      if (b.vendor.status !== 'active') return null;
       if (!(await this.bookings.contactUsable(tx, b.vendor))) return null;
 
       const seriesId = b.event.seriesId;

@@ -6,6 +6,7 @@ import {
   hostEndedReason,
   isPast,
   linkEnding,
+  movedToAnotherDate,
   linkState,
   MAX_ANSWER_MS,
   MINUTE,
@@ -176,6 +177,20 @@ describe('linkEnding (the venue page)', () => {
     expect(hostEndedReason(b('declined', 'venue_flagged'))).toBeNull();
     expect(hostEndedReason(b('declined', 'venue_stopped_emails'))).toBeNull();
     expect(hostEndedReason(b('cancelled', 'host_withdrew'))).toBe('host_withdrew');
+  });
+});
+
+describe('movedToAnotherDate', () => {
+  // 7:00 to 9:30 p.m. in Calgary on 2027-01-16.
+  const booking = { startsAt: at('2027-01-17T02:00:00Z'), endsAt: at('2027-01-17T04:30:00Z') };
+  const to = (iso: string) => ({ startsAt: at(iso), timezone: 'America/Edmonton' });
+  it('a move a little later the same evening keeps the date', () => {
+    expect(movedToAnotherDate(booking, to('2027-01-17T02:30:00Z'))).toBe(false);
+  });
+  it('a start at or after the agreed end, or on another day, is another date', () => {
+    expect(movedToAnotherDate(booking, to('2027-01-17T04:30:00Z'))).toBe(true);
+    expect(movedToAnotherDate(booking, to('2027-01-17T03:00:00Z'))).toBe(false);
+    expect(movedToAnotherDate(booking, to('2027-01-18T02:00:00Z'))).toBe(true);
   });
 });
 

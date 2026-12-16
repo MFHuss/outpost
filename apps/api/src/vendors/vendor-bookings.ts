@@ -27,6 +27,7 @@ import {
   isPaidAndOpen,
   isPast,
   LIMITS,
+  movedToAnotherDate,
   hostEndedReason,
   linkEnding,
   linkState,
@@ -62,7 +63,17 @@ export type BookingChange =
     }
   | { kind: 'venue_withdraw'; note?: string }
   | { kind: 'go' }
-  | { kind: 'end'; reason: EndedReason; tellVenue: boolean; hostNotice?: VenueHostNotice }
+  | {
+      kind: 'end';
+      reason: EndedReason;
+      tellVenue: boolean;
+      hostNotice?: VenueHostNotice;
+      /**
+       * Ends a booking whose agreed start has passed while its event has not
+       * started: the host moved a running event a little later the same evening.
+       */
+      evenIfPast?: boolean;
+    }
   | { kind: 'expire' };
 
 /** How a decline made by a flag is stored (see linkEnding). */
@@ -271,7 +282,7 @@ export class VendorBookings {
       case 'end': {
         // A past booking happened as agreed: whatever asks to end it now, it stays,
         // and neither the venue nor the host hears about it.
-        if (!isActive(b.status) || isPast(b, now)) return b;
+        if (!isActive(b.status) || (isPast(b, now) && !change.evenIfPast)) return b;
         const agreed = b.status === 'held' || b.status === 'confirmed';
         const after = await end('cancelled', { endedReason: change.reason });
         if (change.tellVenue) {
@@ -535,8 +546,17 @@ export class VendorBookings {
       const b = await this.activeFor(tx, eventId);
       if (!b) throw new NotFoundException({ code: 'no_venue_booking' });
       const now = new Date();
-      if (isPast(b, now)) throw new ConflictException({ code: 'event_started' });
-      await this.apply(tx, b, { kind: 'end', reason: 'host_withdrew', tellVenue: true }, now);
+      // The event's own start decides: after a small move of a running event the
+      // booking's agreed start has passed but the event has not started.
+      if (isPast(b, now) && isPast(event, now)) {
+        throw new ConflictException({ code: 'event_started' });
+      }
+      await this.apply(
+        tx,
+        b,
+        { kind: 'end', reason: 'host_withdrew', tellVenue: true, evenIfPast: true },
+        now,
+      );
     });
   }
 
@@ -550,7 +570,8 @@ export class VendorBookings {
     // is not told the group "isn't coming". Only what was written goes (below).
     const started = !event || event.startsAt.getTime() <= now.getTime();
     const b = started ? null : await this.activeFor(tx, eventId);
-    if (b) await this.apply(tx, b, { kind: 'end', reason, tellVenue: true }, now);
+    // The event's start decides here (a running event moved a little later still ends).
+    if (b) await this.apply(tx, b, { kind: 'end', reason, tellVenue: true, evenIfPast: true }, now);
     if (reason === 'removed_by_staff' || reason === 'host_suspended') {
       // Pages then say "An event"; the venue's cancel email never has a title anyway.
       await tx.vendorBooking.updateMany({
@@ -579,12 +600,25 @@ export class VendorBookings {
   ) {
     if (before.status === 'draft') return;
     if (before.startsAt.getTime() <= now.getTime()) {
-      // A started event moved to a later date: the agreed date is over and the
-      // venue was never asked about the new one. The old booking comes off the
-      // event quietly, so the host can withdraw nothing, change place and ask again.
-      const moved = await this.activeFor(tx, before.id);
+      // An edit to a started event. Only a move to a later start matters.
+      const started = await this.activeFor(tx, before.id);
       const ev = await tx.event.findUniqueOrThrow({ where: { id: before.id } });
-      if (moved && !isPast(ev, now)) await this.retirePast(tx, moved, 'date_moved', now);
+      if (!started || isPast(ev, now)) return;
+      if (movedToAnotherDate(started, ev)) {
+        // The agreed date is over and the venue was never asked about the new one.
+        // The old booking comes off the event quietly, so the host can ask again.
+        await this.retirePast(tx, started, 'date_moved', now);
+      } else if (ev.venueId !== started.venueId) {
+        // Moved a little later the same evening, and to another place: the venue
+        // hears the group isn't coming.
+        await this.apply(
+          tx,
+          started,
+          { kind: 'end', reason: 'place_changed', tellVenue: true, evenIfPast: true },
+          now,
+        );
+      }
+      // Moved a little later the same evening, same place: the booking stands.
       return;
     }
     const b = await this.activeFor(tx, before.id);
@@ -604,7 +638,14 @@ export class VendorBookings {
     });
     if (effect.kind === 'none') return;
     if (effect.kind === 'place_changed') {
-      await this.apply(tx, b, { kind: 'end', reason: 'place_changed', tellVenue: true }, now);
+      // evenIfPast: the event has not started, so a booking whose agreed start has
+      // passed (a running event moved a little later) still ends.
+      await this.apply(
+        tx,
+        b,
+        { kind: 'end', reason: 'place_changed', tellVenue: true, evenIfPast: true },
+        now,
+      );
       return;
     }
     if (effect.kind === 'update') {
@@ -631,7 +672,15 @@ export class VendorBookings {
         b,
         allowed
           ? { kind: 'end', reason: 'changed_too_late', tellVenue: true, hostNotice: 'cannot_reask' }
-          : { kind: 'end', reason: 'not_asked', tellVenue: false, hostNotice: 'not_asked' },
+          : {
+              kind: 'end',
+              reason: 'not_asked',
+              // A venue that agreed and is still active is keeping the space: it gets
+              // the plain "isn't coming" email (no reason). A paused vendor's address
+              // gets nothing, and an opted-out one is skipped by the worker.
+              tellVenue: b.status !== 'requested' && b.vendor.status === 'active',
+              hostNotice: 'not_asked',
+            },
         now,
       );
       return;

@@ -545,6 +545,7 @@
     "emailsStopped": "This email address asked us to stop sending emails, so this request is closed. You don't need to do anything.",
     "calledOff": "This request was called off. You don't need to do anything.",
     "withdrawable": "You agreed to host this group.",
+    "detailsHidden": "The event details are hidden while Outpost checks this venue's contact address.",
     "withdrawNoteLabel": "Note to the host (optional)",
     "withdraw": "We can't host after all",
     "withdrawn": "You've told us you can't host. We'll let the host know.",

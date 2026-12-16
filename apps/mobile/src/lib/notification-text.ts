@@ -1,7 +1,7 @@
 // Inbox rows (screen 8.2) and where tapping one goes. Shared by the inbox and
 // by push notification taps.
 import type { Schemas } from '@outpost/api-client';
-import { t } from '@outpost/i18n';
+import { t, tDynamic } from '@outpost/i18n';
 
 type Notification = Schemas['NotificationDto'];
 
@@ -79,7 +79,11 @@ export function notificationText(n: Notification): string {
       // Names the venue and says what happened, as the web inbox does. Names are
       // isolated: one saved before #103 can still hold direction marks.
       return p.venueName && p.venueNotice
-        ? t(`venueNotice.${p.venueNotice}`, { venue: isolate(p.venueName), title: isolate(title) })
+        ? // A notice newer than this build falls back to the general line.
+          tDynamic(`venueNotice.${p.venueNotice}`, 'venueNotice.subject', {
+            venue: isolate(p.venueName),
+            title: isolate(title),
+          })
         : t('venueNotice.subject', { title });
     default:
       // A kind added to the API after this build of the app shipped.
