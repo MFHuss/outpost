@@ -244,7 +244,9 @@ export default async function EventPage({ params, searchParams }: Props) {
           )}
 
           {/* The tear-off tabs along the bottom of the flyer. */}
-          {!calledOff && <SpotsBar {...event.spots} mode="free" closed={!joinable} />}
+          {!calledOff && (
+            <SpotsBar {...event.spots} mode="free" waitlist={!!event.price} closed={!joinable} />
+          )}
         </Paper>
 
         <section

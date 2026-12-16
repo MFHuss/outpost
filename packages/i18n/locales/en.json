@@ -105,6 +105,7 @@
     "needed_other": "It happens if {{count}} more join",
     "happening": "It's happening",
     "full": "Full, join the waitlist",
+    "fullFree": "Full",
     "free": "Free",
     "chargeNotice": "You won't be charged unless it happens.",
     "commit": "Count me in",
