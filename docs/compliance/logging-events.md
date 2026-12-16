@@ -21,7 +21,7 @@ A security event has a top-level `event` field, so a CloudWatch metric filter ca
 | `authz.forbidden` | warn | A signed-in person is refused a staff-only route (`RolesGuard`) | `userId`, `route` |
 | `role.granted` | info | An operator grants a role with the `grant-role` command | `userId`, `role`, `via` |
 | `role.revoked` | info | An operator revokes a role with the `grant-role` command | `userId`, `role`, `via` |
-| `throttle.limited` | warn | The rate limiter refuses a request (429) | `userId` (when signed in), `route` |
+| `throttle.limited` | warn | The rate limiter refuses a request (429), including a refused token from an address that has sent more than 30 in a minute (SOC-APP-25; that request writes no `auth.token_invalid`) | `userId` (when signed in), `route`, `reason: refused_token` for the refused-token limit |
 | `account.deleted` | info | A person's deletion has committed | `userId` |
 | `event.chat_link_changed` | info | A host or co-host sets, changes or clears an event's group chat link (ADR 0047), on create, edit or `PUT /v1/events/:id/chat-link` | `userId`, `eventId`, `change` (`set`, `changed`, `cleared`), `linkType`, `linkHost`. Never the link: it is an invite |
 | `data.exported` | info | **Reserved.** Emitted by the data export job once SOC-APP-05 ships; nothing writes it yet | `userId` |
