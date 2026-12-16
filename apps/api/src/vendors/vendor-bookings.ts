@@ -708,7 +708,10 @@ export class VendorBookings {
       include: { vendor: true, event: { select: { hostUserId: true } } },
     });
     const vendor = first.vendor;
-    const address = kind === 'bad_request' ? null : vendor.contactEmail;
+    // `checkedAt` moves only when staff change the contact, so an older link went to
+    // an earlier address: its flag must not act on the current, checked one.
+    const stale = link.createdAt.getTime() < vendor.checkedAt.getTime();
+    const address = kind === 'bad_request' || stale ? null : vendor.contactEmail;
 
     await this.prisma.$transaction(async (tx) => {
       // The opt-out is by address, so requests still waiting under any vendor with
@@ -736,6 +739,17 @@ export class VendorBookings {
       }
       const b = locked.get(first.id);
       if (!b) throw new NotFoundException({ code: 'link_not_valid' });
+      if (stale) {
+        // Nothing changes at the current address; staff are told and decide.
+        await tx.vendorBooking.update({ where: { id: b.id }, data: { flaggedAt: now } });
+        await this.outbox.add(
+          tx,
+          'notifications.venue_flagged',
+          { type: 'vendor_booking', id: b.id },
+          { bookingId: b.id, kind },
+        );
+        return;
+      }
       // Re-checked under the lock: something may have answered or ended them meanwhile.
       const others = [...locked.values()].filter(
         (o) => o.id !== first.id && o.status === 'requested',

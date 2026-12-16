@@ -379,6 +379,7 @@ describe('venue booking requests (e2e)', () => {
 
     // Staff change the contact: a new revision to the new address only.
     const moved = `bookings-${randomUUID()}@venue.example`;
+    const optOutsBefore = await h.prisma.vendorEmailOptOut.count();
     await api()
       .patch(`/v1/admin/vendors/${v.vendorId}`)
       .set(staff.auth)
@@ -394,6 +395,14 @@ describe('venue booking requests (e2e)', () => {
     await sendReask(b3.id);
     expect(to(moved).length).toBe(1);
     expect(to(moved)[0]!.subject).toMatch(/^Changed: can you host /);
+    // A flag from an email sent to the old address changes nothing at the new one.
+    await link('flag', { token: t2, kind: 'stop_emails' }).expect(200);
+    await link('flag', { token: t2, kind: 'not_us' }).expect(200);
+    expect(await bookingOf(e.id)).toMatchObject({ status: 'requested', revision: 3 });
+    expect(await h.prisma.vendorEmailOptOut.count()).toBe(optOutsBefore);
+    expect((await h.prisma.vendor.findUniqueOrThrow({ where: { id: v.vendorId } })).status).toBe(
+      'active',
+    );
     const audit = await h.prisma.auditLogEntry.findMany({ where: { subjectId: v.vendorId } });
     expect(audit.map((a) => a.action)).toContain('vendor.contact_changed');
     expect(JSON.stringify(audit)).not.toContain(moved);
