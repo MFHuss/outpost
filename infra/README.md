@@ -60,13 +60,15 @@ The three environment roots are thin: each calls `modules/environment` and diffe
    - Secret scanning and push protection on ([ADR 0015](../docs/adr/0015-public-repository.md)).
 6. **Apply dev** (desired counts stay 0, so no image is needed yet). See [envs/dev/README.md](envs/dev/README.md).
 7. **Fill in the app secrets** listed in the `app_secret_names` output. `envs/staging` and `envs/prod` declare `EXPO_ACCESS_TOKEN` (push notifications, for the api and the worker) because the API refuses to start there without it (mobile review MOB-9). Terraform creates that secret empty: **put the value in Secrets Manager by hand** (console, or `aws secretsmanager put-secret-value --secret-id outpost/<env>/app/expo-access-token --secret-string <token>`) before the first task starts, or the task will not start. The token comes from the Expo account's access tokens page (exact steps UNVERIFIED against Expo's docs). Other secrets are added to `app_secrets` when their milestone needs them; a task will not start while a secret it references has no value.
+   - Optional, `VISITOR_ADDRESS_SECRET` ([ADR 0058](../docs/adr/0058-visitor-address-behind-the-web-server.md)), so the API's limits count each web visitor instead of Vercel's addresses. Three applies of `visitor_address_secret` in `TFVARS`: `created` (Terraform makes the empty secret, no task reads it), then put a random value of at least 32 characters in it (`openssl rand -base64 48`) and the same value in Vercel's `VISITOR_ADDRESS_SECRET`, with `VISITOR_ADDRESS_ENV` set to that environment's name, then `on` (the API reads it). Never `on` before the value is there: a task does not start while a secret it references is empty. **To turn it off, go back to `created`, not `off`:** `off` deletes the secret, and its recovery window (up to 30 days) blocks creating it again. A change to a Vercel variable applies only to a new deployment, so redeploy the web app after setting or changing it. Dev and staging are both Vercel previews and share one Preview variable set unless custom environments are available (UNVERIFIED), so only the environment named in that set can use it from the web. Before turning it on in prod, check on staging that a request with a made-up `x-real-ip` is logged with the real address as `clientIp` (UNVERIFIED that Vercel overwrites it). A wrong secret, environment or clock shows as an `Ignored the x-outpost-visitor header (...)` warning in the API log.
 8. **Push the first image, run migrations and scale up** with the deploy workflow (see [Deploying](#deploying)), or by hand:
    - build the backend image for `linux/arm64`, tag it with the git SHA and push it to `ecr_repository_url`;
    - set `image_tag` and apply, then run the command in the `migrate_run_task_command` output;
-   - set `api_desired_count = 1` and `worker_desired_count = 1`, apply, then check `<api_url>/health`.
+   - set `api_desired_count = 1`, apply, then check `<api_url>/health`;
+   - once an SES identity is verified, replace the `email_from` placeholder with that sender, then set `worker_desired_count = 1` and apply. The worker refuses to start without a real `EMAIL_FROM`, so Terraform refuses a worker count above 0 while `email_from` is unset or still on `example.invalid`.
 9. **Later, as accounts and domains appear:**
     - domain in Route 53 and an ACM certificate: set `certificate_arn` and `api_domain_name` (the ALB then serves HTTPS and redirects HTTP). Staging and prod will not plan without both;
-    - SES identity verified: set `cognito_ses_email` (turns on email one-time codes), `email_from` (app email from the worker) and `ops_email` (where the worker sends report alerts; it needs `email_from`);
+    - SES identity verified: set `cognito_ses_email` (turns on email one-time codes), `email_from` (app email from the worker; required before the worker runs, see step 8) and `ops_email` (where the worker sends report alerts; it needs `email_from`);
     - Google OAuth client or Apple developer account: store the secret in Secrets Manager under `outpost/<env>/idp/...` and set `google_identity_provider` / `apple_identity_provider`, plus `cognito_domain_prefix`;
     - WAF is on by default in staging and prod; `enable_waf = true` turns it on in dev. Its per-IP rate rule blocks above `waf_rate_limit_per_5_minutes` (default 2000) requests per 5 minutes. The web app calls the API from its own server, so many visitors can share a few source addresses (how many Vercel uses is UNVERIFIED): raise the setting if real traffic is blocked. Exempting requests that carry a shared secret from the web server needs a web and API change and is not done yet.
 
@@ -135,7 +137,7 @@ Names only; values come from the bootstrap and environment outputs and are never
 | `AWS_APPLY_ROLE_ARN` | variable | each environment | bootstrap output `github_apply_role_arn` for that environment's account |
 | `TF_STATE_BUCKET` | variable | each environment (or repository, while there is one account) | bootstrap output `state_bucket_name` |
 | `AWS_REGION` | variable | each environment (or repository) | `ca-west-1` |
-| `TFVARS` | variable (multi-line) | each environment | the contents of that environment's `<env>.tfvars` (see `envs/<env>/<env>.example.tfvars`): desired counts, `cors_origins`, Cognito URLs, `app_url` and so on. Required for staging and prod, which have no defaults for the web origins. `image_tag` in it is ignored. |
+| `TFVARS` | variable (multi-line) | each environment | the contents of that environment's `<env>.tfvars` (see `envs/<env>/<env>.example.tfvars`): desired counts, `cors_origins`, Cognito URLs, `app_url`, `email_from` and so on. Required in every environment, dev included: `app_url` has no default anywhere, and staging and prod have no defaults for the web origins either. `image_tag` in it is ignored. |
 | `VERCEL_ORG_ID` | variable | repository | Vercel team (org) ID |
 | `VERCEL_PROJECT_ID` | variable | repository | Vercel project ID of the web app |
 | `VERCEL_TOKEN` | secret | repository | Vercel access token scoped to that team |
@@ -165,9 +167,11 @@ An environment variable overrides a repository variable with the same name, so `
 | `COGNITO_DOMAIN` | the `cognito_hosted_domain` output (needs `cognito_domain_prefix`) |
 | `COGNITO_CLIENT_ID` | the `cognito_web_client_id` output |
 | `COGNITO_USER_POOL_ID` | the `cognito_user_pool_id` output (the web app refuses `AUTH_MODE=cognito` without it, so every request fails) |
+| `VISITOR_ADDRESS_SECRET` | optional, sensitive: the value in the API's `outpost/<env>/app/visitor-address-secret` secret (step 7 and [ADR 0058](../docs/adr/0058-visitor-address-behind-the-web-server.md)); one per Vercel variable set (Production, Preview) |
+| `VISITOR_ADDRESS_ENV` | with `VISITOR_ADDRESS_SECRET`: `APP_ENV` of the API in `API_URL` (`dev`, `staging` or `prod`) |
 | `UPLOAD_ORIGIN`, `MEDIA_ORIGIN` | only outside ca-west-1: the default content security policy allows `*.s3.ca-west-1.amazonaws.com` only (see `.env.example`) |
 
-`APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. In dev without a certificate, `api_url` is plain HTTP.
+`APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. The mobile app signs in through the same app client, so `cognito_callback_urls` also lists `outpost://auth/callback` and `cognito_logout_urls` lists `outpost://auth/signed-out` (whether Cognito accepts a custom scheme is UNVERIFIED). In dev without a certificate, `api_url` is plain HTTP.
 
 ### First deploy of an environment
 

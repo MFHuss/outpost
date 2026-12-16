@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { singleLine } from './text.js';
+import { singleLine, text } from './text.js';
 import { CALGARY_NEIGHBOURHOODS } from './calgary.js';
 import { chatLinkField } from './chat-links.js';
 
@@ -17,7 +17,7 @@ const fields = {
     .trim()
     .min(3, 'errors.community.nameShort')
     .max(COMMUNITY_NAME_MAX, 'errors.community.nameLong'),
-  description: z.string().trim().max(COMMUNITY_DESCRIPTION_MAX, 'errors.community.descriptionLong'),
+  description: text().trim().max(COMMUNITY_DESCRIPTION_MAX, 'errors.community.descriptionLong'),
   neighbourhood: z
     .string()
     .refine((v) => v === '' || CALGARY_NEIGHBOURHOODS.includes(v), 'errors.neighbourhood.unknown')
@@ -45,8 +45,7 @@ export type CommunityUpdate = z.infer<typeof communityUpdateSchema>;
 
 /** Screen 6.5. */
 export const announcementSchema = z.object({
-  body: z
-    .string()
+  body: text()
     .trim()
     .min(1, 'errors.announcement.empty')
     .max(ANNOUNCEMENT_MAX, 'errors.announcement.tooLong'),

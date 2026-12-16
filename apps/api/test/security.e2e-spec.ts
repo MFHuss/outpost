@@ -977,6 +977,13 @@ describe('Security review fixes (e2e)', () => {
     expect(saved.title).toBe('Trivia night at the hall');
   });
 
+  it('T19: direction-reversing characters in a title are removed', async () => {
+    const host = await person('Bidi Host');
+    const e = await event(host.auth, { title: 'Trivia \u202eelgoog.com\u202c night' });
+    const saved = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
+    expect(saved.title).toBe('Trivia elgoog.com night');
+  });
+
   it('T19: a picked place is stored and returned under the id Google gives back', async () => {
     const p = await person('Venue Picker');
     const oldId = `old-${randomUUID()}`;

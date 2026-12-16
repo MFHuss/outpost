@@ -32,15 +32,15 @@ variable "cors_origins" {
 }
 
 variable "cognito_callback_urls" {
-  description = "OAuth redirect URLs for the web client."
+  description = "OAuth redirect URLs for the app client: the web app's and the mobile app's."
   type        = list(string)
-  default     = ["http://localhost:3000/auth/callback"]
+  default     = ["http://localhost:3000/auth/callback", "outpost://auth/callback"]
 }
 
 variable "cognito_logout_urls" {
-  description = "Sign-out redirect URLs."
+  description = "Sign-out redirect URLs: the web app's and the mobile app's."
   type        = list(string)
-  default     = ["http://localhost:3000/"]
+  default     = ["http://localhost:3000/", "outpost://auth/signed-out"]
 }
 
 variable "cognito_domain_prefix" {
@@ -134,13 +134,13 @@ variable "alert_email" {
 }
 
 variable "app_url" {
-  description = "Public origin of the web app, used for links in emails."
+  description = "Public https origin of the dev web app (its Vercel deployment), used for links in emails. Required: dev is deployed and sends real email. Must also be in cors_origins and the Cognito URLs."
   type        = string
   default     = null
 }
 
 variable "email_from" {
-  description = "Verified SES sender for app email. null: the worker logs emails instead of sending."
+  description = "Verified SES sender for app email. Required once worker_desired_count is above 0: the worker refuses to start without it."
   type        = string
   default     = null
 }
@@ -161,4 +161,15 @@ variable "oncall_endpoint_secret_arn" {
   description = "Secrets Manager secret (outpost/<env>/oncall/...) holding an HTTPS URL that pages the on-call person (ADR 0043). null for email only."
   type        = string
   default     = null
+}
+
+variable "visitor_address_secret" {
+  description = "VISITOR_ADDRESS_SECRET (ADR 0058), in three steps: off (no secret; limits count the web server's addresses), created (the empty secret exists, no task reads it; put the value in it and in Vercel), on (the API reads it). Never set on before the value exists: a task does not start while a secret it references is empty. To stop using it, go back to created, not off."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "created", "on"], var.visitor_address_secret)
+    error_message = "visitor_address_secret must be off, created or on."
+  }
 }
