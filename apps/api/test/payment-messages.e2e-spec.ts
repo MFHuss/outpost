@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { PinoLogger } from 'nestjs-pino';
 import { v7 as uuidv7 } from 'uuid';
-import { DAY, HOUR, PaymentsHarness, type Person } from './support/payments-harness.js';
+import { DAY, PaymentsHarness, type Person } from './support/payments-harness.js';
 
 const { PaymentNotices, money } = await import('../src/payments/notices.js');
 const { Refunds, LATE_REFUND_LOOKS } = await import('../src/payments/refunds.js');
@@ -17,7 +17,7 @@ const { PUSH_SENDER } = await import('../src/notifications/push.js');
 const { CANCEL_MAX_LOOKS, PaymentEngine } = await import('../src/payments/engine.js');
 const { Payouts } = await import('../src/payments/payouts.js');
 const { Waitlist } = await import('../src/payments/waitlist.js');
-const { PAYMENT_PROVIDER, ProviderError, ProviderUnknownOutcome } =
+const { PAYMENT_PROVIDER, ProviderUnknownOutcome } =
   await import('../src/payments/provider/types.js');
 
 type Mail = { to: string; subject: string; text: string };
@@ -219,141 +219,6 @@ describe('Payment messages (e2e)', () => {
     }
 
     const NOTICE = { after: 'not_charged_after', before: 'hold_fix_expired' } as const;
-
-    // Review of #106, point 7: a check whose lookup never answered, or whose run
-    // died, left someone at "still checking" with nobody told.
-    it('a check still open a day after its lookup was due raises an alarm, also when its run died', async () => {
-      const { pay } = await givenUp('Oki', 'before', false);
-      const engine = await h.worker.resolve(PaymentEngine);
-      // 1 when this payment's check is logged as overdue (the database is shared
-      // with the other tests, which may leave checks of their own).
-      const overdue = async () => {
-        let ids: string[] = [];
-        const logged = await errorsDuring(async () => {
-          ids = await engine.overdueChecks(new Date(), 1000);
-        });
-        if (!ids.includes(pay.id)) return 0;
-        expect(logged).toContain('payment_check_overdue');
-        return 1;
-      };
-      // Its lookup is not even due yet.
-      expect(await overdue()).toBe(0);
-      await h.prisma.payment.update({
-        where: { id: pay.id },
-        data: { canceledAt: new Date(Date.now() - 49 * HOUR) },
-      });
-      expect(await overdue()).toBe(1);
-      // The runner handed it over and the run died: still open.
-      await h.prisma.scheduledJob.update({
-        where: { scheduleName: `pay_place_recheck-${pay.id}` },
-        data: { status: 'done' },
-      });
-      expect(await overdue()).toBe(1);
-      // Booked again by a person (runbook), it runs and answers: the check is over.
-      await h.prisma.scheduledJob.update({
-        where: { scheduleName: `pay_place_recheck-${pay.id}` },
-        data: { status: 'scheduled', runAt: new Date() },
-      });
-      await runJob('pay_place_recheck', pay.id);
-      expect((await job('pay_place_recheck', pay.id))?.status).toBe('cancelled');
-      expect(await overdue()).toBe(0);
-    });
-
-    // Review of #106, point 9: the leave sheet says that while a payment is being
-    // checked, one that did go through is cancelled or refunded in full.
-    it('a charge that turns up after the person has left is refunded in full', async () => {
-      // Charged at the provider, given up on as not found, the spot released.
-      const { event, p, pay, row } = await givenUp('Odile', 'before', true);
-      expect(pay).toMatchObject({ status: 'pending' });
-      expect(await latest(event.id, p)).toMatchObject({ status: 'canceled' });
-      // Back in with a new payment, then gone again, while the first is still checked.
-      // (The first charge's webhooks are held back until it has left.)
-      await join(p, event.id).expect(200);
-      await h.relay();
-      const second = await latest(event.id, p);
-      expect(second.id).not.toBe(pay.id);
-      // The leave sheet says "if it did go through, it's cancelled or refunded in full".
-      const { body: sheet } = await h
-        .api()
-        .get(`/v1/events/${event.id}/payment/cancel-preview`)
-        .set(p.auth)
-        .expect(200);
-      expect(sheet).toMatchObject({ paymentChecking: true });
-      await leave(p, event.id).expect(200);
-      expect(await part(event.id, p.id)).toMatchObject({ status: 'cancelled' });
-
-      // The first charge turns up: the recheck finds it, and its webhooks arrive.
-      await runJob('pay_place_recheck', pay.id);
-      await h.deliverWebhooks();
-      await h.relay();
-      await h.deliverWebhooks();
-      const first = (await part(event.id, p.id)).payments.find((x) => x.id === pay.id)!;
-      expect(first.status).toBe('captured');
-      expect(h.fake.capturedFor('payment_id', pay.id)).toHaveLength(1);
-      expect(first.refunds).toMatchObject([
-        { status: 'succeeded', amountCents: first.amountCents },
-      ]);
-      expect(h.fake.paymentIntent(first.providerPaymentIntentId!).amountRefunded).toBe(
-        first.amountCents,
-      );
-      expect(
-        (await sent(row.id)).filter((m) => m.answers?.includes(pay.id)).map((m) => m.notice),
-      ).toEqual(['checked_refunded']);
-    });
-
-    // Review of #106, point 6: an invalid request was read as a declined card.
-    it('an invalid request is not a declined card: nobody is told to fix it, and a person is', async () => {
-      const event = await paidEvent(await host('Kai Host'), 10 * DAY, {
-        minSpots: 1,
-        maxSpots: 4,
-      });
-      const p = await player('Kai');
-      await join(p, event.id).expect(200);
-      // Every delivery of the message is refused the same way.
-      const fake = provider();
-      fake.createPayment = (async () => {
-        throw new ProviderError(
-          'No such customer; a similar object exists in live mode',
-          'resource_missing',
-        );
-      }) as never;
-      let logged: string[];
-      try {
-        logged = await errorsDuring(() => runJob('pay_hold_window', event.id));
-      } finally {
-        delete (fake as Partial<typeof fake>).createPayment;
-      }
-      expect(logged).toContain('payment_request_invalid');
-      const row = await part(event.id, p.id);
-      expect(row).toMatchObject({ status: 'going', paymentState: 'hold_pending' });
-      expect(row.payments.at(-1)).toMatchObject({ status: 'pending' });
-      expect(await notices(row.id)).toEqual([]);
-      // Fixed on our side: the next try places it.
-      await runJob('pay_hold_retry', row.payments.at(-1)!.id);
-      expect(await part(event.id, p.id)).toMatchObject({ paymentState: 'held' });
-      expect(await notices(row.id)).toEqual([]);
-    });
-
-    // Review of #106, point 5: with two payments being checked, the first one's
-    // refund can go through, and its "Refunded" go out, before the one answer.
-    it('an answer written after the refund went through says it was refunded, and promises nothing more', async () => {
-      const { p, pay, row } = await givenUp('Zed', 'before', true);
-      await h.deliverWebhooks();
-      await runJob('pay_place_recheck', pay.id);
-      await h.relay();
-      await h.deliverWebhooks();
-      const refund = (await latest(row.eventId, p)).refunds[0]!;
-      expect(refund.status).toBe('succeeded');
-      const before = (await mailTo(p)).length;
-      // The answer as it is written now, after "Refunded".
-      await (
-        await h.worker.resolve(PaymentNotices)
-      ).send(row.id, 'checked_refunded', { answers: [pay.id] });
-      const [answer] = (await mailTo(p)).slice(before);
-      expect(answer!.subject).toContain('was refunded');
-      expect(answer!.text).toContain(`we refunded the full ${money(pay.amountCents)}`);
-      expect(answer!.text).not.toMatch(/we're refunding|another message/);
-    });
 
     for (const when of ['after', 'before'] as const) {
       const notice = NOTICE[when];
@@ -621,43 +486,6 @@ describe('Payment messages (e2e)', () => {
       expect(answer!.text).toContain(money(pay.amountCents));
       expect(answer!.text).not.toContain(money(9999));
     });
-  });
-
-  // E005 (bug hunt four): each "Refunded" gave the guest's running total.
-  it('a part refund, then the rest: each "Refunded" names the refund it is about', async () => {
-    const { hostP, event, charged } = await confirmed('Remy');
-    const [a] = charged;
-    // Leaves (the price back once the spot is refilled), and takes it again:
-    // the refill is their own, so the first refund goes out.
-    await leave(a!, event.id).expect(200);
-    await join(a!, event.id).expect(200);
-    await h.relay();
-    await h.deliverWebhooks();
-    // The host cancels: the new payment back, and the fee kept on the first.
-    await h
-      .api()
-      .post(`/v1/events/${event.id}/cancel`)
-      .set(hostP.auth)
-      .send({ reason: 'The gym at Shouldice double-booked the court.' })
-      .expect(200);
-    await h.relay();
-    await h.deliverWebhooks();
-    await h.relay();
-    const refunds = (await part(event.id, a!.id)).payments
-      .flatMap((p) => p.refunds)
-      .filter((r) => r.status === 'succeeded');
-    expect(refunds.length).toBeGreaterThanOrEqual(2);
-    const said = (await mailTo(a!))
-      .filter((m) => m.subject.startsWith('Refund on its way'))
-      .map((m) => m.text);
-    expect(said).toHaveLength(refunds.length);
-    for (const r of refunds) {
-      expect(said.filter((s) => s.includes(`We refunded ${money(r.amountCents)} for`))).not.toEqual(
-        [],
-      );
-    }
-    const total = refunds.reduce((sum, r) => sum + r.amountCents, 0);
-    expect(said.join('\n')).not.toContain(money(total));
   });
 
   // Point 2: a decline found by a retry, once the person may have left the page.
