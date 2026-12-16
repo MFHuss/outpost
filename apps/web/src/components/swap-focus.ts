@@ -56,10 +56,11 @@ export function useKeepFocusInList<R extends HTMLElement = HTMLElement>(items: u
     const el = root.current;
     const was = last.current;
     if (!el || !was || was.el.isConnected) return;
+    // The row is gone either way: forget it, so a later change can't act on it.
+    last.current = null;
     // Someone moved on while the action ran: don't pull them back.
     const active = el.ownerDocument.activeElement;
     if (active && active !== el.ownerDocument.body) return;
-    last.current = null;
     const rows = [...el.querySelectorAll('li')];
     const row = rows[Math.min(was.index, rows.length - 1)];
     const control = row?.querySelector<HTMLElement>('button:not(:disabled), a[href]');
