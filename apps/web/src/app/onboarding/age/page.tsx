@@ -1,4 +1,5 @@
 import { t } from '@outpost/i18n';
+import { LegalLinks } from '@/components/legal-links';
 import { OnboardingShell } from '@/components/onboarding-shell';
 import { AgeForm } from './age-form';
 
@@ -13,6 +14,7 @@ export default function AgePage() {
       body={t('onboarding.age.body')}
     >
       <AgeForm />
+      <LegalLinks className="text-sm" />
     </OnboardingShell>
   );
 }
