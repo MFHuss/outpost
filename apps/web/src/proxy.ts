@@ -7,6 +7,8 @@ import {
   expiredCookie,
   expiredSessionCookies,
   isSecureUrl,
+  nextPathCookie,
+  safeNextPath,
   secondsUntilExpiry,
   tokenCookies,
 } from './lib/session';
@@ -165,6 +167,13 @@ export async function proxy(request: NextRequest) {
     : // Keep the refresh token: Cognito may only have been unreachable.
       [names.idToken, names.accessToken].map((name) => expiredCookie(name, appUrl));
   for (const cookie of dead) response.cookies.set(cookie);
+  // Remember where they were going (the payouts page opened from the app, say), so signing in
+  // brings them back there and not to Home. A prefetch is not someone going somewhere.
+  const back =
+    request.method === 'GET' && !isPrefetchRequest(request.headers)
+      ? safeNextPath(`${path}${request.nextUrl.search}`)
+      : null;
+  if (back) response.cookies.set(nextPathCookie(back, appUrl));
   return noStore(secured(response));
 }
 

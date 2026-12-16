@@ -6,6 +6,7 @@ import {
   goNoGoLine,
   impactLine,
   impactQueryFor,
+  isLiveNow,
   payoutRows,
   safeErrorCode,
   webRowUrl,
@@ -128,10 +129,23 @@ describe('payout rows', () => {
 });
 
 describe('website rows', () => {
-  const ev = { status: 'open' as const, visibility: 'open' as const, seriesId: null };
+  const ev = {
+    status: 'open' as const,
+    endsAt: new Date(Date.now() + 86400e3).toISOString(),
+    visibility: 'open' as const,
+    seriesId: null,
+  };
   it('offers edit for a live event and nothing for a finished one', () => {
     expect(webRows(ev, 0).map((r) => r.kind)).toEqual(['edit']);
     expect(webRows({ ...ev, status: 'completed' }, 0)).toEqual([]);
+  });
+  it('offers nothing once a confirmed event is past its end, before it is marked completed', () => {
+    const past = new Date(Date.now() - 3600e3).toISOString();
+    expect(
+      webRows({ ...ev, status: 'confirmed', endsAt: past, visibility: 'invite_link' }, 0),
+    ).toEqual([]);
+    expect(isLiveNow({ status: 'confirmed', endsAt: past })).toBe(false);
+    expect(isLiveNow({ status: 'confirmed', endsAt: ev.endsAt })).toBe(true);
   });
   it('adds requests, invite link and repeats where the event has them', () => {
     expect(

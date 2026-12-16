@@ -25,7 +25,8 @@ const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
 const { Housekeeping } = await import('../src/worker/housekeeping.js');
 const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { MediaService } = await import('../src/media/media.js');
-const { MediaPurgeQueue } = await import('../src/media/purge.js');
+const { MediaPurgeQueue, UNUSED_PHOTO_SWEEP } = await import('../src/media/purge.js');
+const { SeriesMaterializer } = await import('../src/events/series-materializer.js');
 const { ACCOUNT_DELETION_COVERAGE } = await import('../src/identity/account.js');
 const { PLACES_PROVIDER } = await import('../src/venues/places.js');
 const { LocalTokenVerifier } = await import('../src/auth/token-verifier.js');
@@ -555,12 +556,12 @@ describe('Security review fixes (e2e)', () => {
    * Waits until a statement like `pattern` is waiting for a lock. Gives up after
    * about 3 s without failing: the test then fails on what it checks.
    */
-  async function waitForLockWait(pattern: string) {
+  async function waitForLockWait(pattern: string, atLeast = 1) {
     for (let i = 0; i < 60; i++) {
       const [row] = await prisma.$queryRaw<{ n: number }[]>`
         SELECT count(*)::int AS n FROM pg_stat_activity
         WHERE wait_event_type = 'Lock' AND query ILIKE ${pattern}`;
-      if (row!.n > 0) return;
+      if (row!.n >= atLeast) return;
       await new Promise((r) => setTimeout(r, 50));
     }
   }
@@ -736,6 +737,84 @@ describe('Security review fixes (e2e)', () => {
 
     await worker.get(Housekeeping).run();
     for (const id of ids) expect(await mediaExists(id)).toBe(true);
+  });
+
+  it('D016: housekeeping sweeps only the kinds of photo it is told to', async () => {
+    const p = await person('Kinds Kept');
+    const avatar = await approvedMedia(p.id, 'avatar');
+    await prisma.$executeRaw`UPDATE media SET created_at = now() - interval '2 days' WHERE id = ${avatar}::uuid`;
+    // A kind not marked as swept (a new one such as a recap) stays, used or not.
+    UNUSED_PHOTO_SWEEP.avatar = false;
+    try {
+      await worker.get(Housekeeping).run();
+    } finally {
+      UNUSED_PHOTO_SWEEP.avatar = true;
+    }
+    expect(await mediaExists(avatar)).toBe(true);
+    await worker.get(Housekeeping).run();
+    expect(await mediaExists(avatar)).toBe(false);
+  });
+
+  it('D016: a photo housekeeping cannot purge does not stop the other photos or the sweeps after it', async () => {
+    const p = await person('Sweep Errors');
+    const bad = await approvedMedia(p.id, 'event_cover');
+    const good = await approvedMedia(p.id, 'event_cover');
+    await prisma.$executeRaw`UPDATE media SET created_at = now() - interval '2 days' WHERE id = ANY(${[bad, good]}::uuid[])`;
+    const queue = worker.get(MediaPurgeQueue);
+    const real = queue.purgeIfUnused.bind(queue);
+    const failing = vi.spyOn(queue, 'purgeIfUnused').mockImplementation(async (tx, id) => {
+      if (id === bad) throw new Error('database hiccup');
+      return real(tx, id);
+    });
+    const series = vi.spyOn(worker.get(SeriesMaterializer), 'sweep');
+    try {
+      await worker.get(Housekeeping).run();
+      expect(await mediaExists(bad)).toBe(true);
+      expect(await mediaExists(good)).toBe(false);
+      expect(series).toHaveBeenCalledTimes(1);
+
+      // A whole sweep that throws: logged, and the ones after it still run.
+      const broken = vi.spyOn(queue, 'purgeUnused').mockRejectedValue(new Error('database gone'));
+      try {
+        await worker.get(Housekeeping).run();
+      } finally {
+        broken.mockRestore();
+      }
+      expect(series).toHaveBeenCalledTimes(2);
+    } finally {
+      failing.mockRestore();
+      series.mockRestore();
+    }
+  });
+
+  it('D016: two staff removals of events sharing a photo at the same moment both go through', async () => {
+    const host = await person('Twin Removal Host');
+    const cover = await approvedMedia(host.id, 'event_cover');
+    const e1 = await event(host.auth, { coverMediaId: cover });
+    const e2 = await event(host.auth, { coverMediaId: cover });
+    const remove1 = await staffRemove('event', e1.id);
+    const remove2 = await staffRemove('event', e2.id);
+
+    // An attach holds the photo, so both removals lock their own event and then
+    // wait for it. When it lets go, each needs the other's event (the photo's row
+    // going clears both covers): Postgres ends one, which runs again.
+    const attach = holdOpen(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM media WHERE id = ${cover}::uuid FOR SHARE`;
+    });
+    await attach.started;
+    const first = remove1().then((r) => r);
+    const second = remove2().then((r) => r);
+    await waitForLockWait('%FROM media WHERE id%FOR UPDATE%', 2);
+    attach.commit();
+    await attach.done;
+    await Promise.all([first, second]);
+
+    expect(await mediaExists(cover)).toBe(false);
+    for (const e of [e1, e2]) {
+      expect(
+        (await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).removedAt,
+      ).not.toBeNull();
+    }
   });
 
   it('D016: deleting a draft purges its cover', async () => {

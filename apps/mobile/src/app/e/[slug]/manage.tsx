@@ -24,6 +24,7 @@ import {
   impactQueryFor,
   goNoGoLine,
   isLive,
+  isLiveNow,
   payoutRows,
   safeErrorCode,
   webRows,
@@ -109,6 +110,8 @@ export default function Manage() {
     detail.status === 'completed' ||
     detail.status === 'paid_out' ||
     (isLive(detail.status) && new Date(detail.endsAt) <= new Date());
+  // Decided from the end time too: a past event can still say `confirmed`.
+  const live = isLiveNow(detail);
   const status = goNoGoLine({ status: detail.status, price: detail.price, spots: detail.spots });
   const rows = webRows(detail, requests.length)
     .map((row) => ({ row, url: webRowUrl(row.kind, config.webUrl, slug) }))
@@ -136,10 +139,14 @@ export default function Manage() {
             </Text>
           </View>
 
-          {isLive(detail.status) && (
+          {live && (
             <Card>
               <TearOffProvider>
-                <SpotsBar spots={detail.spots} mode={paidSpotsMode(detail)} />
+                <SpotsBar
+                  spots={detail.spots}
+                  mode={paidSpotsMode(detail)}
+                  waitlist={!!detail.price}
+                />
               </TearOffProvider>
               {status && <Text variant="small">{say(status)}</Text>}
               <Button
@@ -156,7 +163,7 @@ export default function Manage() {
               />
             </Card>
           )}
-          {!isLive(detail.status) && status && <Text variant="small">{say(status)}</Text>}
+          {!live && status && <Text variant="small">{say(status)}</Text>}
 
           <View style={styles.block}>
             <SectionTitle>{`${t(ended ? 'manage.went' : 'manage.going')} (${attendees.length})`}</SectionTitle>
@@ -203,16 +210,18 @@ export default function Manage() {
             </Card>
           )}
 
-          <CancelEvent
-            eventId={detail.id}
-            slug={slug}
-            title={detail.title}
-            status={detail.status}
-            paid={!!detail.price}
-            primaryHost={primaryHost}
-            going={attendees.length}
-            onDone={() => router.replace({ pathname: '/e/[slug]', params: { slug } })}
-          />
+          {live && (
+            <CancelEvent
+              eventId={detail.id}
+              slug={slug}
+              title={detail.title}
+              status={detail.status}
+              paid={!!detail.price}
+              primaryHost={primaryHost}
+              going={attendees.length}
+              onDone={() => router.replace({ pathname: '/e/[slug]', params: { slug } })}
+            />
+          )}
         </>
       }
     />

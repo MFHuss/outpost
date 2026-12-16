@@ -63,6 +63,25 @@ const HOLDS_A_PLACE: ParticipationStatus[] = [
 /** On a date already over: they were there, or were meant to be. */
 const WENT: ParticipationStatus[] = ['going', 'attended', 'captured'];
 
+/** Postgres ended the transaction to break a deadlock (40P01), as Prisma reports it. */
+export function isDeadlock(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let e = error;
+  while (e && typeof e === 'object' && !seen.has(e)) {
+    seen.add(e);
+    const o = e as {
+      code?: unknown;
+      meta?: { code?: unknown };
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (o.code === '40P01' || o.code === 'P2034' || o.meta?.code === '40P01') return true;
+    if (typeof o.message === 'string' && o.message.includes('deadlock detected')) return true;
+    e = o.cause;
+  }
+  return false;
+}
+
 @Injectable()
 export class ModerationService {
   constructor(
@@ -321,6 +340,30 @@ export class ModerationService {
         : input.action === 'remove_content' && targetType === 'event'
           ? await this.removalTx(targetId)
           : undefined;
+    // Two removals at once whose events share a cover photo can each hold its
+    // own event and wait for the other's (the photo's row going nulls every
+    // cover pointing at it); Postgres ends one. A removal does nothing outside the database
+    // (payments are cancelled through the outbox), so it is run once more, and a
+    // second deadlock is a 409 to try again.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.actTx(actor, reportId, targetType, targetId, input, limits);
+        return { done: true };
+      } catch (error) {
+        if (input.action !== 'remove_content' || !isDeadlock(error)) throw error;
+        if (attempt >= 2) throw new ConflictException({ code: 'try_again' });
+      }
+    }
+  }
+
+  private async actTx(
+    actor: User,
+    reportId: string,
+    targetType: ReportTarget,
+    targetId: string,
+    input: { action: ModerationActionKind; reason: string },
+    limits: Awaited<ReturnType<ModerationService['removalTx']>> | undefined,
+  ) {
     await this.prisma.$transaction(async (tx) => {
       // One moderator at a time per target. The status is read again under the
       // lock, so two moderators can't both act on the same report. A restore may
@@ -398,7 +441,6 @@ export class ModerationService {
         },
       });
     }, limits);
-    return { done: true };
   }
 
   /**

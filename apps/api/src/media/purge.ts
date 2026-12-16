@@ -2,7 +2,7 @@ import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-clo
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { ENV, type Env } from '../config/env.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import type { MediaPurpose, Prisma } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import type { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { extensionFor, MEDIA_STORAGE, MediaStorage } from './storage.js';
@@ -32,6 +32,23 @@ const PHOTO_USES: ((tx: Tx, mediaId: string) => Promise<number>)[] = [
   (tx, mediaId) =>
     tx.eventSeries.count({ where: { template: { path: ['coverMediaId'], equals: mediaId } } }),
 ];
+
+/**
+ * Which kinds of photo housekeeping may purge when nothing shows them. Every
+ * kind must be listed, so a new one (a recap, say) does not compile until
+ * someone decides here, after adding its uses to PHOTO_USES, whether it is
+ * swept. Until then a kind is never swept (`purge.spec.ts` checks the list).
+ */
+export const UNUSED_PHOTO_SWEEP: Record<MediaPurpose, boolean> = {
+  avatar: true,
+  event_cover: true,
+  community_cover: true,
+};
+
+/** The kinds UNUSED_PHOTO_SWEEP marks as swept. */
+export function sweptPurposes(): MediaPurpose[] {
+  return (Object.keys(UNUSED_PHOTO_SWEEP) as MediaPurpose[]).filter((p) => UNUSED_PHOTO_SWEEP[p]);
+}
 
 /**
  * Photos that no profile, live event or open community shows, for housekeeping
@@ -129,19 +146,23 @@ export class MediaPurgeQueue {
    * that were uploaded before `before` (see UNUSED_PHOTO_GRACE_MS). It catches
    * what `purgeIfUnused` skipped, and anything a path forgot. Each photo in its
    * own short transaction through `purgeIfUnused`, so one being attached right
-   * now is left for the next run. At most `pages` pages of `batch` a run.
+   * now is left for the next run. A photo that fails is returned in `failed`
+   * and the rest carry on. Only the kinds UNUSED_PHOTO_SWEEP marks. At most
+   * `pages` pages of `batch` a run.
    */
   async purgeUnused(
     prisma: PrismaService,
     before: Date,
     { batch, pages }: { batch: number; pages: number },
-  ): Promise<number> {
+  ): Promise<{ purged: number; failed: { mediaId: string; error: unknown }[] }> {
     let purged = 0;
+    const failed: { mediaId: string; error: unknown }[] = [];
     let after: string | undefined;
     for (let page = 0; page < pages; page++) {
       const rows = await prisma.media.findMany({
         where: {
           ...unusedFilter,
+          purpose: { in: sweptPurposes() },
           moderationStatus: 'approved',
           createdAt: { lt: before },
           ...(after && { id: { gt: after } }),
@@ -151,12 +172,16 @@ export class MediaPurgeQueue {
         take: batch,
       });
       for (const { id } of rows) {
-        purged += await prisma.$transaction((tx) => this.purgeIfUnused(tx, id));
+        try {
+          purged += await prisma.$transaction((tx) => this.purgeIfUnused(tx, id));
+        } catch (error) {
+          failed.push({ mediaId: id, error });
+        }
       }
       if (rows.length < batch) break;
       after = rows.at(-1)!.id;
     }
-    return purged;
+    return { purged, failed };
   }
 }
 
