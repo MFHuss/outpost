@@ -308,7 +308,7 @@ describe('Trust fixes (e2e)', () => {
       .get(`/v1/people/${host.username}`)
       .set(guest.auth)
       .expect(200);
-    expect(profile.metAt).toBeNull();
+    expect(profile.relationship.metAt).toBeNull();
   });
 
   it('B035: removing one date of a series removes every date and ends the series', async () => {
@@ -509,11 +509,11 @@ describe('Trust fixes (e2e)', () => {
     // The stored id is not sent to the app.
     expect(JSON.stringify(inbox)).not.toContain(sam.id);
 
-    await request(server())
-      .put('/v1/me/profile')
-      .set(sam.auth)
-      .send({ displayName: 'Sam Renamed', username: `r${randomUUID().slice(0, 8)}` })
-      .expect(200);
+    // Straight in the table: the app limits how soon a new account may rename.
+    await prisma.profile.update({
+      where: { userId: sam.id },
+      data: { username: `r${randomUUID().replace(/-/g, '').slice(0, 12)}` },
+    });
     await request(server())
       .post('/v1/me/delete-account')
       .set(sam.auth)
