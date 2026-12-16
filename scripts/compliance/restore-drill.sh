@@ -17,11 +17,19 @@
 # environment's migrate task definition once on ECS with DB_HOST pointed at
 # the copy and the command `node dist/cli/restore-check.js`. That task can
 # reach the database and gets the master credentials from Secrets Manager at
-# start, so the drill role itself never reads the secret. The check reports
-# the schema version and row counts for the main tables (never row contents);
-# the script reads that one line from the task log and adds it to the report.
-# DATA_CHECK=false skips it (for example from a laptop without ECS access);
-# the report then shows the check as not run, which fails the drill.
+# start, so the drill role itself never reads the secret. The script reads
+# only the check's RESTORE_CHECK line (schema version, how many tables were
+# readable) and adds it to the report. Row counts are written to the task's
+# CloudWatch log as RESTORE_CHECK_COUNTS and never into the report, which is
+# public. DATA_CHECK=false skips the check (for example from a laptop without
+# ECS access); the report then shows it as not run, which fails the drill.
+#
+# Time: the workflow's credentials last CREDENTIAL_SECONDS (7200, the role's
+# maximum). The restore wait, the data check and the delete must all finish
+# inside that, or the delete would run with expired credentials and leave the
+# copy behind. So MAX_WAIT_SECONDS (default 5400) + DATA_CHECK_SECONDS (900) +
+# a reserve of 600 s must fit, and the script refuses to start otherwise.
+# A delete that fails is an error: the run fails and says what to delete.
 set -euo pipefail
 
 ENVIRONMENT="${1:?usage: restore-drill.sh <dev|staging|prod>}"
@@ -30,12 +38,20 @@ case "$ENVIRONMENT" in dev | staging | prod) ;; *) echo "unknown environment: $E
 SOURCE="outpost-$ENVIRONMENT"
 DRILL="$SOURCE-drill-$(date -u +%Y%m%d%H%M)"
 OUT_DIR="${OUT_DIR:-restore-drill-out}"
-MAX_WAIT_SECONDS="${MAX_WAIT_SECONDS:-7200}"
+CREDENTIAL_SECONDS="${CREDENTIAL_SECONDS:-7200}"
+MAX_WAIT_SECONDS="${MAX_WAIT_SECONDS:-5400}"
+DATA_CHECK_SECONDS="${DATA_CHECK_SECONDS:-900}"
+RESERVE_SECONDS=600 # describe calls, polling overshoot, log fetch and the delete
 DATA_CHECK="${DATA_CHECK:-true}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$OUT_DIR"
 
 log() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
+
+if [ $((MAX_WAIT_SECONDS + DATA_CHECK_SECONDS + RESERVE_SECONDS)) -gt "$CREDENTIAL_SECONDS" ]; then
+  echo "::error::MAX_WAIT_SECONDS ($MAX_WAIT_SECONDS) + DATA_CHECK_SECONDS ($DATA_CHECK_SECONDS) + $RESERVE_SECONDS s must fit in CREDENTIAL_SECONDS ($CREDENTIAL_SECONDS), or the copy could outlive the credentials that delete it." >&2
+  exit 2
+fi
 
 src_json=$(aws rds describe-db-instances --db-instance-identifier "$SOURCE" --query 'DBInstances[0]' --output json)
 subnet_group=$(jq -r '.DBSubnetGroup.DBSubnetGroupName' <<< "$src_json")
@@ -47,18 +63,33 @@ src_retention=$(jq -r '.BackupRetentionPeriod' <<< "$src_json")
 src_deletion_protection=$(jq -r '.DeletionProtection' <<< "$src_json")
 latest_restorable=$(jq -r '.LatestRestorableTime' <<< "$src_json")
 
+# Deletes the copy on every exit once a restore was asked for. "Not found" is
+# fine (the restore never started); any other failure fails the run, whatever
+# the drill's result, and says what to delete. Only the AWS error code is
+# printed: the full message can carry ARNs, and this log is public.
+restore_requested=false
 cleanup() {
-  if aws rds describe-db-instances --db-instance-identifier "$DRILL" > /dev/null 2>&1; then
-    log "Deleting drill instance $DRILL"
-    aws rds delete-db-instance --db-instance-identifier "$DRILL" \
-      --skip-final-snapshot --delete-automated-backups > /dev/null || log "WARNING: delete failed; remove $DRILL by hand"
+  local rc=$? err code
+  [ "$restore_requested" = true ] || exit "$rc"
+  log "Deleting drill instance $DRILL"
+  if err=$(aws rds delete-db-instance --db-instance-identifier "$DRILL" \
+    --skip-final-snapshot --delete-automated-backups 2>&1 > /dev/null); then
+    exit "$rc"
   fi
+  code=$(grep -o 'An error occurred ([A-Za-z]*)' <<< "$err" | head -1 || true)
+  if [[ $code == *DBInstanceNotFound* ]]; then
+    log "Drill instance $DRILL does not exist; nothing to delete"
+    exit "$rc"
+  fi
+  echo "::error::The drill instance $DRILL was NOT deleted (${code:-unknown error}). It keeps costing money until it is: aws rds delete-db-instance --db-instance-identifier $DRILL --skip-final-snapshot --delete-automated-backups" >&2
+  exit 1
 }
 trap cleanup EXIT
 
 started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 started=$(date +%s)
 log "Restoring $SOURCE (latest restorable $latest_restorable) to $DRILL"
+restore_requested=true
 # shellcheck disable=SC2086 # sg_ids is a space-separated list on purpose
 aws rds restore-db-instance-to-point-in-time \
   --source-db-instance-identifier "$SOURCE" \
@@ -107,7 +138,7 @@ data_check() {
       assign_public_ip: (.assignPublicIp == "ENABLED")}' <<< "$network")
   log "Data check: running restore-check against $DRILL"
   # The task log is not printed (public repository); only the RESTORE_CHECK line is read.
-  out=$(TIMEOUT_SECONDS=900 PRINT_TASK_LOGS=false bash "$SCRIPT_DIR/../deploy/run-one-off-task.sh" \
+  out=$(TIMEOUT_SECONDS="$DATA_CHECK_SECONDS" PRINT_TASK_LOGS=false bash "$SCRIPT_DIR/../deploy/run-one-off-task.sh" \
     "$task_json" DB_HOST="$host" -- node dist/cli/restore-check.js 2>&1) || log "Data check: the task did not pass"
   stream=$(sed -n 's/^Logs: CloudWatch log group .*, stream //p' <<< "$out" | tail -1)
   [ -n "$stream" ] || { log "Data check: the task did not start"; return 0; }
@@ -135,6 +166,7 @@ checks=(
   "$(check 'source has deletion protection outside dev' "$([ "$ENVIRONMENT" = dev ] || [ "$src_deletion_protection" = true ] && echo true || echo false)")"
   "$(check 'data check ran (restore-check)' "$(jq '. != null' <<< "$data_json")")"
   "$(check 'schema matches the latest migration' "$(jq '.schemaMatches == true' <<< "$data_json")")"
+  "$(check 'main tables are readable' "$(jq '.tablesChecked > 0 and .tablesReadable == .tablesChecked' <<< "$data_json")")"
 )
 
 report=$(jq -n \
@@ -148,7 +180,7 @@ report=$(jq -n \
   --arg instance_class "$instance_class" \
   --argjson backup_retention_days "$src_retention" \
   --argjson checks "[$(IFS=,; echo "${checks[*]}")]" \
-  --argjson data "$data_json" \
+  --argjson data "$(jq -c 'if . == null then null else {expectedMigration, appliedMigration, unfinishedMigrations, schemaMatches, tablesChecked, tablesReadable} end' <<< "$data_json")" \
   --arg run_url "${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}" \
   '{environment:$environment, source:$source, drill_instance:$drill, started_at:$started_at,
     restore_point:$restore_point, restore_seconds:$restore_seconds, engine_version:$engine_version,
@@ -172,11 +204,8 @@ echo "$report" > "$OUT_DIR/restore-drill.json"
   jq -r '.checks[] | "| \(.check) | \(if .pass then "pass" else "FAIL" end) |"' <<< "$report"
   if [ "$data_json" != null ]; then
     echo
-    echo "Schema: \`$(jq -r '.appliedMigration // "none"' <<< "$data_json")\` (expected \`$(jq -r '.expectedMigration // "none"' <<< "$data_json")\`)"
-    echo
-    echo "| Table | Rows |"
-    echo "| --- | --- |"
-    jq -r '.counts | to_entries[] | "| \(.key) | \(.value) |"' <<< "$data_json"
+    echo "Schema: \`$(jq -r '.appliedMigration // "none"' <<< "$data_json")\` (expected \`$(jq -r '.expectedMigration // "none"' <<< "$data_json")\`)."
+    echo "Main tables readable: $(jq -r '"\(.tablesReadable) of \(.tablesChecked)"' <<< "$data_json"). Row counts are in the restore-check task's CloudWatch log, not here (this report is public)."
   fi
 } > "$OUT_DIR/restore-drill.md"
 cat "$OUT_DIR/restore-drill.md"

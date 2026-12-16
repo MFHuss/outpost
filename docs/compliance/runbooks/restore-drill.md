@@ -8,20 +8,20 @@ Run [`restore-drill.yml`](../../../.github/workflows/restore-drill.yml) for the 
 
 1. reads the source instance's subnet group, parameter group, security groups, class and latest restorable time;
 2. restores that point in time to `outpost-<env>-drill-<yyyymmddhhmm>`, not public, single AZ;
-3. waits until it is available (up to 2 hours) and records how long that took;
+3. waits until it is available (up to 90 minutes, so the wait, the data check and the delete all fit inside the role's 2 hour credentials) and records how long that took;
 4. checks it is available, encrypted with the same KMS key as the source, not public, running Postgres, and that the source keeps at least 14 days of backups with deletion protection on;
 5. runs the data check (below);
 6. deletes the drill instance (also if any step fails) and writes `restore-drill.md` and `.json`.
 
-The workflow fails if any check fails, including a data check that did not run. Download the artifact.
+The workflow fails if any check fails, including a data check that did not run, and if the drill instance could not be deleted (the error names the instance; see the last section). Download the artifact.
 
 By hand, with credentials for the restore drill role: `scripts/compliance/restore-drill.sh staging` (`DATA_CHECK=false` skips the data check, and the drill then fails).
 
 ## 2. Data check (scripted, SOC-APP-10)
 
-The script runs the migrate task definition once on ECS with `DB_HOST` set to the drill instance and the command `node dist/cli/restore-check.js`. The check compares the newest applied migration with the newest one in the image, fails on an unfinished migration, and prints row counts for the main tables (never row contents). The script reads that one line from the task log and adds the schema version and counts to the report.
+The script runs the migrate task definition once on ECS with `DB_HOST` set to the drill instance and the command `node dist/cli/restore-check.js`. The check compares the newest applied migration with the newest one in the image, fails on a migration that never finished (one rolled back and applied again is fine), and counts the rows of the main tables (never row contents). The report, which anyone can read in a public repository, gets only the schema version and how many tables were readable. The counts stay in the task's CloudWatch log (`/ecs/outpost-<env>-migrate`, line `RESTORE_CHECK_COUNTS`).
 
-By hand: compare the counts with the source's (they should be equal or slightly lower). The counts appear in the run summary and the artifact, which anyone can read in a public repository.
+By hand: read the counts from that log and compare them with the source's (they should be equal or slightly lower).
 
 ## 3. Record
 

@@ -91,6 +91,9 @@ jobs:
         if: steps.config.outputs.ready == 'true'
         env:
           DATA_CHECK: 'true'
+          # Must equal role-duration-seconds above: the script fits the restore
+          # wait, the data check and the delete inside it.
+          CREDENTIAL_SECONDS: '7200'
         run: |
           OUT_DIR=restore-drill-out bash scripts/compliance/restore-drill.sh "$ENVIRONMENT"
           cat restore-drill-out/restore-drill.md >> "$GITHUB_STEP_SUMMARY"

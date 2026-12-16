@@ -29,14 +29,53 @@ export interface Queryable {
   escapeIdentifier(name: string): string;
 }
 
-export interface RestoreCheckResult {
+/**
+ * What the drill report may publish: the schema version and whether the
+ * tables could be read. No numbers about the data; those are in `counts`,
+ * which goes only to the task's own log (see restore-check.ts).
+ */
+export interface RestoreCheckSummary {
   expectedMigration: string | null;
   appliedMigration: string | null;
-  /** Migrations that started but did not finish, or were rolled back. */
+  /** Migrations with no successful run (failed, or rolled back and not applied again). */
   unfinishedMigrations: number;
   schemaMatches: boolean;
-  counts: Record<string, number>;
+  tablesChecked: number;
+  tablesReadable: number;
   passed: boolean;
+}
+
+export interface RestoreCheckResult {
+  summary: RestoreCheckSummary;
+  /** Row count per table, or null when the table could not be read. Never published. */
+  counts: Record<string, number | null>;
+}
+
+/** One row of `_prisma_migrations`, reduced to what the check needs. */
+export interface MigrationRow {
+  name: string;
+  finished: boolean;
+  rolledBack: boolean;
+}
+
+/**
+ * The newest successfully applied migration, and how many migrations have no
+ * successful run. Prisma keeps every attempt: a migration that failed, was
+ * marked rolled back (`migrate resolve --rolled-back`) and was then applied
+ * again has an old rolled-back row and a new finished one. Only a migration
+ * with no finished, not rolled back row at all counts as unfinished.
+ */
+export function migrationState(rows: MigrationRow[]): {
+  appliedMigration: string | null;
+  unfinishedMigrations: number;
+} {
+  const ok = (r: MigrationRow) => r.finished && !r.rolledBack;
+  const applied = new Set(rows.filter(ok).map((r) => r.name));
+  const unfinished = new Set(rows.filter((r) => !applied.has(r.name)).map((r) => r.name));
+  return {
+    appliedMigration: [...applied].sort().at(-1) ?? null,
+    unfinishedMigrations: unfinished.size,
+  };
 }
 
 /** Newest migration folder name (Prisma names them by timestamp, so they sort). */
@@ -52,34 +91,38 @@ export async function runRestoreCheck(
   db: Queryable,
   expectedMigration: string | null,
 ): Promise<RestoreCheckResult> {
-  const { rows: applied } = await db.query<{ name: string }>(
-    `SELECT migration_name AS name FROM _prisma_migrations
-      WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-      ORDER BY migration_name DESC LIMIT 1`,
+  const { rows } = await db.query<MigrationRow>(
+    `SELECT migration_name AS name, finished_at IS NOT NULL AS finished,
+            rolled_back_at IS NOT NULL AS "rolledBack"
+       FROM _prisma_migrations`,
   );
-  const { rows: unfinished } = await db.query<{ n: string }>(
-    `SELECT count(*) AS n FROM _prisma_migrations
-      WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL`,
-  );
-  const counts: Record<string, number> = {};
+  const { appliedMigration, unfinishedMigrations } = migrationState(rows);
+  const counts: Record<string, number | null> = {};
   for (const table of RESTORE_CHECK_TABLES) {
-    const { rows } = await db.query<{ n: string }>(
-      `SELECT count(*) AS n FROM ${db.escapeIdentifier(table)}`,
-    );
-    counts[table] = Number(rows[0]?.n ?? 0);
+    try {
+      const { rows: n } = await db.query<{ n: string }>(
+        `SELECT count(*) AS n FROM ${db.escapeIdentifier(table)}`,
+      );
+      counts[table] = Number(n[0]?.n ?? 0);
+    } catch {
+      counts[table] = null;
+    }
   }
-  const appliedMigration = applied[0]?.name ?? null;
-  const unfinishedMigrations = Number(unfinished[0]?.n ?? 0);
+  const tablesReadable = Object.values(counts).filter((n) => n !== null).length;
   const schemaMatches =
     expectedMigration !== null &&
     appliedMigration === expectedMigration &&
     unfinishedMigrations === 0;
   return {
-    expectedMigration,
-    appliedMigration,
-    unfinishedMigrations,
-    schemaMatches,
+    summary: {
+      expectedMigration,
+      appliedMigration,
+      unfinishedMigrations,
+      schemaMatches,
+      tablesChecked: RESTORE_CHECK_TABLES.length,
+      tablesReadable,
+      passed: schemaMatches && tablesReadable === RESTORE_CHECK_TABLES.length,
+    },
     counts,
-    passed: schemaMatches,
   };
 }
