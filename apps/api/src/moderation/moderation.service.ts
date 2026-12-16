@@ -38,6 +38,15 @@ export function priorityFor(reason: ReportReason): number {
 /** Daily cap per reporter, so the queue can't be flooded by one account. */
 const REPORTS_PER_DAY = 20;
 
+/** How far an action goes, for acting again on a report that was already handled. */
+const STRICTNESS: Record<ModerationActionKind, number> = {
+  restore: 0,
+  dismiss: 1,
+  warn: 2,
+  remove_content: 3,
+  suspend: 4,
+};
+
 /** On a date still to come: in, paying, waiting or asking. Their place ends with it. */
 const HOLDS_A_PLACE: ParticipationStatus[] = [
   'requested',
@@ -320,8 +329,27 @@ export class ModerationService {
         select: { status: true },
       });
       if (!current) throw new NotFoundException({ code: 'report_not_found' });
-      if (current.status !== 'open' && current.status !== 'in_review' && input.action !== 'restore')
-        throw new ConflictException({ code: 'report_already_handled' });
+      // An open report takes any action. A handled one takes only a stricter action
+      // than the latest one on its target (dismiss < warn < remove < suspend), or a
+      // restore; after a restore every action is open again. A handled report is
+      // never dismissed.
+      if (
+        current.status !== 'open' &&
+        current.status !== 'in_review' &&
+        input.action !== 'restore'
+      ) {
+        const latest = await tx.moderationAction.findFirst({
+          where: { targetType, targetId },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { action: true },
+        });
+        const stricter =
+          !latest ||
+          latest.action === 'restore' ||
+          STRICTNESS[input.action] > STRICTNESS[latest.action];
+        if (!stricter || (input.action === 'dismiss' && current.status === 'actioned'))
+          throw new ConflictException({ code: 'report_already_handled' });
+      }
       let alsoTaken: string[] = [];
       switch (input.action) {
         case 'dismiss':

@@ -358,9 +358,8 @@ describe('Trust fixes (e2e)', () => {
       });
     expect(await notices()).toBe(1);
     const marked = await prisma.event.findMany({ where: { seriesId: seriesId! } });
-    // That report is handled already, so a second removal on it is refused:
-    // nothing new to take down, nobody told twice.
-    await act(mod, onOtherDate, 'remove_content').expect(409);
+    // Remove on that other report again: nothing new to take down, nobody told twice.
+    await act(mod, onOtherDate, 'remove_content').expect(200);
     expect(await notices()).toBe(1);
     for (const e of await prisma.event.findMany({ where: { seriesId: seriesId! } })) {
       expect(e.removedAt).toEqual(marked.find((m) => m.id === e.id)!.removedAt);
@@ -592,19 +591,7 @@ describe('Trust fixes (e2e)', () => {
       });
     }
     // Taking it down is allowed: when they are the only staff, abuse can still go.
-    // A warning settles every report on its target, so it is tried on another community.
-    const warned = await prisma.community.create({
-      data: {
-        slug: `trust-${randomUUID().slice(0, 8)}`,
-        name: 'Inglewood Walkers',
-        cityId: community.cityId,
-        createdById: host.id,
-      },
-    });
-    await prisma.communityMember.create({
-      data: { communityId: warned.id, userId: communityHost.id, role: 'host' },
-    });
-    await act(communityHost, await report(reporter, 'community', warned.id), 'warn').expect(200);
+    await act(communityHost, aboutCommunity, 'warn').expect(200);
     await act(communityHost, aboutCommunity, 'remove_content').expect(200);
     expect((await prisma.community.findUniqueOrThrow({ where: { id: community.id } })).status).toBe(
       'suspended',
@@ -958,7 +945,56 @@ describe('Trust fixes (e2e)', () => {
 
     await act(second, r, 'remove_content').expect(409, { code: 'report_already_handled' });
     await act(second, r, 'dismiss').expect(409, { code: 'report_already_handled' });
-    // Undoing a mistaken removal still works on a handled report.
+    await act(second, r, 'warn').expect(409, { code: 'report_already_handled' });
+    // Undoing a mistaken removal still works on a handled report, and after it
+    // every action is open again.
     await act(second, r, 'restore').expect(200);
+    await act(second, r, 'remove_content').expect(200);
+  });
+
+  it('a handled report takes a stricter action, not the same or a milder one', async () => {
+    const host = await person('Ladder Host');
+    const reporter = await person('Ladder Reporter');
+    const other = await person('Ladder Reporter Two');
+    const mod = await moderator('Ladder Mod');
+    const second = await moderator('Ladder Mod Two');
+    // Warn, then remove, on the same report.
+    const a = await event(host.auth);
+    const warned = await report(reporter, 'event', a.id);
+    await act(mod, warned, 'warn').expect(200);
+    await act(mod, warned, 'warn').expect(409, { code: 'report_already_handled' });
+    await act(second, warned, 'remove_content').expect(200);
+    expect(
+      (await prisma.event.findUniqueOrThrow({ where: { id: a.id } })).removedAt,
+    ).not.toBeNull();
+    // Dismissed by mistake, then removed.
+    const b = await event(host.auth);
+    const dismissed = await report(reporter, 'event', b.id);
+    await act(mod, dismissed, 'dismiss').expect(200);
+    await act(mod, dismissed, 'dismiss').expect(409, { code: 'report_already_handled' });
+    await act(mod, dismissed, 'remove_content').expect(200);
+    // A new report after a warning can be warned again.
+    const c = await event(host.auth);
+    await act(mod, await report(reporter, 'event', c.id), 'warn').expect(200);
+    await act(mod, await report(other, 'event', c.id), 'warn').expect(200);
+  });
+
+  it('two moderators removing at once: one works, the other is refused, one notice goes out', async () => {
+    const host = await person('Race Host');
+    const reporter = await person('Race Reporter');
+    const one = await moderator('Race Mod One');
+    const two = await moderator('Race Mod Two');
+    const e = await event(host.auth);
+    const r = await report(reporter, 'event', e.id);
+    const results = await Promise.all([
+      act(one, r, 'remove_content'),
+      act(two, r, 'remove_content'),
+    ]);
+    expect(results.map((x) => x.status).sort()).toEqual([200, 409]);
+    expect(
+      await prisma.outboxMessage.count({
+        where: { messageType: 'notifications.event_removed', aggregateId: e.id },
+      }),
+    ).toBe(1);
   });
 });

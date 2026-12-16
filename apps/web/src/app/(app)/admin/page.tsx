@@ -160,7 +160,6 @@ async function ReportsQueue({ actioned = false }: { actioned?: boolean }) {
               reportId={r.id}
               targetType={r.targetType}
               canRestore={RESTORABLE.includes(r.target.status)}
-              restoreOnly={actioned}
             />
           </li>
         ))}
