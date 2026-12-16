@@ -34,8 +34,11 @@ describe('GoQuietly', () => {
 
   it('goes back to public, not friends, when turned off', async () => {
     setAttendanceVisibility.mockResolvedValue({ done: true });
-    render(<GoQuietly eventId="e1" slug="thursday-pickleball" visibility="public" />);
+    const props = { eventId: 'e1', slug: 'thursday-pickleball' };
+    const { rerender } = render(<GoQuietly {...props} visibility="public" />);
     await toggle();
+    // Saving refreshes the page, which now says 'quiet'.
+    rerender(<GoQuietly {...props} visibility="quiet" />);
     await toggle();
     expect(setAttendanceVisibility.mock.calls.map((c) => c[2])).toEqual(['quiet', 'public']);
   });

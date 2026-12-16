@@ -1,4 +1,5 @@
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { CheckCircle, Hourglass, WarningCircle } from 'phosphor-react-native';
 import { useEffect, useState } from 'react';
@@ -6,6 +7,7 @@ import { StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { errorKey } from '@/lib/api';
+import { setPendingPath } from '@/lib/auth';
 import { config as appConfig } from '@/lib/config';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
@@ -18,6 +20,7 @@ import {
   goingLine,
   goNoGoNote,
   historyLines,
+  onboardingRequired,
   paidKind,
   previewState,
   refundLines,
@@ -145,6 +148,7 @@ export function PaidPanel({
   const preview = useCancelPreview(event.id, configured && mine?.status === 'going');
   const actions = usePaidActions(event.id, event.slug);
   const qc = useQueryClient();
+  const router = useRouter();
   const { setTearing } = useTearOff();
 
   const [card, setCard] = useState<string | undefined>();
@@ -155,10 +159,21 @@ export function PaidPanel({
 
   useEffect(() => setTearing(busy && mine?.status === 'none'), [busy, mine?.status, setTearing]);
 
+  // Signed in but not through onboarding yet: the API refuses these requests until it is
+  // done, so a retry never helps. Finish it, then come back here, as a free join does.
+  const unfinishedOnboarding = onboardingRequired(mineQuery.error, cardsQuery.error);
+  const returnPath = `/e/${event.slug}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`;
+  useEffect(() => {
+    if (!unfinishedOnboarding) return;
+    setPendingPath(returnPath);
+    router.replace('/');
+  }, [unfinishedOnboarding, returnPath, router]);
+
   if (config.query.isPending) return <CardSkeletons count={1} />;
   if (config.query.isError) return <ErrorState onRetry={() => void config.query.refetch()} />;
   if (!configured) return <Text tone="muted">{t('pay.paymentsOff')}</Text>;
-  if (mineQuery.isPending || cardsQuery.isPending) return <CardSkeletons count={1} />;
+  if (mineQuery.isPending || cardsQuery.isPending || unfinishedOnboarding)
+    return <CardSkeletons count={1} />;
   if (mineQuery.isError || cardsQuery.isError || !mine || !cardsQuery.data || !mode) {
     return (
       <ErrorState
