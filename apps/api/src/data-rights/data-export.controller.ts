@@ -81,7 +81,11 @@ export class DataExportController {
   @HttpCode(202)
   @LimitPerHour(5)
   @ApiResponse({ status: 202, type: DataExportStateDto, description: 'A new copy is queued.' })
-  @ApiResponse({ status: 200, type: DataExportStateDto, description: 'One was already being made.' })
+  @ApiResponse({
+    status: 200,
+    type: DataExportStateDto,
+    description: 'One was already being made.',
+  })
   @ApiResponse({ status: 429, description: '`export_too_soon`' })
   @ApiResponse({ status: 503, description: '`feature_unavailable` or `export_retention_unset`' })
   async request(

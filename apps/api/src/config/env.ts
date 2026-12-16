@@ -85,7 +85,14 @@ const schema = z
      * export is off and its routes answer `export_retention_unset`.
      */
     DATA_EXPORT_RETENTION_HOURS: z
-      .union([z.literal(''), z.coerce.number().int().min(1).max(24 * 30)])
+      .union([
+        z.literal(''),
+        z.coerce
+          .number()
+          .int()
+          .min(1)
+          .max(24 * 30),
+      ])
       .optional()
       .transform((v) => (v === '' ? undefined : v)),
     /** rekognition in AWS; none only on a developer machine. */

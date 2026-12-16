@@ -38,7 +38,10 @@ export interface ExportView {
  * What a row is now, whatever housekeeping has done so far: a ready copy past its
  * expiry is expired, and a build older than EXPORT_BUILD_STALE_MS has failed.
  */
-export function effectiveStatus(row: Pick<ExportRow, 'status' | 'requestedAt' | 'expiresAt'>, now: Date): StoredStatus {
+export function effectiveStatus(
+  row: Pick<ExportRow, 'status' | 'requestedAt' | 'expiresAt'>,
+  now: Date,
+): StoredStatus {
   if (row.status === 'ready' && row.expiresAt && row.expiresAt <= now) return 'expired';
   if (
     (row.status === 'queued' || row.status === 'building') &&

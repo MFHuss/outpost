@@ -3957,6 +3957,141 @@
           "payments"
         ]
       }
+    },
+    "/v1/me/data-export": {
+      "get": {
+        "operationId": "DataExportController_state",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "operationId": "DataExportController_request",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestExportBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One was already being made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A new copy is queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`export_too_soon`"
+          },
+          "503": {
+            "description": "`feature_unavailable` or `export_retention_unset`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      },
+      "delete": {
+        "operationId": "DataExportController_remove",
+        "parameters": [],
+        "responses": {
+          "409": {
+            "description": "`export_not_ready` while a copy is being made"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/data-export/download": {
+      "post": {
+        "operationId": "DataExportController_download",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadLinkDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`export_not_ready`"
+          },
+          "410": {
+            "description": "`export_expired`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      }
     }
   },
   "info": {
@@ -5689,7 +5824,8 @@
               "payment_host_shortfall",
               "payment_refunded",
               "waitlist_offer",
-              "waitlist_offer_expired"
+              "waitlist_offer_expired",
+              "data_export_ready"
             ]
           },
           "payload": {
@@ -7556,6 +7692,147 @@
           "currency",
           "status",
           "createdAt"
+        ]
+      },
+      "DataExportDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "building",
+              "ready",
+              "failed",
+              "expired"
+            ]
+          },
+          "includeAddresses": {
+            "type": "boolean"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readyAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "jsonBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "htmlBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "nullable": true,
+            "description": "Numbers for the screen (events, people, notifications), never content."
+          }
+        },
+        "required": [
+          "status",
+          "includeAddresses",
+          "requestedAt",
+          "readyAt",
+          "expiresAt",
+          "jsonBytes",
+          "htmlBytes",
+          "counts"
+        ]
+      },
+      "DataExportStateDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "unavailableReason": {
+            "type": "string",
+            "enum": [
+              "feature_unavailable",
+              "export_retention_unset"
+            ],
+            "nullable": true,
+            "description": "Why the feature is off: no exports bucket, or no retention chosen yet."
+          },
+          "privateAddressCount": {
+            "type": "number",
+            "description": "0 when private places are not available; hides the tick box."
+          },
+          "nextAllowedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "export": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DataExportDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "unavailableReason",
+          "privateAddressCount",
+          "nextAllowedAt",
+          "export"
+        ]
+      },
+      "RequestExportBody": {
+        "type": "object",
+        "properties": {
+          "includeAddresses": {
+            "type": "boolean",
+            "description": "Include the street addresses of private events you host."
+          }
+        }
+      },
+      "DownloadBody": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "json",
+              "html"
+            ]
+          }
+        },
+        "required": [
+          "format"
+        ]
+      },
+      "DownloadLinkDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Works for 60 seconds. Never logged or emailed."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
         ]
       }
     }

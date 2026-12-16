@@ -1,0 +1,180 @@
+import { readFileSync } from 'node:fs';
+import { loadEnv } from '../config/env.js';
+import { ACCOUNT_DELETION_COVERAGE } from '../identity/account.js';
+import { COMPANIES, companiesFor } from './companies.js';
+import { capped, SECTION_ROW_LIMIT, SectionTooLarge } from './export-content.js';
+import { EXPORT_COVERAGE } from './export-coverage.js';
+import { linkOrText, renderExportHtml } from './export-html.js';
+import {
+  EXPORT_COOLDOWN_MS,
+  exportAvailability,
+  exportState,
+  nextAllowedAt,
+  type ExportRow,
+} from './export-state.js';
+
+const H = 3_600_000;
+const now = new Date('2026-12-17T18:00:00Z');
+const ago = (ms: number) => new Date(now.getTime() - ms);
+const row = (over: Partial<ExportRow>): ExportRow => ({
+  id: '0193f0a0-0000-7000-8000-000000000001',
+  status: 'ready',
+  includeAddresses: false,
+  requestedAt: ago(2 * H),
+  readyAt: ago(2 * H),
+  expiresAt: new Date(now.getTime() + 10 * H),
+  endedAt: null,
+  jsonBytes: 10,
+  htmlBytes: 20,
+  counts: { events: 1, people: 2, notifications: 3 },
+  ...over,
+});
+
+describe('exportState', () => {
+  it('shows a ready copy past its expiry as expired before housekeeping runs', () => {
+    expect(exportState(row({ expiresAt: ago(1) }), now)?.status).toBe('expired');
+    expect(exportState(row({}), now)?.status).toBe('ready');
+  });
+  it('shows a build stuck for an hour as failed, and a deleted copy as none', () => {
+    expect(exportState(row({ status: 'building', requestedAt: ago(H) }), now)?.status).toBe(
+      'failed',
+    );
+    expect(exportState(row({ status: 'queued', requestedAt: ago(H - 1000) }), now)?.status).toBe(
+      'queued',
+    );
+    expect(exportState(row({ status: 'deleted' }), now)).toBeNull();
+    expect(exportState(undefined, now)).toBeNull();
+  });
+});
+
+describe('nextAllowedAt', () => {
+  it('allows one copy a day: ready, expired and deleted copies all count', () => {
+    for (const status of ['ready', 'expired', 'deleted'] as const) {
+      const r = row({ status, requestedAt: ago(2 * H) });
+      expect(nextAllowedAt([r], now)?.getTime()).toBe(r.requestedAt.getTime() + EXPORT_COOLDOWN_MS);
+    }
+    expect(nextAllowedAt([row({ requestedAt: ago(25 * H) })], now)).toBeNull();
+  });
+  it('lets a failed build be retried, up to three requests a day', () => {
+    const failed = (h: number) => row({ status: 'failed', requestedAt: ago(h * H) });
+    expect(nextAllowedAt([failed(1)], now)).toBeNull();
+    expect(nextAllowedAt([failed(1), failed(2)], now)).toBeNull();
+    expect(nextAllowedAt([failed(1), failed(2), failed(3)], now)?.getTime()).toBe(
+      ago(3 * H).getTime() + EXPORT_COOLDOWN_MS,
+    );
+  });
+});
+
+describe('exportAvailability', () => {
+  it('is off without a bucket, and off without a retention chosen by the owner', () => {
+    expect(
+      exportAvailability({ EXPORTS_BUCKET: undefined, DATA_EXPORT_RETENTION_HOURS: 48 }),
+    ).toEqual({
+      available: false,
+      code: 'feature_unavailable',
+    });
+    expect(
+      exportAvailability({ EXPORTS_BUCKET: 'b', DATA_EXPORT_RETENTION_HOURS: undefined }),
+    ).toEqual({
+      available: false,
+      code: 'export_retention_unset',
+    });
+    expect(exportAvailability({ EXPORTS_BUCKET: 'b', DATA_EXPORT_RETENTION_HOURS: 5 })).toEqual({
+      available: true,
+      retentionHours: 5,
+    });
+  });
+  it('has no default retention in the environment schema', () => {
+    const env = loadEnv({
+      APP_ENV: 'local',
+      AUTH_MODE: 'local',
+      LOCAL_AUTH_SECRET: 'x'.repeat(32),
+      DATABASE_URL: 'postgresql://a:b@localhost/c',
+      EXPORTS_BUCKET: 'outpost-exports',
+    });
+    expect(env.DATA_EXPORT_RETENTION_HOURS).toBeUndefined();
+    expect(() =>
+      loadEnv({
+        APP_ENV: 'local',
+        AUTH_MODE: 'local',
+        LOCAL_AUTH_SECRET: 'x'.repeat(32),
+        DATABASE_URL: 'postgresql://a:b@localhost/c',
+        DATA_EXPORT_RETENTION_HOURS: '0',
+      }),
+    ).toThrow(/DATA_EXPORT_RETENTION_HOURS/);
+  });
+});
+
+describe('export HTML', () => {
+  it('escapes hostile names and leaves non-https links as text', () => {
+    const html = renderExportHtml({
+      generatedAt: now.toISOString(),
+      profile: { displayName: '<script>alert(1)</script>', bio: '"><img src=x onerror=alert(1)>' },
+      photos: [{ link: 'javascript:alert(1)' }, { link: 'https://cdn.example.com/a.jpg' }],
+    });
+    expect(html).not.toContain('<script>alert');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).not.toContain('href="javascript:');
+    expect(html).toContain('href="https://cdn.example.com/a.jpg"');
+    expect(html).toContain(`content="default-src 'none'; style-src 'unsafe-inline'"`);
+    expect(linkOrText('data:text/html,hi')).toBe('data:text/html,hi');
+    expect(linkOrText('https://bad host')).not.toContain('<a');
+  });
+});
+
+describe('section limit', () => {
+  it('fails a section over 50,000 rows instead of sending a short file', () => {
+    expect(() => capped('notifications', new Array(SECTION_ROW_LIMIT + 1).fill(0))).toThrow(
+      SectionTooLarge,
+    );
+    expect(capped('notifications', new Array(SECTION_ROW_LIMIT).fill(0))).toHaveLength(
+      SECTION_ROW_LIMIT,
+    );
+  });
+});
+
+describe('companies', () => {
+  const base = loadEnv({
+    APP_ENV: 'local',
+    AUTH_MODE: 'local',
+    LOCAL_AUTH_SECRET: 'x'.repeat(32),
+    DATABASE_URL: 'postgresql://a:b@localhost/c',
+  });
+  it('lists none on a test system', () => {
+    expect(companiesFor(base)).toBe('This is a test system. No outside company has your data.');
+  });
+  it('lists Stripe only when payments use it', () => {
+    const list = companiesFor({ ...base, APP_ENV: 'staging', PAYMENTS_PROVIDER: 'stripe' });
+    expect(Array.isArray(list) && list.map((c) => c.name)).toContain('Stripe');
+    const without = companiesFor({ ...base, APP_ENV: 'staging', PAYMENTS_PROVIDER: 'none' });
+    expect(Array.isArray(without) && without.map((c) => c.name)).not.toContain('Stripe');
+  });
+  it('names only companies in the vendor register', () => {
+    const register = readFileSync(
+      new URL('../../../../docs/compliance/vendor-register.md', import.meta.url),
+      'utf8',
+    );
+    for (const c of COMPANIES) {
+      expect({ name: c.name, listed: register.includes(c.name.replace(/ \(.*\)$/, '')) }).toEqual({
+        name: c.name,
+        listed: true,
+      });
+    }
+  });
+});
+
+describe('coverage registry', () => {
+  it('covers every table that account deletion touches', () => {
+    const covered = new Set([
+      ...Object.keys(EXPORT_COVERAGE.tables),
+      ...Object.keys(EXPORT_COVERAGE.withheldTables),
+      ...Object.keys(EXPORT_COVERAGE.notPersonal),
+    ]);
+    const tables = [
+      ...ACCOUNT_DELETION_COVERAGE.cleared,
+      ...Object.keys(ACCOUNT_DELETION_COVERAGE.retained),
+    ].map((c) => c.split('.')[0]!);
+    expect(tables.filter((t) => !covered.has(t))).toEqual([]);
+  });
+});

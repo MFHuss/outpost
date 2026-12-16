@@ -133,6 +133,7 @@ describe('claim lease and queue redelivery', () => {
         stub,
         stub,
         stub,
+        stub,
       );
       const heartbeat = vi.fn(async () => {});
       const done = d.dispatch(good as never, { heartbeat });

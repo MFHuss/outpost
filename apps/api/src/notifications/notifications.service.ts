@@ -26,7 +26,8 @@ export type NotificationKind =
   | 'payment_host_shortfall'
   | 'payment_refunded'
   | 'waitlist_offer'
-  | 'waitlist_offer_expired';
+  | 'waitlist_offer_expired'
+  | 'data_export_ready';
 
 export interface NotificationPayload {
   eventSlug?: string;
@@ -59,6 +60,20 @@ export interface StoredPayload extends NotificationPayload {
 }
 
 const PAGE = 30;
+
+/**
+ * A stored payload as the inbox shows it: without the ids it is never sent with,
+ * and with a removed event's text replaced (ADR 0056). `removed` holds the slugs
+ * and ids of removed events. The data export uses the same view (ADR 0051).
+ */
+export function inboxPayload(
+  { personId: _p, eventId, ...p }: StoredPayload,
+  removed: Set<string>,
+): NotificationPayload {
+  return (p.eventSlug && removed.has(p.eventSlug)) || (eventId && removed.has(eventId))
+    ? { eventRemoved: true }
+    : p;
+}
 
 @Injectable()
 export class NotificationsService {
@@ -97,15 +112,11 @@ export class NotificationsService {
       select: { slug: true, id: true },
     });
     const removed = new Set(gone.flatMap((e) => [e.slug, e.id]));
-    const shown = ({ personId: _p, eventId, ...p }: StoredPayload): NotificationPayload =>
-      (p.eventSlug && removed.has(p.eventSlug)) || (eventId && removed.has(eventId))
-        ? { eventRemoved: true }
-        : p;
     return {
       items: items.map((n, i) => ({
         id: n.id,
         kind: n.kind as NotificationKind,
-        payload: shown(payloads[i]!),
+        payload: inboxPayload(payloads[i]!, removed),
         read: n.readAt !== null,
         createdAt: n.createdAt.toISOString(),
       })),

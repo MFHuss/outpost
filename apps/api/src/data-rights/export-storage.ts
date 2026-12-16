@@ -1,4 +1,9 @@
-import { DeleteObjectsCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Env } from '../config/env.js';
 
@@ -77,7 +82,10 @@ export class S3ExportStorage implements ExportStorage {
     const res = await this.client.send(
       new DeleteObjectsCommand({
         Bucket: this.bucket,
-        Delete: { Objects: EXPORT_FORMATS.map((f) => ({ Key: exportKey(exportId, f) })), Quiet: true },
+        Delete: {
+          Objects: EXPORT_FORMATS.map((f) => ({ Key: exportKey(exportId, f) })),
+          Quiet: true,
+        },
       }),
     );
     const failed = (res.Errors ?? []).filter((e) => e.Code !== 'NoSuchKey');

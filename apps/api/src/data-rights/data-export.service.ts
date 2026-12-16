@@ -13,7 +13,12 @@ import { ENV, type Env } from '../config/env.js';
 import { Prisma, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import { DOWNLOAD_LINK_SECONDS, EXPORT_STORAGE, type ExportFormat, type ExportStorage } from './export-storage.js';
+import {
+  DOWNLOAD_LINK_SECONDS,
+  EXPORT_STORAGE,
+  type ExportFormat,
+  type ExportStorage,
+} from './export-storage.js';
 import {
   effectiveStatus,
   exportAvailability,
@@ -98,7 +103,10 @@ export class DataExportService {
   }
 
   /** POST: queues a build, or returns the one already being made (`created: false`). */
-  async request(user: User, includeAddresses: boolean): Promise<{ created: boolean; state: DataExportState }> {
+  async request(
+    user: User,
+    includeAddresses: boolean,
+  ): Promise<{ created: boolean; state: DataExportState }> {
     this.requireAvailable();
     if (includeAddresses && !this.env.FIELD_ENCRYPTION) {
       throw new ServiceUnavailableException({ code: 'feature_unavailable' });
@@ -115,14 +123,20 @@ export class DataExportService {
 
         // A build stuck for over an hour has failed; its files, if any, go.
         const stale = rows.filter(
-          (r) => (r.status === 'queued' || r.status === 'building') && effectiveStatus(r, now) === 'failed',
+          (r) =>
+            (r.status === 'queued' || r.status === 'building') &&
+            effectiveStatus(r, now) === 'failed',
         );
         if (stale.length) {
           await tx.dataExport.updateMany({
             where: { id: { in: stale.map((r) => r.id) }, status: { in: ['queued', 'building'] } },
             data: { status: 'failed', endedAt: now },
           });
-          await this.purge(tx, user.id, stale.map((r) => r.id));
+          await this.purge(
+            tx,
+            user.id,
+            stale.map((r) => r.id),
+          );
           await tx.auditLogEntry.createMany({
             data: stale.map((r) => exportAudit('failed', user.id, r.id)),
           });
@@ -148,7 +162,11 @@ export class DataExportService {
             where: { id: { in: old.map((r) => r.id) }, status: 'ready' },
             data: { status: 'deleted', endedAt: now },
           });
-          await this.purge(tx, user.id, old.map((r) => r.id));
+          await this.purge(
+            tx,
+            user.id,
+            old.map((r) => r.id),
+          );
         }
 
         const row = await tx.dataExport.create({ data: { userId: user.id, includeAddresses } });
@@ -158,12 +176,15 @@ export class DataExportService {
           { type: 'data_export', id: row.id },
           { exportId: row.id },
         );
-        await tx.auditLogEntry.create({ data: exportAudit('requested', user.id, row.id, { actor: true }) });
+        await tx.auditLogEntry.create({
+          data: exportAudit('requested', user.id, row.id, { actor: true }),
+        });
         created = true;
       });
     } catch (error) {
       // Two requests at once: the other one queued the build (data_exports_one_active_per_user).
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'))
+        throw error;
       created = false;
     }
     return { created, state: await this.state(user) };
@@ -213,12 +234,19 @@ export class DataExportService {
       });
       if (!count) return;
       await this.purge(tx, user.id, [row.id]);
-      await tx.auditLogEntry.create({ data: exportAudit('deleted', user.id, row.id, { actor: true }) });
+      await tx.auditLogEntry.create({
+        data: exportAudit('deleted', user.id, row.id, { actor: true }),
+      });
     });
   }
 
   private purge(tx: Tx, userId: string, exportIds: string[]) {
-    return this.outbox.add(tx, 'platform.data_export_purge', { type: 'user', id: userId }, { exportIds });
+    return this.outbox.add(
+      tx,
+      'platform.data_export_purge',
+      { type: 'user', id: userId },
+      { exportIds },
+    );
   }
 }
 
@@ -226,6 +254,7 @@ export class DataExportService {
 export function refuseInactive(status: string | undefined): void {
   if (status === 'active') return;
   if (status === 'suspended') throw new ForbiddenException({ code: 'account_suspended' });
-  if (status === 'pending_onboarding') throw new ForbiddenException({ code: 'onboarding_required' });
+  if (status === 'pending_onboarding')
+    throw new ForbiddenException({ code: 'onboarding_required' });
   throw new UnauthorizedException({ code: 'account_deleted' });
 }
