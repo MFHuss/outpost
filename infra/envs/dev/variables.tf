@@ -32,15 +32,15 @@ variable "cors_origins" {
 }
 
 variable "cognito_callback_urls" {
-  description = "OAuth redirect URLs for the web client."
+  description = "OAuth redirect URLs for the app client: the web app's and the mobile app's."
   type        = list(string)
-  default     = ["http://localhost:3000/auth/callback"]
+  default     = ["http://localhost:3000/auth/callback", "outpost://auth/callback"]
 }
 
 variable "cognito_logout_urls" {
-  description = "Sign-out redirect URLs."
+  description = "Sign-out redirect URLs: the web app's and the mobile app's."
   type        = list(string)
-  default     = ["http://localhost:3000/"]
+  default     = ["http://localhost:3000/", "outpost://auth/signed-out"]
 }
 
 variable "cognito_domain_prefix" {
@@ -134,13 +134,13 @@ variable "alert_email" {
 }
 
 variable "app_url" {
-  description = "Public origin of the web app, used for links in emails."
+  description = "Public https origin of the dev web app (its Vercel deployment), used for links in emails. Required: dev is deployed and sends real email. Must also be in cors_origins and the Cognito URLs."
   type        = string
   default     = null
 }
 
 variable "email_from" {
-  description = "Verified SES sender for app email. null: the worker logs emails instead of sending."
+  description = "Verified SES sender for app email. Required once worker_desired_count is above 0: the worker refuses to start without it."
   type        = string
   default     = null
 }

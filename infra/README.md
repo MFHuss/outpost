@@ -64,10 +64,11 @@ The three environment roots are thin: each calls `modules/environment` and diffe
 8. **Push the first image, run migrations and scale up** with the deploy workflow (see [Deploying](#deploying)), or by hand:
    - build the backend image for `linux/arm64`, tag it with the git SHA and push it to `ecr_repository_url`;
    - set `image_tag` and apply, then run the command in the `migrate_run_task_command` output;
-   - set `api_desired_count = 1` and `worker_desired_count = 1`, apply, then check `<api_url>/health`.
+   - set `api_desired_count = 1`, apply, then check `<api_url>/health`;
+   - once an SES identity is verified, replace the `email_from` placeholder with that sender, then set `worker_desired_count = 1` and apply. The worker refuses to start without a real `EMAIL_FROM`, so Terraform refuses a worker count above 0 while `email_from` is unset or still on `example.invalid`.
 9. **Later, as accounts and domains appear:**
     - domain in Route 53 and an ACM certificate: set `certificate_arn` and `api_domain_name` (the ALB then serves HTTPS and redirects HTTP). Staging and prod will not plan without both;
-    - SES identity verified: set `cognito_ses_email` (turns on email one-time codes), `email_from` (app email from the worker) and `ops_email` (where the worker sends report alerts; it needs `email_from`);
+    - SES identity verified: set `cognito_ses_email` (turns on email one-time codes), `email_from` (app email from the worker; required before the worker runs, see step 8) and `ops_email` (where the worker sends report alerts; it needs `email_from`);
     - Google OAuth client or Apple developer account: store the secret in Secrets Manager under `outpost/<env>/idp/...` and set `google_identity_provider` / `apple_identity_provider`, plus `cognito_domain_prefix`;
     - WAF is on by default in staging and prod; `enable_waf = true` turns it on in dev. Its per-IP rate rule blocks above `waf_rate_limit_per_5_minutes` (default 2000) requests per 5 minutes. The web app calls the API from its own server, so many visitors can share a few source addresses (how many Vercel uses is UNVERIFIED): raise the setting if real traffic is blocked. Exempting requests that carry a shared secret from the web server needs a web and API change and is not done yet.
 
@@ -136,7 +137,7 @@ Names only; values come from the bootstrap and environment outputs and are never
 | `AWS_APPLY_ROLE_ARN` | variable | each environment | bootstrap output `github_apply_role_arn` for that environment's account |
 | `TF_STATE_BUCKET` | variable | each environment (or repository, while there is one account) | bootstrap output `state_bucket_name` |
 | `AWS_REGION` | variable | each environment (or repository) | `ca-west-1` |
-| `TFVARS` | variable (multi-line) | each environment | the contents of that environment's `<env>.tfvars` (see `envs/<env>/<env>.example.tfvars`): desired counts, `cors_origins`, Cognito URLs, `app_url` and so on. Required for staging and prod, which have no defaults for the web origins. `image_tag` in it is ignored. |
+| `TFVARS` | variable (multi-line) | each environment | the contents of that environment's `<env>.tfvars` (see `envs/<env>/<env>.example.tfvars`): desired counts, `cors_origins`, Cognito URLs, `app_url`, `email_from` and so on. Required in every environment, dev included: `app_url` has no default anywhere, and staging and prod have no defaults for the web origins either. `image_tag` in it is ignored. |
 | `VERCEL_ORG_ID` | variable | repository | Vercel team (org) ID |
 | `VERCEL_PROJECT_ID` | variable | repository | Vercel project ID of the web app |
 | `VERCEL_TOKEN` | secret | repository | Vercel access token scoped to that team |
@@ -170,7 +171,7 @@ An environment variable overrides a repository variable with the same name, so `
 | `VISITOR_ADDRESS_ENV` | with `VISITOR_ADDRESS_SECRET`: `APP_ENV` of the API in `API_URL` (`dev`, `staging` or `prod`) |
 | `UPLOAD_ORIGIN`, `MEDIA_ORIGIN` | only outside ca-west-1: the default content security policy allows `*.s3.ca-west-1.amazonaws.com` only (see `.env.example`) |
 
-`APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. In dev without a certificate, `api_url` is plain HTTP.
+`APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. The mobile app signs in through the same app client, so `cognito_callback_urls` also lists `outpost://auth/callback` and `cognito_logout_urls` lists `outpost://auth/signed-out` (whether Cognito accepts a custom scheme is UNVERIFIED). In dev without a certificate, `api_url` is plain HTTP.
 
 ### First deploy of an environment
 
