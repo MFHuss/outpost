@@ -1,0 +1,198 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useEffect, useState, useTransition } from 'react';
+import { t, tDynamic } from '@outpost/i18n';
+import { ActionButton } from '@/components/action-button';
+import { Button } from '@/components/button';
+import { Checkbox } from '@/components/fields';
+import {
+  exportDate,
+  POLL_EVERY_MS,
+  POLL_FOR_MS,
+  type ExportScreen,
+} from '@/lib/data-export';
+import { dataExportLink, deleteDataExport, requestDataExport } from '../../data-actions';
+
+function Note({ error, children }: { error?: boolean; children: React.ReactNode }) {
+  return (
+    <p
+      role={error ? 'alert' : 'status'}
+      className={`text-sm ${error ? 'text-danger' : 'text-text-muted'}`}
+    >
+      {children}
+    </p>
+  );
+}
+
+/** While a copy is being prepared: ask the server again every 10 s, for up to 5 minutes. */
+function Building() {
+  const router = useRouter();
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    if (gaveUp) return;
+    const started = Date.now();
+    const id = setInterval(() => {
+      if (Date.now() - started >= POLL_FOR_MS) setGaveUp(true);
+      else router.refresh();
+    }, POLL_EVERY_MS);
+    return () => clearInterval(id);
+  }, [router, gaveUp]);
+  return (
+    <>
+      <p className="text-text">{t('yourData.building')}</p>
+      {gaveUp && (
+        <div>
+          <Button
+            tone="secondary"
+            onPress={() => {
+              setGaveUp(false);
+              router.refresh();
+            }}
+          >
+            {t('yourData.checkAgain')}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function RequestForm({ privateAddressCount }: { privateAddressCount: number }) {
+  const [addresses, setAddresses] = useState(false);
+  const [error, setError] = useState<string>();
+  const [pending, start] = useTransition();
+  return (
+    <div className="flex flex-col gap-3">
+      {privateAddressCount > 0 && (
+        <div className="flex flex-col gap-1">
+          <Checkbox isSelected={addresses} onChange={setAddresses}>
+            {t('yourData.includeAddresses', { count: privateAddressCount })}
+          </Checkbox>
+          <p className="pl-9 text-sm text-text-muted">{t('yourData.includeAddressesHelp')}</p>
+        </div>
+      )}
+      <div>
+        <Button
+          isPending={pending}
+          onPress={() =>
+            start(async () => {
+              const res = await requestDataExport(addresses);
+              setError(res.error);
+            })
+          }
+        >
+          {t('yourData.request')}
+        </Button>
+      </div>
+      {error && <Note error>{tDynamic(error)}</Note>}
+    </div>
+  );
+}
+
+/**
+ * The two download buttons. The link is fetched on press and the browser is sent to it
+ * straight away; it is never rendered, stored in state or put in the address bar of a
+ * page (the file comes as an attachment, ADR 0051).
+ */
+function Downloads() {
+  const [error, setError] = useState<string>();
+  const [pending, start] = useTransition();
+  const get = (format: 'html' | 'json') =>
+    start(async () => {
+      setError(undefined);
+      const res = await dataExportLink(format);
+      if ('error' in res) setError(res.error);
+      else window.location.assign(res.url);
+    });
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-2">
+        <Button isDisabled={pending} onPress={() => get('html')}>
+          {t('yourData.downloadHtml')}
+        </Button>
+        <Button tone="secondary" isDisabled={pending} onPress={() => get('json')}>
+          {t('yourData.downloadJson')}
+        </Button>
+      </div>
+      <p className="text-sm text-text-muted">{t('yourData.linkNote')}</p>
+      {error && <Note error>{tDynamic(error)}</Note>}
+    </div>
+  );
+}
+
+function AskAgain({
+  askAgainAfter,
+  privateAddressCount,
+}: {
+  askAgainAfter: string | null;
+  privateAddressCount: number;
+}) {
+  if (askAgainAfter) {
+    return (
+      <p className="text-sm text-text-muted">
+        {t('yourData.oneADay')} {t('yourData.nextAllowed', { date: exportDate(askAgainAfter) })}
+      </p>
+    );
+  }
+  return <RequestForm privateAddressCount={privateAddressCount} />;
+}
+
+/** Screen 9.10's changing part: asking, waiting, downloading and deleting. */
+export function YourDataPanel({
+  screen,
+  privateAddressCount,
+}: {
+  screen: Exclude<ExportScreen, { kind: 'unavailable' }>;
+  privateAddressCount: number;
+}) {
+  switch (screen.kind) {
+    case 'building':
+      return <Building />;
+    case 'ready':
+      return (
+        <>
+          <h2 className="font-body text-lg font-bold text-text">{t('yourData.readyTitle')}</h2>
+          <p className="text-text">
+            {t('yourData.readyUntil', { date: exportDate(screen.expiresAt) })}
+          </p>
+          {screen.counts && (
+            <p className="text-sm text-text-muted">{t('yourData.readyCounts', screen.counts)}</p>
+          )}
+          <Downloads />
+          <p className="text-sm font-semibold text-text">{t('yourData.keepSafe')}</p>
+          <div className="border-t border-border pt-4">
+            <ActionButton
+              action={deleteDataExport}
+              args={[]}
+              tone="quiet"
+              confirm={
+                screen.askAgainAfter
+                  ? t('yourData.deleteConfirm', { date: exportDate(screen.askAgainAfter) })
+                  : t('yourData.deleteConfirmAnyTime')
+              }
+              confirmLabel={t('yourData.delete')}
+              cancelLabel={t('common.cancel')}
+            >
+              {t('yourData.delete')}
+            </ActionButton>
+          </div>
+        </>
+      );
+    case 'idle':
+      return (
+        <>
+          {screen.last === 'failed' && <p className="text-danger">{t('yourData.failed')}</p>}
+          {screen.last === 'expired' && screen.expiredOn && (
+            <p className="text-sm text-text-muted">
+              {t('yourData.expired', { date: exportDate(screen.expiredOn) })}
+            </p>
+          )}
+          <AskAgain
+            askAgainAfter={screen.askAgainAfter}
+            privateAddressCount={privateAddressCount}
+          />
+        </>
+      );
+  }
+}

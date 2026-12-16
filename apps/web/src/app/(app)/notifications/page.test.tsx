@@ -34,7 +34,7 @@ describe('NotificationsPage', () => {
     expect(get).toHaveBeenCalledWith('/v1/notifications', { params: { query: { before: 'c30' } } });
   });
 
-  it('shows a ready data copy as text, not as a link to a page that does not exist yet', async () => {
+  it('opens the Your data page for a ready copy, never a file', async () => {
     answer(
       {
         items: [{ ...row('n2', false), kind: 'data_export_ready', payload: {} }],
@@ -44,8 +44,7 @@ describe('NotificationsPage', () => {
     );
     const page = await html();
     expect(page).toContain('Your copy of your data is ready');
-    expect(page).not.toContain('href="/notifications"');
-    expect(page).not.toContain('your-data');
+    expect(page).toContain('href="/you/settings/your-data"');
   });
 
   it('offers Mark all read when the unread ones are on an older page', async () => {

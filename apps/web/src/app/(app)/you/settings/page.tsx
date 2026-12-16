@@ -39,13 +39,19 @@ export default async function SettingsPage() {
   const me = await currentMe();
   if (!me?.profile) redirect('/onboarding');
   const api = await serverApi();
-  const [{ data: settings }, { data: privacy }, { data: communities }, { data: people }] =
-    await Promise.all([
-      api.GET('/v1/me/settings'),
-      api.GET('/v1/me/privacy'),
-      api.GET('/v1/communities/mine'),
-      api.GET('/v1/me/people'),
-    ]);
+  const [
+    { data: settings },
+    { data: privacy },
+    { data: communities },
+    { data: people },
+    { data: dataExport },
+  ] = await Promise.all([
+    api.GET('/v1/me/settings'),
+    api.GET('/v1/me/privacy'),
+    api.GET('/v1/communities/mine'),
+    api.GET('/v1/me/people'),
+    api.GET('/v1/me/data-export'),
+  ]);
   const following = (communities ?? []).filter((c) =>
     ['owner', 'host', 'member'].includes(c.viewer.role),
   );
@@ -127,6 +133,19 @@ export default async function SettingsPage() {
           <span className="text-sm text-text-muted">{t('you.email')}: </span>
           {me.email}
         </p>
+        {/* Screen 9.10. Hidden while copies are switched off (OQ-5), so it promises nothing. */}
+        {dataExport?.available && (
+          <Link
+            href="/you/settings/your-data"
+            className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
+          >
+            <span className="flex flex-col">
+              <span className="font-semibold text-text">{t('yourData.title')}</span>
+              <span className="text-sm text-text-muted">{t('yourData.linkHelp')}</span>
+            </span>
+            <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
+          </Link>
+        )}
         <form action="/auth/sign-out" method="post">
           <Button type="submit" tone="secondary">
             {t('home.signOut')}
