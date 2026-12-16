@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 // The cache invalidation rules only; the API client and session are not needed.
 const unwrap = vi.fn(async () => ({ refunded: 0 }));
-vi.mock('./api', () => ({ api: { GET: vi.fn() }, unwrap, ApiRequestError: class extends Error {} }));
+vi.mock('./api', () => ({
+  api: { GET: vi.fn() },
+  unwrap,
+  ApiRequestError: class extends Error {},
+}));
 vi.mock('./session', () => ({ useSessionStatus: () => 'signedIn' }));
 vi.mock('./config', () => ({ config: { stripePublishableKey: null } }));
 
