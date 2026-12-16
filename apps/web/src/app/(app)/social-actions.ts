@@ -85,7 +85,10 @@ export async function createCrew(_prev: Result, formData: FormData): Promise<Res
 
 export async function deleteCrew(id: string): Promise<Result> {
   const api = await serverApi();
-  await api.DELETE('/v1/me/crews/{id}', { params: { path: { id } } });
+  const { error, response } = await api.DELETE('/v1/me/crews/{id}', {
+    params: { path: { id } },
+  });
+  if (!response.ok) return fail(error);
   revalidatePath('/you/crews');
   return ok();
 }
@@ -116,7 +119,8 @@ export async function setOpenToPlans(_prev: Result, formData: FormData): Promise
 
 export async function clearOpenToPlans(): Promise<Result> {
   const api = await serverApi();
-  await api.DELETE('/v1/me/open-to-plans');
+  const { error, response } = await api.DELETE('/v1/me/open-to-plans');
+  if (!response.ok) return fail(error);
   refreshAll();
   return ok();
 }
@@ -144,7 +148,8 @@ export async function setPrivateInterests(tagIds: string[]): Promise<Result> {
 
 export async function deletePrivateInterests(): Promise<Result> {
   const api = await serverApi();
-  await api.DELETE('/v1/me/private-interests');
+  const { error, response } = await api.DELETE('/v1/me/private-interests');
+  if (!response.ok) return fail(error);
   revalidatePath('/you/settings');
   return ok('privateInterests.deleted');
 }
