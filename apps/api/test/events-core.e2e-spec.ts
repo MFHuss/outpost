@@ -477,6 +477,57 @@ describe('Events core (e2e)', () => {
     expect((await live()).length).toBeGreaterThan(0);
   });
 
+  it('E023: a lifted suspension brings back the dates it cancelled, and only those, once', async () => {
+    const host = await person('Ines');
+    const first = await published(host.auth, { repeat: 'weekly', title: 'Bowness Park skate' });
+    await relay();
+    const seriesId = first.seriesId!;
+    const before = await prisma.event.findMany({
+      where: { seriesId, status: { in: ['open', 'confirmed'] } },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(before.length).toBeGreaterThanOrEqual(4);
+    // The host skips one date themselves; it must stay skipped.
+    const skipped = before[2]!;
+    await request(server()).post(`/v1/events/${skipped.id}/cancel`).set(host.auth).send({}).expect(200);
+
+    const mod = await person('Moderator');
+    await prisma.userRole.create({ data: { userId: mod.id, role: 'admin' } });
+    const reason = { reason: 'Suspended by mistake' };
+    await request(server())
+      .post(`/v1/admin/users/${host.id}/suspend`)
+      .set(mod.auth)
+      .send(reason)
+      .expect(200);
+    await request(server())
+      .post(`/v1/admin/users/${host.id}/restore`)
+      .set(mod.auth)
+      .send(reason)
+      .expect(200);
+    await relay();
+    const announcedBefore = await prisma.outboxMessage.count({
+      where: { messageType: 'notifications.community_event' },
+    });
+
+    const materializer = await worker.resolve(SeriesMaterializer);
+    const now = new Date();
+    await materializer.sweep(now);
+    const live = await prisma.event.findMany({
+      where: { seriesId, status: { in: ['open', 'confirmed'] } },
+      orderBy: { startsAt: 'asc' },
+    });
+    // The same dates as before, less the one the host skipped: none past, none twice.
+    expect(live.map((e) => e.startsAt.toISOString())).toEqual(
+      before.filter((e) => e.id !== skipped.id).map((e) => e.startsAt.toISOString()),
+    );
+    expect(live.every((e) => e.startsAt > now)).toBe(true);
+    // Running again makes nothing more, and no follower was told of the new dates.
+    expect(await materializer.materialize(seriesId, new Date())).toBe(0);
+    expect(
+      await prisma.outboxMessage.count({ where: { messageType: 'notifications.community_event' } }),
+    ).toBe(announcedBefore);
+  });
+
   it('changes no date of a series when one date refuses the edit', async () => {
     const host = await person('Omar');
     const first = await published(host.auth, {
