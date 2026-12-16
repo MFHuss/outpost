@@ -569,11 +569,7 @@ export class Refunds {
       include: { event: { select: { startsAt: true } } },
     });
     const waitEnded = new Date(rejoin.event.startsAt.getTime() - LATE_CANCEL_MS);
-    if (
-      (!opts.hostCancelled && rejoin.status !== 'going') ||
-      !rejoin.committedAt ||
-      rejoin.committedAt >= waitEnded
-    ) {
+    if ((!opts.hostCancelled && rejoin.status !== 'going') || !rejoin.committedAt) {
       return false;
     }
     // Refunds of an earlier payment that waited for a refill: written before the
