@@ -13,7 +13,7 @@ It creates:
 Options:
 
 - `load_balancer`: attach to an ALB target group (API only).
-- `enable_otel_sidecar` (default false): add the AWS Distro for OpenTelemetry collector; the app then exports OTLP to `localhost:4317`.
+- `enable_otel_sidecar` (default false): add the AWS Distro for OpenTelemetry collector; the app then exports OTLP over HTTP to `localhost:4318` (its exporter is `@opentelemetry/exporter-trace-otlp-http`; 4317 is the gRPC port). That the collector's bundled ECS config listens on 4318 is UNVERIFIED against the ADOT image.
 - `enable_execute_command`: allow ECS Exec for debugging.
 - `cpu_architecture`: ARM64 by default; CI must build the image for the same architecture.
 
