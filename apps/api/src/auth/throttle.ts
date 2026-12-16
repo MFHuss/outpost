@@ -9,6 +9,7 @@ import {
   type ThrottlerModuleOptions,
   type ThrottlerStorage,
 } from '@nestjs/throttler';
+import { createHash } from 'node:crypto';
 import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import type { AuthedRequest } from './decorators.js';
 
@@ -68,6 +69,28 @@ export class UserThrottlerGuard extends ThrottlerGuard {
  */
 export const LimitPerMinute = (limit: number) => Throttle({ default: { limit, ttl: 60_000 } });
 export const LimitPerHour = (limit: number) => Throttle({ default: { limit, ttl: 3_600_000 } });
+
+/**
+ * Venue link routes (ADR 0049): every venue page reaches the API from the web
+ * server's address, so an IP bucket would lump all venues together. These count
+ * per link instead (a hash of the token, never the token), else per caller.
+ */
+export function linkTracker(req: Pick<AuthedRequest, 'user' | 'ip'> & { body?: unknown }): string {
+  const token = (req.body as { token?: unknown } | undefined)?.token;
+  if (typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token)) {
+    return `link:${createHash('sha256').update(token, 'utf8').digest('hex')}`;
+  }
+  return throttleTracker(req);
+}
+
+export const LimitPerToken = (limit: number) =>
+  Throttle({
+    default: {
+      limit,
+      ttl: 60_000,
+      getTracker: (req: Record<string, unknown>) => linkTracker(req as never),
+    },
+  });
 
 /**
  * Refused tokens per client address per minute before AuthGuard answers 429

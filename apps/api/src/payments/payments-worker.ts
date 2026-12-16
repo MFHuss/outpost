@@ -4,6 +4,7 @@ import type { Participation, Payment } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { captureMode, isOver, PaymentEngine } from './engine.js';
 import {
   JOB_EARLY_MS,
@@ -72,6 +73,7 @@ export class PaymentsWorker {
     private readonly waitlist: Waitlist,
     private readonly payouts: Payouts,
     private readonly jobs: PaymentJobs,
+    private readonly vendorBookings: VendorBookings,
     @Optional() private readonly eventJobs?: JobScheduler,
   ) {
     logger.setContext(PaymentsWorker.name);
@@ -263,11 +265,19 @@ export class PaymentsWorker {
       await tx.event.update({ where: { id: eventId }, data: { status: 'not_happening' } });
       await this.eventJobs?.cancelEventJobs(tx, eventId);
       await this.waitlist.close(tx, eventId, 'waitlist_not_happening');
+      await this.vendorBookings.onGoNoGo(tx, eventId, 'no_go');
       return { outcome: 'not_happening', decidedNow: true } as const;
     }, BATCH_TX);
     if (!decision) return 'skipped';
-    if (decision.outcome === 'confirmed') await this.settleConfirmed(eventId);
-    else await this.settleNotHappening(eventId);
+    if (decision.outcome === 'confirmed') {
+      await this.settleConfirmed(eventId);
+      // After the releases, which change the count the venue's "go" email gives.
+      // Safe to run again on a resumed job: only a `held` booking moves.
+      await this.prisma.$transaction(async (tx) => {
+        const event = await this.lockEvent(tx, eventId);
+        if (event?.status === 'confirmed') await this.vendorBookings.onGoNoGo(tx, eventId, 'go');
+      });
+    } else await this.settleNotHappening(eventId);
     await this.finished('pay_go_no_go', eventId);
     return decision.decidedNow ? decision.outcome : 'skipped';
   }
