@@ -57,7 +57,7 @@ jobs:
         run: |
           pnpm --filter @outpost/api start > api.log 2>&1 &
           for i in $(seq 1 30); do
-            curl -fsS http://localhost:3001/health && exit 0
+            curl -fsS http://localhost:3001/health/ready && exit 0
             sleep 2
           done
           echo "API did not start"; cat api.log; exit 1

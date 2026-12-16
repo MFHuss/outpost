@@ -952,6 +952,9 @@ describe('Security review fixes (e2e)', () => {
     (prisma as { $queryRaw: unknown }).$queryRaw = () => new Promise(() => {});
     try {
       await request(server()).get('/health/ready').expect(503);
+      // Liveness does not depend on the database (ADR 0055), so the load
+      // balancer keeps the task while the database is away.
+      await request(server()).get('/health').expect(200, { status: 'ok' });
     } finally {
       (prisma as { $queryRaw: unknown }).$queryRaw = original;
     }

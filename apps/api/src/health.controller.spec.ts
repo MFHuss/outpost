@@ -9,6 +9,15 @@ function controller(query: () => Promise<unknown>) {
   return { ctl: new HealthController(prisma, logger as unknown as PinoLogger), logger };
 }
 
+describe('GET /health (ADR 0055)', () => {
+  it('is alive without asking the database', () => {
+    const query = vi.fn(() => Promise.reject(new Error('connection refused')));
+    const { ctl } = controller(query);
+    expect(ctl.check()).toEqual({ status: 'ok' });
+    expect(query).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /health/ready (SOC-APP-12)', () => {
   afterEach(() => vi.useRealTimers());
 
