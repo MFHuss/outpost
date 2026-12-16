@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { communityInputSchema } from './communities.js';
 import { eventInputSchema } from './events.js';
 import { profileSetupSchema } from './onboarding.js';
 import { profileUpdateSchema } from './profile.js';
@@ -34,6 +35,20 @@ describe('one-line fields strip control characters', () => {
     });
     expect(parsed.displayName).toBe('Sam [31mSupport team');
     expect(parsed.pronouns).toBe('she/ her');
+  });
+});
+
+describe('repeated tag ids are dropped (C022)', () => {
+  const a = '01939a5e-0000-7000-8000-000000000001';
+  const b = '01939a5e-0000-7000-8000-000000000002';
+
+  it('on events, before the limit is counted', () => {
+    expect(eventInputSchema.shape.tagIds.parse([a, a, b])).toEqual([a, b]);
+    expect(eventInputSchema.shape.tagIds.parse(Array(9).fill(a))).toEqual([a]);
+  });
+
+  it('on communities', () => {
+    expect(communityInputSchema.shape.tagIds.parse([b, b])).toEqual([b]);
   });
 });
 

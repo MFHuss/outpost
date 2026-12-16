@@ -66,7 +66,11 @@ const eventFields = {
     .max(EVENT_SPOTS_MAX, 'errors.event.spotsMax'),
   visibility: z.enum(['open', 'approval', 'invite_link']),
   locationReveal: z.enum(['public', 'after_approval']),
-  tagIds: z.array(z.uuid()).max(EVENT_TAGS_MAX, 'errors.event.tooManyTags'),
+  // A repeated id is dropped, not stored twice (C022).
+  tagIds: z
+    .array(z.uuid())
+    .overwrite((ids) => [...new Set(ids)])
+    .max(EVENT_TAGS_MAX, 'errors.event.tooManyTags'),
   repeat: repeatSchema,
   /** Post it under a community the host runs (M4). */
   communityId: z.uuid().nullable().optional(),
