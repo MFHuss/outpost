@@ -235,6 +235,95 @@ describe('paid joins and the waitlist (e2e)', () => {
       // Kept fee (150) and the host's price (1500).
       expect(await refundedOn(first.id)).toBe(1650);
     });
+
+    /** Her rejoin charge lands at the provider without her (she cannot finish the step any more). */
+    const landWithoutHer = async (paymentId: string) => {
+      const payment = await h.prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+      h.fake.completeAction(payment.providerPaymentIntentId!);
+      await h.deliverWebhooks();
+    };
+
+    it('she lost the spot before the host cancelled: she is a leaver, the policy stands', async () => {
+      const { hostP, event, ana, first, actionId } = await rejoinPending('Lost cancel', 'none');
+      // Removed from the event (suspended, removed by staff, account deleted) before the cancel.
+      const row = await part(event.id, ana.id);
+      await h.prisma.participation.update({
+        where: { id: row.id },
+        data: { status: 'cancelled', cancelledAt: new Date(Date.now() - 60_000) },
+      });
+      await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+      await landWithoutHer(actionId);
+
+      const second = (await part(event.id, ana.id)).payments[1]!;
+      expect(second.status).toBe('captured');
+      // The rejoin paid for no spot and comes back; the earlier payment keeps its
+      // settled refund (0 under `none`): no kept fee, no top-up. Net 1650, a leaver's price.
+      expect(await refundedOn(second.id)).toBe(1500);
+      expect(await refundedOn(first.id)).toBe(0);
+    });
+
+    it('she held the spot at the cancel and deleted her account afterwards: all comes back', async () => {
+      const { hostP, event, ana, first, actionId } = await rejoinPending('Held cancel', 'none');
+      await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+      await api().post('/v1/me/delete-account').set(ana.auth).send({ confirm: true }).expect(204);
+      const row = await h.prisma.participation.findFirstOrThrow({
+        where: { eventId: event.id, userId: ana.id },
+      });
+      expect(row.status).toBe('cancelled');
+      await landWithoutHer(actionId);
+
+      expect(await refundedOn(actionId)).toBe(1500);
+      // Kept fee (150) and the host's price (1500): net 0, as for everyone the host cancelled on.
+      expect(await refundedOn(first.id)).toBe(1650);
+    });
+  });
+
+  describe('(e) a rejoin made after the refill wait ended', () => {
+    it('pays again: the earlier payment gets no top-up', async () => {
+      const hostP = await host('After Host');
+      const event = await paidEvent(hostP, 10 * DAY, {
+        minSpots: 1,
+        maxSpots: 2,
+        refundPolicy: 'none',
+      });
+      const ana = await player('Ana After');
+      await join(ana, event.id).expect(200);
+      await runJob('pay_hold_window', event.id);
+      await runJob('pay_go_no_go', event.id);
+      await leave(ana, event.id).expect(200);
+      const first = (await part(event.id, ana.id)).payments[0]!;
+      expect(first.refunds).toMatchObject([{ status: 'awaiting_refill' }]);
+      // Her refund was written an hour ago; the start moves so that the wait ended
+      // 30 minutes ago, between her leaving and her rejoin.
+      await h.prisma.refund.update({
+        where: { id: first.refunds[0]!.id },
+        data: { createdAt: new Date(Date.now() - HOUR) },
+      });
+      await h.moveEvent(event.id, new Date(Date.now() + 48 * HOUR - 30 * 60_000));
+      await runJob('pay_refill_settle', event.id);
+
+      const card = await h.addCard(ana, 'authentication_required');
+      const { body } = await join(ana, event.id, { paymentMethodId: card.id }).expect(200);
+      await api()
+        .post(`/v1/payments/${body.action.paymentId as string}/fake/complete-action`)
+        .set(ana.auth)
+        .expect(200);
+      await h.relay();
+
+      const row = await part(event.id, ana.id);
+      expect(row).toMatchObject({ status: 'going', paymentState: 'captured' });
+      expect(row.payments[1]).toMatchObject({ status: 'captured', amountCents: 1500 });
+      expect(
+        await h.prisma.refund.count({
+          where: { idempotencyKey: `refund:${first.id}:refill_after_wait` },
+        }),
+      ).toBe(0);
+      expect(
+        await h.prisma.refund.count({
+          where: { paymentId: first.id, status: { in: ['pending', 'succeeded'] } },
+        }),
+      ).toBe(0);
+    });
   });
 
   describe('E006: the waitlist closing after a host cancel', () => {

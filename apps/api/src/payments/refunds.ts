@@ -184,6 +184,26 @@ export async function hostCancelRefunds(tx: Tx | PrismaService, eventId: string)
   return { refills, keptFees, charged };
 }
 
+/**
+ * Whether the person still held their spot when the host cancelled the event:
+ * not cancelled at all, or cancelled only at or after the event's cancel (an
+ * account deleted afterwards, say). Their status now is not enough: someone who
+ * held the spot at the cancel and deleted the account later is `cancelled` too.
+ */
+export async function heldSpotAtHostCancel(
+  tx: Tx | PrismaService,
+  participationId: string,
+): Promise<boolean> {
+  const part = await tx.participation.findUniqueOrThrow({
+    where: { id: participationId },
+    select: { status: true, cancelledAt: true, event: { select: { cancelledAt: true } } },
+  });
+  const eventCancelledAt = part.event.cancelledAt;
+  if (!eventCancelledAt) return false;
+  if (!part.cancelledAt) return part.status === 'going';
+  return part.cancelledAt >= eventCancelledAt;
+}
+
 /** The ledger key of a failed refund that staff settled outside the app (`settleRefundOutside`). */
 export const settledKey = (refundId: string) => `refund_settled:${refundId}`;
 
@@ -267,8 +287,15 @@ export class Refunds {
       });
     }
     // A rejoin charge that was on its way when the host cancelled: the fee an
-    // earlier payment kept comes back now that this one has landed.
-    if (reason === 'host_cancelled' && payment.current) {
+    // earlier payment kept, and what the refill wait did not give back, come
+    // back now that this one has landed, if the spot was still theirs when the
+    // host cancelled (review of #118). Someone who lost it before (left,
+    // suspended, removed, account deleted) is a leaver: the policy stands.
+    if (
+      reason === 'host_cancelled' &&
+      payment.current &&
+      (await heldSpotAtHostCancel(tx, payment.participation.id))
+    ) {
       await this.refundKeptFees(
         tx,
         await keptServiceFees(tx, payment.participation.id, payment.id),
@@ -527,7 +554,9 @@ export class Refunds {
    * `hostCancelled`: the rejoin charge landed after the host cancelled, so it is
    * refunded in full (`captureWithoutSpot`). The earlier payment then gets the
    * host's whole price back too, as the host's cancel gives any cancellation
-   * still waiting for a refill.
+   * still waiting for a refill. The caller has checked that the person held the
+   * spot when the host cancelled (`heldSpotAtHostCancel`); their status now
+   * does not count.
    */
   private async refilledAfterWait(
     tx: Tx,
