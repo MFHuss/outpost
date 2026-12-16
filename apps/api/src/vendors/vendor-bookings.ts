@@ -464,9 +464,13 @@ export class VendorBookings {
   // Hooks from events, payments, moderation and accounts (caller holds the event lock)
   // -------------------------------------------------------------------------
 
-  async onEventEnded(tx: Tx, eventId: string, reason: EventEnding) {
-    const b = await this.activeFor(tx, eventId);
-    if (b) await this.apply(tx, b, { kind: 'end', reason, tellVenue: true });
+  async onEventEnded(tx: Tx, eventId: string, reason: EventEnding, now = new Date()) {
+    const event = await tx.event.findUnique({ where: { id: eventId }, select: { startsAt: true } });
+    // A date that has started happened as booked: the booking stands and the venue
+    // is not told the group "isn't coming". Only what was written goes (below).
+    const started = !event || event.startsAt.getTime() <= now.getTime();
+    const b = started ? null : await this.activeFor(tx, eventId);
+    if (b) await this.apply(tx, b, { kind: 'end', reason, tellVenue: true }, now);
     if (reason === 'removed_by_staff' || reason === 'host_suspended') {
       // Pages then say "An event"; the venue's cancel email never has a title anyway.
       await tx.vendorBooking.updateMany({

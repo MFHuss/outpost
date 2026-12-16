@@ -526,6 +526,62 @@ describe('venue booking requests (e2e)', () => {
     expect(notices.every((m) => !m.text.includes('Board games'))).toBe(true);
   });
 
+  it('removing a series later leaves a date that already happened as booked', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const first = await freeEvent(host, v.venueId, { repeat: 'weekly' });
+    await relay();
+    const [past, next] = await h.prisma.event.findMany({
+      where: { seriesId: first.seriesId! },
+      orderBy: { startsAt: 'asc' },
+      take: 2,
+    });
+    for (const d of [past!, next!]) {
+      const token = await asked(host, d.id, v.contact, { note: 'Back room please.' });
+      await link('answer', { token, answer: 'yes' }).expect(200);
+      await relay();
+    }
+    // The first date happened.
+    await h.prisma.event.update({
+      where: { id: past!.id },
+      data: {
+        status: 'completed',
+        startsAt: new Date(Date.now() - 3 * DAY),
+        endsAt: new Date(Date.now() - 3 * DAY + 2 * 3600_000),
+      },
+    });
+    const before = to(v.contact).length;
+
+    const reporter = await h.person('Reporter');
+    const { body: report } = await api()
+      .post('/v1/reports')
+      .set(reporter.auth)
+      .send({ targetType: 'event', targetId: next!.id, reason: 'spam' })
+      .expect(201);
+    await api()
+      .post(`/v1/admin/reports/${report.id}/actions`)
+      .set(staff.auth)
+      .send({ action: 'remove_content', reason: 'Spam series.' })
+      .expect(200);
+    expect(await bookingOf(past!.id)).toMatchObject({
+      status: 'confirmed',
+      endedReason: null,
+      eventTitle: '',
+      hostNote: null,
+    });
+    expect(await bookingOf(next!.id)).toMatchObject({
+      status: 'cancelled',
+      endedReason: 'removed_by_staff',
+    });
+    await relay();
+    // Only the date still to come is called off.
+    expect(
+      to(v.contact)
+        .slice(before)
+        .map((m) => m.subject),
+    ).toEqual([expect.stringMatching(/^Cancelled: the group on /)]);
+  });
+
   it('a suspended host and a deleted account end their requests', async () => {
     const v = await place();
     const suspended = await h.person('Priya');
