@@ -123,7 +123,7 @@ Built while Fahad is travelling, so each open item below was built on the propos
   - when a webhook records a capture before our own call does, Stripe's processing fee is not posted (the webhook carries no fee), and nightly reconciliation reports it (`payments-order.e2e-spec.ts` shows the case);
   - a hold cancelled at the provider between go/no-go and capture leaves the event short with nobody told;
   - no sweeper for dead-lettered `pending` transfers;
-  - deleting or suspending a host with many paid events runs in one transaction with a 5 second timeout;
+  - (resolved 2026-12-16) deleting or suspending someone with many paid spots or events ran in one transaction with a 5 second timeout: the limit now grows with the number of spots. A host cancelling one large event, and a moderator removing a long series, still have 5 seconds;
   - owner question: does a suspended host still receive the final payout for events already under way or completed? (Today: yes.)
   - (resolved 2026-12-12, follow-ups to #51) a `sending` transfer dropped as `failed` because Stripe's list did not show it within 15 minutes was never asked about again: such rows are now marked (`failed_unseen_at`) and the sweeper asks once more after 24 hours ([ADR 0048](adr/0048-transfer-outcome-unknown-and-sweeper.md#decision));
   - (resolved 2026-12-12, second review of #51) an on-session decline whose request dies before giving the spot back: the spot now goes to "fix your card" with a 5 minute deadline whenever an on-session payment fails, so `pay_hold_fix` frees it;
@@ -138,7 +138,20 @@ Built while Fahad is travelling, so each open item below was built on the propos
   - the host can't change the minimum once anyone has joined a paid event. The alternative is to allow lowering or raising it and ask everyone to agree again;
   - someone who is suspended gives up their paid spots as if they had left, so after go/no-go the refund policy decides what they get back. The alternative is a full refund;
   - a refund the bank refuses or returns is not retried; a person follows up, and the host's payout leaves that money out.
-- [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): that a refund returned by the bank arrives as `refund.failed` with a `refund_failure` balance line, whether cancelling a PaymentIntent that is `processing` is refused, how long idempotency keys are kept, Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
+- [ ] **Defaults taken in the payments follow-ups (2026-12-16),** each described in [payments.md](architecture/payments.md):
+  - a charge found when we stop waiting for an answer is kept, and so is the spot; found a day later, it is refunded;
+  - a payment still open 15 minutes after the event ended is closed as unpaid, and the host is told. A charge found after that is refunded;
+  - a failed refund settled by the host is owed back to them in full, Outpost's fee included, with their next payout. A host with no later paid event needs a transfer by hand;
+  - the attendee gets no notice when staff settle their refund outside the app.
+- [ ] **Payments follow-ups still to build (2026-12-16):**
+  - a refund that comes back leaves the guest with a "Refunded" email and no line in their panel;
+  - a decline found by a retry tells nobody once the person has left the page;
+  - the inbox line for a late charge says the event "is happening" after it ended;
+  - an expired waitlist offer says the spot went to the next person even when nobody was waiting;
+  - a retried money notice repeats its inbox row, push and email;
+  - rejoining a paid event does not apply the "go quietly" choice (needs `stricterVisibility` from #69);
+  - no alarm watches `payment_refund_returned` or `payout_withheld_for_refunds`.
+- [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): that a stored refusal is replayed under its idempotency key, that a payment may be placed again after the person left the page, that a customer's payment list shows one made a moment ago, that a refund returned by the bank arrives as `refund.failed` with a `refund_failure` balance line, whether cancelling a PaymentIntent that is `processing` is refused, how long idempotency keys are kept, Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)
 Details in [product/messaging-platform-integrations.md](product/messaging-platform-integrations.md) and [ADR 0047](adr/0047-links-first-messaging-integrations.md) (Accepted 2026-12-11).
