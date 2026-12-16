@@ -464,6 +464,7 @@ export const EXPORT_COVERAGE: {
         held_at: { withheld: "a moderator's review; the outcome is not shown" },
         reviewed_at: { withheld: "a moderator's review; the outcome is not shown" },
         removed_by_user_id: { withheld: 'which host or moderator; the reason is listed' },
+        files_purged_at: { withheld: 'when its files were deleted, a housekeeping record' },
         ...into('recaps', [
           'audience',
           'removed_at',

@@ -747,6 +747,13 @@ describe('Data export (e2e)', () => {
       expect(notIncluded).toContain(left);
     }
     expect(notIncluded).not.toContain('what our team did about your photos');
+    // Her deletion of a photo the host had taken down is in her copy (E002).
+    expect(at(doc, 'recaps')).toEqual([
+      expect.objectContaining({
+        removedBecause: 'host',
+        deletedByYouAt: aRecap.uploaderDeletedAt!.toISOString(),
+      }),
+    ]);
     const filed = at(doc, 'reportsFiled') as { reason: string; note: string | null }[];
     expect(filed.filter((r) => r.note !== null)).toEqual([
       expect.objectContaining({
