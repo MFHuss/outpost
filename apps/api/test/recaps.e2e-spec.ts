@@ -25,6 +25,8 @@ const { Housekeeping } = await import('../src/worker/housekeeping.js');
 const { Notifier } = await import('../src/worker/notifier.js');
 const { RecapsService } = await import('../src/recaps/recaps.service.js');
 const { PUSH_SENDER } = await import('../src/notifications/push.js');
+const { ModerationService } = await import('../src/moderation/moderation.service.js');
+const { TAKEDOWN_COVER_PRIORITY } = await import('../src/moderation/report-filing.js');
 
 const DAY = 86_400_000;
 type Auth = { authorization: string };
@@ -527,12 +529,12 @@ describe('event recaps (e2e)', () => {
     // One low-priority report covers all ten, so staff can review and undo them.
     const covers = await prisma.report.findMany({
       where: { reporterId: subject.id, priority: { gt: 2 } },
-      include: { takedowns: true },
+      include: { coverPhotos: true },
     });
     expect(covers).toHaveLength(1);
     const cover = covers[0]!;
     expect(cover.status).toBe('open');
-    expect(cover.takedowns.map((t) => t.recapId).sort()).toEqual([...removed].sort());
+    expect(cover.coverPhotos.map((t) => t.recapId).sort()).toEqual([...removed].sort());
     const mod = await staff();
     // The queue shows 100, most urgent first: clear other tests' open reports so
     // this low-priority one is in view.
@@ -556,6 +558,11 @@ describe('event recaps (e2e)', () => {
     // The cover report stays open for the other photos it lists.
     expect((await prisma.report.findUniqueOrThrow({ where: { id: cover.id } })).status).toBe(
       'open',
+    );
+    // Staff close it with an action on the report itself, without `recapId`.
+    await act(mod, cover.id, { action: 'dismiss' }).expect(200);
+    expect((await prisma.report.findUniqueOrThrow({ where: { id: cover.id } })).status).toBe(
+      'dismissed',
     );
 
     // Requests that need a moderator are capped per day (ten); a plain report still works.
@@ -605,6 +612,147 @@ describe('event recaps (e2e)', () => {
       { timeout: 20_000 },
     );
     expect((await next!).result).toBe('held');
+  });
+
+  it('lets staff restore each photo a deleted account took down, with the report open until each is dealt with', async () => {
+    const host = await person('Maya');
+    const uploader = await person('Una');
+    const subject = await person('Sam');
+    const e = await pastEvent(host);
+    await went(e.id, uploader);
+    await went(e.id, subject);
+    const photos: string[] = [];
+    for (let i = 0; i < 4; i++) photos.push((await posted(uploader, e.id)).id);
+    for (const id of photos) {
+      const r = await request(server())
+        .post(`/v1/recaps/${id}/take-me-out`)
+        .set(subject.auth)
+        .expect(200);
+      expect(r.body.result).toBe('removed');
+    }
+    const cover = await prisma.report.findFirstOrThrow({
+      where: { reporterId: subject.id, priority: TAKEDOWN_COVER_PRIORITY },
+    });
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(subject.auth)
+      .send({ confirm: true })
+      .expect(204);
+    expect(await prisma.recapTakedown.count({ where: { userId: subject.id } })).toBe(0);
+
+    const mod = await staff();
+    await prisma.report.updateMany({
+      where: { status: 'open', id: { not: cover.id } },
+      data: { status: 'dismissed' },
+    });
+    type Item = { id: string; takenDown: { recapId: string; handledAt: string | null }[] };
+    const inQueue = async () =>
+      (
+        (await request(server()).get('/v1/admin/reports').set(mod.auth).expect(200)).body as Item[]
+      ).find((r) => r.id === cover.id);
+    expect((await inQueue())!.takenDown.map((t) => t.recapId).sort()).toEqual([...photos].sort());
+    // The report's own photo first: the report stays in the open queue for the rest.
+    const order = [cover.targetId, ...photos.filter((id) => id !== cover.targetId)];
+    for (const [i, id] of order.entries()) {
+      await request(server()).get(`/v1/admin/recaps/${id}/photo`).set(mod.auth).expect(200);
+      await act(mod, cover.id, { action: 'restore', recapId: id, confirmAbuse: true }).expect(200);
+      const item = await inQueue();
+      if (i < order.length - 1) {
+        expect(item!.takenDown.find((t) => t.recapId === id)!.handledAt).not.toBeNull();
+        expect(item!.takenDown.filter((t) => t.handledAt === null)).toHaveLength(
+          order.length - 1 - i,
+        );
+      } else {
+        expect(item).toBeUndefined();
+      }
+    }
+    expect((await prisma.report.findUniqueOrThrow({ where: { id: cover.id } })).status).toBe(
+      'actioned',
+    );
+    const shown = await ids(host, e.id);
+    for (const id of photos) expect(shown).toContain(id);
+
+    // Nothing about who asked reaches the host or the uploader.
+    await relay();
+    let text = JSON.stringify(
+      (await request(server()).get('/v1/me/recaps').set(uploader.auth).expect(200)).body,
+    );
+    for (const who of [host, uploader]) {
+      text += JSON.stringify((await gallery(who, e.id).expect(200)).body);
+      text += JSON.stringify(
+        (await request(server()).get('/v1/notifications').set(who.auth).expect(200)).body,
+      );
+    }
+    expect(text).not.toContain(subject.id);
+    expect(text).not.toContain(subject.username);
+  });
+
+  it('lets a take-down in flight finish before the account goes, and refuses one that waited', async () => {
+    const host = await person('Maya');
+    const subject = await person('Sam');
+    const e = await pastEvent(host);
+    await went(e.id, subject);
+    const first = (await posted(host, e.id)).id;
+    const second = (await posted(host, e.id)).id;
+    const me = await prisma.user.findUniqueOrThrow({ where: { id: subject.id } });
+    let deletion: Promise<number> | undefined;
+    // A take-down still running: it holds the person's lock and its row isn't
+    // committed yet. The deletion must wait for it, then delete its row too.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`recap-takedown:${subject.id}`}, 0))`;
+        await tx.recapTakedown.create({
+          data: { recapId: first, userId: subject.id, result: 'removed' },
+        });
+        deletion = request(server())
+          .post('/v1/me/delete-account')
+          .set(subject.auth)
+          .send({ confirm: true })
+          .then((r) => r.status);
+        await new Promise((r) => setTimeout(r, 500));
+      },
+      { timeout: 20_000 },
+    );
+    expect(await deletion!).toBe(204);
+    expect(await prisma.recapTakedown.count({ where: { userId: subject.id } })).toBe(0);
+    // One that started before the deletion and waited for its lock leaves nothing.
+    await expect(app.get(RecapsService).takeMeOut(me, second)).rejects.toHaveProperty(
+      'response.code',
+      'account_deleted',
+    );
+    expect(await prisma.recapTakedown.count({ where: { userId: subject.id } })).toBe(0);
+  });
+
+  it('holds the daily report cap under parallel reports, so they hide no more photos than it allows', async () => {
+    const host = await person('Maya');
+    const reporter = await person('Rae');
+    const a = await person('Ana');
+    const b = await person('Ben');
+    const e = await pastEvent(host);
+    for (const p of [reporter, a, b]) await went(e.id, p);
+    const photos: string[] = [];
+    for (const p of [a, b]) for (let i = 0; i < 4; i++) photos.push((await posted(p, e.id)).id);
+    // Sixteen today already: of eight sent at once, four fit under the 20.
+    await prisma.report.createMany({
+      data: Array.from({ length: 16 }, () => ({
+        reporterId: reporter.id,
+        targetType: 'user' as const,
+        targetId: randomUUID(),
+        reason: 'spam' as const,
+        priority: 2,
+      })),
+    });
+    const me = await prisma.user.findUniqueOrThrow({ where: { id: reporter.id } });
+    const svc = app.get(ModerationService);
+    const results = await Promise.allSettled(
+      photos.map((id) =>
+        svc.report(me, { targetType: 'recap', targetId: id, reason: 'photo_consent' }),
+      ),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(4);
+    expect(await prisma.recap.count({ where: { id: { in: photos }, heldAt: { not: null } } })).toBe(
+      4,
+    );
   });
 
   it('audits a host who asks to be taken out, and tells the uploader a host removed it', async () => {
@@ -688,6 +836,41 @@ describe('event recaps (e2e)', () => {
     await sweep;
     expect(await prisma.media.count({ where: { id: mediaId } })).toBe(1);
     expect(await prisma.recap.count({ where: { mediaId } })).toBe(1);
+  });
+
+  it('sweeps an unused recap upload without waiting on storage, and its file still goes', async () => {
+    const guest = await person('Gus');
+    const mediaId = await upload(guest);
+    bucket.private.set(mediaId, new Uint8Array([1]));
+    await prisma.media.update({
+      where: { id: mediaId },
+      data: { createdAt: new Date(Date.now() - 2 * DAY) },
+    });
+    // Storage that doesn't answer: a sweep that called it under the row's lock
+    // would hold the lock (and an uploader deleting a photo) until it did.
+    const deletePrivate = bucket.deletePrivate;
+    let answer: () => void = () => {};
+    const stalled = new Promise<void>((r) => (answer = r));
+    bucket.deletePrivate = async (id: string) => {
+      await stalled;
+      return deletePrivate.call(bucket, id);
+    };
+    let outcome: string;
+    try {
+      const sweep = worker.get(Housekeeping).run();
+      outcome = await Promise.race([
+        sweep.then(() => 'done'),
+        new Promise<string>((r) => setTimeout(() => r('waiting on storage'), 3000)),
+      ]);
+    } finally {
+      bucket.deletePrivate = deletePrivate;
+      answer();
+    }
+    expect(outcome).toBe('done');
+    expect(await prisma.media.count({ where: { id: mediaId } })).toBe(0);
+    // The file goes in the worker, from the purge queued with the row's deletion.
+    await relay();
+    expect(bucket.private.has(mediaId)).toBe(false);
   });
 
   it('refuses a photo with too many pixels, and lets a 50-megapixel one through', async () => {

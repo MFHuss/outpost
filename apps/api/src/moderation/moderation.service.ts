@@ -29,7 +29,7 @@ import { MediaPurgeQueue } from '../media/purge.js';
 import { personSelect, toPerson } from '../social/person.js';
 import { emailHash } from '../identity/email-hash.js';
 import { RecapModeration } from '../recaps/recap-moderation.js';
-import { fileReport, priorityFor } from './report-filing.js';
+import { fileReport, lockReporter, priorityFor } from './report-filing.js';
 
 /** Reasons that only make sense for a photo or an event (ADR 0050). */
 const PHOTO_REASONS: readonly ReportReason[] = ['photo_consent'];
@@ -111,9 +111,13 @@ export class ModerationService {
     }
     // One open report per person and target, the daily cap, and the automatic
     // hold on a photo: report-filing.ts, shared with recap take-downs.
-    return this.prisma.$transaction((tx) =>
-      fileReport(tx, this.outbox, { ...input, reporterId: user.id }, { cap: true }),
-    );
+    // One reporter's reports go one at a time (`lockReporter`), so reports sent at
+    // the same moment can't all pass the cap, and each hide a photo, before any is
+    // saved (D032).
+    return this.prisma.$transaction(async (tx) => {
+      await lockReporter(tx, user.id);
+      return fileReport(tx, this.outbox, { ...input, reporterId: user.id }, { cap: true });
+    });
   }
 
   // Admin console (screen 11.6) ---------------------------------------------------
@@ -301,10 +305,9 @@ export class ModerationService {
     // any photo it covers, named by `recapId`; any other report on its own target.
     let targetId = report.targetId;
     if (input.recapId && input.recapId !== report.targetId) {
-      const covered = await this.prisma.recapTakedown.count({
-        where: { reportId, recapId: input.recapId },
-      });
-      if (!covered) throw new BadRequestException({ code: 'recap_not_covered' });
+      if (targetType !== 'recap' || !(await this.recaps.covers(reportId, input.recapId))) {
+        throw new BadRequestException({ code: 'recap_not_covered' });
+      }
       targetId = input.recapId;
     }
     // Nobody rules on a report about themselves or their own content: another
@@ -399,18 +402,32 @@ export class ModerationService {
           break;
       }
       await this.record(tx, actor, { reportId, targetType, targetId, ...logged }, extra);
+      // A report covering someone's instant take-downs (ADR 0050) lists several
+      // photos: this one is dealt with in every such report that lists it.
+      if (targetType === 'recap') await this.recaps.markHandled(tx, targetId, new Date());
       // Every open report on the same target is resolved together, and on the
-      // other dates of a series a removal took down with it.
-      await tx.report.updateMany({
+      // other dates of a series a removal took down with it. A cover report stays
+      // open while a photo it lists is still to be looked at, unless staff close
+      // it: an action on it without `recapId`.
+      const closing = await tx.report.findMany({
         where: {
-          // A photo covered by a report on instant take-downs (`recapId`): only its
-          // own reports close; the cover report stays open for the others, and
-          // staff close it with a plain action on it.
-          ...(targetId === report.targetId
-            ? { OR: [{ targetType, targetId: { in: [targetId, ...alsoTaken] } }, { id: reportId }] }
-            : { targetType, targetId }),
           status: { in: ['open', 'in_review'] },
+          OR: [
+            { targetType, targetId: { in: [targetId, ...alsoTaken] } },
+            ...(input.recapId ? [] : [{ id: reportId }]),
+            ...(targetType === 'recap' ? [{ coverPhotos: { some: { recapId: targetId } } }] : []),
+          ],
         },
+        select: {
+          id: true,
+          coverPhotos: { where: { handledAt: null }, select: { recapId: true }, take: 1 },
+        },
+      });
+      const closed = closing
+        .filter((r) => !r.coverPhotos.length || (r.id === reportId && !input.recapId))
+        .map((r) => r.id);
+      await tx.report.updateMany({
+        where: { id: { in: closed } },
         data: {
           status: input.action === 'dismiss' ? 'dismissed' : 'actioned',
           resolvedAt: new Date(),

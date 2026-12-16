@@ -93,6 +93,14 @@ class TakenDownDto {
   @ApiProperty({ description: 'The file exists, so "Show photo" can fetch it.' })
   hasPhoto!: boolean;
   @ApiProperty({ format: 'date-time' }) at!: string;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When staff acted on this photo; null while it still needs a look. The report stays open until every photo has one, or staff act on the report without `recapId`.',
+  })
+  handledAt!: string | null;
 }
 class ReportItemDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -124,7 +132,7 @@ class ActionBody {
   @ApiPropertyOptional({
     format: 'uuid',
     description:
-      'A report covering instant take-downs: the photo to act on, one of its `takenDown`. Defaults to the report target.',
+      'A report covering instant take-downs: the photo to act on, one of its `takenDown` (the report target included). The report stays open until every photo it lists has been acted on. Without it the action is on the report target and closes the report.',
   })
   recapId?: string;
 }

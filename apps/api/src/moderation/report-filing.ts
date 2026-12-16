@@ -17,8 +17,25 @@ export function priorityFor(reason: ReportReason): number {
   return 2;
 }
 
+/**
+ * Below every report reason (0 to 2): the staff report that covers a person's
+ * instant recap take-downs on one event (ADR 0050). Opened by Outpost, not
+ * written by the person.
+ */
+export const TAKEDOWN_COVER_PRIORITY = 3;
+
 /** Daily cap per reporter, so the queue can't be flooded by one account. */
 export const REPORTS_PER_DAY = 20;
+
+/**
+ * One reporter's reports are filed one at a time, so reports sent at the same
+ * moment can't all pass the open-report check and the daily cap before any is
+ * saved (D032). Taken first in the transaction, before the photo's row lock that
+ * a holding report takes. Keep the key: `ModerationService.report` relies on it.
+ */
+export async function lockReporter(tx: Tx, reporterId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`reports:${reporterId}`}, 0))`;
+}
 
 /** Reasons that hide a recap photo at once, until a moderator looks. */
 const HOLDING_REASONS: readonly ReportReason[] = ['photo_consent', 'safety'];

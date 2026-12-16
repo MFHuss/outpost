@@ -472,7 +472,6 @@ export const EXPORT_COVERAGE: {
       columns: {
         user_id: internal,
         recap_id: as('recapTakedowns', 'event title'),
-        report_id: internal,
         ...into('recapTakedowns', ['result', 'created_at']),
       },
     },
@@ -685,6 +684,10 @@ export const EXPORT_COVERAGE: {
       'id booking_id revision purpose token_hash contact_hash expires_at used_at revoked_at flagged_kinds created_at',
     ),
     vendor_emails: whole('a log of emails sent to a venue', 'id booking_id revision kind sent_at'),
+    recap_report_photos: whole(
+      "which photos a staff review of instant take-downs covers, and our team's progress on it; the review is listed under reports you made",
+      'report_id recap_id handled_at created_at',
+    ),
     removed_identities: whole(
       'only a hash of a removed sign-in, kept to refuse old tokens',
       'sub_hash removed_at',

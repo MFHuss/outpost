@@ -39,10 +39,19 @@ CREATE TABLE "recap_takedowns" (
     "recap_id" UUID NOT NULL,
     "user_id" UUID NOT NULL,
     "result" "recap_takedown_result" NOT NULL,
-    "report_id" UUID,
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "recap_takedowns_pkey" PRIMARY KEY ("recap_id","user_id")
+);
+
+-- CreateTable
+CREATE TABLE "recap_report_photos" (
+    "report_id" UUID NOT NULL,
+    "recap_id" UUID NOT NULL,
+    "handled_at" TIMESTAMPTZ(6),
+    "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "recap_report_photos_pkey" PRIMARY KEY ("report_id","recap_id")
 );
 
 -- CreateIndex
@@ -64,7 +73,7 @@ CREATE INDEX "recaps_removed_by_user_id_idx" ON "recaps"("removed_by_user_id");
 CREATE INDEX "recap_takedowns_user_id_created_at_idx" ON "recap_takedowns"("user_id", "created_at");
 
 -- CreateIndex
-CREATE INDEX "recap_takedowns_report_id_idx" ON "recap_takedowns"("report_id");
+CREATE INDEX "recap_report_photos_recap_id_idx" ON "recap_report_photos"("recap_id");
 
 -- AddForeignKey
 ALTER TABLE "recaps" ADD CONSTRAINT "recaps_event_id_fkey" FOREIGN KEY ("event_id") REFERENCES "events"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -85,4 +94,7 @@ ALTER TABLE "recap_takedowns" ADD CONSTRAINT "recap_takedowns_recap_id_fkey" FOR
 ALTER TABLE "recap_takedowns" ADD CONSTRAINT "recap_takedowns_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "recap_takedowns" ADD CONSTRAINT "recap_takedowns_report_id_fkey" FOREIGN KEY ("report_id") REFERENCES "reports"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "recap_report_photos" ADD CONSTRAINT "recap_report_photos_report_id_fkey" FOREIGN KEY ("report_id") REFERENCES "reports"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "recap_report_photos" ADD CONSTRAINT "recap_report_photos_recap_id_fkey" FOREIGN KEY ("recap_id") REFERENCES "recaps"("id") ON DELETE CASCADE ON UPDATE CASCADE;

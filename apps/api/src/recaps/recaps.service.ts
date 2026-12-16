@@ -4,15 +4,17 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { SecurityEvents } from '../common/logging.js';
+import { lockTakedowns } from './recap-locks.js';
 import { eventHasEnded, isManager } from '../events/event-view.js';
 import { lockEvents } from '../events/event-locks.js';
 import { EventsService } from '../events/events.service.js';
 import type { Prisma, User } from '../generated/prisma/client.js';
 import { MediaService } from '../media/media.js';
 import { MediaPurgeQueue } from '../media/purge.js';
-import { fileReport } from '../moderation/report-filing.js';
+import { fileReport, TAKEDOWN_COVER_PRIORITY } from '../moderation/report-filing.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { SocialGraph } from '../social/graph.js';
@@ -64,8 +66,7 @@ const OPEN_REPORT = ['open', 'in_review'] as const;
  */
 export const TAKEDOWN_REVIEWS_PER_DAY = 10;
 
-/** Below every report reason (0 to 2): the cover report of instant take-downs. */
-export const TAKEDOWN_COVER_PRIORITY = 3;
+export { TAKEDOWN_COVER_PRIORITY };
 
 /** One person's take-downs queue on a lock: give a waiting one time to start. */
 const TAKEDOWN_TX = { maxWait: 10_000, timeout: 10_000 };
@@ -303,8 +304,8 @@ export class RecapsService {
    * The last two need a moderator, so they are capped per person per day
    * (`takedown_cap_reached`); the normal report stays open to them.
    *
-   * One person's requests run one at a time (an advisory lock on the person,
-   * taken before the photo's row lock, as in no other path), so parallel requests
+   * One person's requests run one at a time (`lockTakedowns`, taken before the
+   * photo's row lock; account deletion takes it first too), so parallel requests
    * can't all pass the counts. A repeat answers what the person was told the
    * first time, not where the photo stands now. The uploader learns someone
    * asked, never who: no response, notice or log line names the requester.
@@ -317,7 +318,13 @@ export class RecapsService {
     // waiting on the lock below already holds one.
     const viewer = await this.access.viewerOf(r, user.id);
     const done = await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`recap-takedown:${user.id}`}, 0))`;
+      await lockTakedowns(tx, user.id);
+      // Account deletion takes the same lock: a request that waited for one must
+      // not leave a row naming the person after it.
+      const me = await tx.user.findUnique({ where: { id: user.id }, select: { status: true } });
+      if (!me || me.status === 'deleted') {
+        throw new UnauthorizedException({ code: 'account_deleted' });
+      }
       const asked = await tx.recapTakedown.findUnique({
         where: { recapId_userId: { recapId, userId: user.id } },
       });
@@ -326,8 +333,8 @@ export class RecapsService {
         throw new NotFoundException({ code: 'recap_not_found' });
       const row = await this.lockRecap(tx, recapId);
       if (!row) throw new NotFoundException({ code: 'recap_not_found' });
-      const record = (result: 'removed' | 'held' | 'reported', reportId: string | null = null) =>
-        tx.recapTakedown.create({ data: { recapId, userId: user.id, result, reportId } });
+      const record = (result: 'removed' | 'held' | 'reported') =>
+        tx.recapTakedown.create({ data: { recapId, userId: user.id, result } });
       if (row.removedAt) {
         await record('removed');
         return { result: 'removed' as const, emit: null };
@@ -356,7 +363,8 @@ export class RecapsService {
           { type: 'recap', id: recapId },
           { recapId, reason: 'person_in_photo' },
         );
-        await record('removed', await this.coverReport(tx, user.id, row.eventId, recapId));
+        await record('removed');
+        await this.cover(tx, user.id, row.eventId, recapId);
         // Never the requester's id.
         return { result: outcome, emit: { reason: 'person_in_photo' } };
       }
@@ -387,31 +395,37 @@ export class RecapsService {
   }
 
   /**
-   * The staff report that covers a person's instant take-downs on one event: their
-   * open one, or a new one targeting this photo. Lowest priority and no email to
-   * staff, so it never crowds the queue; one per person and event. Only staff see
-   * who filed it. Once handled, the next instant take-down opens a new one.
+   * Puts a photo an instant take-down removed under the staff report that covers
+   * the person's instant take-downs on its event: their open one, or a new one
+   * targeting this photo. Lowest priority and no email to staff, so it never
+   * crowds the queue; one per person and event. Only staff see who filed it. Once
+   * handled, the next instant take-down opens a new one. The link names no person
+   * (`recap_report_photos`), so it outlives the person's account.
    */
-  private async coverReport(tx: Tx, userId: string, eventId: string, recapId: string) {
-    const open = await tx.recapTakedown.findFirst({
+  private async cover(tx: Tx, userId: string, eventId: string, recapId: string) {
+    const open = await tx.report.findFirst({
       where: {
-        userId,
-        recap: { eventId },
-        report: { status: { in: [...OPEN_REPORT] } },
-      },
-      select: { reportId: true },
-    });
-    if (open?.reportId) return open.reportId;
-    const report = await tx.report.create({
-      data: {
         reporterId: userId,
-        targetType: 'recap',
-        targetId: recapId,
-        reason: 'photo_consent',
         priority: TAKEDOWN_COVER_PRIORITY,
+        status: { in: [...OPEN_REPORT] },
+        coverPhotos: { some: { recap: { eventId } } },
       },
+      select: { id: true },
     });
-    return report.id;
+    const reportId =
+      open?.id ??
+      (
+        await tx.report.create({
+          data: {
+            reporterId: userId,
+            targetType: 'recap',
+            targetId: recapId,
+            reason: 'photo_consent',
+            priority: TAKEDOWN_COVER_PRIORITY,
+          },
+        })
+      ).id;
+    await tx.recapReportPhoto.create({ data: { reportId, recapId } });
   }
 
   /** The person's own photos, in every state, even on events they can't open now. */

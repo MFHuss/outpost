@@ -5,6 +5,7 @@ import { exportAudit } from '../data-rights/data-export.service.js';
 import { EXPORT_BUILD_STALE_MS, EXPORT_PURGE_RETRY_MS } from '../data-rights/export-state.js';
 import { EXPORT_STORAGE, type ExportStorage } from '../data-rights/export-storage.js';
 import { REMOVED_IDENTITY_RETENTION_DAYS } from '../identity/removed-identity.js';
+import { MediaPurgeQueue } from '../media/purge.js';
 import { MEDIA_STORAGE, MediaStorage } from '../media/storage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { VendorSweeper } from '../vendors/vendor-sweeper.js';
@@ -14,8 +15,6 @@ const DAY = 86_400_000;
 /** Stale photos are read in pages of MEDIA_BATCH, at most MEDIA_PAGES a run. */
 const MEDIA_BATCH = 500;
 const MEDIA_PAGES = 20;
-/** One stale upload: its lock, its files and its row. */
-const MEDIA_SWEEP_TX = { maxWait: 10_000, timeout: 60_000 };
 
 /**
  * Retention from data-model.md ("Deletion and retention"): outbox and processed
@@ -37,6 +36,7 @@ export class Housekeeping {
     private readonly logger: PinoLogger,
     @Inject(EXPORT_STORAGE) private readonly exportStorage: ExportStorage,
     private readonly vendorSweeper: VendorSweeper,
+    private readonly mediaPurge: MediaPurgeQueue,
   ) {
     logger.setContext(Housekeeping.name);
   }
@@ -99,25 +99,29 @@ export class Housekeeping {
       });
       for (const m of stale) {
         try {
-          // One row at a time under its lock, read again: adding a photo to an
-          // event takes the same lock (RecapsService.add), so an upload attached
-          // since the list was read is kept, and its recap with it.
-          media.count += await this.prisma.$transaction(async (tx) => {
-            await tx.$queryRaw`SELECT id FROM media WHERE id = ${m.id}::uuid FOR UPDATE`;
-            const still = await tx.media.findFirst({ where: { id: m.id, ...staleMedia } });
-            if (!still) return 0;
-            // A photo rejected after it was published (moderation stopped between
-            // the two, then gave up) has a public copy too; nothing else would
-            // delete it.
-            if (still.moderationStatus === 'rejected') {
-              await this.storage.deletePublic(still.id, still.mime);
-            }
-            if (still.purpose === 'recap') await this.storage.deletePrivate(still.id, still.mime);
-            await this.storage.discardUpload(still.id);
-            return (await tx.media.deleteMany({ where: { id: still.id } })).count;
-            // Room for the storage calls: a timeout after the files went would keep
-            // a row with nothing behind it.
-          }, MEDIA_SWEEP_TX);
+          if (m.purpose === 'recap') {
+            // A recap upload can still be added to an event, so it goes under its
+            // row lock, read again: adding a photo takes the same lock
+            // (RecapsService.add), and an upload attached since the list was read
+            // is kept, and its recap with it. No storage call under the lock: the
+            // row goes with a queued purge in the same transaction, and the worker
+            // deletes the files (`platform.media_purge`, retried until done).
+            media.count += await this.prisma.$transaction(async (tx) => {
+              await tx.$queryRaw`SELECT id FROM media WHERE id = ${m.id}::uuid FOR UPDATE`;
+              return this.mediaPurge.purge(tx, { id: m.id, ...staleMedia });
+            });
+            continue;
+          }
+          // Covers and avatars are never attached after they fail or go unused:
+          // files first, then the row, so a failed delete keeps the row that knows
+          // about them (B135). A photo rejected after it was published (moderation
+          // stopped between the two, then gave up) has a public copy too; nothing
+          // else would delete it.
+          if (m.moderationStatus === 'rejected') await this.storage.deletePublic(m.id, m.mime);
+          await this.storage.discardUpload(m.id);
+          media.count += (
+            await this.prisma.media.deleteMany({ where: { id: m.id, ...staleMedia } })
+          ).count;
         } catch (error) {
           // The row stays, so the next run tries again: without it, nothing would
           // know the files are there.

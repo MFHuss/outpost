@@ -7,6 +7,7 @@ import { EXPORT_PURGE_RETRY_MS } from '../data-rights/export-state.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import { lockEvents } from '../events/event-locks.js';
+import { lockTakedowns } from '../recaps/recap-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
 import type { User } from '../generated/prisma/client.js';
 import { MediaPurgeQueue } from '../media/purge.js';
@@ -131,6 +132,10 @@ export class AccountService {
     const now = new Date();
     const limits = await personRemovalTx(this.prisma, user.id);
     await this.prisma.$transaction(async (tx) => {
+      // Their take-down requests' lock first, as a request takes it before any row
+      // (ADR 0050): one in flight finishes, and its row is deleted below; one that
+      // waited here finds the account deleted.
+      await lockTakedowns(tx, user.id);
       // Their series first, in id order: removal, series edits and the materializer
       // all take the series row before its events, so taking the events first here
       // could deadlock with them. The rows are deleted further down.
@@ -334,7 +339,9 @@ export class AccountService {
       await tx.userRole.deleteMany({ where: { userId: user.id } });
       await tx.profile.deleteMany({ where: { userId: user.id } });
       // Recap photos they took down or removed stay down (ADR 0050); who asked or
-      // removed them goes. Their own recaps go with their media rows just below.
+      // removed them goes. A staff report covering their instant take-downs keeps
+      // its photos (`recap_report_photos` names no one), so staff can still review
+      // and restore each. Their own recaps go with their media rows just below.
       await tx.recapTakedown.deleteMany({ where: { userId: user.id } });
       await tx.recap.updateMany({
         where: { removedByUserId: user.id },

@@ -657,6 +657,26 @@ describe('Data export (e2e)', () => {
     await prisma.recapTakedown.create({
       data: { recapId: aRecap.id, userId: d.id, result: 'removed' },
     });
+    // The staff report Outpost opened for an instant take-down of A's: listed with
+    // A's reports, and said to be Outpost's, not A's words.
+    const cRecap = await prisma.recap.create({
+      data: { eventId: bEvent.id, uploaderId: b.id, mediaId: await recapMedia(b.id) },
+    });
+    await prisma.recapTakedown.create({
+      data: { recapId: cRecap.id, userId: a.id, result: 'removed' },
+    });
+    const takedownReport = await prisma.report.create({
+      data: {
+        reporterId: a.id,
+        targetType: 'recap',
+        targetId: cRecap.id,
+        reason: 'photo_consent',
+        priority: 3,
+      },
+    });
+    await prisma.recapReportPhoto.create({
+      data: { reportId: takedownReport.id, recapId: cRecap.id },
+    });
 
     // Inbox, devices, reports, moderation, tag requests.
     await prisma.notification.create({
@@ -708,10 +728,21 @@ describe('Data export (e2e)', () => {
       'what became of it',
       'a report you made',
       'who helps host',
-      'your photos',
+      'whether our team reviewed one of your photos',
+      'not who removed it or who asked',
+      // Recap photos are listed without their files (ADR 0050).
+      "their image files aren't in this file",
     ]) {
       expect(notIncluded).toContain(left);
     }
+    expect(notIncluded).not.toContain('what our team did about your photos');
+    const filed = at(doc, 'reportsFiled') as { reason: string; note: string | null }[];
+    expect(filed.filter((r) => r.note !== null)).toEqual([
+      expect.objectContaining({
+        reason: 'photo_consent',
+        note: expect.stringContaining("You didn't write this report."),
+      }),
+    ]);
 
     // Every exported column of A's own rows is in its section.
     const types = new Map(

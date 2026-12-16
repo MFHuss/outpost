@@ -925,11 +925,12 @@ model Recap {
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  event     Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  uploader  User            @relation("recapUploader", fields: [uploaderId], references: [id], onDelete: Cascade)
-  removedBy User?           @relation("recapRemovedBy", fields: [removedByUserId], references: [id], onDelete: SetNull)
-  media     Media           @relation(fields: [mediaId], references: [id], onDelete: Cascade)
-  takedowns RecapTakedown[]
+  event        Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  uploader     User               @relation("recapUploader", fields: [uploaderId], references: [id], onDelete: Cascade)
+  removedBy    User?              @relation("recapRemovedBy", fields: [removedByUserId], references: [id], onDelete: SetNull)
+  media        Media              @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  takedowns    RecapTakedown[]
+  coverReports RecapReportPhoto[]
 
   @@index([eventId, createdAt])
   @@index([uploaderId])
@@ -944,18 +945,31 @@ model RecapTakedown {
   userId    String              @map("user_id") @db.Uuid
   /// What the requester was told the first time; a repeat returns the same.
   result    RecapTakedownResult
-  /// An instant take-down: the staff-only report that covers this person's
-  /// instant take-downs on the event, so staff can review and undo them.
-  reportId  String?             @map("report_id") @db.Uuid
   createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   recap     Recap               @relation(fields: [recapId], references: [id], onDelete: Cascade)
   user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  report    Report?             @relation(fields: [reportId], references: [id], onDelete: SetNull)
 
   @@id([recapId, userId])
   @@index([userId, createdAt])
-  @@index([reportId])
   @@map("recap_takedowns")
+}
+
+/// A photo an instant take-down removed, under the staff report that covers that
+/// person's instant take-downs on the event (ADR 0050). No person in it: it
+/// outlives the requester's account, so staff can still review and restore each
+/// photo after their take-down rows are gone.
+model RecapReportPhoto {
+  reportId  String    @map("report_id") @db.Uuid
+  recapId   String    @map("recap_id") @db.Uuid
+  /// Staff acted on this photo; the report closes once every photo has one.
+  handledAt DateTime? @map("handled_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  report    Report    @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  recap     Recap     @relation(fields: [recapId], references: [id], onDelete: Cascade)
+
+  @@id([reportId, recapId])
+  @@index([recapId])
+  @@map("recap_report_photos")
 }
 
 enum RecapTakedownResult {
@@ -1324,9 +1338,9 @@ model Report {
   resolvedAt DateTime?    @map("resolved_at") @db.Timestamptz(6)
   createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  reporter  User            @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reporter    User               @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
   /// Instant recap take-downs this report covers (ADR 0050).
-  takedowns RecapTakedown[]
+  coverPhotos RecapReportPhoto[]
 
   @@index([status, priority, createdAt])
   @@map("reports")

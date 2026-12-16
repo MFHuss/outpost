@@ -1,6 +1,7 @@
 import { t } from '@outpost/i18n';
 import type { Env } from '../config/env.js';
 import { MediaUrls } from '../media/media.js';
+import { TAKEDOWN_COVER_PRIORITY } from '../moderation/report-filing.js';
 import { inboxPayload, type StoredPayload } from '../notifications/notifications.service.js';
 import type { Tx } from '../prisma/prisma.service.js';
 import { companiesFor } from './companies.js';
@@ -514,7 +515,15 @@ export async function readExport(
     'reportsFiled',
     await tx.report.findMany({
       where: { reporterId: userId },
-      select: { targetType: true, targetId: true, reason: true, details: true, createdAt: true },
+      select: {
+        targetType: true,
+        targetId: true,
+        reason: true,
+        details: true,
+        createdAt: true,
+        // Only to say which ones Outpost opened for an instant take-down (ADR 0050).
+        priority: true,
+      },
       take: TAKE,
     }),
   );
@@ -1146,6 +1155,9 @@ export async function readExport(
         reason: r.reason,
         yourWords: r.details,
         reportedAt: iso(r.createdAt),
+        // A photo you asked to take down came down at once: Outpost opened this
+        // report so our team can check it. You didn't write it.
+        note: r.priority === TAKEDOWN_COVER_PRIORITY ? t('dataExport.takedownReport') : null,
       };
     }),
     moderation: moderation.map((m) => ({
@@ -1234,6 +1246,7 @@ export async function readExport(
       t('dataExport.notIncluded.others'),
       t('dataExport.notIncluded.privateInterests'),
       t('dataExport.notIncluded.limits'),
+      t('dataExport.notIncluded.recapFiles'),
       t('dataExport.notIncluded.lookups'),
       t('dataExport.notIncluded.secrets'),
       ...(opts.includeAddresses ? [] : [t('dataExport.notIncluded.addresses')]),

@@ -185,17 +185,43 @@ export class RecapModeration {
    * for any other report.
    */
   async coveredBy(reportId: string) {
-    const rows = await this.prisma.recapTakedown.findMany({
+    const rows = await this.prisma.recapReportPhoto.findMany({
       where: { reportId },
       include: { recap: { include: { media: true } } },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' }, { recapId: 'asc' }],
     });
     return rows.map((t) => ({
       recapId: t.recapId,
       status: recapState(t.recap, t.recap.media),
       hasPhoto: t.recap.media.moderationStatus === 'approved',
       at: t.createdAt.toISOString(),
+      handledAt: t.handledAt?.toISOString() ?? null,
     }));
+  }
+
+  /** Whether a report covers this photo as one of someone's instant take-downs. */
+  async covers(reportId: string, recapId: string): Promise<boolean> {
+    return !!(await this.prisma.recapReportPhoto.findUnique({
+      where: { reportId_recapId: { reportId, recapId } },
+      select: { recapId: true },
+    }));
+  }
+
+  /**
+   * Staff acted on this photo: every cover report that lists it counts it as dealt
+   * with. Locks those reports first (by id, `FOR NO KEY UPDATE`, so a take-down
+   * adding a photo to one still goes through), so two moderators acting on two
+   * photos of one report at once can't both miss that the other finished it.
+   */
+  async markHandled(tx: Tx, recapId: string, at: Date) {
+    await tx.$queryRaw`
+      SELECT id FROM reports
+      WHERE id IN (SELECT report_id FROM recap_report_photos WHERE recap_id = ${recapId}::uuid)
+      ORDER BY id FOR NO KEY UPDATE`;
+    await tx.recapReportPhoto.updateMany({
+      where: { recapId, handledAt: null },
+      data: { handledAt: at },
+    });
   }
 
   /**
@@ -207,9 +233,7 @@ export class RecapModeration {
     const reported =
       r &&
       ((await this.prisma.report.count({ where: { targetType: 'recap', targetId: id } })) ||
-        (await this.prisma.recapTakedown.count({
-          where: { recapId: id, reportId: { not: null } },
-        })));
+        (await this.prisma.recapReportPhoto.count({ where: { recapId: id } })));
     if (!r || !reported || r.media.moderationStatus !== 'approved') {
       throw new NotFoundException({ code: 'recap_not_found' });
     }

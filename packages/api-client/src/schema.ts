@@ -2923,6 +2923,11 @@ export interface components {
             hasPhoto: boolean;
             /** Format: date-time */
             at: string;
+            /**
+             * Format: date-time
+             * @description When staff acted on this photo; null while it still needs a look. The report stays open until every photo has one, or staff act on the report without `recapId`.
+             */
+            handledAt: string | null;
         };
         ReportItemDto: {
             /** Format: uuid */
@@ -2953,7 +2958,7 @@ export interface components {
             confirmAbuse?: boolean;
             /**
              * Format: uuid
-             * @description A report covering instant take-downs: the photo to act on, one of its `takenDown`. Defaults to the report target.
+             * @description A report covering instant take-downs: the photo to act on, one of its `takenDown` (the report target included). The report stays open until every photo it lists has been acted on. Without it the action is on the report target and closes the report.
              */
             recapId?: string;
         };
