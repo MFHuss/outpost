@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { errorCode, serverApi } from '@/lib/api';
+import { sessionRefused } from '@/lib/session-refused';
 
 /** Sends a signed-in person to their next onboarding step, or home. */
 export default async function OnboardingRouter() {
@@ -7,7 +8,7 @@ export default async function OnboardingRouter() {
   const { data, error, response } = await api.GET('/v1/me');
 
   if (errorCode(error) === 'email_in_use_other_method') redirect('/auth/conflict');
-  if (response.status === 401) redirect('/auth/sign-in');
+  if (sessionRefused(response.status, error)) redirect('/auth/sign-in');
   if (!data) throw new Error(`GET /v1/me failed with ${response.status}`);
 
   if (data.status === 'pending_onboarding') redirect('/onboarding/age');
