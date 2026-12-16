@@ -10,7 +10,9 @@ describe('API fields for clients (e2e)', () => {
   beforeAll(() => h.start());
   afterAll(() => h.stop());
 
-  const { api, host, player, person, paidEvent, join, leave } = h;
+  const { api, host, player, paidEvent, join, leave } = h;
+  // `person` is a method, not an arrow function, so it keeps its `this`.
+  const person = (name: string) => h.person(name);
 
   const detail = (slug: string, who?: Person) => {
     const r = api().get(`/v1/events/by-slug/${slug}`);
