@@ -1220,7 +1220,11 @@
     "yourPhotosEmpty": "Photos you add to events show up here.",
     "eventGone": "An event Outpost removed",
     "reportPhoto": "Report photo",
-    "permission": "Outpost opens your photos only to add the ones you choose to an event."
+    "permission": "Outpost opens your photos only to add the ones you choose to an event.",
+    "permissionDenied": "Outpost can't open your photos. You can allow it in your phone's settings.",
+    "openSettings": "Open settings",
+    "preparing": "Getting your photos ready",
+    "dismiss": "Take off the list"
   },
   "people": {
     "save": "Save",
