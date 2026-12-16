@@ -6,6 +6,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module.js';
 import { ConfigModule } from './config/config.module.js';
+import { configureClientAddress } from './common/client-address.js';
 import { pinoHttpOptions, SecurityEventsModule } from './common/logging.js';
 import { loadEnv } from './config/env.js';
 import { VendorsModule } from './vendors/vendors.module.js';
@@ -29,6 +30,8 @@ import { PaymentsModule } from './payments/payments.module.js';
 import { DataRightsModule } from './data-rights/data-export.controller.js';
 
 const env = loadEnv();
+// Who a request comes from, for limits and logs (ADR 0058). Set before any request.
+configureClientAddress({ secret: env.VISITOR_ADDRESS_SECRET, environment: env.APP_ENV });
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
 const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'production';
 

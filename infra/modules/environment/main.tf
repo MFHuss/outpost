@@ -369,7 +369,7 @@ locals {
     var.data_export_retention_hours != null && !var.data_export_paused ? {
       DATA_EXPORT_RETENTION_HOURS = tostring(var.data_export_retention_hours)
     } : {},
-    var.app_url != null ? { APP_URL = var.app_url } : {},
+    { APP_URL = var.app_url },
     nonsensitive(var.email_from != null) ? { EMAIL_FROM = var.email_from } : {},
     nonsensitive(var.ops_email != null) ? { OPS_EMAIL = var.ops_email } : {},
     local.queue_url_env,

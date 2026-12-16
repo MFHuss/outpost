@@ -3,6 +3,7 @@ import { PinoLogger } from 'nestjs-pino';
 import type { IncomingMessage } from 'node:http';
 import pino from 'pino';
 import type { Env } from '../config/env.js';
+import { clientAddress, VISITOR_HEADER, type ClientRequest } from './client-address.js';
 
 /**
  * Shared logging rules for the API and the worker (SOC-APP-08, SOC-APP-09).
@@ -144,6 +145,8 @@ const PERSONAL_KEYS = ['email', 'dateOfBirth', 'address', 'token', 'invite', 'pa
 export const REDACT_PATHS: string[] = [
   'req.headers.authorization',
   'req.headers.cookie',
+  // The visitor's address and its HMAC (ADR 0058); `clientIp` already says who.
+  `req.headers["${VISITOR_HEADER}"]`,
   'res.headers["set-cookie"]',
   'req.body',
   ...PERSONAL_KEYS.flatMap((key) => [key, `*.${key}`, `*.*.${key}`, `*.*.*.${key}`]),
@@ -383,10 +386,15 @@ export function pinoHttpOptions(env: Pick<Env, 'LOG_LEVEL'>, prettyLogs: boolean
       log: (object: Record<string, unknown>) => scrubPersonal(object) as Record<string, unknown>,
     },
     // The caller's address, for security investigations (failed sign-ins,
-    // refused staff actions). `req.ip` honours the trusted proxy hops, so behind
-    // the load balancer it is the caller, not the balancer. The standard
-    // `remoteAddress` and `remotePort` fields are not logged.
-    customProps: (req: IncomingMessage & { ip?: string }) => ({ clientIp: req.ip }),
+    // refused staff actions). The same answer the rate limits use
+    // (`clientAddress`, ADR 0058): the visitor behind the web server when it
+    // signed the address, else `req.ip`, which honours the trusted proxy hops.
+    // `clientIpVia: 'web'` marks the first case. The standard `remoteAddress`
+    // and `remotePort` fields are not logged.
+    customProps: (req: IncomingMessage & ClientRequest) => {
+      const { address, viaWebServer } = clientAddress(req);
+      return viaWebServer ? { clientIp: address, clientIpVia: 'web' } : { clientIp: address };
+    },
     serializers: { req: serializeReq, err: serializeErr },
     customLogLevel: requestLogLevel,
     transport: prettyLogs ? { target: 'pino-pretty' } : undefined,
