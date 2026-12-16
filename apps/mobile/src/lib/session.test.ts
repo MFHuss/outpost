@@ -10,11 +10,18 @@ vi.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
 }));
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
-vi.mock('expo-auth-session', () => ({
-  refreshAsync: vi.fn(async () => {
-    throw new Error('invalid_grant');
-  }),
-}));
+// Shaped like expo-auth-session's TokenError: a CodedError whose code is the OAuth error.
+class TokenError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+const refreshAsync = vi.fn(
+  async (): Promise<{ idToken?: string; accessToken?: string; refreshToken?: string }> => {
+    throw new TokenError('invalid_grant');
+  },
+);
+vi.mock('expo-auth-session', () => ({ refreshAsync, TokenError }));
 vi.mock('./config', () => ({
   config: {
     apiUrl: 'https://api.outpost.example',
@@ -22,8 +29,21 @@ vi.mock('./config', () => ({
   },
 }));
 
-const { clearSession, currentSession, getValidToken, onSessionCleared, saveSession } =
-  await import('./session');
+const {
+  clearSession,
+  currentSession,
+  getValidToken,
+  justSignedIn,
+  logoutDone,
+  logoutOwed,
+  onSessionCleared,
+  RefreshUnavailable,
+  restoreSession,
+  saveSession,
+  sessionMark,
+  sessionStillCurrent,
+  webLogoutOwed,
+} = await import('./session');
 
 function jwt(expSecondsFromNow: number): string {
   const payload = { exp: Math.floor(Date.now() / 1000) + expSecondsFromNow };
@@ -40,13 +60,14 @@ describe('session cleared listeners', () => {
 
   it('runs on clearSession and wipes the stored tokens', async () => {
     await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
-    expect(store.size).toBeGreaterThan(0);
+    expect(store.get('outpost.idToken')).toBeTruthy();
     const cleared = vi.fn();
     const off = onSessionCleared(cleared);
     await clearSession();
     off();
     expect(cleared).toHaveBeenCalledTimes(1);
-    expect(store.size).toBe(0);
+    expect(store.has('outpost.idToken')).toBe(false);
+    expect(store.has('outpost.refreshToken')).toBe(false);
     expect(currentSession()).toBeNull();
   });
 
@@ -60,6 +81,25 @@ describe('session cleared listeners', () => {
     expect(currentSession()).toBeNull();
   });
 
+  it('keeps the session when the refresh cannot reach Cognito (offline) and the token has expired', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
+    const cleared = vi.fn();
+    const off = onSessionCleared(cleared);
+    refreshAsync.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    off();
+    expect(cleared).not.toHaveBeenCalled();
+    expect(currentSession()?.refreshToken).toBe('r');
+    expect(store.get('outpost.refreshToken')).toBe('r');
+  });
+
+  it('keeps the session on a transient OAuth error such as temporarily_unavailable', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
+    refreshAsync.mockRejectedValueOnce(new TokenError('temporarily_unavailable'));
+    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    expect(currentSession()).not.toBeNull();
+  });
+
   it('stops running once unsubscribed, and a throwing listener does not stop the clear', async () => {
     const cleared = vi.fn();
     onSessionCleared(cleared)();
@@ -71,5 +111,166 @@ describe('session cleared listeners', () => {
     off();
     expect(cleared).not.toHaveBeenCalled();
     expect(currentSession()).toBeNull();
+  });
+});
+
+describe('justSignedIn', () => {
+  it('is true only for a sign-in, not for a session restored at start-up', () => {
+    expect(justSignedIn('signedOut', 'signedIn')).toBe(true);
+    expect(justSignedIn('loading', 'signedIn')).toBe(false);
+    expect(justSignedIn('signedIn', 'signedIn')).toBe(false);
+    expect(justSignedIn('signedIn', 'signedOut')).toBe(false);
+  });
+});
+
+describe('restoreSession', () => {
+  beforeEach(async () => {
+    store.clear();
+    await clearSession();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('stays signed in with only a refresh token stored, and renews the ID token', async () => {
+    store.set('outpost.refreshToken', 'r');
+    await restoreSession();
+    expect(currentSession()).not.toBeNull();
+    const fresh = jwt(3600);
+    refreshAsync.mockResolvedValueOnce({ idToken: fresh });
+    await expect(getValidToken()).resolves.toBe(fresh);
+    expect(store.get('outpost.idToken')).toBe(fresh);
+  });
+
+  it('keeps the refresh token while offline, and signs out once the refresh is refused', async () => {
+    store.set('outpost.refreshToken', 'r');
+    await restoreSession();
+    refreshAsync.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    expect(store.get('outpost.refreshToken')).toBe('r');
+    await expect(getValidToken()).resolves.toBeUndefined();
+    expect(currentSession()).toBeNull();
+    expect(store.has('outpost.idToken')).toBe(false);
+    expect(store.has('outpost.refreshToken')).toBe(false);
+  });
+
+  it('is signed out when nothing is stored', async () => {
+    await restoreSession();
+    expect(currentSession()).toBeNull();
+  });
+});
+
+describe('refresh answers and session marks', () => {
+  beforeEach(async () => {
+    store.clear();
+    await clearSession();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('ends an expired session when the answer is a token answer with no ID token, instead of retrying for good', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
+    refreshAsync.mockResolvedValueOnce({ accessToken: 'a' });
+    await expect(getValidToken()).resolves.toBeUndefined();
+    expect(currentSession()).toBeNull();
+  });
+
+  it('keeps the session when an expired token gets an answer that is no token answer (a 5xx or 429 body)', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
+    refreshAsync.mockResolvedValueOnce({});
+    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    expect(currentSession()).not.toBeNull();
+  });
+
+  it('tells work that began under a session once that session has ended', async () => {
+    expect(sessionStillCurrent(sessionMark())).toBe(false);
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    const mark = sessionMark();
+    expect(sessionStillCurrent(mark)).toBe(true);
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r2', localEmail: null });
+    expect(sessionStillCurrent(mark)).toBe(true);
+    await clearSession();
+    await saveSession({ idToken: jwt(3600), refreshToken: 'x', localEmail: null });
+    expect(sessionStillCurrent(mark)).toBe(false);
+  });
+
+  it('does not sign the old account back in when a refresh outlasts the sign-out', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'old', localEmail: null });
+    let answer: (v: { idToken: string; refreshToken: string }) => void = () => {};
+    refreshAsync.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const pending = getValidToken();
+    await clearSession();
+    answer({ idToken: jwt(3600), refreshToken: 'old2' });
+    await expect(pending).resolves.toBeUndefined();
+    expect(currentSession()).toBeNull();
+    expect(store.has('outpost.idToken')).toBe(false);
+    expect(store.has('outpost.refreshToken')).toBe(false);
+  });
+
+  it('does not touch the next person who signed in while the old refresh was running', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'old', localEmail: null });
+    let fail: (e: unknown) => void = () => {};
+    refreshAsync.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    const pending = getValidToken();
+    await clearSession();
+    const next = jwt(3600);
+    await saveSession({ idToken: next, refreshToken: 'new', localEmail: null });
+    fail(new TokenError('invalid_grant'));
+    await expect(pending).resolves.toBeUndefined();
+    expect(currentSession()?.refreshToken).toBe('new');
+    expect(store.get('outpost.idToken')).toBe(next);
+  });
+});
+
+describe('logout owed to the managed login', () => {
+  beforeEach(async () => {
+    store.clear();
+    await clearSession({ loggedOut: true });
+  });
+
+  it('is owed after a Cognito session ends any way but a completed /logout, and survives a restart', async () => {
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    await clearSession();
+    expect(await logoutOwed()).toBe(true);
+    expect(store.get('outpost.logoutOwed')).toBe('1');
+    // The website's session in the in-app browser too (E015).
+    expect(await webLogoutOwed()).toBe(true);
+  });
+
+  it('writes both debts before the tokens go, so a kill in between loses neither', async () => {
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    const SecureStore = await import('expo-secure-store');
+    vi.mocked(SecureStore.setItemAsync).mockClear();
+    vi.mocked(SecureStore.deleteItemAsync).mockClear();
+    await clearSession();
+    const sets = vi.mocked(SecureStore.setItemAsync);
+    const deletes = vi.mocked(SecureStore.deleteItemAsync);
+    expect(sets.mock.calls.map(([k]) => k).sort()).toEqual([
+      'outpost.logoutOwed',
+      'outpost.webLogoutOwed',
+    ]);
+    const lastSet = Math.max(...sets.mock.invocationCallOrder);
+    const firstDelete = Math.min(...deletes.mock.invocationCallOrder);
+    expect(lastSet).toBeLessThan(firstDelete);
+  });
+
+  it('is cleared once /logout really opened', async () => {
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    await clearSession();
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    await clearSession({ loggedOut: true });
+    expect(await logoutOwed()).toBe(false);
+    expect(await webLogoutOwed()).toBe(false);
+  });
+
+  it("keeps the website's sign-out owed after a sign-in settles the managed login's (E015)", async () => {
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    await clearSession();
+    await logoutDone();
+    expect(await webLogoutOwed()).toBe(true);
+  });
+
+  it('is not owed for a local-mode session, or when nobody was signed in', async () => {
+    await saveSession({ idToken: jwt(3600), refreshToken: null, localEmail: 'a@b.c' });
+    await clearSession();
+    await clearSession();
+    expect(await logoutOwed()).toBe(false);
   });
 });

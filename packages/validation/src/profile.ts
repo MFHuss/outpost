@@ -1,23 +1,27 @@
 import { z } from 'zod';
 import { CALGARY_NEIGHBOURHOODS } from './calgary.js';
+import { singleLine, text } from './text.js';
 
 export const BIO_MAX = 200;
 export const INTERESTS_MAX = 30;
 
 /** Screens 1.6 and 9.1. Neighbourhood is picked from the list or left empty. */
 export const profileUpdateSchema = z.object({
+  // Cleaned as onboarding cleans it (profileSetupSchema): names go into other
+  // people's push banners and inbox rows (C021).
   displayName: z
     .string()
+    .overwrite(singleLine)
     .trim()
     .min(1, 'errors.displayName.required')
     .max(40, 'errors.displayName.tooLong')
     .optional(),
-  bio: z.string().trim().max(BIO_MAX, 'errors.bio.tooLong').optional(),
+  bio: text().trim().max(BIO_MAX, 'errors.bio.tooLong').optional(),
   neighbourhood: z
     .string()
     .refine((v) => v === '' || CALGARY_NEIGHBOURHOODS.includes(v), 'errors.neighbourhood.unknown')
     .optional(),
-  pronouns: z.string().trim().max(30).optional(),
+  pronouns: z.string().overwrite(singleLine).trim().max(30).optional(),
   newToCity: z.boolean().optional(),
   /** An uploaded avatar (purpose avatar), or null to remove it. */
   avatarMediaId: z.uuid().nullable().optional(),

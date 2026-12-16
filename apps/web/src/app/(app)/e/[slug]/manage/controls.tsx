@@ -1,9 +1,8 @@
 'use client';
 
-import { useActionState, useState, useTransition } from 'react';
+import { useActionState, useRef, useState, useTransition } from 'react';
 import {
   FieldError,
-  Form,
   Input,
   Label,
   NumberField,
@@ -20,9 +19,14 @@ import {
   EVENT_TITLE_MAX,
   CHAT_LINK_MAX,
 } from '@outpost/validation';
+import { ActionForm, ActionFormError } from '@/components/action-form';
 import { Button } from '@/components/button';
 import { FormError } from '@/components/fields';
+import { useSwapFocus } from '@/components/swap-focus';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
+import { money } from '@/lib/money';
+import { cancelImpactLine } from '@/lib/paid-state';
+import { getCancelImpact } from '../../../pay-actions';
 import { TagFields } from '../../../create/event-form';
 import type { SeriesInitial } from '../../series-form';
 import {
@@ -54,7 +58,11 @@ export function RequestActions(ids: { eventId: string; slug: string; participati
           {t('manage.decline')}
         </Button>
       </div>
-      {error && <p className="text-sm font-medium text-danger">{tDynamic(error)}</p>}
+      {error && (
+        <p role="alert" className="text-sm font-medium text-danger">
+          {tDynamic(error)}
+        </p>
+      )}
     </div>
   );
 }
@@ -123,8 +131,14 @@ export function ChatLinkForm({
 }) {
   const [state, action, pending] = useActionState(setChatLink.bind(null, { eventId, slug }), {});
   const [value, setValue] = useState(current ?? '');
+  // After a save, the field shows the link the server stored, not what was typed.
+  const [seenState, setSeenState] = useState(state);
+  if (seenState !== state) {
+    setSeenState(state);
+    if (state.done && state.chatLink !== undefined) setValue(state.chatLink ?? '');
+  }
   return (
-    <Form action={action} className="flex flex-col gap-3">
+    <ActionForm action={action} state={state} className="flex flex-col gap-3">
       <TextField
         name="chatLink"
         type="url"
@@ -171,7 +185,7 @@ export function ChatLinkForm({
           </span>
         )}
       </div>
-    </Form>
+    </ActionForm>
   );
 }
 
@@ -227,13 +241,22 @@ export function SeriesEdit({
   const box =
     'min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none focus:border-info';
   return (
-    <Form action={action} className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card">
+    <ActionForm
+      action={action}
+      state={state}
+      className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card"
+    >
       <p className="text-lg font-bold text-text">{t('manage.seriesEdit')}</p>
       <p className="text-sm text-text-muted">{t('manage.seriesEditHelp')}</p>
-      <FormError message={state.error && tDynamic(state.error)} />
       {state.done && (
         <p role="status" className="text-sm font-semibold text-success">
           {t('manage.seriesSaved')}
+          {state.keptTime?.length
+            ? ` ${t('manage.seriesTimeKept', {
+                count: state.keptTime.length,
+                dates: new Intl.ListFormat('en-CA', { type: 'conjunction' }).format(state.keptTime),
+              })}`
+            : null}
         </p>
       )}
       <input type="hidden" name="venueId" value={pickedVenue?.id ?? ''} />
@@ -332,66 +355,135 @@ export function SeriesEdit({
         <p className="-mt-3 text-sm text-text-muted">{t('create.tagsHelp')}</p>
         <TagFields tags={tags} selected={tagIds} onChange={setTagIds} />
         {tagIds.length > EVENT_TAGS_MAX && (
-          <p className="text-sm font-medium text-danger">{t('errors.event.tooManyTags')}</p>
+          <p role="alert" className="text-sm font-medium text-danger">
+            {t('errors.event.tooManyTags')}
+          </p>
         )}
       </div>
+      <ActionFormError state={state} />
       <Button type="submit" tone="secondary" isDisabled={pending} className="self-start">
         {t('manage.seriesSave')}
       </Button>
-    </Form>
+    </ActionForm>
   );
 }
 
-/** Screen 5.11: says who will be told, and for paid events what happens to the money. */
+type Impact = Schemas['CancelImpactDto'];
+
+/**
+ * Screen 5.11: says who will be told, and for paid events what happens to the money. For the
+ * event's own host on a live paid event (`paidImpact`) the refunds are read each time the sheet
+ * opens, Confirm waits for them, and the cancel carries them so the API refuses it if they have
+ * changed since (409 `cancel_changed`); the sheet then shows the new figures.
+ */
 export function CancelEvent({
   eventId,
   slug,
   title,
   going,
   isDraft,
-  impact,
+  paidImpact = false,
+  eventStatus,
 }: {
   eventId: string;
   slug: string;
   title: string;
   going: number;
   isDraft: boolean;
-  /** Paid events: refunds and released holds, from the API. */
-  impact?: { refunded: number; amount: string; released: number };
+  paidImpact?: boolean;
+  /** The event's status: on a confirmed event charges can still be on their way. */
+  eventStatus?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [impact, setImpact] = useState<
+    { state: 'loading' } | { state: 'failed' } | { state: 'ready'; data: Impact }
+  >({ state: 'loading' });
+  // Each open or retry gets a number; an answer to an earlier one is ignored.
+  const asked = useRef(0);
   const [state, action, pending] = useActionState(
     cancelEvent.bind(null, { eventId, slug, isDraft }),
     {} as ActionState,
   );
+  // A refused cancel brings the refunds as they are now: they replace the ones on screen.
+  const [seenState, setSeenState] = useState(state);
+  if (seenState !== state) {
+    setSeenState(state);
+    if (state.cancelImpact) setImpact({ state: 'ready', data: state.cancelImpact });
+  }
+  const { trigger, panel } = useSwapFocus<HTMLParagraphElement>(open);
+
+  function load() {
+    const n = ++asked.current;
+    setImpact({ state: 'loading' });
+    const settle = (next: typeof impact) => {
+      if (n === asked.current) setImpact(next);
+    };
+    getCancelImpact(eventId).then(
+      (res) => settle('impact' in res ? { state: 'ready', data: res.impact } : { state: 'failed' }),
+      () => settle({ state: 'failed' }),
+    );
+  }
+
   if (!open) {
     return (
-      <Button tone="quiet" className="self-start px-0 text-danger" onPress={() => setOpen(true)}>
+      <Button
+        ref={trigger}
+        tone="quiet"
+        className="self-start px-0 text-danger"
+        onPress={() => {
+          setOpen(true);
+          if (paidImpact) load();
+        }}
+      >
         {isDraft ? t('manage.deleteDraft') : t('manage.cancelEvent')}
       </Button>
     );
   }
+  const shown = paidImpact && impact.state === 'ready' ? impact.data : null;
+  const line = shown && cancelImpactLine(shown, eventStatus ?? 'confirmed');
   return (
-    <Form
+    <ActionForm
       action={action}
+      state={state}
+      aria-labelledby="cancel-event-title"
       className="flex flex-col gap-4 rounded-hand border-2 border-dashed border-danger bg-surface p-5 shadow-card"
     >
-      <p className="text-lg font-bold text-text">{t('manage.cancelTitle', { title })}</p>
+      <p ref={panel} id="cancel-event-title" tabIndex={-1} className="text-lg font-bold text-text">
+        {t('manage.cancelTitle', { title })}
+      </p>
       {!isDraft && going > 0 && (
         <p className="text-text-muted">{t('manage.cancelBody', { count: going })}</p>
       )}
-      {impact && (
-        <p className="font-semibold text-text">
-          {impact.refunded > 0
-            ? t('pay.cancelImpact', {
-                refunded: impact.refunded,
-                amount: impact.amount,
-                released: impact.released,
-              })
-            : t('pay.cancelImpactNone')}
+      {paidImpact && impact.state === 'loading' && (
+        <p role="status" className="text-sm text-text-muted">
+          {t('common.loading')}
         </p>
       )}
-      <FormError message={state.error && tDynamic(state.error)} />
+      {paidImpact && impact.state === 'failed' && (
+        <>
+          <FormError message={t('errors.generic')} />
+          <Button tone="secondary" className="self-start" onPress={load}>
+            {t('common.retry')}
+          </Button>
+        </>
+      )}
+      {line && (
+        <p className="font-semibold text-text">
+          {line.key === 'pay.cancelImpact'
+            ? t(line.key, {
+                count: line.refunded,
+                refunded: line.refunded,
+                amount: money(line.refundCents),
+              })
+            : t(line.key)}
+        </p>
+      )}
+      {shown && (
+        <>
+          <input type="hidden" name="expectedRefunded" value={shown.refunded} />
+          <input type="hidden" name="expectedRefundCents" value={shown.refundCents} />
+        </>
+      )}
       {!isDraft && (
         <TextField name="reason" maxLength={500} className="flex flex-col gap-1.5">
           <Label className="text-sm font-semibold text-text">{t('manage.cancelReasonLabel')}</Label>
@@ -401,14 +493,19 @@ export function CancelEvent({
           />
         </TextField>
       )}
+      <ActionFormError state={state} />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" isDisabled={pending} className="bg-danger data-[hovered]:bg-danger">
+        <Button
+          type="submit"
+          isDisabled={pending || (paidImpact && !shown)}
+          className="bg-danger data-[hovered]:bg-danger"
+        >
           {isDraft ? t('manage.deleteDraft') : t('manage.cancelConfirm')}
         </Button>
         <Button tone="secondary" onPress={() => setOpen(false)}>
           {t('manage.cancelKeep')}
         </Button>
       </div>
-    </Form>
+    </ActionForm>
   );
 }

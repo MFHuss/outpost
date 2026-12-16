@@ -5,11 +5,16 @@ import { t } from '@outpost/i18n';
 
 type Notification = Schemas['NotificationDto'];
 
+/** Someone else's text inside one of our sentences, in a first-strong isolate. */
+const isolate = (s: string) => `⁨${s}⁩`;
+
 export function notificationText(n: Notification): string {
   const p = n.payload;
   const title = p.eventTitle ?? '';
   const name = p.personName ?? '';
   const community = p.communityName ?? '';
+  // A removed event is named by nothing but this (ADR 0056).
+  if (p.eventRemoved) return t('inbox.eventRemoved');
   switch (n.kind) {
     case 'join_request':
       return t('inbox.joinRequest', { name, title });
@@ -41,12 +46,26 @@ export function notificationText(n: Notification): string {
       return t('inbox.warning');
     case 'payment_hold_failed':
       return t('inbox.paymentHoldFailed', { title });
+    // While the payment is being checked, nothing is said about money.
     case 'payment_spot_released':
-      return t('inbox.paymentSpotReleased', { title });
+      return p.paymentChecking
+        ? t('inbox.paymentSpotReleasedChecking', { title })
+        : t('inbox.paymentSpotReleased', { title });
     case 'payment_happening':
       return t('inbox.paymentHappening', { title });
+    case 'payment_charged':
+      return t('inbox.paymentCharged', { title });
+    case 'payment_not_charged':
+      if (p.paymentHoldCancelled) return t('inbox.paymentHoldCancelled', { title });
+      return p.paymentChecking
+        ? t('inbox.paymentNotChargedChecking', { title })
+        : t('inbox.paymentNotCharged', { title });
+    case 'payment_refund_returned':
+      return t('inbox.paymentRefundReturned', { title });
     case 'payment_not_happening':
-      return t('inbox.paymentNotHappening', { title });
+      return p.paymentChecking
+        ? t('inbox.paymentNotHappeningChecking', { title })
+        : t('inbox.paymentNotHappening', { title });
     case 'payment_host_shortfall':
       return t('inbox.paymentHostShortfall', { title });
     case 'payment_refunded':
@@ -55,9 +74,17 @@ export function notificationText(n: Notification): string {
       return t('inbox.waitlistOffer', { title });
     case 'waitlist_offer_expired':
       return t('inbox.waitlistOfferExpired', { title });
+    case 'data_export_ready':
+      return t('inbox.dataExportReady');
+    case 'venue_booking':
+      // Names the venue and says what happened, as the web inbox does. Names are
+      // isolated: one saved before #103 can still hold direction marks.
+      return p.venueName && p.venueNotice
+        ? t(`venueNotice.${p.venueNotice}`, { venue: isolate(p.venueName), title: isolate(title) })
+        : t('venueNotice.subject', { title });
     default:
       // A kind added to the API after this build of the app shipped.
-      return title;
+      return title ? t('inbox.eventUpdate', { title }) : t('inbox.update');
   }
 }
 
@@ -82,6 +109,12 @@ export function notificationPath(n: Pick<Notification, 'kind' | 'payload'>): str
       return n.kind === 'community_event' && event ? event : community;
     case 'warning':
       return null;
+    case 'data_export_ready':
+      // The screen, never the file (ADR 0051).
+      return '/your-data';
+    case 'venue_booking':
+      // The venue section lives on the manage screen, as on the web.
+      return event && `${event}/manage`;
     default:
       return event;
   }
@@ -113,12 +146,15 @@ export function appPath(path: string): string | null {
   const [pathname = '', query] = path.split('?');
   const withQuery = (p: string) => (query ? `${p}?${query}` : p);
   if (pathname === '/you/settings') return '/settings';
+  // The ready email's and push's link (ADR 0051): the app's own Your data screen.
+  if (pathname === '/you/settings/your-data') return '/your-data';
   if (pathname === '/you/people') return '/people';
   if (pathname === '/you/crews') return '/crews';
   if (/^\/e\/[^/]+\/manage$/.test(pathname)) return withQuery(pathname);
   if (/^\/(e|u)\/[^/]+$/.test(pathname)) return withQuery(pathname);
   if (/^\/c(\/[^/]+(\/members)?)?$/.test(pathname)) return withQuery(pathname);
-  if (['/people', '/crews', '/settings', '/notifications', '/open-to-plans'].includes(pathname)) {
+  const same = ['/plans', '/people', '/crews', '/settings', '/notifications', '/open-to-plans'];
+  if (same.includes(pathname)) {
     return withQuery(pathname);
   }
   return null;

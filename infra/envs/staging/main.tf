@@ -42,6 +42,9 @@ module "outpost" {
   enable_map_tiles       = var.enable_map_tiles
   map_tiles_cors_origins = var.map_tiles_cors_origins
 
+  data_export_retention_hours = var.data_export_retention_hours
+  data_export_paused          = var.data_export_paused
+
   cognito_domain_prefix    = var.cognito_domain_prefix
   cognito_callback_urls    = var.cognito_callback_urls
   cognito_logout_urls      = var.cognito_logout_urls
@@ -69,10 +72,20 @@ module "outpost" {
   # The API and the worker refuse to start in staging without a push token
   # (mobile review MOB-9). Terraform creates the secret empty: put the value
   # in Secrets Manager by hand before the first task starts (README step 7).
-  app_secrets = {
-    EXPO_ACCESS_TOKEN = {
-      description = "Expo push access token (api sends, worker sends)"
-      consumers   = ["api", "worker"]
-    }
-  }
+  app_secrets = merge(
+    {
+      EXPO_ACCESS_TOKEN = {
+        description = "Expo push access token (api sends, worker sends)"
+        consumers   = ["api", "worker"]
+      }
+    },
+    # Optional (ADR 0058). Created without consumers first, so an empty secret
+    # never blocks a task; handed to the API only once its value is set.
+    var.visitor_address_secret == "off" ? {} : {
+      VISITOR_ADDRESS_SECRET = {
+        description = "Signs visitor addresses from the web server to the API (same value in Vercel)"
+        consumers   = var.visitor_address_secret == "on" ? ["api"] : []
+      }
+    },
+  )
 }

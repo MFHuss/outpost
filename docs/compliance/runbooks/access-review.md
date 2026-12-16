@@ -8,7 +8,7 @@ Takes about an hour. Write the record as you go (template at the end) and file i
 
 - The latest monthly evidence bundle (run [`evidence.yml`](../../../.github/workflows/evidence.yml) by hand if it is more than two weeks old) and decrypt it.
 - From it: `github/collaborators.json`, `github/environments.json`, `github/deploy-keys.json`, `github/webhooks.json`, `aws-<env>/iam-roles.json`, `aws-<env>/iam-credential-report.csv`, `aws-<env>/iam-users.json`, `checks.tsv`.
-- App staff roles: run [`scripts/compliance/staff-roles.sql`](../../../scripts/compliance/staff-roles.sql) against prod as the read-only database role (through a one-off task, never a laptop connection), which lists staff with their roles, when granted, by whom, and whether the account was deleted. Last sign-in is not stored yet; check it in the Cognito console.
+- App staff roles: **not possible yet as written.** [`scripts/compliance/staff-roles.sql`](../../../scripts/compliance/staff-roles.sql) is meant to run as the read-only database role (`outpost_readonly`), but nothing can sign in as that role: it has no password, and no policy grants `rds-db:connect` for it (see `ensure-app-role.sql`). The one-off migrate task runs as the master user and cannot mint IAM tokens ([ADR 0025](../../adr/0025-ci-roles-detection-and-database-roles.md)). What is missing: a `rds-db:connect` grant on `dbuser:<resource id>/outpost_readonly` for one dedicated review role, and a small command in the migrate image that gets a token and runs the script as that user (an open question in [open-questions.md](../../open-questions.md#from-the-docs-versus-code-lane-2026-12-16)). Until then, write "App staff roles: not reviewed, tooling missing" in the record and raise it as a ticket. Do not run the script with the master credentials from a laptop. If the owner decides to accept a reviewed one-off task running as master for this read (the route [change management](../policies/change-management.md) item 10 allows for data fixes), record that decision in the review, the task's run id and the output's location. Last sign-in is not stored yet; check it in the Cognito console.
 
 ## 2. Review each system
 
@@ -25,7 +25,7 @@ For each, list every account or role and answer: Is this person or service still
 | Google Cloud | IAM on the Places and OAuth project; API keys and their restrictions | Keys restricted to the API and origin |
 | Apple Developer | Team members, keys | Members known |
 | Domain, DNS, email, password manager | Account users | MFA on; recovery contacts current |
-| Outpost app staff | `staff-roles.sql` output | Each moderator and admin still active and still needed |
+| Outpost app staff | `staff-roles.sql` output (not possible yet, see section 1) | Each moderator and admin still active and still needed |
 | Database roles | `ensure-app-role.sql` in the repository | No roles other than master, app, read-only, migrate and `rds*` system roles (ask: `SELECT rolname FROM pg_roles`) |
 
 ## 3. Devices

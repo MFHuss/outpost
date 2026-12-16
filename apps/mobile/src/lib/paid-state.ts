@@ -6,7 +6,7 @@ import { eventShareUrl } from './event-state';
 import { safeExternalUrl } from './safe-url';
 
 type Mine = Schemas['MyPaymentDto'];
-type Preview = Schemas['CancelPreviewDto'];
+export type Preview = Schemas['CancelPreviewDto'];
 type Config = Schemas['PaymentsConfigDto'];
 type Summary = Pick<Schemas['EventDetailDto'], 'status' | 'price' | 'spots'>;
 
@@ -132,21 +132,32 @@ export function chargedLine(eventStatus: string): 'pay.state_captured' | 'pay.st
     : 'pay.state_captured';
 }
 
-/** What happened to the money, for someone who gave their spot up. */
+/**
+ * What happened to the money, for someone who gave their spot up. While the payment is being
+ * checked (`paymentChecking`) nobody knows yet: "we're still checking" instead of "nothing was
+ * charged".
+ */
 export function historyLines(mine: Mine) {
   const cancelled = mine.status === 'cancelled' && !!mine.paymentState;
+  const unpaid =
+    cancelled && (mine.paymentState === 'released' || mine.paymentState === 'capture_failed');
   return {
-    released: cancelled && mine.paymentState === 'released',
-    captureFailed: cancelled && mine.paymentState === 'capture_failed',
+    checking: unpaid && mine.paymentChecking,
+    released: unpaid && !mine.paymentChecking && mine.paymentState === 'released',
+    captureFailed: unpaid && !mine.paymentChecking && mine.paymentState === 'capture_failed',
     ...(cancelled ? refundLines(mine) : { refund: null, refunded: false }),
   };
 }
 
-/** The leave sheet (4.9): what the policy gives back, from the API's preview. */
+/**
+ * The leave sheet (4.9): what the policy gives back, from the API's preview. While a payment of
+ * this person is being checked again (`paymentChecking`), "nothing is charged" may not be true,
+ * so it says we're still checking instead (leaving stays possible). Same rule as the web's.
+ */
 export function cancelCopy(
   p: Preview | null,
-): { kind: 'free' } | { kind: 'refund' | 'noRefund'; refill: boolean } {
-  if (!p || p.paidCents === 0) return { kind: 'free' };
+): { kind: 'free' | 'checking' } | { kind: 'refund' | 'noRefund'; refill: boolean } {
+  if (!p || p.paidCents === 0) return { kind: p?.paymentChecking ? 'checking' : 'free' };
   return {
     kind: p.refundCents > 0 ? 'refund' : 'noRefund',
     refill: p.waitsForRefill && !!p.waitEndsAt,
@@ -190,9 +201,10 @@ export function commitView(i: {
   eventStatus: string;
   mine: Pick<Mine, 'status' | 'amountCents'> & { joinPriceCents?: number | null };
   price: Pick<Schemas['PriceDto'], 'allInCents'>;
-  spots: { taken: number; max: number };
+  /** `open` is the API's count of spots this viewer could take (offers to others held back). */
+  spots: { open: number };
 }): { amountCents: number; chargesNow: boolean; feePaid: boolean; waitlist: boolean } {
-  const waitlist = i.spots.taken >= i.spots.max;
+  const waitlist = i.spots.open === 0;
   return {
     amountCents: joinAmountCents(i.mine, i.price),
     // On a confirmed event the card is charged as soon as a spot is taken: now, or on the
@@ -203,13 +215,124 @@ export function commitView(i: {
   };
 }
 
+/** What the button showed, sent with the join so the API refuses it if that changed. */
+export interface ShownJoin {
+  waitlist: boolean;
+  amountCents: number;
+}
+
+/** The API's 409 `join_changed`: nothing was charged, and this is what is true now. */
+export interface JoinChanged {
+  waitlist: boolean;
+  amountCents: number;
+}
+
+/** Reads a `join_changed` refusal out of the API's error body; null for anything else. */
+export function joinChanged(error: unknown): JoinChanged | null {
+  const e = error as { code?: unknown; waitlist?: unknown; amountCents?: unknown } | undefined;
+  return e?.code === 'join_changed' &&
+    typeof e.waitlist === 'boolean' &&
+    typeof e.amountCents === 'number'
+    ? { waitlist: e.waitlist, amountCents: e.amountCents }
+    : null;
+}
+
 /**
- * Whether tapping "Join the waitlist" may go on: only if the event is still full once the
- * numbers are fetched again. If a spot opened, the button now means "count me in for $X", so
- * the tap just shows that instead of charging.
+ * The line shown above the button after a refused join, before the person taps again. The
+ * event has been read again by then, so the button already shows the new state or amount.
+ * The same rule as the web's.
  */
-export function stillFull(spots: { taken: number; max: number } | undefined): boolean {
-  return !spots || spots.taken >= spots.max;
+export function changedNotice(
+  shown: ShownJoin,
+  now: JoinChanged,
+): { key: 'pay.spotOpened' | 'pay.spotTaken' | 'pay.amountChanged'; amountCents?: number } {
+  if (shown.waitlist && !now.waitlist) return { key: 'pay.spotOpened' };
+  if (!shown.waitlist && now.waitlist) return { key: 'pay.spotTaken' };
+  return { key: 'pay.amountChanged', amountCents: now.amountCents };
+}
+
+/** What the leave sheet showed (the cancel preview's figures), sent with "Give up my spot". */
+export type ShownLeave = Pick<Preview, 'paidCents' | 'refundCents' | 'ifRefilledCents'>;
+
+/** The leave request's query: all three figures, so the API checks every one (as the web). */
+export function expectedLeave(shown: ShownLeave) {
+  return {
+    expectedPaidCents: shown.paidCents,
+    expectedRefundCents: shown.refundCents,
+    expectedIfRefilledCents: shown.ifRefilledCents,
+  };
+}
+
+/** The API's 409 `leave_changed`: nothing changed, and this is what leaving does now. */
+export function leaveChanged(error: unknown): Schemas['LeaveChangedDto'] | null {
+  const e = error as Partial<Schemas['LeaveChangedDto']> | undefined;
+  return e?.code === 'leave_changed' &&
+    typeof e.paidCents === 'number' &&
+    typeof e.refundCents === 'number' &&
+    typeof e.ifRefilledCents === 'number' &&
+    typeof e.waitsForRefill === 'boolean'
+    ? {
+        code: 'leave_changed',
+        paidCents: e.paidCents,
+        refundCents: e.refundCents,
+        ifRefilledCents: e.ifRefilledCents,
+        waitsForRefill: e.waitsForRefill,
+        waitEndsAt: e.waitEndsAt ?? null,
+      }
+    : null;
+}
+
+/**
+ * The API's 404 `not_participating` on a leave: the person is no longer in the event, most
+ * likely because an earlier press went through and its answer was lost. That is what they
+ * asked for, so the event is read again as after a leave, not shown "You're not in this event"
+ * over a sheet that still says they are. Same rule as the web's.
+ */
+export function alreadyLeft(error: unknown): boolean {
+  return (error as { code?: unknown } | undefined)?.code === 'not_participating';
+}
+
+/**
+ * The leave sheet after "Give up my spot" answered. `changed`: the API's figures are on screen
+ * now, with a line saying so. `refused` (a capture still on its way, a network error): the
+ * figures on screen may no longer be what leaving does, so the sheet counts as opened again at
+ * `now` and Confirm waits for a preview read after it (`previewState`). The web reads it again
+ * the same way.
+ */
+export function afterLeave(
+  outcome: 'done' | 'changed' | 'refused',
+  now: number,
+): { reopenedAt: number | null; changed: boolean } {
+  return { reopenedAt: outcome === 'refused' ? now : null, changed: outcome === 'changed' };
+}
+
+/**
+ * The sheet's preview after `leave_changed`: the new figures, and the "still checking" flag of
+ * the preview it replaces (the 409 does not carry it). Same rule as the web's.
+ */
+export function withLeaveChanged(
+  old: Pick<Preview, 'paymentChecking'> | undefined,
+  changed: Schemas['LeaveChangedDto'],
+): Preview {
+  return {
+    paidCents: changed.paidCents,
+    refundCents: changed.refundCents,
+    ifRefilledCents: changed.ifRefilledCents,
+    waitsForRefill: changed.waitsForRefill,
+    waitEndsAt: changed.waitEndsAt ?? null,
+    paymentChecking: old?.paymentChecking ?? false,
+  };
+}
+
+/** The API's 409 `cancel_changed` on the host's cancel: the refunds cancelling gives now. */
+export function cancelChanged(error: unknown): Schemas['CancelImpactDto'] | null {
+  const e = error as Partial<Schemas['CancelChangedDto']> | undefined;
+  return e?.code === 'cancel_changed' &&
+    typeof e.refunded === 'number' &&
+    typeof e.refundCents === 'number' &&
+    typeof e.released === 'number'
+    ? { refunded: e.refunded, refundCents: e.refundCents, released: e.released }
+    : null;
 }
 
 /**
@@ -238,6 +361,20 @@ export function webEventUrl(
   invite?: string,
 ): string | null {
   return safeExternalUrl(eventShareUrl(webUrl, event, invite));
+}
+
+/**
+ * True when any of these request errors is the API's `onboarding_required`: the person is
+ * signed in but has not finished onboarding, so a retry can never work. The panel sends them
+ * to onboarding and back, as a free event's join does.
+ */
+export function onboardingRequired(...errors: unknown[]): boolean {
+  return errors.some(
+    (e) =>
+      typeof e === 'object' &&
+      e !== null &&
+      (e as { code?: unknown }).code === 'onboarding_required',
+  );
 }
 
 /**

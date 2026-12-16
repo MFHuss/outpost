@@ -9,6 +9,11 @@ export interface SpotsBarProps {
   min: number;
   max: number;
   /**
+   * Spots this viewer could take now (spots.open): waitlist offers held for
+   * other people are not free, so "Full" and "N left" read this, never max - taken.
+   */
+  open: number;
+  /**
    * threshold: paid events that happen only if the minimum commits (M3).
    * free: free events go ahead whatever the numbers, so only room is shown.
    */
@@ -17,6 +22,8 @@ export interface SpotsBarProps {
   tearing?: boolean;
   /** No longer open to joining (over, called off, started): no "Full" or "N left" line. */
   closed?: boolean;
+  /** A full event offers a waitlist. Only paid events have one; defaults to threshold mode. */
+  waitlist?: boolean;
 }
 
 /** Up to this many spots show as tear-off tabs; bigger events get a bar. */
@@ -47,28 +54,38 @@ export function SpotsBar({
   taken,
   min,
   max,
+  open,
   mode = 'threshold',
   tearing,
   closed = false,
+  waitlist = mode === 'threshold',
 }: SpotsBarProps) {
   const context = useTearOff();
-  const tearNow = (tearing ?? context.tearing) && taken < max;
+  const full = open <= 0;
+  const tearNow = (tearing ?? context.tearing) && !full;
   const needed = Math.max(min - taken, 0);
-  const full = taken >= max;
   const happening = !closed && mode === 'threshold' && needed === 0;
   const minPercent = (min / max) * 100;
   const status = closed
     ? ''
     : full
-      ? t('event.full')
+      ? t(waitlist ? 'event.full' : 'event.fullFree')
       : mode === 'free'
-        ? t('event.spotsLeft', { count: max - taken })
+        ? t('event.spotsLeft', { count: open })
         : happening
           ? t('event.happening')
           : t('event.needed', { count: needed });
 
   return (
-    <Meter value={taken} minValue={0} maxValue={max} className="flex w-full flex-col gap-2">
+    <Meter
+      value={taken}
+      minValue={0}
+      maxValue={max}
+      // A meter's children aren't read out, and its default value text is a
+      // percentage. Say what the status line says instead.
+      valueLabel={status || t('event.spots', { count: taken, max })}
+      className="flex w-full flex-col gap-2"
+    >
       {({ percentage }) => (
         <>
           <div className="flex items-baseline justify-between gap-3 text-sm">

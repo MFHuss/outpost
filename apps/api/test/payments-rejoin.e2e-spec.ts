@@ -5,6 +5,8 @@
 // back if the host cancels while the person is in.
 import { DAY, PaymentsHarness, type Person } from './support/payments-harness.js';
 
+const { PAYMENT_PROVIDER } = await import('../src/payments/provider/types.js');
+
 describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
   const h = new PaymentsHarness();
   beforeAll(() => h.start());
@@ -133,9 +135,12 @@ describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
   });
 
   it('leave, rejoin, leave again, and a third join: still the fee once', async () => {
-    const { event, people } = await confirmed(['Cy', 'Dee'], 3);
+    const { event, people, hostP } = await confirmed(['Cy', 'Dee'], 2);
     const [cy] = people;
     await leaveAndRejoin(cy!, event.id);
+    // Eve waits for a spot: only a spot taken from the waitlist is a refill (C002).
+    const eve = await player('Eve');
+    await join(eve, event.id).expect(200, { status: 'waitlisted' });
 
     // Cancelling the second spot: what is at stake is the host's price alone.
     const { body: preview } = await api()
@@ -150,8 +155,7 @@ describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
       { status: 'awaiting_refill', amountCents: 0, feeCents: 0 },
     ]);
 
-    // Someone new takes the spot: Cy's second price comes back in full.
-    const eve = await player('Eve');
+    // Eve takes the spot she is offered: Cy's second price comes back in full.
     await join(eve, event.id).expect(200, { status: 'going', paymentState: 'captured' });
     await h.relay();
     row = await part(event.id, cy!.id);
@@ -160,7 +164,9 @@ describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
     ]);
     expect(await net(event.id, cy!.id)).toBe(FEE);
 
-    // A third join: the fee from the first payment is still kept, so the host's price alone.
+    // A third join, into a spot the host adds: the fee from the first payment is
+    // still kept, so the host's price alone.
+    await api().patch(`/v1/events/${event.id}`).set(hostP.auth).send({ maxSpots: 3 }).expect(200);
     expect(await mine(cy!, event.id)).toMatchObject({ joinPriceCents: PRICE });
     await join(cy!, event.id).expect(200, { status: 'going', paymentState: 'captured' });
     await h.relay();
@@ -235,7 +241,8 @@ describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
       .get(`/v1/events/${event.id}/payment/cancel-impact`)
       .set(hostP.auth)
       .expect(200);
-    expect(impact.refundCents).toBe(ALL_IN); // Ivy's; nothing for Hal's fee
+    // Ivy's, and Hal's first price waiting for a refill (C004); nothing for Hal's fee.
+    expect(impact.refundCents).toBe(ALL_IN + PRICE);
     await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
     await h.relay();
 
@@ -247,30 +254,46 @@ describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
     expect(await account(event.id, 'revenue:service_fee')).toBe(-FEE);
   });
 
-  it('a rejoin charge still on its way when the host cancels: the kept fee comes back when it lands', async () => {
-    const { event, people, hostP } = await confirmed(['Jo', 'Kim'], 2);
-    const [jo] = people;
-    await leave(jo!, event.id).expect(200);
-    // The charge goes through at the provider; the API dies before recording it.
-    h.fake.crashAfterNext('createPayment');
-    await join(jo!, event.id);
-    await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
-    await h.relay();
-    let row = await part(event.id, jo!.id);
-    expect(row.payments[1]!.status).not.toBe('captured');
-    expect(row.payments[0]!.refunds.map((r) => r.reason)).toEqual(['attendee_cancelled']);
+  it.each([
+    ['the provider answers the lookup at the cancel', true],
+    ["the provider's list lags and the webhook reports it", false],
+  ])(
+    'a rejoin charge on its way when the host cancels: the kept fee comes back (%s)',
+    async (_name, listed) => {
+      const { event, people, hostP } = await confirmed(['Jo', 'Kim'], 2);
+      const [jo] = people;
+      await leave(jo!, event.id).expect(200);
+      // The charge goes through at the provider; the API dies before recording it.
+      h.fake.crashAfterNext('createPayment');
+      await join(jo!, event.id);
+      await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+      const provider = h.worker.get<typeof h.fake>(PAYMENT_PROVIDER, { strict: false });
+      if (!listed) provider.findPayment = async () => null;
+      try {
+        await h.relay();
+      } finally {
+        delete (provider as Partial<typeof h.fake>).findPayment;
+      }
+      let row = await part(event.id, jo!.id);
+      if (!listed) {
+        expect(row.payments[1]!.status).not.toBe('captured');
+        expect(row.payments[0]!.refunds.map((r) => r.reason)).toEqual(['attendee_cancelled']);
+      } else {
+        expect(row.payments[1]!.status).toBe('captured');
+      }
 
-    // The provider's webhook reports the charge: all of it comes back, and the kept fee.
-    await h.deliverWebhooks();
-    row = await part(event.id, jo!.id);
-    expect(refundsOf(row.payments[0]!)).toEqual([
-      ['attendee_cancelled', 'succeeded', PRICE, 0],
-      ['host_cancelled', 'succeeded', FEE, FEE],
-    ]);
-    expect(row.payments[1]!.refunds).toMatchObject([
-      { status: 'succeeded', amountCents: PRICE, reason: 'host_cancelled' },
-    ]);
-    expect(await net(event.id, jo!.id)).toBe(0);
-    expect(await account(event.id, 'revenue:service_fee')).toBe(0);
-  });
+      // Once it is known, all of it comes back, and the kept fee. The webhook changes nothing twice.
+      await h.deliverWebhooks();
+      row = await part(event.id, jo!.id);
+      expect(refundsOf(row.payments[0]!)).toEqual([
+        ['attendee_cancelled', 'succeeded', PRICE, 0],
+        ['host_cancelled', 'succeeded', FEE, FEE],
+      ]);
+      expect(row.payments[1]!.refunds).toMatchObject([
+        { status: 'succeeded', amountCents: PRICE, reason: 'host_cancelled' },
+      ]);
+      expect(await net(event.id, jo!.id)).toBe(0);
+      expect(await account(event.id, 'revenue:service_fee')).toBe(0);
+    },
+  );
 });

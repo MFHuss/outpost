@@ -88,6 +88,16 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run build --filter=@outpost/api...
+      # The database is thrown away after the job, so commits need not wait for
+      # the disk. With the defaults each commit waits for a WAL fsync, and a
+      # burst of disk writes on the shared runner made those take long enough
+      # that a test doing dozens of commits (an outbox relay) stalled for
+      # seconds and hit the 5 s test timeout at random (#102). These are
+      # PostgreSQL's documented non-durable settings: for tests only, never for
+      # a real database. They change timing, not results: locks, constraints
+      # and isolation work as before.
+      - name: Non-durable test database
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()"
       - run: pnpm --filter @outpost/api db:deploy
       - run: pnpm --filter @outpost/api db:seed
       # The same invocation as the deploy's migrate task (infra/modules/environment

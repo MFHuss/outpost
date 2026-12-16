@@ -11,13 +11,54 @@ import { randomUUID } from 'node:crypto';
 import type { Envelope } from '../outbox/messages.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import type { JobKind } from '../platform/jobs.js';
-import { isPaymentJob } from '../payments/payment-jobs.js';
+import { isPaymentJob, type PaymentJobKind } from '../payments/payment-jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { Notifier } from './notifier.js';
+import { isVendorJob, type VendorJobKind } from '../vendors/vendor-jobs.js';
+import { NewerWorkerNeeded } from './newer-worker.js';
 
 // ---------------------------------------------------------------------------
 // Running a due job
 // ---------------------------------------------------------------------------
+
+/**
+ * Every job kind this build runs. A Record, so a kind added to one of the types
+ * and not here fails to compile. During a rolling deploy an older worker may be
+ * handed a job of a kind added later (F005): it must leave the job for a newer
+ * worker, not mark it done.
+ */
+const KNOWN_JOB_KINDS: Record<JobKind | PaymentJobKind | VendorJobKind, true> = {
+  reminder_24h: true,
+  reminder_2h: true,
+  event_complete: true,
+  pay_hold_window: true,
+  pay_go_no_go: true,
+  pay_hold_fix: true,
+  pay_action_timeout: true,
+  pay_place_retry: true,
+  pay_place_recheck: true,
+  pay_cancel_retry: true,
+  pay_refund_check: true,
+  pay_after_event: true,
+  pay_offer_expiry: true,
+  pay_refill_settle: true,
+  pay_payout_early: true,
+  pay_payout_final: true,
+  pay_reconcile: true,
+  pay_transfer_sweep: true,
+  pay_hold_retry: true,
+  pay_refund_retry: true,
+  vendor_send_request: true,
+  vendor_request_nudge: true,
+  vendor_request_expire: true,
+  vendor_count: true,
+  vendor_rename: true,
+};
+
+export const JOB_KINDS = Object.keys(KNOWN_JOB_KINDS);
+
+export function isKnownJobKind(kind: string): boolean {
+  return Object.hasOwn(KNOWN_JOB_KINDS, kind);
+}
 
 /** Runs one scheduled_jobs row, at most once, whoever triggers it. */
 @Injectable()
@@ -25,15 +66,32 @@ export class JobRunner {
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
-    private readonly notifier: Notifier,
-  ) {}
+    private readonly logger: PinoLogger,
+  ) {
+    logger.setContext(JobRunner.name);
+  }
 
   async run(jobId: string, now = new Date()): Promise<'done' | 'skipped'> {
+    // Read without a lock, only to know which locks to take.
+    const ref = await this.prisma.scheduledJob.findUnique({
+      where: { id: jobId },
+      select: { kind: true, eventId: true },
+    });
+    const completes = (ref?.kind as JobKind) === 'event_complete' && !!ref?.eventId;
+    const seen: { uncaptured?: { eventId: string; count: number } } = {};
     const job = await this.prisma.$transaction(async (tx) => {
+      // Completion takes the event's lock before the job's: cancelling an event
+      // locks the event and then cancels its jobs, and every payment result is
+      // recorded under the event's lock, so this order can't deadlock with them.
+      if (completes) {
+        await tx.$queryRaw`SELECT id FROM events WHERE id = ${ref?.eventId}::uuid FOR UPDATE`;
+      }
       await tx.$queryRaw`SELECT id FROM scheduled_jobs WHERE id = ${jobId}::uuid FOR UPDATE`;
       const j = await tx.scheduledJob.findUnique({ where: { id: jobId } });
       // Cancelled, already run, or moved later since this trigger was set.
       if (!j || j.status !== 'scheduled' || j.runAt.getTime() > now.getTime() + 60_000) return null;
+      // Added by a newer build: rolled back, the row stays scheduled for it.
+      if (!isKnownJobKind(j.kind)) throw new NewerWorkerNeeded(`job kind ${j.kind}`);
 
       // Payment jobs (M3) are handled on the payments queue, outside this lock.
       if (isPaymentJob(j.kind)) {
@@ -45,16 +103,44 @@ export class JobRunner {
         );
       }
 
+      // Venue-request jobs (ADR 0049) likewise go to the vendors queue.
+      if (isVendorJob(j.kind)) {
+        await this.outbox.add(
+          tx,
+          'vendors.job_due',
+          { type: 'scheduled_job', id: j.id },
+          { jobId: j.id },
+        );
+      }
+
       if ((j.kind as JobKind) === 'event_complete' && j.eventId) {
+        // Never expected: the row changed between the two reads.
+        if (!completes || j.eventId !== ref?.eventId) {
+          await tx.$queryRaw`SELECT id FROM events WHERE id = ${j.eventId}::uuid FOR UPDATE`;
+        }
         const event = await tx.event.findUnique({ where: { id: j.eventId } });
         if (event && ['open', 'confirmed'].includes(event.status)) {
           await tx.event.update({ where: { id: event.id }, data: { status: 'completed' } });
-          // Free events: everyone still going is counted as having attended.
-          // No-show tracking is an open question, so nobody is marked absent.
+          // Everyone still going is counted as having attended; on a paid event
+          // only once their payment is captured (OQ-21). The others stay `going`
+          // until their payment ends: a late capture marks them attended
+          // (PaymentEngine.apply) and `pay_after_event` settles the rest. No-show
+          // tracking is an open question, so nobody is marked absent.
+          const paid = event.allInPriceCents > 0;
           await tx.participation.updateMany({
-            where: { eventId: event.id, status: 'going' },
+            where: {
+              eventId: event.id,
+              status: 'going',
+              ...(paid && { paymentState: 'captured' }),
+            },
             data: { status: 'attended' },
           });
+          if (paid) {
+            const count = await tx.participation.count({
+              where: { eventId: event.id, status: 'going' },
+            });
+            if (count) seen.uncaptured = { eventId: event.id, count };
+          }
           if (event.seriesId) {
             await this.outbox.add(
               tx,
@@ -67,22 +153,35 @@ export class JobRunner {
           }
         }
       }
+      // The notices are messages of their own, committed with the job: the
+      // notifications queue retries a failed send for whoever wasn't reached,
+      // and the delivery keys skip whoever was (B031, B080).
+      if (j.eventId && (j.kind === 'reminder_24h' || j.kind === 'reminder_2h')) {
+        await this.outbox.add(
+          tx,
+          'notifications.reminder',
+          { type: 'event', id: j.eventId },
+          { eventId: j.eventId, when: j.kind === 'reminder_24h' ? '24h' : '2h' },
+        );
+      }
+      if (j.eventId && j.kind === 'event_complete') {
+        await this.outbox.add(
+          tx,
+          'notifications.after_event',
+          { type: 'event', id: j.eventId },
+          { eventId: j.eventId },
+        );
+      }
       await tx.scheduledJob.update({
         where: { id: j.id },
         data: { status: 'done', attempts: { increment: 1 } },
       });
       return j;
     });
-    if (!job) return 'skipped';
-
-    // Emails go out after the commit. A crash here loses a reminder, never doubles a state change.
-    if (job.eventId && (job.kind === 'reminder_24h' || job.kind === 'reminder_2h')) {
-      await this.notifier.reminder(job.eventId, job.kind === 'reminder_24h' ? '24h' : '2h');
-    }
-    if (job.eventId && job.kind === 'event_complete') {
-      await this.notifier.afterEvent(job.eventId);
-    }
-    return 'done';
+    // Seen after commit: people whose payment had not been captured when the
+    // event ended. `pay_after_event` settles them; this is the trail.
+    if (job && seen.uncaptured) this.logger.warn(seen.uncaptured, 'event_completed_uncaptured');
+    return job ? 'done' : 'skipped';
   }
 }
 
@@ -208,7 +307,12 @@ export class JobPoller {
 
   async pollOnce(now = new Date()): Promise<number> {
     const due = await this.prisma.scheduledJob.findMany({
-      where: { status: 'scheduled', runAt: { lte: new Date(now.getTime() - this.graceMs) } },
+      where: {
+        status: 'scheduled',
+        runAt: { lte: new Date(now.getTime() - this.graceMs) },
+        // A kind added by a newer build waits for a worker on that build (F005).
+        kind: { in: JOB_KINDS },
+      },
       orderBy: { runAt: 'asc' },
       take: 50,
       select: { id: true },

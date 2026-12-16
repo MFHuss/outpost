@@ -60,6 +60,15 @@ export async function setBlocked(username: string, blocked: boolean): Promise<Re
   return ok();
 }
 
+/** A blocked-list entry shown without a name: unblocked by its id. */
+export async function unblockById(id: string): Promise<Result> {
+  const api = await serverApi();
+  const { error, response } = await api.DELETE('/v1/me/blocks/{id}', { params: { path: { id } } });
+  if (!response.ok) return fail(error);
+  refreshAll();
+  return ok();
+}
+
 export async function setInvitesMuted(username: string, muted: boolean): Promise<Result> {
   const api = await serverApi();
   const path = { username };
@@ -85,7 +94,10 @@ export async function createCrew(_prev: Result, formData: FormData): Promise<Res
 
 export async function deleteCrew(id: string): Promise<Result> {
   const api = await serverApi();
-  await api.DELETE('/v1/me/crews/{id}', { params: { path: { id } } });
+  const { error, response } = await api.DELETE('/v1/me/crews/{id}', {
+    params: { path: { id } },
+  });
+  if (!response.ok) return fail(error);
   revalidatePath('/you/crews');
   return ok();
 }
@@ -116,7 +128,8 @@ export async function setOpenToPlans(_prev: Result, formData: FormData): Promise
 
 export async function clearOpenToPlans(): Promise<Result> {
   const api = await serverApi();
-  await api.DELETE('/v1/me/open-to-plans');
+  const { error, response } = await api.DELETE('/v1/me/open-to-plans');
+  if (!response.ok) return fail(error);
   refreshAll();
   return ok();
 }
@@ -144,7 +157,8 @@ export async function setPrivateInterests(tagIds: string[]): Promise<Result> {
 
 export async function deletePrivateInterests(): Promise<Result> {
   const api = await serverApi();
-  await api.DELETE('/v1/me/private-interests');
+  const { error, response } = await api.DELETE('/v1/me/private-interests');
+  if (!response.ok) return fail(error);
   revalidatePath('/you/settings');
   return ok('privateInterests.deleted');
 }
@@ -215,7 +229,10 @@ export async function sendFeedback(
 // Reports -------------------------------------------------------------------
 
 export async function sendReport(
-  target: { targetType: 'user' | 'event' | 'community' | 'announcement'; targetId: string },
+  target: {
+    targetType: 'user' | 'event' | 'community' | 'announcement' | 'recap';
+    targetId: string;
+  },
   _prev: Result,
   formData: FormData,
 ): Promise<Result> {

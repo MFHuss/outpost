@@ -42,7 +42,7 @@ variable "cognito_logout_urls" {
 }
 
 variable "cognito_domain_prefix" {
-  description = "Cognito hosted domain prefix, unique per region. null skips it (Google and Apple sign-in need it)."
+  description = "Cognito hosted domain prefix, unique per region. Set it in every real environment: web and mobile sign-in go through this domain."
   type        = string
   default     = null
 }
@@ -95,6 +95,18 @@ variable "enable_map_tiles" {
   default     = false
 }
 
+variable "data_export_retention_hours" {
+  description = "Personal data export (ADR 0051): hours a copy is kept before the app deletes it. null leaves the feature off. The owner decides the value (docs/open-questions.md, OQ-5)."
+  type        = number
+  default     = null
+}
+
+variable "data_export_paused" {
+  description = "First step of switching data export off safely: keeps the bucket, drops the retention (docs/operations/data-export.md)."
+  type        = bool
+  default     = false
+}
+
 variable "map_tiles_cors_origins" {
   description = "Web origins allowed to fetch map tiles. The default allows any origin."
   type        = list(string)
@@ -108,7 +120,7 @@ variable "enable_waf" {
 }
 
 variable "waf_rate_limit_per_5_minutes" {
-  description = "WAF per-IP request limit per 5 minutes. Raise it if the web app's own server addresses hit it."
+  description = "WAF per-IP request limit per 5 minutes. Raise it if the web app's own server addresses hit it. Must be at least 100."
   type        = number
   default     = 2000
 }
@@ -126,7 +138,7 @@ variable "app_url" {
 }
 
 variable "email_from" {
-  description = "Verified SES sender for app email. null: the worker logs emails instead of sending."
+  description = "Verified SES sender for app email. Required once worker_desired_count is above 0: the worker refuses to start without it."
   type        = string
   default     = null
 }
@@ -147,4 +159,15 @@ variable "oncall_endpoint_secret_arn" {
   description = "Secrets Manager secret (outpost/<env>/oncall/...) holding an HTTPS URL that pages the on-call person (ADR 0043). null for email only."
   type        = string
   default     = null
+}
+
+variable "visitor_address_secret" {
+  description = "VISITOR_ADDRESS_SECRET (ADR 0058), in three steps: off (no secret; limits count the web server's addresses), created (the empty secret exists, no task reads it; put the value in it and in Vercel), on (the API reads it). Never set on before the value exists: a task does not start while a secret it references is empty. To stop using it, go back to created, not off."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "created", "on"], var.visitor_address_secret)
+    error_message = "visitor_address_secret must be off, created or on."
+  }
 }

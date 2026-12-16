@@ -189,7 +189,7 @@ resource "aws_sns_topic" "alerts" {
 }
 
 resource "aws_sns_topic_subscription" "alerts_email" {
-  count = var.alert_email == null ? 0 : 1
+  count = nonsensitive(var.alert_email != null) ? 1 : 0 # only whether it is set, never the address
 
   topic_arn = aws_sns_topic.alerts.arn
   protocol  = "email"
@@ -221,6 +221,18 @@ module "media" {
   cors_allowed_origins = var.cors_origins
   enable_cloudfront    = var.enable_media_cdn
   force_destroy        = var.force_destroy
+}
+
+# Copies of people's data (ADR 0051). Off until the owner has chosen how long a
+# copy is kept (OQ-5): data_export_retention_hours is null by default, so there
+# is no bucket and the app answers 503 for every export route.
+module "exports" {
+  source = "../s3-exports"
+  count  = var.data_export_retention_hours != null ? 1 : 0
+
+  name            = local.name
+  retention_hours = var.data_export_retention_hours
+  force_destroy   = var.force_destroy
 }
 
 # Self-hosted map tiles (PMTiles on S3 + CloudFront). Off by default: the bucket
@@ -343,15 +355,23 @@ locals {
       FIELD_ENCRYPTION_KEY_ID = aws_kms_key.fields.arn
       SCHEDULER_GROUP_NAME    = module.scheduler.group_name
       SCHEDULER_ROLE_ARN      = module.scheduler.role_arn
+      # Venue requests (ADR 0049) stay off until a later deploy turns them on.
+      VENUE_REQUESTS = "off"
     },
     # S3_ENDPOINT is deliberately never set in AWS (local SeaweedFS only).
     var.enable_media_cdn ? {
       MEDIA_PUBLIC_BASE_URL     = module.media.public_base_url
       MEDIA_CDN_DISTRIBUTION_ID = module.media.cdn_distribution_id
     } : {},
-    var.app_url != null ? { APP_URL = var.app_url } : {},
-    var.email_from != null ? { EMAIL_FROM = var.email_from } : {},
-    var.ops_email != null ? { OPS_EMAIL = var.ops_email } : {},
+    # The app treats a missing retention as "feature off". Paused keeps the bucket
+    # (and so the app's ability to delete files) but takes the retention away.
+    var.data_export_retention_hours != null ? { EXPORTS_BUCKET = module.exports[0].bucket_name } : {},
+    var.data_export_retention_hours != null && !var.data_export_paused ? {
+      DATA_EXPORT_RETENTION_HOURS = tostring(var.data_export_retention_hours)
+    } : {},
+    { APP_URL = var.app_url },
+    nonsensitive(var.email_from != null) ? { EMAIL_FROM = var.email_from } : {},
+    nonsensitive(var.ops_email != null) ? { OPS_EMAIL = var.ops_email } : {},
     local.queue_url_env,
     local.queue_arn_env,
   )
@@ -388,6 +408,26 @@ data "aws_iam_policy_document" "api" {
     sid       = "MediaBucketList"
     actions   = ["s3:ListBucket"]
     resources = [module.media.bucket_arn]
+  }
+
+  # Event recap photos (ADR 0050): the API only presigns short GET links for
+  # people allowed to see a photo. No write, no delete: the worker does those.
+  statement {
+    sid       = "RecapPhotoLinks"
+    actions   = ["s3:GetObject"]
+    resources = [module.media.recaps_objects_arn]
+  }
+
+  # Data export downloads: the API only presigns a short GET link, so it can
+  # read copies and nothing else (no write, no delete, no listing). The worker
+  # builds and deletes them. Both exist only while the feature is on.
+  dynamic "statement" {
+    for_each = var.data_export_retention_hours != null ? [1] : []
+    content {
+      sid       = "DataExportDownloads"
+      actions   = ["s3:GetObject"]
+      resources = [module.exports[0].objects_arn]
+    }
   }
 
   # Private identity interests and private places. The encryption context
@@ -485,6 +525,25 @@ data "aws_iam_policy_document" "worker" {
     resources = [module.media.public_objects_arn]
   }
 
+  # Event recap photos (ADR 0050): write an approved photo, and delete it on a
+  # purge, a rejection or housekeeping. No read: only the API hands links out.
+  statement {
+    sid       = "RecapPhotoFiles"
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = [module.media.recaps_objects_arn]
+  }
+
+  # Data export files: write a copy, and delete it when it expires, is deleted
+  # or the account goes. No read: only the API hands copies out.
+  dynamic "statement" {
+    for_each = var.data_export_retention_hours != null ? [1] : []
+    content {
+      sid       = "DataExportFiles"
+      actions   = ["s3:PutObject", "s3:DeleteObject"]
+      resources = [module.exports[0].objects_arn]
+    }
+  }
+
   dynamic "statement" {
     for_each = var.enable_media_cdn ? [1] : []
     content {
@@ -530,7 +589,7 @@ data "aws_iam_policy_document" "worker" {
   # Transactional email ("You're in", reminders) and report alerts to
   # OPS_EMAIL, all from one verified sender.
   dynamic "statement" {
-    for_each = var.email_from != null ? [var.email_from] : []
+    for_each = nonsensitive(var.email_from != null) ? [var.email_from] : []
     content {
       sid       = "SendEmail"
       actions   = ["ses:SendEmail", "ses:SendRawEmail"]

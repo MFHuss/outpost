@@ -20,12 +20,12 @@ export interface Line {
 export const isLive = (status: Detail['status']) => status === 'open' || status === 'confirmed';
 
 /**
- * The cancel-impact endpoint answers the event's own host only (a co-host gets 403), so
- * the money lines are for the person named as host.
+ * Still on for the host: live and not yet over. An event keeps `confirmed` for a while after it
+ * ends (until the job that completes it runs), so the status alone would still offer edit, share
+ * and cancel on an event that has already happened. Same rule as the web's isLiveNow.
  */
-export function isPrimaryHost(eventHostUsername: string, myUsername: string | undefined) {
-  return !!myUsername && eventHostUsername === myUsername;
-}
+export const isLiveNow = (event: Pick<Detail, 'status' | 'endsAt'>, now = new Date()) =>
+  isLive(event.status) && new Date(event.endsAt) > now;
 
 /**
  * The go/no-go status line. Open: the web event page's "Happens if N are in by <time>".
@@ -93,21 +93,23 @@ export function cancelView(i: {
   if (!i.primaryHost) return { kind: 'hostOnly' };
   if (i.impact.status === 'pending') return { kind: 'impactLoading' };
   if (i.impact.status === 'error') return { kind: 'impactFailed' };
-  return { kind: 'paid', going: i.going, impact: impactLine(i.impact.data) };
+  return { kind: 'paid', going: i.going, impact: impactLine(i.impact.data, i.status) };
 }
 
-/** The web's `pay.cancelImpact` line, or "nobody has been charged yet" when nobody gets money back. */
-export function impactLine(impact: Impact, currency = 'CAD'): Line {
-  return impact.refunded > 0
-    ? {
-        key: 'pay.cancelImpact',
-        values: {
-          refunded: impact.refunded,
-          amount: money(impact.refundCents, currency),
-          released: impact.released,
-        },
-      }
-    : { key: 'pay.cancelImpactNone' };
+/**
+ * The web's cancel money line (`cancelImpactLine`). Only the refunds are checked when the cancel
+ * goes through, so it names no count of holds, which can change meanwhile. On a confirmed event
+ * a charge can still be on its way (a cancel stops it or refunds it in full), so "nobody has
+ * been charged yet" is said only while the event is open.
+ */
+export function impactLine(impact: Impact, status: string, currency = 'CAD'): Line {
+  if (impact.refunded > 0) {
+    return {
+      key: 'pay.cancelImpact',
+      values: { refunded: impact.refunded, amount: money(impact.refundCents, currency) },
+    };
+  }
+  return { key: status === 'open' ? 'pay.cancelImpactNone' : 'pay.cancelImpactNoneConfirmed' };
 }
 
 export interface PayoutRow {
@@ -157,10 +159,11 @@ export interface WebRow {
  * opens the web page. Nothing here is a control with no effect.
  */
 export function webRows(
-  event: Pick<Detail, 'status' | 'visibility' | 'seriesId'>,
+  event: Pick<Detail, 'status' | 'endsAt' | 'visibility' | 'seriesId'>,
   requestCount: number,
+  now = new Date(),
 ): WebRow[] {
-  const live = isLive(event.status);
+  const live = isLiveNow(event, now);
   const draft = event.status === 'draft';
   const rows: WebRow[] = [];
   if (draft) rows.push({ kind: 'publish', label: { key: 'create.publish' } });
@@ -191,4 +194,15 @@ export function webRowUrl(kind: WebRowKind, webUrl: string, slug: string): strin
 /** Only error codes shaped like the API's reach `tDynamic` from a link's query string. */
 export function safeErrorCode(raw: string | undefined): string | null {
   return raw && /^[a-z0-9_]{1,64}$/.test(raw) ? raw : null;
+}
+
+/**
+ * True when a failed request was the API saying the event is gone (404). A refetch that
+ * answers this must drop the loaded event, as the event page does; any other failure
+ * keeps what was loaded. Reads `status` so it needs no native module.
+ */
+export function eventGone(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && (error as { status?: unknown }).status === 404
+  );
 }

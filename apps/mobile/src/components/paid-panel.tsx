@@ -1,4 +1,5 @@
-import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { CheckCircle, Hourglass, WarningCircle } from 'phosphor-react-native';
 import { useEffect, useState } from 'react';
@@ -6,23 +7,28 @@ import { StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { errorKey } from '@/lib/api';
+import { setPendingPath } from '@/lib/auth';
 import { config as appConfig } from '@/lib/config';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
 import {
+  afterLeave,
   canGiveUp,
   cancelCopy,
+  changedNotice,
   chosenCard,
   commitView,
   chargedLine,
   goingLine,
   goNoGoNote,
   historyLines,
+  onboardingRequired,
   paidKind,
   previewState,
   refundLines,
-  stillFull,
   webEventUrl,
+  type JoinChanged,
+  type ShownJoin,
 } from '@/lib/paid-state';
 import {
   useCancelPreview,
@@ -31,7 +37,6 @@ import {
   useMyPayment,
   usePaidActions,
 } from '@/lib/payments';
-import { keys } from '@/lib/queries';
 import { authenticate } from '@/lib/stripe';
 import { colors, handRadius, space } from '@/lib/theme';
 import { Button } from './button';
@@ -44,6 +49,7 @@ import { Text } from './text';
 type Detail = Schemas['EventDetailDto'];
 type Price = Schemas['PriceDto'];
 type Mine = Schemas['MyPaymentDto'];
+type LeaveAnswer = Parameters<typeof afterLeave>[0];
 type Action = NonNullable<Mine['action']>;
 
 /** The price block (4.2): one all-in price, exactly as the API returned it. Nothing is added later. */
@@ -144,21 +150,32 @@ export function PaidPanel({
   const cardsQuery = useCards(configured);
   const preview = useCancelPreview(event.id, configured && mine?.status === 'going');
   const actions = usePaidActions(event.id, event.slug);
-  const qc = useQueryClient();
+  const router = useRouter();
   const { setTearing } = useTearOff();
 
   const [card, setCard] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [reopened, setReopened] = useState(false);
+  const [notice, setNotice] = useState<ReturnType<typeof changedNotice> | null>(null);
   const mode = config.mode;
 
   useEffect(() => setTearing(busy && mine?.status === 'none'), [busy, mine?.status, setTearing]);
 
+  // Signed in but not through onboarding yet: the API refuses these requests until it is
+  // done, so a retry never helps. Finish it, then come back here, as a free join does.
+  const unfinishedOnboarding = onboardingRequired(mineQuery.error, cardsQuery.error);
+  const returnPath = `/e/${event.slug}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`;
+  useEffect(() => {
+    if (!unfinishedOnboarding) return;
+    setPendingPath(returnPath);
+    router.replace('/');
+  }, [unfinishedOnboarding, returnPath, router]);
+
   if (config.query.isPending) return <CardSkeletons count={1} />;
   if (config.query.isError) return <ErrorState onRetry={() => void config.query.refetch()} />;
   if (!configured) return <Text tone="muted">{t('pay.paymentsOff')}</Text>;
-  if (mineQuery.isPending || cardsQuery.isPending) return <CardSkeletons count={1} />;
+  if (mineQuery.isPending || cardsQuery.isPending || unfinishedOnboarding)
+    return <CardSkeletons count={1} />;
   if (mineQuery.isError || cardsQuery.isError || !mine || !cardsQuery.data || !mode) {
     return (
       <ErrorState
@@ -197,13 +214,17 @@ export function PaidPanel({
     return undefined;
   }
 
-  async function run(fn: () => Promise<{ action?: Action; reopened?: boolean }>) {
+  async function run(
+    fn: () => Promise<{ action?: Action; changed?: JoinChanged }>,
+    shown?: ShownJoin,
+  ) {
     setError(null);
-    setReopened(false);
+    setNotice(null);
     setBusy(true);
     try {
       const res = await fn();
-      if (res.reopened) setReopened(true);
+      // Nothing was charged; the mutation's refresh reads the event and the panel again.
+      if (res.changed && shown) setNotice(changedNotice(shown, res.changed));
       if (res.action) {
         const failed = await finish(res.action);
         if (failed) setError(failed);
@@ -216,21 +237,20 @@ export function PaidPanel({
   }
 
   /**
-   * "Join the waitlist" reads the event again first. If a spot opened since the page loaded,
-   * the same tap would charge the card, so it stops: the view now says "Count me in for $X".
+   * Commit, or join the waitlist, with what the button showed. The API checks it in the same
+   * transaction that would take the spot, so a spot that opened (or was taken, or a new amount)
+   * since the screen loaded is refused with nothing charged, and the screen asks again.
    */
-  async function joinFromCommit() {
-    await Promise.all([
-      qc.refetchQueries({ queryKey: keys.event(event.slug) }, { throwOnError: true }),
-      mineQuery.refetch({ throwOnError: true }),
-    ]);
-    const fresh = qc
-      .getQueriesData<Detail>({ queryKey: keys.event(event.slug) })
-      .map(([, data]) => data)
-      .find((d) => d?.id === event.id);
-    if (!stillFull(fresh?.spots)) return { reopened: true };
-    return actions.commit.mutateAsync({ paymentMethodId: chosen, invite });
+  function commitAs(shown: ShownJoin) {
+    void run(() => actions.commit.mutateAsync({ paymentMethodId: chosen, invite, shown }), shown);
   }
+  const noticeLine = notice && (
+    <Text variant="smallStrong" accessibilityRole="alert">
+      {notice.key === 'pay.amountChanged'
+        ? t(notice.key, { amount: money(notice.amountCents ?? 0, price.currency) })
+        : t(notice.key)}
+    </Text>
+  );
 
   const picker = (
     <CardPicker cards={cards} mode={mode} value={chosen} onChange={(id) => setCard(id)} />
@@ -240,17 +260,39 @@ export function PaidPanel({
       preview={preview}
       busy={busy}
       error={error}
-      onConfirm={() => run(() => actions.giveUp.mutateAsync())}
+      onConfirm={async (shown) => {
+        // The figures on the sheet go with the leave; the API refuses it if leaving now does
+        // something else, and the sheet shows what it does now. Any other refusal leaves
+        // `refused`, and the sheet reads the figures again.
+        let outcome: LeaveAnswer = 'refused';
+        await run(async () => {
+          const res = await actions.giveUp.mutateAsync(shown);
+          outcome = 'leaveChanged' in res ? 'changed' : 'done';
+          return {};
+        });
+        return outcome;
+      }}
     />
   );
   const refunds = <RefundLines mine={mine} eventStatus={event.status} />;
+  // Passing an offer or leaving the waitlist: nothing is charged or given back, so no figures.
+  const leaveWaitlist = () =>
+    void run(async () => {
+      await actions.giveUp.mutateAsync(undefined);
+      return {};
+    });
 
   switch (kind) {
     case 'cancelled':
       // Only the refund: the event page already says the host cancelled.
       return <View style={styles.gap}>{refunds}</View>;
     case 'notHappening':
-      return <Status tone="wait">{t('pay.notHappening')}</Status>;
+      // While the payment is being checked, nothing is said about money yet.
+      return (
+        <Status tone="wait">
+          {t(mine.paymentChecking ? 'pay.notHappeningChecking' : 'pay.notHappening')}
+        </Status>
+      );
     case 'verify': {
       const action = mine.action!;
       return (
@@ -348,6 +390,7 @@ export function PaidPanel({
           {event.status === 'confirmed' && (
             <Text variant="small">{t('pay.offerChargeNow', { amount })}</Text>
           )}
+          {noticeLine}
           <Notice tone="danger" message={error} />
           {cannotPay ? (
             <WebHandoff url={webUrl} />
@@ -360,18 +403,12 @@ export function PaidPanel({
                 loading={busy}
                 disabled={!chosen}
                 label={t('pay.takeSpot')}
-                onPress={() =>
-                  void run(() => actions.commit.mutateAsync({ paymentMethodId: chosen, invite }))
-                }
+                // The offered spot is this person's (spots.open counts it): never the waitlist.
+                onPress={() => commitAs({ waitlist: false, amountCents })}
               />
             </>
           )}
-          <Button
-            tone="quiet"
-            label={t('pay.passOffer')}
-            disabled={busy}
-            onPress={() => void run(() => actions.giveUp.mutateAsync())}
-          />
+          <Button tone="quiet" label={t('pay.passOffer')} disabled={busy} onPress={leaveWaitlist} />
         </View>
       );
     case 'waitlisted':
@@ -388,7 +425,7 @@ export function PaidPanel({
             tone="quiet"
             label={t('pay.leaveWaitlist')}
             disabled={busy}
-            onPress={() => void run(() => actions.giveUp.mutateAsync())}
+            onPress={leaveWaitlist}
           />
         </View>
       );
@@ -396,8 +433,9 @@ export function PaidPanel({
     case 'commit': {
       const h = historyLines(mine);
       const history =
-        h.released || h.captureFailed || h.refund || h.refunded ? (
+        h.checking || h.released || h.captureFailed || h.refund || h.refunded ? (
           <View style={styles.gap}>
+            {h.checking && <Text variant="small">{t('pay.checking')}</Text>}
             {h.released && <Text variant="small">{t('pay.state_released')}</Text>}
             {h.captureFailed && <Text variant="small">{t('pay.state_capture_failed')}</Text>}
             {refunds}
@@ -415,7 +453,7 @@ export function PaidPanel({
             chargesNow={view.chargesNow}
             waitlist={view.waitlist}
           />
-          {reopened && <Text variant="smallStrong">{t('pay.spotOpened')}</Text>}
+          {noticeLine}
           <Notice tone="danger" message={error} />
           {cannotPay ? (
             <Text variant="small" tone="muted">
@@ -430,13 +468,7 @@ export function PaidPanel({
                 loading={busy}
                 disabled={!chosen}
                 label={view.waitlist ? t('pay.joinWaitlist') : t('pay.commitPaid', { amount })}
-                onPress={() =>
-                  void run(() =>
-                    view.waitlist
-                      ? joinFromCommit()
-                      : actions.commit.mutateAsync({ paymentMethodId: chosen, invite }),
-                  )
-                }
+                onPress={() => commitAs({ waitlist: view.waitlist, amountCents })}
               />
             </>
           )}
@@ -498,8 +530,11 @@ function GiveUp({
   >;
   busy: boolean;
   error: string | null;
-  onConfirm: () => void;
+  /** Gives the spot up with the figures shown, and says how the API answered. */
+  onConfirm: (shown: Schemas['CancelPreviewDto']) => Promise<LeaveAnswer>;
 }) {
+  // The API refused the leave because the figures changed: the new ones are on screen now.
+  const [changed, setChanged] = useState(false);
   // Opening the sheet fetches the preview again, so the refund shown is not an old one. The
   // confirm button waits for data stamped after the open: a fetch cancelled by a newer one
   // resolves early with no error, so only the data's own timestamp says it is fresh.
@@ -515,6 +550,7 @@ function GiveUp({
   // Opening, and trying again after a failure, both ask for the preview again.
   function open() {
     setOpenedAt(Date.now());
+    setChanged(false);
     void preview.refetch();
   }
   if (openedAt === null) return <Button tone="quiet" label={t('event.leave')} onPress={open} />;
@@ -530,6 +566,8 @@ function GiveUp({
           <Notice tone="danger" message={t('errors.generic')} />
           <Button tone="secondary" label={t('common.retry')} onPress={open} />
         </>
+      ) : copy.kind === 'checking' ? (
+        <Text variant="small">{t('pay.cancelChecking')}</Text>
       ) : copy.kind === 'free' || !data ? (
         <Text variant="small">{t('pay.cancelFree')}</Text>
       ) : (
@@ -542,7 +580,7 @@ function GiveUp({
                 })
               : t('pay.cancelNoRefund', { paid: money(data.paidCents) })}
           </Text>
-          {copy.refill && data.waitEndsAt && (
+          {'refill' in copy && copy.refill && data.waitEndsAt && (
             <Text variant="small" tone="muted">
               {t('pay.cancelRefill', {
                 when: shortDateTime(data.waitEndsAt),
@@ -552,14 +590,30 @@ function GiveUp({
           )}
         </>
       )}
+      {changed && (
+        <Text variant="smallStrong" accessibilityRole="alert">
+          {t('pay.leaveChanged')}
+        </Text>
+      )}
       <Notice tone="danger" message={error} />
       <View style={styles.row}>
         <Button
           tone="secondary"
           label={t('pay.cancelYes')}
           loading={busy}
-          disabled={loading || failed}
-          onPress={onConfirm}
+          disabled={loading || failed || !data}
+          onPress={() => {
+            if (!data) return;
+            void onConfirm(data).then((answer) => {
+              const next = afterLeave(answer, Date.now());
+              setChanged(next.changed);
+              if (next.reopenedAt !== null) {
+                // The old figures may not hold any more: Confirm waits for a fresh preview.
+                setOpenedAt(next.reopenedAt);
+                void preview.refetch();
+              }
+            });
+          }}
         />
         <Button tone="quiet" label={t('pay.keepSpot')} onPress={() => setOpenedAt(null)} />
       </View>

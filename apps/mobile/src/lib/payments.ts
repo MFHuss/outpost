@@ -4,8 +4,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from './api';
 import { config } from './config';
-import { cardMode } from './paid-state';
-import { keys } from './queries';
+import {
+  alreadyLeft,
+  cardMode,
+  expectedLeave,
+  joinChanged,
+  leaveChanged,
+  withLeaveChanged,
+  type Preview as ShownPreview,
+  type ShownJoin,
+  type ShownLeave,
+} from './paid-state';
+import { refreshEventChanged } from './queries';
 import { useSessionStatus } from './session';
 
 export type FakeCard = 'visa' | 'declined' | 'insufficient_funds' | 'authentication_required';
@@ -77,32 +87,52 @@ export function useCancelPreview(eventId: string, enabled: boolean) {
   });
 }
 
-/** Everything a payment change can alter: this event's panel, plans, explore, cards. */
+/**
+ * Everything a payment change can alter: this event's panel (spot, hold, waitlist
+ * offer, cancel preview), cards, and every list that shows the event. Also what a
+ * pull to refresh on a paid event page reloads.
+ */
+export function refreshPaidEvent(
+  qc: ReturnType<typeof useQueryClient>,
+  eventId: string,
+  slug: string,
+) {
+  return Promise.all([
+    refreshEventChanged(qc, slug),
+    qc.invalidateQueries({ queryKey: payKeys.mine(eventId) }),
+    qc.invalidateQueries({ queryKey: payKeys.preview(eventId) }),
+    qc.invalidateQueries({ queryKey: payKeys.cards }),
+  ]);
+}
+
 function useRefreshPaid(eventId: string, slug: string) {
   const qc = useQueryClient();
-  return () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: keys.event(slug) }),
-      qc.invalidateQueries({ queryKey: payKeys.mine(eventId) }),
-      qc.invalidateQueries({ queryKey: payKeys.preview(eventId) }),
-      qc.invalidateQueries({ queryKey: payKeys.cards }),
-      qc.invalidateQueries({ queryKey: keys.plans }),
-      qc.invalidateQueries({ queryKey: ['explore'] }),
-      qc.invalidateQueries({ queryKey: keys.unread }),
-    ]);
+  return () => refreshPaidEvent(qc, eventId, slug);
 }
 
 /** Commit, fix a card, finish 3-D Secure, or give the spot up. */
 export function usePaidActions(eventId: string, slug: string) {
+  const qc = useQueryClient();
   const refresh = useRefreshPaid(eventId, slug);
+  /**
+   * `shown` is what the button said. The API refuses the join (409 `join_changed`, nothing
+   * charged) when that is no longer true; that comes back as `changed`, not as an error.
+   */
   const commit = useMutation({
-    mutationFn: (v: { paymentMethodId?: string; invite?: string }) =>
-      unwrap(
-        api.POST('/v1/events/{id}/participation', {
-          params: { path: { id: eventId } },
-          body: v,
-        }),
-      ),
+    mutationFn: async (v: { paymentMethodId?: string; invite?: string; shown: ShownJoin }) => {
+      const res = await api.POST('/v1/events/{id}/participation', {
+        params: { path: { id: eventId } },
+        body: {
+          paymentMethodId: v.paymentMethodId,
+          invite: v.invite,
+          expectWaitlist: v.shown.waitlist,
+          expectedAmountCents: v.shown.amountCents,
+        },
+      });
+      const changed = joinChanged(res.error);
+      if (changed) return { changed };
+      return unwrap(Promise.resolve(res));
+    },
     onSettled: refresh,
   });
   const fix = useMutation({
@@ -115,9 +145,28 @@ export function usePaidActions(eventId: string, slug: string) {
       ),
     onSettled: refresh,
   });
+  /**
+   * `shown` is what the leave sheet said (the cancel preview). The API refuses the leave (409
+   * `leave_changed`, nothing changed) when leaving now does something else; the figures it sends
+   * become the sheet's, and that comes back as `leaveChanged`, not as an error. Leaving the
+   * waitlist sends none.
+   */
   const giveUp = useMutation({
-    mutationFn: () =>
-      unwrap(api.DELETE('/v1/events/{id}/participation', { params: { path: { id: eventId } } })),
+    mutationFn: async (shown?: ShownLeave) => {
+      const res = await api.DELETE('/v1/events/{id}/participation', {
+        params: { path: { id: eventId }, query: shown && expectedLeave(shown) },
+      });
+      const changed = leaveChanged(res.error);
+      if (changed) {
+        qc.setQueryData(payKeys.preview(eventId), (old: ShownPreview | undefined) =>
+          withLeaveChanged(old, changed),
+        );
+        return { leaveChanged: changed };
+      }
+      // A press whose answer was lost already gave the spot up: read again as after a leave.
+      if (alreadyLeft(res.error)) return {};
+      return unwrap(Promise.resolve(res));
+    },
     onSettled: refresh,
   });
   const readOutcome = useMutation({
@@ -179,6 +228,19 @@ export function usePayouts(enabled = true) {
   return useQuery({
     queryKey: payKeys.payouts,
     queryFn: () => unwrap(api.GET('/v1/me/payouts')),
+    enabled: signedIn && enabled,
+  });
+}
+
+/**
+ * One event's payouts (the manage screen). The API filters them, so the 100-row cap on the
+ * whole history cannot hide this event's. Always the viewer's own: empty for a co-host.
+ */
+export function useEventPayouts(eventId: string, enabled = true) {
+  const signedIn = useSignedIn();
+  return useQuery({
+    queryKey: [...payKeys.payouts, eventId],
+    queryFn: () => unwrap(api.GET('/v1/me/payouts', { params: { query: { eventId } } })),
     enabled: signedIn && enabled,
   });
 }

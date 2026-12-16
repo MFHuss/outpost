@@ -18,21 +18,24 @@ payments.md asks for a nightly job that compares the ledger with Stripe's balanc
   | payment / charge (source = charge) | `capture` | `platform_clearing` |
   | the same line's fee | `fee` | `stripe_fees` |
   | refund / payment_refund (source = refund) | `refund` | `platform_clearing` |
+  | refund_failure (a refund the bank returned; source = refund) | the `adjustment` that reversed it | `platform_clearing` |
   | transfer | `transfer` or `early_transfer` | `platform_clearing` |
   | transfer reversal (transfer_refund; source = the transfer) | `transfer_recovery` | `platform_clearing` |
 
-  Lines of other kinds (adjustments, disputes) are counted as "ignored" until the ledger tracks them.
+  Lines of other kinds (the provider's own adjustments, disputes) are counted as "ignored" until the ledger tracks them.
+
+  Some `adjustment` postings have no provider line, because no money moved there: debt netted between a host's events, credit carried to their next payout, and a failed refund that staff settled outside the app (`admin:settle-refund`, added 2026-12-16). They carry no `external_id`, so the comparison skips them.
 - **Three kinds of difference:** missing in the ledger, missing at the provider, and an amount that differs.
 - **Midnight.** Both sides are read with an hour of slack on each side of the window. An item counts only in the window its own timestamp falls in, but it can be matched against the other side's item just across the boundary. A capture that Stripe dates 23:59 and the ledger dates 00:01 is therefore not a difference.
 - **Results are kept.** Each run is upserted into `reconciliation_runs`, one row per window, holding totals and every difference. Re-running a window replaces its row. A job with `windowStart` and `windowEnd` in its payload re-checks a chosen window.
-- **The alert is a log line.** A mismatch is logged at error level with the fixed message `payments_reconciliation_mismatch`, and a failed run with `payments_reconciliation_failed`. A CloudWatch metric filter and alarm on those messages will page a person. That infra piece isn't built yet; it is listed in open-questions.
+- **The alert is a log line.** A mismatch is logged at error level with the fixed message `payments_reconciliation_mismatch`, and a failed run with `payments_reconciliation_failed`. A CloudWatch metric filter and alarm on each message tells a person (`infra/modules/environment/alarms.tf`; written, not deployed).
 - **The matching rules are a pure function** (`compare` in `reconciliation.ts`), unit tested without a database or provider. An e2e test runs a real window against the fake provider.
 
 ## Consequences
 
 - Every money movement the provider knows about and the ledger doesn't (or the reverse) shows up within a day.
 - The ledger must store the provider's id on every posting that moves money: the charge id for captures and fees, the refund id for refunds, and the transfer id for transfers. The payment code already does this.
-- Disputes and adjustments are not reconciled yet. They are counted, not matched. This table grows when dispute handling is built.
+- Disputes and the provider's own adjustments are not reconciled yet. They are counted, not matched. This table grows when dispute handling is built.
 - The fake provider's balance history follows the same rules, so the e2e tests exercise the matching.
 
 ## Alternatives

@@ -39,13 +39,16 @@ export function SpotsBar({
   spots,
   mode = 'free',
   closed = false,
+  waitlist,
 }: {
   spots: { taken: number; min: number; max: number };
   mode?: 'threshold' | 'free';
   /** No longer open to joining (over, called off, started): no "Full" or "N left" line. */
   closed?: boolean;
+  /** A full event offers a waitlist. Only paid events have one; defaults to threshold mode. */
+  waitlist?: boolean;
 }) {
-  const s = spotsStatus(spots, mode, closed);
+  const s = spotsStatus(spots, mode, closed, waitlist);
   const { tearing } = useTearOff();
   return (
     <View

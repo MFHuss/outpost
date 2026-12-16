@@ -6,7 +6,7 @@ import { StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { joinEventSchema } from '@outpost/validation';
-import { errorKey } from '@/lib/api';
+import { errorCode, errorKey } from '@/lib/api';
 import { setPendingPath } from '@/lib/auth';
 import { addToCalendar } from '@/lib/calendar';
 import type { JoinPanelState } from '@/lib/event-state';
@@ -39,6 +39,7 @@ export function JoinPanel({
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [calendarSaved, setCalendarSaved] = useState(false);
   const { setTearing } = useTearOff();
+  const returnPath = `/e/${event.slug}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`;
 
   // The Count me in moment: while the join is on its way, the next tab tears off the
   // flyer (spots-bar.tsx). If the join fails, the tab comes back.
@@ -53,7 +54,17 @@ export function JoinPanel({
     setError(null);
     // A light tap as the tab tears. Not every phone has haptics; that's fine.
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    join.mutate(parsed.data, { onError: (e) => setError(tDynamic(errorKey(e))) });
+    join.mutate(parsed.data, {
+      onError: (e) => {
+        // Signed in but not through onboarding yet: finish it, then come back here.
+        if (errorCode(e) === 'onboarding_required') {
+          setPendingPath(returnPath);
+          router.replace('/');
+          return;
+        }
+        setError(tDynamic(errorKey(e)));
+      },
+    });
   }
 
   function leaveNow() {
@@ -107,9 +118,7 @@ export function JoinPanel({
           block
           label={t('event.signInToJoin')}
           onPress={() => {
-            setPendingPath(
-              `/e/${event.slug}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`,
-            );
+            setPendingPath(returnPath);
             router.push('/sign-in');
           }}
         />
@@ -148,7 +157,10 @@ export function JoinPanel({
     case 'declined':
       return <Text tone="muted">{t('event.requestDeclined')}</Text>;
     case 'full':
-      return <Button size="lg" block disabled label={t('event.full')} />;
+      // Only paid events have a waitlist (their own panel offers it).
+      return (
+        <Button size="lg" block disabled label={t(event.price ? 'event.full' : 'event.fullFree')} />
+      );
     case 'join':
       return (
         <View style={styles.block}>

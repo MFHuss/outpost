@@ -220,6 +220,31 @@ export class StripePaymentProvider implements PaymentProvider {
     return this.paymentView(pi);
   }
 
+  /**
+   * Lists the customer's PaymentIntents from just before the row was written.
+   * The list endpoint, not search, whose index lags by design. UNVERIFIED: that
+   * the list already includes an intent made a moment ago; the engine asks a
+   * second time a day later (ADR 0048).
+   */
+  async findPayment(
+    customerId: string,
+    paymentId: string,
+    since: Date,
+  ): Promise<PaymentIntentResult | null> {
+    const found = await this.call(async () => {
+      const list = this.stripe.paymentIntents.list({
+        customer: customerId,
+        // Five minutes of slack for clocks that disagree.
+        created: { gte: Math.floor(since.getTime() / 1000) - 300 },
+        limit: 100,
+      });
+      for await (const pi of list) if (pi.metadata?.payment_id === paymentId) return pi.id;
+      return null;
+    });
+    // Read by id for the charge and the fee, which a list does not expand.
+    return found ? this.retrievePayment(found) : null;
+  }
+
   async capturePayment(id: string, idempotencyKey: string) {
     const pi = await this.call(() =>
       this.stripe.paymentIntents.capture(id, { expand: this.expand }, { idempotencyKey }),
@@ -249,6 +274,36 @@ export class StripePaymentProvider implements PaymentProvider {
       status: (r.status ?? 'pending') as RefundResult['status'],
       amountCents: r.amount,
     };
+  }
+
+  async retrieveRefund(id: string): Promise<RefundResult> {
+    const r = await this.call(() => this.stripe.refunds.retrieve(id));
+    return {
+      id: r.id,
+      status: (r.status ?? 'pending') as RefundResult['status'],
+      amountCents: r.amount,
+    };
+  }
+
+  /**
+   * Lists the payment's refunds (a payment has a handful at most) and matches
+   * our row id in the metadata. UNVERIFIED: that the list already includes a
+   * refund made a moment ago; staff only settle a refund whose last call is
+   * more than `REFUND_RETRY_MS` old.
+   */
+  async findRefund(paymentIntentId: string, refundId: string): Promise<RefundResult | null> {
+    return this.call(async () => {
+      const list = this.stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 });
+      for await (const r of list) {
+        if (r.metadata?.refund_id !== refundId) continue;
+        return {
+          id: r.id,
+          status: (r.status ?? 'pending') as RefundResult['status'],
+          amountCents: r.amount,
+        };
+      }
+      return null;
+    });
   }
 
   private accountView(a: Stripe.Account): ConnectedAccount {

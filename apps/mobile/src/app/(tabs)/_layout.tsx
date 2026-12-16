@@ -8,16 +8,19 @@ import {
   UserCircle,
   type IconProps,
 } from 'phosphor-react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, type ComponentType } from 'react';
-import { StyleSheet, View, type ColorValue } from 'react-native';
+import { AppState, StyleSheet, View, type ColorValue } from 'react-native';
 import { t } from '@outpost/i18n';
 import { BellButton } from '@/components/bell-button';
+import { Button } from '@/components/button';
 import { ErrorState } from '@/components/states';
 import { SuspendedScreen } from '@/components/suspended-screen';
 import { Wordmark } from '@/components/wordmark';
 import { errorCode } from '@/lib/api';
-import { takePendingPath } from '@/lib/auth';
+import { signOutOffline, takePendingPath } from '@/lib/auth';
 import { meErrorScreen } from '@/lib/me-error';
+import { registerIfNotYet, registerIfPermitted } from '@/lib/push';
 import { useMe } from '@/lib/queries';
 import { clearSession } from '@/lib/session';
 import { colors, fonts, space } from '@/lib/theme';
@@ -52,6 +55,7 @@ function BellHeaderRight() {
  */
 export default function TabsLayout() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const me = useMe();
   const active = me.data?.status === 'active' && !!me.data.profile;
   const conflict = errorCode(me.error) === 'email_in_use_other_method';
@@ -61,6 +65,18 @@ export default function TabsLayout() {
     void clearSession().then(() => router.replace('/welcome?signIn=conflict'));
   }, [conflict, router]);
 
+  // Push registration waits until the person is active: the API refuses it during
+  // onboarding. Coming back to the foreground covers permission given in the phone's
+  // settings, and an earlier attempt that did not go through.
+  useEffect(() => {
+    if (!active) return;
+    void registerIfPermitted().catch(() => {});
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void registerIfNotYet().catch(() => {});
+    });
+    return () => sub.remove();
+  }, [active]);
+
   // A link opened before sign-in (an event page) continues once the person is in.
   useEffect(() => {
     if (!active) return;
@@ -69,8 +85,8 @@ export default function TabsLayout() {
   }, [active, router]);
 
   if (me.isPending || conflict) return <View style={styles.fill} />;
-  if (me.isError) {
-    const screen = meErrorScreen(errorCode(me.error));
+  const screen = me.isError ? meErrorScreen(errorCode(me.error), !!me.data) : 'keep';
+  if (screen !== 'keep') {
     if (screen === 'none') return <View style={styles.fill} />;
     if (screen === 'suspended') {
       return (
@@ -82,9 +98,15 @@ export default function TabsLayout() {
     return (
       <View style={[styles.fill, styles.center]}>
         <ErrorState onRetry={() => me.refetch()} />
+        <Button
+          tone="secondary"
+          label={t('home.signOut')}
+          onPress={() => void signOutOffline(queryClient)}
+        />
       </View>
     );
   }
+  if (!me.data) return <View style={styles.fill} />;
   if (me.data.status === 'pending_onboarding') return <Redirect href="/onboarding/age" />;
   if (!me.data.profile) return <Redirect href="/onboarding/profile" />;
 
@@ -137,7 +159,7 @@ export default function TabsLayout() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.canvas },
-  center: { justifyContent: 'center', padding: space[5] },
+  center: { justifyContent: 'center', padding: space[5], gap: space[4] },
   headerLeft: { paddingLeft: space[4] },
   headerRight: { paddingRight: space[2] },
 });

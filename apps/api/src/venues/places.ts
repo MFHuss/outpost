@@ -1,6 +1,7 @@
 // Venue search behind one interface (the Taggr lesson: plugins go behind an
 // interface plus a registry). Google Places in deployed environments; the
 // venues already in our database everywhere else.
+import { singleLine } from '@outpost/validation';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
 export interface PlaceCandidate {
@@ -70,10 +71,14 @@ export class GooglePlacesProvider implements PlacesProvider {
 
   private toCandidate(p: GooglePlace): PlaceCandidate | null {
     if (!p.location || !p.displayName) return null;
+    // Names come from whoever edited the map listing: the same direction and
+    // control characters are dropped as from text people type here (#103).
+    const name = singleLine(p.displayName.text).trim();
+    if (!name) return null;
     return {
       placeId: p.id,
-      name: p.displayName.text,
-      address: p.formattedAddress ?? '',
+      name,
+      address: singleLine(p.formattedAddress ?? '').trim(),
       lat: p.location.latitude,
       lng: p.location.longitude,
     };

@@ -3,6 +3,7 @@ import { PinoLogger } from 'nestjs-pino';
 import type { IncomingMessage } from 'node:http';
 import pino from 'pino';
 import type { Env } from '../config/env.js';
+import { clientAddress, VISITOR_HEADER, type ClientRequest } from './client-address.js';
 
 /**
  * Shared logging rules for the API and the worker (SOC-APP-08, SOC-APP-09).
@@ -44,6 +45,19 @@ export const SECURITY_EVENTS = {
   dataExported: 'data.exported',
   /** A host set, changed or cleared an event's group chat link (ADR 0047). */
   chatLinkChanged: 'event.chat_link_changed',
+  /** A venue answered or withdrew through its signed link (ADR 0049). */
+  vendorBookingAnswered: 'vendor.booking_answered',
+  /** A venue link was refused: unknown, changed, too late or closed. */
+  vendorLinkRefused: 'vendor.link_refused',
+  /** A venue flagged a request (not us, not OK, stop emails). */
+  vendorFlagged: 'vendor.flagged',
+  /** Staff set or changed a venue's contact address (never logged itself). */
+  vendorContactChanged: 'vendor.contact_changed',
+  /**
+   * Someone other than staff took a recap photo down (ADR 0050): its uploader or a
+   * host (with their id), or a person in it (never their id).
+   */
+  recapRemoved: 'recap.removed',
 } as const;
 
 export type SecurityEventName = (typeof SECURITY_EVENTS)[keyof typeof SECURITY_EVENTS];
@@ -59,6 +73,11 @@ export const SECURITY_EVENT_LEVEL: Record<SecurityEventName, 'info' | 'warn'> = 
   'account.deleted': 'info',
   'data.exported': 'info',
   'event.chat_link_changed': 'info',
+  'vendor.booking_answered': 'info',
+  'vendor.link_refused': 'warn',
+  'vendor.flagged': 'warn',
+  'vendor.contact_changed': 'info',
+  'recap.removed': 'info',
 };
 
 /** Fields allowed on a security event: identifiers and routes only, never contact details. */
@@ -74,6 +93,8 @@ export interface SecurityEventFields {
   /** A chat link's registry key and host name, never the link itself (it is an invite). */
   linkType?: string;
   linkHost?: string;
+  vendorId?: string;
+  bookingId?: string;
 }
 
 interface LevelLogger {
@@ -124,6 +145,8 @@ const PERSONAL_KEYS = ['email', 'dateOfBirth', 'address', 'token', 'invite', 'pa
 export const REDACT_PATHS: string[] = [
   'req.headers.authorization',
   'req.headers.cookie',
+  // The visitor's address and its HMAC (ADR 0058); `clientIp` already says who.
+  `req.headers["${VISITOR_HEADER}"]`,
   'res.headers["set-cookie"]',
   'req.body',
   ...PERSONAL_KEYS.flatMap((key) => [key, `*.${key}`, `*.*.${key}`, `*.*.*.${key}`]),
@@ -332,13 +355,16 @@ export function serializeErr(err: unknown, depth = 0): unknown {
 
 /**
  * Request log level. 5xx is error; 4xx is the caller's mistake and is warn;
- * an unhandled error on a response that was not a 4xx is error.
+ * an unhandled error on a response that was not a 4xx is error. A 503 from a
+ * feature that is off on purpose (`FeatureOffFilter`) is warn, so it does not
+ * set off the error alarm.
  */
 export function requestLogLevel(
   _req: unknown,
-  res: { statusCode: number },
+  res: { statusCode: number; locals?: Record<string, unknown> },
   err?: Error,
 ): 'error' | 'warn' | 'info' {
+  if (res.statusCode === 503 && res.locals?.['featureOff'] === true) return 'warn';
   if (res.statusCode >= 500) return 'error';
   if (res.statusCode >= 400) return 'warn';
   if (err) return 'error';
@@ -360,10 +386,15 @@ export function pinoHttpOptions(env: Pick<Env, 'LOG_LEVEL'>, prettyLogs: boolean
       log: (object: Record<string, unknown>) => scrubPersonal(object) as Record<string, unknown>,
     },
     // The caller's address, for security investigations (failed sign-ins,
-    // refused staff actions). `req.ip` honours the trusted proxy hops, so behind
-    // the load balancer it is the caller, not the balancer. The standard
-    // `remoteAddress` and `remotePort` fields are not logged.
-    customProps: (req: IncomingMessage & { ip?: string }) => ({ clientIp: req.ip }),
+    // refused staff actions). The same answer the rate limits use
+    // (`clientAddress`, ADR 0058): the visitor behind the web server when it
+    // signed the address, else `req.ip`, which honours the trusted proxy hops.
+    // `clientIpVia: 'web'` marks the first case. The standard `remoteAddress`
+    // and `remotePort` fields are not logged.
+    customProps: (req: IncomingMessage & ClientRequest) => {
+      const { address, viaWebServer } = clientAddress(req);
+      return viaWebServer ? { clientIp: address, clientIpVia: 'web' } : { clientIp: address };
+    },
     serializers: { req: serializeReq, err: serializeErr },
     customLogLevel: requestLogLevel,
     transport: prettyLogs ? { target: 'pino-pretty' } : undefined,

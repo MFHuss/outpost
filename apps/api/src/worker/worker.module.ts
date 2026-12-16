@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
+import { RecapsCoreModule } from '../recaps/recaps.module.js';
 import { Logger, LoggerModule } from 'nestjs-pino';
 import { ConfigModule } from '../config/config.module.js';
-import { pinoHttpOptions } from '../common/logging.js';
+import { pinoHttpOptions, SecurityEventsModule } from '../common/logging.js';
+import { ExportBuilder } from '../data-rights/export-builder.js';
+import { createExportStorage, EXPORT_STORAGE } from '../data-rights/export-storage.js';
 import { ENV, loadEnv, type Env } from '../config/env.js';
 import { EventsModule } from '../events/events.module.js';
 import { PrivatePlacesModule } from '../events/private-place.js';
@@ -41,6 +44,9 @@ import { PaymentWebhooks } from '../payments/payment-webhooks.js';
 import { PaymentsWorker } from '../payments/payments-worker.js';
 import { Reconciliation } from '../payments/reconciliation.js';
 import { TransferSweeper } from '../payments/transfer-sweeper.js';
+import { VendorsCoreModule } from '../vendors/vendors-core.module.js';
+import { VendorSweeper } from '../vendors/vendor-sweeper.js';
+import { VendorsWorker } from '../vendors/vendors-worker.js';
 
 const env = loadEnv();
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
@@ -86,9 +92,17 @@ export function usesSqs(env: Env): boolean {
     EventsModule,
     PrivatePlacesModule,
     PaymentsCoreModule,
+    VendorsCoreModule,
+    RecapsCoreModule,
+    // The data export emits `data.exported` (ADR 0051); global once imported.
+    SecurityEventsModule,
   ],
   providers: [
     Housekeeping,
+    ExportBuilder,
+    { provide: EXPORT_STORAGE, inject: [ENV], useFactory: (env: Env) => createExportStorage(env) },
+    VendorsWorker,
+    VendorSweeper,
     WebhookProcessor,
     PaymentWebhooks,
     PaymentsWorker,

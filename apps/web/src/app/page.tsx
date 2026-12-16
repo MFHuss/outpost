@@ -1,3 +1,4 @@
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { FormError } from '@/components/fields';
@@ -5,6 +6,8 @@ import { LegalLinks } from '@/components/legal-links';
 import { LinkButton } from '@/components/link-button';
 import { Wordmark } from '@/components/wordmark';
 import { hasSession } from '@/lib/api';
+import { env } from '@/lib/env';
+import { cookieNames } from '@/lib/session';
 
 /** Screen 1.1. */
 export default async function WelcomePage({
@@ -12,12 +15,16 @@ export default async function WelcomePage({
 }: {
   searchParams: Promise<{ signIn?: string }>;
 }) {
-  if (await hasSession()) redirect('/onboarding');
   const { signIn } = await searchParams;
+  // Anyone with a working session goes on.
+  if (await hasSession()) redirect('/onboarding');
+  // /auth/conflict leaves the reason in a cookie: it returns through Cognito's /logout,
+  // which can only come back to this page's bare address.
+  const conflict = (await cookies()).has(cookieNames(env().APP_URL).conflict);
   const error =
     signIn === 'failed'
       ? t('signIn.failed')
-      : signIn === 'conflict'
+      : conflict
         ? t('errors.emailInUseOtherMethod')
         : undefined;
 

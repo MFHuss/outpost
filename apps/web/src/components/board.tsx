@@ -94,16 +94,29 @@ export function SectionHeading({
  * A photo pinned to the board as a polaroid: a paper margin, a tilt chosen from
  * `pinKey`, and tape. Photos count as cards, so they may tilt (ADR 0028).
  */
+const ASPECTS = {
+  wide: 'aspect-[16/9]',
+  square: 'aspect-square',
+};
+
 export function Polaroid({
   src,
   pinKey,
   caption,
   className = '',
+  alt = '',
+  aspect = 'wide',
+  onError,
 }: {
   src: string;
   pinKey: string;
   caption?: ReactNode;
   className?: string;
+  /** Empty (decorative) unless the photo says something the page doesn't. */
+  alt?: string;
+  aspect?: keyof typeof ASPECTS;
+  /** A signed link that ran out, for instance (event recaps). */
+  onError?: () => void;
 }) {
   const pin = pinning(pinKey);
   return (
@@ -111,8 +124,14 @@ export function Polaroid({
       className={`relative rounded-sm bg-surface p-2.5 pb-3 shadow-card ${pin.tilt} ${className}`}
     >
       <Fastener tape />
-      {/* eslint-disable-next-line @next/next/no-img-element -- our CDN, already resized */}
-      <img src={src} alt="" className="aspect-[16/9] w-full bg-surface-muted object-cover" />
+      {/* eslint-disable-next-line @next/next/no-img-element -- our CDN or a signed private link, already resized; never through the image optimizer */}
+      <img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={onError}
+        className={`${ASPECTS[aspect]} w-full bg-surface-muted object-cover`}
+      />
       {caption && (
         <figcaption className="px-1 pt-2 font-heading text-lg text-text">{caption}</figcaption>
       )}

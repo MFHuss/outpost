@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   followedCommunities,
   friendsLine,
+  goQuietlyOn,
   markInvited,
   memberActions,
   memberDetail,
@@ -12,6 +13,18 @@ import {
 } from './social';
 
 const person = (name: string) => ({ displayName: name, username: name.toLowerCase() });
+
+describe('goQuietlyOn', () => {
+  it("follows the event's value when it changes (an old cache, then a refetch)", () => {
+    expect(goQuietlyOn('friends', undefined)).toBe(false);
+    expect(goQuietlyOn('quiet', undefined)).toBe(true);
+  });
+
+  it('shows the value being saved until the save and refetch finish', () => {
+    expect(goQuietlyOn('friends', { visibility: 'quiet' })).toBe(true);
+    expect(goQuietlyOn('quiet', { visibility: 'friends' })).toBe(false);
+  });
+});
 
 describe('untilFor', () => {
   // Wednesday 2026-12-09, 3 p.m. on the device clock.

@@ -36,7 +36,14 @@ ENVIRONMENT="${1:?usage: restore-drill.sh <dev|staging|prod>}"
 case "$ENVIRONMENT" in dev | staging | prod) ;; *) echo "unknown environment: $ENVIRONMENT" >&2; exit 2 ;; esac
 
 SOURCE="outpost-$ENVIRONMENT"
-DRILL="$SOURCE-drill-$(date -u +%Y%m%d%H%M)"
+# DRILL_INSTANCE lets the workflow name the copy after its run, so a cleanup
+# step can delete exactly that copy if the job is cancelled before this
+# script's own delete runs. By default the name carries the start time.
+DRILL="${DRILL_INSTANCE:-$SOURCE-drill-$(date -u +%Y%m%d%H%M)}"
+if [[ ! $DRILL =~ ^$SOURCE-drill-[a-z0-9-]+$ ]] || [ ${#DRILL} -gt 63 ]; then
+  echo "DRILL_INSTANCE must look like $SOURCE-drill-<letters, digits, hyphens> (63 characters at most): $DRILL" >&2
+  exit 2
+fi
 OUT_DIR="${OUT_DIR:-restore-drill-out}"
 CREDENTIAL_SECONDS="${CREDENTIAL_SECONDS:-7200}"
 MAX_WAIT_SECONDS="${MAX_WAIT_SECONDS:-5400}"

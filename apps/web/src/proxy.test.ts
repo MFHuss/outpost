@@ -53,6 +53,17 @@ describe('security headers', () => {
     expect(nonceOf(second.headers.get('content-security-policy'))).not.toBe(nonce);
   });
 
+  it("lets only the mobile app's sign-out page post on to the app's scheme", async () => {
+    const formAction = async (path: string) =>
+      /form-action ([^;]*)/.exec(
+        (await proxy(request(path))).headers.get('content-security-policy') ?? '',
+      )?.[1];
+    expect(await formAction('/auth/app-sign-out')).toContain('outpost:');
+    for (const path of ['/', '/auth/sign-out', '/auth/app-sign-out/x', '/you'])
+      expect(await formAction(path)).not.toContain('outpost:');
+    expect(await formAction('/')).toContain('https://auth.outpost.example');
+  });
+
   it('sends no HSTS over http', async () => {
     vi.stubEnv('APP_URL', 'http://localhost:3000');
     const response = await proxy(request('/explore'));
@@ -78,6 +89,20 @@ describe('sessions', () => {
     const response = await proxy(request('/home'));
     expect(response.status).toBe(303);
     expect(response.headers.get('location')).toBe(`${APP}/`);
+  });
+
+  it('remembers where they were going, in the cookie and not the URL', async () => {
+    const response = await proxy(request('/you/settings/payouts?return=1'));
+    expect(response.headers.get('location')).toBe(`${APP}/`);
+    expect(setCookies(response).join('\n')).toMatch(
+      /__Host-op_next=%2Fyou%2Fsettings%2Fpayouts%3Freturn%3D1;[^\n]*HttpOnly/i,
+    );
+  });
+
+  it('does not take a prefetch as somewhere to go back to', async () => {
+    const response = await proxy(request('/you', {}, { 'next-router-prefetch': '1' }));
+    expect(response.status).toBe(303);
+    expect(setCookies(response).join('\n')).not.toMatch(/op_next/);
   });
 
   it('ignores the old cookie names', async () => {
@@ -112,6 +137,23 @@ describe('sessions', () => {
     }
   });
 
+  it('lets a server action post through when the session ended, instead of a redirect', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+    const post = (headers: Record<string, string>) =>
+      proxy(
+        new NextRequest(new URL('/create', APP), {
+          method: 'POST',
+          headers: { ...headers, cookie: `__Host-op_id=${fakeJwt(-10)}; __Host-op_rt=revoked` },
+        }),
+      );
+    const action = await post({ 'next-action': 'abc' });
+    expect(action.status).toBe(200);
+    // The dead session is cleared, so the action's own call to the API is refused.
+    expect(setCookies(action).find((c) => c.startsWith('__Host-op_rt=;'))).toMatch(/Max-Age=0/i);
+    // A page request still goes to the welcome page.
+    expect((await post({})).status).toBe(303);
+  });
+
   it('redirects but keeps the refresh token when Cognito is unreachable', async () => {
     vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
     const response = await proxy(
@@ -134,12 +176,102 @@ describe('sessions', () => {
     expect(response.status).toBe(303);
   });
 
-  it('never refreshes on public pages', async () => {
+  it('never refreshes on public pages for a visitor with no refresh token', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    const response = await proxy(request('/explore', { '__Host-op_rt': 'rt' }));
+    const response = await proxy(request('/explore', { '__Host-op_id': fakeJwt(-10) }));
     expect(response.status).toBe(200);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(['/auth/sign-out', '/auth/callback', '/auth/conflict'])(
+    'leaves %s to set and clear the session itself',
+    async (path) => {
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      await proxy(request(path, { '__Host-op_rt': 'rt' }));
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not refresh a fresh token on a public page', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const response = await proxy(
+      request('/e/pancakes-k3m9qa', { '__Host-op_id': fakeJwt(3600), '__Host-op_rt': 'rt' }),
+    );
+    expect(response.status).toBe(200);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(['/e/pancakes-k3m9qa', '/explore', '/c/bow-river-runners', '/api/venues'])(
+    'refreshes a signed-in person on %s, without redirecting',
+    async (path) => {
+      const fresh = fakeJwt(3600);
+      vi.stubGlobal('fetch', async () => Response.json({ id_token: fresh }));
+      // The ID token cookie expires with the token, so after an hour it is gone.
+      const response = await proxy(request(path, { '__Host-op_rt': 'rt' }));
+      expect(response.status).toBe(200);
+      expect(response.headers.get('x-middleware-request-cookie')).toContain(fresh);
+      expect(setCookies(response).join('\n')).toMatch(/__Host-op_id=.*Secure/i);
+    },
+  );
+
+  it('carries on as a visitor on a public page when Cognito refuses, and ends the session', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+    const response = await proxy(
+      request('/e/pancakes-k3m9qa', { '__Host-op_id': fakeJwt(-10), '__Host-op_rt': 'revoked' }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-middleware-request-cookie') ?? '').not.toContain('op_rt');
+    const cleared = setCookies(response);
+    expect(cleared.find((c) => c.startsWith('__Host-op_rt=;'))).toMatch(/Max-Age=0/i);
+  });
+
+  it('treats a 429 from Cognito like an outage and keeps the session', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'slow_down' }, { status: 429 }));
+    const page = await proxy(request('/explore', { '__Host-op_rt': 'rt' }));
+    expect(page.status).toBe(200);
+    expect(setCookies(page).join('\n')).not.toContain('__Host-op_rt');
+    const home = await proxy(
+      request('/home', { '__Host-op_id': fakeJwt(-10), '__Host-op_rt': 'rt' }),
+    );
+    expect(home.status).toBe(303);
+    expect(setCookies(home).join('\n')).not.toContain('__Host-op_rt');
+  });
+
+  it.each([
+    '/.well-known/apple-app-site-association',
+    '/e/pancakes-k3m9qa/opengraph-image',
+    // The venue's answer page answers as the link, never as a session (ADR 0049).
+    `/venue/answer/${'k'.repeat(43)}`,
+    `/venue/answer/${'k'.repeat(43)}/submit`,
+  ])('does not refresh on %s', async (path) => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const response = await proxy(request(path, { '__Host-op_rt': 'rt' }));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(setCookies(response)).toEqual([]);
+  });
+
+  it('marks every response that sets or clears session cookies private and no-store', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ id_token: fakeJwt(3600) }));
+    const refreshed = await proxy(request('/explore', { '__Host-op_rt': 'rt' }));
+    expect(refreshed.headers.get('cache-control')).toBe('private, no-store');
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+    const cleared = await proxy(request('/explore', { '__Host-op_rt': 'revoked' }));
+    expect(cleared.headers.get('cache-control')).toBe('private, no-store');
+    const ended = await proxy(request('/home', { '__Host-op_rt': 'revoked' }));
+    expect(ended.headers.get('cache-control')).toBe('private, no-store');
+    const plain = await proxy(request('/explore'));
+    expect(plain.headers.get('cache-control')).toBeNull();
+  });
+
+  it('carries on and keeps the refresh token on a public page when Cognito is unreachable', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+    const response = await proxy(request('/explore', { '__Host-op_rt': 'rt' }));
+    expect(response.status).toBe(200);
+    expect(setCookies(response).join('\n')).not.toContain('__Host-op_rt');
   });
 });
 
@@ -235,6 +367,7 @@ describe('staff console idle timeout', () => {
     const where = async (path: string) => (await proxy(request(path, old))).headers.get('location');
     expect(await where('/admin?tab=people')).toBe(`${APP}/admin/sign-in-again?tab=people`);
     expect(await where('/admin?tab=tags')).toBe(`${APP}/admin/sign-in-again?tab=tags`);
+    expect(await where('/admin?tab=actioned')).toBe(`${APP}/admin/sign-in-again?tab=actioned`);
     for (const tab of ['https://evil.example', '//evil.example', 'reports', '../x', 'people%0d']) {
       expect(await where(`/admin?tab=${encodeURIComponent(tab)}`)).toBe(
         `${APP}/admin/sign-in-again`,

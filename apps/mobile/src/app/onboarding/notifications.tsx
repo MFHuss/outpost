@@ -8,7 +8,7 @@ import { Notice } from '@/components/notice';
 import { OnboardingShell } from '@/components/onboarding-shell';
 import { takePendingPath } from '@/lib/auth';
 import { keys } from '@/lib/queries';
-import { permissionState, requestAndRegister } from '@/lib/push';
+import { permissionState, registerIfNotYet, requestAndRegister } from '@/lib/push';
 import { colors, radius, space } from '@/lib/theme';
 import { t } from '@outpost/i18n';
 
@@ -21,6 +21,9 @@ export default function NotificationsStep() {
 
   const finish = useCallback(async () => {
     await qc.invalidateQueries({ queryKey: keys.me });
+    // Onboarding is done, so the API now takes the push token. A saved event link
+    // below opens without the tabs, so register here too.
+    void registerIfNotYet().catch(() => {});
     router.replace((takePendingPath() ?? '/') as never);
   }, [qc, router]);
 

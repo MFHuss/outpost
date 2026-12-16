@@ -23,7 +23,20 @@ export function cookieNames(appUrl: string) {
     nextPath: `${prefix}op_next`,
     /** Last use of the staff console, for its idle timeout (ADR 0054). */
     staffSeen: `${prefix}op_staff_seen`,
+    /**
+     * The last sign-in was refused as "email used with another method" (E013): the welcome
+     * page says so, and the next sign-in asks Cognito for a new login. Cleared by a finished
+     * sign-in, so a cancelled one keeps it, like mobile's logoutOwed.
+     */
+    conflict: `${prefix}op_conflict`,
   };
+}
+
+/** How long the sign-in method conflict is remembered: one more sign-in attempt. */
+const CONFLICT_SECONDS = 10 * 60;
+
+export function conflictCookie(appUrl: string): SessionCookie {
+  return sessionCookie(cookieNames(appUrl).conflict, '1', CONFLICT_SECONDS, appUrl);
 }
 
 /** The sign-in state cookie is only ever sent here. */
@@ -46,6 +59,15 @@ export function safeNextPath(value: string | null | undefined): string | null {
   // could turn a path into another host.
   if (value.includes('\\') || [...value].some((c) => c.charCodeAt(0) < 32)) return null;
   return value.slice(0, 500);
+}
+
+/**
+ * The way back to an event page, invite token included: without it an invite-only event is a
+ * 404 for someone who is not on it yet. It only ever travels in the httpOnly op_next cookie or a
+ * form body, never in a URL we build, so it stays out of request logs and Referer headers.
+ */
+export function eventReturnPath(slug: string, invite?: string | null): string {
+  return `/e/${encodeURIComponent(slug)}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`;
 }
 
 export interface SessionCookie {
@@ -93,6 +115,14 @@ export function expiredSessionCookies(appUrl: string): SessionCookie[] {
   return [names.idToken, names.accessToken, names.refreshToken, names.staffSeen].map((name) =>
     expiredCookie(name, appUrl),
   );
+}
+
+/**
+ * Signing out on purpose: the session plus the post-sign-up destination, so the
+ * next person on this browser doesn't land on the page the last one came from.
+ */
+export function signedOutCookies(appUrl: string): SessionCookie[] {
+  return [...expiredSessionCookies(appUrl), expiredCookie(cookieNames(appUrl).nextPath, appUrl)];
 }
 
 /** Seconds until the token's `exp`, read without verification (the API verifies). */
@@ -144,10 +174,23 @@ export function bearerToken(
   return jar.get(apiTokenUse === 'access' ? names.accessToken : names.idToken)?.value;
 }
 
-export function nextPathCookie(path: string, appUrl: string): SessionCookie {
-  return sessionCookie(cookieNames(appUrl).nextPath, path, 60 * 60, appUrl);
+/** One sign-in attempt: past this the state cookie is gone and the callback fails anyway. */
+const SIGN_IN_SECONDS = 10 * 60;
+
+/**
+ * The page to come back to after signing in (OQ-31). While nobody is signed in it lasts as long
+ * as one sign-in attempt, so on a shared computer the next person can't inherit it from someone
+ * who gave up. Once signed in (`'signed-in'`), it lasts an hour, for onboarding.
+ */
+export function nextPathCookie(
+  path: string,
+  appUrl: string,
+  phase: 'signing-in' | 'signed-in' = 'signing-in',
+): SessionCookie {
+  const maxAge = phase === 'signed-in' ? 60 * 60 : SIGN_IN_SECONDS;
+  return sessionCookie(cookieNames(appUrl).nextPath, path, maxAge, appUrl);
 }
 
 export function oauthStateCookie(name: string, value: string, appUrl: string): SessionCookie {
-  return sessionCookie(name, value, 10 * 60, appUrl, OAUTH_COOKIE_PATH);
+  return sessionCookie(name, value, SIGN_IN_SECONDS, appUrl, OAUTH_COOKIE_PATH);
 }

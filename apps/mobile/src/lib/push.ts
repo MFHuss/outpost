@@ -6,8 +6,14 @@ import { Platform } from 'react-native';
 import { registerPushToken, unregisterPushToken } from './api';
 import { config } from './config';
 import { logWarning } from './log';
-import { tokenRemoved, unregisterWithRetry, type PushTokenResult } from './push-unregister';
+import {
+  tokenRegistered,
+  tokenRemoved,
+  unregisterWithRetry,
+  type PushTokenResult,
+} from './push-unregister';
 import { deleteSecure, readSecure, writeSecure } from './secure-store';
+import { sessionMark, sessionStillCurrent } from './session';
 import { t } from '@outpost/i18n';
 
 export type PermissionState = 'granted' | 'denied' | 'undetermined';
@@ -41,8 +47,38 @@ export async function permissionState(): Promise<PermissionState> {
   return status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
 }
 
-/** Gets the Expo push token and sends it to the API. Assumes permission is granted. */
+// Registrations under way, and the session that is being signed out. While that session is
+// the current one, no new registration starts (see unregisterThisDevice).
+const running = new Set<Promise<unknown>>();
+let stoppedFor: number | null = null;
+
+/** Gets the Expo push token and sends it to the API, unless a sign-out has begun. */
 async function register(): Promise<PushSetup> {
+  if (stoppedFor !== null && sessionMark() === stoppedFor) {
+    return { status: 'skipped', reason: 'Signing out.' };
+  }
+  const attempt = doRegister();
+  running.add(attempt);
+  try {
+    return await attempt;
+  } finally {
+    running.delete(attempt);
+  }
+}
+
+/** Waits for registrations under way, but never longer than `limitMs`. */
+async function settleRegistrations(limitMs: number): Promise<void> {
+  if (running.size === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limitMs);
+  });
+  await Promise.race([Promise.allSettled([...running]), limit]);
+  clearTimeout(timer);
+}
+
+/** Gets the Expo push token and sends it to the API. Assumes permission is granted. */
+async function doRegister(): Promise<PushSetup> {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') {
     return { status: 'skipped', reason: 'Push is only set up for iOS and Android.' };
   }
@@ -53,6 +89,8 @@ async function register(): Promise<PushSetup> {
         'No EAS project ID (set EAS_PROJECT_ID after `eas init`), so there is no Expo push token.',
     };
   }
+  // Sign-out can finish while this runs; stop if the session it began under has ended.
+  const mark = sessionMark();
   let token: string;
   try {
     token = (await Notifications.getExpoPushTokenAsync({ projectId: config.easProjectId })).data;
@@ -60,11 +98,15 @@ async function register(): Promise<PushSetup> {
     // Expo Go on Android has no remote push since SDK 53; simulators may have none either.
     return { status: 'skipped', reason: 'Could not get a push token.', error: e };
   }
+  if (!sessionStillCurrent(mark)) return { status: 'skipped', reason: 'The session ended.' };
   const result = await registerPushToken(token, Platform.OS);
   if (result === 'unavailable') {
     return { status: 'skipped', reason: 'The API has no /v1/me/push-tokens endpoint yet.' };
   }
-  if (result === 'failed') return { status: 'skipped', reason: 'The API refused the push token.' };
+  if (!tokenRegistered(result)) {
+    return { status: 'skipped', reason: `The API did not take the push token (${result}).` };
+  }
+  if (!sessionStillCurrent(mark)) return { status: 'skipped', reason: 'The session ended.' };
   await writeSecure(TOKEN_KEY, token);
   return { status: 'registered' };
 }
@@ -77,11 +119,28 @@ export async function requestAndRegister(): Promise<PushSetup> {
   return logged(await register());
 }
 
-/** At startup when signed in: tokens can change, so re-send it if permission was given before. */
+/** True when this phone's push token was taken by the API (and not removed since). */
+export async function isRegistered(): Promise<boolean> {
+  return !!(await readSecure(TOKEN_KEY).catch(() => null));
+}
+
+/**
+ * Once the person is active, and each time the app comes back to the foreground:
+ * tokens can change, and permission may have been given in the phone's settings.
+ */
 export async function registerIfPermitted(): Promise<void> {
   if ((await permissionState()) !== 'granted') return;
   await ensureAndroidChannel();
   logged(await register());
+}
+
+/**
+ * On coming back to the foreground: registers when permission was given in the phone's
+ * settings while away, or when an earlier attempt did not go through.
+ */
+export async function registerIfNotYet(): Promise<void> {
+  if (await isRegistered()) return;
+  await registerIfPermitted();
 }
 
 /**
@@ -91,7 +150,12 @@ export async function registerIfPermitted(): Promise<void> {
  * the caller carries on with the Cognito revoke and the local clear. The notifier sends
  * nothing to a non-active user, which covers the API side.
  */
-export async function unregisterThisDevice(): Promise<PushTokenResult> {
+export async function unregisterThisDevice(settleMs = 3000): Promise<PushTokenResult> {
+  // No new registration starts for this session from here on, and one already under way
+  // gets a short time to land first, so it cannot arrive after the unregister. Offline,
+  // the limit keeps it from holding the sign-out up.
+  stoppedFor = sessionMark();
+  await settleRegistrations(settleMs);
   const token = await readSecure(TOKEN_KEY).catch(() => null);
   if (!token) return 'ok';
   const result = await unregisterWithRetry(() => unregisterPushToken(token), {
@@ -99,6 +163,8 @@ export async function unregisterThisDevice(): Promise<PushTokenResult> {
     delayMs: 500,
   });
   if (tokenRemoved(result)) await deleteSecure(TOKEN_KEY).catch(() => {});
+  // A failed unregister stops the sign-out (a retry is offered), so registering resumes.
+  if (result === 'failed') stoppedFor = null;
   return result;
 }
 
@@ -107,8 +173,13 @@ export async function unregisterThisDevice(): Promise<PushTokenResult> {
  * push service to drop this device's registration, so that when the API still holds
  * the token the next send gets DeviceNotRegistered and the worker deletes the row.
  * Whether Expo reports it that way is UNVERIFIED. The next sign-in registers again.
+ *
+ * Also forgets the stored token: it was taken for the session that has just ended, so
+ * `isRegistered()` must not report it for the next one (a failed or refused unregister
+ * used to leave it behind, and the next sign-in then never retried).
  */
 export async function stopDeviceSide(): Promise<void> {
+  await deleteSecure(TOKEN_KEY).catch(() => {});
   try {
     await Notifications.unregisterForNotificationsAsync();
   } catch (e) {

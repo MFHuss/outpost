@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
 import {
   COMMUNITY_DESCRIPTION_MAX,
@@ -18,12 +18,14 @@ import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { api, unwrap } from '@/lib/api';
-import { fieldErrors } from '@/lib/form';
+import { fieldErrors, firstFormError } from '@/lib/form';
 import { refreshSocial, useTags } from '@/lib/queries';
 import { toggleIn } from '@/lib/social';
 import { space } from '@/lib/theme';
 
 const TAGS_MAX = 6;
+/** The fields of this screen, top to bottom, for choosing which error to show first. */
+const SCREEN_ORDER = ['name', 'description', 'neighbourhood', 'tagIds'];
 const FOCUS = ['culture_heritage', 'faith', 'language', 'identity', 'life_stage', 'practice'];
 
 /**
@@ -46,6 +48,16 @@ export default function NewCommunity() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
+  // The first failed check, shown by the pinned button because its field may be scrolled out of
+  // sight. Cleared on the next edit.
+  const [problemState, setProblem] = useState<{
+    message: string;
+    at: [typeof v, string[]];
+  } | null>(null);
+  const problem =
+    problemState && problemState.at[0] === v && problemState.at[1] === tagIds
+      ? problemState.message
+      : null;
   const set = <K extends keyof typeof v>(k: K, value: (typeof v)[K]) =>
     setV((prev) => ({ ...prev, [k]: value }));
 
@@ -56,9 +68,14 @@ export default function NewCommunity() {
   async function submit() {
     const parsed = communityInputSchema.safeParse({ ...v, tagIds });
     if (!parsed.success) {
-      setErrors(fieldErrors(parsed.error.issues));
+      const shown = fieldErrors(parsed.error.issues);
+      setErrors(shown);
+      const first = firstFormError(shown, SCREEN_ORDER);
+      setProblem(first ? { message: first, at: [v, tagIds] } : null);
+      if (first) AccessibilityInfo.announceForAccessibility(first);
       return;
     }
+    setProblem(null);
     setErrors({});
     setFailure(null);
     setPending(true);
@@ -77,14 +94,22 @@ export default function NewCommunity() {
     <Screen
       edges={['bottom']}
       footer={
-        <Button
-          size="lg"
-          block
-          label={t('community.create')}
-          loading={pending}
-          disabled={!v.name.trim()}
-          onPress={submit}
-        />
+        <View style={styles.gap}>
+          {/* Read out by announceForAccessibility in submit(), so it is not a live region too. */}
+          {problem ? (
+            <Text variant="smallStrong" tone="danger">
+              {problem}
+            </Text>
+          ) : null}
+          <Button
+            size="lg"
+            block
+            label={t('community.create')}
+            loading={pending}
+            disabled={!v.name.trim()}
+            onPress={submit}
+          />
+        </View>
       }
     >
       <ErrorNotice error={failure} />

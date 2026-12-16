@@ -1,10 +1,13 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import type { Participation, Payment } from '../generated/prisma/client.js';
+import { PrivatePlaces } from '../events/private-place.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import { captureMode, PaymentEngine } from './engine.js';
+import { VendorBookings } from '../vendors/vendor-bookings.js';
+import { NewerWorkerNeeded } from '../worker/newer-worker.js';
+import { captureMode, isOver, PaymentEngine } from './engine.js';
 import {
   JOB_EARLY_MS,
   PaymentJobs,
@@ -34,6 +37,15 @@ export const PEOPLE_PER_TX = 50;
 const BATCH_TX = { timeout: 30_000 };
 /** When the rest of the people are picked up if the worker died part way. */
 const RESUME_MS = 2 * 60_000;
+/** How long after the event its unfinished payments are looked at: late answers are in by then. */
+const AFTER_EVENT_MS = 15 * 60_000;
+/**
+ * Go/no-go while holds are still being tried because the provider did not
+ * answer (D003): it looks again this much later, but never decides closer to
+ * the start than `GO_NO_GO_LATEST_MS`.
+ */
+export const GO_NO_GO_WAIT_MS = 15 * 60_000;
+export const GO_NO_GO_LATEST_MS = 3600_000;
 
 interface LockedPaidEvent {
   id: string;
@@ -41,12 +53,21 @@ interface LockedPaidEvent {
   min_spots: number;
   go_no_go_at: Date | null;
   starts_at: Date;
+  ends_at: Date;
   all_in_price_cents: number;
 }
 
 /** The hold go/no-go counts and captures: the person's current payment (the latest attempt), still held. */
 function currentHold(p: Participation & { payments: Payment[] }) {
   return p.paymentState === 'held' && p.payments[0]?.status === 'held' ? p.payments[0] : null;
+}
+
+/**
+ * A payment the provider never answered: no call reached it, or every answer
+ * was lost (an outage). Nothing says the person's card is at fault.
+ */
+function unanswered(p: Payment | undefined) {
+  return p?.status === 'pending' && !p.providerPaymentIntentId;
 }
 
 /**
@@ -70,6 +91,8 @@ export class PaymentsWorker {
     private readonly waitlist: Waitlist,
     private readonly payouts: Payouts,
     private readonly jobs: PaymentJobs,
+    private readonly vendorBookings: VendorBookings,
+    private readonly privatePlaces: PrivatePlaces,
     @Optional() private readonly eventJobs?: JobScheduler,
   ) {
     logger.setContext(PaymentsWorker.name);
@@ -84,13 +107,30 @@ export class PaymentsWorker {
     this.jobHandlers.set('pay_place_retry', (j) =>
       this.engine.retryPlacement(j.payload.paymentId!),
     );
+    this.jobHandlers.set('pay_hold_retry', (j) => this.engine.retryHold(j.payload.paymentId!));
+    this.jobHandlers.set('pay_refund_retry', (j) =>
+      this.refunds.retry(j.payload.refundId!, j.payload.retrySince),
+    );
+    this.jobHandlers.set('pay_place_recheck', (j) =>
+      this.engine.recheckUnplaced(j.payload.paymentId!),
+    );
+    this.jobHandlers.set('pay_cancel_retry', (j) =>
+      this.engine.cancel(j.payload.paymentId!, j.payload.attempt),
+    );
+    this.jobHandlers.set('pay_refund_check', (j) =>
+      this.refunds.lateSuccess(j.payload.refundId!, j.payload.attempt),
+    );
+    this.jobHandlers.set('pay_after_event', (j) => this.afterEvent(j.eventId!));
     this.jobHandlers.set('pay_offer_expiry', (j) =>
       this.waitlist.offerExpired(j.payload.participationId!),
     );
     this.jobHandlers.set('pay_refill_settle', (j) => this.refunds.settleRefills(j.eventId!));
     this.jobHandlers.set('pay_payout_early', (j) => this.payouts.early(j.eventId!));
     this.jobHandlers.set('pay_payout_final', (j) =>
-      this.payouts.final(j.eventId!, { earlyWaits: j.payload.earlyWaits }),
+      this.payouts.final(j.eventId!, {
+        earlyWaits: j.payload.earlyWaits,
+        withheldCents: j.payload.withheldCents,
+      }),
     );
   }
 
@@ -111,10 +151,8 @@ export class PaymentsWorker {
       return;
     }
     const handler = this.jobHandlers.get(job.kind as PaymentJobKind);
-    if (!handler) {
-      this.logger.warn({ jobId, kind: job.kind }, 'No handler for payment job');
-      return;
-    }
+    // A kind added by a newer build (F005): left on the queue for a worker on it.
+    if (!handler) throw new NewerWorkerNeeded(`payment job kind ${job.kind}`);
     await handler({
       id: job.id,
       kind: job.kind as PaymentJobKind,
@@ -146,7 +184,7 @@ export class PaymentsWorker {
 
   private async lockEvent(tx: Tx, eventId: string) {
     const [event] = await tx.$queryRaw<LockedPaidEvent[]>`
-      SELECT id, status, min_spots, go_no_go_at, starts_at, all_in_price_cents
+      SELECT id, status, min_spots, go_no_go_at, starts_at, ends_at, all_in_price_cents
       FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
     return event;
   }
@@ -155,6 +193,8 @@ export class PaymentsWorker {
    * Books the job again before work that takes more than one transaction, in
    * the first of them, and `work` cancels it when it is through. A worker that
    * dies part way leaves the rest to it, whatever happens to its queue message.
+   * Booked however close the start is: a decided event must be finished even if
+   * it has begun meanwhile.
    */
   private async resumeLater(
     tx: Tx,
@@ -162,8 +202,7 @@ export class PaymentsWorker {
     event: LockedPaidEvent,
   ) {
     const at = new Date(Date.now() + RESUME_MS);
-    if (at < event.starts_at)
-      await this.jobs.schedule(tx, kind, event.id, at, { eventId: event.id });
+    await this.jobs.schedule(tx, kind, event.id, at, { eventId: event.id });
   }
 
   private finished(kind: 'pay_hold_window' | 'pay_go_no_go', eventId: string) {
@@ -201,6 +240,8 @@ export class PaymentsWorker {
             { type: 'payment', id: payment.id },
             { paymentId: payment.id },
           );
+          // Tries it again if the provider is down for longer than the queue retries.
+          await this.engine.bookHoldRetry(tx, payment);
         }
         return waiting.length;
       }, BATCH_TX);
@@ -235,6 +276,7 @@ export class PaymentsWorker {
         return { outcome: event.status, decidedNow: false } as const;
       }
       if (event.status !== 'open') return null;
+      if (await this.waitForHolds(tx, event)) return null;
       const people = await tx.participation.findMany({
         where: { eventId, status: 'going', paymentState: { in: ['held', 'captured'] } },
         include: { payments: { orderBy: { attempt: 'desc' }, take: 1 } },
@@ -247,18 +289,56 @@ export class PaymentsWorker {
           data: { status: 'confirmed', confirmedAt: new Date() },
         });
         await this.payouts.afterConfirmed(tx, eventId);
+        await this.bookAfterEvent(tx, event);
         return { outcome: 'confirmed', decidedNow: true } as const;
       }
       await tx.event.update({ where: { id: eventId }, data: { status: 'not_happening' } });
       await this.eventJobs?.cancelEventJobs(tx, eventId);
       await this.waitlist.close(tx, eventId, 'waitlist_not_happening');
+      // The host was told a private home address is deleted if the event does
+      // not go ahead, as on a host cancel (`EventsService.cancel`).
+      await this.privatePlaces.purge(tx, { eventId });
+      await this.vendorBookings.onGoNoGo(tx, eventId, 'no_go');
       return { outcome: 'not_happening', decidedNow: true } as const;
     }, BATCH_TX);
     if (!decision) return 'skipped';
-    if (decision.outcome === 'confirmed') await this.settleConfirmed(eventId);
-    else await this.settleNotHappening(eventId);
+    if (decision.outcome === 'confirmed') {
+      await this.settleConfirmed(eventId);
+      // After the releases, which change the count the venue's "go" email gives.
+      // Safe to run again on a resumed job: only a `held` booking moves.
+      await this.prisma.$transaction(async (tx) => {
+        const event = await this.lockEvent(tx, eventId);
+        if (event?.status === 'confirmed') await this.vendorBookings.onGoNoGo(tx, eventId, 'go');
+      });
+    } else await this.settleNotHappening(eventId);
     await this.finished('pay_go_no_go', eventId);
     return decision.decidedNow ? decision.outcome : 'skipped';
+  }
+
+  /**
+   * Holds still being tried because the provider did not answer
+   * (`pay_hold_retry`, D003). Deciding now would count those people as having
+   * no working card, and could call off an event whose cards were all fine, so
+   * go/no-go is booked again `GO_NO_GO_WAIT_MS` later instead. The tries end on
+   * their own (`HOLD_RETRY_END_MS`), and so does the wait, which never runs
+   * closer to the start than `GO_NO_GO_LATEST_MS`. Whoever is still untried
+   * then has no hold and loses the spot, told the problem was ours
+   * (`hold_unplaced`); the default is in open-questions.md. A try the job
+   * runner has handed to the queue counts until its handler books the next one
+   * (`PaymentEngine.holdsBeingTried`).
+   */
+  private async waitForHolds(tx: Tx, event: LockedPaidEvent): Promise<boolean> {
+    const pending = await tx.payment.findMany({
+      where: { eventId: event.id, status: 'pending' },
+      select: { id: true, createdAt: true },
+    });
+    const trying = (await this.engine.holdsBeingTried(tx, pending)).size;
+    if (!trying) return false;
+    const next = Date.now() + GO_NO_GO_WAIT_MS;
+    if (next > event.starts_at.getTime() - GO_NO_GO_LATEST_MS) return false;
+    this.logger.warn({ eventId: event.id, holdsBeingTried: trying }, 'payment_go_no_go_waiting');
+    await this.jobs.schedule(tx, 'pay_go_no_go', event.id, new Date(next), { eventId: event.id });
+    return true;
   }
 
   /**
@@ -297,8 +377,10 @@ export class PaymentsWorker {
             );
           } else if (!p.payments[0] || captureMode(p.payments[0]) === 'manual') {
             // No working card by go/no-go: the spot goes (screen 4.7, expired).
+            // A hold the provider never answered says nothing about the card.
             await this.engine.release(tx, p.id, { freeSpot: true });
-            await this.engine.notice(tx, p.id, 'hold_fix_expired');
+            const notice = unanswered(p.payments[0]) ? 'hold_unplaced' : 'hold_fix_expired';
+            await this.engine.notice(tx, p.id, notice);
             await this.engine.spotOpened(tx, eventId);
           }
         }
@@ -332,6 +414,60 @@ export class PaymentsWorker {
     }
   }
 
+  private bookAfterEvent(tx: Tx, event: LockedPaidEvent) {
+    const at = Math.max(Date.now(), event.ends_at.getTime()) + AFTER_EVENT_MS;
+    return this.jobs.schedule(tx, 'pay_after_event', event.id, new Date(at), {
+      eventId: event.id,
+    });
+  }
+
+  /**
+   * `pay_after_event`: the event is over, and nobody's payment may stay open
+   * because of it. Most are settled by now; this catches someone who was in when
+   * it ended while their payment had no answer, waited for a step, had failed,
+   * or was held with its capture lost. They are still `going`: the completion
+   * job marks only captured people `attended` (OQ-21), though `attended` is
+   * read too, for rows completed before that rule. A held one is captured; the
+   * others are asked about or closed (`PaymentEngine.settleAttended`), and the
+   * host is told of any that did not pay. Running it again changes nothing.
+   */
+  async afterEvent(eventId: string) {
+    let after: string | undefined;
+    do {
+      after = await this.prisma.$transaction(async (tx) => {
+        const event = await this.lockEvent(tx, eventId);
+        // The event moved, or its completion is late: looked at again after it.
+        if (event?.status === 'confirmed') await this.bookAfterEvent(tx, event);
+        if (event?.status !== 'completed') return undefined;
+        const people = await tx.participation.findMany({
+          where: {
+            eventId,
+            status: { in: ['going', 'attended'] },
+            paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
+            ...(after && { id: { gt: after } }),
+          },
+          include: { payments: { orderBy: { attempt: 'desc' }, take: 1 } },
+          orderBy: { id: 'asc' },
+          take: this.peoplePerTx,
+        });
+        for (const p of people) {
+          const pay = currentHold(p);
+          if (!pay) {
+            await this.engine.settleAttended(tx, p.id, p.payments[0]);
+            continue;
+          }
+          await this.outbox.add(
+            tx,
+            'payments.capture',
+            { type: 'payment', id: pay.id },
+            { paymentId: pay.id },
+          );
+        }
+        return people.length === this.peoplePerTx ? people.at(-1)!.id : undefined;
+      }, BATCH_TX);
+    } while (after);
+  }
+
   /** The 24 hours to fix a card are up (screen 4.7). */
   async holdFixExpired(participationId: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -340,6 +476,8 @@ export class PaymentsWorker {
       await this.lockEvent(tx, part.eventId);
       const fresh = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
       if (fresh.paymentState !== 'hold_failed' || fresh.status !== 'going') return;
+      // Over: someone still `going` was in when it ended; `pay_after_event` settles them.
+      if (isOver(await tx.event.findUniqueOrThrow({ where: { id: fresh.eventId } }))) return;
       if (fresh.holdFixBy && fresh.holdFixBy.getTime() > Date.now() + JOB_EARLY_MS) return;
       await this.engine.release(tx, fresh.id, { freeSpot: true });
       await this.engine.notice(tx, fresh.id, 'hold_fix_expired');

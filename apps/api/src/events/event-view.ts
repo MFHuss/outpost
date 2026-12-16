@@ -1,9 +1,15 @@
 import { toZonedIso } from '@outpost/validation';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { MediaUrls } from '../media/media.js';
+import type { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { personSelect, toPerson, type PersonDto } from '../social/person.js';
 import { toTagDto } from '../taxonomy/taxonomy.js';
-import type { EventSummaryDto, ViewerDto, ViewerParticipationStatus } from './dto.js';
+import type {
+  EventSummaryDto,
+  PaymentStateValue,
+  ViewerDto,
+  ViewerParticipationStatus,
+} from './dto.js';
 
 const mediaSelect = { select: { id: true, mime: true, moderationStatus: true } } as const;
 
@@ -40,16 +46,330 @@ export function isManager(
   );
 }
 
+/** The viewer's own row, as the attendance rules read it. */
+export interface OwnSpot {
+  status: string;
+  paymentState: string | null;
+}
+
+/** What the attendance rules need of an event. */
+export interface AttendanceEvent {
+  status: string;
+  endsAt: Date;
+  allInPriceCents: number;
+}
+
+/**
+ * The viewer's relationship to the event. `own` is their participation (a bare
+ * status still works for callers that only need the role, such as the notifier:
+ * `wasThere` is then false on paid events, which need the payment state).
+ */
 export function viewerFor(
-  event: SummaryEvent,
+  event: { hostUserId: string; cohosts: { userId: string }[] } & AttendanceEvent,
   userId: string | undefined,
-  participationStatus: string | undefined,
+  own: OwnSpot | string | null | undefined,
+  now = new Date(),
 ): ViewerDto {
-  if (isManager(event, userId)) return { role: 'host', participationStatus: null };
-  const status = VISIBLE_STATUSES.includes(participationStatus as ViewerParticipationStatus)
-    ? (participationStatus as ViewerParticipationStatus)
+  if (isManager(event, userId)) {
+    return {
+      role: 'host',
+      participationStatus: null,
+      wasThere: false,
+      primaryHost: event.hostUserId === userId,
+      paymentState: null,
+    };
+  }
+  const spot = typeof own === 'string' ? { status: own, paymentState: null } : (own ?? null);
+  const status = VISIBLE_STATUSES.includes(spot?.status as ViewerParticipationStatus)
+    ? (spot!.status as ViewerParticipationStatus)
     : null;
-  return { role: status ? 'participant' : 'none', participationStatus: status };
+  return {
+    role: status ? 'participant' : 'none',
+    participationStatus: status,
+    wasThere: wasThere(event, spot, now),
+    primaryHost: false,
+    // Their own money only: the row is the viewer's (`own`), never someone else's.
+    paymentState:
+      event.allInPriceCents > 0 && status
+        ? ((spot?.paymentState as PaymentStateValue) ?? null)
+        : null,
+  };
+}
+
+/**
+ * Spots someone could take now: capacity minus spots held minus offers still
+ * open for other people (data-model.md, "Capacity and concurrency"). 0 sends a
+ * paid join to the waitlist. The join (PaidCommit) and the event card (`spots.open`)
+ * both use this, so a card never shows a spot that is promised to someone else.
+ */
+export function openSpots(taken: number, max: number, offersForOthers: number): number {
+  return Math.max(max - taken - offersForOthers, 0);
+}
+
+/**
+ * Which waitlist offers hold a spot: every one that has been made and not yet
+ * ended, whether or not its time has run out. An offer that ran out still holds
+ * its spot until something under the event's lock ends it (the expiry job, or
+ * the next join), so the card, the page and the join count the same offers, for
+ * the person holding it and for everyone else. The one rule: `Waitlist`
+ * (openOffers, hasOffer) and the event views both read it.
+ */
+export const OFFER_HELD_WHERE = {
+  status: 'waitlisted' as const,
+  offerExpiresAt: { not: null },
+} satisfies Prisma.ParticipationWhereInput;
+
+export function holdsOffer(
+  p: { status: string; offerExpiresAt: Date | null } | null | undefined,
+): boolean {
+  return !!p && p.status === 'waitlisted' && !!p.offerExpiresAt;
+}
+
+/**
+ * OQ-21 (decided 2026-12-16): on a paid event a person counts as having gone
+ * only once their payment is captured. The completion job marks only those
+ * people `attended` (JobRunner); someone whose payment is still open, or failed,
+ * stays `going`, and a capture that lands later marks them then
+ * (PaymentEngine.apply). Two rules read that:
+ *
+ * `wasThere`, strict, gives access after the event (the chat link, the
+ * after-event panel): the event has ended and wasn't called off, and on a free
+ * event the person is `attended`; on a paid one `attended` or `going` with the
+ * payment `captured` (`going` covers the minutes between the end and the
+ * completion job). A refund after the event ends it, as the payment state moves on.
+ */
+export function wasThere(
+  event: AttendanceEvent,
+  own: OwnSpot | null | undefined,
+  now = new Date(),
+): boolean {
+  if (!own || !eventHasEnded(event, now)) return false;
+  if (event.allInPriceCents > 0) {
+    return (own.status === 'attended' || own.status === 'going') && own.paymentState === 'captured';
+  }
+  return own.status === 'attended';
+}
+
+/**
+ * `countsAsThere`, lenient, is who counts in lists and totals: `going` or
+ * `attended`, and once a paid event has ended, a captured payment as well. So
+ * before a paid event ends everyone holding a spot counts, whatever their
+ * payment is doing; after it, only the people who paid. Free events are as before.
+ */
+export function countsAsThere(
+  event: AttendanceEvent,
+  row: OwnSpot | null | undefined,
+  now = new Date(),
+): boolean {
+  if (!row || (row.status !== 'going' && row.status !== 'attended')) return false;
+  if (event.allInPriceCents > 0 && eventHasEnded(event, now)) {
+    return row.paymentState === 'captured';
+  }
+  return true;
+}
+
+/** `countsAsThere` as a participation filter, for queries. */
+export function countsAsThereWhere(event: AttendanceEvent, now = new Date()) {
+  return {
+    status: { in: ['going' as const, 'attended' as const] },
+    ...(event.allInPriceCents > 0 &&
+      eventHasEnded(event, now) && { paymentState: 'captured' as const }),
+  } satisfies Prisma.ParticipationWhereInput;
+}
+
+/**
+ * Where a person who held a spot at the end of a paid event stands, for the
+ * host who is paid (manage screen). Every state has one place, so each person
+ * shows exactly once:
+ * - `paid`: captured.
+ * - `pending`: a hold or a charge still open (`held`, `hold_pending`); the
+ *   after-event job captures or closes it, so it can still be paid.
+ * - `unpaid`: known not to have gone through. `capture_failed` and `released`
+ *   are final; `committed` (no hold was ever placed) and `hold_failed` (the fix
+ *   deadline is never past the start, so no new card can come) are closed as
+ *   `capture_failed` by the after-event job.
+ * - `refunded`: paid, then refunded in full or in part, or a refund on its way.
+ * A null state (no payment on the row) is `paid`'s list with nothing shown: it
+ * is not money owed.
+ */
+export type AfterEventPayment = 'paid' | 'pending' | 'unpaid' | 'refunded';
+
+export const AFTER_EVENT_PAYMENT = {
+  captured: 'paid',
+  held: 'pending',
+  hold_pending: 'pending',
+  committed: 'unpaid',
+  hold_failed: 'unpaid',
+  capture_failed: 'unpaid',
+  released: 'unpaid',
+  refund_pending: 'refunded',
+  partially_refunded: 'refunded',
+  refunded: 'refunded',
+} as const satisfies Record<PaymentStateValue, AfterEventPayment>;
+
+export function afterEventPayment(state: PaymentStateValue | null): AfterEventPayment {
+  return state ? AFTER_EVENT_PAYMENT[state] : 'paid';
+}
+
+/**
+ * Who may open an invite-link event without the link or an invite: someone on
+ * its list, meaning they hold a spot, wait for one, or were there. A request,
+ * a decline, or a spot they gave up doesn't count, so asking to join before the
+ * host made the event invite-only opens nothing. People keep their own history:
+ * an event they went to stays readable after it ends or is cancelled, since
+ * those rows stay `going` or become `attended`. The page, its calendar file and
+ * join() all use this.
+ */
+const ON_LIST_STATUSES: readonly string[] = ['going', 'waitlisted', 'attended'];
+
+export function isOnList(own: { status: string } | null | undefined): boolean {
+  return !!own && ON_LIST_STATUSES.includes(own.status);
+}
+
+/**
+ * The second, narrower rule, for reading only: someone with payment history on
+ * the event (they left after go/no-go, their capture failed, or their hold was
+ * released) may still open its page, the calendar file and the links in their
+ * payment notices, to see what happened to their money. It does not put them on
+ * the list: join() still asks them for the link or a standing invite, the page
+ * says so (joinNeedsInvite), and they see neither the place nor the address,
+ * which need `going` or `attended` (canSeeLocation, canSeeAddress).
+ */
+export function hasPaymentHistory(own: { paymentState: string | null } | null | undefined) {
+  return !!own && own.paymentState !== null;
+}
+
+/** The invite rows that can open an event: sent or accepted, never dismissed. */
+export function openInviteWhere(eventId: string, userId: string) {
+  return {
+    eventId,
+    toUserId: userId,
+    status: { in: ['sent', 'accepted'] },
+  } satisfies Prisma.EventInviteWhereInput;
+}
+
+/**
+ * The earliest in-app invite that still opens an invite-link event for this
+ * person, as the link does (social-model.md, "Inviting friends"). It counts only
+ * while its sender could still send it: an active account, no block either way
+ * with the host, and still the host, a co-host, or going while the host lets
+ * guests invite. Turning guest invites off stops guests' invites opening the
+ * event. The schema has no relations from invites or blocks to users, so the
+ * sender checks are separate reads (only for people who have an invite).
+ * `inviteId` narrows it to that one invite, still unanswered (`sent`): the
+ * check made before telling someone about it.
+ */
+export async function standingInvite(
+  client: Tx | PrismaService,
+  eventId: string,
+  userId: string,
+  only?: { inviteId: string },
+): Promise<{ fromUserId: string } | null> {
+  const invites = await client.eventInvite.findMany({
+    where: {
+      ...openInviteWhere(eventId, userId),
+      ...(only && { id: only.inviteId, status: 'sent' as const }),
+    },
+    orderBy: { createdAt: 'asc' },
+    select: { fromUserId: true },
+  });
+  if (!invites.length) return null;
+  const event = await client.event.findUnique({
+    where: { id: eventId },
+    select: { hostUserId: true, guestsCanInvite: true, cohosts: { select: { userId: true } } },
+  });
+  if (!event) return null;
+  const host = event.hostUserId;
+  const senders = [...new Set(invites.map((i) => i.fromUserId))];
+  const [active, blocks, going] = await Promise.all([
+    client.user.findMany({
+      where: { id: { in: senders }, status: 'active' },
+      select: { id: true },
+    }),
+    client.block.findMany({
+      where: {
+        OR: [
+          { blockerId: host, blockedId: { in: senders } },
+          { blockedId: host, blockerId: { in: senders } },
+        ],
+      },
+    }),
+    event.guestsCanInvite
+      ? client.participation.findMany({
+          where: { eventId, userId: { in: senders }, status: 'going' },
+          select: { userId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const activeIds = new Set(active.map((u) => u.id));
+  const blockedIds = new Set(blocks.flatMap((b) => [b.blockerId, b.blockedId]));
+  const goingIds = new Set(going.map((p) => p.userId));
+  return (
+    invites.find(
+      ({ fromUserId: from }) =>
+        activeIds.has(from) &&
+        !(from !== host && blockedIds.has(from)) &&
+        (isManager(event, from) || goingIds.has(from)),
+    ) ?? null
+  );
+}
+
+/** Whether an in-app invite still opens the event for this person (see standingInvite). */
+export async function hasOpenInvite(
+  client: Tx | PrismaService,
+  eventId: string,
+  userId: string,
+): Promise<boolean> {
+  return (await standingInvite(client, eventId, userId)) !== null;
+}
+
+/**
+ * Whether this viewer may see the event at all, and how; anyone else gets a
+ * 404, so the page never confirms that a hidden event exists. The event page
+ * and every notice about an event use this one rule:
+ * - hosts see it, drafts are for them only;
+ * - a block either way with the host hides it, as their profile is hidden (T03,
+ *   API-3; OQ-3, stricter reading);
+ * - an invite-link event needs a place on the list (isOnList), the link, or an
+ *   in-app invite that still stands (`hasOpenInvite`, asked last as it costs reads);
+ * - failing those, payment history opens it for reading only ('payment_history',
+ *   see hasPaymentHistory): joining again needs the link or an invite.
+ * Removed events (ADR 0056) are checked before this, by the caller.
+ */
+export async function mayViewEvent(
+  event: { status: string; visibility: string },
+  viewer: ViewerDto,
+  access: {
+    blockedWithHost: boolean;
+    onList: boolean;
+    paymentHistory: boolean;
+    hasInviteToken: boolean;
+    hasOpenInvite: () => Promise<boolean>;
+  },
+): Promise<'full' | 'payment_history' | null> {
+  if (viewer.role === 'host') return 'full';
+  if (event.status === 'draft') return null;
+  if (access.blockedWithHost) return null;
+  if (event.visibility !== 'invite_link' || access.onList || access.hasInviteToken) return 'full';
+  if (await access.hasOpenInvite()) return 'full';
+  return access.paymentHistory ? 'payment_history' : null;
+}
+
+const VISIBILITY_ORDER = ['quiet', 'friends', 'public'] as const;
+type AttendanceVisibility = (typeof VISIBILITY_ORDER)[number];
+
+/**
+ * The attendance visibility for someone coming back to an event: the stricter of
+ * what their old row says and what their settings give now. A per-event "go
+ * quietly" survives leaving and rejoining, and a new "always go quietly" rule for
+ * the event's tags applies to the new spot.
+ */
+export function stricterVisibility(
+  stored: AttendanceVisibility | null | undefined,
+  computed: AttendanceVisibility,
+): AttendanceVisibility {
+  if (!stored) return computed;
+  return VISIBILITY_ORDER.indexOf(stored) < VISIBILITY_ORDER.indexOf(computed) ? stored : computed;
 }
 
 /** The place is shown when it's public, to the hosts, and to people who are in. */
@@ -105,10 +425,9 @@ export interface ChatLinkOwners {
 
 /**
  * The after-event chat link (ADR 0047; phase 1 spec, section 2). Hosts and co-hosts
- * always see it. Anyone else needs an active account, an event that has ended and
- * wasn't cancelled, and to have been there: on a free event `attended`; on a paid
- * event `attended` or `going` and the payment `captured` (the completion job marks
- * everyone going as attended, whether or not the charge went through).
+ * always see it. Anyone else needs an active account and to have been there
+ * (`wasThere`: the event has ended and wasn't cancelled; on a paid event the
+ * payment was captured, OQ-21).
  *
  * The link points into the group of whoever set it, so both the host and that
  * person must have active accounts, the setter must still host or co-host the
@@ -130,12 +449,8 @@ export function canSeeChatLink(
   if (!owners || owners.hostStatus !== 'active') return false;
   const setter = owners.setter;
   if (!setter || setter.status !== 'active' || !setter.stillManages || setter.blocked) return false;
-  if (!user || user.status !== 'active' || !own) return false;
-  if (!eventHasEnded(event, now)) return false;
-  if (event.allInPriceCents > 0) {
-    return (own.status === 'attended' || own.status === 'going') && own.paymentState === 'captured';
-  }
-  return own.status === 'attended';
+  if (!user || user.status !== 'active') return false;
+  return wasThere(event, own, now);
 }
 
 /**
@@ -160,8 +475,12 @@ export function toSummary(
     urls: MediaUrls;
     friendsGoing?: PersonDto[];
     location?: { lat: number; lng: number } | null;
+    /** Open waitlist offers, and whether one of them is the viewer's own. */
+    offers?: { open: number; viewerHasOne: boolean };
   },
 ): EventSummaryDto {
+  const offered = extras.offers?.open ?? 0;
+  const offersForOthers = offered - (extras.offers?.viewerHasOne ? 1 : 0);
   const placeVisible = canSeeLocation(event, viewer);
   const area = event.privatePlace;
   return {
@@ -183,7 +502,12 @@ export function toSummary(
         ? (extras.location ?? null)
         : null,
     cityName: event.city.name,
-    spots: { taken: event.committedCount, min: event.minSpots, max: event.maxSpots },
+    spots: {
+      taken: event.committedCount,
+      min: event.minSpots,
+      max: event.maxSpots,
+      open: openSpots(event.committedCount, event.maxSpots, offersForOthers),
+    },
     price:
       event.allInPriceCents > 0
         ? {

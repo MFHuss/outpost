@@ -1,3 +1,4 @@
+import { Check } from 'phosphor-react-native';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { colors, radius, space } from '@/lib/theme';
@@ -51,6 +52,7 @@ export function ToggleTag({
       onPress={onPress}
       style={[styles.toggle, selected && styles.toggleOn]}
     >
+      {selected ? <Check size={16} weight="bold" color={colors.accentPressed} /> : null}
       <Text variant="smallStrong" style={{ color: selected ? colors.accentPressed : colors.text }}>
         {label}
       </Text>
@@ -82,6 +84,9 @@ const styles = StyleSheet.create({
   toggle: {
     minHeight: 40,
     paddingHorizontal: space[4],
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
     justifyContent: 'center',
     borderRadius: radius.md,
     borderWidth: 2,

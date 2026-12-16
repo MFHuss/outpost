@@ -73,6 +73,10 @@ model User {
   paymentCustomer PaymentCustomer?
   paymentMethods  PaymentMethod[]
   paymentAccount  PaymentAccount?
+  recaps          Recap[]                 @relation("recapUploader")
+  recapsRemoved   Recap[]                 @relation("recapRemovedBy")
+  recapTakedowns  RecapTakedown[]
+  dataExports     DataExport[]
 
   @@map("users")
 }
@@ -133,6 +137,8 @@ model Profile {
   user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   avatarMedia Media? @relation(fields: [avatarMediaId], references: [id], onDelete: SetNull)
 
+  // Deleting a photo sets this to null (D022).
+  @@index([avatarMediaId])
   @@map("profiles")
 }
 
@@ -298,11 +304,201 @@ model Venue {
   createdById   String?                               @map("created_by") @db.Uuid
   createdAt     DateTime                              @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  city   City    @relation(fields: [cityId], references: [id])
-  events Event[]
+  /// The vendor (venue business) staff linked this place to (ADR 0049). Null for most places.
+  vendorId String? @map("vendor_id") @db.Uuid
+
+  city           City            @relation(fields: [cityId], references: [id])
+  vendor         Vendor?         @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  events         Event[]
+  vendorBookings VendorBooking[]
 
   @@index([location], map: "venues_location_gist", type: Gist)
+  @@index([vendorId])
   @@map("venues")
+}
+
+// ---------------------------------------------------------------------------
+// vendors: asking a venue to hold the space (ADR 0049, manual connector only)
+// ---------------------------------------------------------------------------
+
+enum VendorStatus {
+  active
+  paused
+  suspended
+
+  @@map("vendor_status")
+}
+
+enum VendorCheckMethod {
+  phone_callback
+  in_person
+  published_email
+
+  @@map("vendor_check_method")
+}
+
+enum VendorBookingStatus {
+  requested
+  held
+  confirmed
+  declined
+  expired
+  cancelled
+  cancelled_by_venue
+
+  @@map("vendor_booking_status")
+}
+
+enum VendorAnsweredVia {
+  link
+  dashboard
+
+  @@map("vendor_answered_via")
+}
+
+enum VendorDeclineReason {
+  fully_booked
+  too_big
+  closed
+  other
+
+  @@map("vendor_decline_reason")
+}
+
+enum VendorLinkPurpose {
+  answer
+  withdraw
+
+  @@map("vendor_link_purpose")
+}
+
+/// A venue business Outpost may email. Staff add the address only after checking it
+/// by a route they found themselves; hosts never supply it.
+model Vendor {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  name            String            @db.VarChar(120)
+  status          VendorStatus      @default(active)
+  contactEmail    String?           @map("contact_email") @db.Citext
+  checkMethod     VendorCheckMethod @map("check_method")
+  checkedAt       DateTime          @map("checked_at") @db.Timestamptz(6)
+  checkedByUserId String?           @map("checked_by_user_id") @db.Uuid
+  /// Staff only: how the address was checked.
+  checkNote       String            @map("check_note") @db.VarChar(500)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  venues     Venue[]
+  bookings   VendorBooking[]
+  mutedHosts VendorMutedHost[]
+
+  @@map("vendors")
+}
+
+/// One request to a venue for one event date. Holds what the venue was asked,
+/// apart from the event, so an answer is always to these values.
+model VendorBooking {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  eventId        String               @map("event_id") @db.Uuid
+  vendorId       String               @map("vendor_id") @db.Uuid
+  venueId        String               @map("venue_id") @db.Uuid
+  connectorKey   String               @default("manual") @map("connector_key") @db.VarChar(40)
+  externalRef    String?              @map("external_ref") @db.VarChar(200)
+  status         VendorBookingStatus  @default(requested)
+  revision       Int                  @default(1)
+  eventTitle     String               @map("event_title") @db.VarChar(80)
+  startsAt       DateTime             @map("starts_at") @db.Timestamptz(6)
+  endsAt         DateTime             @map("ends_at") @db.Timestamptz(6)
+  partyMin       Int                  @map("party_min")
+  partyMax       Int                  @map("party_max")
+  hostNote       String?              @map("host_note") @db.VarChar(280)
+  shareHostEmail Boolean              @default(false) @map("share_host_email")
+  askAt          DateTime             @map("ask_at") @db.Timestamptz(6)
+  respondBy      DateTime             @map("respond_by") @db.Timestamptz(6)
+  sentAt         DateTime?            @map("sent_at") @db.Timestamptz(6)
+  /// sha256 of the event name as the venue was last sent it, so a rename back to
+  /// it, or a run of renames that ends where it started, sends nothing.
+  toldTitleHash  String?              @map("told_title_hash") @db.Char(64)
+  sendFailedAt   DateTime?            @map("send_failed_at") @db.Timestamptz(6)
+  answeredAt     DateTime?            @map("answered_at") @db.Timestamptz(6)
+  answeredVia    VendorAnsweredVia?   @map("answered_via")
+  declineReason  VendorDeclineReason? @map("decline_reason")
+  venueNote      String?              @map("venue_note") @db.VarChar(280)
+  endedReason    String?              @map("ended_reason") @db.VarChar(40)
+  flaggedAt      DateTime?            @map("flagged_at") @db.Timestamptz(6)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  event  Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  vendor Vendor              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  venue  Venue               @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  links  VendorBookingLink[]
+  emails VendorEmail[]
+
+  @@index([vendorId, status, startsAt])
+  @@index([vendorId, createdAt])
+  @@index([eventId, createdAt])
+  @@index([venueId])
+  @@index([status, respondBy])
+  @@map("vendor_bookings")
+}
+
+model VendorBookingLink {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  bookingId    String            @map("booking_id") @db.Uuid
+  revision     Int
+  purpose      VendorLinkPurpose
+  /// sha256 hex. The token itself is never stored.
+  tokenHash    String            @unique @map("token_hash") @db.Char(64)
+  /// emailHash() of the address the link was sent to, so a flag acts on that address.
+  contactHash  String            @map("contact_hash") @db.Char(64)
+  expiresAt    DateTime          @map("expires_at") @db.Timestamptz(6)
+  usedAt       DateTime?         @map("used_at") @db.Timestamptz(6)
+  revokedAt    DateTime?         @map("revoked_at") @db.Timestamptz(6)
+  /// "Something wrong?" choices already acted on from this link: each acts and
+  /// emails staff once.
+  flaggedKinds String[]          @default([]) @map("flagged_kinds")
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  booking VendorBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@index([expiresAt])
+  @@map("vendor_booking_links")
+}
+
+/// One row per email that went out, written after the send.
+model VendorEmail {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  bookingId String   @map("booking_id") @db.Uuid
+  revision  Int
+  kind      String   @db.VarChar(40)
+  sentAt    DateTime @default(now()) @map("sent_at") @db.Timestamptz(6)
+
+  booking VendorBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, revision, kind])
+  @@index([sentAt])
+  @@map("vendor_emails")
+}
+
+model VendorEmailOptOut {
+  /// emailHash() from identity/email-hash.ts
+  emailHash String   @id @map("email_hash") @db.Char(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("vendor_email_opt_outs")
+}
+
+model VendorMutedHost {
+  vendorId  String   @map("vendor_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@id([vendorId, userId])
+  @@index([userId])
+  @@map("vendor_muted_hosts")
 }
 
 enum EventStatus {
@@ -425,6 +621,12 @@ model Event {
   /// Paid events: capture or release happens here. Can't move once the hold window opens.
   goNoGoAt            DateTime?       @map("go_no_go_at") @db.Timestamptz(6)
   confirmedAt         DateTime?       @map("confirmed_at") @db.Timestamptz(6)
+  /// The host's photos switch (ADR 0050). Null means the default: on, unless the
+  /// event or its community has a sensitive tag (recap-policy.ts).
+  photosAllowed       Boolean?        @map("photos_allowed")
+  /// Set by moderation when the event is removed (ADR 0056). The host can't undo it,
+  /// and restoring the event doesn't clear it.
+  photosBlockedAt     DateTime?       @map("photos_blocked_at") @db.Timestamptz(6)
   createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -443,12 +645,16 @@ model Event {
   scheduledJobs  ScheduledJob[]
   payments       Payment[]
   transfers      Transfer[]
+  vendorBookings VendorBooking[]
+  recaps         Recap[]
 
   @@index([cityId, status, startsAt])
   @@index([hostUserId, startsAt])
   @@index([seriesId, startsAt])
   @@index([communityId, startsAt])
   @@index([chatLinkSetByUserId])
+  // Deleting a photo sets this to null (D022).
+  @@index([coverMediaId])
   @@map("events")
 }
 
@@ -490,6 +696,8 @@ model EventCohost {
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@id([eventId, userId])
+  // Plans, Hosting and Past (D023).
+  @@index([userId])
   @@map("event_cohosts")
 }
 
@@ -557,6 +765,9 @@ model Participation {
   @@unique([eventId, userId])
   @@index([userId, status])
   @@index([eventId, status])
+  // Both are cleared when an account or a saved card goes (D022).
+  @@index([invitedByUserId])
+  @@index([paymentMethodId])
   @@map("participations")
 }
 
@@ -648,6 +859,8 @@ enum MediaPurpose {
   avatar
   event_cover
   community_cover
+  /// A photo added after an event (ADR 0050). Stored privately under recaps/.
+  recap
 
   @@map("media_purpose")
 }
@@ -680,9 +893,107 @@ model Media {
   profileAvatars  Profile[]
   eventCovers     Event[]
   communityCovers Community[]
+  recap           Recap?
 
   @@index([ownerId])
   @@map("media")
+}
+
+enum RecapAudience {
+  guests
+  community
+
+  @@map("recap_audience")
+}
+
+enum RecapRemovedReason {
+  uploader
+  host
+  person_in_photo
+  moderator
+
+  @@map("recap_removed_reason")
+}
+
+/// A photo added after an event (ADR 0050). Its state is worked out, never stored:
+/// removed, then checking or rejected (from the media row), then held, then visible.
+model Recap {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  eventId           String              @map("event_id") @db.Uuid
+  uploaderId        String              @map("uploader_id") @db.Uuid
+  mediaId           String              @unique @map("media_id") @db.Uuid
+  audience          RecapAudience       @default(guests)
+  /// Hidden while a moderator looks.
+  heldAt            DateTime?           @map("held_at") @db.Timestamptz(6)
+  /// A moderator decided it stays: later reports no longer hide it automatically.
+  reviewedAt        DateTime?           @map("reviewed_at") @db.Timestamptz(6)
+  removedAt         DateTime?           @map("removed_at") @db.Timestamptz(6)
+  removedReason     RecapRemovedReason? @map("removed_reason")
+  /// Host or moderator only. Never set for person_in_photo.
+  removedByUserId   String?             @map("removed_by_user_id") @db.Uuid
+  /// The uploader deleted it, even after someone else took it down (that reason
+  /// stays). Never restored; purged once no open report waits on it.
+  uploaderDeletedAt DateTime?           @map("uploader_deleted_at") @db.Timestamptz(6)
+  /// The files of a photo the uploader deleted were queued for deletion, the row
+  /// kept because someone else took it down first (it still counts against her
+  /// limit). Empty until then: housekeeping finds the rest (ADR 0050).
+  filesPurgedAt     DateTime?           @map("files_purged_at") @db.Timestamptz(6)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  event        Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  uploader     User               @relation("recapUploader", fields: [uploaderId], references: [id], onDelete: Cascade)
+  removedBy    User?              @relation("recapRemovedBy", fields: [removedByUserId], references: [id], onDelete: SetNull)
+  media        Media              @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  takedowns    RecapTakedown[]
+  coverReports RecapReportPhoto[]
+
+  @@index([eventId, createdAt])
+  @@index([uploaderId])
+  @@index([removedAt])
+  @@index([removedByUserId])
+  @@map("recaps")
+}
+
+/// Who asked for a photo to come down. Restricted data: no route ever returns it.
+model RecapTakedown {
+  recapId   String              @map("recap_id") @db.Uuid
+  userId    String              @map("user_id") @db.Uuid
+  /// What the requester was told the first time; a repeat returns the same.
+  result    RecapTakedownResult
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  recap     Recap               @relation(fields: [recapId], references: [id], onDelete: Cascade)
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([recapId, userId])
+  @@index([userId, createdAt])
+  @@map("recap_takedowns")
+}
+
+/// A photo an instant take-down removed, under the staff report that covers that
+/// person's instant take-downs on the event (ADR 0050). No person in it: it
+/// outlives the requester's account, so staff can still review and restore each
+/// photo after their take-down rows are gone.
+model RecapReportPhoto {
+  reportId  String    @map("report_id") @db.Uuid
+  recapId   String    @map("recap_id") @db.Uuid
+  /// Staff acted on this photo; the report closes once every photo has one.
+  handledAt DateTime? @map("handled_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  report    Report    @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  recap     Recap     @relation(fields: [recapId], references: [id], onDelete: Cascade)
+
+  @@id([reportId, recapId])
+  @@index([recapId])
+  @@map("recap_report_photos")
+}
+
+enum RecapTakedownResult {
+  removed
+  held
+  reported
+
+  @@map("recap_takedown_result")
 }
 
 // ---------------------------------------------------------------------------
@@ -830,6 +1141,8 @@ enum MembershipStatus {
   active
   pending
   removed
+  /// A host declined the request. `joined_at` is when; the person can ask again 30 days later.
+  declined
 
   @@map("membership_status")
 }
@@ -859,6 +1172,8 @@ model Community {
   events        Event[]
 
   @@index([cityId, status])
+  // Deleting a photo sets this to null (D022).
+  @@index([coverMediaId])
   @@map("communities")
 }
 
@@ -1001,6 +1316,7 @@ enum ReportTarget {
   event
   community
   announcement
+  recap
 
   @@map("report_target")
 }
@@ -1013,6 +1329,8 @@ enum ReportReason {
   safety
   tag_misuse
   other
+  /// A recap photo, or an event, shows someone who didn't agree (ADR 0050).
+  photo_consent
 
   @@map("report_reason")
 }
@@ -1040,7 +1358,9 @@ model Report {
   resolvedAt DateTime?    @map("resolved_at") @db.Timestamptz(6)
   createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  reporter User @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reporter    User               @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  /// Instant recap take-downs this report covers (ADR 0050).
+  coverPhotos RecapReportPhoto[]
 
   @@index([status, priority, createdAt])
   @@map("reports")
@@ -1431,6 +1751,47 @@ enum ReconciliationStatus {
   failed
 
   @@map("reconciliation_status")
+}
+
+// ---------------------------------------------------------------------------
+// data rights (ADR 0051)
+// ---------------------------------------------------------------------------
+
+enum DataExportStatus {
+  queued
+  building
+  ready
+  failed
+  expired
+  deleted
+
+  @@map("data_export_status")
+}
+
+/// A copy of a person's data (screen 9.10, SOC-APP-05). The files live in the
+/// private exports bucket under exports/<id>/; this row says where they are in
+/// their life. At most one row per person is queued or building (a partial
+/// unique index written in SQL, data_exports_one_active_per_user).
+model DataExport {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  status           DataExportStatus @default(queued)
+  includeAddresses Boolean          @default(false) @map("include_addresses")
+  requestedAt      DateTime         @default(now()) @map("requested_at") @db.Timestamptz(6)
+  readyAt          DateTime?        @map("ready_at") @db.Timestamptz(6)
+  expiresAt        DateTime?        @map("expires_at") @db.Timestamptz(6)
+  endedAt          DateTime?        @map("ended_at") @db.Timestamptz(6)
+  jsonBytes        Int?             @map("json_bytes")
+  htmlBytes        Int?             @map("html_bytes")
+  /// Numbers for the screen only, never content.
+  counts           Json?
+  downloads        Int              @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, requestedAt(sort: Desc)])
+  @@index([status, expiresAt])
+  @@map("data_exports")
 }
 
 /// The nightly comparison of the ledger with the provider's balance transactions (ADR 0032).

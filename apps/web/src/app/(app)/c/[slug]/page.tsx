@@ -68,7 +68,7 @@ function People({ people }: { people: Schemas['PersonDto'][] }) {
         <li key={p.username}>
           <Link
             href={`/u/${p.username}`}
-            className="inline-flex rounded-pill outline-none focus-visible:outline-3 focus-visible:outline-info"
+            className="inline-flex rounded-pill outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
           >
             <PersonChip person={person(p)} />
           </Link>
@@ -193,6 +193,7 @@ export default async function CommunityPage({ params }: Props) {
               joinPolicy={c.joinPolicy}
               role={role === 'member' || role === 'pending' ? role : 'none'}
               privateFollow={c.viewer.privateFollow}
+              askAgainFrom={c.viewer.askAgainFrom}
             />
           )}
         </div>

@@ -194,10 +194,17 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
         ))}
       </nav>
 
-      <section className="flex flex-col gap-4" aria-live="polite">
+      <section className="flex flex-col gap-4" aria-labelledby="all-events">
+        <h2 id="all-events" className="sr-only">
+          {t('explore.allEvents')}
+        </h2>
+        {/* Only the count is announced when a filter changes, not the whole list. */}
+        <p role="status" className="sr-only">
+          {filtered ? t('explore.results', { count: items.length }) : ''}
+        </p>
         {filtered && (
           <div className="flex items-center justify-between gap-3">
-            <p className="text-sm font-semibold text-text-muted">
+            <p aria-hidden className="text-sm font-semibold text-text-muted">
               {t('explore.results', { count: items.length })}
             </p>
             <Link

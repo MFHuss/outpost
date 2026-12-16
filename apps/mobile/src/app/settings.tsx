@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
+import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { t, type MessageKey } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { LegalLinks } from '@/components/legal-links';
@@ -9,11 +9,14 @@ import { Screen } from '@/components/screen';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { ToggleRow } from '@/components/toggle-row';
-import { signOut } from '@/lib/auth';
+import { sessionRevocation, signOut, signOutWithPushCheck } from '@/lib/auth';
+import { useDataExport } from '@/lib/data-export-api';
+import type { Revocation } from '@/lib/oidc';
 import {
+  isRegistered,
   permissionState,
+  registerIfNotYet,
   requestAndRegister,
-  unregisterThisDevice,
   type PermissionState,
 } from '@/lib/push';
 import { PrivacyCards } from '@/components/privacy-cards';
@@ -37,18 +40,35 @@ export default function Settings() {
   const qc = useQueryClient();
   const me = useMe();
   const settings = useSettings();
+  const dataExport = useDataExport();
   const setPref = useSetEmailPref();
   const [push, setPush] = useState<PermissionState | null>(null);
+  const [registered, setRegistered] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [pushFailed, setPushFailed] = useState(false);
+  const revoke = useRef<Revocation | null>(null);
 
-  // Re-check when coming back from the phone's settings app.
+  // "On" means the API has this phone's token, not only that the phone allows it.
+  const recheck = useCallback(async () => {
+    try {
+      const state = await permissionState();
+      if (state === 'granted') await registerIfNotYet().catch(() => {});
+      setPush(state);
+      setRegistered(await isRegistered());
+    } catch {
+      setPush(null);
+    }
+  }, []);
+  // On opening this screen, and when coming back from the phone's settings app
+  // (an app-foreground event, not a navigation focus).
   useFocusEffect(
     useCallback(() => {
-      void permissionState()
-        .then(setPush)
-        .catch(() => setPush(null));
-    }, []),
+      void recheck();
+      const sub = AppState.addEventListener('change', (state) => {
+        if (state === 'active') void recheck();
+      });
+      return () => sub.remove();
+    }, [recheck]),
   );
 
   return (
@@ -81,14 +101,20 @@ export default function Settings() {
       {push && (
         <View style={styles.card}>
           <Text variant="heading">{t('you.pushTitle')}</Text>
-          <Text tone="muted">{push === 'granted' ? t('you.pushOn') : t('you.pushOff')}</Text>
+          <Text tone="muted">
+            {push !== 'granted'
+              ? t('you.pushOff')
+              : registered
+                ? t('you.pushOn')
+                : t('you.pushNotSetUp')}
+          </Text>
           {push === 'undetermined' ? (
             <Button
               tone="secondary"
               label={t('you.pushTurnOn')}
               onPress={async () => {
                 await requestAndRegister();
-                setPush(await permissionState());
+                await recheck();
               }}
             />
           ) : (
@@ -109,6 +135,19 @@ export default function Settings() {
           </Text>
           {me.data?.email}
         </Text>
+        {/* Screen 9.10. Hidden while copies are switched off (OQ-5), so it promises nothing. */}
+        {dataExport.data?.available && (
+          <View style={styles.linkRow}>
+            <Text variant="small" tone="muted">
+              {t('yourData.linkHelp')}
+            </Text>
+            <Button
+              tone="secondary"
+              label={t('yourData.title')}
+              onPress={() => router.push('/your-data')}
+            />
+          </View>
+        )}
         {pushFailed && (
           <Text variant="small" tone="danger" accessibilityRole="alert">
             {t('you.signOutPushFailed')}
@@ -120,14 +159,12 @@ export default function Settings() {
           loading={signingOut}
           onPress={async () => {
             setSigningOut(true);
-            // Offer a retry while the session still exists. A refusal (a suspended
-            // account) is not a failure to retry: carry on.
-            if ((await unregisterThisDevice()) === 'failed') {
+            // Captured before the unregister: a 401 there clears the session.
+            revoke.current ??= sessionRevocation();
+            if ((await signOutWithPushCheck(qc, revoke.current)) === 'pushFailed') {
               setPushFailed(true);
               setSigningOut(false);
-              return;
             }
-            await signOut(qc, { skipPush: true });
           }}
         />
         {pushFailed && (
@@ -137,7 +174,7 @@ export default function Settings() {
             disabled={signingOut}
             onPress={async () => {
               setSigningOut(true);
-              await signOut(qc, { skipPush: true });
+              await signOut(qc, { skipPush: true, revoke: revoke.current ?? sessionRevocation() });
             }}
           />
         )}
@@ -159,4 +196,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     ...shadows.card,
   },
+  linkRow: { gap: space[2] },
 });

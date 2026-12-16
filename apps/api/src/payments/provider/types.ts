@@ -174,6 +174,16 @@ export interface PaymentProvider {
   // Holds, charges, capture and release ---------------------------------------
   createPayment(request: PaymentRequest, idempotencyKey: string): Promise<PaymentIntentResult>;
   retrievePayment(id: string): Promise<PaymentIntentResult>;
+  /**
+   * The payment made for one of our payment rows (`metadata.payment_id`), or
+   * null when no call for it reached the provider. Settles a row whose answer
+   * was lost without placing it again. `since` is when the row was written.
+   */
+  findPayment(
+    customerId: string,
+    paymentId: string,
+    since: Date,
+  ): Promise<PaymentIntentResult | null>;
   capturePayment(id: string, idempotencyKey: string): Promise<PaymentIntentResult>;
   cancelPayment(id: string, idempotencyKey: string): Promise<PaymentIntentResult>;
   refundPayment(
@@ -182,6 +192,14 @@ export interface PaymentProvider {
     metadata: Record<string, string>,
     idempotencyKey: string,
   ): Promise<RefundResult>;
+  /** A refund as the provider has it now, whatever the webhooks said. */
+  retrieveRefund(id: string): Promise<RefundResult>;
+  /**
+   * The refund made for our refund row (metadata `refund_id`) on this payment,
+   * or null when no call for it reached the provider. Lets staff settle a
+   * refund the app gave up on without paying it twice (`settleRefundOutside`).
+   */
+  findRefund(paymentIntentId: string, refundId: string): Promise<RefundResult | null>;
 
   // Connect (screen 9.6) and payouts (ADR 0014) --------------------------------
   createConnectedAccount(ref: CustomerRef, idempotencyKey: string): Promise<ConnectedAccount>;

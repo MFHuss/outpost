@@ -7,6 +7,7 @@ import { followCommunity, leaveCommunity, type Result } from '@/app/(app)/social
 import { ActionButton } from '@/components/action-button';
 import { Button } from '@/components/button';
 import { Checkbox } from '@/components/fields';
+import { eventDay } from '@/lib/format';
 
 /**
  * Screen 6.1: follow (optionally privately), ask to join, withdraw, leave.
@@ -18,12 +19,15 @@ export function Membership({
   joinPolicy,
   role,
   privateFollow,
+  askAgainFrom,
 }: {
   slug: string;
   name: string;
   joinPolicy: 'open' | 'request';
   role: 'member' | 'pending' | 'none';
   privateFollow: boolean;
+  /** Set when a host declined the viewer's request: asking again waits until then. */
+  askAgainFrom?: string;
 }) {
   const [pending, start] = useTransition();
   const [quietly, setQuietly] = useState(false);
@@ -72,6 +76,14 @@ export function Membership({
           {t('community.withdrawRequest')}
         </ActionButton>
       </div>
+    );
+  }
+
+  if (joinPolicy === 'request' && askAgainFrom) {
+    return (
+      <p className="text-sm text-text-muted">
+        {t('community.declinedHelp', { date: eventDay(askAgainFrom, 'America/Edmonton') })}
+      </p>
     );
   }
 

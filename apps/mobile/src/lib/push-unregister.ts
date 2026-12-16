@@ -22,6 +22,15 @@ export function shouldRetryUnregister(result: PushTokenResult, attempt: number, 
   return result === 'failed' && attempt < max;
 }
 
+/**
+ * True when the API now holds the token for this person. Only then is it stored as
+ * registered: a refusal (403 while onboarding, a suspended account) must be tried again
+ * later, not recorded as done.
+ */
+export function tokenRegistered(result: PushTokenResult): boolean {
+  return result === 'ok';
+}
+
 /** True when the stored token can be forgotten: the API no longer holds it for this person. */
 export function tokenRemoved(result: PushTokenResult): boolean {
   return result === 'ok';

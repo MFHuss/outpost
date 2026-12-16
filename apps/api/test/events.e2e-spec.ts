@@ -115,8 +115,10 @@ describe('M2 events (e2e)', () => {
       const left = await prisma.scheduledJob.count({
         where: { eventId, status: 'scheduled', runAt: { lte: now } },
       });
-      if (!left) return;
+      if (!left) break;
     }
+    // Reminders and after-event notices are outbox messages the jobs queue.
+    await relay();
   }
 
   beforeAll(async () => {
@@ -166,17 +168,24 @@ describe('M2 events (e2e)', () => {
       expect.arrayContaining(['soccer', 'beginner-friendly']),
     );
 
+    // Explore pages by start time and the database is shared with other files, so
+    // pin the window to this event's own start to keep it on the first page
+    // (`to` is exclusive, so it ends one millisecond later).
+    const window = {
+      from: draft.startsAt,
+      to: new Date(new Date(draft.startsAt).getTime() + 1).toISOString(),
+    };
     const explore = await request(server())
       .get('/v1/explore')
-      .query({ tag: 'active-sports', q: 'pickup' });
+      .query({ tag: 'active-sports', q: 'pickup', ...window });
     expect(explore.body.items.map((e: { id: string }) => e.id)).toContain(draft.id);
     const near = await request(server())
       .get('/v1/explore')
-      .query({ lat: 51.07, lng: -114.14, radiusKm: 2 });
+      .query({ lat: 51.07, lng: -114.14, radiusKm: 2, ...window });
     expect(near.body.items.map((e: { id: string }) => e.id)).toContain(draft.id);
     const far = await request(server())
       .get('/v1/explore')
-      .query({ lat: 50.9, lng: -113.9, radiusKm: 2 });
+      .query({ lat: 50.9, lng: -113.9, radiusKm: 2, ...window });
     expect(far.body.items.map((e: { id: string }) => e.id)).not.toContain(draft.id);
   });
 

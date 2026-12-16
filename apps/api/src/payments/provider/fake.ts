@@ -70,7 +70,7 @@ interface FakeState {
   setupIntents: Map<string, SetupIntentResult & { customerId: string }>;
   paymentMethods: Map<string, SavedCard & { card: FakeCard; customerId?: string }>;
   paymentIntents: Map<string, FakePaymentIntent>;
-  refunds: Map<string, RefundResult & { paymentIntentId: string }>;
+  refunds: Map<string, RefundResult & { paymentIntentId: string; refundId?: string }>;
   accounts: Map<string, ConnectedAccount & { ref: CustomerRef }>;
   transfers: Map<
     string,
@@ -565,6 +565,13 @@ export class FakePaymentProvider implements PaymentProvider {
     return this.view(this.pi(id));
   }
 
+  async findPayment(customerId: string, paymentId: string, _since: Date) {
+    const pi = [...this.s.paymentIntents.values()].find(
+      (x) => x.customerId === customerId && x.metadata.payment_id === paymentId,
+    );
+    return pi ? this.view(pi) : null;
+  }
+
   capturePayment(id: string, key: string) {
     return this.once('capturePayment', key, { id }, () => {
       const pi = this.pi(id);
@@ -619,7 +626,13 @@ export class FakePaymentProvider implements PaymentProvider {
       }
       pi.amountRefunded += amountCents;
       const id = this.id('re');
-      const refund = { id, status: 'succeeded' as const, amountCents, paymentIntentId };
+      const refund = {
+        id,
+        status: 'succeeded' as const,
+        amountCents,
+        paymentIntentId,
+        refundId: metadata.refund_id,
+      };
       this.s.refunds.set(id, refund);
       this.s.balance.push({
         id: this.id('txn'),
@@ -639,6 +652,21 @@ export class FakePaymentProvider implements PaymentProvider {
       });
       return { id, status: refund.status, amountCents };
     });
+  }
+
+  async retrieveRefund(id: string): Promise<RefundResult> {
+    const r = this.s.refunds.get(id);
+    if (!r) throw new ProviderError('No such refund', 'resource_missing');
+    return { id: r.id, status: r.status, amountCents: r.amountCents };
+  }
+
+  async findRefund(paymentIntentId: string, refundId: string): Promise<RefundResult | null> {
+    for (const r of this.s.refunds.values()) {
+      if (r.paymentIntentId === paymentIntentId && r.refundId === refundId) {
+        return { id: r.id, status: r.status, amountCents: r.amountCents };
+      }
+    }
+    return null;
   }
 
   createConnectedAccount(ref: CustomerRef, key: string) {

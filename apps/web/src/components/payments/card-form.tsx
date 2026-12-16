@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { Label, Radio, RadioGroup } from 'react-aria-components';
 import { CreditCard } from '@phosphor-icons/react';
+import { tokens } from '@outpost/design-tokens';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { FormError } from '@/components/fields';
@@ -15,6 +16,29 @@ import {
   type FakeCard,
 } from '@/app/(app)/pay-actions';
 import { loadStripe, type StripeCardElement, type StripeJs } from './stripe-js';
+
+const role = tokens.role as Record<string, string>;
+
+/**
+ * The card field always sits on its own light surface with dark text, in both
+ * themes, using the light design tokens. Stripe's frame is out of reach of page
+ * CSS, and a browser may paint a white backing behind it, so light text on the
+ * dark theme's surface could be unreadable. UNVERIFIED: how Stripe's frame is
+ * backed in dark mode (see docs/open-questions.md); this reads either way.
+ */
+export const cardSurface = role.surface!;
+
+export function cardStyle() {
+  return {
+    base: {
+      color: role.text!,
+      iconColor: role['text-muted']!,
+      fontSize: '16px',
+      '::placeholder': { color: role['text-muted']! },
+    },
+    invalid: { color: role.danger!, iconColor: role.danger! },
+  };
+}
 
 /** Which card provider the page is talking to, from GET /v1/payments/config. */
 export interface CardProvider {
@@ -75,7 +99,7 @@ export function CardForm({
   onCancel,
 }: {
   provider: CardProvider;
-  onSaved: (cardId?: string) => void;
+  onSaved: (cardId?: string, card?: SavedCard) => void;
   onCancel?: () => void;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -92,7 +116,7 @@ export function CardForm({
     loadStripe(provider.publishableKey!)
       .then((js) => {
         if (gone || !mountRef.current) return;
-        card = js.elements().create('card', { hidePostalCode: false });
+        card = js.elements().create('card', { hidePostalCode: false, style: cardStyle() });
         card.mount(mountRef.current);
         card.on('change', (e) => setError(e.error?.message));
         stripe.current = { js, card };
@@ -122,7 +146,7 @@ export function CardForm({
       }
       const saved = await saveCard(setup.setupIntentId);
       if (saved.error) return setError(tDynamic(saved.error));
-      onSaved(saved.cardId);
+      onSaved(saved.cardId, saved.card);
     });
 
   return (
@@ -133,7 +157,8 @@ export function CardForm({
           <span className="text-sm font-semibold text-text">{t('pay.cardDetails')}</span>
           <div
             ref={mountRef}
-            className="min-h-12 rounded-md border-2 border-border-strong bg-surface px-4 py-3.5"
+            style={{ backgroundColor: cardSurface, colorScheme: 'light' }}
+            className="min-h-12 rounded-md border-2 border-border-strong px-4 py-3.5"
           />
         </div>
       ) : (
@@ -147,7 +172,7 @@ export function CardForm({
             <Radio
               key={c}
               value={c}
-              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border-2 border-border bg-surface px-4 text-sm text-text outline-none data-[selected]:border-accent data-[focus-visible]:outline-3 data-[focus-visible]:outline-info"
+              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border-2 border-border bg-surface px-4 text-sm text-text outline-none data-[selected]:border-accent data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info"
             >
               {tDynamic(`pay.testCard_${c}`)}
             </Radio>

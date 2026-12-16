@@ -13,7 +13,14 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiOkResponse,
+  ApiProduces,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   cancelEventSchema,
   eventChatLinkSchema,
@@ -21,21 +28,24 @@ import {
   eventUpdateSchema,
   exploreQuerySchema,
   joinEventSchema,
+  leaveEventSchema,
   seriesUpdateSchema,
   type SeriesUpdate,
   type EventInput,
   type EventUpdate,
   type ExploreQuery,
   type JoinEventInput,
+  type LeaveEventInput,
 } from '@outpost/validation';
 import { z } from 'zod';
-import { CurrentUser, OptionalAuth, ViewerUser } from '../auth/decorators.js';
+import { CurrentUser, OptionalAuth, ProfileRequired, ViewerUser } from '../auth/decorators.js';
 import { buildIcs } from '../common/ics.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import { ENV, type Env } from '../config/env.js';
 import type { User } from '../generated/prisma/client.js';
 import { Inject } from '@nestjs/common';
 import {
+  CancelChangedDto,
   CancelEventDto,
   EventChatLinkDto,
   EventDetailDto,
@@ -43,7 +53,9 @@ import {
   EventPageDto,
   EventSummaryDto,
   EventUpdateDto,
+  JoinChangedDto,
   JoinEventDto,
+  LeaveChangedDto,
   ManageEventDto,
   ParticipationResultDto,
   SeriesDto,
@@ -121,6 +133,7 @@ export class EventsController {
         : e.cityName,
       url: new URL(`/e/${e.slug}`, this.env.APP_URL).toString(),
       cancelled: e.status === 'cancelled_by_host',
+      sequence: await this.events.calendarSequence(e.id),
     });
   }
 
@@ -140,6 +153,7 @@ export class EventsController {
 
   @LimitPerHour(30)
   @Post('events')
+  @ProfileRequired()
   @ApiBearerAuth()
   @ApiOkResponse({ type: EventDetailDto })
   create(
@@ -172,12 +186,17 @@ export class EventsController {
   @HttpCode(200)
   @ApiBearerAuth()
   @ApiOkResponse({ type: EventDetailDto })
+  @ApiConflictResponse({
+    type: CancelChangedDto,
+    description:
+      'Paid events: cancelling now would refund other people or another amount than expectedRefunded / expectedRefundCents. Nothing changed; show these figures and ask again. Other 409 codes use the usual error body.',
+  })
   cancel(
     @CurrentUser() user: User,
     @Param('id', id) eventId: string,
     @Body(new ZodBody(cancelEventSchema)) body: CancelEventDto,
   ): Promise<EventDetailDto> {
-    return this.events.cancel(user, eventId, body.reason);
+    return this.events.cancel(user, eventId, body.reason, body);
   }
 
   @Post('events/:id/invite-link')
@@ -238,9 +257,15 @@ export class EventsController {
 
   @LimitPerMinute(30)
   @Post('events/:id/participation')
+  @ProfileRequired()
   @HttpCode(200)
   @ApiBearerAuth()
   @ApiOkResponse({ type: ParticipationResultDto })
+  @ApiConflictResponse({
+    type: JoinChangedDto,
+    description:
+      'Paid events: joining no longer matches expectWaitlist / expectedAmountCents. Nothing was charged; show what is true now and ask again. Other 409 codes use the usual error body.',
+  })
   join(
     @CurrentUser() user: User,
     @Param('id', id) eventId: string,
@@ -253,11 +278,36 @@ export class EventsController {
   @Delete('events/:id/participation')
   @ApiBearerAuth()
   @ApiOkResponse({ type: ParticipationResultDto })
+  @ApiQuery({
+    name: 'expectedPaidCents',
+    required: false,
+    type: Number,
+    description:
+      'Paid events: what the leave sheet (cancel-preview) said was paid. Send the three expected* fields together, or none (older clients, not checked); some alone is 400 `leave_expectation_incomplete`.',
+  })
+  @ApiQuery({
+    name: 'expectedRefundCents',
+    required: false,
+    type: Number,
+    description: 'Paid events: the refund the leave sheet showed.',
+  })
+  @ApiQuery({
+    name: 'expectedIfRefilledCents',
+    required: false,
+    type: Number,
+    description: 'Paid events: the refund if the spot is refilled, as the leave sheet showed.',
+  })
+  @ApiConflictResponse({
+    type: LeaveChangedDto,
+    description:
+      'Paid events: leaving now would charge or give back something other than the expected* figures. Nothing changed; show these figures and ask again. Other 409 codes (payment_in_progress) use the usual error body.',
+  })
   leave(
     @CurrentUser() user: User,
     @Param('id', id) eventId: string,
+    @Query(new ZodBody(leaveEventSchema)) query: LeaveEventInput,
   ): Promise<ParticipationResultDto> {
-    return this.participation.leave(user, eventId);
+    return this.participation.leave(user, eventId, query);
   }
 
   // Series --------------------------------------------------------------------

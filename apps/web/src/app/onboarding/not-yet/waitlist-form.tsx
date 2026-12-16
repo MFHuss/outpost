@@ -35,7 +35,9 @@ export function WaitlistForm() {
         {t('onboarding.notYet.waitlistConsent')}
       </Checkbox>
       {errors.consent && (
-        <p className="text-sm font-medium text-danger">{tDynamic(errors.consent)}</p>
+        <p role="alert" className="text-sm font-medium text-danger">
+          {tDynamic(errors.consent)}
+        </p>
       )}
       <Button type="submit" tone="secondary" isDisabled={pending}>
         {t('onboarding.notYet.waitlistSubmit')}

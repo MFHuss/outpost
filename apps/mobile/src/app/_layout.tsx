@@ -1,24 +1,35 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import * as Notifications from 'expo-notifications';
 import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { t } from '@outpost/i18n';
 import { BuildProblemScreen } from '@/components/build-problem-screen';
+import { connectAppFocus } from '@/lib/app-focus';
 import { config } from '@/lib/config';
 import { fontAssets } from '@/lib/fonts';
 import { pathFromPushData } from '@/lib/notification-text';
-import { registerIfPermitted, stopDeviceSide } from '@/lib/push';
-import { onSessionCleared, restoreSession, useSessionStatus } from '@/lib/session';
+import { stopDeviceSide } from '@/lib/push';
+import {
+  justSignedIn,
+  onSessionCleared,
+  restoreSession,
+  useSessionStatus,
+  type SessionStatus,
+} from '@/lib/session';
 import { colors, fonts } from '@/lib/theme';
 
 void SplashScreen.preventAutoHideAsync();
 // Closes the auth browser if the app was reopened from the sign-in redirect.
 WebBrowser.maybeCompleteAuthSession();
+
+// Refetch stale queries when the app comes back to the foreground.
+connectAppFocus(focusManager, AppState);
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
@@ -42,6 +53,24 @@ function useNotificationTaps(enabled: boolean) {
   }, [enabled, last, router]);
 }
 
+/**
+ * After a sign-in, start again from Home. The tabs layout is the one place that sends
+ * people to onboarding and opens a link saved before sign-in (an event page), and it
+ * never mounts when sign-in was opened on top of an event link: the stack keeps the
+ * event route and only drops the sign-in screens.
+ */
+function useHomeAfterSignIn(status: SessionStatus) {
+  const router = useRouter();
+  const previous = useRef(status);
+  useEffect(() => {
+    const was = previous.current;
+    previous.current = status;
+    if (!justSignedIn(was, status) || config.problem) return;
+    if (router.canDismiss()) router.dismissAll();
+    router.replace('/');
+  }, [status, router]);
+}
+
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(fontAssets);
   const status = useSessionStatus();
@@ -54,10 +83,8 @@ export default function RootLayout() {
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
   }, [ready]);
-  useEffect(() => {
-    if (signedIn && !config.problem) void registerIfPermitted().catch(() => {});
-  }, [signedIn]);
   useNotificationTaps(ready && signedIn);
+  useHomeAfterSignIn(status);
 
   if (!ready) return null;
   // A release build without Cognito or https never reaches sign-in or the API (MOB-5).
@@ -85,6 +112,7 @@ export default function RootLayout() {
             <Stack.Screen name="settings" options={{ title: t('you.settings') }} />
             <Stack.Screen name="payment-methods" options={{ title: t('pay.methodsTitle') }} />
             <Stack.Screen name="payouts" options={{ title: t('pay.payoutsTitle') }} />
+            <Stack.Screen name="your-data" options={{ title: t('yourData.title') }} />
             <Stack.Screen name="people" options={{ title: t('people.title') }} />
             <Stack.Screen name="crews/index" options={{ title: t('crews.title') }} />
             <Stack.Screen name="crews/[id]" options={{ title: t('crews.title') }} />

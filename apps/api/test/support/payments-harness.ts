@@ -12,7 +12,8 @@ process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
 process.env.LOCAL_AUTH_SECRET ??= 'e2e-secret-that-is-at-least-32-characters';
 process.env.DATABASE_URL ??= 'postgresql://outpost:outpost@localhost:5434/outpost';
-process.env.LOG_LEVEL = 'error';
+// A spec that reads the logs sets its own level before importing this file.
+process.env.LOG_LEVEL ??= 'error';
 process.env.EMAIL_FROM = '';
 process.env.PAYMENTS_PROVIDER = 'fake';
 process.env.FAKE_WEBHOOK_SECRET = 'whsec_e2e_fake_secret';
@@ -95,7 +96,16 @@ export class PaymentsHarness {
   /** Drains the outbox the way the worker does, including follow-on messages. */
   async relay() {
     const r = await this.worker.resolve(OutboxRelay);
-    for (let i = 0; i < 20 && (await r.relayBatch()) > 0; i++);
+    for (let i = 0; i < 20; i++) {
+      const published = await r.relayBatch();
+      // A failed row waits out a backoff before its retry (B019). No time passes
+      // here, so the harness ends the wait at once, as if it had.
+      const { count: retrying } = await this.prisma.outboxMessage.updateMany({
+        where: { publishedAt: null, lastError: { not: null }, lockedUntil: { gt: new Date() } },
+        data: { lockedUntil: null },
+      });
+      if (!published && !retrying) break;
+    }
   }
 
   /** Runs every scheduled job due by `now`, then drains the outbox. */
@@ -111,12 +121,16 @@ export class PaymentsHarness {
     const events = this.fake.takeEvents();
     for (const event of events) {
       const { body, signature } = this.fake.sign(event);
-      await request(this.server())
+      const res = await request(this.server())
         .post('/v1/payments/webhook')
         .set('content-type', 'application/json')
         .set('stripe-signature', signature)
-        .send(body)
-        .expect(200);
+        .send(body);
+      if (res.status !== 200) {
+        throw new Error(
+          `Webhook ${event.type} answered ${res.status}, not 200: ${JSON.stringify(res.body)}`,
+        );
+      }
     }
     await this.relay();
     return events;
@@ -220,7 +234,12 @@ export class PaymentsHarness {
   part = (eventId: string, userId: string) =>
     this.prisma.participation.findUniqueOrThrow({
       where: { eventId_userId: { eventId, userId } },
-      include: { payments: { orderBy: { attempt: 'asc' }, include: { refunds: true } } },
+      include: {
+        payments: {
+          orderBy: { attempt: 'asc' },
+          include: { refunds: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
+        },
+      },
     });
 
   /** Runs one scheduled job as if its time had come, then drains the outbox. */

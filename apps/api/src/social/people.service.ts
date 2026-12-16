@@ -3,16 +3,23 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { EventsService } from '../events/events.service.js';
 import { ParticipationService } from '../events/participation.service.js';
-import { eventHasEnded, summaryInclude } from '../events/event-view.js';
-import type { AttendanceVisibility, User } from '../generated/prisma/client.js';
+import {
+  countsAsThere,
+  countsAsThereWhere,
+  eventHasEnded,
+  summaryInclude,
+} from '../events/event-view.js';
+import type { AttendanceVisibility, TagCategory, User } from '../generated/prisma/client.js';
 import { MediaUrls } from '../media/media.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { toTagDto } from '../taxonomy/taxonomy.js';
+import { emailHash } from '../identity/email-hash.js';
 import { ensureUserSettings } from '../identity/user-settings.js';
 import { friendPair, SocialGraph } from './graph.js';
 import { personSelect, toPerson } from './person.js';
@@ -23,6 +30,8 @@ export const CREW_SIZE_MAX = 30;
 
 @Injectable()
 export class PeopleService {
+  private readonly logger = new Logger(PeopleService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly graph: SocialGraph,
@@ -31,6 +40,21 @@ export class PeopleService {
     private readonly events: EventsService,
     private readonly participation: ParticipationService,
   ) {}
+
+  /**
+   * Any account behind a username, whatever its state and whatever it did about
+   * the viewer; null for a name nobody holds (unknown, or freed by a deletion).
+   * For block, unblock and mute only: their answer is the same in every case, so
+   * it never tells the viewer they were blocked or that an account is suspended
+   * (D002 review).
+   */
+  private async account(username: string) {
+    const profile = await this.prisma.profile.findUnique({
+      where: { username },
+      select: { userId: true, user: { select: { status: true, email: true } } },
+    });
+    return profile && profile.user.status !== 'deleted' ? profile : null;
+  }
 
   /** Finds an active person by username, never someone who blocked the viewer. */
   private async target(viewer: User, username: string) {
@@ -67,9 +91,10 @@ export class PeopleService {
         },
         include: { community: { select: { slug: true, name: true, memberListVisibility: true } } },
       }),
+      // A removed event's title is not shown again (ADR 0056).
       rel.metAtEventId
-        ? this.prisma.event.findUnique({
-            where: { id: rel.metAtEventId },
+        ? this.prisma.event.findFirst({
+            where: { id: rel.metAtEventId, removedAt: null },
             select: { slug: true, title: true, startsAt: true },
           })
         : null,
@@ -210,7 +235,7 @@ export class PeopleService {
   private async assertMetAt(viewerId: string, otherId: string, eventId: string) {
     const event = await this.prisma.event.findUnique({
       where: { id: eventId },
-      select: { hostUserId: true, status: true, endsAt: true },
+      select: { hostUserId: true, status: true, endsAt: true, allInPriceCents: true },
     });
     const notMet = new BadRequestException({ code: 'not_at_same_event' });
     if (!event || !eventHasEnded(event)) throw notMet;
@@ -221,7 +246,8 @@ export class PeopleService {
         where: {
           eventId,
           userId,
-          status: { in: ['going', 'attended'] },
+          // On a paid event, only people whose payment was captured (OQ-21).
+          ...countsAsThereWhere(event),
           ...(quietCounts ? {} : { attendanceVisibility: { not: 'quiet' as const } }),
         },
       })) > 0;
@@ -254,9 +280,16 @@ export class PeopleService {
     });
   }
 
-  /** Screen 10.2. */
+  /**
+   * Screen 10.2. Works whoever blocked first (D002): someone who blocked you
+   * must not be able to stop you blocking them. The answer is the same for an
+   * active account, one that blocked you, a suspended one and a name nobody
+   * holds, and the block is stored for every account that exists, so neither
+   * this answer nor the blocked list tells those apart (see myPeople).
+   */
   async block(viewer: User, username: string) {
-    const p = await this.target(viewer, username);
+    const p = await this.account(username);
+    if (!p) return { blocked: true };
     if (p.userId === viewer.id) throw new BadRequestException({ code: 'cannot_block_self' });
     await this.prisma.$transaction(async (tx) => {
       await tx.block.createMany({
@@ -290,49 +323,98 @@ export class PeopleService {
   /**
    * A block hides the host's event from the guest (and the guest from the host),
    * so a spot one holds at the other's upcoming event would be one they can no
-   * longer open or leave. Free spots, requests and places on the waitlist end
-   * through the normal leave. Spots at paid events are left alone for now: what a
+   * longer open or leave. Free spots and requests end through the normal leave,
+   * and so does a place on a paid event's waitlist (offer included): it holds no
+   * money, and the spot passes to the next person as when they leave themselves,
+   * with no notice to them (E012). Paid spots are left alone for now: what a
    * block means for a hold or a charge is for the payments flow to decide
    * (open-questions.md).
    */
   private async endSpotsAcrossBlock(a: string, b: string) {
     const spots = await this.prisma.participation.findMany({
       where: {
-        status: { in: ['going', 'requested', 'waitlisted'] },
-        paymentState: null,
-        event: {
-          priceCents: 0,
-          startsAt: { gt: new Date() },
-          status: { in: ['open', 'confirmed'] },
-        },
-        OR: [
-          { userId: a, event: { hostUserId: b } },
-          { userId: b, event: { hostUserId: a } },
+        event: { startsAt: { gt: new Date() }, status: { in: ['open', 'confirmed'] } },
+        AND: [
+          {
+            OR: [
+              { status: 'waitlisted' },
+              {
+                status: { in: ['going', 'requested'] },
+                paymentState: null,
+                event: { priceCents: 0 },
+              },
+            ],
+          },
+          {
+            OR: [
+              { userId: a, event: { hostUserId: b } },
+              { userId: b, event: { hostUserId: a } },
+            ],
+          },
         ],
       },
       include: { user: true },
     });
     for (const spot of spots) {
       try {
-        await this.participation.leave(spot.user, spot.eventId);
+        // Read again under the event's lock: a waitlist place whose offer was taken
+        // meanwhile is now a paid spot, which stays (as above).
+        await this.participation.leave(
+          spot.user,
+          spot.eventId,
+          {},
+          spot.status === 'waitlisted' ? ['waitlisted'] : ['going', 'requested'],
+        );
       } catch (err) {
-        // Started or already left in the meantime: nothing left to end.
-        if (!(err instanceof ConflictException || err instanceof NotFoundException)) throw err;
+        // Started, left or paid for in the meantime: nothing left to end.
+        if (err instanceof ConflictException || err instanceof NotFoundException) continue;
+        // Anything else: the other places still end. Logged without names.
+        this.logger.error(
+          `Ending a place across a block failed for participation ${spot.id}: ${(err as Error)?.name}`,
+        );
       }
     }
   }
 
+  /** Same answer whatever the account's state, like block. */
   async unblock(viewer: User, username: string) {
-    const profile = await this.prisma.profile.findUnique({ where: { username } });
-    if (!profile) throw new NotFoundException({ code: 'person_not_found' });
-    await this.prisma.block.deleteMany({
-      where: { blockerId: viewer.id, blockedId: profile.userId },
-    });
+    const p = await this.account(username);
+    if (p) await this.lift(viewer, p.userId);
     return { blocked: false };
   }
 
+  /**
+   * Unblock from a blocked-list entry that shows no name (myPeople): the entry
+   * carries only the user id. An id the viewer did not block changes nothing.
+   */
+  async unblockById(viewer: User, userId: string) {
+    await this.lift(viewer, userId);
+    return { blocked: false };
+  }
+
+  private async lift(viewer: User, blockedId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: blockedId },
+      select: { email: true },
+    });
+    await this.prisma.$transaction([
+      this.prisma.block.deleteMany({ where: { blockerId: viewer.id, blockedId } }),
+      // A block carried over from their deleted account (WRK-15) is lifted too,
+      // or it would come back if they deleted this one and signed up again (D025).
+      ...(user
+        ? [
+            this.prisma.blockTombstone.deleteMany({
+              where: { blockerId: viewer.id, blockedEmailHash: emailHash(user.email) },
+            }),
+          ]
+        : []),
+    ]);
+  }
+
+  /** Like block: works whoever blocked whom (D002), same answer in every case. */
   async muteInvites(viewer: User, username: string, mute: boolean) {
-    const p = await this.target(viewer, username);
+    const p = await this.account(username);
+    if (!p || p.userId === viewer.id) return { muted: mute };
     if (mute) {
       await this.prisma.inviteMute.createMany({
         data: [{ userId: viewer.id, mutedUserId: p.userId }],
@@ -366,15 +448,32 @@ export class PeopleService {
     const metEvents = new Map(
       (
         await this.prisma.event.findMany({
-          where: { id: { in: mine.map((m) => m.metAtEventId).filter((x): x is string => !!x) } },
+          where: {
+            id: { in: mine.map((m) => m.metAtEventId).filter((x): x is string => !!x) },
+            // A removed event is not named; the saved person still is (ADR 0056).
+            removedAt: null,
+          },
           select: { id: true, slug: true, title: true },
         })
       ).map((e) => [e.id, e]),
     );
-    const blockedProfiles = await this.prisma.user.findMany({
-      where: { id: { in: blocks.map((b) => b.blockedId) } },
-      select: personSelect,
-    });
+    const blockedIds = blocks.map((b) => b.blockedId);
+    const [blockedProfiles, blockedMe] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: blockedIds } },
+        select: { id: true, status: true, ...personSelect },
+      }),
+      this.prisma.block.findMany({
+        where: { blockerId: { in: blockedIds }, blockedId: viewer.id },
+        select: { blockerId: true },
+      }),
+    ]);
+    // Someone whose profile the viewer can't open (they blocked the viewer, or
+    // the account is suspended) is one entry without a name or photo, the same
+    // in both cases, so the list never says which (D002 review).
+    const theyBlocked = new Set(blockedMe.map((b) => b.blockerId));
+    const opens = (u: { id: string; status: string }) =>
+      u.status === 'active' && !theyBlocked.has(u.id);
     const friends = await this.prisma.user.findMany({
       where: { id: { in: [...friendIds] }, status: 'active' },
       select: personSelect,
@@ -396,7 +495,8 @@ export class PeopleService {
       savedMe: theirs
         .filter((t) => !friendIds.has(t.saverId) && t.saver.status === 'active')
         .map((t) => toPerson(t.saver.profile, this.urls)),
-      blocked: blockedProfiles.map((u) => toPerson(u.profile, this.urls)),
+      blocked: blockedProfiles.filter(opens).map((u) => toPerson(u.profile, this.urls)),
+      blockedUnavailable: blockedProfiles.filter((u) => !opens(u)).map((u) => u.id),
       mutedInviters: mutes.length,
     };
   }
@@ -511,6 +611,26 @@ export class PeopleService {
           SET quiet_by_tag_category = quiet_by_tag_category || ${JSON.stringify(input.quietByTagCategory)}::jsonb,
               updated_at = now()
           WHERE user_id = ${viewer.id}::uuid`;
+        // Turning a category on also covers events already joined: every place
+        // still to come on an event in that category goes quiet now, as it would
+        // have on joining. Turning one off changes nothing already set (OQ-25).
+        const turnedOn = Object.entries(input.quietByTagCategory)
+          .filter(([, on]) => on)
+          .map(([category]) => category as TagCategory);
+        if (turnedOn.length) {
+          await tx.participation.updateMany({
+            where: {
+              userId: viewer.id,
+              status: { in: ['going', 'requested', 'waitlisted'] },
+              attendanceVisibility: { not: 'quiet' },
+              event: {
+                endsAt: { gt: new Date() },
+                tags: { some: { tag: { category: { in: turnedOn } } } },
+              },
+            },
+            data: { attendanceVisibility: 'quiet' },
+          });
+        }
       }
     });
     return this.privacy(viewer);
@@ -539,7 +659,8 @@ export class PeopleService {
       include: { feedback: true },
     });
     const isHost = event.hostUserId === viewer.id;
-    if (!isHost && (!mine || !['going', 'attended'].includes(mine.status))) {
+    // After a paid event, someone whose payment never went through was not there (OQ-21).
+    if (!isHost && !countsAsThere(event, mine)) {
       throw new ForbiddenException({ code: 'not_at_event' });
     }
     // Before the event ends there is nobody to "save as met" yet (T02, API-2):
@@ -551,7 +672,7 @@ export class PeopleService {
       this.prisma.participation.findMany({
         where: {
           eventId,
-          status: { in: ['going', 'attended'] },
+          ...countsAsThereWhere(event),
           userId: { not: viewer.id },
           // People who went quietly stay hidden from other guests (OQ-2, proposed:
           // never shown). Hosts see everyone, as on the manage page.
@@ -584,9 +705,9 @@ export class PeopleService {
   async feedback(viewer: User, eventId: string, wouldGoAgain: boolean, note?: string) {
     const mine = await this.prisma.participation.findUnique({
       where: { eventId_userId: { eventId, userId: viewer.id } },
-      include: { event: { select: { endsAt: true, status: true } } },
+      include: { event: { select: { endsAt: true, status: true, allInPriceCents: true } } },
     });
-    if (!mine || !['going', 'attended'].includes(mine.status)) {
+    if (!mine || !countsAsThere(mine.event, mine)) {
       throw new ForbiddenException({ code: 'not_at_event' });
     }
     if (!eventHasEnded(mine.event)) throw new ConflictException({ code: 'event_not_over' });

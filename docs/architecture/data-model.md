@@ -1,6 +1,6 @@
 # Data model
 
-*Last updated 2026-12-16. Status: **mostly built** (see "Built so far" at the end). Brings together the entities from [vision.md](../product/vision.md), [social-model.md](../product/social-model.md), [identity-communities.md](../product/identity-communities.md), [payments.md](payments.md), [vendor-integrations.md](vendor-integrations.md) and ADRs 0005–0008. It replaces the v1 schema in `private/reference/original/`.*
+*Last updated 2026-12-16. Status: **mostly built** (see "Built so far" at the end). Brings together the entities from [vision.md](../product/vision.md), [social-model.md](../product/social-model.md), [identity-communities.md](../product/identity-communities.md), [payments.md](payments.md), [vendor-integrations.md](vendor-integrations.md) and ADRs 0005–0008. It replaces the v1 schema.*
 
 ## Conventions
 
@@ -20,9 +20,29 @@
 
 *Added 2026-12-12 after the review of #49.* A deploy runs the migration first, then replaces API and worker tasks one at a time. For a few minutes the new schema serves the earlier code, so every migration must work with the code before it:
 - **Expand in one release.** Add tables, nullable columns, or columns with a default; add enum values; add indexes. A new `NOT NULL` column needs a default (the earlier code doesn't write it), or it is added nullable and filled by the code first.
+- **A new enum value ships one release before the code that writes it** (*added 2026-12-16, F015*). The earlier code still runs during the rollout and after an automatic rollback, and its Prisma client may fail on a value it doesn't know (ADR 0050 held recaps back for this reason). Release 1 adds the value and teaches readers what it means; release 2 starts writing it. The same applies to values in queue message payloads (below).
 - **Contract in a later release,** once no running code uses the old shape. Drop or rename columns, tighten to `NOT NULL` without a default, remove enum values, or change a type.
 - **A rename is an expand and a contract.** Add the new column, write both, backfill, switch reads, then drop the old column a release later.
 - `20261212090000_payment_service_fee` broke the first rule (`NOT NULL` with no default), and `20261212110000_payment_service_fee_default` fixes it. Nothing had been deployed in between.
+
+### When a migration times out
+
+*Added 2026-12-16 (F014).* The migrate task opens its sessions with `lock_timeout=5s` and `statement_timeout=5min` (`apps/api/prisma.config.ts`). Without them, a migration that alters a busy table (`ALTER TABLE events ...`, a foreign key to `users`) waits behind the longest open transaction, such as a data export or a payment settle, and every later query on that table queues behind the migration: event pages, explore and joins hang for that long.
+
+If the deploy stops at "Run database migrations" with `canceling statement due to lock timeout` or `statement timeout`:
+1. Nothing new is running yet: the migration runs before the new image is applied, so the old tasks keep serving.
+2. Each migration file runs as one transaction, so the failed one changed nothing (UNVERIFIED for every Prisma version: check `\d <table>` before going on). Prisma records it as failed in `_prisma_migrations`, and the next `migrate deploy` refuses to run until it is marked: `prisma migrate resolve --rolled-back <migration_name>` from the migrate task.
+3. Find what held the lock (`pg_stat_activity`, `pg_locks`). A long transaction usually ends on its own; run the deploy again at a quiet moment.
+4. A statement that really needs longer, such as an index on a large table, is run by hand as the migration's header describes (`CREATE INDEX CONCURRENTLY`), or with its own limits: a `DATABASE_URL` that already sets `options` is used as it is.
+
+### Rolling deploys and the queues
+
+*Added 2026-12-16 (F005, F013).* For a few minutes old and new workers read the same queues. A worker leaves for a newer one, hidden for two minutes and logged as a warning, anything it doesn't know: a message type, a value outside a list in a known type's payload (a new payment notice, say), or a scheduled job kind. Its job poller skips job kinds it doesn't know. After the queue's `max_receive_count` (5) receives, about ten minutes, an unknown message goes to the dead-letter queue and the DLQ alarm fires. A payload that is wrong in any other way is dropped at once with an error log, as before. So:
+- Roll workers out fully within about ten minutes, or a message only the new build knows may reach the DLQ. Put it back once the new workers run ([DLQ runbook](../compliance/runbooks/dlq-redrive.md)). A job row stays `scheduled`, and the new workers' poller runs it.
+- **Removing a job kind takes a release before it.** The poller never picks up a kind its build doesn't know, and nothing reports such a row, so a kind removed with rows still `scheduled` leaves them there for good. Release 1 stops scheduling the kind and keeps running it. Release 2 removes the kind from the code, and its migration cancels the rows of that kind still `scheduled` (their EventBridge schedules then fire into a job that is no longer `scheduled`, which is skipped). The cancel can't go in release 1: during its rollout the older API tasks still schedule the kind after its migration has run. If release 2 has no migration, check that no `scheduled` rows of the kind are left before deploying it.
+- After a rollback, the same happens to messages and jobs only the rolled-back build knew: they end in the DLQ, or wait in `scheduled_jobs`, until it is deployed again.
+- New optional payload fields are dropped by an older worker without notice. Code that must not act without a new field should use a new message type, which older workers leave alone.
+- The payments queue is FIFO: a payments message left for a newer worker holds up the rest of its aggregate's group (`<aggregateType>:<aggregateId>`, a payment, a refund or a scheduled job, say) until it is handled or reaches the DLQ.
 
 ## Modules and tables at a glance
 
@@ -35,7 +55,7 @@
 | **communities** | `communities`, `community_tags`, `community_members`, `community_announcements` |
 | **events** | `event_series`, `events`, `event_tags`, `event_cohosts`, `venues` |
 | **participation** | `participations`, `event_invites`, `eligibility_attestations`, `attendance_feedback` |
-| **recaps** | `recaps`, `recap_hidden_people`, `media` |
+| **recaps** | `recaps`, `recap_takedowns`, `recap_report_photos`, `media` |
 | **payments** | `payment_customers`, `payment_accounts`, `payments`, `refunds`, `transfers`, `disputes`, `ledger_transactions`, `ledger_entries`, `identity_verifications` |
 | **vendors** | `vendors`, `vendor_connections`, `vendor_slots`, `vendor_bookings` |
 | **notifications** | `notifications`, `push_tokens` |
@@ -183,9 +203,9 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 |---|---|
 | community_id, user_id | PK |
 | role | enum `owner, host, member` |
-| status | enum `active, pending, removed` |
+| status | enum `active, pending, removed, declined`. `declined` is a request a host turned down; the person can ask again 30 days later (2026-12-16) |
 | private_follow | bool: hides this membership from everyone but the user |
-| joined_at | |
+| joined_at | when the row took its status: joined, asked, or was declined |
 
 "Regular" (3+ events attended) is **derived** from participations, not stored.
 
@@ -259,9 +279,13 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 
 **`media`**: `id, owner_id, s3_key, mime, width, height, thumbhash, moderation_status (pending, approved, rejected), created_at`. Every upload (avatar, cover, recap) is checked before anyone else can see it.
 
-**`recaps`**: `id, event_id, uploader_id, media_id, caption, status (pending, visible, removed), removed_by, created_at`. The uploader must have attended.
+**`recaps`** (built 2026-12-16, [ADR 0050](../adr/0050-event-recap-photos.md)): `id, event_id, uploader_id, media_id (unique), audience (guests, community), held_at, reviewed_at, removed_at, removed_reason (uploader, host, person_in_photo, moderator), removed_by_user_id, uploader_deleted_at, files_purged_at, created_at, updated_at`. `uploader_deleted_at` records the uploader's deletion even when someone else took the photo down first; such a photo is never restored and is purged once no open report waits on it (the row goes with it, unless someone else removed it first: then only its files go and the row stays, still counted against her limit). `files_purged_at` is set when those files are queued for deletion; housekeeping queues the ones still empty (as of 2026-12-16). The uploader must have been there (or be on the host team). The state is derived: checking or rejected from the media row, then held, removed or visible. No captions. Files live privately under `recaps/` in the media bucket. `events` gains `photos_allowed` (null is the default for the event) and `photos_blocked_at` (set when staff remove the event).
 
-**`recap_hidden_people`**: `recap_id, user_id`. Self-untag: that user is hidden from the recap and it no longer shows on their profile or friends' Home.
+**`recap_takedowns`** (replaces the planned `recap_hidden_people`; there is no untagging, a photo comes down instead): `recap_id, user_id (PK together), result (removed, held, reported), created_at`. Who asked for a photo to come down; restricted, no route returns it to anyone but staff (and the person, in their own data export). `result` is what the person was told, returned again on a repeat. Deleted with the person's account.
+
+**`recap_report_photos`**: `report_id, recap_id (PK together), handled_at, created_at`. The photos an instant take-down removed, under the one low-priority staff report that covers the person's instant take-downs on that event, so staff can review and restore each. No person in it, so it outlives the requester's account. `handled_at` is set when staff act on the photo; the report closes when every photo has one, or when staff act on the report without `recapId`.
+
+Recaps are deleted, not anonymised: a deleted account's photos go with its media (files deleted by the worker; storage keeps a deleted file's previous version up to 30 days, as for every photo), and its take-down requests are deleted (the photos stay down, and a staff report covering them keeps its `recap_report_photos`).
 
 ### payments ([payments.md](payments.md), [ADR 0005](../adr/0005-payments-model.md))
 
@@ -286,6 +310,17 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 | `vendor_slots` | `id, vendor_id, venue_id, starts_at, ends_at, min_party, max_party, price_cents, status (open, held, booked, expired)`. Group slots venues post. |
 | `vendor_bookings` | `id, event_id unique, vendor_id, connector_key, external_ref, status (requested, held, confirmed, declined, cancelled, mismatch), confirm_token_hash, last_reconciled_at` |
 
+**As built for venue booking requests (2026-12-16, [ADR 0049](../adr/0049-venue-booking-requests.md), manual connector only).** The plan above stays the target; this is what exists:
+
+| Table | Columns / notes |
+|---|---|
+| `vendors` | `id, name, status (active, paused, suspended), contact_email, check_method, check_note, checked_at, checked_by_user_id`. Staff check the contact before it is used. |
+| `vendor_bookings` | One active booking per event (partial unique index). `status (requested, held, confirmed, declined, expired, cancelled, cancelled_by_venue), revision (at most 4), ask_at, respond_by, sent_at, event_title, host_note, party_min, party_max, starts_at, ends_at, ended_reason, flagged_at, told_title_hash`. A copy of what the venue was asked; `told_title_hash` is the name the venue was last sent, so a rename back to it sends nothing. |
+| `vendor_booking_links` | `booking_id, revision, purpose (answer, withdraw), token_hash (sha256, never the token), contact_hash (emailHash of the address the email went to), flagged_kinds, expires_at, used_at, revoked_at`. A "Something wrong?" choice acts on `contact_hash`, not the current contact, and once per link and kind. |
+| `vendor_emails` | `booking_id, revision, kind`, unique together: one notice per revision and kind. A rename can repeat within a revision, so its kind is `rn:<message hash>:<title hash>`; these rows also count renames against the daily cap. |
+| `vendor_email_opt_outs` | `email_hash`. Only "stop emails" adds to it. |
+| `vendor_muted_hosts` | `vendor_id, user_id`. Added by "bad request". |
+
 ### notifications
 
 **`notifications`**: `id, user_id, kind, payload (jsonb), read_at, created_at`. This is the in-app inbox. Push, email and SMS sends go through the outbox.
@@ -294,7 +329,7 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 
 ### moderation
 
-**`reports`**: `id, reporter_id, target_type (user, event, community, recap, announcement), target_id, reason (harassment, hate, spam, fraud, safety, tag_misuse, other), details, priority (derived; hate and safety first), status (open, in_review, actioned, dismissed), assigned_to, resolved_at`.
+**`reports`**: `id, reporter_id, target_type (user, event, community, recap, announcement), target_id, reason (harassment, hate, spam, fraud, safety, tag_misuse, photo_consent, other), details, priority (derived; hate, safety and photo_consent first at 0; 3 for the report covering someone's instant recap take-downs, so it never crowds the queue), status (open, in_review, actioned, dismissed), assigned_to, resolved_at`.
 
 **`moderation_actions`**: `id, target_type, target_id, action (warn, remove_content, suspend, ban, restore), actor_id, reason, created_at`.
 
@@ -306,6 +341,7 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 | `webhook_inbox` | `id, provider (stripe, square, ...), external_event_id, payload, received_at, processed_at, error`. Unique on `(provider, external_event_id)`. |
 | `scheduled_jobs` | `id, event_id, kind (hold_window, go_no_go, reminder_24h, reminder_2h, recap_prompt, early_payout, payout, series_materialize), schedule_name, run_at, status`. Mirrors EventBridge schedules so they can be updated or cancelled when a host edits times. |
 | `audit_log` | `id, actor_id, action, subject_type, subject_id, metadata, at`. Records sensitive reads, admin actions and money movements. Append-only. |
+| `data_exports` | `id, user_id, status (queued, building, ready, failed, expired, deleted), include_addresses, requested_at, ready_at, expires_at, ended_at, json_bytes, html_bytes, counts (numbers only, never content), downloads` ([ADR 0051](../adr/0051-data-export.md)). One row per request for a copy of someone's data; the files themselves are in the private exports bucket under `exports/<id>/`. A partial unique index (`data_exports_one_active_per_user`) allows one `queued` or `building` row per person. Account deletion deletes the rows explicitly (not through the foreign key's cascade) and, in the same transaction, queues the files for deletion for copies that may still have some: queued, building or ready, or ended within the last 7 days. |
 
 ## State machines
 
@@ -334,7 +370,11 @@ committed ──hold window opens──► hold_pending ──hold succeeds─�
 committed / hold_pending / held ──attendee cancels before go/no-go──► cancelled
 
 Free events: going ──► attended | cancelled | no_show
+Paid events:  going ──event ends, payment captured──► attended
+              going ──event ends, payment not captured──► stays going ──captured later──► attended
 ```
+
+**Who went (OQ-21, decided 2026-12-16).** The completion job (`event_complete`) marks a person `attended` on a free event when they are `going`, and on a paid event only when their payment is `captured`. Someone whose payment was still open stays `going` on the finished event; the after-event job (`pay_after_event`, [payments.md](payments.md)) captures or closes it, and a capture that lands then marks them `attended`. A capture that fails leaves them `going` with `capture_failed`. Two rules in `apps/api/src/events/event-view.ts` read this, so no reader has to work it out: `wasThere` (strict: the event ended and wasn't called off, and the person attended a free event or holds a captured paid spot; it opens the chat link and the after-event panel, and the API returns it as `viewer.wasThere`) and `countsAsThere` (lists and totals: `going` or `attended`, plus a captured payment once a paid event has ended). A refund after the event ends both for that person; their status stays `attended`, so it still counts towards "regular".
 
 This is the single source for both state machines; [payments.md](payments.md) refers here.
 
@@ -384,10 +424,12 @@ This is the single source for both state machines; [payments.md](payments.md) re
 
 - **Account deletion:**
   - the profile, sensitive interests, saves, friendships, crews, push tokens and media are purged;
-  - participations and recaps are anonymized (user shown as "Former member");
+  - participations are anonymized (user shown as "Former member"); recaps are deleted with the person's media, and the bucket keeps a previous version for up to 30 days;
   - **financial records** (payments, ledger, refunds, transfers) are kept with a pseudonymous reference for the legally required period. That's about 6 years for CRA records (UNVERIFIED; confirm with the accountant).
+- **Data export and venue requests:** a host's own venue requests (their note, the venue's answer) are in their data export under `events.vendorRequests`. `vendor_muted_hosts` rows are removed on account deletion, and the export leaves out that table, `vendor_booking_links`, `vendor_emails` and the venue contact (`apps/api/src/data-rights/export-coverage.ts`).
+- **Data export copies** are deleted by the app when their retention ends (`DATA_EXPORT_RETENTION_HOURS`, set by the owner, OQ-5), when the person deletes them, and on account deletion. The bucket's lifecycle rule is a backstop one day later. A copy whose deletion message is lost after the account is gone has no row left to retry from; the dead-letter alarm and the lifecycle rule cover that case ([operations/data-export.md](../operations/data-export.md)).
 - **Sensitive interests** are hard-deleted immediately on removal or when consent is withdrawn.
-- **Webhook inbox and outbox** rows older than 90 days are purged. Outbox rows that gave up after 10 attempts are purged after 30 days (as of 2026-12-11, security review WRK-14). The **audit log** is kept for 2 years (to confirm).
+- **Webhook inbox and outbox** rows older than 90 days are purged. Outbox rows that gave up after 20 attempts (about two hours of retries with backoff, as of 2026-12-16) are purged after 30 days (security review WRK-14). The **audit log** is kept for 2 years (to confirm).
 
 ## Open questions
 
@@ -400,7 +442,7 @@ This is the single source for both state machines; [payments.md](payments.md) re
 
 *As of 2026-12-16.* The Prisma schema in `apps/api/prisma/schema.prisma` is the working copy. Differences from the design above:
 
-- **identity, profiles, taxonomy, events, participation, social, communities, payments, notifications, moderation and platform** exist. **recaps** and **vendors** don't yet, and neither do `eligibility_attestations` ("only for" eligibility waits on legal review, [ADR 0008](../adr/0008-identity-tags-and-sensitive-data.md)) and `identity_verifications` (M5). Tax columns wait on the accountant ([ADR 0030](../adr/0030-paid-participation-model.md)).
+- **identity, profiles, taxonomy, events, participation, social, communities, payments, notifications, moderation and platform** exist. **recaps**, **vendors** (the manual venue-booking connector, [ADR 0049](../adr/0049-venue-booking-requests.md)) and data exports ([ADR 0051](../adr/0051-data-export.md)) exist too. `eligibility_attestations` ("only for" eligibility waits on legal review, [ADR 0008](../adr/0008-identity-tags-and-sensitive-data.md)) and `identity_verifications` (M5). Tax columns wait on the accountant ([ADR 0030](../adr/0030-paid-participation-model.md)).
 - **Private places** (2026-12-06, [ADR 0023](../adr/0023-private-places.md)): `events.venue_id` is nullable, and `event_private_places` (`event_id`, `address_enc` 🔒, `area_name`, `area_lat`, `area_lng` rounded to 2 decimals) holds a host's own address. This replaces the `custom_location` / `custom_address` columns sketched above. A recurring event can't use one yet.
 - **`location_reveal`** is `public` or `after_approval` in the API; `after_confirm` needs paid events.
 - **`scheduled_jobs`** gained `attempts` and `last_error`. Job kinds so far: `reminder_24h`, `reminder_2h`, `event_complete` ([ADR 0017](../adr/0017-scheduled-jobs.md)).
@@ -417,4 +459,5 @@ This is the single source for both state machines; [payments.md](payments.md) re
   - **No tax columns,** on purpose: the accountant hasn't answered. They will be added as nullable columns, with a `tax` ledger account, without rewriting anything.
 - **Chat links (2026-12-11, [ADR 0047](../adr/0047-links-first-messaging-integrations.md)).** Migration `20261212130000_event_chat_link` adds `events.chat_link` and `events.chat_link_set_by_user_id` (FK to users, `ON DELETE SET NULL`, indexed) and prints a count of community chat links on hosts outside the registry (a `NOTICE`; nothing is changed). The registry is `CHAT_LINK_TYPES` in `packages/validation/src/chat-links.ts`.
 - **Removed identities (2026-12-16, PR #66).** Migration `20261216090000_removed_identities` adds `removed_identities` (`sub_hash` CHAR(64) primary key, `removed_at`, indexed on `removed_at`). Account deletion and the under-18 removal record a SHA-256 of the identity provider's subject and the time, and the API refuses a token for that subject issued before then, so a token from before the removal cannot create a new account with the same email. The worker's housekeeping deletes rows after `REMOVED_IDENTITY_RETENTION_DAYS` (15). Expand only.
+- **Migrations in order since #66** (all expand only, so each works with the code before it): `20261216200000_vendor_bookings`, `20261217090000_data_exports`, `20261217100000_recap_enum_values` (new `report_target` and `report_reason` values, shipped a release before the code that writes them), `20261217100100_recaps`, `20261217110000_deletion_and_plans_indexes` (indexes only), `20261217120000_membership_declined` (the `declined` membership status), `20261217130000_recap_uploader_deleted` and `20261217140000_recap_files_purged`. The tables and columns are described in the sections above.
 - **Removed events (2026-12-16, PR #66, [ADR 0056](../adr/0056-removing-a-reported-event.md), Proposed).** Migration `20261216091000_event_removed_at` adds nullable `events.removed_at`, set when a moderator removes an event whatever its status. Removed events are left out of a person's plans and the event page answers 404 to everyone but staff; a moderator's restore clears it. Expand only.

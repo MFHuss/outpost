@@ -8,14 +8,14 @@
 - [ ] AWS Organization: `outpost-dev`, `outpost-staging`, `outpost-prod`; apply for AWS Activate credits (the self-serve tier is about US$1,000)
 - [ ] Apple Developer ($99/yr) and Google Play ($25); a company account needs a D-U-N-S number
 - [ ] Domain, plus a quick trademark search before the name is used publicly
-- [ ] **Public GitHub repo** ([ADR 0015](adr/0015-public-repository.md)): `.gitignore` keeps `private/` out (checked with `git check-ignore` on 2026-09-30); `LICENSE` (all rights reserved) and `SECURITY.md` written. The repository exists on GitHub (created 2026-12-06) and is public. Still to do: turn on secret scanning, push protection and private vulnerability reporting, which `SECURITY.md` points to; CI's gitleaks job is the only secret scan until then
+- [ ] **Public GitHub repo** ([ADR 0015](adr/0015-public-repository.md)): `.gitignore` keeps `private/` out (checked with `git check-ignore` on 2026-09-30); `LICENSE` (all rights reserved) and `SECURITY.md` written. The repository exists on GitHub (created 2026-12-06) and is public. CI runs a gitleaks secret scan on every change
 - [ ] Vercel **Pro** plan (Hobby does not allow commercial use)
 - [ ] Verify in the AWS console: SES, WAF and Rekognition in **ca-west-1** (Cognito and EventBridge Scheduler verified 2026-09-29)
 - [ ] Verify: Stripe Connect requirements in Canada and how long captured funds take to become available (needed before M3; hold windows verified 2026-09-29)
 
 ## Progress
 
-*As of 2026-12-16 (main at `355e1fa`, after PR #69; the merged pull requests of 2026-12-16 are listed under M5 below). Open and not described as done here: #72, #75, #76, #79, #80, #81 and #82.* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
+*As of 2026-12-16 (main at `b983c59`, after PR #123; the merged pull requests of 2026-12-16 are listed under M5 below). Open and not described as built here: #85, #99, #115 and #122.* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
 
 **CI verified on GitHub Actions, 2026-12-06** (PR `ci-green`): every job in `ci.yml` and `terraform.yml` is green. That is the first time CI has run. The M4 migration `social_media_safety` applies cleanly to Postgres 17 + PostGIS, it holds the CHECK constraints (`person_saves_not_self`, `blocks_not_self`, `friendships_ordered`) and the partial index `community_members_active_user_idx`, `prisma migrate diff` reports no drift, and all 11 tests in `social.e2e-spec.ts` pass. The M4 Terraform changes pass `fmt`, `validate` (bootstrap, dev, staging, prod), `terraform test` and tflint. The arm64 image build runs on `main` only and has passed there (checked on `2108e32`, PR #55, 2026-12-16). Still not run: `plan (envs/dev)` (needs the AWS account).
 
@@ -101,18 +101,36 @@
 - [x] Mobile security review, 2026-12 (PR #40, [mobile-review-2026-12.md](security/mobile-review-2026-12.md)): no Critical or High findings; MOB-1 (query cache cleared on every session end) and MOB-4 (chat link scheme check) fixed; nothing run on a device
 - [x] API logging and readiness (PR #42, merged 2026-12-12; SOC-APP-08, 09, 12, 15): security events with a stable `event` field and explicit request log levels, personal data kept out of logs ([logging-events.md](compliance/logging-events.md)), `GET /health/ready` for the load balancer, and a route inventory test (`apps/api/src/route-inventory.spec.ts`)
 - [x] Mobile session end and lock screen (PRs #44 and #45, merged 2026-12-12; SOC-APP-21 and 24): a suspended screen with sign-out, push unregistered on every session end, generic push text for events with a sensitive tag, and screen-capture blocking (Android) and an app-switcher blur (iOS) on the private interests card
-- [x] Merged 2026-12-16 (nothing deployed):
-  - PR #62 and #77: staff session limits, a console idle timeout and a recent sign-in for destructive actions ([ADR 0054](adr/0054-staff-session-limits-and-recent-sign-in.md), Proposed), with the review follow-ups (each console action checks the session itself).
-  - PR #59: SOC-APP-11 (GCM tag length pinned), SOC-APP-25 (refused tokens counted per client address, 429 after 30 a minute) and the restore drill's data check (SOC-APP-10, code only: never run against AWS). The `verify-full` part of SOC-APP-14 is done and the ticket stays open. [ADR 0055](adr/0055-shallow-liveness-check-for-the-load-balancer.md), Accepted: the load balancer checks `/health` (no database), `/health/ready` is unchanged.
-  - PR #66: trust and safety fixes (media, account removal, moderator actions): two expand-only migrations, `removed_identities` and `events.removed_at` ([ADR 0056](adr/0056-removing-a-reported-event.md), Proposed; [data-model.md](architecture/data-model.md)).
-  - PR #68 (social fixes) and #69 (events: invite-only access, series inheritance, hidden venues, participation rules): no schema change.
-  - PR #73 and #78: payments recovery and settlement fixes from the bug hunt (unanswered or late charges, returned refunds, payouts, waitlist, suspension). Run on the fake provider only.
-  - PR #67 and #74 (SOC-APP-22 and 23): mobile release-build checks and sign-in parity with the web. Not run on a device.
-  - PR #70 (SOC-APP-19): draft legal pages and links on web and mobile; no legal text was written.
-  - PR #61: Playwright browser suite for the web in CI (`web-e2e`, [ADR 0053](adr/0053-web-browser-tests-playwright.md), Proposed).
-  - PR #71: infra fixes (scheduler trust policy, `s3:ListBucket`, `app_url` required outside dev, WAF rate limit setting, plan output no longer printed in logs). Not applied.
-  - PR #64 and #65: payments write-up; money lines on the event page after a host cancel.
-- [ ] Verification (9.5), venue dashboard (11.5), recaps (4.14)
+- [x] Merged pull requests of 2026-12-16 (all code runs locally and in CI only: nothing is deployed, payments ran only against the fake provider and stripe-mock, the mobile app has not run on a device, no Terraform was applied). One line each, taken from the merged PR's title; add a new PR as one more line in its group. Detail is in each PR and in the linked docs.
+  - **Security and compliance**
+    - #59 SOC-APP-10, 11, 14 (verify-full part only), 25 and a shallow liveness check ([ADR 0055](adr/0055-shallow-liveness-check-for-the-load-balancer.md), Accepted)
+    - #62 and #77 staff session limits and the review follow-ups ([ADR 0054](adr/0054-staff-session-limits-and-recent-sign-in.md), Proposed)
+    - #70 draft legal pages and links (SOC-APP-19; no legal text was written)
+    - #67 and #74 mobile release-build guard rails and sign-in parity with the web (SOC-APP-22 and 23)
+    - #87 and #113 personal data export: API, worker, storage, email, Terraform, and the "Your data" screens on web and mobile ([ADR 0051](adr/0051-data-export.md), Proposed)
+    - #101 visitor address behind the web server, a signed header for API limits and logs ([ADR 0058](adr/0058-visitor-address-behind-the-web-server.md), Proposed)
+    - #103 bidirectional control characters stripped from free text
+  - **Events, social and trust**
+    - #66, #68, #69, #81, #89, #110, #120, #126 trust, social, events and access fixes from the bug hunts (#66 added `removed_identities` and `events.removed_at`, [ADR 0056](adr/0056-removing-a-reported-event.md), Proposed)
+    - #90, #91, #94, #104, #107, #109, #112 API and web fixes from the second bug hunt and the "web first hour" review, and API fields for clients
+    - #119, #128 session hunt fixes and the sign-out follow-up
+  - **Venue requests and recaps**
+    - #76, #96, #100, #111 venue booking requests by email with a manual connector: API and worker, web, and the review follow-ups ([ADR 0049](adr/0049-venue-booking-requests.md), Proposed)
+    - #95, #114, #117, #129 event recaps: API, worker, web and staff console, and fixes ([ADR 0050](adr/0050-event-recap-photos.md), Proposed)
+  - **Payments** (fake provider only)
+    - #73, #78, #82, #86, #88, #93, #106, #108, #118, #123 recovery, settlement, refunds, waitlist, refills and cancel fixes from the bug hunts and reviews
+  - **Mobile and web**
+    - #79, #92, #125 mobile fixes and accessibility
+    - #75, #80 web form errors, sessions, redirects and accessibility
+    - #61 and #97 Playwright browser suite in CI, with paid guest and host, go/no-go, privacy and series tests ([ADR 0053](adr/0053-web-browser-tests-playwright.md), Proposed)
+  - **Worker, infra and tests**
+    - #72, #121, #127 worker fixes, queue and deploy fixes
+    - #71, #83, #98, #116 infra and config fixes, none applied
+    - #60 CloudWatch alarms for payment failures
+    - #84, #102 test stability fixes
+  - **Docs**
+    - #64, #105, #124 payments write-up and docs matched to the code
+- [ ] Verification (9.5) and the venue dashboard (11.5). Venue booking requests and recaps (4.14) have their API, worker and web screens on main (ADRs 0049 and 0050, Proposed); the mobile recap screens (#115) are not merged.
 
 **Deploying**
 - [x] `.github/workflows/deploy.yml`: after CI passes on `main`, builds and pushes images and runs migrations as a one-off task. It does nothing until the repository variables are set ([infra/README.md](../infra/README.md#deploying)).

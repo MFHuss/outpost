@@ -3,15 +3,19 @@ import { ApiBearerAuth, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import { CurrentIdentity, CurrentUser } from '../auth/decorators.js';
+import { EXPORT_PURGE_RETRY_MS } from '../data-rights/export-state.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import { lockEvents } from '../events/event-locks.js';
+import { lockTakedowns } from '../recaps/recap-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
 import type { User } from '../generated/prisma/client.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
+import { personRemovalTx } from '../payments/settle-tx.js';
+import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { emailHash } from './email-hash.js';
@@ -55,6 +59,14 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'user_sensitive_interests.user_id',
     'push_tokens.user_id',
     'payment_methods.user_id',
+    'data_exports.user_id',
+    // Also: host_note on every booking for an event they hosted (ADR 0049).
+    'vendor_muted_hosts.user_id',
+    // Recap photos (ADR 0050): their own go with their media; a photo they took
+    // down stays down, with nothing left that says who asked.
+    'recaps.uploader_id',
+    'recaps.removed_by_user_id',
+    'recap_takedowns.user_id',
   ],
   retained: {
     'events.host_user_id': 'Past hosted events stay for their guests, shown as "Former member".',
@@ -74,6 +86,7 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'payment_customers.user_id':
       'Links past payments to the Stripe customer; kept with the financial records (data-model.md, retention).',
     'payment_accounts.user_id': 'A host payout account; its transfers are financial records.',
+    'vendors.checked_by_user_id': "Who checked a venue's contact is a staff record.",
   } as Record<string, string>,
 };
 
@@ -112,11 +125,21 @@ export class AccountService {
     private readonly securityEvents: SecurityEvents,
     private readonly paidEvents: PaidEvents,
     private readonly paidCommit: PaidCommit,
+    private readonly vendorBookings: VendorBookings,
   ) {}
 
   async delete(user: User, identity: VerifiedIdentity): Promise<void> {
     const now = new Date();
+    const limits = await personRemovalTx(this.prisma, user.id);
     await this.prisma.$transaction(async (tx) => {
+      // Their take-down requests' lock first, as a request takes it before any row
+      // (ADR 0050): one in flight finishes, and its row is deleted below; one that
+      // waited here finds the account deleted.
+      await lockTakedowns(tx, user.id);
+      // Their series first, in id order: removal, series edits and the materializer
+      // all take the series row before its events, so taking the events first here
+      // could deadlock with them. The rows are deleted further down.
+      await tx.$queryRaw`SELECT id FROM event_series WHERE host_user_id = ${user.id}::uuid ORDER BY id FOR UPDATE`;
       // Every draft, and every live event that hasn't ended yet, in progress included (T07).
       const candidates = await tx.event.findMany({
         where: {
@@ -164,6 +187,7 @@ export class AccountService {
         }
         // Holds released, charges dealt with, as when the host cancels.
         await this.paidEvents.onCancelled(tx, e);
+        await this.vendorBookings.onEventEnded(tx, e.id, 'account_deleted');
         await tx.event.update({
           where: { id: e.id },
           data: {
@@ -183,6 +207,7 @@ export class AccountService {
 
       // Private addresses go for every event they hosted, past ones included (ADR 0019).
       await tx.eventPrivatePlace.deleteMany({ where: { event: { hostUserId: user.id } } });
+      await this.vendorBookings.onAccountDeleted(tx, user.id);
       // So do their after-event chat links (ADR 0047): on events they host, and the
       // ones they set as a co-host. Only rows locked above; a link set since is not
       // shown to anyone but the hosts, because its setter's account is not active.
@@ -295,16 +320,32 @@ export class AccountService {
       await tx.userSettings.deleteMany({ where: { userId: user.id } });
       await tx.notification.deleteMany({ where: { userId: user.id } });
       // Other people's inbox rows that name the person ("Sam saved you") go too:
-      // they would keep showing the name after the profile is gone (B109).
+      // they would keep showing the name after the profile is gone (B109). Rows
+      // carry the person's id since 2026-12-16, which survives a username change.
+      // Older rows, with no id, are matched by the current username: one written
+      // under a previous username stays. A row with an id is matched only by it,
+      // so it never goes because someone else later took that username.
       const profile = await tx.profile.findUnique({ where: { userId: user.id } });
+      // Written as ->> to match the expression indexes (migration 20261217110000, D022).
+      await tx.$executeRaw`DELETE FROM notifications WHERE payload->>'personId' = ${user.id}`;
       if (profile) {
-        await tx.notification.deleteMany({
-          where: { payload: { path: ['personUsername'], equals: profile.username } },
-        });
+        await tx.$executeRaw`
+          DELETE FROM notifications
+          WHERE payload->>'personUsername' = ${profile.username}
+            AND payload->>'personId' IS NULL`;
       }
       await tx.notificationDelivery.deleteMany({ where: { userId: user.id } });
       await tx.userRole.deleteMany({ where: { userId: user.id } });
       await tx.profile.deleteMany({ where: { userId: user.id } });
+      // Recap photos they took down or removed stay down (ADR 0050); who asked or
+      // removed them goes. A staff report covering their instant take-downs keeps
+      // its photos (`recap_report_photos` names no one), so staff can still review
+      // and restore each. Their own recaps go with their media rows just below.
+      await tx.recapTakedown.deleteMany({ where: { userId: user.id } });
+      await tx.recap.updateMany({
+        where: { removedByUserId: user.id },
+        data: { removedByUserId: null },
+      });
       // Photo rows go now; the files and their CDN copies follow in the worker (T06).
       await this.mediaPurge.purge(tx, { ownerId: user.id });
 
@@ -321,6 +362,34 @@ export class AccountService {
           homeCityId: null,
         },
       });
+      // Copies of their data go, files included (ADR 0051). After the user row update,
+      // so this path and a new export request both lock the user row first. A build
+      // still running finds its row gone when it finishes and deletes its own files.
+      // Only copies that may still have files are purged: live ones, and ones that
+      // ended within EXPORT_PURGE_RETRY_MS. Older ones had their files deleted long
+      // ago, and once the feature is switched off a purge for them would only end in
+      // the dead-letter queue.
+      const exports = await tx.dataExport.findMany({
+        where: {
+          userId: user.id,
+          OR: [
+            { status: { in: ['queued', 'building', 'ready'] } },
+            { endedAt: { gte: new Date(now.getTime() - EXPORT_PURGE_RETRY_MS) } },
+          ],
+        },
+        select: { id: true },
+      });
+      await tx.dataExport.deleteMany({ where: { userId: user.id } });
+      if (exports.length) {
+        for (let i = 0; i < exports.length; i += 100) {
+          await this.outbox.add(
+            tx,
+            'platform.data_export_purge',
+            { type: 'user', id: user.id },
+            { exportIds: exports.slice(i, i + 100).map((e) => e.id) },
+          );
+        }
+      }
       await this.outbox.add(
         tx,
         'identity.user_deleted',
@@ -330,7 +399,7 @@ export class AccountService {
       await tx.auditLogEntry.create({
         data: { actorId: user.id, action: 'user.deleted', subjectType: 'user', subjectId: user.id },
       });
-    });
+    }, limits);
     // After the commit: a rolled-back deletion must not be counted.
     this.securityEvents.emit(SECURITY_EVENTS.accountDeleted, { userId: user.id });
   }

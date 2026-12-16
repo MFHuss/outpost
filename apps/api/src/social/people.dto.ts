@@ -70,7 +70,18 @@ export class MyPeopleDto {
     description: 'Saved the viewer; save them back to be friends.',
   })
   savedMe!: PersonDto[];
-  @ApiProperty({ type: [PersonDto] }) blocked!: PersonDto[];
+  @ApiProperty({
+    type: [PersonDto],
+    description: 'People blocked whose profile the viewer can open.',
+  })
+  blocked!: PersonDto[];
+  @ApiProperty({
+    type: [String],
+    description:
+      'Other blocked accounts (suspended, or not available to the viewer), as ids for ' +
+      'DELETE /v1/me/blocks/{id}. Shown without a name, the same whatever the reason.',
+  })
+  blockedUnavailable!: string[];
   @ApiProperty() mutedInviters!: number;
 }
 

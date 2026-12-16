@@ -7,6 +7,7 @@ import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { Avatar } from '@/components/person-chip';
+import { useSwapFocus } from '@/components/swap-focus';
 import {
   savePerson,
   sendFeedback,
@@ -37,6 +38,7 @@ export function InviteFriends({
   );
   const [message, setMessage] = useState<string>();
   const [pending, start] = useTransition();
+  const { trigger, panel } = useSwapFocus<HTMLHeadingElement>(open);
 
   const send = (input: { usernames?: string[]; crewId?: string }) =>
     start(async () => {
@@ -53,7 +55,7 @@ export function InviteFriends({
 
   if (!open) {
     return (
-      <Button tone="secondary" onPress={() => setOpen(true)}>
+      <Button ref={trigger} tone="secondary" onPress={() => setOpen(true)}>
         <UserPlus aria-hidden className="size-5" />
         {t('invite.title')}
       </Button>
@@ -64,7 +66,9 @@ export function InviteFriends({
       className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
       aria-label={t('invite.title')}
     >
-      <h3 className="text-lg font-bold text-text">{t('invite.title')}</h3>
+      <h3 ref={panel} tabIndex={-1} className="text-lg font-bold text-text">
+        {t('invite.title')}
+      </h3>
       <p className="text-sm text-text-muted">{t('invite.body')}</p>
       {friends.length === 0 ? (
         <p className="text-sm text-text-muted">{t('invite.noFriends')}</p>
@@ -157,15 +161,29 @@ export function GoQuietly({
   visibility: 'friends' | 'quiet' | 'public';
 }) {
   const [quiet, setQuiet] = useState(visibility === 'quiet');
+  const [error, setError] = useState<string>();
   const [, start] = useTransition();
+  // Turning it off goes back to what it was, not always to friends. Saving "quiet" refreshes the
+  // page with visibility 'quiet', so the value from before is kept here. The API does not say what
+  // it was before: after a reload while quiet, friends only is the safe fallback.
+  const [loud, setLoud] = useState<'friends' | 'public'>(
+    visibility === 'quiet' ? 'friends' : visibility,
+  );
+  if (visibility !== 'quiet' && visibility !== loud) setLoud(visibility);
   return (
     <div className="flex flex-col gap-1">
       <Switch
         isSelected={quiet}
         onChange={(on) =>
           start(async () => {
+            setError(undefined);
             setQuiet(on);
-            await setAttendanceVisibility(eventId, slug, on ? 'quiet' : 'friends');
+            const res = await setAttendanceVisibility(eventId, slug, on ? 'quiet' : loud);
+            if (res.error) {
+              // Never show a setting that wasn't saved.
+              setQuiet(!on);
+              setError(tDynamic(res.error));
+            }
           })
         }
         className="group flex min-h-11 cursor-pointer items-center justify-between gap-4 text-base text-text"
@@ -179,6 +197,11 @@ export function GoQuietly({
         </span>
       </Switch>
       <p className="text-sm text-text-muted">{t('event.goQuietlyHelp')}</p>
+      {error && (
+        <p role="alert" className="text-sm font-medium text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

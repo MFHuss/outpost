@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { FormError, TextField } from '@/components/fields';
+import { useSwapFocus } from '@/components/swap-focus';
 import { deleteAccount } from '../../social-actions';
 
 /**
@@ -15,10 +16,11 @@ export function DeleteAccount({ username }: { username: string }) {
   const [typed, setTyped] = useState('');
   const [error, setError] = useState<string>();
   const [pending, start] = useTransition();
+  const { trigger, panel } = useSwapFocus(open);
 
   if (!open) {
     return (
-      <Button tone="secondary" className="self-start" onPress={() => setOpen(true)}>
+      <Button ref={trigger} tone="secondary" className="self-start" onPress={() => setOpen(true)}>
         {t('account.deleteButton')}
       </Button>
     );
@@ -27,6 +29,8 @@ export function DeleteAccount({ username }: { username: string }) {
   const matches = typed.trim().replace(/^@/, '').toLowerCase() === username.toLowerCase();
   return (
     <div
+      ref={panel}
+      tabIndex={-1}
       role="group"
       aria-labelledby="delete-account-title"
       className="flex flex-col gap-4 rounded-md bg-danger-surface p-4"
@@ -35,6 +39,7 @@ export function DeleteAccount({ username }: { username: string }) {
         {t('account.deleteTitle')}
       </p>
       <p className="text-sm text-text">{t('account.deleteBody')}</p>
+      <p className="text-sm text-text">{t('account.deletePhotos')}</p>
       <FormError message={error} />
       <TextField
         label={t('account.typeToConfirm', { username })}

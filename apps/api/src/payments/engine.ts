@@ -2,11 +2,11 @@ import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common'
 import { PinoLogger } from 'nestjs-pino';
 import { v7 as uuidv7 } from 'uuid';
 import type { Payment } from '../generated/prisma/client.js';
-import type { PaymentNotice } from '../outbox/messages.js';
+import { CHECKABLE_NOTICES, type PaymentNotice } from '../outbox/messages.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { capturePosting, Ledger, processingFeePosting } from './ledger.js';
-import { JOB_EARLY_MS, PaymentJobs } from './payment-jobs.js';
+import { JOB_EARLY_MS, PaymentJobs, type PaymentJobPayload } from './payment-jobs.js';
 import {
   PAYMENT_PROVIDER,
   ProviderError,
@@ -22,6 +22,18 @@ export const OPEN_PAYMENT: PaymentStatus[] = ['pending', 'requires_action', 'hel
 /** A hold (capture later) or a charge (joining a confirmed event), read from the row's key. */
 export function captureMode(payment: Pick<Payment, 'idempotencyKey'>): 'manual' | 'automatic' {
   return payment.idempotencyKey.startsWith('charge:') ? 'automatic' : 'manual';
+}
+
+/** The key prefix of a charge for a spot taken through a waitlist offer (a new card for it too). */
+const WAITLIST_CHARGE = 'charge:waitlist:';
+
+/**
+ * Whether this charge pays for a spot taken through a waitlist offer, read from
+ * the row's key. Only such a charge refills someone else's spot (payments.md,
+ * refund policy: "if the spot is refilled from the waitlist").
+ */
+export function fromWaitlist(payment: Pick<Payment, 'idempotencyKey'>): boolean {
+  return payment.idempotencyKey.startsWith(WAITLIST_CHARGE);
 }
 
 /**
@@ -59,6 +71,62 @@ export const PLACE_RETRY_MS = 2 * 60_000;
 export const PLACE_GIVE_UP_MS = 15 * 60_000;
 
 /**
+ * A hold the hold window places off-session goes out as one queue message,
+ * which is tried five times in about five minutes and then dead-lettered. A
+ * provider outage longer than that would leave it untried until go/no-go
+ * (bug hunt three, D003). `pay_hold_retry`, booked with the message, places it
+ * again under the same key and with the same parameters every `HOLD_RETRY_MS`,
+ * the first time after the queue has given up, until the payment is
+ * `HOLD_RETRY_END_MS` old. That end keeps every try well inside the time the
+ * provider remembers a key (24 hours, UNVERIFIED), so a try can only ever read
+ * back a hold already placed, never place a second one. Go/no-go waits for
+ * these tries (`PaymentsWorker.goNoGo`).
+ */
+export const HOLD_RETRY_MS = 15 * 60_000;
+export const HOLD_RETRY_END_MS = 12 * 3600_000;
+/**
+ * How long a try counts as running after the job runner marked its
+ * `pay_hold_retry` job `done`: the runner does that when it hands the job to
+ * the payments queue, before `retryHold` books the next try. The queue's five
+ * deliveries (about five minutes) fit well inside (`holdsBeingTried`).
+ */
+export const HOLD_RETRY_RUN_MS = HOLD_RETRY_MS;
+
+/**
+ * A payment cancelled here because the provider had no record of it is asked
+ * about once more this long after (`recheckUnplaced`), as ADR 0048 does for
+ * transfers: a call still on its way, or a list that lagged, has caught up by then.
+ */
+export const UNPLACED_RECHECK_MS = 24 * 3600_000;
+/** When that second lookup is tried again if the provider does not answer it. */
+const RECHECK_RETRY_MS = 3600_000;
+/**
+ * A check still open this long after the payment was cancelled (its lookup was
+ * due a day earlier) is handed to a person: the provider has not answered for
+ * a day, or the run died (`overdueChecks`, `payment_check_overdue`).
+ */
+export const CHECK_OVERDUE_MS = UNPLACED_RECHECK_MS + 24 * 3600_000;
+/** How long after its run time a check whose run died is still looked at (`overdueChecks`). */
+export const CHECK_DEAD_RUN_ALARM_MS = 7 * 24 * 3600_000;
+
+/**
+ * `pay_cancel_retry` looks this many times (about an hour at 2 minutes a look,
+ * longer while the payment is processing), then stops and logs
+ * `payment_cancel_given_up` for a person (payments-alarms.md). A hold left
+ * uncancelled lapses at the provider on its own (after about 7 days for Stripe
+ * cards, UNVERIFIED); a charge that lands is recorded by its webhook like any
+ * other.
+ */
+export const CANCEL_MAX_LOOKS = 30;
+
+/** The `checking` field of a payment notice's payload, when there is one. */
+const withChecking = (paymentIds: string[] | undefined) =>
+  paymentIds?.length ? { checking: paymentIds } : {};
+
+/** Intents that can still be cancelled: nothing was taken, or only held. */
+const CANCELLABLE: PaymentIntentResult['status'][] = ['requires_capture', 'requires_action'];
+
+/**
  * Whether a "fix your card" deadline can still be offered: far enough ahead
  * (`FIX_WINDOW_MIN_MS`), on an open event (before go/no-go), or on a confirmed
  * one for an on-session payment (a new card is a new charge, `fixCard`).
@@ -68,16 +136,46 @@ function usableWindow(event: { status: string }, fixBy: Date, now: Date, onSessi
   return open && fixBy.getTime() > now.getTime() + FIX_WINDOW_MIN_MS;
 }
 
+/** The completion job has run: the event is over (`paid_out` once the host is paid). */
+export function isOver(event: { status: string }) {
+  return event.status === 'completed' || event.status === 'paid_out';
+}
+
 /**
- * Whether a payment on a confirmed event has a spot behind it. When the event
- * ends, the worker marks everyone still `going` as `attended` (JobRunner,
- * `event_complete`), so a capture or charge that lands after that belongs to
- * someone who was there: it is theirs to pay, not one to send back.
+ * Whether the person was in when the event ended. The completion job marks
+ * people `attended` only once their payment is captured (OQ-21); someone whose
+ * payment was still open stays `going` on the finished event. Either way they
+ * were in, and there is no spot left to give back.
+ */
+export function inAtEnd(event: { status: string }, participation: { status: string }) {
+  return participation.status === 'attended' || (isOver(event) && participation.status === 'going');
+}
+
+/**
+ * Whether a payment on a confirmed event has a spot behind it. A capture or
+ * charge that lands after the event ended belongs to someone who was in then
+ * (`going`, or `attended` if an earlier capture already counted them): it is
+ * theirs to pay, not one to send back.
  */
 function hasSpot(event: { status: string }, participation: { status: string }) {
   return (
     (['confirmed', 'completed'].includes(event.status) && participation.status === 'going') ||
     (event.status === 'completed' && participation.status === 'attended')
+  );
+}
+
+/**
+ * Whether a participation still waits for this payment's outcome. Someone who
+ * was in when the event ended (`inAtEnd`) waits too: they may have paid.
+ */
+function awaits(p: {
+  current: boolean;
+  participation: { status: string; paymentState: string | null };
+}) {
+  return (
+    p.current &&
+    ['going', 'attended'].includes(p.participation.status) &&
+    p.participation.paymentState === 'hold_pending'
   );
 }
 
@@ -116,12 +214,13 @@ export function placedOnSession(payment: Pick<Payment, 'idempotencyKey'>): boole
  */
 type EventHook = (tx: Tx, eventId: string) => Promise<void>;
 type LockedPayment = Awaited<ReturnType<PaymentEngine['lockPayment']>>;
+type ChargeHook = (tx: Tx, payment: LockedPayment) => Promise<void>;
 type UnbackedCaptureHook = (tx: Tx, payment: LockedPayment) => Promise<void>;
 
 @Injectable()
 export class PaymentEngine {
   private readonly spotHooks: EventHook[] = [];
-  private readonly chargeHooks: EventHook[] = [];
+  private readonly chargeHooks: ChargeHook[] = [];
   private readonly unbackedCaptureHooks: UnbackedCaptureHook[] = [];
 
   constructor(
@@ -140,8 +239,8 @@ export class PaymentEngine {
     this.spotHooks.push(hook);
   }
 
-  /** Refunds register here: someone paid for a spot on a confirmed event (a refill). */
-  onCharged(hook: EventHook) {
+  /** Refunds register here: someone paid for a spot on a confirmed event (perhaps a refill). */
+  onCharged(hook: ChargeHook) {
     this.chargeHooks.push(hook);
   }
 
@@ -178,7 +277,7 @@ export class PaymentEngine {
     tx: Tx,
     participation: { id: string; eventId: string; amountCents: number | null },
     mode: 'manual' | 'automatic',
-    opts: { onSession?: boolean } = {},
+    opts: { onSession?: boolean; fromWaitlist?: boolean } = {},
   ) {
     const attempts = await tx.payment.count({ where: { participationId: participation.id } });
     const { priceCents } = await tx.event.findUniqueOrThrow({
@@ -196,7 +295,7 @@ export class PaymentEngine {
         attempt: attempts + 1,
         idempotencyKey:
           mode === 'automatic'
-            ? `charge:${id}`
+            ? `${opts.fromWaitlist ? WAITLIST_CHARGE : 'charge:'}${id}`
             : `${opts.onSession ? ON_SESSION_HOLD : 'hold:'}${id}`,
         amountCents,
         serviceFeeCents: Math.min(amountCents, Math.max(0, amountCents - priceCents)),
@@ -206,23 +305,203 @@ export class PaymentEngine {
 
   /** The same notice to many people, in one statement. */
   async notices(tx: Tx, participationIds: string[], notice: PaymentNotice) {
+    const checking = CHECKABLE_NOTICES.includes(notice)
+      ? await this.checkingPayments(tx, participationIds)
+      : new Map<string, string[]>();
     await this.outbox.addMany(
       tx,
       'notifications.payment',
       participationIds.map((id) => ({
         aggregate: { type: 'participation', id },
-        payload: { participationId: id, notice },
+        payload: { participationId: id, notice, ...withChecking(checking.get(id)) },
       })),
     );
   }
 
-  async notice(tx: Tx, participationId: string, notice: PaymentNotice) {
+  async notice(
+    tx: Tx,
+    participationId: string,
+    notice: PaymentNotice,
+    opts: { answers?: string[]; refundId?: string } = {},
+  ) {
+    const checking = CHECKABLE_NOTICES.includes(notice)
+      ? (await this.checkingPayments(tx, [participationId])).get(participationId)
+      : undefined;
     await this.outbox.add(
       tx,
       'notifications.payment',
       { type: 'participation', id: participationId },
-      { participationId, notice },
+      {
+        participationId,
+        notice,
+        ...withChecking(checking),
+        ...(opts.answers && { answers: opts.answers }),
+        ...(opts.refundId && { refundId: opts.refundId }),
+      },
     );
+  }
+
+  /**
+   * For each participation with payments being checked, their ids, any attempt.
+   * Being checked: given up on because the provider had no record of it, and to
+   * be asked about again (`pay_place_recheck`, ADR 0048). Until that answers
+   * nobody knows whether it was charged, so a notice says we're still checking
+   * instead of anything about money, and carries the ids: the answer goes once
+   * to whoever was left asking (`answerCheck`). The job is marked `done` when it
+   * is handed to the payments queue, before `recheckUnplaced` books the next
+   * look, so a `done` one counts too while its payment is still cancelled; a
+   * check that ended cancels its job, and one whose run died stops counting a
+   * day later (the queue's dead-letter alarm covers that run).
+   *
+   * An off-session hold still being placed again (`holdsBeingTried`, D003) has
+   * had no answer either, so it counts the same way. Its answer comes from
+   * `apply`, or, once the spot has gone, from the recheck its cancel books
+   * (`cancelUnplaced`).
+   */
+  async checkingPayments(tx: Tx, participationIds: string[]): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    if (!participationIds.length) return out;
+    const rows = await tx.payment.findMany({
+      where: { participationId: { in: participationIds }, status: { in: ['canceled', 'pending'] } },
+      orderBy: { attempt: 'asc' },
+      select: { id: true, participationId: true, status: true, createdAt: true },
+    });
+    if (!rows.length) return out;
+    const canceled = rows.filter((p) => p.status === 'canceled');
+    const open = canceled.length
+      ? await tx.scheduledJob.findMany({
+          where: {
+            scheduleName: { in: canceled.map((p) => `pay_place_recheck-${p.id}`) },
+            OR: [
+              { status: 'scheduled' },
+              { status: 'done', updatedAt: { gt: new Date(Date.now() - UNPLACED_RECHECK_MS) } },
+            ],
+          },
+          select: { scheduleName: true },
+        })
+      : [];
+    const names = new Set(open.map((j) => j.scheduleName));
+    const tried = await this.holdsBeingTried(
+      tx,
+      rows.filter((p) => p.status === 'pending'),
+    );
+    for (const p of rows) {
+      const checking =
+        p.status === 'canceled' ? names.has(`pay_place_recheck-${p.id}`) : tried.has(p.id);
+      if (!checking) continue;
+      out.set(p.participationId, [...(out.get(p.participationId) ?? []), p.id]);
+    }
+    return out;
+  }
+
+  /**
+   * Of these pending payments, the off-session holds still being placed again
+   * (`pay_hold_retry`, D003): a try is booked, or one was handed to the
+   * payments queue in the last `HOLD_RETRY_RUN_MS` and tries remain. The job
+   * runner marks the job `done` when it hands it over, before `retryHold` books
+   * the next try, so a try that is running counts, as a running recheck does in
+   * `checkingPayments`. One that ended at `HOLD_RETRY_END_MS` books no other and
+   * does not count. Go/no-go waits for these (`PaymentsWorker.waitForHolds`).
+   */
+  async holdsBeingTried(tx: Tx, pending: { id: string; createdAt: Date }[]): Promise<Set<string>> {
+    const out = new Set<string>();
+    if (!pending.length) return out;
+    const now = Date.now();
+    const jobs = await tx.scheduledJob.findMany({
+      where: {
+        scheduleName: { in: pending.map((p) => `pay_hold_retry-${p.id}`) },
+        OR: [
+          { status: 'scheduled' },
+          { status: 'done', updatedAt: { gt: new Date(now - HOLD_RETRY_RUN_MS) } },
+        ],
+      },
+      select: { scheduleName: true, status: true },
+    });
+    const status = new Map(jobs.map((j) => [j.scheduleName, j.status]));
+    for (const p of pending) {
+      const s = status.get(`pay_hold_retry-${p.id}`);
+      if (s === 'scheduled' || (s === 'done' && now - p.createdAt.getTime() < HOLD_RETRY_END_MS)) {
+        out.add(p.id);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * A check has ended. The notices that said we were still checking, and not
+   * yet answered, are one open question about all the payments they named.
+   * Once none of those is being checked any more, it gets one answer, worked
+   * out from all of them, so two checks never answer twice or both ways:
+   * refunded if one was charged and refunded; nothing if one was charged and
+   * kept (its "charged" notice was the answer); otherwise not charged. Decided
+   * from the outbox under the event's lock, so a webhook that settles a payment
+   * first and the recheck that finds it later lead to the same single notice.
+   */
+  private async answerCheck(tx: Tx, participationId: string) {
+    const said = await tx.outboxMessage.findMany({
+      where: { messageType: 'notifications.payment', aggregateId: participationId },
+      select: { payload: true },
+    });
+    const seen = said.map((m) => m.payload as { checking?: string[]; answers?: string[] });
+    const answered = new Set(seen.flatMap((m) => m.answers ?? []));
+    const open = new Set(
+      seen.flatMap((m) => (m.checking?.some((id) => !answered.has(id)) ? m.checking : [])),
+    );
+    if (!open.size) return;
+    const still = (await this.checkingPayments(tx, [participationId])).get(participationId);
+    if (still?.some((id) => open.has(id))) return;
+    const payments = await tx.payment.findMany({
+      where: { id: { in: [...open] }, status: { in: ['captured', 'held'] } },
+      select: { id: true, status: true, refunds: { select: { id: true } } },
+    });
+    const captured = payments.filter((p) => p.status === 'captured');
+    const refunded = captured.some((p) => p.refunds.length > 0);
+    if (captured.length && !refunded) return;
+    // A hold that landed. Kept when it is the one the spot stands on (the spot
+    // is then the answer, as a kept charge is); otherwise `apply` has asked for
+    // it to be cancelled, and "it didn't go through" would not be true (review
+    // of #106, point 3).
+    const held = payments.filter((p) => p.status === 'held');
+    // A hold that landed on a row already cancelled here (found by a recheck or
+    // a webhook): the row stays `canceled`, and `apply` queued a cancel for it
+    // at the provider after the row was cancelled, marked `held`. The outbox
+    // keeps that. A late `requires_action` is cancelled unmarked: no hold
+    // exists, so "you weren't charged" stays the answer.
+    let cancelling = false;
+    if (!refunded) {
+      const late = await tx.payment.findMany({
+        where: { id: { in: [...open] }, status: 'canceled', canceledAt: { not: null } },
+        select: { id: true, canceledAt: true },
+      });
+      for (const p of late) {
+        const asked = await tx.outboxMessage.count({
+          where: {
+            messageType: 'payments.cancel',
+            aggregateId: p.id,
+            createdAt: { gt: p.canceledAt! },
+            payload: { path: ['held'], equals: true },
+          },
+        });
+        if (asked) cancelling = true;
+      }
+    }
+    if (!refunded && held.length) {
+      const part = await tx.participation.findUniqueOrThrow({
+        where: { id: participationId },
+        select: { status: true, paymentState: true },
+      });
+      const current = await this.currentPayment(tx, participationId);
+      const kept = (id: string) =>
+        id === current?.id && part.status === 'going' && part.paymentState === 'held';
+      if (held.every((p) => kept(p.id))) return;
+      cancelling = true;
+    }
+    const answer = refunded
+      ? 'checked_refunded'
+      : cancelling
+        ? 'checked_hold_cancelled'
+        : 'checked_not_charged';
+    await this.notice(tx, participationId, answer, { answers: [...open] });
   }
 
   /**
@@ -253,7 +532,10 @@ export class PaymentEngine {
    * Places the hold (or charge) for a pending row. `offSession` is false only for
    * the short-notice commit, while the person is on the page.
    */
-  async execute(paymentId: string, opts: { offSession: boolean }): Promise<Payment | null> {
+  async execute(
+    paymentId: string,
+    opts: { offSession: boolean; away?: boolean },
+  ): Promise<Payment | null> {
     const provider = this.requireProvider();
     const p = await this.prisma.payment.findUnique({
       where: { id: paymentId },
@@ -295,11 +577,24 @@ export class PaymentEngine {
         p.idempotencyKey,
       );
     } catch (error) {
-      // The provider answered "no" (a removed card, say): a failed payment, not a crash.
-      // Anything else, an idempotency conflict included (`ProviderUnknownOutcome`:
+      // The bank said "no" (`declined`): a failed payment, not a crash. A card
+      // decline usually comes back as a failed payment, not an error (the
+      // providers' `createPayment`). Anything else, an idempotency conflict included (`ProviderUnknownOutcome`:
       // another copy of this message may be placing the hold right now), is
       // thrown so the queue retries under the same key.
       if (!(error instanceof ProviderError)) throw error;
+      if (!error.declined) {
+        // Refused, but not by the bank: a request the provider calls invalid (a
+        // test key with a live one, an object missing on our side). Not their
+        // card, so nobody is told to fix it: a person looks (payments-alarms.md),
+        // and it is left unanswered, so it is tried again and, if it never goes
+        // through, the spot goes as a problem on our side (`hold_unplaced`).
+        this.logger.error(
+          { err: error, paymentId: p.id, code: error.code },
+          'payment_request_invalid',
+        );
+        throw error;
+      }
       result = { id: '', status: 'failed', amountCents: p.amountCents, failureCode: error.code };
     }
     return this.apply(p.id, result, opts);
@@ -309,11 +604,15 @@ export class PaymentEngine {
    * `execute` while the person is on the page. An error without an answer is not
    * theirs to deal with: the spot is taken and the payment may be on its way, so
    * the request answers with the state as it stands (`hold_pending`) and
-   * `pay_place_retry`, booked with the payment, finishes it.
+   * `pay_place_retry`, booked with the payment, finishes it. That retry passes
+   * `away`: the person may have left the page, so a decline is told to them.
    */
-  async executeOnSession(paymentId: string): Promise<Payment | null> {
+  async executeOnSession(
+    paymentId: string,
+    opts: { away?: boolean } = {},
+  ): Promise<Payment | null> {
     try {
-      return await this.execute(paymentId, { offSession: false });
+      return await this.execute(paymentId, { offSession: false, away: opts.away });
     } catch (error) {
       this.logger.warn({ err: error, paymentId }, 'payment_place_unanswered');
       return this.prisma.payment.findUnique({ where: { id: paymentId } });
@@ -334,41 +633,272 @@ export class PaymentEngine {
    * checks the spot still waits for this payment: a worker that dies mid-call
    * loses nothing, and `apply` cancels the job once there is an answer.
    *
-   * When the tries run out (or the event has started) the spot is given back as
-   * for an abandoned 3-D Secure step. If a call went through after all, its
-   * webhook finds a cancelled row: a charge is recorded and refunded in full, a
-   * hold is cancelled (`apply`). A payment the provider knows about but is still
-   * processing is never given up here: its own event says how it ended.
+   * When the tries run out (or the event has started) nothing is placed any
+   * more: the provider is asked what became of the calls already made
+   * (`giveUp`). A payment it knows about but is still processing is never given
+   * up here: it is read again until it has ended.
    */
   async retryPlacement(paymentId: string): Promise<void> {
     this.requireProvider();
-    const again = await this.prisma.$transaction(async (tx) => {
+    const next = await this.prisma.$transaction(async (tx) => {
       const p = await this.lockPayment(tx, paymentId);
-      const part = p.participation;
-      const waiting = part.status === 'going' && part.paymentState === 'hold_pending';
-      if (p.status !== 'pending' || !p.current || !waiting) return false;
+      if (p.status !== 'pending' || !awaits(p)) return null;
       const now = new Date();
-      const started = p.event.startsAt <= now;
+      const started = p.event.startsAt <= now || !['open', 'confirmed'].includes(p.event.status);
       const old = now.getTime() - p.createdAt.getTime() >= PLACE_GIVE_UP_MS;
-      if (!p.providerPaymentIntentId && (started || old)) {
+      const processing = p.providerPaymentIntentId !== null;
+      await this.bookPlaceRetry(tx, p.id, now, processing ? ACTION_TIMEOUT_MS : undefined);
+      return !processing && (started || old) ? 'give_up' : 'place';
+    });
+    if (next === 'place') await this.executeOnSession(paymentId, { away: true });
+    if (next === 'give_up') await this.giveUp(paymentId);
+  }
+
+  /**
+   * Books `pay_hold_retry` for an off-session hold, in the transaction that
+   * queues its `payments.place_hold` (see `HOLD_RETRY_MS`). The job carries the
+   * event, so go/no-go can see which holds are still being tried.
+   */
+  bookHoldRetry(tx: Tx, payment: { id: string; eventId: string }, now = new Date()) {
+    return this.jobs.schedule(
+      tx,
+      'pay_hold_retry',
+      payment.id,
+      new Date(now.getTime() + HOLD_RETRY_MS),
+      { eventId: payment.eventId, payload: { paymentId: payment.id } },
+    );
+  }
+
+  /**
+   * `pay_hold_retry`: an off-session hold with no answer from the provider. It
+   * is placed again under the same key, off-session as before, while the spot
+   * still waits for it on an open event. The next try is booked before the
+   * call, so a worker that dies mid-call loses nothing, and `apply` cancels it
+   * once there is an answer. A decline is an answer like any other ("fix your
+   * card"); no answer at all is never told to the person as one.
+   *
+   * At `HOLD_RETRY_END_MS` nothing is placed any more: the failure is logged
+   * for a person (`payment_hold_retry_given_up`, payments-alarms.md) and the
+   * spot waits for go/no-go, which tells the person the problem was ours.
+   */
+  async retryHold(paymentId: string): Promise<void> {
+    this.requireProvider();
+    const place = await this.prisma.$transaction(async (tx) => {
+      const p = await this.lockPayment(tx, paymentId);
+      if (p.status !== 'pending' || !awaits(p) || p.event.status !== 'open') return false;
+      const now = new Date();
+      if (now.getTime() - p.createdAt.getTime() >= HOLD_RETRY_END_MS) {
         this.logger.error(
-          { paymentId: p.id, participationId: part.id, eventId: p.eventId },
-          'payment_place_given_up',
+          { paymentId: p.id, participationId: p.participationId, eventId: p.eventId },
+          'payment_hold_retry_given_up',
         );
-        await tx.payment.update({
-          where: { id: p.id },
-          data: { status: 'canceled', canceledAt: now },
-        });
-        await this.abandoned(tx, p, now);
         return false;
       }
-      if (!started) {
-        const processing = p.providerPaymentIntentId !== null;
-        await this.bookPlaceRetry(tx, p.id, now, processing ? ACTION_TIMEOUT_MS : undefined);
-      }
+      await this.bookHoldRetry(tx, p, now);
       return true;
     });
-    if (again) await this.executeOnSession(paymentId);
+    if (!place) return;
+    try {
+      await this.execute(paymentId, { offSession: true });
+    } catch (error) {
+      this.logger.warn({ err: error, paymentId }, 'payment_hold_unanswered');
+    }
+  }
+
+  /**
+   * The end of `retryPlacement`. The provider is asked for a payment made for
+   * this row:
+   * - found: that is the answer, recorded like any other. Someone whose charge
+   *   went through keeps the spot they paid for;
+   * - not found: the row is cancelled and the spot given back, as for an
+   *   abandoned 3-D Secure step. "Not found" is asked again a day later
+   *   (`recheckUnplaced`);
+   * - no answer: nothing is decided. The job booked by `retryPlacement` asks again.
+   */
+  private async giveUp(paymentId: string) {
+    const row = await this.prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    let found: PaymentIntentResult | null;
+    try {
+      found = await this.findPlaced(row);
+    } catch (error) {
+      this.logger.error({ err: error, paymentId }, 'payment_place_lookup_unanswered');
+      return;
+    }
+    if (found) {
+      await this.apply(paymentId, found, { away: true });
+      return;
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const p = await this.lockPayment(tx, paymentId);
+      // Answered meanwhile (a webhook).
+      if (p.status !== 'pending' || p.providerPaymentIntentId) return;
+      const now = new Date();
+      this.logger.error(
+        { paymentId: p.id, participationId: p.participationId, eventId: p.eventId },
+        'payment_place_given_up',
+      );
+      await tx.payment.update({
+        where: { id: p.id },
+        data: { status: 'canceled', canceledAt: now },
+      });
+      await this.jobs.cancel(tx, 'pay_place_retry', p.id);
+      await this.bookRecheck(tx, p.id, UNPLACED_RECHECK_MS);
+      if (awaits(p)) await this.abandoned(tx, p, now);
+    });
+  }
+
+  /**
+   * What the provider has for a payment row: read by its id, or looked up when
+   * the answer to the call that made it was lost. Null when no call reached it.
+   */
+  private async findPlaced(p: Payment): Promise<PaymentIntentResult | null> {
+    const provider = this.requireProvider();
+    if (p.providerPaymentIntentId) return provider.retrievePayment(p.providerPaymentIntentId);
+    const { userId } = await this.prisma.participation.findUniqueOrThrow({
+      where: { id: p.participationId },
+      select: { userId: true },
+    });
+    const customer = await this.prisma.paymentCustomer.findUnique({ where: { userId } });
+    return customer ? provider.findPayment(customer.providerCustomerId, p.id, p.createdAt) : null;
+  }
+
+  private bookRecheck(tx: Tx, paymentId: string, afterMs: number) {
+    return this.jobs.schedule(tx, 'pay_place_recheck', paymentId, new Date(Date.now() + afterMs), {
+      payload: { paymentId },
+    });
+  }
+
+  /**
+   * `pay_place_recheck`: a row cancelled because the provider had no record of
+   * it, a day later. A charge found now is recorded and refunded in full, a hold
+   * is cancelled (`apply`), each once: the row's status, the refund's key and the
+   * cancel's key are the same ones a late webhook uses. The next look is booked
+   * before the provider is asked and dropped once it has answered. A charge
+   * found is answered by `apply`; nothing taken (no payment, or a hold that is
+   * cancelled) is answered here, under the event's lock (`answerCheck`).
+   */
+  async recheckUnplaced(paymentId: string): Promise<void> {
+    const p = await this.prisma.payment.findUnique({ where: { id: paymentId } });
+    if (p?.status !== 'canceled') return;
+    await this.prisma.$transaction((tx) => this.bookRecheck(tx, paymentId, RECHECK_RETRY_MS));
+    const found = await this.findPlaced(p);
+    if (found && !['canceled', 'failed'].includes(found.status)) {
+      this.logger.error(
+        { paymentId, eventId: p.eventId, status: found.status },
+        'payment_found_late',
+      );
+      await this.apply(paymentId, found);
+      if (found.status === 'processing') return;
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const locked = await this.lockPayment(tx, paymentId);
+      await this.jobs.cancel(tx, 'pay_place_recheck', paymentId);
+      // Ended: still cancelled (nothing taken), or settled by `apply`.
+      await this.answerCheck(tx, locked.participationId);
+    });
+  }
+
+  /**
+   * Checks (`pay_place_recheck`) still open `CHECK_OVERDUE_MS` after their
+   * payment was cancelled: booked again because the provider did not answer,
+   * or handed to the queue by a run that died (marked `done`, nothing booked
+   * after it). Someone was told "we're still checking" and has had no answer
+   * for a day, so each is logged for a person (`payment_check_overdue`,
+   * payments-alarms.md). Run hourly by the transfer sweep; at most `limit` a
+   * run, and logged again each run while still open.
+   */
+  async overdueChecks(now = new Date(), limit = 50): Promise<string[]> {
+    // `done` rows stay behind after every run, so only recent ones are read.
+    // Safe: a check is booked when its payment is cancelled, for a day later,
+    // and booked again only from a run, so its `runAt` is at least a day after
+    // `canceledAt`. A dead run's `runAt` is therefore at most a day old when it
+    // first counts as overdue (`CHECK_OVERDUE_MS` after `canceledAt`, or at the
+    // hand-over if that is later), and it is logged every hour for at least
+    // `CHECK_DEAD_RUN_ALARM_MS` minus that day. `scheduled` rows are one per
+    // open check and are all read: one long past its time means the scheduler
+    // itself is stuck.
+    const jobs = await this.prisma.scheduledJob.findMany({
+      where: {
+        kind: 'pay_place_recheck',
+        OR: [
+          { status: 'scheduled' },
+          {
+            status: 'done',
+            runAt: { gte: new Date(now.getTime() - CHECK_DEAD_RUN_ALARM_MS) },
+          },
+        ],
+      },
+      select: { scheduleName: true, status: true, runAt: true },
+    });
+    if (!jobs.length) return [];
+    const byPayment = new Map(
+      jobs.map((j) => [j.scheduleName.slice('pay_place_recheck-'.length), j]),
+    );
+    const overdue = await this.prisma.payment.findMany({
+      where: {
+        id: { in: [...byPayment.keys()] },
+        status: 'canceled',
+        canceledAt: { lt: new Date(now.getTime() - CHECK_OVERDUE_MS) },
+      },
+      orderBy: { canceledAt: 'asc' },
+      take: limit,
+      select: { id: true, participationId: true, eventId: true, canceledAt: true },
+    });
+    for (const p of overdue) {
+      const job = byPayment.get(p.id)!;
+      this.logger.error(
+        {
+          paymentId: p.id,
+          participationId: p.participationId,
+          eventId: p.eventId,
+          canceledAt: p.canceledAt,
+          job: job.status,
+          runAt: job.runAt,
+        },
+        'payment_check_overdue',
+      );
+    }
+    return overdue.map((p) => p.id);
+  }
+
+  /**
+   * After the event (`pay_after_event`), in the caller's transaction with the
+   * event locked: someone who was there and whose payment never ended. Whatever
+   * job should have ended it is booked again if it is gone, so the provider is
+   * asked before anything is decided; a payment that has already ended unpaid is
+   * closed here.
+   */
+  async settleAttended(tx: Tx, participationId: string, payment: Payment | undefined) {
+    const now = new Date();
+    if (payment?.status === 'pending') {
+      const job = await this.jobs.find(tx, 'pay_place_retry', payment.id);
+      if (job?.status !== 'scheduled') await this.bookPlaceRetry(tx, payment.id, now, 0);
+    } else if (payment?.status === 'requires_action') {
+      const job = await this.jobs.find(tx, 'pay_action_timeout', payment.id);
+      if (job?.status === 'scheduled') return;
+      const last = (job?.payload as PaymentJobPayload | undefined)?.attempt ?? 0;
+      await this.jobs.schedule(tx, 'pay_action_timeout', payment.id, now, {
+        payload: { paymentId: payment.id, attempt: last + 1 },
+      });
+    } else if (!payment || ['failed', 'canceled'].includes(payment.status)) {
+      await this.attendedUnpaid(tx, participationId);
+    }
+  }
+
+  /**
+   * The event is over and this person's payment did not go through: the host is
+   * told, and so is the person, who may have left the page long before. When
+   * the provider is to be asked again (`giveUp`), the person's notice says we're
+   * still checking (`checkingPayments`), and the answer follows.
+   */
+  private async attendedUnpaid(tx: Tx, participationId: string) {
+    await tx.participation.update({
+      where: { id: participationId },
+      data: { paymentState: 'capture_failed', holdFixBy: null },
+    });
+    await this.jobs.cancel(tx, 'pay_hold_fix', participationId);
+    await this.notice(tx, participationId, 'not_charged_after');
+    await this.notice(tx, participationId, 'capture_failed_host_after');
   }
 
   /**
@@ -379,7 +909,7 @@ export class PaymentEngine {
   async apply(
     paymentId: string,
     result: PaymentIntentResult,
-    opts: { offSession?: boolean } = {},
+    opts: { offSession?: boolean; away?: boolean } = {},
   ): Promise<Payment> {
     return this.prisma.$transaction(async (tx) => {
       const p = await this.lockPayment(tx, paymentId);
@@ -402,11 +932,14 @@ export class PaymentEngine {
           (p.status === 'canceled' || p.status === 'failed') &&
           (result.status === 'requires_capture' || result.status === 'requires_action')
         ) {
+          // `held`: only `requires_capture` is a hold on the card. A late
+          // `requires_action` (3-D Secure never finished) is cancelled too, but
+          // nothing landed, so `answerCheck` must not say a hold went through.
           await this.outbox.add(
             tx,
             'payments.cancel',
             { type: 'payment', id: p.id },
-            { paymentId: p.id },
+            { paymentId: p.id, held: result.status === 'requires_capture' },
           );
         }
         return tx.payment.update({ where: { id: p.id }, data: known });
@@ -424,12 +957,16 @@ export class PaymentEngine {
         },
       });
       const part = p.participation;
-      const stillIn = part.status === 'going';
+      // Holding a spot that can still be given back: not once the event is over.
+      const stillIn = part.status === 'going' && !isOver(p.event);
       // Out of its 3-D Secure step, one way or another: the timeout has nothing to do.
       if (p.status === 'requires_action') await this.jobs.cancel(tx, 'pay_action_timeout', p.id);
       // Answered: nothing left to place again.
       if (p.status === 'pending' && placedOnSession(p)) {
         await this.jobs.cancel(tx, 'pay_place_retry', p.id);
+      }
+      if (p.status === 'pending' && !placedOnSession(p)) {
+        await this.jobs.cancel(tx, 'pay_hold_retry', p.id);
       }
 
       if (!p.current) {
@@ -443,7 +980,12 @@ export class PaymentEngine {
             { paymentId: p.id },
           );
         }
+        // Found after we had given up on it: refunded, as no spot stands behind it.
         if (next === 'captured') await this.postCapture(tx, p, updated, now);
+        // A notice may have said we're still checking this earlier attempt (a
+        // hold still being tried when the person left and joined again): this
+        // can be its answer (review of #106, point 4).
+        await this.answerCheck(tx, p.participationId);
         return updated;
       }
 
@@ -470,25 +1012,37 @@ export class PaymentEngine {
         case 'captured': {
           const backed = await this.postCapture(tx, p, updated, now);
           if (backed && part.paymentState !== 'captured') {
+            const over = inAtEnd(p.event, part);
             await tx.participation.update({
               where: { id: part.id },
-              data: { paymentState: 'captured', holdFixBy: null },
+              data: {
+                paymentState: 'captured',
+                holdFixBy: null,
+                // Paid after the event ended: now they count as having gone (OQ-21).
+                ...(over && part.status === 'going' && { status: 'attended' as const }),
+              },
             });
-            // "It's happening" is no longer true of an event that is over.
-            await this.notice(
-              tx,
-              part.id,
-              part.status === 'attended' ? 'charged_after' : 'happening',
-            );
+            // "It's happening" is no longer true of an event that is over. For a
+            // payment that was being checked, this is the answer: charged, kept.
+            await this.notice(tx, part.id, over ? 'charged_after' : 'happening', {
+              answers: p.status === 'canceled' ? [p.id] : undefined,
+            });
           }
+          // Found after we had given up on it: kept (above), or refunded with no
+          // spot behind it.
+          if (p.status === 'canceled') await this.answerCheck(tx, part.id);
           if (backed && captureMode(p) === 'automatic' && p.event.status === 'confirmed') {
-            for (const hook of this.chargeHooks) await hook(tx, p.eventId);
+            for (const hook of this.chargeHooks) await hook(tx, p);
           }
           break;
         }
 
         case 'failed':
-          if (!stillIn || part.paymentState !== 'hold_pending') break;
+          if (!awaits(p)) break;
+          if (!stillIn) {
+            await this.attendedUnpaid(tx, part.id);
+            break;
+          }
           if (opts.offSession !== false && !placedOnSession(p)) {
             await this.holdFailed(tx, p, now, { onSession: false });
             break;
@@ -503,14 +1057,20 @@ export class PaymentEngine {
           // notice), or keeps the deadline (a new card). On a confirmed event
           // the deadline counts from now (go/no-go has passed); `holdFailed`
           // releases the spot here instead when no usable window is left.
+          // Found by a retry (`away`), the person may have left: they are told.
           await this.holdFailed(tx, p, now, {
             fixBy: part.holdFixBy ?? undefined,
             maxMs: ON_SESSION_FIX_MS,
             onSession: true,
+            away: opts.away,
           });
           break;
 
         case 'canceled':
+          if (!stillIn && awaits(p)) {
+            await this.attendedUnpaid(tx, part.id);
+            break;
+          }
           // Cancelled before it paid while the spot waited for it: a 3-D Secure
           // step abandoned on the page (`actionTimedOut`). Nothing stands behind
           // the spot any more.
@@ -539,7 +1099,7 @@ export class PaymentEngine {
           // provider event ever arrives, and the spot would wait for a payment
           // that never comes (on a confirmed event, until the event is over):
           // the timeout gives it back.
-          if (stillIn && part.paymentState === 'hold_pending' && placedOnSession(p)) {
+          if (awaits(p) && placedOnSession(p)) {
             await this.bookActionTimeout(tx, p.id, p.event.startsAt, now);
           }
           break;
@@ -547,15 +1107,18 @@ export class PaymentEngine {
         case 'pending':
           break;
       }
+      // A hold being placed again (`pay_hold_retry`) counted as being checked
+      // (`checkingPayments`): a notice sent meanwhile said we're still checking,
+      // and this is its answer. Nothing to answer if none was sent.
+      if (p.status === 'pending' && !placedOnSession(p)) await this.answerCheck(tx, part.id);
       return updated;
     });
   }
 
   private bookActionTimeout(tx: Tx, paymentId: string, startsAt: Date, now: Date, attempt = 0) {
-    const at = Math.max(
-      now.getTime(),
-      Math.min(now.getTime() + ACTION_TIMEOUT_MS, startsAt.getTime()),
-    );
+    // Never past the start, unless it has started: then a later look is all there is.
+    const later = now.getTime() + ACTION_TIMEOUT_MS;
+    const at = startsAt > now ? Math.min(later, startsAt.getTime()) : later;
     return this.jobs.schedule(tx, 'pay_action_timeout', paymentId, new Date(at), {
       payload: { paymentId, attempt },
     });
@@ -574,7 +1137,8 @@ export class PaymentEngine {
    * it: the payment's own event will say how it ended, and the job looks again.
    * That next look is booked before the provider is asked, so it also covers a
    * call that fails or a worker that dies; `apply` cancels it once the step is
-   * over. None is booked after the event's start.
+   * over. It looks on after the event's start too, or a payment still
+   * processing then would never be settled.
    *
    * The cancel has its own key, one per look: the provider replays a stored
    * refusal under the same key, which would otherwise answer the next look, or
@@ -585,10 +1149,7 @@ export class PaymentEngine {
     const intentId = await this.prisma.$transaction(async (tx) => {
       const p = await this.lockPayment(tx, paymentId);
       if (!p.providerPaymentIntentId || p.status !== 'requires_action') return null;
-      const now = new Date();
-      if (now < p.event.startsAt) {
-        await this.bookActionTimeout(tx, p.id, p.event.startsAt, now, attempt + 1);
-      }
+      await this.bookActionTimeout(tx, p.id, p.event.startsAt, new Date(), attempt + 1);
       return p.providerPaymentIntentId;
     });
     if (!intentId) return;
@@ -610,10 +1171,15 @@ export class PaymentEngine {
    * The participation's current payment ended unpaid while the spot waited for
    * it (`hold_pending`). A new card for a failed hold goes back to "fix your
    * card" until the deadline already set. Otherwise the spot goes to the
-   * waitlist, with a notice, since the person left the page.
+   * waitlist, with a notice, since the person left the page. Once the event is
+   * over there is no spot to give back.
    */
   private async abandoned(tx: Tx, p: LockedPayment, now: Date) {
     const part = p.participation;
+    if (inAtEnd(p.event, part)) {
+      await this.attendedUnpaid(tx, part.id);
+      return;
+    }
     const fixBy = part.holdFixBy;
     if (fixBy && usableWindow(p.event, fixBy, now, true)) {
       await this.holdFailed(tx, p, now, { fixBy, onSession: true });
@@ -708,7 +1274,7 @@ export class PaymentEngine {
     tx: Tx,
     p: LockedPayment,
     now: Date,
-    opts: { fixBy?: Date; maxMs?: number; onSession: boolean },
+    opts: { fixBy?: Date; maxMs?: number; onSession: boolean; away?: boolean },
   ) {
     const part = p.participation;
     const holdFixBy =
@@ -716,8 +1282,12 @@ export class PaymentEngine {
       (p.event.status === 'open'
         ? holdFixDeadline(p.event.goNoGoAt ?? now, now, opts.maxMs)
         : holdFixDeadline(p.event.startsAt, now, opts.maxMs));
+    // `away`: an on-session payment whose answer came from a retry, after the
+    // person may have left the page. They hear of it like anyone off the page.
+    const told = !opts.onSession || opts.away;
     if (!usableWindow(p.event, holdFixBy, now, opts.onSession)) {
-      await this.releaseSpot(tx, part.id, p.eventId, opts.onSession ? null : 'hold_fix_expired');
+      const notice = !told ? null : opts.onSession ? 'declined_released' : 'hold_fix_expired';
+      await this.releaseSpot(tx, part.id, p.eventId, notice);
       return;
     }
     await tx.participation.update({
@@ -727,7 +1297,7 @@ export class PaymentEngine {
     await this.jobs.schedule(tx, 'pay_hold_fix', part.id, holdFixBy, {
       payload: { participationId: part.id },
     });
-    if (!opts.onSession) await this.notice(tx, part.id, 'hold_failed');
+    if (told) await this.notice(tx, part.id, 'hold_failed');
   }
 
   /** Reads the PaymentIntent again (after 3-D Secure in the browser, or when a webhook is late). */
@@ -802,8 +1372,8 @@ export class PaymentEngine {
    * reversed authorisation) does not undo the confirmation. The person's spot is
    * released and offered to the waitlist, and the host sees the shortfall
    * (payments.md, proposed rule; recorded as an assumption). Once the event is
-   * over there is no spot to give back: the person stays `attended`, and only
-   * the host is told.
+   * over there is no spot to give back: the person keeps their status (`going`:
+   * not counted as having gone, OQ-21), and only the host is told.
    */
   private async captureFailed(paymentId: string, code: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -815,11 +1385,12 @@ export class PaymentEngine {
       });
       const part = p.participation;
       if (!p.current || part.paymentState !== 'held') return;
-      if (part.status === 'attended') {
+      if (inAtEnd(p.event, part)) {
         await tx.participation.update({
           where: { id: part.id },
           data: { paymentState: 'capture_failed' },
         });
+        await this.notice(tx, part.id, 'not_charged_after');
         await this.notice(tx, part.id, 'capture_failed_host_after');
         return;
       }
@@ -835,45 +1406,102 @@ export class PaymentEngine {
     });
   }
 
-  /** Cancels a hold at the provider (or marks a row that never reached it). */
-  async cancel(paymentId: string): Promise<void> {
+  /**
+   * Cancels a hold at the provider (or marks a row that never reached it).
+   *
+   * The provider may refuse because the payment is processing just then, and it
+   * replays a stored refusal under a key it has seen (UNVERIFIED for Stripe). So
+   * no key is used for long: refused, but cancellable when read back, it is asked
+   * again at once under a key for that state, and if that is refused too (the
+   * payment moved between the read and the cancel), or it is still processing,
+   * `pay_cancel_retry` looks again later under a key of its own (`look`).
+   */
+  async cancel(paymentId: string, look = 0): Promise<void> {
     const provider = this.requireProvider();
     const p = await this.prisma.payment.findUnique({ where: { id: paymentId } });
     if (!p) return;
     if (!p.providerPaymentIntentId) {
-      if (p.status === 'pending') {
-        await this.prisma.payment.updateMany({
-          where: { id: p.id, status: 'pending' },
-          data: { status: 'canceled', canceledAt: new Date() },
-        });
-      }
+      await this.cancelUnplaced(p, look);
       return;
     }
     if (p.status === 'captured') return;
     if (p.status === 'failed') {
       // Only a hold placed after the row failed (confirmed again) is left to cancel.
       const seen = await provider.retrievePayment(p.providerPaymentIntentId);
-      if (seen.status !== 'requires_capture' && seen.status !== 'requires_action') return;
+      if (!CANCELLABLE.includes(seen.status)) return;
     }
+    const key = look ? `cancel:${p.id}:look${look}` : `cancel:${p.id}`;
+    let seen = await this.tryCancel(p.providerPaymentIntentId, key);
+    if (!look && CANCELLABLE.includes(seen.status)) {
+      seen = await this.tryCancel(p.providerPaymentIntentId, `${key}:${seen.status}`);
+    }
+    if (CANCELLABLE.includes(seen.status) || seen.status === 'processing') {
+      // Not recorded: `apply` would only ask for this same cancel again.
+      const afterMs = seen.status === 'processing' ? ACTION_TIMEOUT_MS : PLACE_RETRY_MS;
+      await this.bookCancelRetry(p.id, look, afterMs);
+      return;
+    }
+    // Cancelled, already captured or already gone: the provider's own state wins.
+    await this.apply(p.id, seen);
+  }
+
+  /** Cancels an intent and returns what it is now: refused, it is read back. */
+  private async tryCancel(intentId: string, key: string): Promise<PaymentIntentResult> {
+    const provider = this.requireProvider();
     try {
-      await this.apply(
-        p.id,
-        await provider.cancelPayment(p.providerPaymentIntentId, `cancel:${p.id}`),
-      );
+      return await provider.cancelPayment(intentId, key);
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error;
-      const seen = await provider.retrievePayment(p.providerPaymentIntentId);
-      if (seen.status === 'requires_capture' || seen.status === 'requires_action') {
-        // It can be cancelled now, so the refusal is an old one the provider
-        // replays (it was still processing when this key was first used).
-        // Asked again under a key for the state it is in.
-        const key = `cancel:${p.id}:${seen.status}`;
-        await this.apply(p.id, await provider.cancelPayment(p.providerPaymentIntentId, key));
+      return provider.retrievePayment(intentId);
+    }
+  }
+
+  /** Always a look no earlier one used, so its key has no stored answer. */
+  private async bookCancelRetry(paymentId: string, look: number, afterMs: number) {
+    await this.prisma.$transaction(async (tx) => {
+      const job = await this.jobs.find(tx, 'pay_cancel_retry', paymentId);
+      const prev = job?.payload as PaymentJobPayload | undefined;
+      const attempt = Math.max(prev?.attempt ?? 0, look) + 1;
+      // A new request to cancel (`look` 0) counts its looks from one again; the
+      // keys still never repeat (`attempt`).
+      const looks = look ? (prev?.looks ?? prev?.attempt ?? look) + 1 : 1;
+      if (looks > CANCEL_MAX_LOOKS) {
+        this.logger.error({ paymentId, attempt: attempt - 1 }, 'payment_cancel_given_up');
         return;
       }
-      // Already captured or already gone: the provider's own state wins.
-      await this.apply(p.id, seen);
+      this.logger.warn({ paymentId, attempt }, 'payment_cancel_refused');
+      await this.jobs.schedule(tx, 'pay_cancel_retry', paymentId, new Date(Date.now() + afterMs), {
+        payload: { paymentId, attempt, looks },
+      });
+    });
+  }
+
+  /**
+   * A row with no intent recorded: the call was never made, or its answer was
+   * lost. Marked first, so nothing places it now, then the provider is asked.
+   * Found, `apply` deals with it as with any payment that lands on a cancelled
+   * row: a hold is cancelled, a charge with no spot behind it is refunded. A call
+   * may still be on its way, so it is asked about once more a day later.
+   */
+  private async cancelUnplaced(p: Payment, look: number): Promise<void> {
+    if (p.status === 'pending') {
+      const marked = await this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.payment.updateMany({
+          where: { id: p.id, status: 'pending', providerPaymentIntentId: null },
+          data: { status: 'canceled', canceledAt: new Date() },
+        });
+        if (count) await this.bookRecheck(tx, p.id, UNPLACED_RECHECK_MS);
+        return count > 0;
+      });
+      // Answered in between: `apply` saw that the spot was gone and dealt with it.
+      if (!marked) return;
+    } else if (p.status !== 'canceled') {
+      return;
     }
+    const found = await this.findPlaced(p);
+    if (!found) return;
+    await this.apply(p.id, found);
+    if (found.status === 'processing') await this.bookCancelRetry(p.id, look, ACTION_TIMEOUT_MS);
   }
 
   /**
@@ -881,19 +1509,25 @@ export class PaymentEngine {
    * transaction: open payments are cancelled through the outbox.
    */
   async release(tx: Tx, participationId: string, opts: { freeSpot: boolean }) {
-    const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
+    const part = await tx.participation.findUniqueOrThrow({
+      where: { id: participationId },
+      include: { event: { select: { status: true } } },
+    });
     const now = new Date();
+    // Once the event is over there is no spot to free: someone still `going`
+    // then was in when it ended (`inAtEnd`), and stays so.
+    const freeSpot = opts.freeSpot && part.status === 'going' && !isOver(part.event);
     await tx.participation.update({
       where: { id: part.id },
       data: {
         paymentState: 'released',
         holdFixBy: null,
-        ...(opts.freeSpot && part.status === 'going' && { status: 'cancelled', cancelledAt: now }),
+        ...(freeSpot && { status: 'cancelled', cancelledAt: now }),
       },
     });
     // Nothing left to fix: the "fix your card" deadline goes with the spot.
     await this.jobs.cancel(tx, 'pay_hold_fix', part.id);
-    if (opts.freeSpot && part.status === 'going') {
+    if (freeSpot) {
       await tx.$executeRaw`UPDATE events SET committed_count = committed_count - 1 WHERE id = ${part.eventId}::uuid AND committed_count > 0`;
     }
     const open = await tx.payment.findMany({

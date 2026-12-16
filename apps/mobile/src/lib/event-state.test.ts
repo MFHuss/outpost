@@ -12,7 +12,10 @@ import {
 
 type Detail = Schemas['EventDetailDto'];
 
-function event(overrides: Partial<Detail> = {}): Detail {
+function event(
+  overrides: Partial<Omit<Detail, 'viewer'>> & { viewer?: Partial<Detail['viewer']> } = {},
+): Detail {
+  const { viewer, ...rest } = overrides;
   return {
     id: 'e1',
     slug: 'thursday-pickup-soccer-ab12',
@@ -26,11 +29,10 @@ function event(overrides: Partial<Detail> = {}): Detail {
     visibility: 'open',
     placeName: 'Shouldice Athletic Park',
     cityName: 'Calgary',
-    spots: { taken: 6, min: 8, max: 14 },
+    spots: { taken: 6, min: 8, max: 14, open: 8 },
     tags: [],
     host: { displayName: 'Priya', username: 'priya' },
     recurring: false,
-    viewer: { role: 'none', participationStatus: null },
     description: '',
     place: null,
     locationReveal: 'public',
@@ -40,7 +42,8 @@ function event(overrides: Partial<Detail> = {}): Detail {
     pendingRequests: 0,
     venueId: null,
     repeat: 'none',
-    ...overrides,
+    ...rest,
+    viewer: { role: 'none', participationStatus: null, wasThere: false, ...viewer },
   } as Detail;
 }
 
@@ -70,7 +73,7 @@ describe('eventState', () => {
   });
 
   it('full events cannot be joined', () => {
-    const full = event({ spots: { taken: 14, min: 8, max: 14 } });
+    const full = event({ spots: { taken: 14, min: 8, max: 14, open: 0 } });
     expect(eventState(full, true, before).panel.kind).toBe('full');
   });
 
@@ -146,16 +149,27 @@ describe('spotsStatus', () => {
       'It happens if 2 more join',
     );
     expect(spotsStatus({ taken: 8, min: 8, max: 10 }, 'threshold').happening).toBe(true);
-    expect(spotsStatus({ taken: 10, min: 8, max: 10 }).status).toBe('Full, join the waitlist');
+  });
+
+  it('only events with a waitlist offer one when full (free events have none)', () => {
+    const fullSpots = { taken: 10, min: 8, max: 10 };
+    expect(spotsStatus(fullSpots).status).toBe('Full');
+    expect(spotsStatus(fullSpots, 'free', false, false).status).toBe('Full');
+    expect(spotsStatus(fullSpots, 'threshold').status).toBe('Full, join the waitlist');
+    // A paid event past its minimum is shown in free mode but still has a waitlist.
+    expect(spotsStatus(fullSpots, 'free', false, true).status).toBe('Full, join the waitlist');
   });
 });
 
 describe('badgeFor and share links', () => {
   it('puts the most useful status on the card', () => {
-    expect(badgeFor(event({ viewer: { role: 'host' } }))?.label).toBe("You're hosting");
-    expect(badgeFor(event())).toBeNull();
+    expect(badgeFor(event({ viewer: { role: 'host' } }), before)?.label).toBe("You're hosting");
+    expect(badgeFor(event(), before)).toBeNull();
     expect(
-      badgeFor(event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }))?.tone,
+      badgeFor(
+        event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }),
+        before,
+      )?.tone,
     ).toBe('muted');
   });
 
@@ -194,26 +208,56 @@ describe('socialState', () => {
     expect(socialState(host, true, past).canInvite).toBe(false);
   });
 
-  it('the after-event panel is for people who were there, once it is over', () => {
-    const going = event({ viewer: { role: 'none', participationStatus: 'going' } });
-    expect(socialState(going, true, now).wasThere).toBe(false);
-    expect(socialState(going, true, past).wasThere).toBe(true);
-    const attended = event({
+  it('the after-event panel is for people the API says were there (OQ-21)', () => {
+    const there = event({
       status: 'completed',
-      viewer: { role: 'none', participationStatus: 'attended' },
+      viewer: { role: 'none', participationStatus: 'attended', wasThere: true },
     });
-    expect(socialState(attended, true, now).wasThere).toBe(true);
-    const declined = event({
+    expect(socialState(there, true, now).wasThere).toBe(true);
+    expect(socialState(there, false, now).wasThere).toBe(false);
+    // A paid spot still `going` on a finished event: the payment was never captured.
+    const unpaid = event({
       status: 'completed',
-      viewer: { role: 'none', participationStatus: 'declined' },
+      price: {
+        allInCents: 1650,
+        priceCents: 1500,
+        serviceFeeCents: 150,
+        refundPolicy: 'full_until_48h',
+        currency: 'CAD',
+        goNoGoAt: null,
+      },
+      viewer: { role: 'none', participationStatus: 'going', wasThere: false },
     });
-    expect(socialState(declined, true, now).wasThere).toBe(false);
-    // A paid event stays "there" after the host is paid out.
-    const paidOut = event({
-      status: 'paid_out',
-      viewer: { role: 'none', participationStatus: 'attended' },
+    expect(socialState(unpaid, true, now).wasThere).toBe(false);
+    expect(socialState(unpaid, true, past).wasThere).toBe(false);
+  });
+
+  it('a spot still going on a finished event says nothing about being in', () => {
+    const unpaid = event({
+      status: 'completed',
+      viewer: { role: 'participant', participationStatus: 'going' },
     });
-    expect(socialState(paidOut, true, now).wasThere).toBe(true);
+    expect(badgeFor(unpaid, now)?.label).toBe('Ended');
+    const live = event({ viewer: { role: 'participant', participationStatus: 'going' } });
+    expect(badgeFor(live, now)?.label).toBe("You're in");
+    const went = event({
+      status: 'completed',
+      viewer: { role: 'participant', participationStatus: 'attended', wasThere: true },
+    });
+    expect(badgeFor(went, past)?.label).toBe('You went');
+  });
+
+  it('a called-off event or a waitlist place is labelled truthfully', () => {
+    const viewer = { role: 'participant', participationStatus: 'going' } as const;
+    expect(badgeFor(event({ status: 'not_happening', viewer }), now)?.label).toBe('Not happening');
+    expect(
+      badgeFor(event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }), now)
+        ?.label,
+    ).toBe("You're on the waitlist");
+    expect(
+      badgeFor(event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }), past)
+        ?.label,
+    ).toBe('Ended');
   });
 
   it('going quietly is for guests who are in, before it ends', () => {

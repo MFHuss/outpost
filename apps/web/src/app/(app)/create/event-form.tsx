@@ -1,12 +1,11 @@
 'use client';
 
-import { useActionState, useState, type ReactNode } from 'react';
+import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   DateField,
   DateInput,
   DateSegment,
   FieldError,
-  Form,
   Input,
   Label,
   NumberField,
@@ -27,7 +26,7 @@ import { t, tDynamic } from '@outpost/i18n';
 import { EVENT_TAGS_MAX } from '@outpost/validation';
 import { Button } from '@/components/button';
 import { ClientOnly } from '@/components/client-only';
-import { FormError } from '@/components/fields';
+import { ActionForm, ActionFormError } from '@/components/action-form';
 import { PhotoUpload, type PhotoValue } from '@/components/photo-upload';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
 import { money } from '@/lib/money';
@@ -95,7 +94,28 @@ const label = 'text-sm font-semibold text-text';
 const help = 'text-sm text-text-muted';
 const box =
   'w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[focus-within]:border-info data-[invalid]:border-danger';
+/** For plain <select>s, which never get React Aria's data-focused or data-invalid. */
+const nativeFocus = 'focus:border-info aria-[invalid=true]:border-danger';
 const errorText = 'text-sm font-medium text-danger';
+
+/**
+ * A message that came back in the address (a failed publish). It sits at the top,
+ * where the person lands, and takes focus so a screen reader reads it first.
+ */
+function CarriedError({ message }: { message: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <p
+      ref={ref}
+      role="alert"
+      tabIndex={-1}
+      className="rounded-md bg-danger-surface px-4 py-3 text-sm font-medium text-danger outline-none"
+    >
+      {message}
+    </p>
+  );
+}
 
 function durationLabel(m: number) {
   return m < 60
@@ -168,7 +188,7 @@ function TagPicker({
             key={tg.id}
             id={tg.id}
             textValue={tg.label}
-            className="min-h-9 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
+            className="min-h-9 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
           >
             {tg.label}
           </Tag>
@@ -306,12 +326,17 @@ function PriceSection({
           {!setup.payoutsReady && mode === 'create' && (
             <p className="rounded-hand bg-note px-4 py-3 text-sm text-text shadow-card">
               {t('pay.payoutNeeded')}{' '}
+              {/* A new tab, so following it doesn't throw away the event being typed here. */}
               <a
                 href="/you/settings/payouts"
+                target="_blank"
+                rel="noopener"
                 className="font-semibold text-accent-pressed underline underline-offset-4"
               >
                 {t('pay.setUpPayouts')}
               </a>
+              {/* The link is its own sentence: "Set up payouts. It opens in a new tab." */}.{' '}
+              {t('pay.payoutsNewTab')}
             </p>
           )}
         </>
@@ -372,7 +397,8 @@ export function EventForm({
     err('tagIds') ?? (v.tagIds.length > EVENT_TAGS_MAX ? t('errors.event.tooManyTags') : undefined);
 
   return (
-    <Form validationBehavior="aria" className="flex flex-col gap-6">
+    <ActionForm state={state} validationBehavior="aria" className="flex flex-col gap-6">
+      {initialError && <CarriedError message={tDynamic(initialError)} />}
       {/* Controlled values reach the server actions through these. */}
       {v.tagIds.map((id) => (
         <input key={id} type="hidden" name="tagIds" value={id} />
@@ -405,10 +431,6 @@ export function EventForm({
           <input type="hidden" name="goNoGoHoursBefore" value={v.goNoGoHoursBefore} />
         </>
       )}
-
-      <FormError
-        message={(state.error && tDynamic(state.error)) || (initialError && tDynamic(initialError))}
-      />
 
       <Section title={t('create.basics')}>
         <TextField
@@ -449,11 +471,15 @@ export function EventForm({
         />
         {err('coverMediaId') && <p className={errorText}>{err('coverMediaId')}</p>}
 
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4" data-invalid={tagError ? true : undefined}>
           <p className={label}>{t('create.tagsLabel')}</p>
           <p className={`${help} -mt-3`}>{t('create.tagsHelp')}</p>
           <TagFields tags={tags} selected={v.tagIds} onChange={(ids) => set('tagIds', ids)} />
-          {tagError && <p className={errorText}>{tagError}</p>}
+          {tagError && (
+            <p role="alert" className={errorText}>
+              {tagError}
+            </p>
+          )}
         </div>
       </Section>
 
@@ -505,7 +531,7 @@ export function EventForm({
             id="duration"
             value={v.durationMinutes}
             onChange={(e) => set('durationMinutes', Number(e.target.value))}
-            className={`${box} min-h-12`}
+            className={`${box} ${nativeFocus} min-h-12`}
           >
             {DURATIONS.map((m) => (
               <option key={m} value={m}>
@@ -519,6 +545,7 @@ export function EventForm({
           <RadioGroup
             value={v.repeat}
             onChange={(x) => set('repeat', x as EventFormValues['repeat'])}
+            isInvalid={!!err('repeat')}
             className="flex flex-col gap-2"
           >
             <Label className={label}>{t('create.repeatLabel')}</Label>
@@ -532,6 +559,7 @@ export function EventForm({
                 {t('create.repeatHelp')}
               </Text>
             )}
+            <FieldError className={errorText}>{err('repeat')}</FieldError>
           </RadioGroup>
         )}
 
@@ -637,6 +665,7 @@ export function EventForm({
           value={v.visibility}
           onChange={(x) => setVisibility(x as EventFormValues['visibility'])}
           aria-label={t('create.whoCanJoin')}
+          isInvalid={!!err('visibility')}
           className="flex flex-col gap-2"
         >
           <Choice
@@ -654,6 +683,7 @@ export function EventForm({
             title={t('create.visibilityInvite')}
             body={t('create.visibilityInviteHelp')}
           />
+          <FieldError className={errorText}>{err('visibility')}</FieldError>
         </RadioGroup>
         <RadioGroup
           value={v.locationReveal}
@@ -694,7 +724,8 @@ export function EventForm({
               id="community"
               value={v.communityId}
               onChange={(e) => set('communityId', e.target.value)}
-              className={`${box} min-h-12`}
+              aria-invalid={err('communityId') ? true : undefined}
+              className={`${box} ${nativeFocus} min-h-12`}
             >
               <option value="">{t('event.noCommunity')}</option>
               {communities.map((c) => (
@@ -708,6 +739,7 @@ export function EventForm({
         )}
       </Section>
 
+      <ActionFormError state={state} />
       <div className="flex flex-wrap gap-3">
         {mode === 'create' ? (
           <>
@@ -724,6 +756,6 @@ export function EventForm({
           </Button>
         )}
       </div>
-    </Form>
+    </ActionForm>
   );
 }

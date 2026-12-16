@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowsClockwise,
@@ -30,6 +31,7 @@ import { config } from '@/lib/config';
 import { eventShareUrl, eventState, socialState } from '@/lib/event-state';
 import { dateBlock, eventDay, eventTimes } from '@/lib/format';
 import { paidSpotsMode } from '@/lib/paid-state';
+import { refreshPaidEvent } from '@/lib/payments';
 import { useEvent } from '@/lib/queries';
 import { useSessionStatus } from '@/lib/session';
 import { colors, handRadius, radius, shadows, space, tapTarget } from '@/lib/theme';
@@ -44,6 +46,7 @@ export default function EventPage() {
   const { slug, invite } = useLocalSearchParams<{ slug: string; invite?: string }>();
   const signedIn = useSessionStatus() === 'signedIn';
   const query = useEvent(slug, invite);
+  const qc = useQueryClient();
 
   const header = (
     <Stack.Screen
@@ -72,8 +75,9 @@ export default function EventPage() {
       </Screen>
     );
   }
-  if (query.isError) {
-    const missing = query.error instanceof ApiRequestError && query.error.status === 404;
+  const missing = query.error instanceof ApiRequestError && query.error.status === 404;
+  // A failed background refetch keeps the loaded event, unless it is gone.
+  if (query.isLoadingError || (query.isError && missing)) {
     return (
       <Screen edges={['bottom']}>
         {header}
@@ -97,7 +101,8 @@ export default function EventPage() {
     <Screen
       edges={['bottom']}
       refreshing={query.isRefetching}
-      onRefresh={() => void query.refetch()}
+      // The payment panel (spot, hold, waitlist offer) has its own queries.
+      onRefresh={() => void Promise.all([query.refetch(), refreshPaidEvent(qc, event.id, slug)])}
     >
       {header}
       {s.banner && (
@@ -184,7 +189,12 @@ export default function EventPage() {
           </View>
 
           {!s.calledOff && (
-            <SpotsBar spots={event.spots} mode={paidSpotsMode(event)} closed={!s.joinable} />
+            <SpotsBar
+              spots={event.spots}
+              mode={paidSpotsMode(event)}
+              waitlist={!!event.price}
+              closed={!s.joinable}
+            />
           )}
         </View>
 
@@ -202,7 +212,7 @@ export default function EventPage() {
                 <PriceBlock
                   price={event.price}
                   chargesNow={event.status === 'confirmed'}
-                  waitlist={event.spots.taken >= event.spots.max}
+                  waitlist={event.spots.open === 0}
                 />
               )}
               <JoinPanel event={event} state={s.panel} invite={invite} shareUrl={shareUrl} />

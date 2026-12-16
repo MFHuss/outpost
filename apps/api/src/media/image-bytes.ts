@@ -24,6 +24,70 @@ export function sniffImageType(bytes: Uint8Array): ImageType | null {
 
 export class MalformedImage extends Error {}
 
+/**
+ * The most pixels a photo may have: 2^26, about 67 million. A 50-megapixel phone
+ * photo (8160 x 6144, 50.1 million) and a 64-megapixel one (9248 x 6936, 64.1
+ * million) fit; the 108- and 200-megapixel modes of some phones do not. Decoding
+ * one takes width x height x 4 bytes (about 268 MB at the limit) on every device
+ * that shows it. The 8 MiB file limit (storage.ts) is usually reached first.
+ */
+export const MAX_PIXELS = 2 ** 26;
+
+/** The rejection label (and `MediaDto.rejection`) for a photo over MAX_PIXELS. */
+export const TOO_MANY_PIXELS = 'too_many_pixels';
+
+export function tooManyPixels(size: { width: number; height: number } | null): boolean {
+  return !!size && size.width * size.height > MAX_PIXELS;
+}
+
+/**
+ * The pixel size of a JPEG (its first SOFn frame header) or a PNG (IHDR), for
+ * laying out a gallery before the image loads. Null when it can't be read; the
+ * caller stores nothing then. EXIF orientation is not applied: the metadata is
+ * stripped, and the apps upload upright pixels.
+ */
+export function dimensionsOf(
+  bytes: Uint8Array,
+  type: ImageType,
+): { width: number; height: number } | null {
+  const u16 = (i: number) => (bytes[i]! << 8) | bytes[i + 1]!;
+  if (type === 'image/png') {
+    // Signature (8), chunk length (4), "IHDR" (4), then width and height (4 each).
+    if (bytes.length < 24) return null;
+    const ihdr = String.fromCharCode(bytes[12]!, bytes[13]!, bytes[14]!, bytes[15]!);
+    if (ihdr !== 'IHDR') return null;
+    const u32 = (i: number) => ((bytes[i]! << 24) | (bytes[i + 1]! << 16) | u16(i + 2)) >>> 0;
+    const width = u32(16);
+    const height = u32(20);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  let i = 2;
+  while (i + 4 <= bytes.length) {
+    if (bytes[i] !== 0xff) return null;
+    const marker = bytes[i + 1]!;
+    if (marker === 0xff) {
+      i += 1; // fill byte
+      continue;
+    }
+    if (marker === 0xd9 || marker === 0xda) return null; // end, or scan data before a frame
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      i += 2;
+      continue;
+    }
+    const length = u16(i + 2);
+    if (length < 2) return null;
+    // SOF0 to SOF15, except DHT (C4), JPG (C8) and DAC (CC).
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      if (i + 9 > bytes.length) return null;
+      const height = u16(i + 5);
+      const width = u16(i + 7);
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    i += 2 + length;
+  }
+  return null;
+}
+
 export function stripMetadata(bytes: Uint8Array, type: ImageType): Uint8Array {
   return type === 'image/jpeg' ? stripJpeg(bytes) : stripPng(bytes);
 }

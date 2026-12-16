@@ -93,6 +93,26 @@ export default function Members() {
         </Card>
       )}
 
+      {hosting && list.declined.length > 0 && (
+        <Card title={t('community.declinedRequests')} body={t('community.declinedRequestsHelp')}>
+          <PeopleList>
+            {list.declined.map((p) => (
+              <View key={p.username} style={styles.request}>
+                <PersonRow person={p} />
+                <View style={styles.actions}>
+                  <Button
+                    tone="secondary"
+                    label={t('community.approve')}
+                    loading={decide.isPending && decide.variables?.username === p.username}
+                    onPress={() => decide.mutate({ slug, username: p.username, approve: true })}
+                  />
+                </View>
+              </View>
+            ))}
+          </PeopleList>
+        </Card>
+      )}
+
       {!list.visible ? (
         <EmptyCard message={hiddenListMessage(c.memberListVisibility)} />
       ) : (
