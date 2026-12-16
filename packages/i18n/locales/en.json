@@ -257,6 +257,7 @@
       "request_declined": "The host couldn't fit you in this time.",
       "invite_required": "You need the invite link to join this one.",
       "starts_too_soon": "Pick a start at least 15 minutes from now.",
+      "series_ended": "This series has ended, so it can't start again.",
       "max_below_taken": "More people have joined than that. Pick a bigger number.",
       "event_not_editable": "This event can't be changed any more.",
       "already_published": "It's already published.",

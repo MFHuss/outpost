@@ -177,6 +177,7 @@ export class Notifier {
     attachIcs?: 'publish' | 'cancel';
     extra?: {
       personName?: string;
+      personUsername?: string;
       when?: '24h' | '2h';
       communitySlug?: string;
       communityName?: string;
@@ -263,7 +264,8 @@ export class Notifier {
           : []),
       ],
       withPlace: true,
-      extra: { personName: name },
+      // The username too, so account deletion can find this row (B109).
+      extra: { personName: name, personUsername: p.user.profile?.username ?? '' },
       aboutUserId: p.userId,
     });
   }
@@ -483,7 +485,7 @@ export class Notifier {
       subjectKey: 'email.invited.subject',
       bodyKeys: [{ key: 'email.invited.body', vars: { name: from.name } }],
       withPlace: event.locationReveal === 'public',
-      extra: { personName: from.name },
+      extra: { personName: from.name, personUsername: from.username },
       aboutUserId: invite.fromUserId,
     });
   }
