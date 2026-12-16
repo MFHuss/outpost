@@ -295,6 +295,23 @@ describe('Trust fixes (e2e)', () => {
     expect(await worker.get(SeriesMaterializer).materialize(seriesId!)).toBe(0);
   });
 
+  // B083 ---------------------------------------------------------------------------
+
+  it('B083: a moderator cannot act on a report about themselves or their own content', async () => {
+    const mo = await moderator('Mo Reported');
+    const other = await moderator('Other Mod');
+    const reporter = await person('Mo Reporter');
+    const own = await event(mo.auth);
+    const aboutMo = await report(reporter, 'user', mo.id);
+    const aboutEvent = await report(reporter, 'event', own.id);
+    for (const r of [aboutMo, aboutEvent]) {
+      await act(mo, r, 'dismiss').expect(403, { code: 'cannot_act_on_own_report' });
+      await act(mo, r, 'restore').expect(403, { code: 'cannot_act_on_own_report' });
+    }
+    expect((await prisma.report.findUniqueOrThrow({ where: { id: aboutMo } })).status).toBe('open');
+    await act(other, aboutMo, 'dismiss').expect(200);
+  });
+
   it('B009: housekeeping forgets a removed sign-in once its tokens have expired', async () => {
     const old = subHash(`gone-${randomUUID()}`);
     const recent = subHash(`gone-${randomUUID()}`);

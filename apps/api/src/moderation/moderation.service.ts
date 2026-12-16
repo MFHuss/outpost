@@ -240,6 +240,11 @@ export class ModerationService {
     const report = await this.prisma.report.findUnique({ where: { id: reportId } });
     if (!report) throw new NotFoundException({ code: 'report_not_found' });
     const { targetType, targetId } = report;
+    // Nobody rules on a report about themselves or their own content: another
+    // moderator does (B083).
+    if ((await this.ownerOf(targetType, targetId)) === actor.id) {
+      throw new ForbiddenException({ code: 'cannot_act_on_own_report' });
+    }
     await this.prisma.$transaction(async (tx) => {
       switch (input.action) {
         case 'dismiss':
