@@ -361,9 +361,10 @@ locals {
       MEDIA_PUBLIC_BASE_URL     = module.media.public_base_url
       MEDIA_CDN_DISTRIBUTION_ID = module.media.cdn_distribution_id
     } : {},
-    # Both or neither: the app treats a missing retention as "feature off".
-    var.data_export_retention_hours != null ? {
-      EXPORTS_BUCKET              = module.exports[0].bucket_name
+    # The app treats a missing retention as "feature off". Paused keeps the bucket
+    # (and so the app's ability to delete files) but takes the retention away.
+    var.data_export_retention_hours != null ? { EXPORTS_BUCKET = module.exports[0].bucket_name } : {},
+    var.data_export_retention_hours != null && !var.data_export_paused ? {
       DATA_EXPORT_RETENTION_HOURS = tostring(var.data_export_retention_hours)
     } : {},
     var.app_url != null ? { APP_URL = var.app_url } : {},

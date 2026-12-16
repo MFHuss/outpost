@@ -602,6 +602,17 @@ describe('Data export (e2e)', () => {
     });
 
     const { row, json, html, doc } = await exportOf(a);
+    // The file says in general words what it leaves out, the same for everyone.
+    const notIncluded = (doc.notIncluded as string[]).join(' ');
+    for (const left of [
+      'who invited you',
+      'what became of it',
+      'a report you made',
+      'who helps host',
+      'your photos',
+    ]) {
+      expect(notIncluded).toContain(left);
+    }
 
     // Every exported column of A's own rows is in its section.
     const types = new Map(
@@ -786,6 +797,24 @@ describe('Data export (e2e)', () => {
     expect(storage.puts.length).toBe(puts);
   });
 
+  it('marks a build that gave up as failed at once, instead of retrying it for an hour', async () => {
+    const { BuildTimedOut } = await import('../src/data-rights/export-builder.js');
+    const p = await person('Too Slow');
+    const row = await prisma.dataExport.create({ data: { userId: p.id } });
+    const put = storage.put.bind(storage);
+    storage.put = async () => {
+      throw new BuildTimedOut();
+    };
+    try {
+      await worker.get(ExportBuilder).build(row.id);
+    } finally {
+      storage.put = put;
+    }
+    const after = await prisma.dataExport.findUniqueOrThrow({ where: { id: row.id } });
+    expect(after.status).toBe('failed');
+    expect(storage.files.has(row.id)).toBe(false);
+  });
+
   it('leaves no file and sends no email when the account goes before, during or after a build', async () => {
     const sentBefore = email.sent.length;
     // During: deleted between the upload and the finish.
@@ -903,6 +932,26 @@ describe('Data export (e2e)', () => {
       'expired',
     );
     expect(storage.files.has(row.id)).toBe(false);
+  });
+
+  it('housekeeping deletes again the files of a copy that ended, in case its purge was lost', async () => {
+    const p = await person('Purge Retry');
+    const lost = await prisma.dataExport.create({
+      data: { userId: p.id, status: 'deleted', endedAt: new Date() },
+    });
+    const failedRow = await prisma.dataExport.create({
+      data: { userId: p.id, status: 'failed', endedAt: new Date() },
+    });
+    const old = await prisma.dataExport.create({
+      data: { userId: p.id, status: 'deleted', endedAt: new Date(Date.now() - 30 * 86_400_000) },
+    });
+    for (const r of [lost, failedRow, old]) storage.files.set(r.id, { json: '{}', html: '' });
+    await worker.get(Housekeeping).run();
+    expect(storage.files.has(lost.id)).toBe(false);
+    expect(storage.files.has(failedRow.id)).toBe(false);
+    // Past the window it is left to the dead-letter alarm and the bucket's lifecycle rule.
+    expect(storage.files.has(old.id)).toBe(true);
+    storage.files.delete(old.id);
   });
 
   it.each([

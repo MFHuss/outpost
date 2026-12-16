@@ -3,8 +3,9 @@ import { loadEnv } from '../config/env.js';
 import { ACCOUNT_DELETION_COVERAGE } from '../identity/account.js';
 import { COMPANIES, companiesFor } from './companies.js';
 import { capped, SECTION_ROW_LIMIT, SectionTooLarge } from './export-content.js';
-import { EXPORT_COVERAGE } from './export-coverage.js';
+import { coverageProblems, EXPORT_COVERAGE } from './export-coverage.js';
 import { linkOrText, renderExportHtml } from './export-html.js';
+import { UnconfiguredExportStorage } from './export-storage.js';
 import {
   EXPORT_COOLDOWN_MS,
   exportAvailability,
@@ -162,6 +163,36 @@ describe('companies', () => {
       });
     }
   });
+});
+
+describe('storage with no bucket', () => {
+  it('refuses to delete, so a copy that still exists is never reported as gone', async () => {
+    await expect(new UnconfiguredExportStorage().delete()).rejects.toThrow(/EXPORTS_BUCKET/);
+  });
+});
+
+describe('coverage registry, tables left out whole', () => {
+  const live = (table: string, extra: string[] = []) =>
+    [
+      ...(EXPORT_COVERAGE.withheldTables[table] ?? EXPORT_COVERAGE.notPersonal[table])!.columns,
+      ...extra,
+    ].map((column) => ({ table, column }));
+  const about = (table: string, extra: string[] = []) =>
+    coverageProblems(live(table, extra)).filter((p) => p.includes(` ${table}.`));
+
+  it('accepts the columns that were decided on', () => {
+    expect(about('tags')).toEqual([]);
+    expect(about('outbox_messages')).toEqual([]);
+  });
+
+  it.each(['tags', 'notification_deliveries'])(
+    'fails a new column in %s until someone decides',
+    (table) => {
+      const problems = about(table, ['person_email']);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain(`${table}.person_email`);
+    },
+  );
 });
 
 describe('coverage registry', () => {

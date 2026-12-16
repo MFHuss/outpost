@@ -379,6 +379,12 @@ variable "data_export_retention_hours" {
   }
 }
 
+variable "data_export_paused" {
+  description = "First step of switching data export off safely: keeps the bucket and EXPORTS_BUCKET but leaves out DATA_EXPORT_RETENTION_HOURS, so the API refuses new requests and downloads and builds stop, while the app can still delete files. Then empty the bucket (docs/operations/data-export.md) before setting data_export_retention_hours to null."
+  type        = bool
+  default     = false
+}
+
 variable "enable_map_tiles" {
   description = "Create the S3 + CloudFront map tiles host and publish its style URL (output map_style_url, NEXT_PUBLIC_MAP_STYLE_URL). Turn it on, then run scripts/maps/publish-calgary-tiles.sh to fill the bucket."
   type        = bool

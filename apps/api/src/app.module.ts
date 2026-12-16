@@ -1,5 +1,6 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
-import { HttpAdapterHost } from '@nestjs/core';
+import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
+import { FeatureOffFilter } from './common/feature-off.filter.js';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module.js';
@@ -60,6 +61,8 @@ const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'producti
     DataRightsModule,
   ],
   controllers: [HealthController],
+  // A 503 that means "switched off" is logged as a warning, not an error.
+  providers: [{ provide: APP_FILTER, useClass: FeatureOffFilter }],
 })
 export class AppModule implements OnModuleInit {
   constructor(private readonly adapterHost: HttpAdapterHost) {}

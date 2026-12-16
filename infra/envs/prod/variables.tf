@@ -101,6 +101,12 @@ variable "data_export_retention_hours" {
   default     = null
 }
 
+variable "data_export_paused" {
+  description = "First step of switching data export off safely: keeps the bucket, drops the retention (docs/operations/data-export.md)."
+  type        = bool
+  default     = false
+}
+
 variable "map_tiles_cors_origins" {
   description = "Web origins allowed to fetch map tiles. The default allows any origin."
   type        = list(string)

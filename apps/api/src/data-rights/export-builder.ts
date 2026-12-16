@@ -7,7 +7,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { exportAudit } from './data-export.service.js';
-import { readExport, withAddresses } from './export-content.js';
+import { readExport, SectionTooLarge, withAddresses } from './export-content.js';
 import { renderExportHtml } from './export-html.js';
 import { exportAvailability } from './export-state.js';
 import { EXPORT_STORAGE, type ExportStorage } from './export-storage.js';
@@ -18,6 +18,11 @@ import { EXPORT_STORAGE, type ExportStorage } from './export-storage.js';
  */
 export const BUILD_GIVE_UP_MS = 45_000;
 const READ_TIMEOUT_MS = 30_000;
+
+/** The read transaction passed its time limit (Prisma P2028). Retrying would take as long. */
+export function isTxTimeout(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028';
+}
 
 export class BuildTimedOut extends Error {
   constructor() {
@@ -51,9 +56,6 @@ export class ExportBuilder {
 
   async build(exportId: string): Promise<void> {
     const started = Date.now();
-    const check = () => {
-      if (Date.now() - started > BUILD_GIVE_UP_MS) throw new BuildTimedOut();
-    };
     const claimed = await this.prisma.$queryRaw<{ user_id: string; include_addresses: boolean }[]>`
       UPDATE data_exports d SET status = 'building'
       FROM users u
@@ -81,11 +83,45 @@ export class ExportBuilder {
       return;
     }
 
+    try {
+      await this.makeAndFinish(exportId, userId, claim.include_addresses, availability, started);
+    } catch (error) {
+      // Retrying cannot help a build that is too big or too slow: SQS would run it
+      // five more times and the person would see "building" for an hour. Mark it
+      // failed now, so they see it and can ask again.
+      if (!(
+        error instanceof BuildTimedOut ||
+        error instanceof SectionTooLarge ||
+        isTxTimeout(error)
+      ))
+        throw error;
+      this.logger.error(
+        {
+          exportId,
+          ms: Date.now() - started,
+          reason: error instanceof Error ? error.name : 'unknown',
+        },
+        'Data export gave up',
+      );
+      await this.fail(exportId, userId);
+    }
+  }
+
+  private async makeAndFinish(
+    exportId: string,
+    userId: string,
+    includeAddresses: boolean,
+    availability: { available: true; retentionHours: number },
+    started: number,
+  ): Promise<void> {
+    const check = () => {
+      if (Date.now() - started > BUILD_GIVE_UP_MS) throw new BuildTimedOut();
+    };
     const now = new Date();
     const data = await this.prisma.$transaction(
       (tx) =>
         readExport(tx, userId, {
-          includeAddresses: claim.include_addresses,
+          includeAddresses,
           env: this.env,
           now,
         }),

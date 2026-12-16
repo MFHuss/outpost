@@ -101,8 +101,15 @@ export class UnconfiguredExportStorage implements ExportStorage {
   async presign(): Promise<string> {
     throw new Error('EXPORTS_BUCKET is not set');
   }
-  /** Nothing can have been written, so there is nothing to delete. */
-  async delete(): Promise<void> {}
+  /**
+   * Throws, never "nothing to delete": if the bucket setting was removed while
+   * copies still exist, reporting success would let housekeeping mark the rows
+   * expired while the files stay. A throw keeps the row, warns, and sends a purge
+   * to retry and then the dead-letter queue.
+   */
+  async delete(): Promise<void> {
+    throw new Error('EXPORTS_BUCKET is not set: cannot delete export files');
+  }
 }
 
 export function createExportStorage(env: Env): ExportStorage {

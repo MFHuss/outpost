@@ -1,14 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  Module,
-  Post,
-  Res,
-  UseFilters,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Module, Post, Res } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOkResponse,
@@ -21,7 +11,6 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/decorators.js';
 import { LimitPerHour } from '../auth/throttle.js';
-import { FeatureOffFilter } from '../common/feature-off.filter.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import { ENV, type Env } from '../config/env.js';
 import type { User } from '../generated/prisma/client.js';
@@ -78,8 +67,6 @@ class DownloadLinkDto {
 /** Screen 9.10 (ADR 0051). Signed in, active accounts only (AuthGuard); own copy only. */
 @ApiTags('me')
 @ApiBearerAuth()
-// Every 503 here means "switched off", so it is logged as a warning, not an error.
-@UseFilters(FeatureOffFilter)
 @Controller('v1/me/data-export')
 export class DataExportController {
   constructor(private readonly exports: DataExportService) {}

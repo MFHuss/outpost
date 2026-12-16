@@ -11,6 +11,8 @@ import { MAX_ATTEMPTS } from './outbox-relay.js';
 const DAY = 86_400_000;
 /** Stale photos are read in pages of MEDIA_BATCH, at most MEDIA_PAGES a run. */
 const MEDIA_BATCH = 500;
+/** How long after a data export ended its files are deleted again each run, in case a purge was lost. */
+const EXPORT_PURGE_RETRY_MS = 7 * 24 * 3_600_000;
 const MEDIA_PAGES = 20;
 
 /**
@@ -173,6 +175,28 @@ export class Housekeeping {
           await tx.auditLogEntry.create({ data: exportAudit('failed', row.userId, row.id) });
         counts.exportsFailed += count;
       });
+    }
+
+    // A purge message that ended in the dead-letter queue leaves files behind a row
+    // that is already `deleted` or `failed`. Deleting is idempotent, so try again
+    // for copies that ended recently. Nothing marks a purge as confirmed, and no
+    // personal data is kept to do so. Past the window, or once the account is gone
+    // (its rows go with it), the dead-letter alarm and the bucket's lifecycle rule
+    // are the backstops.
+    const since = new Date(now.getTime() - EXPORT_PURGE_RETRY_MS);
+    const ended = await this.prisma.dataExport.findMany({
+      where: { status: { in: ['deleted', 'failed'] }, endedAt: { gte: since } },
+      select: { id: true },
+      orderBy: { endedAt: 'desc' },
+      take: MEDIA_BATCH,
+    });
+    for (const row of ended) {
+      try {
+        await this.exportStorage.delete(row.id);
+      } catch (error) {
+        counts.exportDeleteErrors += 1;
+        this.logger.warn({ err: error, exportId: row.id }, 'Could not delete export files');
+      }
     }
     return counts;
   }

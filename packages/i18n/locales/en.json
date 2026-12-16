@@ -712,6 +712,7 @@
     "notIncluded": {
       "others": "Other people can keep private notes about who they've blocked, muted, reported or added to a crew. We don't say whether any of these mention you. Our team's notes on safety reports aren't included either.",
       "privateInterests": "Your private interests aren't in this file. You can see and delete them in Settings, under Private interests.",
+      "limits": "This file doesn't list who invited you to an event, who sent you an invite or what became of it, what happened to a report you made, who helps host your events, or what our team did about your photos. This note is the same in every file, whether or not any of it applies to you.",
       "lookups": "When our team looks up an account, we keep a record. Those lookups aren't listed here.",
       "secrets": "Sign-in codes, device tokens, invite links and our payment company's internal numbers are left out because they could be misused.",
       "addresses": "You chose to leave out the street addresses of your private events."

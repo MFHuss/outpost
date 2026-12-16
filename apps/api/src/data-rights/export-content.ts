@@ -28,6 +28,26 @@ export function capped<T>(section: string, rows: T[]): T[] {
 }
 const TAKE = SECTION_ROW_LIMIT + 1;
 
+/**
+ * Ids per `IN` list. Postgres allows 32,767 bind values in one statement and a
+ * section can hold 50,000 rows, so a long list is read in pieces. Whether Prisma
+ * splits long lists itself is UNVERIFIED; this does not depend on it.
+ */
+export const IN_CHUNK = 5_000;
+
+/** Reads rows for a long list of ids, one chunk at a time, and joins the results. */
+export async function inChunks<I, R>(
+  ids: readonly I[],
+  read: (chunk: I[]) => Promise<R[]>,
+): Promise<R[]> {
+  const out: R[] = [];
+  const unique = [...new Set(ids)];
+  for (let i = 0; i < unique.length; i += IN_CHUNK) {
+    out.push(...(await read(unique.slice(i, i + IN_CHUNK))));
+  }
+  return out;
+}
+
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 const label = (tag: { slug: string; labelI18n: unknown }) =>
@@ -214,15 +234,22 @@ export async function readExport(
       take: TAKE,
     }),
   );
-  const guestCounts = await tx.participation.groupBy({
-    by: ['eventId', 'status'],
-    where: { eventId: { in: [...hosted, ...cohosting.map((c) => c.event)].map((e) => e.id) } },
-    _count: { _all: true },
-  });
-  const countsFor = (eventId: string) =>
-    Object.fromEntries(
-      guestCounts.filter((g) => g.eventId === eventId).map((g) => [g.status, g._count._all]),
-    );
+  const guestCounts = await inChunks(
+    [...hosted, ...cohosting.map((c) => c.event)].map((e) => e.id),
+    (ids) =>
+      tx.participation.groupBy({
+        by: ['eventId', 'status'],
+        where: { eventId: { in: ids } },
+        _count: { _all: true },
+      }),
+  );
+  const guestsByEvent = new Map<string, [string, number][]>();
+  for (const g of guestCounts) {
+    const list = guestsByEvent.get(g.eventId) ?? [];
+    list.push([g.status, g._count._all]);
+    guestsByEvent.set(g.eventId, list);
+  }
+  const countsFor = (eventId: string) => Object.fromEntries(guestsByEvent.get(eventId) ?? []);
   const series = capped(
     'events.series',
     await tx.eventSeries.findMany({
@@ -368,16 +395,17 @@ export async function readExport(
       take: TAKE,
     }),
   );
-  const memberCounts = await tx.communityMember.groupBy({
-    by: ['communityId'],
-    where: {
-      communityId: { in: [...created.map((c) => c.id), ...memberships.map((m) => m.community.id)] },
-      status: 'active',
-    },
-    _count: { _all: true },
-  });
-  const membersOf = (id: string) =>
-    memberCounts.find((m) => m.communityId === id)?._count._all ?? 0;
+  const memberCounts = await inChunks(
+    [...created.map((c) => c.id), ...memberships.map((m) => m.community.id)],
+    (ids) =>
+      tx.communityMember.groupBy({
+        by: ['communityId'],
+        where: { communityId: { in: ids }, status: 'active' },
+        _count: { _all: true },
+      }),
+  );
+  const memberCountById = new Map(memberCounts.map((m) => [m.communityId, m._count._all]));
+  const membersOf = (id: string) => memberCountById.get(id) ?? 0;
   const announcements = capped(
     'announcements',
     await tx.communityAnnouncement.findMany({
@@ -467,23 +495,27 @@ export async function readExport(
     ...reports.filter((r) => r.targetType === 'user').map((r) => r.targetId),
   ]);
   mentioned.delete(userId);
-  const others = await tx.user.findMany({
-    where: { id: { in: [...mentioned] } },
-    select: {
-      id: true,
-      status: true,
-      profile: { select: { displayName: true, username: true } },
-    },
-  });
-  const blocks = await tx.block.findMany({
-    where: {
-      OR: [
-        { blockerId: userId, blockedId: { in: [...mentioned] } },
-        { blockedId: userId, blockerId: { in: [...mentioned] } },
-      ],
-    },
-    select: { blockerId: true, blockedId: true },
-  });
+  const others = await inChunks([...mentioned], (ids) =>
+    tx.user.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        status: true,
+        profile: { select: { displayName: true, username: true } },
+      },
+    }),
+  );
+  const blocks = await inChunks([...mentioned], (ids) =>
+    tx.block.findMany({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: { in: ids } },
+          { blockedId: userId, blockerId: { in: ids } },
+        ],
+      },
+      select: { blockerId: true, blockedId: true },
+    }),
+  );
   const blockedEither = new Set(
     blocks.map((b) => (b.blockerId === userId ? b.blockedId : b.blockerId)),
   );
@@ -504,13 +536,15 @@ export async function readExport(
   // As on screen 7.1: friends, people you saved and people who saved you are
   // listed only while their account is active (PeopleService.myPeople).
   const shownActive = (id: string) => byId.get(id)?.status === 'active';
-  const metAt = await tx.event.findMany({
-    where: {
-      id: { in: savesMade.map((s) => s.metAtEventId).filter((x): x is string => !!x) },
-      removedAt: null,
-    },
-    select: { id: true, title: true, slug: true },
-  });
+  const metAt = await inChunks(
+    savesMade.map((s) => s.metAtEventId).filter((x): x is string => !!x),
+    (ids) =>
+      tx.event.findMany({
+        where: { id: { in: ids }, removedAt: null },
+        select: { id: true, title: true, slug: true },
+      }),
+  );
+  const metAtById = new Map(metAt.map((e) => [e.id, e]));
 
   // Notifications, devices, reports, moderation, tags -------------------------
   const notifications = capped(
@@ -523,16 +557,24 @@ export async function readExport(
     }),
   );
   const payloads = notifications.map((n) => n.payload as unknown as StoredPayload);
-  const removedEvents = await tx.event.findMany({
-    where: {
-      OR: [
-        { slug: { in: payloads.map((p) => p.eventSlug).filter((x): x is string => !!x) } },
-        { id: { in: payloads.map((p) => p.eventId).filter((x): x is string => !!x) } },
-      ],
-      removedAt: { not: null },
-    },
-    select: { slug: true, id: true },
-  });
+  const removedEvents = [
+    ...(await inChunks(
+      payloads.map((p) => p.eventSlug).filter((x): x is string => !!x),
+      (slugs) =>
+        tx.event.findMany({
+          where: { slug: { in: slugs }, removedAt: { not: null } },
+          select: { slug: true, id: true },
+        }),
+    )),
+    ...(await inChunks(
+      payloads.map((p) => p.eventId).filter((x): x is string => !!x),
+      (ids) =>
+        tx.event.findMany({
+          where: { id: { in: ids }, removedAt: { not: null } },
+          select: { slug: true, id: true },
+        }),
+    )),
+  ];
   const removed = new Set(removedEvents.flatMap((e) => [e.slug, e.id]));
   const devices = capped(
     'devices',
@@ -542,37 +584,55 @@ export async function readExport(
       take: TAKE,
     }),
   );
-  const reportedEvents = await tx.event.findMany({
-    where: { id: { in: reports.filter((r) => r.targetType === 'event').map((r) => r.targetId) } },
-    select: { id: true, title: true, removedAt: true },
-  });
-  const reportedCommunities = await tx.community.findMany({
-    where: {
-      id: { in: reports.filter((r) => r.targetType === 'community').map((r) => r.targetId) },
-    },
-    select: { id: true, name: true },
-  });
-  const ownTargets = [
-    { targetType: 'user' as const, targetId: { in: [userId] } },
-    { targetType: 'event' as const, targetId: { in: hosted.map((e) => e.id) } },
-    { targetType: 'community' as const, targetId: { in: created.map((c) => c.id) } },
-  ];
+  const reportedEvents = await inChunks(
+    reports.filter((r) => r.targetType === 'event').map((r) => r.targetId),
+    (ids) =>
+      tx.event.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, title: true, removedAt: true },
+      }),
+  );
+  const reportedCommunities = await inChunks(
+    reports.filter((r) => r.targetType === 'community').map((r) => r.targetId),
+    (ids) =>
+      tx.community.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
+  );
   const ownAnnouncementIds = (
     await tx.communityAnnouncement.findMany({ where: { authorId: userId }, select: { id: true } })
   ).map((a) => a.id);
-  const moderation = capped(
-    'moderation',
-    await tx.moderationAction.findMany({
-      where: {
-        // Never `dismiss`: it would say someone reported you (spec 2.6).
-        action: { in: ['warn', 'remove_content', 'suspend', 'restore'] },
-        OR: [...ownTargets, { targetType: 'announcement', targetId: { in: ownAnnouncementIds } }],
-      },
-      select: { action: true, targetType: true, targetId: true, createdAt: true },
-      orderBy: { createdAt: 'asc' },
-      take: TAKE,
-    }),
-  );
+  const ownTargets: {
+    targetType: 'user' | 'event' | 'community' | 'announcement';
+    ids: string[];
+  }[] = [
+    { targetType: 'user', ids: [userId] },
+    { targetType: 'event', ids: hosted.map((e) => e.id) },
+    { targetType: 'community', ids: created.map((c) => c.id) },
+    { targetType: 'announcement', ids: ownAnnouncementIds },
+  ];
+  const moderationRows: {
+    action: string;
+    targetType: string;
+    targetId: string;
+    createdAt: Date;
+  }[] = [];
+  for (const target of ownTargets) {
+    moderationRows.push(
+      ...(await inChunks(target.ids, (ids) =>
+        tx.moderationAction.findMany({
+          where: {
+            // Never `dismiss`: it would say someone reported you (spec 2.6).
+            action: { in: ['warn', 'remove_content', 'suspend', 'restore'] },
+            targetType: target.targetType,
+            targetId: { in: ids },
+          },
+          select: { action: true, targetType: true, targetId: true, createdAt: true },
+          take: TAKE,
+        }),
+      )),
+    );
+  }
+  moderationRows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const moderation = capped('moderation', moderationRows);
   const tagRequests = capped(
     'tagRequests',
     await tx.tagRequest.findMany({
@@ -940,7 +1000,7 @@ export async function readExport(
         .filter((s) => !friendIds.has(s.savedId) && shownActive(s.savedId))
         .map((s) => ({
           person: people.name(s.savedId),
-          metAt: metAt.find((e) => e.id === s.metAtEventId)?.title ?? null,
+          metAt: (s.metAtEventId ? metAtById.get(s.metAtEventId)?.title : null) ?? null,
           savedAt: iso(s.createdAt),
         })),
       savedYou: savesReceived
@@ -1072,6 +1132,7 @@ export async function readExport(
     notIncluded: [
       t('dataExport.notIncluded.others'),
       t('dataExport.notIncluded.privateInterests'),
+      t('dataExport.notIncluded.limits'),
       t('dataExport.notIncluded.lookups'),
       t('dataExport.notIncluded.secrets'),
       ...(opts.includeAddresses ? [] : [t('dataExport.notIncluded.addresses')]),

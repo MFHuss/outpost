@@ -25,7 +25,7 @@ A security event has a top-level `event` field, so a CloudWatch metric filter ca
 | `throttle.limited` | warn | The rate limiter refuses a request (429), including a refused token from an address that has sent more than 30 in a minute (SOC-APP-25; that request writes no `auth.token_invalid`) | `userId` (when signed in), `route`, `reason: refused_token` for the refused-token limit |
 | `account.deleted` | info | A person's deletion has committed | `userId` |
 | `event.chat_link_changed` | info | A host or co-host sets, changes or clears an event's group chat link (ADR 0047), on create, edit or `PUT /v1/events/:id/chat-link` | `userId`, `eventId`, `change` (`set`, `changed`, `cleared`), `linkType`, `linkHost`. Never the link: it is an invite |
-| `data.exported` | info | **Reserved.** Emitted by the data export job once SOC-APP-05 ships; nothing writes it yet | `userId` |
+| `data.exported` | info | The worker finished building a person's copy of their data (ADR 0051). Written only when the feature is on, which needs a bucket and a retention (OQ-5) | `userId` |
 
 `route` is the method and the route pattern (`GET /v1/admin/users`), never the URL with its query string. Events carry identifiers only: no email, name, token or request content. Role changes are also written to the audit log table, which stays the record of who did what ([SOC-APP-07](gaps.md) ships a copy of those rows to the logs). `role.granted` and `role.revoked` come from the `grant-role` command. They reach CloudWatch only if the command runs as an ECS task in the API log group; no documented procedure says where operators run it. If it runs from a laptop, the audit table is the only durable record and the event is for the operator's terminal and any local capture.
 

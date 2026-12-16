@@ -27,10 +27,19 @@ const as = (section: string, transformed: string): ColumnCoverage => ({ section,
 const OWN_PARTICIPATIONS = 'SELECT id FROM participations WHERE user_id = $1';
 const OWN_PAYMENTS = `SELECT id FROM payments WHERE participation_id IN (${OWN_PARTICIPATIONS})`;
 
+/** A table that is left out whole: why, and the columns it had when someone decided. */
+export interface WholeTable {
+  reason: string;
+  columns: string[];
+}
+function whole(reason: string, columns: string): WholeTable {
+  return { reason, columns: columns.split(' ') };
+}
+
 export const EXPORT_COVERAGE: {
   tables: Record<string, TableCoverage>;
-  withheldTables: Record<string, string>;
-  notPersonal: Record<string, string>;
+  withheldTables: Record<string, WholeTable>;
+  notPersonal: Record<string, WholeTable>;
 } = {
   tables: {
     users: {
@@ -573,22 +582,57 @@ export const EXPORT_COVERAGE: {
       ),
     },
   },
+  // Whole tables list their columns too: a column added later may hold something
+  // about a person (a new `user_id`), so it fails CI until someone decides.
   withheldTables: {
-    block_tombstones: "would show someone else's block",
-    payment_customers: "only our payment company's internal number",
-    webhook_inbox: 'short-lived copies of data listed elsewhere',
-    outbox_messages: 'short-lived copies of data listed elsewhere',
-    notification_deliveries: 'short-lived copies of data listed elsewhere',
-    ledger_transactions: 'our bookkeeping; the amounts are in payments and payouts',
-    ledger_entries: 'our bookkeeping; the amounts are in payments and payouts',
-    removed_identities: 'only a hash of a removed sign-in, kept to refuse old tokens',
+    block_tombstones: whole(
+      "would show someone else's block",
+      'blocker_id blocked_email_hash created_at',
+    ),
+    payment_customers: whole(
+      "only our payment company's internal number",
+      'user_id provider provider_customer_id created_at',
+    ),
+    webhook_inbox: whole(
+      'short-lived copies of data listed elsewhere',
+      'id provider external_event_id event_type payload received_at processed_at attempts error',
+    ),
+    outbox_messages: whole(
+      'short-lived copies of data listed elsewhere',
+      'id aggregate_type aggregate_id message_type payload created_at published_at attempts last_error locked_until',
+    ),
+    notification_deliveries: whole(
+      'short-lived copies of data listed elsewhere',
+      'message_id user_id kind created_at',
+    ),
+    ledger_transactions: whole(
+      'our bookkeeping; the amounts are in payments and payouts',
+      'id kind event_id external_id idempotency_key memo occurred_at created_at',
+    ),
+    ledger_entries: whole(
+      'our bookkeeping; the amounts are in payments and payouts',
+      'id transaction_id account amount_cents currency created_at',
+    ),
+    removed_identities: whole(
+      'only a hash of a removed sign-in, kept to refuse old tokens',
+      'sub_hash removed_at',
+    ),
   },
   notPersonal: {
-    tags: 'the shared list of interests',
-    cities: 'the shared list of cities',
-    scheduled_jobs: 'event timers',
-    processed_messages: 'message ids',
-    reconciliation_runs: 'payment company totals',
+    tags: whole(
+      'the shared list of interests',
+      'id slug category parent_id label_i18n is_sensitive eligibility_allowed status sort_order',
+    ),
+    cities: whole('the shared list of cities', 'id slug name province country timezone centre'),
+    scheduled_jobs: whole(
+      'event timers',
+      'id event_id kind schedule_name run_at payload status attempts last_error created_at updated_at',
+    ),
+    processed_messages: whole('message ids', 'id type processed_at done'),
+    reconciliation_runs: whole(
+      'payment company totals',
+      'id window_start window_end status summary created_at',
+    ),
   },
 };
 
@@ -596,15 +640,24 @@ export const EXPORT_COVERAGE: {
 export function coverageProblems(columns: { table: string; column: string }[]): string[] {
   const where = 'apps/api/src/data-rights/export-coverage.ts (EXPORT_COVERAGE)';
   const problems: string[] = [];
-  const whole = new Set([
-    ...Object.keys(EXPORT_COVERAGE.withheldTables),
-    ...Object.keys(EXPORT_COVERAGE.notPersonal),
-  ]);
+  const wholeTables: Record<string, WholeTable> = {
+    ...EXPORT_COVERAGE.withheldTables,
+    ...EXPORT_COVERAGE.notPersonal,
+  };
+  const whole = new Set(Object.keys(wholeTables));
   const live = new Set<string>();
   for (const { table, column } of columns) {
     live.add(table);
     live.add(`${table}.${column}`);
-    if (whole.has(table)) continue;
+    const left = wholeTables[table];
+    if (left) {
+      if (!left.columns.includes(column)) {
+        problems.push(
+          `Column ${table}.${column} is new in a table that ${where} leaves out whole (${left.reason}): decide whether it is about a person. If it is, move the table into tables and say which export section it goes to; if not, add it to the column list.`,
+        );
+      }
+      continue;
+    }
     const entry = EXPORT_COVERAGE.tables[table];
     if (!entry) {
       problems.push(
@@ -620,6 +673,14 @@ export function coverageProblems(columns: { table: string; column: string }[]): 
   }
   for (const table of [...whole, ...Object.keys(EXPORT_COVERAGE.tables)]) {
     if (!live.has(table)) problems.push(`${where} lists table ${table}, which no longer exists.`);
+  }
+  for (const [table, left] of Object.entries(wholeTables)) {
+    if (!live.has(table)) continue;
+    for (const column of left.columns) {
+      if (!live.has(`${table}.${column}`)) {
+        problems.push(`${where} lists column ${table}.${column}, which no longer exists.`);
+      }
+    }
   }
   for (const [table, entry] of Object.entries(EXPORT_COVERAGE.tables)) {
     if (!live.has(table)) continue;

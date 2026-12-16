@@ -42,6 +42,7 @@ module "outpost" {
   map_tiles_cors_origins = var.map_tiles_cors_origins
 
   data_export_retention_hours = var.data_export_retention_hours
+  data_export_paused          = var.data_export_paused
 
   cognito_domain_prefix    = var.cognito_domain_prefix
   cognito_callback_urls    = var.cognito_callback_urls

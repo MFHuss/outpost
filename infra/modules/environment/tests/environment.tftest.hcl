@@ -448,6 +448,27 @@ run "data_export_on_gives_each_role_the_least_it_needs" {
   }
 }
 
+# Switching off safely: pause first (no retention, so no new copies or downloads,
+# but the bucket stays so the app can still delete files), empty it, then remove it.
+run "data_export_paused_keeps_the_bucket_but_not_the_retention" {
+  command = apply
+
+  variables {
+    data_export_retention_hours = 48
+    data_export_paused          = true
+  }
+
+  assert {
+    condition     = local.shared_config["EXPORTS_BUCKET"] == module.exports[0].bucket_name && !contains(keys(local.shared_config), "DATA_EXPORT_RETENTION_HOURS")
+    error_message = "Paused must keep EXPORTS_BUCKET and drop DATA_EXPORT_RETENTION_HOURS."
+  }
+
+  assert {
+    condition     = anytrue([for s in data.aws_iam_policy_document.worker.statement : s.sid == "DataExportFiles"])
+    error_message = "While paused the worker must still be able to delete files."
+  }
+}
+
 run "data_export_rejects_a_bad_retention" {
   command = plan
 
