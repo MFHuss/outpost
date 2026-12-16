@@ -116,7 +116,14 @@ describe('M3 payments: recovery (e2e)', () => {
         data: { createdAt: new Date(Date.now() - 16 * 60_000) },
       });
       const calls = keyed('createPayment', pay.idempotencyKey);
-      await runJob('pay_place_retry', pay.id);
+      // The provider's list does not show the first call yet (else it is found here,
+      // and the person keeps the spot: payments-followups.e2e-spec.ts).
+      provider.findPayment = async () => null;
+      try {
+        await runJob('pay_place_retry', pay.id);
+      } finally {
+        delete (provider as Partial<typeof h.fake>).findPayment;
+      }
       expect(keyed('createPayment', pay.idempotencyKey)).toBe(calls);
       let row = await part(event.id, late.id);
       expect(row).toMatchObject({ status: 'cancelled', paymentState: 'released' });
@@ -427,6 +434,25 @@ describe('M3 payments: recovery (e2e)', () => {
       });
       expect((await ledgerFor(event.id)).filter((t) => t.kind === 'capture')).toHaveLength(5);
       expect((await job('pay_go_no_go', event.id))?.status).toBe('cancelled');
+    });
+
+    it('go/no-go right before the start: the rest of the captures still follow', async () => {
+      const { event, people } = await fullEvent(2, 4 * DAY);
+      await h.moveEvent(event.id, new Date(Date.now() + 90_000), new Date());
+      // The booked job has fired: it is this very run. Only a new booking resumes it.
+      await h.prisma.scheduledJob.updateMany({
+        where: { scheduleName: `pay_go_no_go-${event.id}` },
+        data: { status: 'done' },
+      });
+      await failOnNth('payments.capture', 4, async () => (await worker()).goNoGo(event.id));
+      expect((await eventOf(event.id)).status).toBe('confirmed');
+      expect((await job('pay_go_no_go', event.id))?.status).toBe('scheduled');
+
+      await runJob('pay_go_no_go', event.id);
+      for (const p of people) {
+        expect(await part(event.id, p.id)).toMatchObject({ paymentState: 'captured' });
+      }
+      expect((await ledgerFor(event.id)).filter((t) => t.kind === 'capture')).toHaveLength(5);
     });
 
     it('not enough people: everyone is released and told once', async () => {

@@ -67,9 +67,11 @@ export class Waitlist {
       offerExpiresAt: null,
       amountCents: data.amountCents,
       paymentMethodId: data.paymentMethodId,
-      paymentState: null,
       cancelledAt: null,
     };
+    // `paymentState` is left alone: waiting has no money of its own, and someone
+    // who left a spot they paid for may still have a refund on its way. Taking an
+    // offered spot sets it anew.
     return tx.participation.upsert({
       where: { eventId_userId: { eventId: data.eventId, userId: data.userId } },
       update: fields,

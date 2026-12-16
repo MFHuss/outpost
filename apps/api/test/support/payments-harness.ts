@@ -220,7 +220,12 @@ export class PaymentsHarness {
   part = (eventId: string, userId: string) =>
     this.prisma.participation.findUniqueOrThrow({
       where: { eventId_userId: { eventId, userId } },
-      include: { payments: { orderBy: { attempt: 'asc' }, include: { refunds: true } } },
+      include: {
+        payments: {
+          orderBy: { attempt: 'asc' },
+          include: { refunds: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
+        },
+      },
     });
 
   /** Runs one scheduled job as if its time had come, then drains the outbox. */

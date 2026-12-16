@@ -1,12 +1,13 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
-import type {
-  PaymentAccount,
-  Transfer,
-  TransferPart,
-  TransferStatus,
-  User,
+import {
+  Prisma,
+  type PaymentAccount,
+  type Transfer,
+  type TransferPart,
+  type TransferStatus,
+  type User,
 } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
@@ -51,6 +52,21 @@ export interface PayoutAccountView {
 }
 
 const transferGroup = (eventId: string) => `event_${eventId}`;
+
+/** See `Payouts.refundsOwed`. An expression, so it can be read in one statement with a balance. */
+function refundsOwedSql(eventId: Prisma.Sql) {
+  return Prisma.sql`(
+      SELECT COALESCE(SUM(LEAST(x.open, GREATEST(x.host_part - x.done, 0))), 0)::bigint
+      FROM (
+        SELECT p.amount_cents - p.service_fee_cents AS host_part,
+          COALESCE(SUM(r.amount_cents - r.fee_cents)
+            FILTER (WHERE r.status IN ('pending', 'awaiting_refill', 'failed')), 0) AS open,
+          COALESCE(SUM(r.amount_cents - r.fee_cents)
+            FILTER (WHERE r.status = 'succeeded'), 0) AS done
+        FROM payments p JOIN refunds r ON r.payment_id = p.id
+        WHERE p.event_id = ${eventId}
+        GROUP BY p.id) x)`;
+}
 
 /** Rows still on their way out: `send` may finish them. */
 const IN_FLIGHT: TransferStatus[] = ['pending', 'sending'];
@@ -345,17 +361,52 @@ export class Payouts {
    */
   private async refundsOwed(tx: Tx, eventId: string) {
     const [row] = await tx.$queryRaw<{ owed: bigint }[]>`
-      SELECT COALESCE(SUM(LEAST(x.open, GREATEST(x.host_part - x.done, 0))), 0)::bigint AS owed
-      FROM (
-        SELECT p.amount_cents - p.service_fee_cents AS host_part,
-          COALESCE(SUM(r.amount_cents - r.fee_cents)
-            FILTER (WHERE r.status IN ('pending', 'awaiting_refill', 'failed')), 0) AS open,
-          COALESCE(SUM(r.amount_cents - r.fee_cents)
-            FILTER (WHERE r.status = 'succeeded'), 0) AS done
-        FROM payments p JOIN refunds r ON r.payment_id = p.id
-        WHERE p.event_id = ${eventId}::uuid
-        GROUP BY p.id) x`;
+      SELECT ${refundsOwedSql(Prisma.sql`${eventId}::uuid`)} AS owed`;
     return Number(row?.owed ?? 0);
+  }
+
+  /**
+   * What the host is still due on events that were closed before a refund on
+   * them was settled by hand (`settleRefundOutside`), moved onto this payout. An
+   * event has one final transfer, so money its payout held back goes out with
+   * the host's next one. Only events with such a settlement are looked at, and
+   * none with a transfer or reversal on its way. The balance and the refunds
+   * still owed are read in one statement, so a refund recorded in between is in
+   * both or in neither. The caller holds the host's lock.
+   */
+  private async carried(tx: Tx, hostUserId: string, eventId: string) {
+    const due = await tx.$queryRaw<{ event_id: string; due: bigint }[]>`
+      SELECT d.event_id, d.due FROM (
+        SELECT e.id AS event_id,
+          - COALESCE((SELECT SUM(le.amount_cents) FROM ledger_entries le
+                      WHERE le.account = 'host_payable:' || e.id::text), 0)
+          - ${refundsOwedSql(Prisma.sql`e.id`)} AS due
+        FROM events e
+        WHERE e.host_user_id = ${hostUserId}::uuid AND e.id <> ${eventId}::uuid
+          AND e.status IN ('paid_out', 'cancelled_by_host')
+          AND EXISTS (SELECT 1 FROM ledger_transactions t
+                      WHERE t.event_id = e.id AND t.idempotency_key LIKE 'refund_settled:%')
+          AND NOT EXISTS (SELECT 1 FROM transfers t
+                          WHERE t.event_id = e.id AND t.status IN ('pending', 'sending', 'reversing'))
+        ) d
+      WHERE d.due > 0
+      ORDER BY d.event_id`;
+    let carried = 0;
+    for (const d of due) {
+      const amount = Number(d.due);
+      const posted = await this.ledger.post(tx, {
+        kind: 'adjustment',
+        eventId,
+        idempotencyKey: `carried:${d.event_id}:${eventId}`,
+        memo: `Still due to the host from event ${d.event_id}, paid with this payout`,
+        occurredAt: new Date(),
+        // Netting the other way round: the host's credit moves, not a debt.
+        entries: nettingPosting(d.event_id, eventId, -amount),
+      });
+      // Already posted on an earlier run: that amount is in this event's balance.
+      if (posted) carried += amount;
+    }
+    return carried;
   }
 
   /** Early part (trusted hosts): a share of what's owed, capped, once funds are available. */
@@ -439,6 +490,7 @@ export class Payouts {
         this.logger.error({ eventId, withheldCents: withheld }, 'payout_withheld_for_refunds');
         owed -= withheld;
       }
+      owed += await this.carried(tx, event.hostUserId, eventId);
       owed -= await this.net(tx, event.hostUserId, eventId, owed);
       const account = await tx.paymentAccount.findUnique({ where: { userId: event.hostUserId } });
       if (owed <= 0) {
