@@ -1,9 +1,8 @@
 # Open questions
 
-_Last updated 2026-12-11. Move each item to an ADR or doc once it's decided, and note the outcome here._
+*Last updated 2026-12-11. Move each item to an ADR or doc once it's decided, and note the outcome here.*
 
 ## Product
-
 - [ ] Launch clusters: are the 8 in [calgary-launch.md](product/calgary-launch.md) right? Which 4 go first in the manual phase?
 - [ ] Launch density bar (≥ 50 events/week, ≥ 5 recurring communities per cluster): tune after the manual phase.
 - [ ] Under-18 rollout: which stage comes first (e.g. 16–17 at all-ages events with verified hosts, or family accounts)? Needs legal review.
@@ -20,11 +19,9 @@ _Last updated 2026-12-11. Move each item to an ADR or doc once it's decided, and
 - [x] Default for "Guests can invite friends": on for open events. Confirmed by Fahad on 2026-12-11.
 
 ## Business and legal
-
 Tracked privately, outside this repository ([ADR 0015](adr/0015-public-repository.md)).
 
 ## Technical (to verify before building)
-
 - [ ] Service availability in **ca-west-1**: Cognito and EventBridge Scheduler verified 2026-09-29; **SES still to confirm in the console**, plus WAF, Rekognition and anything else used ([plan review](plan-review-2026-09-29.md#2-facts-checked-on-2026-09-29)).
 - [ ] Stripe: Connect platform requirements in Canada; Stripe Identity pricing in CAD. (Hold windows verified 2026-09-29: Visa merchant-initiated is 4 days 18 hours, all others 7 days.)
 - [ ] Stripe Issuing in Canada (only if virtual cards come back).
@@ -33,9 +30,7 @@ Tracked privately, outside this repository ([ADR 0015](adr/0015-public-repositor
 - [ ] NativeWind v5 (release candidate, Tailwind v4) vs Tailwind v3 on mobile. Decide at M0.
 
 ## From the plan review (2026-09-29)
-
 Details and recommendations in [plan-review-2026-09-29.md](plan-review-2026-09-29.md).
-
 - [ ] Early payout limits (50%, CAD 500 cap, 2 completed events are starting values): tune in the manual phase ([ADR 0014](adr/0014-host-payout-timing.md)).
 - [ ] Vendor connector spike alongside M2: confirm ([build-plan.md](build-plan.md#in-parallel)).
 - [ ] Which SMS provider sends transactional texts (decide in M3).
@@ -43,9 +38,7 @@ Details and recommendations in [plan-review-2026-09-29.md](plan-review-2026-09-2
 - [ ] **Before M0:** web session handling; environment strategy; region; NativeWind version ([build-plan.md](build-plan.md#decide-before-m0-starts)).
 
 ## From the second audit (2026-09-29)
-
 Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit).
-
 - [ ] **Go/no-go timing vs early payout.** Funds settle about 3 business days after capture, so with the default 48-hour go/no-go the early payout arrives after the event. Should event creation ask when the venue must be paid? ([payments.md](architecture/payments.md#payout-timing))
 - [ ] Founding hosts start with zero completed events, so none qualifies for early payout. Mark them trusted by hand?
 - [ ] **Founding-host release:** pull report, block and operator suspend into M3 so real events are not run without them? ([build-plan.md](build-plan.md#founding-host-release-proposed))
@@ -54,7 +47,6 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] Redact the career-motive sentences in ADRs 0001 and 0005 before the first push?
 
 ## From the first build (2026-09-30)
-
 - [ ] **Mobile in M1?** The build plan's M1 row says web and mobile; ADR 0010 says mobile waits for M3b. The code follows ADR 0010. Pick one and fix the other doc.
 - [ ] **Environment strategy:** the Terraform has dev, staging and prod roots, but only dev is meant to be applied at first. Confirm (this also settles the "before M0" item below).
 - [ ] **Region:** the Terraform defaults to ca-west-1. SES, WAF and Rekognition there are still unconfirmed; WAF is off by default and email one-time codes stay off until SES is set up.
@@ -63,7 +55,6 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Terraform review points** (updated 2026-12-11): the CI apply role is now scoped and app roles are bounded ([ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md), accepted 2026-12-11); Google and Apple client secrets still end up in Terraform state (accepted there); tasks run on ARM64 (Graviton); app egress is limited to ports 443 and 5432. Details in [infra/README.md](../infra/README.md).
 
 ## From building M2 (2026-09-30)
-
 - [x] **Free events and the minimum.** The code treats a free event's minimum as a hope: it shows "12 spots left", never "happens if 2 more join", and there is no go/no-go. The data model allows an optional go/no-go for free events. **Kept this way for the MVP** (Fahad, 2026-12-11).
 - [x] **Series edits.** Hosts can edit one date, pause the series, or change the time, length, title, description, venue, spots and tags of all upcoming dates from the manage page (5.12; all of it since 2026-12-06). Only the fields the host changed are sent. Enough for the MVP?
 - [ ] **Neighbourhood list.** The picker has 48 Calgary communities plus 5 broad areas, not the city's full register. Import the full list from the City of Calgary's open data?
@@ -73,7 +64,6 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Link-preview image font.** It uses the default font; loading the brand fonts needs the font files bundled. Low priority.
 
 ## From building M4 and M5 (2026-09-30)
-
 - [x] **Not yet run against a database.** Resolved 2026-12-06 on GitHub Actions: the M4 migration applies, Prisma reports no drift, the 11 social e2e tests pass, and the M4 Terraform changes pass `fmt`, `validate`, `terraform test` and tflint. Still unverified: the arm64 image build on a PR (it runs only on pushes to `main`).
 - [ ] **Rekognition region and thresholds.** Availability in ca-west-1 is UNVERIFIED; the blocking categories and the 80% confidence are a first guess.
 - [ ] **Map tiles (updated 2026-12-06):** Terraform, a publish script and a runbook for self-hosted PMTiles on S3 + CloudFront are built and accepted in [ADR 0024](adr/0024-self-hosted-map-tiles.md), off by default (`enable_map_tiles`). Left to do once AWS exists: apply with it on, run `scripts/maps/publish-calgary-tiles.sh`, and check range requests, font and sprite paths against [the runbook](operations/map-tiles.md) (vendor details UNVERIFIED). Hosted style instead? Only if self-hosting proves a burden.
@@ -83,18 +73,14 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Private places: how long a finished event keeps the address.** The other private-places questions were settled on 2026-12-11 (see Resolved). The address is deleted on cancel and account deletion, but a finished event still keeps it; decide the purge time together with OQ-5.
 
 ## From the security review (2026-12-06)
-
 Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decisions-needed).
-
 - [ ] OQ-5: Retention periods for what account deletion keeps. The list of kept tables (`ACCOUNT_DELETION_COVERAGE` in `apps/api/src/identity/account.ts`) was accepted on 2026-12-11; how long each is kept still needs deciding with the privacy policy. Also to confirm (added 2026-12-16): the 15 days a hash of a removed sign-in subject is kept (`removed_identities`), and how long staff lookup audit rows (email hash and matched user ids) are kept; see the [retention schedule](compliance/policies/data-classification-and-retention.md#retention-schedule).
 - [ ] OQ-6: WAF is on by default in staging and prod (accepted 2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Still to check: WAF exists in ca-west-1.
 - [ ] OQ-7: Fahad to make the GitHub and AWS settings in the [checklist](../infra/README.md#settings-to-make-by-hand) (environment rules, code owner review). The scoped apply role is accepted (2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Turn on required code owner review only when someone is around to approve PRs.
 - [x] OQ-8: The API keeps accepting Cognito ID tokens as bearer tokens (Fahad, 2026-12-11), for the reason in [ADR 0016](adr/0016-web-session-handling.md): access tokens carry no email, which the first request needs. Mobile sends ID tokens too, and tests pin the API verifier's checks (`apps/api/src/auth/token-verifier.spec.ts`). The web can still send either (`API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md)) if this is revisited.
 
 ## From SOC 2 readiness (2026-12-11)
-
 Details in [compliance/](compliance/README.md) and the tickets in [compliance/gaps.md](compliance/gaps.md).
-
 - [x] OQ-9: The RPO and RTO targets (prod: 5 minutes and 4 hours) are confirmed with [ADR 0042](adr/0042-log-retention-immutability-and-backups.md), accepted 2026-12-11.
 - [ ] OQ-10: Name the Security and Privacy Officer and the on-call channel; put the on-call webhook in Secrets Manager ([ADR 0043](adr/0043-alarms-and-on-call-routing.md)).
 - [ ] OQ-11: Apply the repository rulesets (`scripts/github/apply-rulesets.sh`) and set the evidence variables, including the age recipient, before the repository goes public ([ADR 0044](adr/0044-evidence-collection-and-repository-controls.md)).
@@ -106,14 +92,11 @@ Details in [compliance/](compliance/README.md) and the tickets in [compliance/ga
 ## From the mobile security review (2026-12-11)
 
 From [mobile-review-2026-12.md](security/mobile-review-2026-12.md#10-owner-decisions-needed).
-
 - [x] OQ-14 (Fahad, 2026-12-11): a suspended person sees a plain screen saying the account is suspended, a link to the community guidelines, a sign-out button and an appeal contact. No specific reason is shown. The appeal contact is the support email, which isn't chosen yet ("Support contact" above), so until it exists the screen shows no address. Built by SOC-APP-21 (MOB-2).
 - [x] OQ-15 (Fahad, 2026-12-11): pushes for events with a sensitive-category tag show generic text on the lock screen; every other push shows full text. A setting for generic previews on every push comes later. The app does not pin certificates; recorded in [mobile.md](architecture/mobile.md#network-and-certificate-pinning). Built by SOC-APP-24 (MOB-7, MOB-14).
 
 ## From building M3 payments (2026-12-11)
-
 Built while Fahad is travelling, so each open item below was built on the proposal already in the docs and recorded here as an **assumption**, easy to change.
-
 - [x] [ADR 0030](adr/0030-paid-participation-model.md) (paid participation model) is accepted (2026-12-11): payment state in its own column, fee added on top of the host's price, price and go/no-go fixed once published, payout account required to publish.
 - [ ] **Service fee:** `PAYMENTS_SERVICE_FEE_BPS` defaults to 10% as a **placeholder**. Fahad said on 2026-12-11 to keep building on it for now. What is the real fee, and is there a minimum or cap?
 - [x] **Go/no-go default:** 48 hours before the start; hosts may pick 2 hours to 14 days before. Fahad said on 2026-12-11 to keep this for now.
@@ -172,9 +155,7 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): that a stored refusal is replayed under its idempotency key, that a payment may be placed again after the person left the page, that a customer's payment list shows one made a moment ago, that a refund returned by the bank arrives as `refund.failed` with a `refund_failure` balance line, whether cancelling a PaymentIntent that is `processing` is refused, how long idempotency keys are kept, Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)
-
 Details in [product/messaging-platform-integrations.md](product/messaging-platform-integrations.md) and [ADR 0047](adr/0047-links-first-messaging-integrations.md) (Accepted 2026-12-11).
-
 - [x] OQ-16: Accept the links-first direction (no bots, no unofficial WhatsApp tools, no Outpost-run groups)? **Accepted, phase 1 to be built** (Fahad, 2026-12-11).
 - [x] OQ-17: When does the host's after-event chat link appear to attendees? **After the event, attendees only** (Fahad, 2026-12-11).
 - [x] OQ-18: Should Outpost ever send WhatsApp messages itself (transactional templates)? **Decide later, together with the SMS provider question** in [ADR 0013](adr/0013-sign-in-methods-at-launch.md) (Fahad, 2026-12-11). Needs a Meta business portfolio and verification then.
@@ -185,48 +166,39 @@ Details in [product/messaging-platform-integrations.md](product/messaging-platfo
 - [ ] **UNVERIFIED, to check on real phones or with Meta:** WhatsApp's link card rules and caching; whether WhatsApp's in-app browser keeps a web session; Canadian per-message prices (Meta's rate cards are downloads); WhatsApp Communities limits; whether a 2026 username or hidden-number feature exists; business verification documents and timing; the Facebook Groups API withdrawal; Signal and Apple link preview behaviour.
 
 ## From the web bug hunt (2026-12-16)
-
 - [ ] **Web token refresh outside the signed-in areas (B068, proposed default, needs an ADR 0016 follow-up).** As of 2026-12-16 `proxy.ts` also refreshes an expiring or missing ID token on public pages (`/e/:slug`, `/explore`, `/c`, `/c/:slug`) and on `/api/*` when a refresh token cookie is present. It never redirects there: if Cognito refuses the refresh token the session cookies are cleared and the page renders for a visitor; if Cognito is unreachable the refresh token is kept. `/auth/*` is left alone, because those routes set and clear the session themselves. Before this, someone going to an event who opened its link more than an hour after last using the site saw it as a visitor (or a 404 for a link-only event). ADR 0016 says only that the proxy refreshes shortly before expiry; a successor ADR should record the scope.
 
 - [ ] **Card field in dark mode: UNVERIFIED, check with a Stripe test key.** The web card field now sits on its own light surface with dark text in both themes (light design tokens), because Stripe's frame is out of reach of page CSS and a browser may paint a white backing behind it. Still to check: how Stripe's card frame looks in dark mode (transparent or white), that the number, expiry and postal code are readable, and that the field looks acceptable as a light block on the dark page.
+- [ ] **Text field focus in Windows High Contrast: not checked on a real machine.** As of 2026-12-16, text inputs, text areas and selects show focus only through a border colour (`data-[focused]:border-info`, `focus:border-info`), which forced colours override, so in High Contrast they may show no visible focus. This was already true before the accessibility fixes in #80, which only fixed buttons, links and chips (a solid outline ring, emulated in Chromium). Likely fix: a focus outline on fields as well, or a `forced-colors:` variant; check on Windows first.
 
 ## From the worker bug hunt (2026-12-16)
-
 Defaults taken in the worker fixes; each can be changed without a migration.
-
 - [ ] Every notice about an event now passes the event page's own rule (`mayViewEvent`, then `canSeeLocation` / `canSeeAddress`) for its recipient at delivery, so across a block with the host, change notices, reminders, invites and the rest send nothing. **One exception:** someone who is going or holds a payment (hold, commitment or charge) still hears that the event was cancelled or is not happening, since their money or plans depend on it. That notice carries no place, no calendar file and no link to the event page they cannot open. Confirm this reading of OQ-3.
 - [ ] How long are processed `webhook_inbox` rows kept? Each holds the payment provider's whole event object, and nothing deletes them yet. Suggestion: 90 days after processing, as data-model.md's retention list already says (retention periods are the owner's call, OQ-5). Rows never processed after 90 days are counted in the housekeeping log (`staleWebhooks`).
 - [ ] Outbox rows that keep failing to publish are retried with backoff (2 s doubling to 10 minutes) and give up after 20 tries, about two hours. A command to reset given-up rows is not built.
 
 ## From the events bug-fix lane (2026-12-16)
-
 Defaults taken in PR #69; each can be changed without a migration.
-
 - [ ] OQ-23: An event whose venue is hidden (location shown after approval) now matches near-me search on the venue point rounded to two decimals, the same trade ADR 0023 makes for private places, so it stays findable near-me but a moving search circle can only find the roughly 1 km cell. The event page still shows no area for such venues. The other option is to leave hidden-venue events out of near-me search entirely. A rounded cell that holds few public venues still narrows the place down to one of them. Keep the rounded match?
 - [ ] OQ-24: A pending request on an event that the host changes from approval to open now turns into a spot when the person taps join again; nothing moves pending requests on its own, and the web and mobile manage screens still show the requests section only for approval events. Should changing away from approval accept pending requests up to capacity, or the manage screens show requests whenever there are any?
 - [ ] OQ-25: Someone rejoining an event keeps the stricter of their old attendance visibility and the one their settings give now (quiet, then friends, then public), and a tag added by an edit makes attendees with a matching quiet rule quiet. An edit never makes anyone more visible.
 - [ ] OQ-26: Someone whose request was still pending when the host made the event invite-only can no longer open it (a request does not count as being on the list), and the manage screens show requests only on approval events, so the request is stuck. Should the change to invite-only decline pending requests (and tell the people), or keep the page open to them until the host decides?
 
 ## From the API security tickets (2026-12-16)
-
 Defaults taken in PR #59 without a decision; each can be changed later.
-
 - [x] Restore drill counts are public (SOC-APP-10). **Decided in the review of #59:** the public report and artifact say only that the tables were readable and the schema matched; the numbers stay in the task's CloudWatch log.
 - [ ] Refused-token limit (SOC-APP-25): 30 refused tokens per client address per minute, then 429, counted per API task. The web server calls the API from its own outbound addresses, so all its users share one count. **This can be triggered on purpose:** anyone can send 30 bad tokens a minute from the web server's addresses (through the web app) and make every web user whose own token is refused in that minute get 429 instead of 401. The web app treats that 429 like a 401 (sign in again, PR #59), so nobody sees an error page, but those people are sent to sign in when their token was merely expired. Valid tokens are never affected. Default: accepted at launch scale. Revisit if the web server starts forwarding a trusted client address, or if the WAF's per-address rule should take over.
 
 ## From the social bug hunt (2026-12-16)
-
 - [ ] A block between a host and someone holding a spot at the host's upcoming event: free spots, requests and waitlist places now end through the normal leave (PR for B062). **Paid spots are left in place** until the payments flow decides what a block means for a hold or a charge (who pays when the host is the one blocking, and the go/no-go race). Until then the guest keeps a paid spot on an event page they cannot open. The worker tells them only that the event was cancelled or is not happening, without the place or a link, and nothing else about it (worker bug hunt, above).
 - [ ] Community "Regulars" (3+ attended) now skips quiet attendances. Attendances with the default `friends` visibility still count towards a list strangers can see when the member list is public. Proposed default: keep counting them, since being a regular is a community badge rather than a plan; confirm.
 - [ ] The community member list shows the 200 oldest members with no paging, so a host cannot reach newer members to remove them or make them hosts (B116). Needs a cursor on `GET /v1/communities/:slug/members` and "Show more" on web and mobile.
 
 ## From the trust and social reviews (2026-12-16)
-
 - [ ] Someone who invites friends could guess a block between a friend and one host from repeated "skipped" counts on the invite result: the same friend skipped for one host's events but not another's. Accepted default: the count stays, because telling the inviter nothing would make a failed invite look like a bug. Revisit if blocks become a safety concern for people who are being harassed.
 - [ ] A decline is not sent when the event was later made invite-only by link. Accepted default: no decline notice in that case. Revisit with the invite flow.
 
 ## Resolved
-
 - 2026-12-11: **Fahad accepted the links-first messaging integrations** ([ADR 0047](adr/0047-links-first-messaging-integrations.md), [proposal](product/messaging-platform-integrations.md)): phase 1 gets built; the event chat link shows after the event to attendees only; WhatsApp messaging from Outpost waits for the SMS decision; no Discord connector is planned. OQ-20 (legal review) stays open.
 - 2026-12-11: **Fahad answered the mobile security review's questions.** OQ-14: a suspended person sees a plain suspended screen with the community guidelines, sign-out and (once the support email exists) an appeal contact, and no reason. OQ-15: lock screen pushes are generic for events with a sensitive-category tag and full text otherwise, with a generic-preview setting later; the app does not pin certificates. Details in [mobile-review-2026-12.md](security/mobile-review-2026-12.md#10-owner-decisions-needed).
 - 2026-12-11: **Fahad settled six defaults as built** and accepted two more ADRs. Free events have no go/no-go; attendee names show to friends, and everyone else sees counts; "Guests can invite friends" is on for open events; event descriptions stop at 2,000 characters; the mobile tabs are Home, Explore, ＋, Plans and You; crews, "open to plans" and related communities stay in the first build. [ADR 0045](adr/0045-local-object-storage-seaweedfs.md) (SeaweedFS for local photo storage) and [ADR 0046](adr/0046-base-images-pinned-by-digest.md) (base images pinned by digest) are Accepted.
