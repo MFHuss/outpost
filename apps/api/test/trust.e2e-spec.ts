@@ -400,6 +400,27 @@ describe('Trust fixes (e2e)', () => {
     ]);
   });
 
+  it('C005: staff opening a removed public event is audited; its host, also staff, is not', async () => {
+    const host = await person('Public Host');
+    const reporter = await person('Public Reporter');
+    const mod = await moderator('Public Mod');
+    const e = await event(host.auth);
+    await act(mod, await report(reporter, 'event', e.id), 'remove_content').expect(200);
+    await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(mod.auth).expect(200);
+    const reads = (subjectId: string) =>
+      prisma.auditLogEntry.findMany({
+        where: { action: 'admin.event_evidence_read', subjectId },
+      });
+    expect(await reads(e.id)).toEqual([expect.objectContaining({ actorId: mod.id })]);
+
+    // Straight in the table: a moderator's own event, removed.
+    const staffHost = await moderator('Staff Host');
+    const own = await event(staffHost.auth);
+    await prisma.event.update({ where: { id: own.id }, data: { removedAt: new Date() } });
+    await request(server()).get(`/v1/events/by-slug/${own.slug}`).set(staffHost.auth).expect(200);
+    expect(await reads(own.id)).toEqual([]);
+  });
+
   it('C010: a cancellation told across a block loses its title when the event is removed', async () => {
     const host = await person('Blocking Host');
     const guest = await person('Blocked Guest');

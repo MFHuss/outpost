@@ -9,6 +9,7 @@ import {
   BATCH_HOLD_SECONDS,
   QUEUE_VISIBILITY_TIMEOUT_SECONDS,
   SqsConsumer,
+  VISIBILITY_CALL_TIMEOUT_MS,
 } from './sqs-consumer.js';
 
 // Security review WRK-11: a malformed message is dropped once, not retried
@@ -310,6 +311,35 @@ describe('claim lease and queue redelivery', () => {
       expect(rig.last('r-' + ids[1])).toBe(0);
       expect(rig.last('r-' + ids[2])).toBe(0);
       expect(rig.dispatched).toEqual([ids[0]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps renewing the message being handled, and finishes, when a call for a waiting one hangs', async () => {
+    vi.useFakeTimers();
+    try {
+      const rig = batchRig(ids);
+      (rig.c as unknown as { running: boolean }).running = true;
+      const done = rig.c.runBatch(rig.messages as Message[]);
+      let finished = false;
+      void done.then(() => (finished = true));
+      // Every renewal of the second message hangs and never answers.
+      rig.setBlock((handle, seconds) =>
+        handle === 'r-' + ids[1] && seconds === QUEUE_VISIBILITY_TIMEOUT_SECONDS
+          ? new Promise<void>(() => {})
+          : undefined,
+      );
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_SECONDS * 4 * 1000);
+      const renewals = rig.visibility.filter((v) => v.handle === 'r-' + ids[0]).length;
+      expect(renewals).toBeGreaterThanOrEqual(4);
+      // Told to stop; the handler finishes. No hung call holds up the end.
+      (rig.c as unknown as { running: boolean }).running = false;
+      rig.finish[0]!();
+      await vi.advanceTimersByTimeAsync(VISIBILITY_CALL_TIMEOUT_MS);
+      expect(finished).toBe(true);
+      expect(rig.last('r-' + ids[1])).toBe(0);
+      expect(rig.last('r-' + ids[2])).toBe(0);
     } finally {
       vi.useRealTimers();
     }

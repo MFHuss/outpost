@@ -641,6 +641,11 @@ export class EventsService {
     if (evidence) {
       viewer = viewerFor(event, undefined, null);
       await this.auditEvidenceRead(user!.id, id);
+    } else if (event.removedAt && !manager) {
+      // Only staff get past the removed check above, so a removed event that the
+      // rule would show anyway (a public one) is still a staff read and audited.
+      // Its own host, if staff, is reading their event, not evidence.
+      await this.auditEvidenceRead(user!.id, id);
     }
 
     const [summary, going, pendingRequests] = await Promise.all([

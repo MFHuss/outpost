@@ -337,6 +337,34 @@ describe('M4 social and safety (e2e)', () => {
       });
   });
 
+  it('a join made while a quiet category is being turned on waits for it and goes quiet', async () => {
+    const amina = await person('Amina');
+    const host = await person('Host');
+    const e = await event(host.auth, { tagIds: [tagIds.muslim] });
+    await request(server()).get('/v1/me/privacy').set(amina.auth).expect(200);
+    let join: Promise<unknown> = Promise.resolve();
+    // The privacy save, held open after it has made her places quiet (none yet):
+    // a join that read the old setting and committed now would stay seen.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`
+          UPDATE user_settings SET quiet_by_tag_category = '{"faith": true}'::jsonb
+          WHERE user_id = ${amina.id}::uuid`;
+        join = request(server())
+          .post(`/v1/events/${e.id}/participation`)
+          .set(amina.auth)
+          .send({})
+          .expect(200)
+          .then((r) => r);
+        await new Promise((r) => setTimeout(r, 1000));
+      },
+      { timeout: 10_000 },
+    );
+    await join;
+    const detail = await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(amina.auth);
+    expect(detail.body.attendanceVisibility).toBe('quiet');
+  });
+
   it('the first reads of the settings row, made together, all succeed', async () => {
     // The first load of /you/settings asks from two places at once; each used to try to create
     // the same row, and the loser got a 500 (unique violation on user_settings_pkey).
