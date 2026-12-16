@@ -6,7 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventsService } from '../events/events.service.js';
-import { summaryInclude } from '../events/event-view.js';
+import { ParticipationService } from '../events/participation.service.js';
+import { eventHasEnded, summaryInclude } from '../events/event-view.js';
 import type { AttendanceVisibility, User } from '../generated/prisma/client.js';
 import { MediaUrls } from '../media/media.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -28,6 +29,7 @@ export class PeopleService {
     private readonly outbox: OutboxService,
     private readonly urls: MediaUrls,
     private readonly events: EventsService,
+    private readonly participation: ParticipationService,
   ) {}
 
   /** Finds an active person by username, never someone who blocked the viewer. */
@@ -84,8 +86,12 @@ export class PeopleService {
         : rel.friends
           ? ['friends', 'public']
           : ['public'];
+      // Events by a host in a block with the viewer are left out, as on Home and
+      // Explore (T03, OQ-3). Your own plans are yours to see.
+      const blocked = rel.self ? [] : [...(await this.graph.blockedIds(viewer.id))];
       const rows = await this.prisma.event.findMany({
         where: {
+          ...(blocked.length && { hostUserId: { notIn: blocked } }),
           status: { in: ['open', 'confirmed'] },
           endsAt: { gte: new Date() },
           visibility: rel.self ? undefined : { in: ['open', 'approval'] },
@@ -148,10 +154,26 @@ export class PeopleService {
     if (metAtEventId) await this.assertMetAt(viewer.id, p.userId, metAtEventId);
 
     const friends = await this.prisma.$transaction(async (tx) => {
+      // One lock per pair, so two people saving each other at the same moment
+      // see each other's save and become friends.
+      const pair = [viewer.id, p.userId].sort().join(':');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`saves:${pair}`}, 0))`;
       const existing = await tx.personSave.findUnique({
         where: { saverId_savedId: { saverId: viewer.id, savedId: p.userId } },
       });
-      if (existing) return null;
+      if (existing) {
+        // Saving again heals a pair whose friendship was missed (before the lock above).
+        const back = await tx.personSave.findUnique({
+          where: { saverId_savedId: { saverId: p.userId, savedId: viewer.id } },
+        });
+        if (back) {
+          await tx.friendship.createMany({
+            data: [friendPair(viewer.id, p.userId)],
+            skipDuplicates: true,
+          });
+        }
+        return null;
+      }
       await tx.personSave.create({
         data: { saverId: viewer.id, savedId: p.userId, metAtEventId: metAtEventId ?? null },
       });
@@ -179,17 +201,31 @@ export class PeopleService {
     return { saved: true, friends: friends ?? (await this.graph.areFriends(viewer.id, p.userId)) };
   }
 
-  /** "Save people you met" only offers people who were really at the same event. */
-  private async assertMetAt(a: string, b: string, eventId: string) {
-    const both = await this.prisma.participation.count({
-      where: { eventId, userId: { in: [a, b] }, status: { in: ['going', 'attended'] } },
-    });
+  /**
+   * "Save people you met" only offers people who were really at the same event,
+   * after it ended, and by the same rule as the after-event list (peopleAtEvent):
+   * someone who went quietly counts as not there, except to the host. The answer
+   * is the same either way, so a save can't be used to ask who is going (T02).
+   */
+  private async assertMetAt(viewerId: string, otherId: string, eventId: string) {
     const event = await this.prisma.event.findUnique({
       where: { id: eventId },
-      select: { hostUserId: true },
+      select: { hostUserId: true, status: true, endsAt: true },
     });
-    const hostIsOne = event && [a, b].includes(event.hostUserId) ? 1 : 0;
-    if (both + hostIsOne < 2) throw new BadRequestException({ code: 'not_at_same_event' });
+    const notMet = new BadRequestException({ code: 'not_at_same_event' });
+    if (!event || !eventHasEnded(event)) throw notMet;
+    const viewerIsHost = event.hostUserId === viewerId;
+    const there = async (userId: string, quietCounts: boolean) =>
+      event.hostUserId === userId ||
+      (await this.prisma.participation.count({
+        where: {
+          eventId,
+          userId,
+          status: { in: ['going', 'attended'] },
+          ...(quietCounts ? {} : { attendanceVisibility: { not: 'quiet' as const } }),
+        },
+      })) > 0;
+    if (!(await there(viewerId, true)) || !(await there(otherId, viewerIsHost))) throw notMet;
   }
 
   /** Un-saving also ends the friendship and takes each out of the other's crews. */
@@ -247,7 +283,43 @@ export class PeopleService {
         data: { status: 'dismissed' },
       });
     });
+    await this.endSpotsAcrossBlock(viewer.id, p.userId);
     return { blocked: true };
+  }
+
+  /**
+   * A block hides the host's event from the guest (and the guest from the host),
+   * so a spot one holds at the other's upcoming event would be one they can no
+   * longer open or leave. Free spots, requests and places on the waitlist end
+   * through the normal leave. Spots at paid events are left alone for now: what a
+   * block means for a hold or a charge is for the payments flow to decide
+   * (open-questions.md).
+   */
+  private async endSpotsAcrossBlock(a: string, b: string) {
+    const spots = await this.prisma.participation.findMany({
+      where: {
+        status: { in: ['going', 'requested', 'waitlisted'] },
+        paymentState: null,
+        event: {
+          priceCents: 0,
+          startsAt: { gt: new Date() },
+          status: { in: ['open', 'confirmed'] },
+        },
+        OR: [
+          { userId: a, event: { hostUserId: b } },
+          { userId: b, event: { hostUserId: a } },
+        ],
+      },
+      include: { user: true },
+    });
+    for (const spot of spots) {
+      try {
+        await this.participation.leave(spot.user, spot.eventId);
+      } catch (err) {
+        // Started or already left in the meantime: nothing left to end.
+        if (!(err instanceof ConflictException || err instanceof NotFoundException)) throw err;
+      }
+    }
   }
 
   async unblock(viewer: User, username: string) {
@@ -423,12 +495,23 @@ export class PeopleService {
     },
   ) {
     await this.privacy(viewer);
-    await this.prisma.userSettings.update({
-      where: { userId: viewer.id },
-      data: {
-        defaultAttendanceVisibility: input.defaultAttendanceVisibility,
-        quietByTagCategory: input.quietByTagCategory,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      if (input.defaultAttendanceVisibility) {
+        await tx.userSettings.update({
+          where: { userId: viewer.id },
+          data: { defaultAttendanceVisibility: input.defaultAttendanceVisibility },
+        });
+      }
+      // Clients send only the switch that changed, so the categories are merged
+      // into what is stored, in one statement, rather than replacing it: turning
+      // one category on must never turn another off.
+      if (input.quietByTagCategory && Object.keys(input.quietByTagCategory).length) {
+        await tx.$executeRaw`
+          UPDATE user_settings
+          SET quiet_by_tag_category = quiet_by_tag_category || ${JSON.stringify(input.quietByTagCategory)}::jsonb,
+              updated_at = now()
+          WHERE user_id = ${viewer.id}::uuid`;
+      }
     });
     return this.privacy(viewer);
   }
@@ -459,9 +542,10 @@ export class PeopleService {
     if (!isHost && (!mine || !['going', 'attended'].includes(mine.status))) {
       throw new ForbiddenException({ code: 'not_at_event' });
     }
-    const ended = event.endsAt <= new Date();
     // Before the event ends there is nobody to "save as met" yet (T02, API-2):
-    // the list would only tell a new joiner who else is going.
+    // the list would only tell a new joiner who else is going. A called-off event
+    // never ends this way, so its guests, who never met, are never listed.
+    const ended = eventHasEnded(event);
     if (!ended) return { eventId, ended, feedbackGiven: !!mine?.feedback, people: [] };
     const [rows, blocked, saves, friends] = await Promise.all([
       this.prisma.participation.findMany({
@@ -500,12 +584,12 @@ export class PeopleService {
   async feedback(viewer: User, eventId: string, wouldGoAgain: boolean, note?: string) {
     const mine = await this.prisma.participation.findUnique({
       where: { eventId_userId: { eventId, userId: viewer.id } },
-      include: { event: { select: { endsAt: true } } },
+      include: { event: { select: { endsAt: true, status: true } } },
     });
     if (!mine || !['going', 'attended'].includes(mine.status)) {
       throw new ForbiddenException({ code: 'not_at_event' });
     }
-    if (mine.event.endsAt > new Date()) throw new ConflictException({ code: 'event_not_over' });
+    if (!eventHasEnded(mine.event)) throw new ConflictException({ code: 'event_not_over' });
     await this.prisma.attendanceFeedback.upsert({
       where: { participationId: mine.id },
       update: { wouldGoAgain, privateNote: note ?? null },

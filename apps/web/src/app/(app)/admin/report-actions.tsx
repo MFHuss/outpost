@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from 'react';
 import { Label, Text, TextArea, TextField } from 'react-aria-components';
-import { t, tDynamic } from '@outpost/i18n';
+import { t } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { useSwapFocus } from '@/components/swap-focus';
 import { moderate } from '../social-actions';
+import { StaffMessageLine, type StaffMessage } from './staff-message';
 
 type Action = 'dismiss' | 'warn' | 'remove_content' | 'suspend' | 'restore';
 
@@ -31,7 +32,7 @@ export function ReportActions({
   restoreOnly?: boolean;
 }) {
   const [note, setNote] = useState('');
-  const [message, setMessage] = useState<{ text: string; error: boolean }>();
+  const [message, setMessage] = useState<StaffMessage>();
   const [confirming, setConfirming] = useState<'remove_content' | 'suspend'>();
   // Which button asked last, to take focus back when the question closes.
   const [asked, setAsked] = useState<'remove_content' | 'suspend'>();
@@ -41,7 +42,7 @@ export function ReportActions({
   const run = (action: Action) => {
     const reason = note.trim() || DEFAULT_NOTE[action] || '';
     if (NEEDS_NOTE.includes(action) && note.trim().length < 3) {
-      setMessage({ text: t('admin.noteRequired'), error: true });
+      setMessage({ key: 'admin.noteRequired', error: true });
       return;
     }
     // Taking something offline for everyone gets a second press.
@@ -56,8 +57,8 @@ export function ReportActions({
       const res = await moderate(reportId, action, reason);
       setMessage(
         res.error
-          ? { text: tDynamic(res.error), error: true }
-          : { text: tDynamic(res.message ?? 'admin.done'), error: false },
+          ? { key: res.error, error: true }
+          : { key: res.message ?? 'admin.done', error: false },
       );
     });
   };
@@ -131,14 +132,7 @@ export function ReportActions({
           )}
         </div>
       )}
-      {message && (
-        <p
-          role={message.error ? 'alert' : 'status'}
-          className={`text-sm ${message.error ? 'text-danger' : 'text-text-muted'}`}
-        >
-          {message.text}
-        </p>
-      )}
+      <StaffMessageLine message={message} />
     </div>
   );
 }

@@ -15,6 +15,7 @@ const PROVIDERS: Record<string, IdentityProvider> = { google: 'Google', apple: '
 /**
  * Screen 1.2 entry point. `?with=google|apple` skips straight to that provider;
  * `?next=/e/...` brings the person back there once they're signed up.
+ * `?fresh=1` asks for a new sign-in, for the staff console (ADR 0054).
  */
 export function GET(request: NextRequest) {
   const { AUTH_MODE, APP_URL, COGNITO_DOMAIN, COGNITO_CLIENT_ID } = env();
@@ -41,6 +42,7 @@ export function GET(request: NextRequest) {
       nonce,
       challenge,
       provider,
+      freshSignIn: request.nextUrl.searchParams.get('fresh') === '1',
     }),
   );
   const cookieName = oauthCookieName(state, APP_URL)!;

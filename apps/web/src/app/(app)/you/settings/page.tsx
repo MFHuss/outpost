@@ -4,7 +4,9 @@ import { CaretRight } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
 import { ActionButton } from '@/components/action-button';
 import { Button } from '@/components/button';
+import { LegalLinks, PrivacyContact } from '@/components/legal-links';
 import { currentMe, serverApi } from '@/lib/api';
+import { env } from '@/lib/env';
 import { setBlocked } from '../../social-actions';
 import { PeopleList, PersonRow } from '../person-row';
 import { DeleteAccount } from './delete-account';
@@ -133,6 +135,11 @@ export default async function SettingsPage() {
         <div className="flex flex-col gap-2 border-t border-border pt-4">
           <DeleteAccount username={me.profile.username} />
         </div>
+      </Card>
+
+      <Card title={t('legal.label')}>
+        <LegalLinks />
+        <PrivacyContact email={env().PRIVACY_CONTACT_EMAIL} />
       </Card>
     </div>
   );

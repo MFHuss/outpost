@@ -61,8 +61,14 @@ locals {
       {
         Sid      = "MediaObjects"
         Effect   = "Allow"
-        Action   = ["s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
+        Action   = ["s3:DeleteObject", "s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
         Resource = "${local.arn_prefix}:s3:::${local.name}-*/*"
+      },
+      {
+        Sid      = "MediaBucketList"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = "${local.arn_prefix}:s3:::${local.name}-*"
       },
       {
         Sid      = "InvalidateCdn"
