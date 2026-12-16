@@ -1,6 +1,6 @@
 'use client';
 
-import { startTransition } from 'react';
+import { startTransition, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { Button } from '@/components/button';
@@ -17,14 +17,26 @@ export default function AppError({
   reset: () => void;
 }) {
   const router = useRouter();
-  // The failure was on the server, so ask it again, then re-render this segment.
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Focus lands on what happened, as it would on a new page, so a screen reader reads it first.
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  // `reset` alone re-renders with the data that failed: refresh asks the server again first.
   const retry = () =>
     startTransition(() => {
       router.refresh();
       reset();
     });
   return (
-    <div role="alert" className="flex flex-col gap-4 py-12">
+    <div className="flex flex-col gap-4 py-12">
+      <h1
+        ref={heading}
+        tabIndex={-1}
+        className="text-3xl leading-tight font-bold text-text outline-none sm:text-4xl"
+      >
+        {t('errors.pageFailedTitle')}
+      </h1>
       <p className="text-lg text-text">{t('errors.pageFailed')}</p>
       <Button tone="secondary" className="self-start" onPress={retry}>
         {t('errors.tryAgain')}

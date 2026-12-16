@@ -25,13 +25,25 @@ beforeEach(() => {
 
 describe('someone partway through sign-up (G007)', () => {
   it('is sent to finish setting up and back to the form they opened', async () => {
-    await finishSetupThenReturn('/c/new');
+    await finishSetupThenReturn({ to: '/c/new' });
     expect(nextPath.goAndComeBack).toHaveBeenCalledWith('/onboarding', '/c/new');
   });
 
+  it('keeps the community chosen for a new event', async () => {
+    await finishSetupThenReturn({ to: '/create', community: 'c_123' });
+    expect(nextPath.goAndComeBack).toHaveBeenCalledWith('/onboarding', '/create?community=c_123');
+  });
+
   it('only ever comes back to one of the two forms', async () => {
-    await finishSetupThenReturn('https://example.com' as never);
+    await finishSetupThenReturn({ to: 'https://example.com', community: '/../x' } as never);
     expect(nextPath.goAndComeBack).toHaveBeenCalledWith('/onboarding', '/create');
+  });
+
+  it('following from privacy settings comes back to the settings', async () => {
+    const error = { code: 'unauthenticated' };
+    post.mockResolvedValue({ error, response: { ok: false, status: 401 } });
+    await followCommunity('calgary-climbers', true, 'settings');
+    expect(nextPath.leaveIfSignedOut).toHaveBeenCalledWith(401, error, '/you/settings');
   });
 
   it('following a community hands the refusal to leaveIfSignedOut with the way back', async () => {

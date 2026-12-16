@@ -16,7 +16,7 @@ export default async function NewCommunityPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageTitle>{t('community.new')}</PageTitle>
-        <FinishSetupFirst path="/c/new" />
+        <FinishSetupFirst back={{ to: '/c/new' }} />
       </div>
     );
   }

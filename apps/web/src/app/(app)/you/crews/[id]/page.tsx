@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { LinkButton } from '@/components/link-button';
 import { currentMe, serverApi } from '@/lib/api';
-import { listOrThrow } from '@/lib/found-or-throw';
+import { listOrLeave } from '@/lib/found-or-throw';
 import { CrewEditor } from './crew-editor';
 import { PageTitle } from '@/components/board';
 
@@ -15,12 +15,10 @@ export default async function CrewPage({ params }: { params: Promise<{ id: strin
   const me = await currentMe();
   if (!me) redirect('/onboarding');
   const api = await serverApi();
-  const [{ data: crews }, { data: people }] = await Promise.all([
-    api.GET('/v1/me/crews'),
-    api.GET('/v1/me/people'),
-  ]);
-  const crew = listOrThrow(crews, 'your crews').find((c) => c.id === id);
-  const friends = listOrThrow(people, 'your people').friends;
+  const [crews, people] = await Promise.all([api.GET('/v1/me/crews'), api.GET('/v1/me/people')]);
+  const back = `/you/crews/${encodeURIComponent(id)}`;
+  const crew = listOrLeave(crews, 'your crews', back).find((c) => c.id === id);
+  const friends = listOrLeave(people, 'your people', back).friends;
 
   if (!crew) {
     return (

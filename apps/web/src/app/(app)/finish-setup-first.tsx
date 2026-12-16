@@ -7,9 +7,9 @@ import { finishSetupThenReturn, type SetupReturn } from './finish-setup';
  * partway through sign-up: the API would refuse their Publish, so they finish
  * setting up first, before typing anything, and come back here (G007).
  */
-export function FinishSetupFirst({ path }: { path: SetupReturn }) {
+export function FinishSetupFirst({ back }: { back: SetupReturn }) {
   return (
-    <form action={finishSetupThenReturn.bind(null, path)} className="flex flex-col gap-3 py-6">
+    <form action={finishSetupThenReturn.bind(null, back)} className="flex flex-col gap-3 py-6">
       <p className="text-text">{t('create.finishSetUpBody')}</p>
       <Button type="submit" size="lg" className="self-start">
         {t('create.finishSetUp')}

@@ -198,6 +198,7 @@
   },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
+    "pageFailedTitle": "This page didn't load",
     "pageFailed": "We couldn't load this page. That's a problem on our side, not with the link.",
     "tryAgain": "Try again",
     "form": {

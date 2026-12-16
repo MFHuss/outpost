@@ -7,6 +7,7 @@ import { PersonChip } from '@/components/person-chip';
 import { ShareButtons } from '@/components/share-buttons';
 import { SpotsBar } from '@/components/spots-bar';
 import { serverApi } from '@/lib/api';
+import { foundOrThrow } from '@/lib/found-or-throw';
 import { env } from '@/lib/env';
 import { isLiveNow, isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
@@ -43,13 +44,15 @@ export default async function ManagePage({
 
   const api = await serverApi();
   const paidLive = !!summary.price && isLiveNow(summary);
-  const [{ data }, series, tags] = await Promise.all([
+  const [manage, series, tags] = await Promise.all([
     api.GET('/v1/events/{id}/manage', { params: { path: { id: summary.id } } }),
     summary.seriesId
       ? api.GET('/v1/series/{id}', { params: { path: { id: summary.seriesId } } })
       : Promise.resolve(null),
     summary.seriesId ? api.GET('/v1/tags') : Promise.resolve(null),
   ]);
+  // Same rule as the event page: only a 4xx says "not found"; a failure on our side throws.
+  const data = foundOrThrow(manage, 'the manage page');
   if (!data) notFound();
   const { event, requests, attendees } = data;
   // Decided from the end time too: a past event can still say `confirmed`.

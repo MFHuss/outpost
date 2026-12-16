@@ -21,7 +21,7 @@ export default async function CreatePage({
     return (
       <div className="flex flex-col gap-6">
         <PageTitle>{t('create.title')}</PageTitle>
-        <FinishSetupFirst path="/create" />
+        <FinishSetupFirst back={{ to: '/create', community }} />
       </div>
     );
   }

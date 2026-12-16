@@ -313,14 +313,19 @@ export async function updateCommunity(
   redirect(`/c/${slug}`);
 }
 
-export async function followCommunity(slug: string, privateFollow: boolean): Promise<Result> {
+export async function followCommunity(
+  slug: string,
+  privateFollow: boolean,
+  from: 'community' | 'settings' = 'community',
+): Promise<Result> {
   const api = await serverApi();
   const { error, response } = await api.POST('/v1/communities/{slug}/membership', {
     params: { path: { slug } },
     body: { privateFollow },
   });
   // Nothing typed to lose here: sign in again, or finish setting up, and come back (G007).
-  await leaveIfSignedOut(response.status, error, `/c/${slug}`);
+  const back = from === 'settings' ? '/you/settings' : `/c/${slug}`;
+  await leaveIfSignedOut(response.status, error, back);
   if (!response.ok) return fail(error);
   revalidatePath(`/c/${slug}`);
   return ok();

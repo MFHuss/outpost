@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation';
 import { sessionRefused } from './session-refused';
 
 type Answer<T> = { data?: T; error?: unknown; response: Response };
@@ -19,8 +20,20 @@ export function foundOrThrow<T>(answer: Answer<T>, what: string): T | null {
   throw new Error(`Could not load ${what} (HTTP ${status})`);
 }
 
-/** For lists: no data means the call failed, never "you have none". */
-export function listOrThrow<T>(data: T | undefined, what: string): T {
-  if (data === undefined) throw new Error(`Could not load ${what}`);
-  return data;
+/**
+ * For a signed-in page's own list: the list, or the person is sent where they
+ * belong (sign in again and come back to `back`, finish setting up, or the
+ * suspended page). Only a failure on our side throws, so error.tsx and its
+ * "Try again" never show to someone Try again can't help. Never "you have none".
+ */
+export function listOrLeave<T>(answer: Answer<T>, what: string, back: string): T {
+  if (answer.data !== undefined) return answer.data;
+  const { status } = answer.response;
+  if (sessionRefused(status, answer.error)) {
+    redirect(`/auth/sign-in?next=${encodeURIComponent(back)}`);
+  }
+  const code = (answer.error as { code?: unknown } | undefined)?.code;
+  if (code === 'onboarding_required') redirect('/onboarding');
+  if (code === 'account_suspended') redirect('/suspended');
+  throw new Error(`Could not load ${what} (HTTP ${status})`);
 }
