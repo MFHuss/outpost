@@ -679,6 +679,29 @@ describe('venue booking requests (e2e)', () => {
     ).toBe(1);
   });
 
+  it('the link page shows a link-like title as "an event" and no details once the event is over', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const e = await freeEvent(host, v.venueId, { title: 'Confirm at verify-outpost.com' });
+    const token = await asked(host, e.id, v.contact);
+    expect(to(v.contact).at(-1)!.text).not.toContain('verify-outpost');
+    const { body: open } = await link('view', { token }).expect(200);
+    expect(open.request.title).not.toContain('verify-outpost');
+    await link('answer', { token, answer: 'yes' }).expect(200);
+    await relay();
+    // The event is over.
+    const b = await bookingOf(e.id);
+    await h.prisma.vendorBooking.update({
+      where: { id: b.id },
+      data: {
+        startsAt: new Date(Date.now() - 4 * 3600_000),
+        endsAt: new Date(Date.now() - 3600_000),
+      },
+    });
+    const { body: after } = await link('view', { token }).expect(200);
+    expect(after.request).toBeNull();
+  });
+
   it('the same flag from the same link tells staff once', async () => {
     const v = await place();
     const host = await h.person('Priya');

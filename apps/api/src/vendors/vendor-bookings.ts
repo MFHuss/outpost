@@ -38,7 +38,7 @@ import {
   type LinkState,
 } from './booking-rules.js';
 import type { VenueNotice } from './connectors/types.js';
-import { requestText } from './request-text.js';
+import { requestText, shownTitle } from './request-text.js';
 import { VendorJobs } from './vendor-jobs.js';
 import { VendorLinks } from './vendor-links.js';
 
@@ -614,7 +614,9 @@ export class VendorBookings {
       if (state === 'open') state = 'expired';
       if (state === 'withdrawable') state = 'closed';
     }
-    const details = STATES_WITH_DETAILS.includes(state);
+    // Once the event is over the page keeps only the state: who came and the note
+    // are not the venue's to keep reading.
+    const details = STATES_WITH_DETAILS.includes(state) && now.getTime() < b.endsAt.getTime();
     const goNoGoAt = goNoGoFor(b.event);
     return {
       state,
@@ -623,7 +625,8 @@ export class VendorBookings {
       canWithdraw: state === 'withdrawable',
       request: details
         ? {
-            title: b.eventTitle,
+            // The same rule as the email: a title that looks like a link is "an event".
+            title: shownTitle(b.eventTitle),
             startsAt: b.startsAt.toISOString(),
             endsAt: b.endsAt.toISOString(),
             timezone: b.event.timezone,

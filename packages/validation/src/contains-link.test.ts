@@ -16,12 +16,25 @@ describe('containsLink', () => {
     }
   });
 
+  it('finds bare domains that mail apps turn into links', () => {
+    for (const s of [
+      'Confirm at verify-outpost.com',
+      'Book via VernsHall.CA today',
+      'calgary.events.co',
+    ]) {
+      expect(containsLink(s), s).toBe(true);
+    }
+  });
+
   it('leaves plain notes alone', () => {
     for (const s of [
       'We can bring our own games.',
       'Back room if free. 6:30 p.m. start',
       'Ask for Priya. Thanks!',
       'Board games and chili',
+      'Bowness Park, e.g. the north shelter',
+      'Bring snacks.Come early',
+      'Mon.Fri. 7 p.m.',
     ]) {
       expect(containsLink(s), s).toBe(false);
     }
