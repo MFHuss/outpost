@@ -38,7 +38,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ token:
     if (containsLink(submit.note)) return page('e=note_has_link');
   }
 
-  const api = publicApi();
+  const api = await publicApi();
   let result: { error?: unknown; response: Response };
   let done: VenueLinkDone;
   try {

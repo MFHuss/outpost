@@ -7,16 +7,24 @@ import { platformVisitorAddress, VISITOR_HEADER, visitorHeaderValue } from './vi
 
 /** API client for server components and server actions, signed in as the current user. */
 export async function serverApi() {
-  const { API_URL, APP_URL, API_TOKEN_USE, VISITOR_ADDRESS_SECRET, VISITOR_ADDRESS_ENV } = env();
+  const { API_URL, APP_URL, API_TOKEN_USE } = env();
   const token = bearerToken(await cookies(), APP_URL, API_TOKEN_USE);
   const client = createApiClient({
     baseUrl: API_URL,
     getToken: () => token,
     fetch: (input) => fetch(input, { cache: 'no-store' }),
   });
-  // Who the call is for, so the API's limits count this visitor (ADR 0058).
-  // Read per request, after cookies(): pages that call the API are never
-  // rendered at build time or shared between visitors.
+  return signVisitor(client);
+}
+
+/**
+ * Adds the signed visitor address to every call the client makes, so the API's
+ * limits and logs count this visitor rather than the web server (ADR 0058).
+ * Read per request: pages that call the API are never rendered at build time or
+ * shared between visitors. Every server-side client goes through this.
+ */
+export async function signVisitor<T extends ReturnType<typeof createApiClient>>(client: T) {
+  const { VISITOR_ADDRESS_SECRET, VISITOR_ADDRESS_ENV } = env();
   const key = { secret: VISITOR_ADDRESS_SECRET, environment: VISITOR_ADDRESS_ENV };
   const visitor = VISITOR_ADDRESS_SECRET ? platformVisitorAddress(await headers()) : undefined;
   if (visitor) {

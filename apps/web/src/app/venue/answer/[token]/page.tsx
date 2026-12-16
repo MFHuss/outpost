@@ -32,7 +32,7 @@ type Loaded =
 async function load(token: string): Promise<Loaded> {
   if (!VENUE_TOKEN.test(token)) return { kind: 'not_valid' };
   try {
-    const { data, response } = await publicApi().POST('/v1/venue-links/view', { body: { token } });
+    const { data, response } = await (await publicApi()).POST('/v1/venue-links/view', { body: { token } });
     if (data) return { kind: 'view', view: data };
     if (response.status === 429) return { kind: 'slow_down' };
     return response.status === 404 ? { kind: 'not_valid' } : { kind: 'failed' };
