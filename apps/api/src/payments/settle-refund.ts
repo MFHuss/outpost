@@ -21,20 +21,30 @@ export interface SettleRefundInput {
 }
 
 export const SETTLE_REFUND_USAGE =
-  'Usage: settle-refund <refund id> --paid-by <outpost|host> --reason "<how it was settled>"';
+  'Usage: settle-refund <refund id> --check-only\n' +
+  '       settle-refund <refund id> --paid-by <outpost|host> --reason "<how it was settled>"';
 
 /** The CLI's arguments, or null when they are not complete. */
-export function parseSettleRefundArgs(argv: string[]): SettleRefundInput | null {
+export function parseSettleRefundArgs(
+  argv: string[],
+): SettleRefundInput | { refundId: string; checkOnly: true } | null {
   try {
     const { values, positionals } = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: { 'paid-by': { type: 'string' }, reason: { type: 'string' } },
+      options: {
+        'paid-by': { type: 'string' },
+        reason: { type: 'string' },
+        'check-only': { type: 'boolean' },
+      },
     });
     const [refundId, ...rest] = positionals;
     const paidBy = values['paid-by'];
     const reason = values.reason?.trim();
     if (!refundId || rest.length || !/^[0-9a-f-]{36}$/i.test(refundId)) return null;
+    if (values['check-only']) {
+      return paidBy || reason ? null : { refundId, checkOnly: true };
+    }
     if ((paidBy !== 'outpost' && paidBy !== 'host') || !reason) return null;
     return { refundId, paidBy, reason };
   } catch {
@@ -51,16 +61,17 @@ export interface PendingLookup {
   refunds: Pick<Refunds, 'apply'>;
 }
 
+/** The provider had the refund; its answer was recorded instead. */
+export interface FoundOutcome {
+  outcome: 'found';
+  eventId: string;
+  status: string;
+  providerRefundId: string;
+  message: string;
+}
+
 export type SettleRefundOutcome =
-  | { outcome: 'settled'; eventId: string; amountCents: number }
-  | {
-      /** The provider had the refund; its answer was recorded instead. */
-      outcome: 'found';
-      eventId: string;
-      status: string;
-      providerRefundId: string;
-      message: string;
-    };
+  { outcome: 'settled'; eventId: string; amountCents: number } | FoundOutcome;
 
 /**
  * Why a `pending` refund may not be settled by hand yet, or null when the app
@@ -128,34 +139,10 @@ export async function settleRefundOutside(
   pending: PendingLookup | null = null,
 ): Promise<SettleRefundOutcome> {
   if (!reason.trim()) throw new SettleRefundError('A reason is required');
-  const before = await prisma.refund.findUnique({
-    where: { id: refundId },
-    include: { payment: { select: { providerPaymentIntentId: true, eventId: true } } },
-  });
+  const before = await readRefund(prisma, refundId);
   if (before?.status === 'pending') {
-    const why = await pendingNotGivenUp(prisma, before);
-    if (why) throw new SettleRefundError(`${why}. Nothing was settled.`);
-    if (!pending) {
-      throw new SettleRefundError(
-        'A pending refund is only settled after the payment provider is asked. Nothing was settled.',
-      );
-    }
-    const intent = before.payment.providerPaymentIntentId;
-    const found = intent ? await pending.provider.findRefund(intent, refundId) : null;
-    if (found) {
-      // The call landed and only its answer was lost: the answer takes the
-      // webhook's path, with its locks and its once-only ledger and notices.
-      // Nothing is settled by hand in the same run.
-      await pending.refunds.apply(refundId, found);
-      const now = await prisma.refund.findUniqueOrThrow({ where: { id: refundId } });
-      return {
-        outcome: 'found',
-        eventId: before.payment.eventId,
-        status: now.status,
-        providerRefundId: found.id,
-        message: foundMessage(found.id, now.status),
-      };
-    }
+    const found = await askProvider(prisma, before, pending);
+    if (found) return found;
   }
   const settled = await prisma.$transaction(async (tx) => {
     const ref = await tx.refund.findUnique({
@@ -225,12 +212,85 @@ export async function settleRefundOutside(
   return { outcome: 'settled', ...settled };
 }
 
+const readRefund = (prisma: Pick<PrismaClient, 'refund'>, refundId: string) =>
+  prisma.refund.findUnique({
+    where: { id: refundId },
+    include: { payment: { select: { providerPaymentIntentId: true, eventId: true } } },
+  });
+
+/**
+ * A pending refund: refuses while the app may still send it, then asks the
+ * provider. Found, its answer is recorded the way a webhook's is and returned;
+ * null when the provider has no record of it.
+ */
+async function askProvider(
+  prisma: Pick<PrismaClient, 'refund' | 'scheduledJob' | 'outboxMessage'>,
+  before: NonNullable<Awaited<ReturnType<typeof readRefund>>>,
+  pending: PendingLookup | null,
+): Promise<FoundOutcome | null> {
+  const why = await pendingNotGivenUp(prisma, before);
+  if (why) throw new SettleRefundError(`${why}. Nothing was settled.`);
+  if (!pending) {
+    throw new SettleRefundError(
+      'A pending refund is only settled after the payment provider is asked. Nothing was settled.',
+    );
+  }
+  const intent = before.payment.providerPaymentIntentId;
+  const found = intent ? await pending.provider.findRefund(intent, before.id) : null;
+  if (!found) return null;
+  // The call landed and only its answer was lost: the answer takes the
+  // webhook's path, with its locks and its once-only ledger and notices.
+  // Nothing is settled by hand in the same run.
+  await pending.refunds.apply(before.id, found);
+  const now = await prisma.refund.findUniqueOrThrow({ where: { id: before.id } });
+  return {
+    outcome: 'found',
+    eventId: before.payment.eventId,
+    status: now.status,
+    providerRefundId: found.id,
+    message: foundMessage(found.id, now.status),
+  };
+}
+
+/**
+ * The check without the record (`--check-only`), run BEFORE anyone pays the
+ * attendee by hand: the same refusals and the same provider lookup as
+ * `settleRefundOutside`, a found answer recorded the same way, but nothing is
+ * ever settled. `clear` means paying by hand is safe now; record it afterwards
+ * with a normal run, which checks again.
+ */
+export async function checkRefundOutside(
+  prisma: Pick<PrismaClient, 'refund' | 'scheduledJob' | 'outboxMessage'>,
+  refundId: string,
+  pending: PendingLookup | null = null,
+): Promise<FoundOutcome | { outcome: 'clear'; eventId: string; message: string }> {
+  const before = await readRefund(prisma, refundId);
+  if (!before) throw new SettleRefundError('No such refund');
+  if (before.status === 'pending') {
+    const found = await askProvider(prisma, before, pending);
+    if (found) return found;
+  } else if (before.status !== 'failed') {
+    throw new SettleRefundError(
+      `Only a failed refund, or a pending one the app gave up on, can be settled; this one is ${before.status}`,
+    );
+  }
+  return {
+    outcome: 'clear',
+    eventId: before.payment.eventId,
+    message:
+      before.status === 'pending'
+        ? 'The provider has no record of this refund, and the app no longer sends it. Pay the attendee by hand now, then record it: run this again with --paid-by and --reason, without --check-only. Nothing was settled.'
+        : 'This refund failed at the provider. Pay the attendee by hand now, then record it: run this again with --paid-by and --reason, without --check-only. Nothing was settled.',
+  };
+}
+
 /** What staff are told when the provider had the refund after all. */
 function foundMessage(providerRefundId: string, status: string): string {
   if (status === 'succeeded') {
     return (
       `The provider refunded this (${providerRefundId}). It is now recorded as refunded, ` +
-      'and the attendee is told. Nothing was settled by hand.'
+      'and the attendee is told. Nothing was settled by hand. If you already paid them ' +
+      'yourself, get that back.'
     );
   }
   if (status === 'failed') {
