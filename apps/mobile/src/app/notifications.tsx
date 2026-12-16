@@ -13,6 +13,7 @@ import { api } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { notificationPath, notificationText } from '@/lib/notification-text';
 import { keys, useMarkAllRead, useNotifications, useSocialAction } from '@/lib/queries';
+import { nextPageFailed, showsLoadError } from '@/lib/query-state';
 import { setBlocked } from '@/lib/social-api';
 import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 
@@ -55,7 +56,7 @@ export default function Inbox() {
       />
       {list.isPending ? (
         <CardSkeletons />
-      ) : list.isError ? (
+      ) : showsLoadError(list) ? (
         <ErrorState onRetry={() => void list.refetch()} />
       ) : items.length === 0 ? (
         <EmptyCard message={t('inbox.empty')} />
@@ -84,11 +85,16 @@ export default function Inbox() {
           ))}
         </View>
       )}
-      {list.hasNextPage && (
+      {list.hasNextPage && !showsLoadError(list) && (
         <View style={styles.more}>
+          {nextPageFailed(list) && (
+            <Text variant="small" tone="muted">
+              {t('common.moreFailed')}
+            </Text>
+          )}
           <Button
             tone="secondary"
-            label={t('explore.more')}
+            label={nextPageFailed(list) ? t('common.retry') : t('explore.more')}
             loading={list.isFetchingNextPage}
             onPress={() => void list.fetchNextPage()}
           />
@@ -144,5 +150,5 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, marginTop: 8, borderRadius: radius.pill },
   dotUnread: { backgroundColor: colors.accent },
   flex: { flex: 1, gap: space[1] },
-  more: { alignItems: 'center' },
+  more: { alignItems: 'center', gap: space[2] },
 });

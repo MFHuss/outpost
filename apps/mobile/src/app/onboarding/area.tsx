@@ -57,7 +57,13 @@ export default function AreaStep() {
             loading={pending}
             onPress={submit}
           />
-          <Button tone="quiet" label={t('onboarding.area.skip')} onPress={next} />
+          {/* Off while saving: a late answer would move the person on from wherever they went. */}
+          <Button
+            tone="quiet"
+            label={t('onboarding.area.skip')}
+            disabled={pending}
+            onPress={next}
+          />
         </View>
       }
     >

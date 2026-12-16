@@ -58,7 +58,13 @@ export default function InterestsStep() {
             disabled={selected.length === 0}
             onPress={submit}
           />
-          <Button tone="quiet" label={t('onboarding.interests.skip')} onPress={next} />
+          {/* Off while saving: a late answer would move the person on from wherever they went. */}
+          <Button
+            tone="quiet"
+            label={t('onboarding.interests.skip')}
+            disabled={pending}
+            onPress={next}
+          />
         </View>
       }
     >

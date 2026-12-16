@@ -196,6 +196,7 @@
   },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
+    "timeout": "Outpost didn't answer in time. If you were saving something, it may have gone through, so check before you try again.",
     "form": {
       "checkFields": "Some details need a fix before this can be saved. Each one says what to change."
     },
@@ -838,6 +839,8 @@
     "all": "Everything",
     "results_one": "{{count}} event",
     "results_other": "{{count}} events",
+    "resultsShowing_one": "Showing the first {{count}} event",
+    "resultsShowing_other": "Showing the first {{count}} events",
     "allEvents": "All events",
     "empty": "Nothing matches those filters yet.",
     "emptyCity": "Here's everything on. It's early days, and more gets added every week.",
@@ -889,6 +892,7 @@
     "venuePlaceholder": "Search for a park, cafe or community hall",
     "venueHelp": "Events with people you don't know yet meet somewhere public.",
     "venueEmpty": "No places match. Try the name of the park or building.",
+    "venueSearchFailed": "Couldn't search places just now. Check your connection and try again.",
     "privateToggle": "Hold it at a private address, like my home",
     "privateHelp": "People see only the neighbourhood. The street address goes to you and the people who are in, and is deleted if the event is cancelled.",
     "privateAddress": "Street address",
@@ -1146,6 +1150,7 @@
   },
   "common": {
     "retry": "Try again",
+    "moreFailed": "Couldn't load more.",
     "back": "Back",
     "loading": "Loading",
     "offline": "You're offline. We'll try again when you're back.",

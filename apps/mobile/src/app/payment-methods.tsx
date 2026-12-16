@@ -11,6 +11,7 @@ import { Screen } from '@/components/screen';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { errorKey } from '@/lib/api';
+import { showsLoadError } from '@/lib/query-state';
 import { useCardActions, useCardMode, useCards } from '@/lib/payments';
 import { colors, space } from '@/lib/theme';
 
@@ -35,7 +36,11 @@ export default function PaymentMethods() {
       <Text variant="title">{t('pay.methodsTitle')}</Text>
       {config.isPending || cards.isPending ? (
         <CardSkeletons count={1} />
-      ) : config.isError || cards.isError || !mode ? (
+      ) : showsLoadError(config) ||
+        showsLoadError(cards) ||
+        !config.data ||
+        !cards.data ||
+        !mode ? (
         <ErrorState
           onRetry={() => {
             void config.refetch();

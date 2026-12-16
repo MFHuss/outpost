@@ -1,0 +1,44 @@
+// Small rules for what a screen shows while its queries load, refetch or fail.
+
+/**
+ * Replace a screen with ErrorState only when nothing has loaded, or what it shows is
+ * gone. In TanStack Query 5 a failed background refetch sets isError and keeps the data,
+ * so checking isError alone throws away the page and anything half-typed on it.
+ */
+export function showsLoadError(
+  q: { isLoadingError: boolean; isError: boolean },
+  gone = false,
+): boolean {
+  return q.isLoadingError || (q.isError && gone);
+}
+
+/** A failed "Show more" keeps the list; the error and "Try again" sit by the button. */
+export function nextPageFailed(q: {
+  isFetchNextPageError: boolean;
+  isFetchingNextPage: boolean;
+}): boolean {
+  return q.isFetchNextPageError && !q.isFetchingNextPage;
+}
+
+/**
+ * The results line under Explore's filters. A total only when every page is loaded;
+ * while more remain it says how many are showing, so it never claims a false total.
+ */
+export function resultsLine(
+  loaded: number,
+  hasNextPage: boolean,
+): { key: 'explore.results' | 'explore.resultsShowing'; count: number } {
+  return { key: hasNextPage ? 'explore.resultsShowing' : 'explore.results', count: loaded };
+}
+
+/** The note under the venue field: a failed search is not "no places match". */
+export function venueSearchNote(s: {
+  searching: boolean;
+  loading: boolean;
+  failed: boolean;
+  count: number;
+}): 'create.venueSearchFailed' | 'create.venueEmpty' | null {
+  if (!s.searching || s.loading) return null;
+  if (s.failed) return 'create.venueSearchFailed';
+  return s.count === 0 ? 'create.venueEmpty' : null;
+}

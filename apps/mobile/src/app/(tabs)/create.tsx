@@ -17,6 +17,8 @@ import { TextField } from '@/components/text-field';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { api, ApiRequestError, errorKey, unwrap } from '@/lib/api';
 import { config } from '@/lib/config';
+import { RequestTimeoutError } from '@/lib/fetch-timeout';
+import { venueSearchNote } from '@/lib/query-state';
 import {
   DURATIONS,
   REFUND_POLICIES,
@@ -159,13 +161,16 @@ export default function Create() {
       // never create a second event. As the web does, a failed publish sends the host to the
       // draft with the reason (here the manage screen, which has no publish: that is on the web).
       let publishError: string | null = null;
+      // No answer in time: it may have published, so claim neither; manage shows the real status.
+      let publishUnknown = false;
       if (intent === 'publish') {
         try {
           await unwrap(
             api.POST('/v1/events/{id}/publish', { params: { path: { id: created.id } } }),
           );
         } catch (e) {
-          publishError = (e instanceof ApiRequestError && e.code) || 'unknown';
+          if (e instanceof RequestTimeoutError) publishUnknown = true;
+          else publishError = (e instanceof ApiRequestError && e.code) || 'unknown';
         }
       }
       await refreshEventChanged(qc);
@@ -180,11 +185,13 @@ export default function Create() {
         pathname: '/e/[slug]/manage',
         params: {
           slug: created.slug,
-          ...(publishError
-            ? { error: publishError }
-            : intent === 'publish'
-              ? { published: '1' }
-              : { saved: 'draft' }),
+          ...(publishUnknown
+            ? {}
+            : publishError
+              ? { error: publishError }
+              : intent === 'publish'
+                ? { published: '1' }
+                : { saved: 'draft' }),
         },
       });
     } catch (e) {
@@ -570,7 +577,10 @@ function VenueSearch({
   const [results, setResults] = useState<Schemas['PlaceCandidateDto'][]>([]);
   const [loading, setLoading] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [pickError, setPickError] = useState<string | null>(null);
   const searching = query.trim().length >= 2 && query !== venue?.name;
+  const note = venueSearchNote({ searching, loading, failed, count: results.length });
 
   useEffect(() => {
     if (!searching) return;
@@ -581,9 +591,15 @@ function VenueSearch({
         const found = await unwrap(
           api.GET('/v1/venues/search', { params: { query: { q: query.trim() } } }),
         );
-        if (!cancelled) setResults(found);
+        if (!cancelled) {
+          setResults(found);
+          setFailed(false);
+        }
       } catch {
-        if (!cancelled) setResults([]);
+        if (!cancelled) {
+          setResults([]);
+          setFailed(true);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -591,15 +607,20 @@ function VenueSearch({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      // A search cut short never gets to clear its own spinner.
+      setLoading(false);
     };
   }, [query, searching]);
 
   async function pick(placeId: string, name: string) {
     setPicking(true);
+    setPickError(null);
     try {
       const v = await unwrap(api.POST('/v1/venues', { body: { placeId } }));
       setQuery(v.name || name);
       onPick(v);
+    } catch (e) {
+      setPickError(tDynamic(errorKey(e)));
     } finally {
       setPicking(false);
     }
@@ -628,11 +649,12 @@ function VenueSearch({
         </View>
       )}
       {(loading || picking) && <ActivityIndicator color={colors.accent} />}
-      {searching && !loading && results.length === 0 && (
+      {note && (
         <Text variant="small" tone="muted">
-          {t('create.venueEmpty')}
+          {t(note)}
         </Text>
       )}
+      <Notice tone="danger" message={pickError} />
       {searching && results.length > 0 && (
         <View style={styles.results}>
           {results.map((r) => (
