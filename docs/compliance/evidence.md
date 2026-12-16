@@ -36,7 +36,7 @@ The bundle is encrypted to `EVIDENCE_AGE_RECIPIENT`. To read one: `age -d -i <pr
 |---|---|---|---|
 | Access review, signed | [runbooks/access-review.md](runbooks/access-review.md) | Quarterly | In the runbook |
 | Review of merged changes (compensates for no second approver) | Same runbook, step 5 | Monthly, with the evidence bundle | In the runbook |
-| Restore drill data check | [runbooks/restore-drill.md](runbooks/restore-drill.md) | Quarterly until SOC-APP-10 | In the runbook |
+| Restore drill data check | [runbooks/restore-drill.md](runbooks/restore-drill.md) | Each drill (scripted, SOC-APP-10) | In the drill report |
 | Incident and breach records | [runbooks/breach-notification.md](runbooks/breach-notification.md#breach-record) | Each incident; kept 24 months at least | In the runbook |
 | Risk register review | [risk-register.md](risk-register.md) | Yearly and on major change | The register itself (git history) |
 | Policy approvals and reviews | [policies/README.md](policies/README.md) | Yearly | The index table (git history) |

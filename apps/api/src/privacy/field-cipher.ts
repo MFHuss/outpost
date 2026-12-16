@@ -47,6 +47,9 @@ export class KmsFieldCipher implements FieldCipher {
   }
 }
 
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+
 /** AES-256-GCM with a key from the environment. Developer machines only. */
 export class LocalFieldCipher implements FieldCipher {
   private readonly key: Buffer;
@@ -60,8 +63,8 @@ export class LocalFieldCipher implements FieldCipher {
   }
 
   async encrypt(plaintext: string, context: Record<string, string>): Promise<string> {
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', this.key, iv);
+    const iv = randomBytes(IV_BYTES);
+    const cipher = createCipheriv('aes-256-gcm', this.key, iv, { authTagLength: TAG_BYTES });
     cipher.setAAD(this.aad(context));
     const body = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
     return `local:${Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64')}`;
@@ -69,10 +72,18 @@ export class LocalFieldCipher implements FieldCipher {
 
   async decrypt(ciphertext: string, context: Record<string, string>): Promise<string> {
     const raw = Buffer.from(ciphertext.replace(/^local:/, ''), 'base64');
-    const decipher = createDecipheriv('aes-256-gcm', this.key, raw.subarray(0, 12));
+    // 12-byte IV + 16-byte tag. A shorter input would hand GCM a short tag,
+    // which it accepts unless the tag length is pinned (SOC-APP-11).
+    if (raw.length < IV_BYTES + TAG_BYTES) throw new Error('Ciphertext is too short');
+    const decipher = createDecipheriv('aes-256-gcm', this.key, raw.subarray(0, IV_BYTES), {
+      authTagLength: TAG_BYTES,
+    });
     decipher.setAAD(this.aad(context));
-    decipher.setAuthTag(raw.subarray(12, 28));
-    return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
+    decipher.setAuthTag(raw.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
+    return Buffer.concat([
+      decipher.update(raw.subarray(IV_BYTES + TAG_BYTES)),
+      decipher.final(),
+    ]).toString('utf8');
   }
 }
 
