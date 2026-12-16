@@ -10,7 +10,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type { ParticipationResultDto } from './dto.js';
-import { openInviteWhere, stricterVisibility } from './event-view.js';
+import { isOnList, standingInvite, stricterVisibility } from './event-view.js';
 
 interface LockedEvent {
   id: string;
@@ -111,15 +111,13 @@ export class ParticipationService {
       if (existing?.status === 'declined') {
         throw new ConflictException({ code: 'request_declined' });
       }
-      // A friend's invite opens an invite-link event too (social-model.md).
-      const invite = await tx.eventInvite.findFirst({
-        where: openInviteWhere(eventId, user.id),
-        orderBy: { createdAt: 'asc' },
-      });
-      // A request made while the event needed approval is not an invite.
+      // A friend's invite opens an invite-link event too (social-model.md). The
+      // same rule as hasOpenInvite on the page; this form also gives the inviter.
+      const invite = await standingInvite(tx, eventId, user.id);
+      // Same on-list rule as the page: a request, or a spot given up, is not an invite.
       if (
         event.visibility === 'invite_link' &&
-        (!existing || pending) &&
+        !isOnList(existing) &&
         !invite &&
         (!input.invite || input.invite !== event.invite_link_token)
       ) {

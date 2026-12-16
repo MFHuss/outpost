@@ -37,8 +37,9 @@ import {
   canSeeChatLink,
   chatLinkSetter,
   canSeeLocation,
+  hasOpenInvite,
   isManager,
-  openInviteWhere,
+  isOnList,
   repeatFromRrule,
   rruleFor,
   summaryInclude,
@@ -569,9 +570,9 @@ export class EventsService {
     if (
       event.visibility === 'invite_link' &&
       !manager &&
-      !own &&
+      !isOnList(own) &&
       (!invite || invite !== event.inviteLinkToken) &&
-      !(user && (await this.prisma.eventInvite.count({ where: openInviteWhere(id, user.id) })))
+      !(user && (await hasOpenInvite(this.prisma, id, user.id)))
     ) {
       throw new NotFoundException({ code: 'event_not_found' });
     }
@@ -979,6 +980,11 @@ export class EventsService {
       orderBy: { startsAt: 'asc' },
     });
     for (const e of upcoming) {
+      // Locked here before the edit; a date cancelled since the list was read
+      // is left alone rather than failing the whole series edit.
+      const [locked] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status FROM events WHERE id = ${e.id}::uuid FOR UPDATE`;
+      if (!locked || !['open', 'confirmed'].includes(locked.status)) continue;
       let startsAt: string | undefined;
       if (input.startTime) {
         const [h, m] = input.startTime.split(':').map(Number) as [number, number];

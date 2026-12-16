@@ -1,6 +1,7 @@
 import { toZonedIso } from '@outpost/validation';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { MediaUrls } from '../media/media.js';
+import type { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { personSelect, toPerson, type PersonDto } from '../social/person.js';
 import { toTagDto } from '../taxonomy/taxonomy.js';
 import type { EventSummaryDto, ViewerDto, ViewerParticipationStatus } from './dto.js';
@@ -53,17 +54,96 @@ export function viewerFor(
 }
 
 /**
- * An in-app invite that still stands opens an invite-link event for the person
- * invited, as the link does: they may open the page and join (social-model.md,
- * "Inviting friends"). A dismissed invite does not. The page (and its calendar
- * file) and join() both use this, so the two can't disagree.
+ * Who may open an invite-link event without the link or an invite: someone on
+ * its list, meaning they hold a spot, wait for one, or were there. A request,
+ * a decline, or a spot they gave up doesn't count, so asking to join before the
+ * host made the event invite-only opens nothing. People keep their own history:
+ * an event they went to stays readable after it ends or is cancelled, since
+ * those rows stay `going` or become `attended`. The page, its calendar file and
+ * join() all use this.
  */
+const ON_LIST_STATUSES: readonly string[] = ['going', 'waitlisted', 'attended'];
+
+export function isOnList(own: { status: string } | null | undefined): boolean {
+  return !!own && ON_LIST_STATUSES.includes(own.status);
+}
+
+/** The invite rows that can open an event: sent or accepted, never dismissed. */
 export function openInviteWhere(eventId: string, userId: string) {
   return {
     eventId,
     toUserId: userId,
     status: { in: ['sent', 'accepted'] },
   } satisfies Prisma.EventInviteWhereInput;
+}
+
+/**
+ * The earliest in-app invite that still opens an invite-link event for this
+ * person, as the link does (social-model.md, "Inviting friends"). It counts only
+ * while its sender could still send it: an active account, no block either way
+ * with the host, and still the host, a co-host, or going while the host lets
+ * guests invite. Turning guest invites off stops guests' invites opening the
+ * event. The schema has no relations from invites or blocks to users, so the
+ * sender checks are separate reads (only for people who have an invite).
+ */
+export async function standingInvite(
+  client: Tx | PrismaService,
+  eventId: string,
+  userId: string,
+): Promise<{ fromUserId: string } | null> {
+  const invites = await client.eventInvite.findMany({
+    where: openInviteWhere(eventId, userId),
+    orderBy: { createdAt: 'asc' },
+    select: { fromUserId: true },
+  });
+  if (!invites.length) return null;
+  const event = await client.event.findUnique({
+    where: { id: eventId },
+    select: { hostUserId: true, guestsCanInvite: true, cohosts: { select: { userId: true } } },
+  });
+  if (!event) return null;
+  const host = event.hostUserId;
+  const senders = [...new Set(invites.map((i) => i.fromUserId))];
+  const [active, blocks, going] = await Promise.all([
+    client.user.findMany({
+      where: { id: { in: senders }, status: 'active' },
+      select: { id: true },
+    }),
+    client.block.findMany({
+      where: {
+        OR: [
+          { blockerId: host, blockedId: { in: senders } },
+          { blockedId: host, blockerId: { in: senders } },
+        ],
+      },
+    }),
+    event.guestsCanInvite
+      ? client.participation.findMany({
+          where: { eventId, userId: { in: senders }, status: 'going' },
+          select: { userId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const activeIds = new Set(active.map((u) => u.id));
+  const blockedIds = new Set(blocks.flatMap((b) => [b.blockerId, b.blockedId]));
+  const goingIds = new Set(going.map((p) => p.userId));
+  return (
+    invites.find(
+      ({ fromUserId: from }) =>
+        activeIds.has(from) &&
+        !(from !== host && blockedIds.has(from)) &&
+        (isManager(event, from) || goingIds.has(from)),
+    ) ?? null
+  );
+}
+
+/** Whether an in-app invite still opens the event for this person (see standingInvite). */
+export async function hasOpenInvite(
+  client: Tx | PrismaService,
+  eventId: string,
+  userId: string,
+): Promise<boolean> {
+  return (await standingInvite(client, eventId, userId)) !== null;
 }
 
 const VISIBILITY_ORDER = ['quiet', 'friends', 'public'] as const;

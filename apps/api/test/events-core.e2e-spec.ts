@@ -191,6 +191,123 @@ describe('Events core (e2e)', () => {
     await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(jo.auth).expect(404);
   });
 
+  it("counts a guest's invite only while the guest could still send it", async () => {
+    const host = await person('Priya');
+    const maya = await person('Maya');
+    const jo = await person('Jo');
+    await befriend(maya, jo);
+    const e = await published(host.auth, { visibility: 'invite_link', guestsCanInvite: true });
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(maya.auth)
+      .send({ invite: e.inviteLinkToken })
+      .expect(200);
+    await request(server())
+      .post(`/v1/events/${e.id}/invites`)
+      .set(maya.auth)
+      .send({ usernames: [jo.username] })
+      .expect(200);
+    const page = (status: number) =>
+      request(server()).get(`/v1/events/by-slug/${e.slug}`).set(jo.auth).expect(status);
+    await page(200);
+
+    // The host turns guest invites off.
+    const guests = (on: boolean) =>
+      request(server())
+        .patch(`/v1/events/${e.id}`)
+        .set(host.auth)
+        .send({ guestsCanInvite: on })
+        .expect(200);
+    await guests(false);
+    await page(404);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(jo.auth)
+      .send({})
+      .expect(403);
+    await guests(true);
+    await page(200);
+
+    // The guest's account is suspended.
+    await prisma.user.update({ where: { id: maya.id }, data: { status: 'suspended' } });
+    await page(404);
+    await prisma.user.update({ where: { id: maya.id }, data: { status: 'active' } });
+    await page(200);
+
+    // A block either way between the guest and the host.
+    for (const [blockerId, blockedId] of [
+      [host.id, maya.id],
+      [maya.id, host.id],
+    ] as const) {
+      await prisma.block.create({ data: { blockerId, blockedId } });
+      await page(404);
+      await prisma.block.delete({ where: { blockerId_blockedId: { blockerId, blockedId } } });
+      await page(200);
+    }
+
+    // The guest gives up their spot.
+    await request(server()).delete(`/v1/events/${e.id}/participation`).set(maya.auth).expect(200);
+    await page(404);
+  });
+
+  it('opens an invite-only event to people on its list only, the same for the page and joining', async () => {
+    const host = await person('Kai');
+    const asker = await person('Asker');
+    const withdrew = await person('Withdrew');
+    const e = await published(host.auth, { visibility: 'approval' });
+    for (const p of [asker, withdrew]) {
+      await request(server())
+        .post(`/v1/events/${e.id}/participation`)
+        .set(p.auth)
+        .send({})
+        .expect(200);
+    }
+    await request(server())
+      .delete(`/v1/events/${e.id}/participation`)
+      .set(withdrew.auth)
+      .expect(200);
+    await request(server())
+      .patch(`/v1/events/${e.id}`)
+      .set(host.auth)
+      .send({ visibility: 'invite_link' })
+      .expect(200);
+    // A pending request and a withdrawn one both count as not on the list.
+    for (const p of [asker, withdrew]) {
+      await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(p.auth).expect(404);
+      await request(server())
+        .get(`/v1/events/by-slug/${e.slug}/calendar.ics`)
+        .set(p.auth)
+        .expect(404);
+      await request(server())
+        .post(`/v1/events/${e.id}/participation`)
+        .set(p.auth)
+        .send({})
+        .expect(403);
+    }
+
+    // People who went keep their own history: a cancelled or finished event stays readable.
+    const going = await person('Going');
+    const went = await person('Went');
+    const cancelled = await published(host.auth, { visibility: 'invite_link' });
+    const finished = await published(host.auth, { visibility: 'invite_link' });
+    await request(server())
+      .post(`/v1/events/${cancelled.id}/participation`)
+      .set(going.auth)
+      .send({ invite: cancelled.inviteLinkToken })
+      .expect(200);
+    await request(server())
+      .post(`/v1/events/${cancelled.id}/cancel`)
+      .set(host.auth)
+      .send({})
+      .expect(200);
+    await request(server()).get(`/v1/events/by-slug/${cancelled.slug}`).set(going.auth).expect(200);
+    await prisma.participation.create({
+      data: { eventId: finished.id, userId: went.id, status: 'attended' },
+    });
+    await prisma.event.update({ where: { id: finished.id }, data: { status: 'completed' } });
+    await request(server()).get(`/v1/events/by-slug/${finished.slug}`).set(went.auth).expect(200);
+  });
+
   // -------------------------------------------------------------------------
   // What later dates of a series inherit
   // -------------------------------------------------------------------------
@@ -297,6 +414,45 @@ describe('Events core (e2e)', () => {
     expect(after.every((d) => d.maxSpots === 20 && d.title === 'Bowness run')).toBe(true);
     const series = await prisma.eventSeries.findUniqueOrThrow({ where: { id: first.seriesId! } });
     expect(series.template).toMatchObject({ maxSpots: 20, title: 'Bowness run' });
+  });
+
+  it('skips a date cancelled while a series edit waits for it', async () => {
+    const host = await person('Omar');
+    const first = await published(host.auth, { repeat: 'weekly', title: 'Nose Hill walk' });
+    await relay();
+    const dates = await prisma.event.findMany({
+      where: { seriesId: first.seriesId! },
+      orderBy: { startsAt: 'asc' },
+    });
+    const target = dates[1]!;
+    // Hold the date's lock and cancel it, while the edit reads the list and waits.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const cancel = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM events WHERE id = ${target.id}::uuid FOR UPDATE`;
+        await tx.event.update({ where: { id: target.id }, data: { status: 'cancelled_by_host' } });
+        locked();
+        await held;
+      },
+      { timeout: 20_000 },
+    );
+    await isLocked;
+    const edit = request(server())
+      .patch(`/v1/series/${first.seriesId}`)
+      .set(host.auth)
+      .send({ title: 'Nose Hill evening walk' })
+      .then((r) => r);
+    await new Promise((r) => setTimeout(r, 1500));
+    release();
+    await cancel;
+    expect((await edit).status).toBe(200);
+    const after = await prisma.event.findMany({ where: { seriesId: first.seriesId! } });
+    for (const d of after) {
+      expect(d.title).toBe(d.id === target.id ? 'Nose Hill walk' : 'Nose Hill evening walk');
+    }
   });
 
   it('refuses to publish a community draft once the host no longer hosts the community', async () => {
