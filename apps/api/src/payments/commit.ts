@@ -9,7 +9,7 @@ import { PinoLogger } from 'nestjs-pino';
 import type { PaymentState, User } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
-import { isOver, PaymentEngine } from './engine.js';
+import { fromWaitlist, isOver, PaymentEngine } from './engine.js';
 import { keptServiceFees, Refunds } from './refunds.js';
 import { holdWindowOpen } from './timeline.js';
 import { Waitlist } from './waitlist.js';
@@ -90,8 +90,16 @@ export class PaidCommit {
     }
     const amountCents = await this.joinPrice(tx, event, existing?.id);
 
+    // Anyone without an offer: offers that ran out end now and their spots go
+    // to the next in line first (perhaps this person), so a join never takes a
+    // spot someone on the waitlist is owed, whether or not the expiry job ran.
+    let mine = existing;
+    if (!this.waitlist.hasOffer(mine)) {
+      await this.waitlist.spotOpened(tx, event.id);
+      mine = existing && (await tx.participation.findUnique({ where: { id: existing.id } }));
+    }
     // Offers still open hold a spot each; the person holding one may take it.
-    const offer = this.waitlist.hasOffer(existing);
+    const offer = this.waitlist.hasOffer(mine);
     const held = await this.waitlist.openOffers(tx, event.id, existing?.id);
     if (!offer && event.committed_count + held >= event.max_spots) {
       if (existing?.status === 'waitlisted') {
@@ -140,8 +148,10 @@ export class PaidCommit {
       },
     });
     if (!chargeNow && !holdNow) return { paid: true, status: 'going', paymentState: 'committed' };
+    // A charge for an offered spot refills a leaver's (`Refunds.refilled`).
     const payment = await this.engine.newPayment(tx, p, chargeNow ? 'automatic' : 'manual', {
       onSession: true,
+      fromWaitlist: offer,
     });
     return { paid: true, status: 'going', paymentState: 'hold_pending', placeNow: payment.id };
   }
@@ -254,7 +264,12 @@ export class PaidCommit {
         data: { paymentMethodId: card.id, paymentState: 'hold_pending' },
       });
       const mode = part.event.status === 'confirmed' ? 'automatic' : 'manual';
-      return (await this.engine.newPayment(tx, updated, mode, { onSession: true })).id;
+      // A new card for an offered spot still pays for that spot.
+      const failed = await this.engine.currentPayment(tx, part.id);
+      const offered = !!failed && fromWaitlist(failed);
+      return (
+        await this.engine.newPayment(tx, updated, mode, { onSession: true, fromWaitlist: offered })
+      ).id;
     });
     const payment = await this.engine.executeOnSession(paymentId);
     if (payment?.status === 'failed') {

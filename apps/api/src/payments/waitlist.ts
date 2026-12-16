@@ -40,9 +40,35 @@ export class Waitlist {
     });
   }
 
-  /** True when this participation holds an offer that hasn't run out. */
+  /**
+   * True when this participation was offered a spot and the offer has not been
+   * ended. One that ran out a moment ago still counts until something under the
+   * event's lock ends it (`endRunOutOffers`, or its expiry job): nobody else was
+   * given that spot in between, so taking it is taking the spot from the waitlist.
+   */
   hasOffer(p: Pick<Participation, 'status' | 'offerExpiresAt'> | null) {
-    return !!p && p.status === 'waitlisted' && !!p.offerExpiresAt && p.offerExpiresAt > new Date();
+    return !!p && p.status === 'waitlisted' && !!p.offerExpiresAt;
+  }
+
+  /**
+   * Ends the offers that ran out but whose expiry job has not run, as the job
+   * would: those people leave the list and are told. The caller holds the
+   * event's lock and offers the spots on (`spotOpened`). Returns how many.
+   */
+  private async endRunOutOffers(tx: Tx, eventId: string) {
+    const ran = await tx.participation.findMany({
+      where: { eventId, status: 'waitlisted', offerExpiresAt: { lte: new Date() } },
+      select: { id: true },
+    });
+    for (const p of ran) {
+      await tx.participation.update({
+        where: { id: p.id },
+        data: { status: 'cancelled', cancelledAt: new Date(), waitlistPosition: null },
+      });
+      await this.jobs.cancel(tx, 'pay_offer_expiry', p.id);
+      await this.engine.notice(tx, p.id, 'waitlist_offer_expired');
+    }
+    return ran.length;
   }
 
   /** Joins the end of the waitlist, in the join transaction (event row locked). */
@@ -114,6 +140,8 @@ export class Waitlist {
       { status: string; starts_at: Date; committed_count: number; max_spots: number }[]
     >`SELECT status, starts_at, committed_count, max_spots FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
     if (!event || !['open', 'confirmed'].includes(event.status)) return;
+    // Decided from what is true now, whether or not their expiry jobs have run.
+    await this.endRunOutOffers(tx, eventId);
     const now = Date.now();
     const expires = Math.min(now + OFFER_MS, event.starts_at.getTime() - OFFER_CUTOFF_MS);
     if (expires - now < MIN_OFFER_MS) return;
