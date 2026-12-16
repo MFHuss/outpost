@@ -134,6 +134,8 @@ export default async function NotificationsPage({
                 />
                 <span className="flex flex-col gap-0.5">
                   <span className={n.read ? 'text-text' : 'font-semibold text-text'}>
+                    {/* The dot and the weight are visual only. */}
+                    {!n.read && <span className="sr-only">{t('inbox.unread')} </span>}
                     {text(n)}
                   </span>
                   <span className="text-sm text-text-muted">{shortDateTime(n.createdAt)}</span>

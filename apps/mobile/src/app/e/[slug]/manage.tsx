@@ -104,6 +104,11 @@ export default function Manage() {
   const notice =
     published === '1' ? t('create.published') : saved === 'draft' ? t('create.draftSaved') : null;
   const failed = safeErrorCode(errorParam);
+  // Once it's over the list is who went: on a paid event, the people who paid (OQ-21).
+  const ended =
+    detail.status === 'completed' ||
+    detail.status === 'paid_out' ||
+    (isLive(detail.status) && new Date(detail.endsAt) <= new Date());
   const status = goNoGoLine({ status: detail.status, price: detail.price, spots: detail.spots });
   const rows = webRows(detail, requests.length)
     .map((row) => ({ row, url: webRowUrl(row.kind, config.webUrl, slug) }))
@@ -154,9 +159,9 @@ export default function Manage() {
           {!isLive(detail.status) && status && <Text variant="small">{say(status)}</Text>}
 
           <View style={styles.block}>
-            <SectionTitle>{`${t('manage.going')} (${attendees.length})`}</SectionTitle>
+            <SectionTitle>{`${t(ended ? 'manage.went' : 'manage.going')} (${attendees.length})`}</SectionTitle>
             {attendees.length === 0 ? (
-              <Text tone="muted">{t('manage.noOneYet')}</Text>
+              <Text tone="muted">{t(ended ? 'manage.nobodyWent' : 'manage.noOneYet')}</Text>
             ) : (
               attendees.map((a) => (
                 <View key={a.participationId} style={styles.person}>

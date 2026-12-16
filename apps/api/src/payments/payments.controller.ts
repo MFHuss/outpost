@@ -27,7 +27,7 @@ import type { User } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CardsService, type CardView } from './cards.js';
 import { PaidCommit } from './commit.js';
-import { PaymentEngine } from './engine.js';
+import { isOver, PaymentEngine } from './engine.js';
 import { PaidEvents } from './paid-events.js';
 import { Refunds } from './refunds.js';
 import { FakePaymentProvider } from './provider/fake.js';
@@ -218,18 +218,24 @@ export class PaymentsController {
         payments: { orderBy: { attempt: 'desc' }, include: { refunds: true } },
       },
     });
+    const event = await this.prisma.event.findUnique({
+      where: { id: eventId },
+      select: { allInPriceCents: true, priceCents: true, status: true },
+    });
+    // A spot still `going` once the event is over had no captured payment when
+    // it ended (OQ-21). It is no longer a spot to show or act on, as `attended`
+    // isn't: the panel reads it as over, never as "you're in".
+    const over = !!event && isOver(event);
     const status =
-      part && ['going', 'waitlisted', 'cancelled'].includes(part.status)
+      part &&
+      ['going', 'waitlisted', 'cancelled'].includes(part.status) &&
+      !(over && part.status === 'going')
         ? (part.status as 'going' | 'waitlisted' | 'cancelled')
         : 'none';
     const refunds = part?.payments.flatMap((p) => p.refunds) ?? [];
     const sum = (rs: typeof refunds) => rs.reduce((s, r) => s + r.amountCents, 0);
     const captured = part?.payments.filter((p) => p.status === 'captured') ?? [];
     const refundedCents = sum(refunds.filter((r) => r.status === 'succeeded'));
-    const event = await this.prisma.event.findUnique({
-      where: { id: eventId },
-      select: { allInPriceCents: true, priceCents: true },
-    });
     const joinPriceCents = event
       ? await this.paid.joinPrice(
           this.prisma,
@@ -238,7 +244,7 @@ export class PaymentsController {
         )
       : 0;
     let action: PaymentActionDto | undefined;
-    if (part?.status === 'going' && part.payments[0]?.status === 'requires_action') {
+    if (status === 'going' && part?.payments[0]?.status === 'requires_action') {
       const outcome = await this.paid.outcome(part.id);
       if ('action' in outcome) action = outcome.action;
     }
@@ -266,8 +272,10 @@ export class PaymentsController {
   async cancelPreview(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) eventId: string) {
     const part = await this.prisma.participation.findUnique({
       where: { eventId_userId: { eventId, userId: user.id } },
+      include: { event: { select: { status: true } } },
     });
-    if (!part || part.status !== 'going' || !part.paymentState) {
+    // Over: nothing left to cancel (a spot still `going` then is settled after it).
+    if (!part || part.status !== 'going' || !part.paymentState || isOver(part.event)) {
       throw new NotFoundException({ code: 'not_participating' });
     }
     return this.refunds.preview(part.id);

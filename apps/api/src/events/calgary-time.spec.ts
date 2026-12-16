@@ -76,7 +76,7 @@ describe('Calgary time', () => {
         coverMedia: null,
         seriesId: null,
       } as unknown as SummaryEvent,
-      { role: 'none', participationStatus: null },
+      { role: 'none', participationStatus: null, wasThere: false },
       { urls: { url: () => null } as never },
     );
     expect(summary.startsAt).toBe('2026-12-04T00:30:00.000Z');
