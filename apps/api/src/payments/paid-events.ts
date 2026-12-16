@@ -81,7 +81,15 @@ export class PaidEvents {
     if (touchesTerms && (paid || (input.priceCents ?? 0) > 0)) {
       throw new ConflictException({ code: 'paid_terms_locked' });
     }
-    if (paid && input.startsAt) throw new ConflictException({ code: 'paid_terms_locked' });
+    // The edit form sends the start with every save; only a moved start is refused.
+    if (
+      paid &&
+      input.startsAt &&
+      Math.floor(new Date(input.startsAt).getTime() / 60_000) !==
+        Math.floor(event.startsAt.getTime() / 60_000)
+    ) {
+      throw new ConflictException({ code: 'paid_terms_locked' });
+    }
     if (paid && input.visibility === 'approval') {
       throw new BadRequestException({ code: 'paid_no_approval' });
     }
