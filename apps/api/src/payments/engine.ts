@@ -100,6 +100,12 @@ export const HOLD_RETRY_RUN_MS = HOLD_RETRY_MS;
 export const UNPLACED_RECHECK_MS = 24 * 3600_000;
 /** When that second lookup is tried again if the provider does not answer it. */
 const RECHECK_RETRY_MS = 3600_000;
+/**
+ * A check still open this long after the payment was cancelled (its lookup was
+ * due a day earlier) is handed to a person: the provider has not answered for
+ * a day, or the run died (`overdueChecks`, `payment_check_overdue`).
+ */
+export const CHECK_OVERDUE_MS = UNPLACED_RECHECK_MS + 24 * 3600_000;
 
 /**
  * `pay_cancel_retry` looks this many times (about an hour at 2 minutes a look,
@@ -566,11 +572,24 @@ export class PaymentEngine {
         p.idempotencyKey,
       );
     } catch (error) {
-      // The provider answered "no" (a removed card, say): a failed payment, not a crash.
-      // Anything else, an idempotency conflict included (`ProviderUnknownOutcome`:
+      // The bank said "no" (`declined`): a failed payment, not a crash. A card
+      // decline usually comes back as a failed payment, not an error (the
+      // providers' `createPayment`). Anything else, an idempotency conflict included (`ProviderUnknownOutcome`:
       // another copy of this message may be placing the hold right now), is
       // thrown so the queue retries under the same key.
       if (!(error instanceof ProviderError)) throw error;
+      if (!error.declined) {
+        // Refused, but not by the bank: a request the provider calls invalid (a
+        // test key with a live one, an object missing on our side). Not their
+        // card, so nobody is told to fix it: a person looks (payments-alarms.md),
+        // and it is left unanswered, so it is tried again and, if it never goes
+        // through, the spot goes as a problem on our side (`hold_unplaced`).
+        this.logger.error(
+          { err: error, paymentId: p.id, code: error.code },
+          'payment_request_invalid',
+        );
+        throw error;
+      }
       result = { id: '', status: 'failed', amountCents: p.amountCents, failureCode: error.code };
     }
     return this.apply(p.id, result, opts);
@@ -772,6 +791,51 @@ export class PaymentEngine {
       // Ended: still cancelled (nothing taken), or settled by `apply`.
       await this.answerCheck(tx, locked.participationId);
     });
+  }
+
+  /**
+   * Checks (`pay_place_recheck`) still open `CHECK_OVERDUE_MS` after their
+   * payment was cancelled: booked again because the provider did not answer,
+   * or handed to the queue by a run that died (marked `done`, nothing booked
+   * after it). Someone was told "we're still checking" and has had no answer
+   * for a day, so each is logged for a person (`payment_check_overdue`,
+   * payments-alarms.md). Run hourly by the transfer sweep; at most `limit` a
+   * run, and logged again each run while still open.
+   */
+  async overdueChecks(now = new Date(), limit = 50): Promise<string[]> {
+    const jobs = await this.prisma.scheduledJob.findMany({
+      where: { kind: 'pay_place_recheck', status: { in: ['scheduled', 'done'] } },
+      select: { scheduleName: true, status: true, runAt: true },
+    });
+    if (!jobs.length) return [];
+    const byPayment = new Map(
+      jobs.map((j) => [j.scheduleName.slice('pay_place_recheck-'.length), j]),
+    );
+    const overdue = await this.prisma.payment.findMany({
+      where: {
+        id: { in: [...byPayment.keys()] },
+        status: 'canceled',
+        canceledAt: { lt: new Date(now.getTime() - CHECK_OVERDUE_MS) },
+      },
+      orderBy: { canceledAt: 'asc' },
+      take: limit,
+      select: { id: true, participationId: true, eventId: true, canceledAt: true },
+    });
+    for (const p of overdue) {
+      const job = byPayment.get(p.id)!;
+      this.logger.error(
+        {
+          paymentId: p.id,
+          participationId: p.participationId,
+          eventId: p.eventId,
+          canceledAt: p.canceledAt,
+          job: job.status,
+          runAt: job.runAt,
+        },
+        'payment_check_overdue',
+      );
+    }
+    return overdue.map((p) => p.id);
   }
 
   /**

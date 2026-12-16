@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { PinoLogger } from 'nestjs-pino';
 import { v7 as uuidv7 } from 'uuid';
-import { DAY, PaymentsHarness, type Person } from './support/payments-harness.js';
+import { DAY, HOUR, PaymentsHarness, type Person } from './support/payments-harness.js';
 
 const { PaymentNotices, money } = await import('../src/payments/notices.js');
 const { Refunds, LATE_REFUND_LOOKS } = await import('../src/payments/refunds.js');
@@ -17,7 +17,7 @@ const { PUSH_SENDER } = await import('../src/notifications/push.js');
 const { CANCEL_MAX_LOOKS, PaymentEngine } = await import('../src/payments/engine.js');
 const { Payouts } = await import('../src/payments/payouts.js');
 const { Waitlist } = await import('../src/payments/waitlist.js');
-const { PAYMENT_PROVIDER, ProviderUnknownOutcome } =
+const { PAYMENT_PROVIDER, ProviderError, ProviderUnknownOutcome } =
   await import('../src/payments/provider/types.js');
 
 type Mail = { to: string; subject: string; text: string };
@@ -219,6 +219,78 @@ describe('Payment messages (e2e)', () => {
     }
 
     const NOTICE = { after: 'not_charged_after', before: 'hold_fix_expired' } as const;
+
+    // Review of #106, point 7: a check whose lookup never answered, or whose run
+    // died, left someone at "still checking" with nobody told.
+    it('a check still open a day after its lookup was due raises an alarm, also when its run died', async () => {
+      const { pay } = await givenUp('Oki', 'before', false);
+      const engine = await h.worker.resolve(PaymentEngine);
+      // 1 when this payment's check is logged as overdue (the database is shared
+      // with the other tests, which may leave checks of their own).
+      const overdue = async () => {
+        let ids: string[] = [];
+        const logged = await errorsDuring(async () => {
+          ids = await engine.overdueChecks(new Date(), 1000);
+        });
+        if (!ids.includes(pay.id)) return 0;
+        expect(logged).toContain('payment_check_overdue');
+        return 1;
+      };
+      // Its lookup is not even due yet.
+      expect(await overdue()).toBe(0);
+      await h.prisma.payment.update({
+        where: { id: pay.id },
+        data: { canceledAt: new Date(Date.now() - 49 * HOUR) },
+      });
+      expect(await overdue()).toBe(1);
+      // The runner handed it over and the run died: still open.
+      await h.prisma.scheduledJob.update({
+        where: { scheduleName: `pay_place_recheck-${pay.id}` },
+        data: { status: 'done' },
+      });
+      expect(await overdue()).toBe(1);
+      // Booked again by a person (runbook), it runs and answers: the check is over.
+      await h.prisma.scheduledJob.update({
+        where: { scheduleName: `pay_place_recheck-${pay.id}` },
+        data: { status: 'scheduled', runAt: new Date() },
+      });
+      await runJob('pay_place_recheck', pay.id);
+      expect((await job('pay_place_recheck', pay.id))?.status).toBe('cancelled');
+      expect(await overdue()).toBe(0);
+    });
+
+    // Review of #106, point 6: an invalid request was read as a declined card.
+    it('an invalid request is not a declined card: nobody is told to fix it, and a person is', async () => {
+      const event = await paidEvent(await host('Kai Host'), 10 * DAY, {
+        minSpots: 1,
+        maxSpots: 4,
+      });
+      const p = await player('Kai');
+      await join(p, event.id).expect(200);
+      // Every delivery of the message is refused the same way.
+      const fake = provider();
+      fake.createPayment = (async () => {
+        throw new ProviderError(
+          'No such customer; a similar object exists in live mode',
+          'resource_missing',
+        );
+      }) as never;
+      let logged: string[];
+      try {
+        logged = await errorsDuring(() => runJob('pay_hold_window', event.id));
+      } finally {
+        delete (fake as Partial<typeof fake>).createPayment;
+      }
+      expect(logged).toContain('payment_request_invalid');
+      const row = await part(event.id, p.id);
+      expect(row).toMatchObject({ status: 'going', paymentState: 'hold_pending' });
+      expect(row.payments.at(-1)).toMatchObject({ status: 'pending' });
+      expect(await notices(row.id)).toEqual([]);
+      // Fixed on our side: the next try places it.
+      await runJob('pay_hold_retry', row.payments.at(-1)!.id);
+      expect(await part(event.id, p.id)).toMatchObject({ paymentState: 'held' });
+      expect(await notices(row.id)).toEqual([]);
+    });
 
     // Review of #106, point 5: with two payments being checked, the first one's
     // refund can go through, and its "Refunded" go out, before the one answer.
