@@ -149,7 +149,7 @@ export function RecapTile({
       <AriaButton
         onPress={onOpen}
         aria-label={t('recap.open', { index: index + 1, count })}
-        className="block w-full rounded-sm outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-info"
+        className="block w-full rounded-sm data-[focus-visible]:outline-3 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-info data-[focus-visible]:outline-solid"
       >
         <Polaroid
           src={recap.url}
