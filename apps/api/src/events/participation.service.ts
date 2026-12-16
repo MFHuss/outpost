@@ -10,6 +10,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type { ParticipationResultDto } from './dto.js';
+import { isOnList, standingInvite, stricterVisibility } from './event-view.js';
 
 interface LockedEvent {
   id: string;
@@ -23,6 +24,15 @@ interface LockedEvent {
   all_in_price_cents: number;
   price_cents: number;
   go_no_go_at: Date | null;
+}
+
+/**
+ * Whether someone may take a spot now: the event is live and hasn't started.
+ * Joining and a host approving a request both need it; leaving, declining and
+ * withdrawing a request don't, since they only give a spot back.
+ */
+function takesSpotsNow(event: LockedEvent, now = new Date()): boolean {
+  return ['open', 'confirmed'].includes(event.status) && event.starts_at > now;
 }
 
 /**
@@ -83,7 +93,7 @@ export class ParticipationService {
   async join(user: User, eventId: string, input: JoinEventInput): Promise<ParticipationResultDto> {
     const result = await this.prisma.$transaction(async (tx) => {
       const event = await this.lockEvent(tx, eventId);
-      if (!['open', 'confirmed'].includes(event.status) || event.starts_at <= new Date()) {
+      if (!takesSpotsNow(event)) {
         throw new ConflictException({ code: 'event_not_joinable' });
       }
       if (await this.isManager(tx, event, user.id)) {
@@ -93,20 +103,21 @@ export class ParticipationService {
       const existing = await tx.participation.findUnique({
         where: { eventId_userId: { eventId, userId: user.id } },
       });
-      if (existing?.status === 'going' || existing?.status === 'requested') {
-        return { status: existing.status };
-      }
+      // A request stays a request while the event needs approval. Once the host
+      // makes it open, asking again joins like anyone else (B028).
+      const pending = existing?.status === 'requested';
+      if (existing?.status === 'going') return { status: 'going' as const };
+      if (pending && event.visibility === 'approval') return { status: 'requested' as const };
       if (existing?.status === 'declined') {
         throw new ConflictException({ code: 'request_declined' });
       }
-      // A friend's invite opens an invite-link event too (social-model.md).
-      const invite = await tx.eventInvite.findFirst({
-        where: { eventId, toUserId: user.id, status: { in: ['sent', 'accepted'] } },
-        orderBy: { createdAt: 'asc' },
-      });
+      // A friend's invite opens an invite-link event too (social-model.md). The
+      // same rule as hasOpenInvite on the page; this form also gives the inviter.
+      const invite = await standingInvite(tx, eventId, user.id);
+      // Same on-list rule as the page: a request, or a spot given up, is not an invite.
       if (
         event.visibility === 'invite_link' &&
-        !existing &&
+        !isOnList(existing) &&
         !invite &&
         (!input.invite || input.invite !== event.invite_link_token)
       ) {
@@ -127,7 +138,11 @@ export class ParticipationService {
         throw new ForbiddenException({ code: 'event_not_joinable' });
       }
 
-      const attendanceVisibility = await this.visibilityFor(tx, user.id, eventId);
+      // Coming back keeps a quiet choice and picks up a new quiet rule (B059).
+      const attendanceVisibility = stricterVisibility(
+        existing?.attendanceVisibility,
+        await this.visibilityFor(tx, user.id, eventId),
+      );
       const invitedByUserId = invite?.fromUserId ?? null;
       if (invite) {
         await tx.eventInvite.updateMany({
@@ -154,6 +169,7 @@ export class ParticipationService {
             requestNote: input.note ?? null,
             requestedAt: now,
             cancelledAt: null,
+            attendanceVisibility,
           },
           create: {
             eventId,
@@ -179,7 +195,7 @@ export class ParticipationService {
       await this.takeSpot(tx, event);
       const p = await tx.participation.upsert({
         where: { eventId_userId: { eventId, userId: user.id } },
-        update: { status: 'going', committedAt: now, cancelledAt: null },
+        update: { status: 'going', committedAt: now, cancelledAt: null, attendanceVisibility },
         create: {
           eventId,
           userId: user.id,
@@ -256,6 +272,10 @@ export class ParticipationService {
 
       const now = new Date();
       if (approve) {
+        // A cancelled, finished or started event takes nobody new (B025).
+        if (!takesSpotsNow(event, now)) {
+          throw new ConflictException({ code: 'event_not_joinable' });
+        }
         await this.takeSpot(tx, event);
         await tx.participation.update({
           where: { id: p.id },

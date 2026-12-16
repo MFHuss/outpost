@@ -82,7 +82,8 @@ export default async function EventPage({ params, searchParams }: Props) {
 
   const live = ['open', 'confirmed'].includes(event.status);
   const started = new Date(event.startsAt) <= new Date();
-  const joinable = live && !started;
+  // joinNeedsInvite: in to read their payment history only; joining again needs the link.
+  const joinable = live && !started && !event.joinNeedsInvite;
   const hosting = event.viewer.role === 'host';
   const inviteQuery = invite ? `?invite=${encodeURIComponent(invite)}` : '';
   const pageUrl = new URL(
