@@ -486,6 +486,36 @@ describe('M4 social and safety (e2e)', () => {
     expect(row.committedCount).toBe(before - 2);
   });
 
+  it("a block ends a place on the other's paid waitlist, and an open offer passes on (E012)", async () => {
+    const host = await person('Hana');
+    const gus = await person('Gus');
+    const wen = await person('Wen');
+    const e = await event(host.auth, { maxSpots: 1 });
+    // A paid event with its one spot offered to Gus, and Wen next in line.
+    await prisma.event.update({ where: { id: e.id }, data: { priceCents: 2500 } });
+    await prisma.participation.create({
+      data: {
+        eventId: e.id,
+        userId: gus.id,
+        status: 'waitlisted',
+        waitlistPosition: 1,
+        offerExpiresAt: new Date(Date.now() + 60 * 60_000),
+      },
+    });
+    await prisma.participation.create({
+      data: { eventId: e.id, userId: wen.id, status: 'waitlisted', waitlistPosition: 2 },
+    });
+
+    await request(server()).post(`/v1/people/${gus.username}/block`).set(host.auth).expect(200);
+    const rows = await prisma.participation.findMany({ where: { eventId: e.id } });
+    const byUser = Object.fromEntries(rows.map((r) => [r.userId, r]));
+    expect(byUser[gus.id]).toMatchObject({ status: 'cancelled', offerExpiresAt: null });
+    expect(byUser[wen.id]).toMatchObject({ status: 'waitlisted' });
+    expect(byUser[wen.id]!.offerExpiresAt).not.toBeNull();
+    // Gus is told nothing, as when he leaves the list himself.
+    expect((await inbox(gus.auth)).filter((n) => n.kind.startsWith('waitlist'))).toEqual([]);
+  });
+
   it("a friend's profile leaves out plans hosted by someone in a block with the viewer", async () => {
     const hana = await person('Hana');
     const ben = await person('Ben');
@@ -566,6 +596,51 @@ describe('M4 social and safety (e2e)', () => {
       .send({ guestsCanInvite: false })
       .expect(200);
     await request(server()).get(`/v1/events/${e.id}/invitable`).set(maya.auth).expect(403);
+  });
+
+  it('an invite a block dismissed can be sent again once the two are friends again (E022)', async () => {
+    const host = await person('Host');
+    const ana = await person('Ana');
+    const ben = await person('Ben');
+    await befriend(ana, ben);
+    const e = await event(host.auth);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(ana.auth)
+      .send({})
+      .expect(200);
+    const invite = () =>
+      request(server())
+        .post(`/v1/events/${e.id}/invites`)
+        .set(ana.auth)
+        .send({ usernames: [ben.username] })
+        .expect(200);
+    const row = () =>
+      prisma.eventInvite.findFirstOrThrow({
+        where: { eventId: e.id, fromUserId: ana.id, toUserId: ben.id },
+      });
+    expect((await invite()).body).toMatchObject({ sent: 1, skipped: 0 });
+
+    await request(server()).post(`/v1/people/${ana.username}/block`).set(ben.auth).expect(200);
+    expect((await row()).status).toBe('dismissed');
+    // While the block stands the answer is a plain skip, as before.
+    expect((await invite()).body).toMatchObject({ sent: 0, skipped: 1 });
+    expect((await row()).status).toBe('dismissed');
+
+    await request(server()).delete(`/v1/people/${ana.username}/block`).set(ben.auth).expect(200);
+    await befriend(ana, ben);
+    const list = await request(server())
+      .get(`/v1/events/${e.id}/invitable`)
+      .set(ana.auth)
+      .expect(200);
+    expect(list.body).toEqual([expect.objectContaining({ state: 'can_invite' })]);
+    const invited = async () => (await inbox(ben.auth)).filter((n) => n.kind === 'invited').length;
+    const before = await invited();
+    expect((await invite()).body).toMatchObject({ sent: 1, skipped: 0 });
+    expect((await row()).status).toBe('sent');
+    expect(await invited()).toBe(before + 1);
+    // Sent once is enough: asking again skips it.
+    expect((await invite()).body).toMatchObject({ sent: 0, skipped: 1 });
   });
 
   it('runs a community: follow, request, private follow, announcements, events to members', async () => {
