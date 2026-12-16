@@ -37,6 +37,15 @@ describe('notificationText', () => {
     );
   });
 
+  it('names the venue and what happened, and opens the manage screen', () => {
+    const row = n('venue_booking', { venueName: "Vern's Hall", venueNotice: 'no' });
+    expect(notificationText(row)).toBe(
+      "⁨Vern's Hall⁩ can't host ⁨Pottery night⁩. Pick another place or call them.",
+    );
+    expect(notificationPath(row)).toBe('/e/pottery-night/manage');
+    expect(notificationText(n('venue_booking'))).toBe('About the venue for Pottery night');
+  });
+
   it('words a data copy that is ready, and opens nothing until the Your data screen exists', () => {
     const copy = n('data_export_ready', { eventSlug: undefined, eventTitle: undefined });
     expect(notificationText(copy)).not.toBe('');

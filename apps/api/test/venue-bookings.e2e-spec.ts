@@ -493,7 +493,11 @@ describe('venue booking requests (e2e)', () => {
     const goes = await h.host('Priya');
     const event = await h.paidEvent(goes, 4 * DAY, { venueId: v.venueId, minSpots: 1 });
     const token = await asked(goes, event.id, v.contact);
-    expect((await link('view', { token }).expect(200)).body.request.paid).toBe(true);
+    const { body: shown } = await link('view', { token }).expect(200);
+    expect(shown.request.paid).toBe(true);
+    // The page can say when the event decides; a free event has no such time.
+    const fresh = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
+    expect(shown.request.goNoGoAt).toBe(fresh.goNoGoAt!.toISOString());
     await link('answer', { token, answer: 'yes' }).expect(200);
     expect(await bookingOf(event.id)).toMatchObject({ status: 'held' });
     const p = await h.player(GUEST);
@@ -807,6 +811,8 @@ describe('venue booking requests (e2e)', () => {
     expect(to(v.contact).at(-1)!.text).not.toContain('verify-outpost');
     const { body: open } = await link('view', { token }).expect(200);
     expect(open.request.title).not.toContain('verify-outpost');
+    expect(open.request.goNoGoAt).toBeNull();
+    expect(open.ended).toBeNull();
     await link('answer', { token, answer: 'yes' }).expect(200);
     await relay();
     // The event is over.
@@ -820,6 +826,25 @@ describe('venue booking requests (e2e)', () => {
     });
     const { body: after } = await link('view', { token }).expect(200);
     expect(after.request).toBeNull();
+  });
+
+  it("the venue's page tells its no apart from its flag; the host sees both as a no", async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const [e1, e2] = [await freeEvent(host, v.venueId), await freeEvent(host, v.venueId)];
+    const t1 = await asked(host, e1!.id, v.contact);
+    const t2 = await asked(host, e2!.id, v.contact);
+    await link('answer', { token: t1, answer: 'no' }).expect(200);
+    await link('flag', { token: t2, kind: 'bad_request' }).expect(200);
+    await relay();
+    const { body: no } = await link('view', { token: t1 }).expect(200);
+    const { body: flag } = await link('view', { token: t2 }).expect(200);
+    expect([no.state, no.ended]).toEqual(['declined', 'said_no']);
+    expect([flag.state, flag.ended]).toEqual(['declined', 'flagged']);
+    for (const e of [e1!, e2!]) {
+      const { body } = await api().get(`/v1/events/${e.id}/manage`).set(host.auth).expect(200);
+      expect(body.venueBooking.latest).toMatchObject({ status: 'declined', endedReason: null });
+    }
   });
 
   it('a contact change does not re-ask for a muted host or to a co-host address', async () => {
@@ -1710,6 +1735,11 @@ describe('venue booking requests (e2e)', () => {
     await withMessage(randomUUID(), () => vendors.hostNotice(b.id, 'no'));
     expect(told()).toBe(2);
     expect(await inbox()).toBe(before + 1);
+    // The inbox row names the venue and says what happened.
+    const { body: page } = await api().get('/v1/notifications').set(host.auth).expect(200);
+    expect(
+      page.items.find((n: { kind: string }) => n.kind === 'venue_booking').payload,
+    ).toMatchObject({ venueName: expect.any(String), venueNotice: 'no' });
   });
 
   // -------------------------------------------------------------------------

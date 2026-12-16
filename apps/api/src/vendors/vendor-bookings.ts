@@ -26,6 +26,8 @@ import {
   isActive,
   isPaidAndOpen,
   LIMITS,
+  hostEndedReason,
+  linkEnding,
   linkState,
   partySize,
   reaskPlan,
@@ -35,6 +37,7 @@ import {
   type BookingStatus,
   type EndedReason,
   type EventEnding,
+  type LinkEnding,
   type LinkState,
 } from './booking-rules.js';
 import type { VenueNotice } from './connectors/types.js';
@@ -47,7 +50,15 @@ const DAY = 24 * 3600_000;
 type DeclineReason = 'fully_booked' | 'too_big' | 'closed' | 'other';
 
 export type BookingChange =
-  | { kind: 'answer'; answer: Answer; reason?: DeclineReason; note?: string; via: 'link' }
+  | {
+      kind: 'answer';
+      answer: Answer;
+      reason?: DeclineReason;
+      note?: string;
+      via: 'link';
+      /** A no that came from "Something wrong?", not from the no button. */
+      flagged?: boolean;
+    }
   | { kind: 'venue_withdraw'; note?: string }
   | { kind: 'go' }
   | { kind: 'end'; reason: EndedReason; tellVenue: boolean; hostNotice?: VenueHostNotice }
@@ -96,8 +107,10 @@ export interface VenueLinkView {
     hostNote: string | null;
     hostEmail: string | null;
     paid: boolean;
+    goNoGoAt: string | null;
     respondBy: string;
   } | null;
+  ended: LinkEnding | null;
 }
 
 /**
@@ -202,6 +215,7 @@ export class VendorBookings {
           answeredVia: change.via,
           declineReason: outcome.to === 'declined' ? (change.reason ?? null) : null,
           venueNote: change.note || null,
+          endedReason: outcome.to === 'declined' && change.flagged ? 'venue_flagged' : null,
         });
         await this.venueNotice(tx, after, outcome.to === 'declined' ? 'receipt_no' : 'receipt_yes');
         await this.hostNotice(tx, b.id, outcome.to === 'declined' ? 'no' : 'yes');
@@ -687,9 +701,11 @@ export class VendorBookings {
             hostNote: b.hostNote,
             hostEmail: b.shareHostEmail ? b.event.host.email : null,
             paid: !!goNoGoAt,
+            goNoGoAt: goNoGoAt?.toISOString() ?? null,
             respondBy: b.respondBy.toISOString(),
           }
         : null,
+      ended: linkEnding(state, b),
     };
   }
 
@@ -831,7 +847,12 @@ export class VendorBookings {
         // stand. A request since moved to a new address is left to it.
         for (const o of stale ? others : [b, ...others]) {
           if (o.status === 'requested' && now.getTime() < o.respondBy.getTime()) {
-            await this.apply(tx, o, { kind: 'answer', answer: 'no', via: 'link' }, now);
+            await this.apply(
+              tx,
+              o,
+              { kind: 'answer', answer: 'no', via: 'link', flagged: true },
+              now,
+            );
           }
         }
         return;
@@ -863,7 +884,12 @@ export class VendorBookings {
           skipDuplicates: true,
         });
         if (b.status === 'requested' && now.getTime() < b.respondBy.getTime()) {
-          await this.apply(tx, b, { kind: 'answer', answer: 'no', via: 'link' }, now);
+          await this.apply(
+            tx,
+            b,
+            { kind: 'answer', answer: 'no', via: 'link', flagged: true },
+            now,
+          );
         } else if (b.status === 'held' || b.status === 'confirmed') {
           if (now.getTime() < b.startsAt.getTime()) {
             await this.apply(tx, b, { kind: 'venue_withdraw' }, now);
@@ -889,7 +915,7 @@ export class VendorBookings {
     return {
       id: b.id,
       status: b.status,
-      endedReason: b.endedReason,
+      endedReason: hostEndedReason(b),
       venueName: b.vendor.name,
       askedAt: b.askAt.toISOString(),
       sentAt: b.sentAt?.toISOString() ?? null,

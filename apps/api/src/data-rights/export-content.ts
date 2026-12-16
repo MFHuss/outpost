@@ -3,6 +3,7 @@ import type { Env } from '../config/env.js';
 import { MediaUrls } from '../media/media.js';
 import { inboxPayload, type StoredPayload } from '../notifications/notifications.service.js';
 import type { Tx } from '../prisma/prisma.service.js';
+import { hostEndedReason } from '../vendors/booking-rules.js';
 import { companiesFor } from './companies.js';
 
 /**
@@ -926,7 +927,8 @@ export async function readExport(
           answeredAt: iso(r.answeredAt),
           declineReason: r.declineReason,
           venueNote: r.venueNote,
-          endedReason: r.endedReason,
+          // The host's own export: a venue's flag reads as a plain no here too.
+          endedReason: hostEndedReason(r),
           createdAt: iso(r.createdAt),
           updatedAt: iso(r.updatedAt),
         })),

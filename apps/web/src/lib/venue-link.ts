@@ -106,17 +106,23 @@ export function errorMatches(error: VenueLinkError, state: VenueLinkView['state'
 
 /** The status line for each state. `open` and `withdrawable` also show the details and a form. */
 export function stateLine(
-  view: Pick<VenueLinkView, 'state' | 'answeredAt'>,
+  view: Pick<VenueLinkView, 'state' | 'answeredAt'> & { ended?: VenueLinkView['ended'] },
   when: (iso: string) => string,
 ): { key: MessageKey; vars?: Record<string, string> } {
   const at = view.answeredAt ? when(view.answeredAt) : '';
+  // A flag that closed the request has its own line: the venue never pressed no.
+  if ((view.state === 'declined' || view.state === 'closed') && view.ended === 'flagged') {
+    return { key: 'venueAnswer.flagged' };
+  }
   switch (view.state) {
     case 'open':
       return { key: 'venueAnswer.openTitle' };
     case 'accepted':
       return { key: 'venueAnswer.accepted', vars: { when: at } };
     case 'declined':
-      return { key: 'venueAnswer.declined', vars: { when: at } };
+      return view.ended === 'said_no' && at
+        ? { key: 'venueAnswer.saidNo', vars: { when: at } }
+        : { key: 'venueAnswer.declined', vars: { when: at } };
     case 'withdrawable':
       return { key: 'venueAnswer.withdrawable' };
     case 'withdrawn':
@@ -126,7 +132,10 @@ export function stateLine(
     case 'expired':
       return { key: 'venueAnswer.expired' };
     case 'closed':
-      return { key: 'venueAnswer.closed' };
+      // Never says who ended it or why: the host's account and staff are not the venue's business.
+      return view.ended === 'called_off'
+        ? { key: 'venueAnswer.calledOff' }
+        : { key: 'venueAnswer.closed' };
   }
 }
 

@@ -2273,6 +2273,13 @@ export interface components {
             personName?: string;
             /** @enum {string} */
             when?: "24h" | "2h";
+            /** @description venue_booking only. Plain text. */
+            venueName?: string;
+            /**
+             * @description venue_booking only.
+             * @enum {string}
+             */
+            venueNotice?: "yes" | "no" | "expired" | "not_sent" | "withdrawn" | "cannot_reask" | "closed_by_staff";
             eventRemoved?: boolean;
         };
         NotificationDto: {
@@ -2882,6 +2889,11 @@ export interface components {
             /** @description Only when the host shared it. */
             hostEmail: string | null;
             paid: boolean;
+            /**
+             * Format: date-time
+             * @description When a paid event decides whether it goes ahead. Null when there is no such time.
+             */
+            goNoGoAt: string | null;
             /** Format: date-time */
             respondBy: string;
         };
@@ -2894,6 +2906,11 @@ export interface components {
             /** Format: date-time */
             answeredAt: string | null;
             canWithdraw: boolean;
+            /**
+             * @description How the request ended, as the venue may know it. said_no: the venue said no. flagged: the venue used Something wrong. withdrew: the venue said it can't host after all. no_answer: the time to answer passed. called_off: it ended on Outpost's side (never says how). Null while it is still going, or for an older link.
+             * @enum {string|null}
+             */
+            ended: "said_no" | "flagged" | "withdrew" | "no_answer" | "called_off" | null;
         };
         VenueLinkAnswerDto: {
             token: string;

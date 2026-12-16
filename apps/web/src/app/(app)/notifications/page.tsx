@@ -4,6 +4,7 @@ import { t } from '@outpost/i18n';
 import { buttonStyles } from '@/components/button-styles';
 import { serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
+import { isolate } from '@/lib/venue-link';
 import { MarkAllRead } from './mark-all-read';
 import { PageTitle } from '@/components/board';
 
@@ -64,8 +65,12 @@ function text(n: Notification): string {
     case 'waitlist_offer_expired':
       return t('inbox.waitlistOfferExpired', { title });
     case 'venue_booking':
-      // The payload's venue name and notice aren't in the API's DTO yet, so the line stays general.
-      return t('venueNotice.subject', { title });
+      // Names the venue and says what happened; the venue's name is isolated, as a
+      // name saved before #103 can still hold direction marks. A row without them
+      // (none are stored that way today) keeps the general line.
+      return p.venueName && p.venueNotice
+        ? t(`venueNotice.${p.venueNotice}`, { venue: isolate(p.venueName), title: isolate(title) })
+        : t('venueNotice.subject', { title });
     case 'data_export_ready':
       return t('inbox.dataExportReady');
     default:

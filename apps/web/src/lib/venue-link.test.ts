@@ -8,6 +8,7 @@ import {
   pickError,
   readSubmit,
   stateLine,
+  type VenueLinkView,
 } from './venue-link';
 
 const form = (entries: Record<string, string>) => {
@@ -46,6 +47,17 @@ describe('stateLine', () => {
     ).toEqual({
       when: 'Jan 15, 7:00 p.m.',
     });
+  });
+
+  it('gives a no and a flag their own lines, and never says who called a request off', () => {
+    const at = '2027-01-15T02:00:00.000Z';
+    const key = (state: 'declined' | 'closed', ended: VenueLinkView['ended']) =>
+      stateLine({ state, answeredAt: at, ended }, when).key;
+    expect(key('declined', 'said_no')).toBe('venueAnswer.saidNo');
+    expect(key('declined', 'flagged')).toBe('venueAnswer.flagged');
+    expect(key('closed', 'flagged')).toBe('venueAnswer.flagged');
+    expect(key('closed', 'called_off')).toBe('venueAnswer.calledOff');
+    expect(key('declined', 'said_no')).not.toBe(key('declined', 'flagged'));
   });
 });
 

@@ -3,6 +3,8 @@ import {
   answerOutcome,
   changeEffect,
   HOUR,
+  hostEndedReason,
+  linkEnding,
   linkState,
   MAX_ANSWER_MS,
   MINUTE,
@@ -125,6 +127,51 @@ describe('withdrawOutcome', () => {
     expect(withdrawOutcome({ status: 'cancelled_by_venue', startsAt: plus(HOUR) }, now)).toEqual({
       kind: 'same',
     });
+  });
+});
+
+describe('linkEnding (the venue page)', () => {
+  const b = (
+    status: BookingStatus,
+    endedReason: string | null = null,
+    flaggedAt: Date | null = null,
+  ) => ({
+    status,
+    endedReason,
+    flaggedAt,
+  });
+
+  it('tells a no apart from a flag that declined the request', () => {
+    expect(linkEnding('declined', b('declined'))).toBe('said_no');
+    expect(linkEnding('declined', b('declined', 'venue_flagged', now))).toBe('flagged');
+    expect(linkEnding('closed', b('cancelled', 'wrong_contact', now))).toBe('flagged');
+  });
+
+  it("says nothing about the host's account or what staff did", () => {
+    for (const reason of [
+      'host_withdrew',
+      'host_cancelled',
+      'removed_by_staff',
+      'host_suspended',
+      'account_deleted',
+      'vendor_suspended',
+      'wrong_contact',
+    ]) {
+      expect(linkEnding('closed', b('cancelled', reason))).toBe('called_off');
+    }
+  });
+
+  it('covers the rest, and has nothing while a request is going or for an older link', () => {
+    expect(linkEnding('withdrawn', b('cancelled_by_venue'))).toBe('withdrew');
+    expect(linkEnding('expired', b('expired', 'no_answer'))).toBe('no_answer');
+    expect(linkEnding('open', b('requested'))).toBeNull();
+    expect(linkEnding('accepted', b('held'))).toBeNull();
+    expect(linkEnding('changed', b('declined'))).toBeNull();
+  });
+
+  it('never shows the host that the venue flagged them', () => {
+    expect(hostEndedReason(b('declined', 'venue_flagged'))).toBeNull();
+    expect(hostEndedReason(b('cancelled', 'host_withdrew'))).toBe('host_withdrew');
   });
 });
 
