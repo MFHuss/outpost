@@ -345,6 +345,7 @@ export class StripePaymentProvider implements PaymentProvider {
       'payment',
       'refund',
       'payment_refund',
+      'refund_failure',
       'transfer',
       'transfer_cancel',
       'transfer_refund',

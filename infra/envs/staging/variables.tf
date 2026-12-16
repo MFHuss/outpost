@@ -107,6 +107,12 @@ variable "enable_waf" {
   default     = null
 }
 
+variable "waf_rate_limit_per_5_minutes" {
+  description = "WAF per-IP request limit per 5 minutes. Raise it if the web app's own server addresses hit it."
+  type        = number
+  default     = 2000
+}
+
 variable "alert_email" {
   description = "Email for alarm notifications. null for none."
   type        = string

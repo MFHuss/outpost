@@ -7,12 +7,14 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Role } from '../generated/prisma/client.js';
 import { cliLogger, logSecurityEvent, SECURITY_EVENTS } from '../common/logging.js';
 import { databaseUrlFromEnv } from '../config/env.js';
+import { accountQualifies, parseGrantRoleArgs } from './grant-role-args.js';
 
-const [who, role, flag] = process.argv.slice(2);
-if (!who || (role !== 'moderator' && role !== 'admin')) {
+const args = parseGrantRoleArgs(process.argv.slice(2));
+if (!args) {
   console.error('Usage: grant-role <email or @username> <moderator|admin> [--revoke]');
   process.exit(2);
 }
+const { who, role, revoke } = args;
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: databaseUrlFromEnv() }),
@@ -25,13 +27,16 @@ const user = who.startsWith('@')
       })
     )?.user
   : await prisma.user.findUnique({ where: { email: who } });
-if (!user || user.status !== 'active') {
+if (!user || !accountQualifies(user.status, revoke)) {
   // No echo of the argument: it is an email address, and this output reaches the logs.
-  console.error('No active account matches that email address or username');
+  console.error(
+    revoke
+      ? 'No account matches that email address or username'
+      : 'No active account matches that email address or username',
+  );
   process.exit(1);
 }
 
-const revoke = flag === '--revoke';
 // Only a real change is audited and logged: revoking a role nobody held, or
 // granting one already held, writes nothing.
 const changed = await prisma.$transaction(async (tx) => {

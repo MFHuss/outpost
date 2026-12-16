@@ -25,7 +25,7 @@ Not yet: a copy of database backups in a second region and a second account (SOC
 
 1. Backups are encrypted and never leave Canadian AWS regions.
 2. No backup is ever copied to a laptop or to dev or staging. Restores for testing go to a new instance in the same environment and are deleted afterwards.
-3. **Restore drill every quarter** ([runbook](../runbooks/restore-drill.md)): restore the latest restorable time to a throwaway instance with [`restore-drill.yml`](../../../.github/workflows/restore-drill.yml), check it, time it against the RTO, delete it, and file the report. The first drill of each quarter includes a manual data check until it is scripted (SOC-APP-10).
+3. **Restore drill every quarter** ([runbook](../runbooks/restore-drill.md)): restore the latest restorable time to a throwaway instance with [`restore-drill.yml`](../../../.github/workflows/restore-drill.yml), check it, time it against the RTO, delete it, and file the report. Each drill includes a scripted data check (schema version and row counts, SOC-APP-10).
 4. A failed drill is a SEV-3 incident: find out why and fix it before the next deploy.
 5. When a person asks for their data to be deleted, it is deleted from the live database at once and ages out of backups within 35 days; it is not restored from a backup except to recover from an incident, and if that happens the deletion is applied again before the service returns (record it in the incident).
 

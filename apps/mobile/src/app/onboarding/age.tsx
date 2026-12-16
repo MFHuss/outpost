@@ -4,11 +4,13 @@ import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
+import { LegalLinks } from '@/components/legal-links';
 import { Notice } from '@/components/notice';
 import { OnboardingShell } from '@/components/onboarding-shell';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { api, errorCode, unwrap } from '@/lib/api';
+import { revokeRefreshToken, sessionRevocation } from '@/lib/auth';
 import { parseDob } from '@/lib/date-of-birth';
 import { keys } from '@/lib/queries';
 import { clearSession } from '@/lib/session';
@@ -41,10 +43,14 @@ export default function AgeStep() {
         api.POST('/v1/onboarding/date-of-birth', { body: { dateOfBirth: dob.value } }),
       );
       if (result.status === 'not_yet') {
-        // The account is gone; leave for the public screen first, then drop the session.
+        // The account is gone; leave for the public screen first. Take the refresh token,
+        // drop the session at once, then end the token at Cognito (MOB-6, WEB-3), so a
+        // slow or hanging network can't keep the session on this phone.
         router.replace('/not-yet');
+        const revoke = sessionRevocation();
         await clearSession();
         qc.clear();
+        if (revoke) await revokeRefreshToken(revoke);
         return;
       }
       await qc.invalidateQueries({ queryKey: keys.me });
@@ -131,6 +137,7 @@ export default function AgeStep() {
           </Text>
         ) : null}
       </View>
+      <LegalLinks />
     </OnboardingShell>
   );
 }

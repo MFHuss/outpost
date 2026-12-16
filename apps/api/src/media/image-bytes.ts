@@ -4,7 +4,9 @@
  * - `sniffImageType` reads the file's magic bytes, so a file is what it says;
  * - `stripMetadata` removes the parts of a JPEG or PNG that carry camera,
  *   location and editing data (EXIF with GPS, XMP, IPTC, comments, text
- *   chunks) and keeps the image itself byte for byte.
+ *   chunks) and keeps the image itself byte for byte;
+ * - it also keeps only the first image: what is moderated is what people see
+ *   (no second JPEG after the first, no animation frames in a PNG).
  * Anything that doesn't parse cleanly throws, and the photo is rejected.
  */
 
@@ -104,21 +106,52 @@ function stripJpeg(bytes: Uint8Array): Uint8Array {
   throw new MalformedImage('JPEG has no end');
 }
 
-/** PNG chunks dropped: text of every kind, EXIF and the modification time. */
-const PNG_DROP = new Set(['tEXt', 'zTXt', 'iTXt', 'eXIf', 'tIME']);
+/**
+ * PNG chunks kept: an allow-list, as for JPEG. Kept: the critical chunks (IHDR,
+ * PLTE, IDAT, IEND) and the ancillary ones that change how the image looks
+ * (transparency, gamma, colour space and profile, significant bits, pixel size,
+ * background). Dropped: text of every kind, EXIF, the modification time, private
+ * vendor chunks, and the animation chunks (acTL, fcTL, fdAT). Dropping those
+ * flattens an animated PNG to its default image, the one moderation checks: a
+ * browser would otherwise play frames moderation never saw. A critical chunk
+ * not on the list (one a browser can't skip) makes the file malformed.
+ */
+const PNG_KEEP = new Set([
+  'IHDR',
+  'PLTE',
+  'IDAT',
+  'IEND',
+  'tRNS',
+  'gAMA',
+  'cHRM',
+  'sRGB',
+  'iCCP',
+  'sBIT',
+  'pHYs',
+  'bKGD',
+]);
+
+const isCritical = (type: string) => type.charCodeAt(0) >= 0x41 && type.charCodeAt(0) <= 0x5a;
 
 function stripPng(bytes: Uint8Array): Uint8Array {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const out: Uint8Array[] = [bytes.subarray(0, 8)];
   let i = 8;
+  let hasImageData = false;
   while (i + 12 <= bytes.length) {
     const length = view.getUint32(i);
     const type = String.fromCharCode(...bytes.subarray(i + 4, i + 8));
     const end = i + 12 + length;
     if (end > bytes.length) throw new MalformedImage('PNG chunk runs past the end');
-    if (!PNG_DROP.has(type)) out.push(bytes.subarray(i, end));
+    if (i === 8 && type !== 'IHDR') throw new MalformedImage('PNG does not start with IHDR');
+    if (PNG_KEEP.has(type)) out.push(bytes.subarray(i, end));
+    else if (isCritical(type)) throw new MalformedImage('PNG has an unknown critical chunk');
+    if (type === 'IDAT') hasImageData = true;
     i = end;
-    if (type === 'IEND') return concat(out);
+    if (type === 'IEND') {
+      if (!hasImageData) throw new MalformedImage('PNG has no image data');
+      return concat(out);
+    }
   }
   throw new MalformedImage('PNG has no end chunk');
 }

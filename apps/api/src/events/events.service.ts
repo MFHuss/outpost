@@ -22,6 +22,7 @@ import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { TaxonomyService } from '../taxonomy/taxonomy.js';
 import { VenuesService } from '../venues/venues.js';
+import { hostsCommunity } from './community-host.js';
 import { PrivatePlaces } from './private-place.js';
 import type {
   EventDetailDto,
@@ -37,7 +38,10 @@ import {
   canSeeChatLink,
   chatLinkSetter,
   canSeeLocation,
+  hasOpenInvite,
+  hasPaymentHistory,
   isManager,
+  isOnList,
   repeatFromRrule,
   rruleFor,
   summaryInclude,
@@ -51,7 +55,14 @@ const MIN_LEAD_MS = 15 * 60_000;
 const EXPLORE_DEFAULT_DAYS = 60;
 const LIVE: Prisma.EventWhereInput['status'] = { in: ['open', 'confirmed'] };
 
-/** The event fields every occurrence of a series copies. */
+/**
+ * The event fields every occurrence of a series copies. publish() writes it from
+ * the first date (seriesTemplateOf), updateSeries() changes the fields a series
+ * edit can change, and the materializer copies it. Every field is required, so a
+ * caller that forgets one fails the type check instead of resetting it on later
+ * dates. Templates saved before a field existed may still lack it, so the
+ * materializer keeps its fallbacks.
+ */
 export interface SeriesTemplate {
   title: string;
   description: string;
@@ -63,9 +74,47 @@ export interface SeriesTemplate {
   visibility: 'open' | 'approval' | 'invite_link';
   locationReveal: 'public' | 'after_approval';
   tagIds: string[];
-  communityId?: string | null;
-  coverMediaId?: string | null;
-  guestsCanInvite?: boolean;
+  communityId: string | null;
+  coverMediaId: string | null;
+  guestsCanInvite: boolean;
+}
+
+/** The template later dates copy, taken from the published first date as the host left it. */
+export function seriesTemplateOf(
+  event: {
+    title: string;
+    description: string;
+    cityId: string;
+    venueId: string | null;
+    startsAt: Date;
+    endsAt: Date;
+    minSpots: number;
+    maxSpots: number;
+    visibility: SeriesTemplate['visibility'];
+    locationReveal: string;
+    communityId: string | null;
+    coverMediaId: string | null;
+    guestsCanInvite: boolean;
+  },
+  tagIds: string[],
+): SeriesTemplate {
+  return {
+    title: event.title,
+    description: event.description,
+    cityId: event.cityId,
+    // A series never has a private place (private_place_no_repeat).
+    venueId: event.venueId!,
+    durationMinutes: Math.round((event.endsAt.getTime() - event.startsAt.getTime()) / 60_000),
+    minSpots: event.minSpots,
+    maxSpots: event.maxSpots,
+    visibility: event.visibility,
+    // Anything but public stays hidden on later dates.
+    locationReveal: event.locationReveal === 'public' ? 'public' : 'after_approval',
+    tagIds,
+    communityId: event.communityId,
+    coverMediaId: event.coverMediaId,
+    guestsCanInvite: event.guestsCanInvite,
+  };
 }
 
 function encodeCursor(e: { startsAt: Date; id: string }) {
@@ -107,11 +156,7 @@ export class EventsService {
     input: { communityId?: string | null; coverMediaId?: string | null },
   ) {
     if (input.communityId) {
-      const m = await this.prisma.communityMember.findUnique({
-        where: { communityId_userId: { communityId: input.communityId, userId: user.id } },
-        include: { community: { select: { status: true } } },
-      });
-      if (!m || m.status !== 'active' || m.role === 'member' || m.community.status !== 'active') {
+      if (!(await hostsCommunity(this.prisma, input.communityId, user.id))) {
         throw new ForbiddenException({ code: 'not_community_host' });
       }
     }
@@ -216,7 +261,7 @@ export class EventsService {
       tagIds: input.tagIds,
       communityId: input.communityId ?? null,
       coverMediaId: input.coverMediaId ?? null,
-      guestsCanInvite: input.guestsCanInvite,
+      guestsCanInvite: input.guestsCanInvite ?? input.visibility === 'open',
     };
   }
 
@@ -229,107 +274,146 @@ export class EventsService {
 
   /** Screen 5.10. People who joined hear about time and place changes. */
   async update(user: User, id: string, input: EventUpdate): Promise<EventDetailDto> {
-    let chatLinkBefore: { value: string | null } | null = null;
     await this.checkRefs(input);
     await this.checkOwnership(user, input);
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`;
-      const event = await this.managedEvent(tx, id, user);
-      if (!['draft', 'open', 'confirmed'].includes(event.status)) {
-        throw new ConflictException({ code: 'event_not_editable' });
-      }
-      if (input.privatePlace && event.seriesId) {
-        throw new ConflictException({ code: 'private_place_no_repeat' });
-      }
-      this.paid.assertEditable(event, input);
-      // Stays hidden until people are in, whatever the host sends.
-      const private_ = !!input.privatePlace || (event.venueId === null && !input.venueId);
-
-      const startsAt = input.startsAt ? toMinute(new Date(input.startsAt)) : event.startsAt;
-      const duration =
-        input.durationMinutes ?? (event.endsAt.getTime() - event.startsAt.getTime()) / 60_000;
-      const endsAt = new Date(startsAt.getTime() + duration * 60_000);
-      const minSpots = input.minSpots ?? event.minSpots;
-      const maxSpots = input.maxSpots ?? event.maxSpots;
-      if (minSpots > maxSpots) throw new BadRequestException({ code: 'min_over_max' });
-      if (maxSpots < event.committedCount) {
-        throw new ConflictException({ code: 'max_below_taken', taken: event.committedCount });
-      }
-      if (
-        event.status !== 'draft' &&
-        input.startsAt &&
-        startsAt.getTime() < Date.now() + MIN_LEAD_MS
-      ) {
-        throw new BadRequestException({ code: 'starts_too_soon' });
-      }
-
-      await tx.event.update({
-        where: { id },
-        data: {
-          title: input.title,
-          description: input.description,
-          venueId: input.privatePlace ? null : input.venueId,
-          locationReveal: private_ ? 'after_approval' : input.locationReveal,
-          visibility: input.visibility,
-          startsAt,
-          endsAt,
-          minSpots,
-          maxSpots,
-          communityId: input.communityId,
-          coverMediaId: input.coverMediaId,
-          guestsCanInvite: input.guestsCanInvite,
-          ...(input.chatLink !== undefined && {
-            chatLink: input.chatLink,
-            chatLinkSetByUserId: chatLinkSetter(event, input.chatLink, user.id),
-          }),
-          ...(event.status === 'draft' &&
-            (input.priceCents !== undefined ||
-              input.goNoGoHoursBefore !== undefined ||
-              input.refundPolicy !== undefined ||
-              event.allInPriceCents > 0) &&
-            this.paid.fields(
-              { ...input, repeat: event.seriesId ? 'weekly' : 'none' },
-              startsAt,
-              event,
-            )),
-          ...(input.tagIds && {
-            tags: { deleteMany: {}, create: input.tagIds.map((tagId) => ({ tagId })) },
-          }),
-        },
-      });
-
-      if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
-      else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
-
-      if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
-      if (event.status === 'draft') return;
-      const changed: ('time' | 'venue')[] = [];
-      if (
-        startsAt.getTime() !== event.startsAt.getTime() ||
-        endsAt.getTime() !== event.endsAt.getTime()
-      ) {
-        changed.push('time');
-        await this.jobs.scheduleEventJobs(tx, { id, startsAt, endsAt });
-      }
-      if (input.privatePlace || (input.venueId && input.venueId !== event.venueId)) {
-        changed.push('venue');
-      }
-      if (changed.length && event.committedCount > 0) {
-        await this.outbox.add(
-          tx,
-          'notifications.event_changed',
-          { type: 'event', id },
-          {
-            eventId: id,
-            changed,
-          },
-        );
-      }
-    });
-    // Assigned inside the transaction callback, which TypeScript does not follow.
-    const prev = chatLinkBefore as { value: string | null } | null;
+    const prev = await this.prisma.$transaction((tx) => this.applyUpdate(tx, user, id, input));
     if (prev) this.auditChatLink(user.id, id, prev.value, input.chatLink ?? null);
     return this.detailById(id, user);
+  }
+
+  /**
+   * One event's edit inside the caller's transaction: update() for a single
+   * event, updateSeries() for every upcoming date together. Returns the chat link
+   * as it was when the edit sets one, for the audit line.
+   */
+  private async applyUpdate(
+    tx: Tx,
+    user: User,
+    id: string,
+    input: EventUpdate,
+  ): Promise<{ value: string | null } | null> {
+    let chatLinkBefore: { value: string | null } | null = null;
+    await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`;
+    const event = await this.managedEvent(tx, id, user);
+    if (!['draft', 'open', 'confirmed'].includes(event.status)) {
+      throw new ConflictException({ code: 'event_not_editable' });
+    }
+    if (input.privatePlace && event.seriesId) {
+      throw new ConflictException({ code: 'private_place_no_repeat' });
+    }
+    this.paid.assertEditable(event, input);
+    // Stays hidden until people are in, whatever the host sends.
+    const private_ = !!input.privatePlace || (event.venueId === null && !input.venueId);
+
+    const startsAt = input.startsAt ? toMinute(new Date(input.startsAt)) : event.startsAt;
+    const duration =
+      input.durationMinutes ?? (event.endsAt.getTime() - event.startsAt.getTime()) / 60_000;
+    const endsAt = new Date(startsAt.getTime() + duration * 60_000);
+    const minSpots = input.minSpots ?? event.minSpots;
+    const maxSpots = input.maxSpots ?? event.maxSpots;
+    if (minSpots > maxSpots) throw new BadRequestException({ code: 'min_over_max' });
+    if (maxSpots < event.committedCount) {
+      throw new ConflictException({ code: 'max_below_taken', taken: event.committedCount });
+    }
+    // Only a new start needs the lead time: the form sends the start with every
+    // save, and a host fixing the details just before (or during) the event
+    // must not be told to move it (B029).
+    if (
+      event.status !== 'draft' &&
+      startsAt.getTime() !== event.startsAt.getTime() &&
+      startsAt.getTime() < Date.now() + MIN_LEAD_MS
+    ) {
+      throw new BadRequestException({ code: 'starts_too_soon' });
+    }
+
+    await tx.event.update({
+      where: { id },
+      data: {
+        title: input.title,
+        description: input.description,
+        venueId: input.privatePlace ? null : input.venueId,
+        locationReveal: private_ ? 'after_approval' : input.locationReveal,
+        visibility: input.visibility,
+        startsAt,
+        endsAt,
+        minSpots,
+        maxSpots,
+        communityId: input.communityId,
+        coverMediaId: input.coverMediaId,
+        guestsCanInvite: input.guestsCanInvite,
+        ...(input.chatLink !== undefined && {
+          chatLink: input.chatLink,
+          chatLinkSetByUserId: chatLinkSetter(event, input.chatLink, user.id),
+        }),
+        ...(event.status === 'draft' &&
+          (input.priceCents !== undefined ||
+            input.goNoGoHoursBefore !== undefined ||
+            input.refundPolicy !== undefined ||
+            event.allInPriceCents > 0) &&
+          this.paid.fields(
+            { ...input, repeat: event.seriesId ? 'weekly' : 'none' },
+            startsAt,
+            event,
+          )),
+        ...(input.tagIds && {
+          tags: { deleteMany: {}, create: input.tagIds.map((tagId) => ({ tagId })) },
+        }),
+      },
+    });
+
+    if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
+    else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
+    if (input.tagIds?.length) await this.applyQuietCategories(tx, id, input.tagIds);
+
+    if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
+    if (event.status === 'draft') return chatLinkBefore;
+    await this.paid.onUpdated(tx, event, maxSpots);
+    const changed: ('time' | 'venue')[] = [];
+    if (
+      startsAt.getTime() !== event.startsAt.getTime() ||
+      endsAt.getTime() !== event.endsAt.getTime()
+    ) {
+      changed.push('time');
+      await this.jobs.scheduleEventJobs(tx, { id, startsAt, endsAt });
+    }
+    if (input.privatePlace || (input.venueId && input.venueId !== event.venueId)) {
+      changed.push('venue');
+    }
+    if (changed.length && event.committedCount > 0) {
+      await this.outbox.add(
+        tx,
+        'notifications.event_changed',
+        { type: 'event', id },
+        {
+          eventId: id,
+          changed,
+        },
+      );
+    }
+    return chatLinkBefore;
+  }
+
+  /**
+   * A tag added after people joined applies their "always go quietly to events
+   * focused on ..." settings too, as it would have when they joined (B059). Only
+   * ever makes people quieter; nobody is made more visible by an edit.
+   */
+  private async applyQuietCategories(tx: Tx, eventId: string, tagIds: string[]) {
+    const categories = await tx.tag.findMany({
+      where: { id: { in: tagIds } },
+      select: { category: true },
+      distinct: ['category'],
+    });
+    for (const { category } of categories) {
+      await tx.participation.updateMany({
+        where: {
+          eventId,
+          attendanceVisibility: { not: 'quiet' },
+          user: { settings: { is: { quietByTagCategory: { path: [category], equals: true } } } },
+        },
+        data: { attendanceVisibility: 'quiet' },
+      });
+    }
   }
 
   /** Screen 5.6: draft to open. Free events have no go/no-go, so they stay open until they end. */
@@ -339,6 +423,10 @@ export class EventsService {
       if (event.status !== 'draft') throw new ConflictException({ code: 'already_published' });
       if (event.startsAt.getTime() < Date.now() + MIN_LEAD_MS) {
         throw new BadRequestException({ code: 'starts_too_soon' });
+      }
+      // The host may have been removed or made a member since the draft was saved.
+      if (event.communityId && !(await hostsCommunity(tx, event.communityId, event.hostUserId))) {
+        throw new ForbiddenException({ code: 'not_community_host' });
       }
       await this.paid.assertPublishable(tx, event);
       await tx.event.update({ where: { id }, data: { status: 'open', publishedAt: new Date() } });
@@ -358,29 +446,17 @@ export class EventsService {
       if (event.seriesId) {
         // The first occurrence may have been edited as a draft; later ones copy it.
         const tags = await tx.eventTag.findMany({ where: { eventId: id } });
+        const template = seriesTemplateOf(
+          event,
+          tags.map((t) => t.tagId),
+        );
         await tx.eventSeries.update({
           where: { id: event.seriesId },
           data: {
             firstStartsAt: event.startsAt,
             materializedUntil: event.startsAt,
-            durationMinutes: Math.round(
-              (event.endsAt.getTime() - event.startsAt.getTime()) / 60_000,
-            ),
-            template: this.templateFrom(
-              {
-                title: event.title,
-                description: event.description,
-                venueId: event.venueId!,
-                durationMinutes: 0,
-                minSpots: event.minSpots,
-                maxSpots: event.maxSpots,
-                visibility: event.visibility,
-                locationReveal:
-                  event.locationReveal === 'after_approval' ? 'after_approval' : 'public',
-                tagIds: tags.map((t) => t.tagId),
-              },
-              event.cityId,
-            ) as unknown as Prisma.InputJsonValue,
+            durationMinutes: template.durationMinutes,
+            template: template as unknown as Prisma.InputJsonValue,
           },
         });
         await this.outbox.add(
@@ -450,7 +526,7 @@ export class EventsService {
 
   /**
    * Screens 4.1 and 11.2. Drafts are visible to hosts only; invite-link events
-   * need the token (or an existing place on the list). Anything else is a 404,
+   * need the token, an in-app invite, or an existing place on the list. Anything else is a 404,
    * so the page never confirms that a hidden event exists.
    */
   async detailBySlug(slug: string, user?: User, invite?: string): Promise<EventDetailDto> {
@@ -459,12 +535,33 @@ export class EventsService {
     return this.detailById(event.id, user, invite);
   }
 
+  /**
+   * The calendar file's revision: the same SEQUENCE the emailed copies carry
+   * (notifier), so a download after a change replaces the older copy (B090).
+   * Call after detailBySlug, which does the access check.
+   */
+  async calendarSequence(id: string): Promise<number> {
+    const e = await this.prisma.event.findUniqueOrThrow({
+      where: { id },
+      select: { updatedAt: true },
+    });
+    return Math.floor(e.updatedAt.getTime() / 1000);
+  }
+
   async detailById(id: string, user?: User, invite?: string): Promise<EventDetailDto> {
     const event = await this.prisma.event.findUnique({
       where: { id },
       include: { ...summaryInclude, series: { select: { rrule: true } } },
     });
     if (!event) throw new NotFoundException({ code: 'event_not_found' });
+    // Removed by a moderator (ADR 0056): gone for everyone, its host included; staff
+    // still see it, as the evidence behind the report.
+    if (
+      event.removedAt &&
+      !(user && (await this.prisma.userRole.count({ where: { userId: user.id } })))
+    ) {
+      throw new NotFoundException({ code: 'event_not_found' });
+    }
 
     const own = user
       ? await this.prisma.participation.findUnique({
@@ -474,13 +571,19 @@ export class EventsService {
     const viewer = viewerFor(event, user?.id, own?.status);
     const manager = viewer.role === 'host';
 
-    const visible = mayViewEvent(event, viewer, {
+    // One rule with the notifier (mayViewEvent). Payment history alone opens the
+    // page only to read what happened to their money; joining again needs the
+    // link or an invite, as join() checks.
+    const visible = await mayViewEvent(event, viewer, {
       blockedWithHost:
         !!user && !manager && (await this.graph.isBlocked(user.id, event.hostUserId)),
-      onList: !!own,
+      onList: isOnList(own),
+      paymentHistory: hasPaymentHistory(own),
       hasInviteToken: !!invite && invite === event.inviteLinkToken,
+      hasOpenInvite: async () => !!user && (await hasOpenInvite(this.prisma, id, user.id)),
     });
     if (!visible) throw new NotFoundException({ code: 'event_not_found' });
+    const joinNeedsInvite = visible === 'payment_history';
 
     const [summary, going, pendingRequests] = await Promise.all([
       this.views.summary(event, user),
@@ -515,6 +618,7 @@ export class EventsService {
       going,
       attendanceVisibility: own?.attendanceVisibility ?? null,
       guestsCanInvite: event.guestsCanInvite,
+      joinNeedsInvite,
       communityId: manager ? event.communityId : null,
       coverMediaId: manager ? event.coverMediaId : null,
       cancelReason: event.cancelReason,
@@ -673,16 +777,35 @@ export class EventsService {
     if (query.lat !== undefined && query.lng !== undefined) {
       const point = Prisma.sql`ST_SetSRID(ST_MakePoint(${query.lng}, ${query.lat}), 4326)::geography`;
       const meters = query.radiusKm * 1000;
-      const [venues, areas] = await Promise.all([
+      const [venues, roundedVenues, areas] = await Promise.all([
         this.prisma.$queryRaw<{ id: string }[]>`
           SELECT id FROM venues WHERE ST_DWithin(location, ${point}, ${meters})`,
+        // An event that hides its venue matches on the venue point rounded the way a
+        // private area is (two decimals, ADR 0023), so moving the search circle about
+        // can't find the venue. Rounding moves a point well under 1 km, so the wider
+        // first test only narrows the rows for the index.
+        this.prisma.$queryRaw<{ id: string }[]>`
+          SELECT id FROM venues
+          WHERE ST_DWithin(location, ${point}, ${meters + 1000})
+            AND ST_DWithin(
+              ST_SetSRID(ST_MakePoint(
+                round(ST_X(location::geometry)::numeric, 2)::float8,
+                round(ST_Y(location::geometry)::numeric, 2)::float8), 4326)::geography,
+              ${point}, ${meters})`,
         // Private places match on their rounded area point, never the exact address.
         this.prisma.$queryRaw<{ id: string }[]>`
           SELECT event_id AS id FROM event_private_places
           WHERE ST_DWithin(ST_SetSRID(ST_MakePoint(area_lng, area_lat), 4326)::geography, ${point}, ${meters})`,
       ]);
       near = {
-        OR: [{ venueId: { in: venues.map((r) => r.id) } }, { id: { in: areas.map((r) => r.id) } }],
+        OR: [
+          { locationReveal: 'public', venueId: { in: venues.map((r) => r.id) } },
+          {
+            locationReveal: { not: 'public' },
+            venueId: { in: roundedVenues.map((r) => r.id) },
+          },
+          { id: { in: areas.map((r) => r.id) } },
+        ],
       };
     }
 
@@ -741,14 +864,26 @@ export class EventsService {
         some: { userId: user.id, status: { in: ['going', 'requested', 'attended'] } },
       },
     };
+    // Waitlisted people see the event under Going, to check on or leave the
+    // waitlist (screen-inventory 8.1); it never counts as a past plan (B088).
+    const upcomingJoined: Prisma.EventWhereInput = {
+      participations: {
+        some: {
+          userId: user.id,
+          status: { in: ['going', 'requested', 'waitlisted', 'attended'] },
+        },
+      },
+    };
     const where: Prisma.EventWhereInput =
       tab === 'hosting'
-        ? { ...mine, endsAt: { gte: now } }
+        ? // A draft whose date has passed stays here, so it can be moved or deleted (B089).
+          { AND: [mine, { OR: [{ endsAt: { gte: now } }, { status: 'draft' }] }] }
         : tab === 'going'
-          ? { ...joined, endsAt: { gte: now }, status: { not: 'draft' } }
+          ? { ...upcomingJoined, endsAt: { gte: now }, status: { not: 'draft' } }
           : { OR: [mine, joined], endsAt: { lt: now }, status: { not: 'draft' } };
     const rows = await this.prisma.event.findMany({
-      where,
+      // A removed event's text is not shown again, to its host or its guests (ADR 0056).
+      where: { ...where, removedAt: null },
       include: summaryInclude,
       orderBy: { startsAt: tab === 'past' ? 'desc' : 'asc' },
       take: 100,
@@ -784,6 +919,11 @@ export class EventsService {
     if (!series || series.hostUserId !== user.id) {
       throw new NotFoundException({ code: 'series_not_found' });
     }
+    // A series that has ended (a moderator's removal ends it, ADR 0056) makes no
+    // new dates, so it does not claim to run again.
+    if (!paused && series.activeUntil && series.activeUntil <= new Date()) {
+      throw new ConflictException({ code: 'series_ended' });
+    }
     await this.prisma.$transaction(async (tx) => {
       await tx.eventSeries.update({
         where: { id: seriesId },
@@ -806,39 +946,67 @@ export class EventsService {
   /**
    * Screen 5.12. Applies the change to the series template (so future dates get
    * it) and to every upcoming date already created, through the normal edit path,
-   * so people who joined hear about time and place changes.
+   * so people who joined hear about time and place changes. All in one
+   * transaction: if any date refuses the change (more people in than the new
+   * maximum, say), nothing is changed, the template included (B030). The series
+   * row is locked first, as the materializer does, then each date in start order.
    */
   async updateSeries(user: User, seriesId: string, input: SeriesUpdate): Promise<SeriesDto> {
-    const series = await this.prisma.eventSeries.findUnique({ where: { id: seriesId } });
-    if (!series || series.hostUserId !== user.id) {
+    const found = await this.prisma.eventSeries.findUnique({ where: { id: seriesId } });
+    if (!found || found.hostUserId !== user.id) {
       throw new NotFoundException({ code: 'series_not_found' });
     }
     await this.checkRefs(input);
+    await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${seriesId}::uuid FOR UPDATE`;
+        const series = await tx.eventSeries.findUniqueOrThrow({ where: { id: seriesId } });
+        await this.applySeriesUpdate(tx, user, series, input);
+      },
+      { timeout: 30_000 },
+    );
+    return this.series(user, seriesId);
+  }
+
+  private async applySeriesUpdate(
+    tx: Tx,
+    user: User,
+    series: Prisma.EventSeriesGetPayload<object>,
+    input: SeriesUpdate,
+  ) {
+    const seriesId = series.id;
     const template = series.template as unknown as SeriesTemplate;
     const next: SeriesTemplate = {
       ...template,
       title: input.title ?? template.title,
       description: input.description ?? template.description,
       venueId: input.venueId ?? template.venueId,
-      durationMinutes: input.durationMinutes ?? template.durationMinutes,
+      // The column is what the materializer reads; a template saved before the
+      // publish fix may hold 0 here.
+      durationMinutes: input.durationMinutes ?? series.durationMinutes,
       minSpots: input.minSpots ?? template.minSpots,
       maxSpots: input.maxSpots ?? template.maxSpots,
       tagIds: input.tagIds ?? template.tagIds,
     };
     if (next.minSpots > next.maxSpots) throw new BadRequestException({ code: 'min_over_max' });
 
-    const upcoming = await this.prisma.event.findMany({
+    const upcoming = await tx.event.findMany({
       where: { seriesId, status: { in: ['open', 'confirmed'] }, startsAt: { gt: new Date() } },
       orderBy: { startsAt: 'asc' },
     });
     for (const e of upcoming) {
+      // Locked here before the edit; a date cancelled since the list was read
+      // is left alone rather than failing the whole series edit.
+      const [locked] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status FROM events WHERE id = ${e.id}::uuid FOR UPDATE`;
+      if (!locked || !['open', 'confirmed'].includes(locked.status)) continue;
       let startsAt: string | undefined;
       if (input.startTime) {
         const [h, m] = input.startTime.split(':').map(Number) as [number, number];
         const w = wallTimeIn(e.startsAt, e.timezone);
         startsAt = zonedTimeToUtc({ ...w, hour: h, minute: m }, e.timezone).toISOString();
       }
-      await this.update(user, e.id, {
+      await this.applyUpdate(tx, user, e.id, {
         title: input.title,
         description: input.description,
         venueId: input.venueId,
@@ -856,7 +1024,7 @@ export class EventsService {
       const w = wallTimeIn(series.materializedUntil, series.timezone);
       materializedUntil = zonedTimeToUtc({ ...w, hour: h, minute: m }, series.timezone);
     }
-    await this.prisma.eventSeries.update({
+    await tx.eventSeries.update({
       where: { id: seriesId },
       data: {
         template: next as unknown as Prisma.InputJsonValue,
@@ -864,6 +1032,5 @@ export class EventsService {
         materializedUntil,
       },
     });
-    return this.series(user, seriesId);
   }
 }

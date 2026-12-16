@@ -1,6 +1,7 @@
 import { toZonedIso } from '@outpost/validation';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { MediaUrls } from '../media/media.js';
+import type { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { personSelect, toPerson, type PersonDto } from '../social/person.js';
 import { toTagDto } from '../taxonomy/taxonomy.js';
 import type { EventSummaryDto, ViewerDto, ViewerParticipationStatus } from './dto.js';
@@ -53,22 +54,164 @@ export function viewerFor(
 }
 
 /**
- * Whether this viewer may see the event at all; anyone else gets a 404, so the
- * page never confirms that a hidden event exists. Drafts are for the hosts; a
- * block either way with the host hides it, as their profile is hidden (T03,
- * API-3; OQ-3, stricter reading); invite-link events need the token or a place
- * on the list. The event page and every notice about an event use this rule.
+ * Who may open an invite-link event without the link or an invite: someone on
+ * its list, meaning they hold a spot, wait for one, or were there. A request,
+ * a decline, or a spot they gave up doesn't count, so asking to join before the
+ * host made the event invite-only opens nothing. People keep their own history:
+ * an event they went to stays readable after it ends or is cancelled, since
+ * those rows stay `going` or become `attended`. The page, its calendar file and
+ * join() all use this.
  */
-export function mayViewEvent(
+const ON_LIST_STATUSES: readonly string[] = ['going', 'waitlisted', 'attended'];
+
+export function isOnList(own: { status: string } | null | undefined): boolean {
+  return !!own && ON_LIST_STATUSES.includes(own.status);
+}
+
+/**
+ * The second, narrower rule, for reading only: someone with payment history on
+ * the event (they left after go/no-go, their capture failed, or their hold was
+ * released) may still open its page, the calendar file and the links in their
+ * payment notices, to see what happened to their money. It does not put them on
+ * the list: join() still asks them for the link or a standing invite, the page
+ * says so (joinNeedsInvite), and they see neither the place nor the address,
+ * which need `going` or `attended` (canSeeLocation, canSeeAddress).
+ */
+export function hasPaymentHistory(own: { paymentState: string | null } | null | undefined) {
+  return !!own && own.paymentState !== null;
+}
+
+/** The invite rows that can open an event: sent or accepted, never dismissed. */
+export function openInviteWhere(eventId: string, userId: string) {
+  return {
+    eventId,
+    toUserId: userId,
+    status: { in: ['sent', 'accepted'] },
+  } satisfies Prisma.EventInviteWhereInput;
+}
+
+/**
+ * The earliest in-app invite that still opens an invite-link event for this
+ * person, as the link does (social-model.md, "Inviting friends"). It counts only
+ * while its sender could still send it: an active account, no block either way
+ * with the host, and still the host, a co-host, or going while the host lets
+ * guests invite. Turning guest invites off stops guests' invites opening the
+ * event. The schema has no relations from invites or blocks to users, so the
+ * sender checks are separate reads (only for people who have an invite).
+ * `inviteId` narrows it to that one invite, still unanswered (`sent`): the
+ * check made before telling someone about it.
+ */
+export async function standingInvite(
+  client: Tx | PrismaService,
+  eventId: string,
+  userId: string,
+  only?: { inviteId: string },
+): Promise<{ fromUserId: string } | null> {
+  const invites = await client.eventInvite.findMany({
+    where: {
+      ...openInviteWhere(eventId, userId),
+      ...(only && { id: only.inviteId, status: 'sent' as const }),
+    },
+    orderBy: { createdAt: 'asc' },
+    select: { fromUserId: true },
+  });
+  if (!invites.length) return null;
+  const event = await client.event.findUnique({
+    where: { id: eventId },
+    select: { hostUserId: true, guestsCanInvite: true, cohosts: { select: { userId: true } } },
+  });
+  if (!event) return null;
+  const host = event.hostUserId;
+  const senders = [...new Set(invites.map((i) => i.fromUserId))];
+  const [active, blocks, going] = await Promise.all([
+    client.user.findMany({
+      where: { id: { in: senders }, status: 'active' },
+      select: { id: true },
+    }),
+    client.block.findMany({
+      where: {
+        OR: [
+          { blockerId: host, blockedId: { in: senders } },
+          { blockedId: host, blockerId: { in: senders } },
+        ],
+      },
+    }),
+    event.guestsCanInvite
+      ? client.participation.findMany({
+          where: { eventId, userId: { in: senders }, status: 'going' },
+          select: { userId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const activeIds = new Set(active.map((u) => u.id));
+  const blockedIds = new Set(blocks.flatMap((b) => [b.blockerId, b.blockedId]));
+  const goingIds = new Set(going.map((p) => p.userId));
+  return (
+    invites.find(
+      ({ fromUserId: from }) =>
+        activeIds.has(from) &&
+        !(from !== host && blockedIds.has(from)) &&
+        (isManager(event, from) || goingIds.has(from)),
+    ) ?? null
+  );
+}
+
+/** Whether an in-app invite still opens the event for this person (see standingInvite). */
+export async function hasOpenInvite(
+  client: Tx | PrismaService,
+  eventId: string,
+  userId: string,
+): Promise<boolean> {
+  return (await standingInvite(client, eventId, userId)) !== null;
+}
+
+/**
+ * Whether this viewer may see the event at all, and how; anyone else gets a
+ * 404, so the page never confirms that a hidden event exists. The event page
+ * and every notice about an event use this one rule:
+ * - hosts see it, drafts are for them only;
+ * - a block either way with the host hides it, as their profile is hidden (T03,
+ *   API-3; OQ-3, stricter reading);
+ * - an invite-link event needs a place on the list (isOnList), the link, or an
+ *   in-app invite that still stands (`hasOpenInvite`, asked last as it costs reads);
+ * - failing those, payment history opens it for reading only ('payment_history',
+ *   see hasPaymentHistory): joining again needs the link or an invite.
+ * Removed events (ADR 0056) are checked before this, by the caller.
+ */
+export async function mayViewEvent(
   event: { status: string; visibility: string },
   viewer: ViewerDto,
-  access: { blockedWithHost: boolean; onList: boolean; hasInviteToken: boolean },
-): boolean {
-  if (viewer.role === 'host') return true;
-  if (event.status === 'draft') return false;
-  if (access.blockedWithHost) return false;
-  if (event.visibility === 'invite_link' && !access.onList && !access.hasInviteToken) return false;
-  return true;
+  access: {
+    blockedWithHost: boolean;
+    onList: boolean;
+    paymentHistory: boolean;
+    hasInviteToken: boolean;
+    hasOpenInvite: () => Promise<boolean>;
+  },
+): Promise<'full' | 'payment_history' | null> {
+  if (viewer.role === 'host') return 'full';
+  if (event.status === 'draft') return null;
+  if (access.blockedWithHost) return null;
+  if (event.visibility !== 'invite_link' || access.onList || access.hasInviteToken) return 'full';
+  if (await access.hasOpenInvite()) return 'full';
+  return access.paymentHistory ? 'payment_history' : null;
+}
+
+const VISIBILITY_ORDER = ['quiet', 'friends', 'public'] as const;
+type AttendanceVisibility = (typeof VISIBILITY_ORDER)[number];
+
+/**
+ * The attendance visibility for someone coming back to an event: the stricter of
+ * what their old row says and what their settings give now. A per-event "go
+ * quietly" survives leaving and rejoining, and a new "always go quietly" rule for
+ * the event's tags applies to the new spot.
+ */
+export function stricterVisibility(
+  stored: AttendanceVisibility | null | undefined,
+  computed: AttendanceVisibility,
+): AttendanceVisibility {
+  if (!stored) return computed;
+  return VISIBILITY_ORDER.indexOf(stored) < VISIBILITY_ORDER.indexOf(computed) ? stored : computed;
 }
 
 /** The place is shown when it's public, to the hosts, and to people who are in. */

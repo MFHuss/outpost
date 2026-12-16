@@ -13,7 +13,16 @@ import {
 } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PrivatePlaces } from '../events/private-place.js';
-import { canSeeAddress, canSeeLocation, mayViewEvent, viewerFor } from '../events/event-view.js';
+import {
+  canSeeAddress,
+  canSeeLocation,
+  hasOpenInvite,
+  hasPaymentHistory,
+  isOnList,
+  mayViewEvent,
+  standingInvite,
+  viewerFor,
+} from '../events/event-view.js';
 import { currentMessageId } from './message-context.js';
 
 type Pref =
@@ -180,11 +189,15 @@ export class Notifier {
    * across a block, since their plans or money depend on it. Paid spots survive
    * a block (open-questions.md). They get `page: false`: no place, no calendar
    * file and no link to the event page, which is a 404 for them.
+   *
+   * `inviteId` (the invited notice): that one invite must still stand, unanswered
+   * and from a sender who could still send it (standingInvite), on any event; on
+   * an invite-link event it is also what opens the event to them.
    */
   private async eventAccess(
     event: EventRow,
     userId: string,
-    opts: { evenAcrossBlock?: boolean } = {},
+    opts: { evenAcrossBlock?: boolean; inviteId?: string } = {},
   ): Promise<{ place: boolean; page: boolean } | null> {
     const own = await this.prisma.participation.findUnique({
       where: { eventId_userId: { eventId: event.id, userId } },
@@ -193,12 +206,22 @@ export class Notifier {
     const viewer = viewerFor(event, userId, own?.status);
     const blockedWithHost =
       viewer.role !== 'host' && (await this.blockedBetween(userId, event.hostUserId));
-    const visible = mayViewEvent(event, viewer, {
+    let inviteCheck: Promise<boolean> | undefined;
+    const inviteStands = () =>
+      (inviteCheck ??= standingInvite(this.prisma, event.id, userId, {
+        inviteId: opts.inviteId!,
+      }).then((i) => i !== null));
+    const visible = await mayViewEvent(event, viewer, {
       blockedWithHost,
-      onList: !!own,
+      onList: isOnList(own),
+      paymentHistory: hasPaymentHistory(own),
       // A notice never carries the invite-link token.
       hasInviteToken: false,
+      hasOpenInvite: opts.inviteId
+        ? inviteStands
+        : () => hasOpenInvite(this.prisma, event.id, userId),
     });
+    if (visible && opts.inviteId && !(await inviteStands())) return null;
     if (visible) {
       return {
         place: event.venue ? canSeeLocation(event, viewer) : canSeeAddress(viewer),
@@ -254,6 +277,7 @@ export class Notifier {
     attachIcs?: 'publish' | 'cancel';
     extra?: {
       personName?: string;
+      personUsername?: string;
       when?: '24h' | '2h';
       communitySlug?: string;
       communityName?: string;
@@ -264,6 +288,8 @@ export class Notifier {
     aboutUserId?: string;
     /** Cancellations only: see eventAccess. */
     evenAcrossBlock?: boolean;
+    /** The invited notice: see eventAccess. */
+    inviteId?: string;
   }) {
     const { event } = opts;
     const user = await this.activeRecipient(opts.userId);
@@ -271,6 +297,7 @@ export class Notifier {
     if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
     const access = await this.eventAccess(event, opts.userId, {
       evenAcrossBlock: opts.evenAcrossBlock,
+      inviteId: opts.inviteId,
     });
     if (!access) return;
     const key = opts.kind ?? opts.subjectKey;
@@ -365,7 +392,8 @@ export class Notifier {
           : []),
       ],
       withPlace: true,
-      extra: { personName: name },
+      // The username too, so account deletion can find this row (B109).
+      extra: { personName: name, personUsername: p.user.profile?.username ?? '' },
       aboutUserId: p.userId,
     });
   }
@@ -610,8 +638,9 @@ export class Notifier {
       subjectKey: 'email.invited.subject',
       bodyKeys: [{ key: 'email.invited.body', vars: { name: from.name } }],
       withPlace: event.locationReveal === 'public',
-      extra: { personName: from.name },
+      extra: { personName: from.name, personUsername: from.username },
       aboutUserId: invite.fromUserId,
+      inviteId: invite.id,
     });
   }
 

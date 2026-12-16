@@ -409,6 +409,72 @@ describe('Worker correctness (e2e)', () => {
     expect(await notices(guest.id, 'reminder')).toBe(0);
   });
 
+  it('B066: inviting a friend who has a block with the host makes no invite and counts it skipped', async () => {
+    const hana = await person('Hana Host');
+    const ben = await person('Ben Friend');
+    const cleo = await person('Cleo Guest');
+    const ev = await event(hana.auth);
+    await join(ev, cleo);
+    for (const [a, b] of [
+      [cleo, ben],
+      [ben, cleo],
+    ] as const) {
+      await request(server())
+        .post(`/v1/people/${b.username}/save`)
+        .set(a.auth)
+        .send({})
+        .expect((r) => expect(r.status).toBeLessThan(300));
+    }
+    await prisma.block.create({ data: { blockerId: hana.id, blockedId: ben.id } });
+    const { body } = await request(server())
+      .post(`/v1/events/${ev.id}/invites`)
+      .set(cleo.auth)
+      .send({ usernames: [ben.username] })
+      .expect((r) => expect(r.status).toBeLessThan(300));
+    expect(body).toMatchObject({ sent: 0, skipped: 1 });
+    expect(await prisma.eventInvite.count({ where: { eventId: ev.id, toUserId: ben.id } })).toBe(0);
+  });
+
+  async function inviteLinkInvite(status: 'sent' | 'dismissed' = 'sent') {
+    const host = await person('Link Host');
+    const guest = await person('Link Guest');
+    const ev = await event(host.auth, { visibility: 'invite_link' });
+    const invite = await prisma.eventInvite.create({
+      data: { eventId: ev.id, fromUserId: host.id, toUserId: guest.id, status },
+    });
+    return { host, guest, ev, invite };
+  }
+
+  it('an invite to an invite-link event arrives once, by inbox, push and email', async () => {
+    const { guest, invite } = await inviteLinkInvite();
+    const before = { pushes: pushesTo(guest.id), emails: emails.to(guest.email).length };
+    const msg = envelope('notifications.invited', { inviteId: invite.id });
+    await dispatcher.dispatch(msg);
+    // Handled again, as after a failure that released the claim: nothing repeats.
+    await prisma.processedMessage.delete({ where: { id: msg.id } });
+    await dispatcher.dispatch(msg);
+    expect(await notices(guest.id, 'invited')).toBe(1);
+    expect(pushesTo(guest.id) - before.pushes).toBe(1);
+    expect(emails.to(guest.email).length - before.emails).toBe(1);
+  });
+
+  it('a dismissed invite to an invite-link event sends nothing', async () => {
+    const { guest, invite } = await inviteLinkInvite('dismissed');
+    await dispatcher.dispatch(envelope('notifications.invited', { inviteId: invite.id }));
+    expect(await notices(guest.id, 'invited')).toBe(0);
+    expect(pushesTo(guest.id)).toBe(0);
+    expect(emails.to(guest.email)).toHaveLength(0);
+  });
+
+  it('an invite whose sender was suspended since sends nothing', async () => {
+    const { host, guest, invite } = await inviteLinkInvite();
+    await prisma.user.update({ where: { id: host.id }, data: { status: 'suspended' } });
+    await dispatcher.dispatch(envelope('notifications.invited', { inviteId: invite.id }));
+    expect(await notices(guest.id, 'invited')).toBe(0);
+    expect(pushesTo(guest.id)).toBe(0);
+    expect(emails.to(guest.email)).toHaveLength(0);
+  });
+
   it('B066: an invite from a mutual friend to the event of someone who blocked you sends nothing', async () => {
     const hana = await person('Hana');
     const ben = await person('Ben');
@@ -823,11 +889,12 @@ describe('Worker correctness (e2e)', () => {
       where: { eventId: ev.id, userId: guest.id },
     });
     await worker.get(PaymentNotices).send(p.id, notice);
-    const to = notice === 'capture_failed_host' ? host.id : guest.id;
+    const toHost = notice === 'capture_failed_host' || notice === 'capture_failed_host_after';
+    const to = toHost ? host.id : guest.id;
     const mine = pushes.sent.filter((s) => s.userId === to).map((s) => s.message);
     return {
       mine,
-      path: notice === 'capture_failed_host' ? `/e/${ev.slug}/manage` : `/e/${ev.slug}`,
+      path: toHost ? `/e/${ev.slug}/manage` : `/e/${ev.slug}`,
       title,
       hostName,
       guestName,

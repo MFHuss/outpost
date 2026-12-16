@@ -1,7 +1,8 @@
 # Roles that produce audit evidence rather than change the environment.
 #
 # - restore drill (ADR 0042): restores the environment's database to a new,
-#   throwaway instance, checks it, and deletes it. Assumable only by
+#   throwaway instance, checks it (including the restore-check data check as
+#   a one-off ECS task, SOC-APP-10), and deletes it. Assumable only by
 #   restore-drill.yml on main, inside the GitHub environment, so a prod drill
 #   waits for the same approval as a prod deploy.
 # - evidence (ADR 0044): the AWS managed SecurityAudit policy, which reads
@@ -12,7 +13,19 @@ locals {
   restore_drill_role_arn = "${local.account_arn}:role/${var.restore_drill_role_name}"
   evidence_role_arn      = "${local.account_arn}:role/${var.evidence_role_name}"
 
-  rds_arn = "arn:${local.partition}:rds:${local.region}:${local.account}"
+  rds_arn  = "arn:${local.partition}:rds:${local.region}:${local.account}"
+  ecs_arn  = "arn:${local.partition}:ecs:${local.region}:${local.account}"
+  logs_arn = "arn:${local.partition}:logs:${local.region}:${local.account}"
+
+  # The data check (SOC-APP-10) runs the environment's migrate task definition
+  # once against the copy. Names follow infra/modules/environment and
+  # infra/modules/ecs-service: cluster outpost-<env>, task family
+  # outpost-<env>-migrate with roles <family>-execution and <family>-task, log
+  # group /ecs/<family>; the network settings are read from the worker service.
+  drill_cluster_arn   = "${local.ecs_arn}:cluster/${local.name}"
+  drill_check_family  = "${local.name}-migrate"
+  drill_check_roles   = ["${local.account_arn}:role/${local.drill_check_family}-execution", "${local.account_arn}:role/${local.drill_check_family}-task"]
+  drill_check_log_arn = "${local.logs_arn}:log-group:/ecs/${local.drill_check_family}:log-stream:*"
 }
 
 # ---------------------------------------------------------------------------
@@ -75,6 +88,46 @@ locals {
         Action    = ["kms:CreateGrant", "kms:DescribeKey"]
         Resource  = "*"
         Condition = { StringEquals = { "kms:ViaService" = "rds.${local.region}.amazonaws.com" } }
+      },
+      # Data check. The role never reads the database secret: ECS injects the
+      # master credentials into the task from the migrate execution role.
+      # What this grants in effect: the run-task overrides (command and
+      # environment) cannot be limited by IAM, so whoever can use this role
+      # can run any command in the migrate task, which holds the master
+      # credentials. That is why the role trusts only restore-drill.yml on
+      # main inside the GitHub environment (reviewed code, and the
+      # environment's approval for staging and prod).
+      {
+        Sid      = "ReadWorkerNetworkSettings"
+        Effect   = "Allow"
+        Action   = ["ecs:DescribeServices"]
+        Resource = "${local.ecs_arn}:service/${local.name}/${local.name}-worker"
+      },
+      {
+        Sid       = "RunDataCheckTask"
+        Effect    = "Allow"
+        Action    = ["ecs:RunTask"]
+        Resource  = "${local.ecs_arn}:task-definition/${local.drill_check_family}:*"
+        Condition = { ArnEquals = { "ecs:cluster" = local.drill_cluster_arn } }
+      },
+      {
+        Sid      = "WatchDataCheckTask"
+        Effect   = "Allow"
+        Action   = ["ecs:DescribeTasks", "ecs:StopTask"]
+        Resource = "${local.ecs_arn}:task/${local.name}/*"
+      },
+      {
+        Sid       = "PassDataCheckTaskRoles"
+        Effect    = "Allow"
+        Action    = ["iam:PassRole"]
+        Resource  = local.drill_check_roles
+        Condition = { StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } }
+      },
+      {
+        Sid      = "ReadDataCheckLog"
+        Effect   = "Allow"
+        Action   = ["logs:GetLogEvents"]
+        Resource = local.drill_check_log_arn
       },
       {
         Sid      = "NetworkLookups"
