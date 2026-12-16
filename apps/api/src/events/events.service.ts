@@ -38,6 +38,7 @@ import {
   chatLinkSetter,
   canSeeLocation,
   hasOpenInvite,
+  hasPaymentHistory,
   isManager,
   isOnList,
   repeatFromRrule,
@@ -575,6 +576,7 @@ export class EventsService {
     if (user && !manager && (await this.graph.isBlocked(user.id, event.hostUserId))) {
       throw new NotFoundException({ code: 'event_not_found' });
     }
+    let joinNeedsInvite = false;
     if (
       event.visibility === 'invite_link' &&
       !manager &&
@@ -582,7 +584,10 @@ export class EventsService {
       (!invite || invite !== event.inviteLinkToken) &&
       !(user && (await hasOpenInvite(this.prisma, id, user.id)))
     ) {
-      throw new NotFoundException({ code: 'event_not_found' });
+      if (!hasPaymentHistory(own)) throw new NotFoundException({ code: 'event_not_found' });
+      // In only to read what happened to their money; joining again needs the
+      // link or an invite, as join() checks.
+      joinNeedsInvite = true;
     }
 
     const [summary, going, pendingRequests] = await Promise.all([
@@ -618,6 +623,7 @@ export class EventsService {
       going,
       attendanceVisibility: own?.attendanceVisibility ?? null,
       guestsCanInvite: event.guestsCanInvite,
+      joinNeedsInvite,
       communityId: manager ? event.communityId : null,
       coverMediaId: manager ? event.coverMediaId : null,
       cancelReason: event.cancelReason,

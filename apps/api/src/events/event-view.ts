@@ -68,6 +68,19 @@ export function isOnList(own: { status: string } | null | undefined): boolean {
   return !!own && ON_LIST_STATUSES.includes(own.status);
 }
 
+/**
+ * The second, narrower rule, for reading only: someone with payment history on
+ * the event (they left after go/no-go, their capture failed, or their hold was
+ * released) may still open its page, the calendar file and the links in their
+ * payment notices, to see what happened to their money. It does not put them on
+ * the list: join() still asks them for the link or a standing invite, the page
+ * says so (joinNeedsInvite), and they see neither the place nor the address,
+ * which need `going` or `attended` (canSeeLocation, canSeeAddress).
+ */
+export function hasPaymentHistory(own: { paymentState: string | null } | null | undefined) {
+  return !!own && own.paymentState !== null;
+}
+
 /** The invite rows that can open an event: sent or accepted, never dismissed. */
 export function openInviteWhere(eventId: string, userId: string) {
   return {

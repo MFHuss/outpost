@@ -308,6 +308,61 @@ describe('Events core (e2e)', () => {
     await request(server()).get(`/v1/events/by-slug/${finished.slug}`).set(went.auth).expect(200);
   });
 
+  it('lets someone whose paid spot ended read the page, without the address or a way back in', async () => {
+    const host = await person('Priya');
+    const address = '1407 Prospect Ave SW';
+    const e = await published(host.auth, {
+      visibility: 'invite_link',
+      venueId: undefined,
+      privatePlace: { address, areaName: 'Mount Royal', lat: 51.03, lng: -114.09 },
+    });
+    for (const paymentState of ['refund_pending', 'capture_failed', 'released'] as const) {
+      const p = await person('Former');
+      await prisma.participation.create({
+        data: { eventId: e.id, userId: p.id, status: 'cancelled', paymentState },
+      });
+      const { body } = await request(server())
+        .get(`/v1/events/by-slug/${e.slug}`)
+        .set(p.auth)
+        .expect(200);
+      expect(body).toMatchObject({ place: null, joinNeedsInvite: true });
+      expect(body.viewer.participationStatus).toBe('cancelled');
+      const ics = await request(server())
+        .get(`/v1/events/by-slug/${e.slug}/calendar.ics`)
+        .set(p.auth)
+        .expect(200);
+      expect(ics.text).not.toContain('Prospect');
+      const { body: refused } = await request(server())
+        .post(`/v1/events/${e.id}/participation`)
+        .set(p.auth)
+        .send({})
+        .expect(403);
+      expect(refused.code).toBe('invite_required');
+      // With the link they are let back in, as anyone with it is.
+      const withLink = await request(server())
+        .get(`/v1/events/by-slug/${e.slug}`)
+        .query({ invite: e.inviteLinkToken })
+        .set(p.auth)
+        .expect(200);
+      expect(withLink.body.joinNeedsInvite).toBe(false);
+    }
+    // Someone going sees the address, and nobody else is let in.
+    const guest = await person('Guest');
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(guest.auth)
+      .send({ invite: e.inviteLinkToken })
+      .expect(200);
+    const { body: going } = await request(server())
+      .get(`/v1/events/by-slug/${e.slug}`)
+      .set(guest.auth)
+      .expect(200);
+    expect(going.place.address).toBe(address);
+    expect(going.joinNeedsInvite).toBe(false);
+    const stranger = await person('Stranger');
+    await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(stranger.auth).expect(404);
+  });
+
   // -------------------------------------------------------------------------
   // What later dates of a series inherit
   // -------------------------------------------------------------------------
