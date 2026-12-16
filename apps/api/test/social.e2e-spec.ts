@@ -55,9 +55,17 @@ describe('M4 social and safety (e2e)', () => {
     }[];
   }
 
+  // Each sign-in from its own address, as in the other e2e files: this file signs
+  // in more people a minute than one address may (120).
+  let signIns = 0;
   async function person(name: string) {
     const email = `${randomUUID()}@example.com`;
-    const { body } = await request(server()).post('/local-auth/token').send({ email }).expect(200);
+    signIns += 1;
+    const { body } = await request(server())
+      .post('/local-auth/token')
+      .set('x-forwarded-for', `198.53.${Math.floor(signIns / 250)}.${signIns % 250}`)
+      .send({ email })
+      .expect(200);
     const auth = { authorization: `Bearer ${body.idToken}` };
     await request(server()).get('/v1/me').set(auth).expect(200);
     await request(server())
