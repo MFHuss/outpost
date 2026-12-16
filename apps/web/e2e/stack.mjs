@@ -49,6 +49,15 @@ const prisma = worker.get(PrismaService);
 relay.start();
 worker.get(JobPoller).start(0, 2_000);
 
+// Data export (ADR 0051): the API and the worker each have a storage instance; both use the
+// in-memory bucket in stack-exports.mjs, served by the control server below.
+const { EXPORT_STORAGE } = await load('data-rights/export-storage.js');
+const { fakeExportStorage } = await import('./stack-exports.mjs');
+const exportsFake = fakeExportStorage({ origin: `http://127.0.0.1:${env.PORT + 1}` });
+for (const ctx of [app, worker]) {
+  Object.assign(ctx.get(EXPORT_STORAGE, { strict: false }), exportsFake.storage);
+}
+
 const fake = app.get(PAYMENT_PROVIDER);
 const localAuth = app.get(LocalAuthController);
 
@@ -143,6 +152,7 @@ const actions = {
 };
 
 const ctl = createServer(async (req, res) => {
+  if (exportsFake.serve(req, res)) return;
   const name = new URL(req.url, 'http://x').pathname.slice(1);
   const action = req.method === 'POST' && actions[name];
   if (!action) {
