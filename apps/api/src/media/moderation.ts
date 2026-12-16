@@ -5,7 +5,14 @@ import { ENV, type Env } from '../config/env.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
-import { dimensionsOf, MalformedImage, sniffImageType, stripMetadata } from './image-bytes.js';
+import {
+  dimensionsOf,
+  MalformedImage,
+  sniffImageType,
+  stripMetadata,
+  TOO_MANY_PIXELS,
+  tooManyPixels,
+} from './image-bytes.js';
 import { MEDIA_STORAGE, MediaStorage, uploadKey } from './storage.js';
 
 export interface ModerationVerdict {
@@ -156,6 +163,11 @@ export class MediaModeration {
     } catch (error) {
       if (error instanceof MalformedImage) return this.reject(media.id, 'malformed');
       throw error;
+    }
+    // Before the paid check, and before anyone's device has to decode it: a small
+    // file can still claim a huge frame (a decompression bomb).
+    if (tooManyPixels(dimensionsOf(clean, type))) {
+      return this.reject(media.id, TOO_MANY_PIXELS);
     }
 
     const verdict = await this.moderator.check({

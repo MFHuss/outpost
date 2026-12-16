@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
+import type { Prisma } from '../generated/prisma/client.js';
 import { REMOVED_IDENTITY_RETENTION_DAYS } from '../identity/removed-identity.js';
 import { MEDIA_STORAGE, MediaStorage } from '../media/storage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -75,37 +76,46 @@ export class Housekeeping {
     // batch of rows that keep failing never hides the rows after them.
     const media = { count: 0 };
     let after: string | undefined;
+    const staleMedia: Prisma.MediaWhereInput = {
+      OR: [
+        { moderationStatus: 'awaiting_upload', createdAt: { lt: ago(1) } },
+        { moderationStatus: 'rejected', updatedAt: { lt: ago(30) } },
+        // A recap photo uploaded but never added to an event (ADR 0050), like
+        // an abandoned upload. Nothing else ever shows or deletes it.
+        { purpose: 'recap', recap: { is: null }, createdAt: { lt: ago(1) } },
+      ],
+    };
     for (let page = 0; page < MEDIA_PAGES; page++) {
       const stale = await this.prisma.media.findMany({
-        where: {
-          OR: [
-            { moderationStatus: 'awaiting_upload', createdAt: { lt: ago(1) } },
-            { moderationStatus: 'rejected', updatedAt: { lt: ago(30) } },
-            // A recap photo uploaded but never added to an event (ADR 0050), like
-            // an abandoned upload. Nothing else ever shows or deletes it.
-            { purpose: 'recap', recap: { is: null }, createdAt: { lt: ago(1) } },
-          ],
-          ...(after && { id: { gt: after } }),
-        },
+        where: { ...staleMedia, ...(after && { id: { gt: after } }) },
         orderBy: { id: 'asc' },
         take: MEDIA_BATCH,
       });
-      const swept: string[] = [];
       for (const m of stale) {
         try {
-          // A photo rejected after it was published (moderation stopped between the
-          // two, then gave up) has a public copy too; nothing else would delete it.
-          if (m.moderationStatus === 'rejected') await this.storage.deletePublic(m.id, m.mime);
-          if (m.purpose === 'recap') await this.storage.deletePrivate(m.id, m.mime);
-          await this.storage.discardUpload(m.id);
-          swept.push(m.id);
+          // One row at a time under its lock, read again: adding a photo to an
+          // event takes the same lock (RecapsService.add), so an upload attached
+          // since the list was read is kept, and its recap with it.
+          media.count += await this.prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT id FROM media WHERE id = ${m.id}::uuid FOR UPDATE`;
+            const still = await tx.media.findFirst({ where: { id: m.id, ...staleMedia } });
+            if (!still) return 0;
+            // A photo rejected after it was published (moderation stopped between
+            // the two, then gave up) has a public copy too; nothing else would
+            // delete it.
+            if (still.moderationStatus === 'rejected') {
+              await this.storage.deletePublic(still.id, still.mime);
+            }
+            if (still.purpose === 'recap') await this.storage.deletePrivate(still.id, still.mime);
+            await this.storage.discardUpload(still.id);
+            return (await tx.media.deleteMany({ where: { id: still.id } })).count;
+          });
         } catch (error) {
           // The row stays, so the next run tries again: without it, nothing would
           // know the files are there.
           this.logger.warn({ err: error, mediaId: m.id }, 'Could not delete upload');
         }
       }
-      media.count += (await this.prisma.media.deleteMany({ where: { id: { in: swept } } })).count;
       if (stale.length < MEDIA_BATCH) break;
       after = stale.at(-1)!.id;
     }

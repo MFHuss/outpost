@@ -16,7 +16,7 @@ import { fileReport } from '../moderation/report-filing.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { SocialGraph } from '../social/graph.js';
-import { RecapAccess, recapInclude, type RecapEvent, type RecapRow } from './recap-access.js';
+import { RecapAccess, recapInclude, type RecapEvent } from './recap-access.js';
 import {
   addClosesAt,
   communitySharingAllowed,
@@ -56,6 +56,19 @@ const before = (c: { createdAt: Date; id: string } | null): Prisma.RecapWhereInp
     : {};
 
 const OPEN_REPORT = ['open', 'in_review'] as const;
+
+/**
+ * Take-down requests per person per day that need a moderator (a hold, or a report
+ * on a photo a moderator kept). Past it the answer is `takedown_cap_reached`; the
+ * person can still use the normal report, under its own daily cap.
+ */
+export const TAKEDOWN_REVIEWS_PER_DAY = 10;
+
+/** Below every report reason (0 to 2): the cover report of instant take-downs. */
+export const TAKEDOWN_COVER_PRIORITY = 3;
+
+/** One person's take-downs queue on a lock: give a waiting one time to start. */
+const TAKEDOWN_TX = { maxWait: 10_000, timeout: 10_000 };
 
 /** Event recap photos (screen 4.14, ADR 0050). Every rule is in recap-policy.ts. */
 @Injectable()
@@ -148,6 +161,10 @@ export class RecapsService {
     const now = new Date();
     const id = await this.prisma.$transaction(async (tx) => {
       await lockEvents(tx, [eventId]);
+      // The media row next (always event, then media; housekeeping takes the media
+      // row alone). Read after the lock, the existing photo is current: the same
+      // upload added to two events at once gives the second a 400, not a 500.
+      await tx.$queryRaw`SELECT id FROM media WHERE id = ${body.mediaId}::uuid FOR UPDATE`;
       const existing = await tx.recap.findUnique({ where: { mediaId: body.mediaId } });
       if (existing) {
         if (existing.uploaderId === user.id && existing.eventId === eventId) return existing.id;
@@ -167,7 +184,6 @@ export class RecapsService {
       if (mine >= RECAP_LIMITS.perPerson)
         throw new ConflictException({ code: 'recap_cap_reached' });
       if (total >= RECAP_LIMITS.perEvent) throw new ConflictException({ code: 'recap_event_full' });
-      await tx.$queryRaw`SELECT id FROM media WHERE id = ${body.mediaId}::uuid FOR UPDATE`;
       await this.media.assertAttachable(tx, user.id, body.mediaId, 'recap');
       const created = await tx.recap.create({
         data: { eventId, uploaderId: user.id, mediaId: body.mediaId, audience },
@@ -240,25 +256,7 @@ export class RecapsService {
         return;
       }
       if (r.removedAt) return;
-      await tx.recap.update({
-        where: { id: r.id },
-        data: { removedAt: new Date(), removedReason: 'host', removedByUserId: user.id },
-      });
-      await this.outbox.add(
-        tx,
-        'notifications.recap_removed',
-        { type: 'recap', id: r.id },
-        { recapId: r.id, reason: 'host' },
-      );
-      await tx.auditLogEntry.create({
-        data: {
-          actorId: user.id,
-          action: 'recap.removed_by_host',
-          subjectType: 'recap',
-          subjectId: r.id,
-          metadata: { eventId: r.eventId },
-        },
-      });
+      await this.removeAsHost(tx, r, user, 'delete');
       reason = 'host';
     });
     if (reason) {
@@ -267,38 +265,84 @@ export class RecapsService {
   }
 
   /**
-   * "I'm in this photo" (spec section 3.6). The request is recorded, then the
-   * first case that applies: a photo a moderator kept is reported and stays up;
-   * someone who was there, or a host, removes it at once for their first ten on
-   * the event; anyone else who can see it hides it and files a photo_consent
-   * report, past the daily report cap. The uploader learns someone asked, never
-   * who: no response, notice or log line names the requester.
+   * A host or co-host takes a photo down, by deleting it or by saying they are in
+   * it: either way the uploader is told a host removed it, which is true, and the
+   * removal is in the audit log with the host's id. The row must be locked.
+   */
+  private async removeAsHost(tx: Tx, r: { id: string; eventId: string }, user: User, via: string) {
+    await tx.recap.update({
+      where: { id: r.id },
+      data: { removedAt: new Date(), removedReason: 'host', removedByUserId: user.id },
+    });
+    await this.outbox.add(
+      tx,
+      'notifications.recap_removed',
+      { type: 'recap', id: r.id },
+      { recapId: r.id, reason: 'host' },
+    );
+    await tx.auditLogEntry.create({
+      data: {
+        actorId: user.id,
+        action: 'recap.removed_by_host',
+        subjectType: 'recap',
+        subjectId: r.id,
+        metadata: { eventId: r.eventId, via },
+      },
+    });
+  }
+
+  /**
+   * "I'm in this photo" (spec section 3.6). The first case that applies:
+   * - a host or co-host: removed as a host removal (audited, the uploader told a
+   *   host removed it), so the take-down can't be used to skip the audit;
+   * - a photo a moderator kept: reported, it stays up;
+   * - someone who was there, for their first ten on the event: removed at once,
+   *   and covered by one low-priority staff report per person and event so the
+   *   removal can be reviewed and undone (ADR 0050);
+   * - anyone else who can see it: hidden, and a photo_consent report filed.
+   * The last two need a moderator, so they are capped per person per day
+   * (`takedown_cap_reached`); the normal report stays open to them.
+   *
+   * One person's requests run one at a time (an advisory lock on the person,
+   * taken before the photo's row lock, as in no other path), so parallel requests
+   * can't all pass the counts. A repeat answers what the person was told the
+   * first time, not where the photo stands now. The uploader learns someone
+   * asked, never who: no response, notice or log line names the requester.
    */
   async takeMeOut(user: User, recapId: string): Promise<TakeDownResultDto> {
     const r = await this.prisma.recap.findUnique({ where: { id: recapId }, include: recapInclude });
     if (!r) throw new NotFoundException({ code: 'recap_not_found' });
     if (r.uploaderId === user.id) throw new BadRequestException({ code: 'own_photo' });
-    const asked = await this.prisma.recapTakedown.findUnique({
-      where: { recapId_userId: { recapId, userId: user.id } },
-    });
-    // A repeat succeeds with where things stand now.
-    if (asked) return { result: this.standing(r) };
+    // Read before the transaction: it uses other connections, and a transaction
+    // waiting on the lock below already holds one.
     const viewer = await this.access.viewerOf(r, user.id);
-    if (!viewer || viewer === 'uploader') throw new NotFoundException({ code: 'recap_not_found' });
-    const result = await this.prisma.$transaction(async (tx) => {
-      const row = (await this.lockRecap(tx, recapId))!;
-      await tx.recapTakedown.createMany({
-        data: [{ recapId, userId: user.id }],
-        skipDuplicates: true,
+    const done = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`recap-takedown:${user.id}`}, 0))`;
+      const asked = await tx.recapTakedown.findUnique({
+        where: { recapId_userId: { recapId, userId: user.id } },
       });
-      if (row.removedAt) return 'removed' as const;
-      const takedownsOnEvent = await tx.recapTakedown.count({
+      if (asked) return { result: asked.result, emit: null };
+      if (!viewer || viewer === 'uploader') throw new NotFoundException({ code: 'recap_not_found' });
+      const row = await this.lockRecap(tx, recapId);
+      if (!row) throw new NotFoundException({ code: 'recap_not_found' });
+      const record = (result: 'removed' | 'held' | 'reported', reportId: string | null = null) =>
+        tx.recapTakedown.create({ data: { recapId, userId: user.id, result, reportId } });
+      if (row.removedAt) {
+        await record('removed');
+        return { result: 'removed' as const, emit: null };
+      }
+      if (viewer === 'host') {
+        await this.removeAsHost(tx, row, user, 'take_me_out');
+        await record('removed');
+        return { result: 'removed' as const, emit: { reason: 'host', userId: user.id } };
+      }
+      const earlier = await tx.recapTakedown.count({
         where: { userId: user.id, recap: { eventId: row.eventId } },
       });
       const outcome = takeDownOutcome({
         reviewed: !!row.reviewedAt,
         viewer,
-        takedownsOnEvent,
+        takedownsOnEvent: earlier + 1,
       });
       if (outcome === 'removed') {
         await tx.recap.update({
@@ -311,7 +355,19 @@ export class RecapsService {
           { type: 'recap', id: recapId },
           { recapId, reason: 'person_in_photo' },
         );
-        return outcome;
+        await record('removed', await this.coverReport(tx, user.id, row.eventId, recapId));
+        // Never the requester's id.
+        return { result: outcome, emit: { reason: 'person_in_photo' } };
+      }
+      const today = await tx.recapTakedown.count({
+        where: {
+          userId: user.id,
+          result: { in: ['held', 'reported'] },
+          createdAt: { gte: new Date(Date.now() - 86_400_000) },
+        },
+      });
+      if (today >= TAKEDOWN_REVIEWS_PER_DAY) {
+        throw new ConflictException({ code: 'takedown_cap_reached' });
       }
       if (outcome === 'held' && !row.heldAt) {
         await tx.recap.update({ where: { id: recapId }, data: { heldAt: new Date() } });
@@ -322,19 +378,39 @@ export class RecapsService {
         { reporterId: user.id, targetType: 'recap', targetId: recapId, reason: 'photo_consent' },
         { cap: false },
       );
-      return outcome;
-    });
-    // Never the requester's id.
-    if (result === 'removed') {
-      this.security.emit('recap.removed', { eventId: r.eventId, reason: 'person_in_photo' });
-    }
-    return { result };
+      await record(outcome);
+      return { result: outcome, emit: null };
+    }, TAKEDOWN_TX);
+    if (done.emit) this.security.emit('recap.removed', { eventId: r.eventId, ...done.emit });
+    return { result: done.result };
   }
 
-  private standing(r: RecapRow): TakeDownResultDto['result'] {
-    if (r.removedAt) return 'removed';
-    if (r.heldAt) return 'held';
-    return 'reported';
+  /**
+   * The staff report that covers a person's instant take-downs on one event: their
+   * open one, or a new one targeting this photo. Lowest priority and no email to
+   * staff, so it never crowds the queue; one per person and event. Only staff see
+   * who filed it. Once handled, the next instant take-down opens a new one.
+   */
+  private async coverReport(tx: Tx, userId: string, eventId: string, recapId: string) {
+    const open = await tx.recapTakedown.findFirst({
+      where: {
+        userId,
+        recap: { eventId },
+        report: { status: { in: [...OPEN_REPORT] } },
+      },
+      select: { reportId: true },
+    });
+    if (open?.reportId) return open.reportId;
+    const report = await tx.report.create({
+      data: {
+        reporterId: userId,
+        targetType: 'recap',
+        targetId: recapId,
+        reason: 'photo_consent',
+        priority: TAKEDOWN_COVER_PRIORITY,
+      },
+    });
+    return report.id;
   }
 
   /** The person's own photos, in every state, even on events they can't open now. */

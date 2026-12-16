@@ -86,6 +86,13 @@ class ReportTargetDto {
   })
   hasPhoto?: boolean;
 }
+class TakenDownDto {
+  @ApiProperty({ format: 'uuid' }) recapId!: string;
+  @ApiProperty({ description: 'The photo’s state now, as in the report target.' }) status!: string;
+  @ApiProperty({ description: 'The file exists, so "Show photo" can fetch it.' })
+  hasPhoto!: boolean;
+  @ApiProperty({ format: 'date-time' }) at!: string;
+}
 class ReportItemDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ enum: TARGETS }) targetType!: (typeof TARGETS)[number];
@@ -98,6 +105,12 @@ class ReportItemDto {
   @ApiProperty() reportsOnTarget!: number;
   @ApiProperty({ type: PersonDto }) reporter!: PersonDto;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({
+    type: [TakenDownDto],
+    description:
+      'A report covering the reporter’s instant take-downs on one event (ADR 0050): every photo they took down there. Empty for other reports.',
+  })
+  takenDown!: TakenDownDto[];
 }
 class ActionBody {
   @ApiProperty({ enum: ACTIONS }) action!: (typeof ACTIONS)[number];
@@ -107,6 +120,12 @@ class ActionBody {
       'Restore of a recap photo someone in it asked to take down: confirms the request was abuse. Recorded in the audit log.',
   })
   confirmAbuse?: boolean;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'A report covering instant take-downs: the photo to act on, one of its `takenDown`. Defaults to the report target.',
+  })
+  recapId?: string;
 }
 class StaffPhotoDto {
   @ApiProperty({ description: 'A signed link valid for up to 15 minutes. Never log it.' })
@@ -237,6 +256,7 @@ export class AdminController {
           action: z.enum(ACTIONS),
           reason: reasonText,
           confirmAbuse: z.boolean().optional(),
+          recapId: z.uuid().optional(),
         }),
       ),
     )

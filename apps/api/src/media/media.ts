@@ -34,6 +34,7 @@ import {
 } from './storage.js';
 import { v7 as uuidv7 } from 'uuid';
 import { MediaPurgeQueue } from './purge.js';
+import { TOO_MANY_PIXELS } from './image-bytes.js';
 
 const PURPOSES = ['avatar', 'event_cover', 'community_cover', 'recap'] as const;
 
@@ -67,6 +68,14 @@ export class MediaDto {
   status!: 'awaiting_upload' | 'pending' | 'approved' | 'rejected';
   @ApiProperty({ type: String, nullable: true, description: 'Set once approved.' })
   url!: string | null;
+  @ApiProperty({
+    type: String,
+    enum: [TOO_MANY_PIXELS],
+    nullable: true,
+    description:
+      'Why a rejected photo was refused, when the person can fix it: too_many_pixels means over about 67 million pixels (a 50-megapixel photo fits). Null otherwise.',
+  })
+  rejection!: typeof TOO_MANY_PIXELS | null;
 }
 
 /** Public URL for approved media; nothing for anything still being checked. */
@@ -83,7 +92,15 @@ export class MediaUrls {
     // A recap photo has no public address: it is read through a signed link that
     // the recap routes give only to people allowed to see it (ADR 0050).
     const url = media.purpose === 'recap' ? null : this.url(media);
-    return { id: media.id, status: media.moderationStatus, url };
+    // Only a reason the person can act on; moderation labels stay with staff.
+    const labels = media.moderationLabels as { name?: string }[] | null;
+    const rejection =
+      media.moderationStatus === 'rejected' &&
+      Array.isArray(labels) &&
+      labels.some((l) => l?.name === TOO_MANY_PIXELS)
+        ? TOO_MANY_PIXELS
+        : null;
+    return { id: media.id, status: media.moderationStatus, url, rejection };
   }
 }
 

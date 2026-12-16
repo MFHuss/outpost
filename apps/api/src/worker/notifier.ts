@@ -15,7 +15,7 @@ import {
 import type { RecapRemovedNotice, VenueHostNotice } from '../outbox/messages.js';
 import { RecapAccess } from '../recaps/recap-access.js';
 import { recapState } from '../recaps/recap-policy.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { PrivatePlaces } from '../events/private-place.js';
 import {
   canSeeAddress,
@@ -297,6 +297,11 @@ export class Notifier {
     pushOnly?: boolean;
     /** The inbox row only: no push, no email (recap photos, ADR 0050). */
     inboxOnly?: boolean;
+    /**
+     * Run in one transaction with the inbox row: false means no row. For a limit
+     * that must hold when several messages arrive at once (it takes a lock).
+     */
+    gate?: (tx: Tx) => Promise<boolean>;
     /** The person this is about, if any: nothing is sent across a block. */
     aboutUserId?: string;
     /** Cancellations only: see eventAccess. */
@@ -317,12 +322,20 @@ export class Notifier {
     const kind = opts.kind;
     if (kind) {
       await this.once(opts.userId, key, async () => {
-        await this.notifications.create(this.prisma, opts.userId, kind, {
+        const payload = {
           // Without the page, the inbox item opens nothing.
           ...(access.page && { eventSlug: event.slug }),
           eventTitle: event.title,
           startsAt: event.startsAt.toISOString(),
           ...opts.extra,
+        };
+        const { gate } = opts;
+        if (!gate) {
+          await this.notifications.create(this.prisma, opts.userId, kind, payload);
+          return;
+        }
+        await this.prisma.$transaction(async (tx) => {
+          if (await gate(tx)) await this.notifications.create(tx, opts.userId, kind, payload);
         });
       });
     }
@@ -869,16 +882,22 @@ export class Notifier {
     await this.each(people, async (userId) => {
       const viewer = await this.recaps.viewerOf(r, userId);
       if (viewer !== 'host' && viewer !== 'guest') return;
-      const recent = await this.prisma.notification.count({
-        where: {
-          userId,
-          kind: 'recap_photos',
-          createdAt: { gte: since },
-          payload: { path: ['eventId'], equals: event.id },
-        },
-      });
-      if (recent && !(await this.deliveredByThisMessage(userId, 'recap_photos'))) return;
       await this.notify({
+        // One a day per person and event, counted under a lock on both, so two
+        // messages handled at once can't both find none (a repeat of this message
+        // is skipped by `once`).
+        gate: async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`recap-photos:${userId}:${event.id}`}, 0))`;
+          const recent = await tx.notification.count({
+            where: {
+              userId,
+              kind: 'recap_photos',
+              createdAt: { gte: since },
+              payload: { path: ['eventId'], equals: event.id },
+            },
+          });
+          return recent === 0;
+        },
         userId,
         kind: 'recap_photos',
         pref: 'after_event',

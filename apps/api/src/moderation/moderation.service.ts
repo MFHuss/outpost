@@ -200,6 +200,7 @@ export class ModerationService {
         reportsOnTarget: countFor(r),
         reporter: toPerson(r.reporter.profile, this.urls),
         createdAt: r.createdAt.toISOString(),
+        takenDown: r.targetType === 'recap' ? await this.recaps.coveredBy(r.id) : [],
       })),
     );
   }
@@ -286,11 +287,26 @@ export class ModerationService {
   async act(
     actor: User,
     reportId: string,
-    input: { action: ModerationActionKind; reason: string; confirmAbuse?: boolean },
+    input: {
+      action: ModerationActionKind;
+      reason: string;
+      confirmAbuse?: boolean;
+      recapId?: string;
+    },
   ) {
     const report = await this.prisma.report.findUnique({ where: { id: reportId } });
     if (!report) throw new NotFoundException({ code: 'report_not_found' });
-    const { targetType, targetId } = report;
+    const { targetType } = report;
+    // A report covering someone's instant take-downs on an event (ADR 0050) acts on
+    // any photo it covers, named by `recapId`; any other report on its own target.
+    let targetId = report.targetId;
+    if (input.recapId && input.recapId !== report.targetId) {
+      const covered = await this.prisma.recapTakedown.count({
+        where: { reportId, recapId: input.recapId },
+      });
+      if (!covered) throw new BadRequestException({ code: 'recap_not_covered' });
+      targetId = input.recapId;
+    }
     // Nobody rules on a report about themselves or their own content: another
     // moderator does (B083). Someone who runs the content without being its
     // author (a co-host, a community owner or host) may take it down, warn or
@@ -310,7 +326,8 @@ export class ModerationService {
         : input.action === 'remove_content' && targetType === 'event'
           ? await this.removalTx(targetId)
           : undefined;
-    const { confirmAbuse, ...logged } = input;
+    const { confirmAbuse } = input;
+    const logged = { action: input.action, reason: input.reason };
     await this.prisma.$transaction(async (tx) => {
       // One moderator at a time per target. The status is read again under the
       // lock, so two moderators can't both act on the same report. A restore may
@@ -386,8 +403,7 @@ export class ModerationService {
       // other dates of a series a removal took down with it.
       await tx.report.updateMany({
         where: {
-          targetType,
-          targetId: { in: [targetId, ...alsoTaken] },
+          OR: [{ targetType, targetId: { in: [targetId, ...alsoTaken] } }, { id: reportId }],
           status: { in: ['open', 'in_review'] },
         },
         data: {

@@ -939,15 +939,30 @@ model Recap {
 
 /// Who asked for a photo to come down. Restricted data: no route ever returns it.
 model RecapTakedown {
-  recapId   String   @map("recap_id") @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  recap     Recap    @relation(fields: [recapId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recapId   String              @map("recap_id") @db.Uuid
+  userId    String              @map("user_id") @db.Uuid
+  /// What the requester was told the first time; a repeat returns the same.
+  result    RecapTakedownResult
+  /// An instant take-down: the staff-only report that covers this person's
+  /// instant take-downs on the event, so staff can review and undo them.
+  reportId  String?             @map("report_id") @db.Uuid
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  recap     Recap               @relation(fields: [recapId], references: [id], onDelete: Cascade)
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  report    Report?             @relation(fields: [reportId], references: [id], onDelete: SetNull)
 
   @@id([recapId, userId])
-  @@index([userId])
+  @@index([userId, createdAt])
+  @@index([reportId])
   @@map("recap_takedowns")
+}
+
+enum RecapTakedownResult {
+  removed
+  held
+  reported
+
+  @@map("recap_takedown_result")
 }
 
 // ---------------------------------------------------------------------------
@@ -1308,7 +1323,9 @@ model Report {
   resolvedAt DateTime?    @map("resolved_at") @db.Timestamptz(6)
   createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  reporter User @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reporter  User            @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  /// Instant recap take-downs this report covers (ADR 0050).
+  takedowns RecapTakedown[]
 
   @@index([status, priority, createdAt])
   @@map("reports")

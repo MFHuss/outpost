@@ -25,6 +25,22 @@ export function sniffImageType(bytes: Uint8Array): ImageType | null {
 export class MalformedImage extends Error {}
 
 /**
+ * The most pixels a photo may have: 2^26, about 67 million. A 50-megapixel phone
+ * photo (8160 x 6144, 50.1 million) and a 64-megapixel one (9248 x 6936, 64.1
+ * million) fit; the 108- and 200-megapixel modes of some phones do not. Decoding
+ * one takes width x height x 4 bytes (about 268 MB at the limit) on every device
+ * that shows it. The 8 MiB file limit (storage.ts) is usually reached first.
+ */
+export const MAX_PIXELS = 2 ** 26;
+
+/** The rejection label (and `MediaDto.rejection`) for a photo over MAX_PIXELS. */
+export const TOO_MANY_PIXELS = 'too_many_pixels';
+
+export function tooManyPixels(size: { width: number; height: number } | null): boolean {
+  return !!size && size.width * size.height > MAX_PIXELS;
+}
+
+/**
  * The pixel size of a JPEG (its first SOFn frame header) or a PNG (IHDR), for
  * laying out a gallery before the image loads. Null when it can't be read; the
  * caller stores nothing then. EXIF orientation is not applied: the metadata is

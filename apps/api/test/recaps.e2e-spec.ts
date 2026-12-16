@@ -21,6 +21,9 @@ const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
 const { MediaModeration } = await import('../src/media/moderation.js');
 const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
+const { Housekeeping } = await import('../src/worker/housekeeping.js');
+const { Notifier } = await import('../src/worker/notifier.js');
+const { RecapsService } = await import('../src/recaps/recaps.service.js');
 const { PUSH_SENDER } = await import('../src/notifications/push.js');
 
 const DAY = 86_400_000;
@@ -492,6 +495,182 @@ describe('event recaps (e2e)', () => {
     ).toBe(10);
     // Removed photos stay in the person's own count.
     expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(0);
+  });
+
+  it('counts instant take-downs under parallel requests, files one cover report, and caps the rest', async () => {
+    const host = await person('Maya');
+    const a = await person('Ana');
+    const b = await person('Ben');
+    const subject = await person('Sam');
+    const e = await pastEvent(host);
+    for (const p of [a, b, subject]) await went(e.id, p);
+    const photos: string[] = [];
+    for (let i = 0; i < 10; i++) photos.push((await posted(a, e.id)).id);
+    for (let i = 0; i < 10; i++) photos.push((await posted(b, e.id)).id);
+    const extra = (await posted(host, e.id)).id;
+    const take = (id: string) =>
+      request(server()).post(`/v1/recaps/${id}/take-me-out`).set(subject.auth);
+
+    // Twenty at once: only ten come down at once, the rest wait for a moderator.
+    // Straight to the service, so the requests overlap as they would on several
+    // API tasks.
+    const me = await prisma.user.findUniqueOrThrow({ where: { id: subject.id } });
+    const svc = app.get(RecapsService);
+    const results = (await Promise.all(photos.map((id) => svc.takeMeOut(me, id)))).map(
+      (r) => r.result,
+    );
+    expect(results.filter((r) => r === 'removed')).toHaveLength(10);
+    expect(results.filter((r) => r === 'held')).toHaveLength(10);
+    const removed = photos.filter((_, i) => results[i] === 'removed');
+    const held = photos.find((_, i) => results[i] === 'held')!;
+
+    // One low-priority report covers all ten, so staff can review and undo them.
+    const covers = await prisma.report.findMany({
+      where: { reporterId: subject.id, priority: { gt: 2 } },
+      include: { takedowns: true },
+    });
+    expect(covers).toHaveLength(1);
+    const cover = covers[0]!;
+    expect(cover.status).toBe('open');
+    expect(cover.takedowns.map((t) => t.recapId).sort()).toEqual([...removed].sort());
+    const mod = await staff();
+    const queue = await request(server()).get('/v1/admin/reports').set(mod.auth).expect(200);
+    const item = queue.body.find((r: { id: string }) => r.id === cover.id);
+    expect(item.takenDown.map((t: { recapId: string }) => t.recapId).sort()).toEqual(
+      [...removed].sort(),
+    );
+    const other = removed.find((id) => id !== cover.targetId)!;
+    await request(server()).get(`/v1/admin/recaps/${other}/photo`).set(mod.auth).expect(200);
+    expect(
+      (await act(mod, cover.id, { action: 'restore', recapId: other }).expect(409)).body.code,
+    ).toBe('confirm_abuse_required');
+    await act(mod, cover.id, { action: 'restore', recapId: extra, confirmAbuse: true }).expect(
+      400,
+    );
+    await act(mod, cover.id, { action: 'restore', recapId: other, confirmAbuse: true }).expect(
+      200,
+    );
+    expect(await ids(host, e.id)).toContain(other);
+
+    // Requests that need a moderator are capped per day (ten); a plain report still works.
+    const refused = await take(extra).expect(409);
+    expect(refused.body.code).toBe('takedown_cap_reached');
+    expect(await prisma.recapTakedown.count({ where: { recapId: extra } })).toBe(0);
+    expect((await prisma.recap.findUniqueOrThrow({ where: { id: extra } })).heldAt).toBeNull();
+    await request(server())
+      .post('/v1/reports')
+      .set(subject.auth)
+      .send({ targetType: 'recap', targetId: extra, reason: 'photo_consent' })
+      .expect(201);
+    expect((await prisma.recap.findUniqueOrThrow({ where: { id: extra } })).heldAt).not.toBeNull();
+
+    // A repeat answers what the person was told, not where the photo stands now.
+    await act(mod, (await openReport(held)).id, { action: 'dismiss' }).expect(200);
+    expect((await take(held).expect(200)).body.result).toBe('held');
+  });
+
+  it('audits a host who asks to be taken out, and tells the uploader a host removed it', async () => {
+    const host = await person('Maya');
+    const guest = await person('Gus');
+    const e = await pastEvent(host);
+    await went(e.id, guest);
+    const photo = await posted(guest, e.id);
+    const r = await request(server())
+      .post(`/v1/recaps/${photo.id}/take-me-out`)
+      .set(host.auth)
+      .expect(200);
+    expect(r.body.result).toBe('removed');
+    const row = await prisma.recap.findUniqueOrThrow({ where: { id: photo.id } });
+    expect(row.removedReason).toBe('host');
+    expect(row.removedByUserId).toBe(host.id);
+    expect(
+      await prisma.auditLogEntry.count({
+        where: { actorId: host.id, action: 'recap.removed_by_host', subjectId: photo.id },
+      }),
+    ).toBe(1);
+    await relay();
+    const notice = await prisma.notification.findFirstOrThrow({
+      where: { userId: guest.id, kind: 'recap_removed' },
+    });
+    expect((notice.payload as { reason: string }).reason).toBe('host');
+  });
+
+  it('refuses one upload added to two events at once with a clear answer', async () => {
+    const host = await person('Maya');
+    const guest = await person('Gus');
+    const e1 = await pastEvent(host);
+    const e2 = await pastEvent(host);
+    await went(e1.id, guest);
+    await went(e2.id, guest);
+    const mediaId = await upload(guest);
+    const [x, y] = await Promise.all([add(guest, e1.id, mediaId), add(guest, e2.id, mediaId)]);
+    expect([x.status, y.status].sort()).toEqual([201, 400]);
+    expect([x.body.code, y.body.code]).toContain('media_not_attachable');
+  });
+
+  it('sends one new-photo notice a day even when two arrive at once', async () => {
+    const host = await person('Maya');
+    const guest = await person('Gus');
+    const e = await pastEvent(host);
+    await went(e.id, guest);
+    const ps: string[] = [];
+    for (let i = 0; i < 6; i++) ps.push((await posted(guest, e.id)).id);
+    // Run by hand, side by side, as several workers would.
+    await prisma.outboxMessage.deleteMany({
+      where: { messageType: 'notifications.recap_posted', aggregateId: { in: ps } },
+    });
+    const n = worker.get(Notifier);
+    await Promise.all(ps.map((id) => n.recapPosted(id)));
+    expect(
+      await prisma.notification.count({ where: { userId: host.id, kind: 'recap_photos' } }),
+    ).toBe(1);
+  });
+
+  it('never deletes an upload attached while housekeeping runs', async () => {
+    const host = await person('Maya');
+    const guest = await person('Gus');
+    const e = await pastEvent(host);
+    await went(e.id, guest);
+    const mediaId = await upload(guest);
+    await prisma.media.update({
+      where: { id: mediaId },
+      data: { createdAt: new Date(Date.now() - 2 * DAY) },
+    });
+    let sweep: Promise<void> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        // The attach holds the media row, as POST /v1/events/:id/recaps does.
+        await tx.$queryRaw`SELECT id FROM media WHERE id = ${mediaId}::uuid FOR UPDATE`;
+        sweep = worker.get(Housekeeping).run();
+        await new Promise((r) => setTimeout(r, 500));
+        await tx.recap.create({ data: { eventId: e.id, uploaderId: guest.id, mediaId } });
+      },
+      { timeout: 20_000 },
+    );
+    await sweep;
+    expect(await prisma.media.count({ where: { id: mediaId } })).toBe(1);
+    expect(await prisma.recap.count({ where: { mediaId } })).toBe(1);
+  });
+
+  it('refuses a photo with too many pixels, and lets a 50-megapixel one through', async () => {
+    const guest = await person('Gus');
+    const jpeg = (w: number, h: number) =>
+      new Uint8Array([
+        0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, h >> 8, h & 0xff, w >> 8, w & 0xff, 0x01, 0x01,
+        0x11, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9,
+      ]);
+    const big = await upload(guest, 'pending');
+    bucket.uploads.set(big, jpeg(12_000, 9_000));
+    await worker.get(MediaModeration).moderate(big);
+    const refused = await request(server()).get(`/v1/media/${big}`).set(guest.auth).expect(200);
+    expect(refused.body.status).toBe('rejected');
+    expect(refused.body.rejection).toBe('too_many_pixels');
+    const ok = await upload(guest, 'pending');
+    bucket.uploads.set(ok, jpeg(8_160, 6_144));
+    await worker.get(MediaModeration).moderate(ok);
+    const passed = await request(server()).get(`/v1/media/${ok}`).set(guest.auth).expect(200);
+    expect(passed.body.status).toBe('approved');
+    expect(passed.body.rejection).toBeNull();
   });
 
   it('applies every moderation rule to a photo', async () => {
