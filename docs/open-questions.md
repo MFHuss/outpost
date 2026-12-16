@@ -85,6 +85,7 @@ Details in [compliance/](compliance/README.md) and the tickets in [compliance/ga
 - [ ] OQ-11: Apply the repository rulesets (`scripts/github/apply-rulesets.sh`) and set the evidence variables, including the age recipient, before the repository goes public ([ADR 0044](adr/0044-evidence-collection-and-repository-controls.md)).
 - [ ] OQ-12: Have the breach notification runbook and data retention periods checked by a privacy lawyer; the PIPEDA and Alberta PIPA facts in it are UNVERIFIED.
 - [ ] OQ-13: Target date for a SOC 2 Type I, and whether to use a compliance platform then.
+- [ ] Staff session limits (SOC-APP-18, 2026-12-16, [ADR 0054](adr/0054-staff-session-limits-and-recent-sign-in.md), Proposed): defaults chosen are 15 minutes idle in the console, 10 minutes since sign-in for suspending or removing content, and a 12-hour cap on any staff call. Confirm the windows, and check on the dev user pool that ID tokens carry `auth_time`, that a refresh keeps it, and that managed login honours `prompt=login`.
 
 ## From the mobile security review (2026-12-11)
 
@@ -143,9 +144,14 @@ Details in [product/messaging-platform-integrations.md](product/messaging-platfo
 
 ## From the events bug-fix lane (2026-12-16)
 Defaults taken in PR #69; each can be changed without a migration.
-- [ ] OQ-23: An event whose venue is hidden (location shown after approval) now matches near-me search on the venue point rounded to two decimals, the same trade ADR 0023 makes for private places, so it stays findable near-me but a moving search circle can only find the roughly 1 km cell. The event page still shows no area for such venues. The other option is to leave hidden-venue events out of near-me search entirely. Keep the rounded match?
+- [ ] OQ-23: An event whose venue is hidden (location shown after approval) now matches near-me search on the venue point rounded to two decimals, the same trade ADR 0023 makes for private places, so it stays findable near-me but a moving search circle can only find the roughly 1 km cell. The event page still shows no area for such venues. The other option is to leave hidden-venue events out of near-me search entirely. A rounded cell that holds few public venues still narrows the place down to one of them. Keep the rounded match?
 - [ ] OQ-24: A pending request on an event that the host changes from approval to open now turns into a spot when the person taps join again; nothing moves pending requests on its own, and the web and mobile manage screens still show the requests section only for approval events. Should changing away from approval accept pending requests up to capacity, or the manage screens show requests whenever there are any?
 - [ ] OQ-25: Someone rejoining an event keeps the stricter of their old attendance visibility and the one their settings give now (quiet, then friends, then public), and a tag added by an edit makes attendees with a matching quiet rule quiet. An edit never makes anyone more visible.
+
+## From the social bug hunt (2026-12-16)
+- [ ] A block between a host and someone holding a spot at the host's upcoming event: free spots, requests and waitlist places now end through the normal leave (PR for B062). **Paid spots are left in place** until the payments flow decides what a block means for a hold or a charge (who pays when the host is the one blocking, and the go/no-go race). Until then the guest keeps a paid spot on an event page they cannot open.
+- [ ] Community "Regulars" (3+ attended) now skips quiet attendances. Attendances with the default `friends` visibility still count towards a list strangers can see when the member list is public. Proposed default: keep counting them, since being a regular is a community badge rather than a plan; confirm.
+- [ ] The community member list shows the 200 oldest members with no paging, so a host cannot reach newer members to remove them or make them hosts (B116). Needs a cursor on `GET /v1/communities/:slug/members` and "Show more" on web and mobile.
 
 ## Resolved
 - 2026-12-11: **Fahad accepted the links-first messaging integrations** ([ADR 0047](adr/0047-links-first-messaging-integrations.md), [proposal](product/messaging-platform-integrations.md)): phase 1 gets built; the event chat link shows after the event to attendees only; WhatsApp messaging from Outpost waits for the SMS decision; no Discord connector is planned. OQ-20 (legal review) stays open.

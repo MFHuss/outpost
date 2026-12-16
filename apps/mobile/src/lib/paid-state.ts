@@ -99,20 +99,37 @@ export function canGiveUp(i: { eventStatus: string; joinable: boolean }): boolea
   return i.joinable || i.eventStatus === 'confirmed';
 }
 
-/** The refund lines, shown to people who are in and to people who left. */
-export function refundLines(mine: Mine): {
+/**
+ * The refund lines, shown to people who are in and to people who left. Once the host has
+ * cancelled, a pending refund is always on its way: "if someone takes your spot" is never true.
+ */
+export function refundLines(
+  mine: Mine,
+  eventStatus?: string,
+): {
   refund: 'pending' | 'waiting' | null;
   refunded: boolean;
 } {
   return {
     refund:
       mine.refundPendingCents > 0
-        ? mine.refundedCents === 0 && mine.paymentState === 'refund_pending'
+        ? eventStatus === 'cancelled_by_host' ||
+          (mine.refundedCents === 0 && mine.paymentState === 'refund_pending')
           ? 'pending'
           : 'waiting'
         : null,
     refunded: mine.refundedCents > 0,
   };
+}
+
+/**
+ * Which "you were charged" sentence a going person reads. Once the event is over, "It's
+ * happening" is stale: they were charged and it is done.
+ */
+export function chargedLine(eventStatus: string): 'pay.state_captured' | 'pay.state_captured_over' {
+  return eventStatus === 'completed' || eventStatus === 'paid_out'
+    ? 'pay.state_captured_over'
+    : 'pay.state_captured';
 }
 
 /** What happened to the money, for someone who gave their spot up. */
