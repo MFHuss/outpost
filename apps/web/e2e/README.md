@@ -30,7 +30,7 @@ Override the ports with `E2E_API_PORT` and `E2E_WEB_PORT`.
 
 ## Layout
 
-- `support/api.ts`: set-up through the API (people, events, cards, communities) and the stack's control calls (`moveEvent`, `runJobs`, `drain`).
+- `support/api.ts`: set-up through the API (people, events, cards, communities) and the stack's control calls (`moveEvent`, `runJobs`, `drain`). Set-up sign-in tokens come from the control port (`token`), so they don't use up the API's limit of 120 signed-out requests a minute per IP, which the browser's own sign-ins share.
 - `support/fixtures.ts`: `test` with `me` (a fresh signed-in person on `page`), `pageFor(person)` (another person's page), `checkA11y`, `checkA11yLightDark` (axe in light, then dark, without a reload, so an
   open sheet or an error is checked as it is; the dark run's label ends in `-dark`),
   `eventually` (reload until an assertion holds).
