@@ -78,6 +78,22 @@ export class Notifier {
     return this.prisma.event.findUnique({ where: { id: eventId }, include: eventWithPlace });
   }
 
+  /**
+   * The event, only while it is still to come: not removed, not cancelled or
+   * called off, not over. Every notice that asks someone to come, confirms a
+   * place or adds the event to a calendar goes out only for these. A message
+   * handled late or again (a retry, a slow relay, a parallel worker) after the
+   * host cancelled must not tell anyone "you're in" or "the time changed", or put
+   * the event back in their calendar (E004).
+   */
+  private async loadUpcoming(eventId: string) {
+    const event = await this.loadEvent(eventId);
+    if (!event || event.removedAt) return null;
+    if (event.status !== 'open' && event.status !== 'confirmed') return null;
+    if (event.endsAt.getTime() <= Date.now()) return null;
+    return event;
+  }
+
   /** One step of a notice, at most once per message (delivery-keys.ts, shared with payment notices). */
   private once(userId: string, kind: string, send: () => Promise<void>): Promise<void> {
     return deliverOnce(this.prisma, userId, kind, send);
@@ -283,6 +299,8 @@ export class Notifier {
     inviteId?: string;
   }) {
     const { event } = opts;
+    // Read again for each person: a cancel can commit while a long list is sent.
+    if (opts.attachIcs === 'publish' && !(await this.loadUpcoming(event.id))) return;
     const user = await this.activeRecipient(opts.userId);
     if (!user) return;
     if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
@@ -378,7 +396,7 @@ export class Notifier {
       include: { user: { include: { profile: true } } },
     });
     if (!p || p.status !== 'requested') return;
-    const event = await this.loadEvent(p.eventId);
+    const event = await this.loadUpcoming(p.eventId);
     if (!event) return;
     if (
       await this.requestToldToday(event.hostUserId, 'join_request', p.userId, { eventId: event.id })
@@ -414,8 +432,8 @@ export class Notifier {
     // Re-read at delivery (WRK-3): an approval that was since cancelled must not
     // send the address, and a stale message must not contradict the current state.
     if (!p || p.status !== (approved ? 'going' : 'declined')) return;
-    const event = await this.loadEvent(p.eventId);
-    if (!event || event.removedAt) return;
+    const event = await this.loadUpcoming(p.eventId);
+    if (!event) return;
     await this.notify({
       userId: p.userId,
       kind: approved ? 'request_approved' : 'request_declined',
@@ -432,10 +450,10 @@ export class Notifier {
   async participationJoined(participationId: string) {
     const p = await this.prisma.participation.findUnique({ where: { id: participationId } });
     if (!p || p.status !== 'going') return;
-    const event = await this.loadEvent(p.eventId);
     // Nothing about a removed event names it or adds it to a calendar (eventRemoved
-    // is the one notice that goes out).
-    if (!event || event.removedAt) return;
+    // is the one notice that goes out), nor about one cancelled or over since.
+    const event = await this.loadUpcoming(p.eventId);
+    if (!event) return;
     await this.notify({
       userId: p.userId,
       pref: 'always',
@@ -550,8 +568,8 @@ export class Notifier {
   }
 
   async eventChanged(eventId: string) {
-    const event = await this.loadEvent(eventId);
-    if (!event || event.removedAt) return;
+    const event = await this.loadUpcoming(eventId);
+    if (!event) return;
     const going = await this.prisma.participation.findMany({ where: { eventId, status: 'going' } });
     await this.each(going, (p) =>
       this.notify({
@@ -749,9 +767,8 @@ export class Notifier {
     // A mute made after the invite was queued still holds; mutes stay silent (T10).
     if (await this.mutedInvites(invite.toUserId, invite.fromUserId)) return;
     const from = await this.personName(invite.fromUserId);
-    const event = await this.loadEvent(invite.eventId);
+    const event = await this.loadUpcoming(invite.eventId);
     if (!event) return;
-    if (!['open', 'confirmed'].includes(event.status)) return;
     await this.notify({
       userId: invite.toUserId,
       kind: 'invited',
@@ -772,16 +789,9 @@ export class Notifier {
 
   /** New event from a community you follow: inbox and push, never email (screen-inventory.md, 13). */
   async communityEvent(eventId: string) {
-    const event = await this.loadEvent(eventId);
-    if (!event) return;
     // Re-read at delivery: the event may have been cancelled or made invite-only since.
-    if (
-      !event.communityId ||
-      !['open', 'confirmed'].includes(event.status) ||
-      event.visibility === 'invite_link'
-    ) {
-      return;
-    }
+    const event = await this.loadUpcoming(eventId);
+    if (!event || !event.communityId || event.visibility === 'invite_link') return;
     const community = await this.prisma.community.findUnique({ where: { id: event.communityId } });
     if (!community || community.status !== 'active') return;
     const members = await this.prisma.communityMember.findMany({

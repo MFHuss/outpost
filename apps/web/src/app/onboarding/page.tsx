@@ -8,6 +8,8 @@ export default async function OnboardingRouter() {
   const { data, error, response } = await api.GET('/v1/me');
 
   if (errorCode(error) === 'email_in_use_other_method') redirect('/auth/conflict');
+  // Every signed-in page sends a suspended account here (currentMe() is null for it).
+  if (errorCode(error) === 'account_suspended') redirect('/suspended');
   if (sessionRefused(response.status, error)) redirect('/auth/sign-in');
   if (!data) throw new Error(`GET /v1/me failed with ${response.status}`);
 

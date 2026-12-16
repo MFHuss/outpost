@@ -587,8 +587,17 @@ describe('Data export (e2e)', () => {
         status: 'paid',
       },
     });
-    const ledger = await prisma.ledgerTransaction.findFirst();
-    expect(ledger?.memo ?? '').not.toContain('MARK');
+    // The books for A's own event: internal, never in the export (the marker scan below).
+    await prisma.ledgerTransaction.create({
+      data: {
+        kind: 'capture',
+        eventId: hosted.id,
+        externalId: m.charge,
+        idempotencyKey: `${m.idem}-l`,
+        memo: m.ledgerMemo,
+        occurredAt: new Date(),
+      },
+    });
 
     // People.
     const [low, high] = [a.id, b.id].sort();
@@ -646,6 +655,8 @@ describe('Data export (e2e)', () => {
         removedAt: new Date(),
         removedReason: 'host',
         removedByUserId: b.id,
+        // She deleted it after the host took it down (E002).
+        uploaderDeletedAt: new Date(),
       },
     });
     const bRecap = await prisma.recap.create({

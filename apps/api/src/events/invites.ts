@@ -130,8 +130,9 @@ export class InvitesService {
    * Screen 4.10: friends, with whether each can still be invited. "Going" is shown
    * only where the event page would name the friend to this viewer: going quietly
    * stays hidden, and a pending request is not "going". Hosts and co-hosts see
-   * everyone going, as on the manage page. Hidden friends show as can_invite and
-   * invite() skips them quietly, as it does for mutes.
+   * everyone going, as on the manage page. Hidden friends show as can_invite, and
+   * invite() makes and counts their invite like any other but sends no notice,
+   * since they are on the list already (F004).
    */
   async invitable(user: User, eventId: string): Promise<InvitableDto[]> {
     const event = await this.assertCanInvite(user, eventId);

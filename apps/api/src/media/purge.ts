@@ -89,6 +89,17 @@ export class MediaPurgeQueue {
 
   async purge(tx: Tx, where: Prisma.MediaWhereInput): Promise<number> {
     const rows = await tx.media.findMany({ where, select: { id: true, mime: true } });
+    await this.purgeFiles(tx, rows);
+    if (rows.length) await tx.media.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
+    return rows.length;
+  }
+
+  /**
+   * Queues the deletion of these photos' files and CDN copies, keeping their rows:
+   * a recap photo others took down and its uploader deleted stays counted against
+   * her limit (ADR 0050, E002).
+   */
+  async purgeFiles(tx: Tx, rows: PurgeItem[]): Promise<void> {
     for (let i = 0; i < rows.length; i += PURGE_BATCH) {
       const batch = rows.slice(i, i + PURGE_BATCH);
       await this.outbox.add(
@@ -98,8 +109,6 @@ export class MediaPurgeQueue {
         { media: batch },
       );
     }
-    if (rows.length) await tx.media.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
-    return rows.length;
   }
 
   /** Whether anything on PHOTO_USES still shows this photo. */

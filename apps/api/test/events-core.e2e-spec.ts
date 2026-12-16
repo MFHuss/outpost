@@ -8,6 +8,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { v7 as uuidv7 } from 'uuid';
 import { wallTimeIn } from '@outpost/validation';
+import { backendPid, waitUntilBlockedBy } from './support/locks.js';
 
 process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
@@ -476,6 +477,96 @@ describe('Events core (e2e)', () => {
     expect((await live()).length).toBeGreaterThan(0);
   });
 
+  it('E023: a lifted suspension brings back the dates it cancelled, and only those, once', async () => {
+    const host = await person('Ines');
+    const c = await community(host.auth, `Bowness Skaters ${randomUUID().slice(0, 6)}`);
+    const follower = await person('Follower');
+    await prisma.communityMember.create({ data: { communityId: c.id, userId: follower.id } });
+    const first = await published(host.auth, {
+      repeat: 'weekly',
+      title: 'Bowness Park skate',
+      communityId: c.id,
+    });
+    await relay();
+    const seriesId = first.seriesId!;
+    const before = await prisma.event.findMany({
+      where: { seriesId, status: { in: ['open', 'confirmed'] } },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(before.length).toBeGreaterThanOrEqual(5);
+    // The host skips two dates themselves, one with the very words a suspension
+    // writes; both must stay skipped.
+    const skipped = [before[3]!, before[4]!];
+    await request(server())
+      .post(`/v1/events/${skipped[0]!.id}/cancel`)
+      .set(host.auth)
+      .send({})
+      .expect(200);
+    await request(server())
+      .post(`/v1/events/${skipped[1]!.id}/cancel`)
+      .set(host.auth)
+      .send({ reason: 'The host is no longer available.' })
+      .expect(200);
+    // The cancels ask for new dates at once; that runs before the suspension.
+    await relay();
+    const { materializedUntil } = await prisma.eventSeries.findUniqueOrThrow({
+      where: { id: seriesId },
+    });
+
+    const mod = await person('Moderator');
+    await prisma.userRole.create({ data: { userId: mod.id, role: 'admin' } });
+    const reason = { reason: 'Suspended by mistake' };
+    await request(server())
+      .post(`/v1/admin/users/${host.id}/suspend`)
+      .set(mod.auth)
+      .send(reason)
+      .expect(200);
+    await request(server())
+      .post(`/v1/admin/users/${host.id}/restore`)
+      .set(mod.auth)
+      .send(reason)
+      .expect(200);
+    await relay();
+    const told = () =>
+      prisma.notification.count({ where: { userId: follower.id, kind: 'community_event' } });
+    const toldBefore = await told();
+
+    // The sweep runs a week and a day on: the first dates have gone by meanwhile.
+    const materializer = await worker.resolve(SeriesMaterializer);
+    const later = new Date(Date.now() + 8 * DAY);
+    await materializer.sweep(later);
+    const live = await prisma.event.findMany({
+      where: {
+        seriesId,
+        status: { in: ['open', 'confirmed'] },
+        startsAt: { lte: materializedUntil },
+      },
+      orderBy: { startsAt: 'asc' },
+    });
+    // The same dates as before, less those the host skipped and those gone by:
+    // none past, none twice.
+    const skippedIds = skipped.map((e) => e.id);
+    const expected = before.filter(
+      (e) => !skippedIds.includes(e.id) && e.startsAt.getTime() > later.getTime() + 3600_000,
+    );
+    expect(expected.length).toBeGreaterThan(0);
+    expect(live.map((e) => e.startsAt.toISOString())).toEqual(
+      expected.map((e) => e.startsAt.toISOString()),
+    );
+    // Running again makes nothing more, and no follower is told of the new dates.
+    expect(await materializer.materialize(seriesId, later)).toBe(0);
+    await relay();
+    expect(await told()).toBe(toldBefore);
+    expect(
+      await prisma.outboxMessage.count({
+        where: {
+          messageType: 'notifications.community_event',
+          aggregateId: { in: live.map((e) => e.id) },
+        },
+      }),
+    ).toBe(0);
+  });
+
   it('changes no date of a series when one date refuses the edit', async () => {
     const host = await person('Omar');
     const first = await published(host.auth, {
@@ -515,24 +606,25 @@ describe('Events core (e2e)', () => {
     // Hold the date's lock and cancel it, while the edit reads the list and waits.
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    let locked!: () => void;
-    const isLocked = new Promise<void>((r) => (locked = r));
+    let locked!: (pid: number) => void;
+    const isLocked = new Promise<number>((r) => (locked = r));
     const cancel = prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM events WHERE id = ${target.id}::uuid FOR UPDATE`;
         await tx.event.update({ where: { id: target.id }, data: { status: 'cancelled_by_host' } });
-        locked();
+        locked(await backendPid(tx));
         await held;
       },
-      { timeout: 20_000 },
+      { timeout: 30_000 },
     );
-    await isLocked;
+    const holder = await isLocked;
     const edit = request(server())
       .patch(`/v1/series/${first.seriesId}`)
       .set(host.auth)
       .send({ title: 'Nose Hill evening walk' })
       .then((r) => r);
-    await new Promise((r) => setTimeout(r, 1500));
+    // The edit has read the list (the date still open) and waits for the date.
+    await waitUntilBlockedBy(prisma, holder);
     release();
     await cancel;
     expect((await edit).status).toBe(200);
@@ -613,23 +705,23 @@ describe('Events core (e2e)', () => {
     await relay();
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    let locked!: () => void;
-    const isLocked = new Promise<void>((r) => (locked = r));
+    let locked!: (pid: number) => void;
+    const isLocked = new Promise<number>((r) => (locked = r));
     const holder = prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${first.seriesId!}::uuid FOR UPDATE`;
-        locked();
+        locked(await backendPid(tx));
         await held;
       },
-      { timeout: 20_000 },
+      { timeout: 30_000 },
     );
-    await isLocked;
+    const holderPid = await isLocked;
     const deletion = request(server())
       .post('/v1/me/delete-account')
       .set(host.auth)
       .send({ confirm: true })
       .then((r) => r);
-    await new Promise((r) => setTimeout(r, 1500));
+    await waitUntilBlockedBy(prisma, holderPid);
     // Waiting on the series: none of the host's events may be locked yet (the old
     // order locked them first, so a series edit holding the series could deadlock).
     const free = await prisma.$transaction(async (tx) => {
