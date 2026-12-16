@@ -146,8 +146,12 @@ export CLEANUP_POLL_SECONDS=0 CLEANUP_WAIT_SECONDS=1
 FAKE_DELETE_FAILS=1 FAKE_STATUS=deleting bash "$cleanup" staging outpost-staging-drill-run-123-1 > /dev/null || { echo "cleanup failed on a copy that is deleting"; exit 1; }
 FAKE_DELETE_FAILS=1 FAKE_STATUS=gone bash "$cleanup" staging outpost-staging-drill-run-123-1 > /dev/null || { echo "cleanup failed on a copy that is gone"; exit 1; }
 # Still being created, then deletable: retried until the delete is accepted.
+# The deadline must not be what ends this case: bash's SECONDS counts whole
+# seconds, so a 1 s deadline can pass after one or two attempts on a slow
+# runner (the flaky failure of 2026-12-16). The script stops at the accepted
+# delete, so the long deadline costs nothing.
 rm -f "$FAKE_AWS_LOG.delcalls"
-FAKE_DELETE_OK_AFTER=2 FAKE_STATUS=creating bash "$cleanup" staging outpost-staging-drill-run-123-1 > /dev/null || { echo "cleanup gave up on a copy that became deletable"; exit 1; }
+CLEANUP_WAIT_SECONDS=60 FAKE_DELETE_OK_AFTER=2 FAKE_STATUS=creating bash "$cleanup" staging outpost-staging-drill-run-123-1 > /dev/null || { echo "cleanup gave up on a copy that became deletable"; exit 1; }
 [ "$(wc -l < "$FAKE_AWS_LOG.delcalls")" -ge 3 ] || { echo "cleanup did not retry"; exit 1; }
 # Never deletable: fails with the message.
 if FAKE_DELETE_FAILS=1 FAKE_STATUS=creating bash "$cleanup" staging outpost-staging-drill-run-123-1 > /dev/null 2> "$work/err7"; then
