@@ -47,21 +47,26 @@ test.describe('session', () => {
     page,
     context,
   }) => {
+    // A signed-in page (manage), where the proxy used to answer the post with a redirect.
     const host = await A.person('Dana');
-    const c = await A.community(host, `Nose Hill walkers ${token()}`);
+    const ev = await A.event(host, {
+      title: `Nose Hill walk ${token()}`,
+      tag: 'running',
+      repeat: 'weekly',
+    });
     await signIn(page, host.email);
-    await page.goto(`/c/${c.slug}`);
+    await page.goto(`/e/${ev.slug}/manage`);
     const text = 'Meet at the 14 Street parking lot at 9. Bring water, it gets windy up top.';
-    const box = page.getByRole('textbox', { name: t('community.announce') });
+    const box = page.getByRole('textbox', { name: t('create.descriptionLabel'), exact: true });
     await box.fill(text);
 
     // The session ends while the page is open (signed out in another tab, or it expired).
     await context.clearCookies();
-    await page.getByRole('button', { name: t('community.post') }).click();
+    await page.getByRole('button', { name: t('manage.seriesSave') }).click();
 
     // No redirect and no crash: the same page, the text still there, and a message.
     await expect(page.getByText(t('errors.api.unauthenticated'))).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`/c/${c.slug}$`));
+    await expect(page).toHaveURL(new RegExp(`/e/${ev.slug}/manage$`));
     await expect(box).toHaveValue(text);
     await checkA11yLightDark(page, 'session-ended-form');
   });

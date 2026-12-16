@@ -46,39 +46,39 @@ test.describe('privacy', () => {
     expect(await kaiPage.content()).not.toContain(title);
   });
 
-  test('going quietly hides a name from a friend, and turning it off shows it again', async ({
+  test('going quietly hides a public name, and turning it off makes it public again', async ({
     page,
     me,
     pageFor,
   }) => {
+    // Shown to everyone by default, so a stranger can tell "public" from the "friends" fallback.
+    await A.setDefaultVisibility(me, 'public');
     const host = await A.person('Dana');
     const ev = await A.event(host, { title: `Coffee walk Inglewood ${token()}`, tag: 'coffee' });
-    const eli = await A.person('Eli');
-    await A.befriend(me, eli);
     await page.goto(`/e/${ev.slug}`);
     await page.getByRole('button', { name: t('event.commit') }).click();
     await expect(page.getByText(t('event.youreIn'))).toBeVisible();
 
-    const friend = await pageFor(eli);
-    // Their name may show twice (the friends line and the list), so the first will do.
-    const myName = friend.getByRole('link', { name: new RegExp(me.name) }).first();
-    await friend.goto(`/e/${ev.slug}`);
-    await expect(myName).toBeVisible();
+    const stranger = await pageFor(await A.person('Eli'));
+    // Nobody else here is called Maya; the first match is enough to see the name.
+    const myName = stranger.getByRole('link', { name: new RegExp(me.name) });
+    await stranger.goto(`/e/${ev.slug}`);
+    await expect(myName.first()).toBeVisible();
 
     const quietly = page.getByRole('switch', { name: t('event.goQuietly') });
     await page.getByText(t('event.goQuietly'), { exact: true }).click();
     await expect(quietly).toBeChecked();
     await checkA11yLightDark(page, 'event-going-quietly');
-    await friend.reload();
+    await stranger.reload();
     await expect(myName).toHaveCount(0);
 
-    // Off again: back to what it was before (friends see the name), not something stricter.
+    // Off again: back to public, as before (#94 C017), not to friends only.
     await page.getByText(t('event.goQuietly'), { exact: true }).click();
     await expect(quietly).not.toBeChecked();
     await page.reload();
     await expect(quietly).not.toBeChecked();
-    await friend.reload();
-    await expect(myName).toBeVisible();
+    await stranger.reload();
+    await expect(myName.first()).toBeVisible();
   });
 
   test('a private address on an open event shows once someone joins, and goes when they leave', async ({

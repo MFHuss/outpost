@@ -53,11 +53,16 @@ export async function checkA11y(page: Page, label: string) {
  * `<label>-dark` is the allowlist label for the dark run.
  */
 export async function checkA11yLightDark(page: Page, label: string) {
+  const canvas = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
   await page.emulateMedia({ colorScheme: 'light' });
   await settled(page);
+  const light = await canvas();
   await checkA11y(page, label);
   await page.emulateMedia({ colorScheme: 'dark' });
   await settled(page);
+  // Proof the dark theme is on, so the second run is not light mode again.
+  expect(await canvas(), `dark canvas on ${label}`).not.toBe(light);
   await checkA11y(page, `${label}-dark`);
   await page.emulateMedia({ colorScheme: 'light' });
 }

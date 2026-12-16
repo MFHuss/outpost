@@ -236,11 +236,13 @@ export const series = (host: Person, seriesId: string) =>
     token: host.token,
   });
 
-/** Two people save each other, which makes them friends. */
-export async function befriend(a: Person, b: Person) {
-  await api(`/v1/people/${b.username}/save`, { token: a.token, method: 'POST', body: {} });
-  await api(`/v1/people/${a.username}/save`, { token: b.token, method: 'POST', body: {} });
-}
+/** Who sees `p` in the list of who's going, by default ('friends' unless changed). */
+export const setDefaultVisibility = (p: Person, visibility: 'friends' | 'quiet' | 'public') =>
+  api('/v1/me/privacy', {
+    token: p.token,
+    method: 'PATCH',
+    body: { defaultAttendanceVisibility: visibility },
+  });
 
 /** `p` blocks the person with this username. */
 export const block = (p: Person, username: string) =>
