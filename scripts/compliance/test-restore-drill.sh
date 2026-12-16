@@ -17,7 +17,13 @@ cat > "$work/bin/aws" << 'FAKE'
 echo "$*" >> "$FAKE_AWS_LOG"
 case "$1 $2" in
   "rds describe-db-instances")
-    if [[ " $* " == *" --query "* && " $* " == *"DBInstanceStatus"* ]]; then echo available; exit 0; fi
+    if [[ " $* " == *" --query "* && " $* " == *"DBInstanceStatus"* ]]; then
+      if [[ ${FAKE_STATUS:-} == gone ]]; then
+        echo "An error occurred (DBInstanceNotFound) when calling the DescribeDBInstances operation: not found" >&2
+        exit 254
+      fi
+      echo "${FAKE_STATUS:-available}"; exit 0
+    fi
     if [[ " $* " == *"-drill-"* && -f "$FAKE_AWS_LOG.deleted" ]]; then exit 1; fi
     if [[ " $* " == *"-drill-"* ]]; then
       echo '{"DBInstanceStatus":"available","StorageEncrypted":true,"KmsKeyId":"k1","PubliclyAccessible":false,"Engine":"postgres","EngineVersion":"17.4","Endpoint":{"Address":"drill.example.internal"}}'
@@ -26,8 +32,21 @@ case "$1 $2" in
     fi ;;
   "rds restore-db-instance-to-point-in-time") echo '{}' ;;
   "rds delete-db-instance")
+    # FAKE_DELETE_OK_AFTER=N: refuse the first N deletes (a copy still being created).
+    if [[ -n ${FAKE_DELETE_OK_AFTER:-} ]]; then
+      echo x >> "$FAKE_AWS_LOG.delcalls"
+      if [ "$(wc -l < "$FAKE_AWS_LOG.delcalls")" -le "$FAKE_DELETE_OK_AFTER" ]; then
+        echo "An error occurred (InvalidDBInstanceState) when calling the DeleteDBInstance operation: not available" >&2
+        exit 254
+      fi
+      echo '{}'; exit 0
+    fi
     if [[ -n ${FAKE_DELETE_FAILS:-} ]]; then
       echo "An error occurred (InvalidDBInstanceState) when calling the DeleteDBInstance operation: arn:aws:rds:ca-west-1:000000000000:db:x" >&2
+      exit 254
+    fi
+    if [[ -n ${FAKE_DELETE_NOTFOUND:-} ]]; then
+      echo "An error occurred (DBInstanceNotFound) when calling the DeleteDBInstance operation: not found" >&2
       exit 254
     fi
     touch "$FAKE_AWS_LOG.deleted"; echo '{}' ;;
@@ -95,6 +114,60 @@ if MAX_WAIT_SECONDS=7200 OUT_DIR="$work/out4" bash "$here/restore-drill.sh" stag
 fi
 if [ "$(wc -l < "$work/aws.log")" != "$calls_before" ]; then
   echo "AWS was called despite the refused wait"
+  exit 1
+fi
+# The workflow names the copy after its run (DRILL_INSTANCE); the script uses
+# that name and refuses any name that is not a drill copy of this environment.
+rm -f "$FAKE_AWS_LOG.deleted"
+: > "$FAKE_AWS_LOG"
+DRILL_INSTANCE=outpost-staging-drill-run-123-1 OUT_DIR="$work/out5" bash "$here/restore-drill.sh" staging > /dev/null
+grep -q 'target-db-instance-identifier outpost-staging-drill-run-123-1' "$work/aws.log" || { echo "DRILL_INSTANCE was not used"; exit 1; }
+grep -q 'delete-db-instance --db-instance-identifier outpost-staging-drill-run-123-1' "$work/aws.log" || { echo "the named copy was not deleted"; exit 1; }
+: > "$FAKE_AWS_LOG"
+for bad in outpost-staging outpost-prod-drill-run-1-1 outpost-staging-drill-; do
+  if DRILL_INSTANCE=$bad OUT_DIR="$work/out6" bash "$here/restore-drill.sh" staging > /dev/null 2>&1; then
+    echo "restore-drill.sh accepted DRILL_INSTANCE=$bad"
+    exit 1
+  fi
+done
+if grep -q 'restore-db-instance\|delete-db-instance' "$work/aws.log"; then
+  echo "AWS was changed despite a refused DRILL_INSTANCE"
+  exit 1
+fi
+
+# The cleanup step of the workflow deletes this run's copy and nothing else.
+cleanup="$here/restore-drill-cleanup.sh"
+: > "$FAKE_AWS_LOG"
+bash "$cleanup" staging outpost-staging-drill-run-123-1 > /dev/null
+grep -q 'delete-db-instance --db-instance-identifier outpost-staging-drill-run-123-1 ' "$work/aws.log" || { echo "cleanup did not delete the copy"; exit 1; }
+FAKE_DELETE_NOTFOUND=1 bash "$cleanup" staging outpost-staging-drill-run-123-1 > /dev/null || { echo "cleanup failed when the copy was already gone"; exit 1; }
+export CLEANUP_POLL_SECONDS=0 CLEANUP_WAIT_SECONDS=1
+# The copy is already being deleted (the drill script just asked): success.
+FAKE_DELETE_FAILS=1 FAKE_STATUS=deleting bash "$cleanup" staging outpost-staging-drill-run-123-1 > /dev/null || { echo "cleanup failed on a copy that is deleting"; exit 1; }
+FAKE_DELETE_FAILS=1 FAKE_STATUS=gone bash "$cleanup" staging outpost-staging-drill-run-123-1 > /dev/null || { echo "cleanup failed on a copy that is gone"; exit 1; }
+# Still being created, then deletable: retried until the delete is accepted.
+rm -f "$FAKE_AWS_LOG.delcalls"
+FAKE_DELETE_OK_AFTER=2 FAKE_STATUS=creating bash "$cleanup" staging outpost-staging-drill-run-123-1 > /dev/null || { echo "cleanup gave up on a copy that became deletable"; exit 1; }
+[ "$(wc -l < "$FAKE_AWS_LOG.delcalls")" -ge 3 ] || { echo "cleanup did not retry"; exit 1; }
+# Never deletable: fails with the message.
+if FAKE_DELETE_FAILS=1 FAKE_STATUS=creating bash "$cleanup" staging outpost-staging-drill-run-123-1 > /dev/null 2> "$work/err7"; then
+  echo "cleanup passed although the delete failed"
+  exit 1
+fi
+grep -q 'was NOT deleted (An error occurred (InvalidDBInstanceState))' "$work/err7" || { echo "cleanup did not report the failed delete"; exit 1; }
+if grep -q '000000000000' "$work/err7"; then
+  echo "the cleanup error leaked an ARN"
+  exit 1
+fi
+: > "$FAKE_AWS_LOG"
+for bad in outpost-staging outpost-staging-drill-1 outpost-staging-drill-run-1-1-x outpost-prod-drill-run-1-1 outpost-staging-drill-run-1 'outpost-staging-drill-run-1-1;x' ''; do
+  if bash "$cleanup" staging "$bad" > /dev/null 2>&1; then
+    echo "cleanup accepted '$bad'"
+    exit 1
+  fi
+done
+if [ -s "$work/aws.log" ]; then
+  echo "cleanup called AWS for a refused name"
   exit 1
 fi
 echo "restore-drill.sh dry run: ok"
