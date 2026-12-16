@@ -419,7 +419,6 @@ run "data_export_on_gives_each_role_the_least_it_needs" {
 
   variables {
     data_export_retention_hours = 48
-    data_export_screen_shipped  = true
   }
 
   assert {
@@ -465,7 +464,6 @@ run "data_export_paused_keeps_the_bucket_but_not_the_retention" {
   variables {
     data_export_retention_hours = 48
     data_export_paused          = true
-    data_export_screen_shipped  = true
   }
 
   assert {
@@ -484,19 +482,6 @@ run "data_export_rejects_a_bad_retention" {
 
   variables {
     data_export_retention_hours = 0
-    data_export_screen_shipped  = true
-  }
-
-  expect_failures = [var.data_export_retention_hours]
-}
-
-# Not before people can use it: a retention is refused until the "Your data"
-# screen ships (the PR that ships it removes the guard and this run).
-run "data_export_cannot_be_switched_on_before_the_screen_ships" {
-  command = plan
-
-  variables {
-    data_export_retention_hours = 48
   }
 
   expect_failures = [var.data_export_retention_hours]
@@ -860,8 +845,8 @@ run "payment_alarms_are_wired" {
   command = plan
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.payments) == 15 && length(aws_cloudwatch_log_metric_filter.payments) == 30
-    error_message = "Expected fifteen payment alarms, each fed by a filter on the API and the worker log groups."
+    condition     = length(aws_cloudwatch_metric_alarm.payments) == 17 && length(aws_cloudwatch_log_metric_filter.payments) == 34
+    error_message = "Expected seventeen payment alarms, each fed by a filter on the API and the worker log groups."
   }
 
   # A refund the bank returned, and a payout that held money back for refunds

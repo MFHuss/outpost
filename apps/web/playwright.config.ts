@@ -26,6 +26,10 @@ const stackEnv = {
   MEDIA_MODERATION: 'none',
   PAYMENTS_PROVIDER: 'fake',
   EMAIL_FROM: '',
+  // Data export on, for this test stack only. The retention is a test value, not a choice
+  // for any environment (OQ-5); the bucket is the in-memory one in e2e/stack-exports.mjs.
+  EXPORTS_BUCKET: 'e2e-exports',
+  DATA_EXPORT_RETENTION_HOURS: '1',
   DATABASE_URL: process.env.DATABASE_URL ?? 'postgresql://outpost:outpost@localhost:5434/outpost',
 };
 

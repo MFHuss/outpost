@@ -47,6 +47,26 @@ Message `payment_captured_without_spot`. The provider reported a capture for som
 2. Check the event's and participation's states in the line: an unexpected pair is a state machine bug worth a ticket.
 3. If no refund exists, do not refund from the Stripe Dashboard alone: the app ignores refunds it did not create (`refundObject` in `payment-webhooks.ts`), so the ledger never records it, the next reconciliation reports `missing_in_ledger`, and a later app refund would pay the person twice. Open an incident with a second person.
 
+## Holds and refunds during a provider outage
+
+A hold placed by the hold window and every refund go out as one queue message each. The queue tries a message five times in about five minutes, then moves it to the payments dead-letter queue, so an outage longer than that sets off the DLQ alarm. The app does not rely on that message: each hold and refund also has a job (`pay_hold_retry`, `pay_refund_retry`) that sends it again under the same idempotency key every 15 minutes, starting after the queue has given up, for 12 hours from the first send. Redriving those dead-lettered messages is safe (the same key, and a payment or refund that already has an answer is skipped) but not needed. Go/no-go waits while holds are still being tried (`payment_go_no_go_waiting`, a warning), never closer than an hour to the start. The 12 hours stay inside the time the provider remembers a key (24 hours for Stripe, UNVERIFIED): a try after that could make a second refund or hold.
+
+## `hold-retry-given-up`
+
+Message `payment_hold_retry_given_up`. A hold the hold window placed got no answer from the provider for 12 hours (`PaymentEngine.retryHold`), so nothing places it any more. The person keeps their spot until go/no-go, which then counts them as having no hold: they lose the spot and are told the provider could not be reached and that the spot went because of a problem on our side, not because of their card (notice `hold_unplaced`). The line has `paymentId`, `participationId` and `eventId`.
+
+1. Check the provider's status page and the worker logs for `payment_hold_unanswered` warnings: is the outage still going on?
+2. Look for a PaymentIntent with metadata `payment_id` = `<paymentId>` in the Stripe Dashboard (UNVERIFIED). There should be none. If there is one, its webhook records it; when go/no-go releases the spot, the app cancels the hold.
+3. If many people of one event are affected and go/no-go has not run yet, tell the host: the event may be called off for want of holds that were never tried.
+
+## `refund-retry-given-up`
+
+Message `payment_refund_retry_given_up`. A refund got no answer from the provider for 12 hours (`Refunds.retry`), so nothing sends it any more. It stays `pending`, the attendee's payment shows the refund as pending, and the host's final payout keeps the amount back. The line has `refundId`, `paymentId` and `amountCents`.
+
+1. Look for a refund with metadata `refund_id` = `<refundId>` in the Stripe Dashboard (UNVERIFIED). If there is one, its webhook should record it; if it was not recorded, open a ticket with the refund id.
+2. If there is none and the provider is answering again, book the job again so the app sends it under the same key, with a fresh 12 hours: `update scheduled_jobs set status = 'scheduled', run_at = now(), payload = jsonb_build_object('refundId', '<refundId>') where schedule_name = 'pay_refund_retry-<refundId>'`. The poller picks it up on its next pass.
+3. Never refund it from the Stripe Dashboard alone: the app would not record it, and the job above would pay the person a second time.
+
 ## `transfer-refused`
 
 Message `payout_transfer_refused`. The provider refused a payout transfer to a host (`payouts.ts`). The row is set to `failed`. A refused final part is tried again a day later under a new key; a refused early part is not retried and the final part carries the whole amount. The line has `transferId`, `eventId`, `part` and the provider's `code`.
@@ -93,7 +113,7 @@ Message `Refund refused by the provider`. The provider refused to create a refun
 
 1. Read `code` and find the payment: `select payment_id, amount_cents from refunds where id = '<refundId>'`.
 2. Check the payment in the Stripe Dashboard (UNVERIFIED): already refunded, disputed, or too old.
-3. The person is still owed the money: arrange it another way and record it. Any money returned outside the app is not in the ledger: record it with a second person.
+3. The person is still owed the money: arrange it another way, then record it with a second person by running `pnpm --filter @outpost/api admin:settle-refund <refundId> --paid-by <outpost|host> --reason "<how>"` (`--paid-by` says who gave the attendee the money; leave names and bank details out of the reason). Until it is recorded, the host's final payout keeps that amount back and the attendee's payment still shows the refund as pending ([payments.md](../architecture/payments.md)).
 
 ## `refund-failed`
 
@@ -101,7 +121,7 @@ Message `Refund failed`. The provider accepted a refund and later reported it fa
 
 1. Find the refund and its payment as above.
 2. Check the reason on the refund in the Stripe Dashboard (UNVERIFIED).
-3. Contact the person to return the money another way, and record it. Any money returned outside the app is not in the ledger: record it with a second person.
+3. Contact the person to return the money another way, then record it with `admin:settle-refund` as in `refund-refused` above, with a second person. Until then the host's payout keeps the amount back.
 
 ## `refund-returned`
 

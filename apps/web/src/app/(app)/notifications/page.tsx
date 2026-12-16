@@ -109,9 +109,8 @@ function href(n: Notification): string | null {
   if (p.eventRemoved) return '/help/guidelines';
   switch (n.kind) {
     case 'data_export_ready':
-      // The "Your data" screen is not built yet, so there is nowhere real to go.
-      // Give this a link to /you/settings/your-data when that page ships.
-      return null;
+      // The page, never the file: it needs sign-in (ADR 0051).
+      return '/you/settings/your-data';
     case 'join_request':
     case 'payment_host_shortfall':
     case 'venue_booking':
