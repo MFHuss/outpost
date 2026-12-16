@@ -34,7 +34,7 @@ Elsewhere, removal hides the content and keeps the row: a removed community is s
 
 - One nullable column, safe for a rolling deploy. Public lists already show only open and confirmed events, so the event page and the person's own lists are the only reads that need the mark.
 - A host whose event was removed sees it disappear from their lists; the removal notice and the warning flow tell them why.
-- Payment notices sent while the holds are released still name the event by its title, as they did before; their inbox rows lose the title once the event is removed.
+- Payment notices about a removed event link to the person's plans, not to the event page, and their inbox rows carry no title, whether sent before or after the removal. Their push and email text still names the event by its title (as of 2026-12-16), as it did before; making that text plain is left to the next payments change.
 - A moderator who wants to take down one date of a series but not the rest cannot. That is rare, since the dates share their text and cover; the host can recreate a single event.
 
 ## Alternatives considered
