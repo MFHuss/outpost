@@ -1,0 +1,421 @@
+// Trust and safety fixes from the 2026-12 bug hunt, end to end. Each test names
+// its finding and fails without the fix.
+import type { INestApplication } from '@nestjs/common';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { v7 as uuidv7 } from 'uuid';
+
+process.env.APP_ENV = 'local';
+process.env.AUTH_MODE = 'local';
+process.env.LOCAL_AUTH_SECRET ??= 'e2e-secret-that-is-at-least-32-characters';
+process.env.DATABASE_URL ??= 'postgresql://outpost:outpost@localhost:5434/outpost';
+process.env.LOG_LEVEL = 'error';
+process.env.EMAIL_FROM = '';
+process.env.MEDIA_MODERATION = 'none';
+process.env.TRUST_PROXY_HOPS = '1';
+
+const { AppModule } = await import('../src/app.module.js');
+const { PrismaService } = await import('../src/prisma/prisma.service.js');
+const { WorkerModule } = await import('../src/worker/worker.module.js');
+const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
+const { Housekeeping } = await import('../src/worker/housekeeping.js');
+const { MEDIA_STORAGE } = await import('../src/media/storage.js');
+const { subHash } = await import('../src/identity/removed-identity.js');
+const { SeriesMaterializer } = await import('../src/events/series-materializer.js');
+
+const DAY = 86_400_000;
+type Auth = Record<string, string>;
+type Person = { auth: Auth; username: string; id: string; email: string };
+
+/** Records what the worker asks of the bucket, instead of talking to S3. */
+class FakeStorage {
+  deleted: string[] = [];
+  discarded: string[] = [];
+  async deletePublic(id: string) {
+    this.deleted.push(id);
+  }
+  async discardUpload(id: string) {
+    this.discarded.push(id);
+  }
+  async putPublic() {}
+  async readUpload() {
+    return null;
+  }
+  async uploadedSize() {
+    return 1000;
+  }
+  async presignUpload() {
+    return 'http://example.invalid/upload';
+  }
+}
+
+describe('Trust fixes (e2e)', () => {
+  let app: INestApplication;
+  let worker: TestingModule;
+  let prisma: InstanceType<typeof PrismaService>;
+  let venueId: string;
+  let tagId: string;
+  const storage = new FakeStorage();
+  const server = () => app.getHttpServer();
+
+  async function relay() {
+    const r = worker.get(OutboxRelay);
+    for (let i = 0; i < 20 && (await r.relayBatch()) > 0; i++);
+  }
+
+  const nextSecond = () => new Promise((r) => setTimeout(r, 1100));
+
+  let signIns = 0;
+  async function token(email: string) {
+    // Each sign-in from its own address, clear of the per-IP limit on the route.
+    signIns += 1;
+    const ip = `198.51.${100 + Math.floor(signIns / 250)}.${signIns % 250}`;
+    const { body } = await request(server())
+      .post('/local-auth/token')
+      .set('x-forwarded-for', ip)
+      .send({ email })
+      .expect(200);
+    return { authorization: `Bearer ${body.idToken}` };
+  }
+
+  async function person(name: string, email = `${randomUUID()}@example.com`): Promise<Person> {
+    const auth = await token(email);
+    await request(server()).get('/v1/me').set(auth).expect(200);
+    await request(server())
+      .post('/v1/onboarding/date-of-birth')
+      .set(auth)
+      .send({ dateOfBirth: '1990-03-03' })
+      .expect(200);
+    const username = `u${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    await request(server())
+      .put('/v1/me/profile')
+      .set(auth)
+      .send({ displayName: name, username })
+      .expect(200);
+    const me = await request(server()).get('/v1/me').set(auth);
+    return { auth, username, id: me.body.id as string, email };
+  }
+
+  async function moderator(name: string) {
+    const p = await person(name);
+    await prisma.userRole.create({ data: { userId: p.id, role: 'moderator' } });
+    return p;
+  }
+
+  async function event(host: Auth, overrides: Record<string, unknown> = {}) {
+    const { body: draft } = await request(server())
+      .post('/v1/events')
+      .set(host)
+      .send({
+        title: `Trust check ${randomUUID().slice(0, 8)}`,
+        description: 'Board games at the hall in Bridgeland.',
+        venueId,
+        startsAt: new Date(Date.now() + 3 * DAY).toISOString(),
+        durationMinutes: 120,
+        minSpots: 1,
+        maxSpots: 20,
+        visibility: 'open',
+        locationReveal: 'public',
+        tagIds: [tagId],
+        repeat: 'none',
+        ...overrides,
+      })
+      .expect(201);
+    const { body } = await request(server())
+      .post(`/v1/events/${draft.id}/publish`)
+      .set(host)
+      .expect(200);
+    return body as { id: string; slug: string; title: string };
+  }
+
+  async function report(reporter: Person, targetType: string, targetId: string) {
+    const { body } = await request(server())
+      .post('/v1/reports')
+      .set(reporter.auth)
+      .send({ targetType, targetId, reason: 'hate' })
+      .expect(201);
+    return body.id as string;
+  }
+
+  function act(mod: Person, reportId: string, action: string) {
+    return request(server())
+      .post(`/v1/admin/reports/${reportId}/actions`)
+      .set(mod.auth)
+      .send({ action, reason: 'Checked against the guidelines.' });
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(MEDIA_STORAGE)
+      .useValue(storage)
+      .compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+    worker = await Test.createTestingModule({ imports: [WorkerModule] })
+      .overrideProvider(MEDIA_STORAGE)
+      .useValue(storage)
+      .compile();
+    await worker.init();
+    prisma = app.get(PrismaService);
+    const { body: tags } = await request(server()).get('/v1/tags').expect(200);
+    tagId = (tags as { slug: string; id: string }[]).find((t) => t.slug === 'board-games')!.id;
+    const city = await prisma.city.findUniqueOrThrow({ where: { slug: 'calgary' } });
+    venueId = uuidv7();
+    await prisma.$executeRaw`
+      INSERT INTO venues (id, name, address, city_id, location, google_place_id)
+      VALUES (${venueId}::uuid, 'Trust Test Hall', '4 Test Rd NE', ${city.id}::uuid,
+              ST_SetSRID(ST_MakePoint(-114.06, 51.05), 4326)::geography, ${`test:${venueId}`})`;
+  });
+
+  afterAll(async () => {
+    await worker.close();
+    await app.close();
+  });
+
+  // B009 -------------------------------------------------------------------------
+
+  it('B009: a token from before an account was deleted does not bring it back', async () => {
+    const leaver = await person('Token Leaver');
+    const sub = (await prisma.user.findUniqueOrThrow({ where: { id: leaver.id } })).cognitoSub;
+    // Token times are whole seconds: the sign-in must be a second before the deletion.
+    await nextSecond();
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(leaver.auth)
+      .send({ confirm: true })
+      .expect(204);
+
+    await request(server()).get('/v1/me').set(leaver.auth).expect(401, { code: 'account_deleted' });
+    expect(await prisma.user.count({ where: { cognitoSub: sub } })).toBe(0);
+    expect(await prisma.user.count({ where: { email: leaver.email } })).toBe(0);
+    // Only a hash of the subject is kept.
+    const marker = await prisma.removedIdentity.findUniqueOrThrow({
+      where: { subHash: subHash(sub) },
+    });
+    expect(marker.subHash).not.toContain(sub);
+
+    // Signing in again straight away starts a new account with the same email.
+    const again = await token(leaver.email);
+    await request(server()).get('/v1/me').set(again).expect(200);
+    expect(await prisma.user.count({ where: { email: leaver.email } })).toBe(1);
+  });
+
+  it('B009: a token from before an under-18 refusal does not bring the account back', async () => {
+    const email = `${randomUUID()}@example.com`;
+    const auth = await token(email);
+    await request(server()).get('/v1/me').set(auth).expect(200);
+    await nextSecond();
+    await request(server())
+      .post('/v1/onboarding/date-of-birth')
+      .set(auth)
+      .send({ dateOfBirth: '2012-03-14' })
+      .expect(200, { status: 'not_yet' });
+    await request(server()).get('/v1/me').set(auth).expect(401, { code: 'account_deleted' });
+    expect(await prisma.user.count({ where: { email } })).toBe(0);
+  });
+
+  // B034, B035 (ADR 0056) ----------------------------------------------------------
+
+  it('B034: a removed event is gone for everyone but staff, ended events included', async () => {
+    const host = await person('Removed Host');
+    const reporter = await person('Removed Reporter');
+    const mod = await moderator('Removed Mod');
+    const upcoming = await event(host.auth);
+    const ended = await event(host.auth);
+    await prisma.event.update({
+      where: { id: ended.id },
+      data: {
+        status: 'completed',
+        startsAt: new Date(Date.now() - 2 * DAY),
+        endsAt: new Date(Date.now() - DAY),
+      },
+    });
+    const page = (slug: string) => request(server()).get(`/v1/events/by-slug/${slug}`);
+
+    for (const e of [upcoming, ended]) {
+      await act(mod, await report(reporter, 'event', e.id), 'remove_content').expect(200);
+      await page(e.slug).expect(404);
+      await page(e.slug).set(host.auth).expect(404);
+      await request(server()).get(`/v1/events/by-slug/${e.slug}/calendar.ics`).expect(404);
+      // Staff still see the evidence.
+      const { body } = await page(e.slug).set(mod.auth).expect(200);
+      expect(body.title).toBe(e.title);
+    }
+    const row = (id: string) => prisma.event.findUniqueOrThrow({ where: { id } });
+    expect((await row(upcoming.id)).status).toBe('cancelled_by_host');
+    expect((await row(ended.id)).status).toBe('completed');
+    const { body: past } = await request(server())
+      .get('/v1/me/plans?tab=past')
+      .set(host.auth)
+      .expect(200);
+    expect(past.map((e: { id: string }) => e.id)).not.toContain(ended.id);
+    const { body: queue } = await request(server())
+      .get('/v1/admin/reports?status=actioned')
+      .set(mod.auth)
+      .expect(200);
+    const listed = queue.items ?? queue;
+    expect(listed.find((r: { targetId: string }) => r.targetId === ended.id)?.target.status).toBe(
+      'removed',
+    );
+    expect(await prisma.moderationAction.count({ where: { targetId: ended.id } })).toBe(1);
+
+    // A restore shows it again.
+    const second = await person('Second Reporter');
+    await act(mod, await report(second, 'event', ended.id), 'restore').expect(200);
+    await page(ended.slug).expect(200);
+  });
+
+  it('B035: removing one date of a series removes every date and ends the series', async () => {
+    const host = await person('Series Host');
+    const reporter = await person('Series Reporter');
+    const mod = await moderator('Series Mod');
+    const first = await event(host.auth, { repeat: 'weekly' });
+    await relay();
+    const { seriesId } = await prisma.event.findUniqueOrThrow({ where: { id: first.id } });
+    const dates = await prisma.event.findMany({
+      where: { seriesId: seriesId! },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(dates.length).toBeGreaterThan(2);
+
+    await act(mod, await report(reporter, 'event', dates[1]!.id), 'remove_content').expect(200);
+
+    const after = await prisma.event.findMany({ where: { seriesId: seriesId! } });
+    expect(after).toHaveLength(dates.length);
+    for (const e of after) {
+      expect(e.removedAt).not.toBeNull();
+      expect(e.status).toBe('cancelled_by_host');
+    }
+    const series = await prisma.eventSeries.findUniqueOrThrow({ where: { id: seriesId! } });
+    expect(series.activeUntil).not.toBeNull();
+    expect((series.template as { coverMediaId?: string | null }).coverMediaId ?? null).toBeNull();
+    await request(server())
+      .post(`/v1/series/${seriesId}/resume`)
+      .set(host.auth)
+      .expect(409, { code: 'series_ended' });
+    // Even unpaused, the series makes no more dates.
+    await prisma.eventSeries.update({ where: { id: seriesId! }, data: { pausedAt: null } });
+    expect(await worker.get(SeriesMaterializer).materialize(seriesId!)).toBe(0);
+  });
+
+  // B083 ---------------------------------------------------------------------------
+
+  it('B083: a moderator cannot act on a report about themselves or their own content', async () => {
+    const mo = await moderator('Mo Reported');
+    const other = await moderator('Other Mod');
+    const reporter = await person('Mo Reporter');
+    const own = await event(mo.auth);
+    const aboutMo = await report(reporter, 'user', mo.id);
+    const aboutEvent = await report(reporter, 'event', own.id);
+    for (const r of [aboutMo, aboutEvent]) {
+      await act(mo, r, 'dismiss').expect(403, { code: 'cannot_act_on_own_report' });
+      await act(mo, r, 'restore').expect(403, { code: 'cannot_act_on_own_report' });
+    }
+    expect((await prisma.report.findUniqueOrThrow({ where: { id: aboutMo } })).status).toBe('open');
+    await act(other, aboutMo, 'dismiss').expect(200);
+  });
+
+  // B095, B135 --------------------------------------------------------------------
+
+  it('B095: two completes of one upload queue one moderation check', async () => {
+    const owner = await person('Double Complete');
+    const { body } = await request(server())
+      .post('/v1/media')
+      .set(owner.auth)
+      .send({ purpose: 'avatar', contentType: 'image/jpeg', byteSize: 1000 })
+      .expect(201);
+    const complete = () =>
+      request(server()).post(`/v1/media/${body.mediaId}/complete`).set(owner.auth);
+    const results = await Promise.all([complete(), complete()]);
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    expect(
+      await prisma.outboxMessage.count({
+        where: { aggregateId: body.mediaId, messageType: 'platform.media_moderate' },
+      }),
+    ).toBe(1);
+  });
+
+  it('B135: housekeeping deletes the public copy of a rejected photo it sweeps', async () => {
+    const owner = await person('Swept Photo');
+    const id = uuidv7();
+    await prisma.media.create({
+      data: {
+        id,
+        ownerId: owner.id,
+        purpose: 'avatar',
+        mime: 'image/jpeg',
+        byteSize: 1000,
+        s3Key: `uploads/${id}`,
+        moderationStatus: 'rejected',
+      },
+    });
+    await prisma.$executeRaw`UPDATE media SET updated_at = now() - interval '31 days' WHERE id = ${id}::uuid`;
+    await worker.get(Housekeeping).run();
+    expect(await prisma.media.count({ where: { id } })).toBe(0);
+    expect(storage.deleted).toContain(id);
+    expect(storage.discarded).toContain(id);
+  });
+
+  // B109 ---------------------------------------------------------------------------
+
+  it("B109: deleting an account removes other people's inbox rows that name the person", async () => {
+    const sam = await person('Sam Leaving');
+    const lee = await person('Lee Staying');
+    const priya = await person('Priya Host');
+    const e = await event(priya.auth, { visibility: 'approval' });
+    await request(server())
+      .post(`/v1/people/${lee.username}/save`)
+      .set(sam.auth)
+      .send({})
+      .expect(200);
+    await request(server()).post(`/v1/events/${e.id}/participation`).set(sam.auth).send({});
+    await relay();
+    const naming = (p: Person) =>
+      prisma.notification.count({
+        where: { userId: p.id, payload: { path: ['personUsername'], equals: sam.username } },
+      });
+    expect(await naming(lee)).toBe(1);
+    expect(await naming(priya)).toBe(1);
+
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(sam.auth)
+      .send({ confirm: true })
+      .expect(204);
+    expect(await naming(lee)).toBe(0);
+    expect(await naming(priya)).toBe(0);
+  });
+
+  // B111 ---------------------------------------------------------------------------
+
+  it('B111: a lookup by email audits who was found, not the address', async () => {
+    const mod = await moderator('Lookup Mod');
+    const found = await person('Looked Up');
+    await request(server())
+      .get('/v1/admin/users')
+      .query({ q: found.email })
+      .set(mod.auth)
+      .expect(200);
+    const entry = await prisma.auditLogEntry.findFirstOrThrow({
+      where: { action: 'admin.user_lookup', actorId: mod.id },
+      orderBy: { at: 'desc' },
+    });
+    expect(JSON.stringify(entry.metadata)).not.toContain(found.email);
+    expect(entry.metadata).toMatchObject({ kind: 'email', matched: [found.id] });
+  });
+
+  it('B009: housekeeping forgets a removed sign-in once its tokens have expired', async () => {
+    const old = subHash(`gone-${randomUUID()}`);
+    const recent = subHash(`gone-${randomUUID()}`);
+    await prisma.removedIdentity.createMany({
+      data: [
+        { subHash: old, removedAt: new Date(Date.now() - 16 * DAY) },
+        { subHash: recent, removedAt: new Date(Date.now() - 14 * DAY) },
+      ],
+    });
+    await worker.get(Housekeeping).run();
+    expect(await prisma.removedIdentity.count({ where: { subHash: old } })).toBe(0);
+    expect(await prisma.removedIdentity.count({ where: { subHash: recent } })).toBe(1);
+  });
+});

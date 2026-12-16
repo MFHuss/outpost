@@ -14,7 +14,9 @@ import {
   cancelCopy,
   chosenCard,
   commitView,
+  chargedLine,
   goingLine,
+  goNoGoNote,
   historyLines,
   paidKind,
   previewState,
@@ -174,6 +176,7 @@ export function PaidPanel({
   const view = commitView({ eventStatus: event.status, mine, price, spots: event.spots });
   const amountCents = view.amountCents;
   const amount = money(amountCents, price.currency);
+  const goNoGo = goNoGoNote(event.status, price, event.spots.min);
   const webUrl = webEventUrl(appConfig.webUrl, event, invite);
   // The API is on Stripe but this build has no publishable key: no card can be taken or checked.
   const cannotPay = mode.kind === 'off';
@@ -240,9 +243,12 @@ export function PaidPanel({
       onConfirm={() => run(() => actions.giveUp.mutateAsync())}
     />
   );
-  const refunds = <RefundLines mine={mine} />;
+  const refunds = <RefundLines mine={mine} eventStatus={event.status} />;
 
   switch (kind) {
+    case 'cancelled':
+      // Only the refund: the event page already says the host cancelled.
+      return <View style={styles.gap}>{refunds}</View>;
     case 'notHappening':
       return <Status tone="wait">{t('pay.notHappening')}</Status>;
     case 'verify': {
@@ -314,7 +320,7 @@ export function PaidPanel({
           </View>
           <Text variant="small">
             {line === 'captured' || line === 'held'
-              ? t(line === 'captured' ? 'pay.state_captured' : 'pay.state_held', { amount })
+              ? t(line === 'captured' ? chargedLine(event.status) : 'pay.state_held', { amount })
               : line === 'hold_pending'
                 ? t(
                     event.status === 'confirmed'
@@ -323,6 +329,11 @@ export function PaidPanel({
                   )
                 : t('pay.state_committed')}
           </Text>
+          {goNoGo && (
+            <Text variant="small" tone="muted">
+              {t('pay.happensIf', { min: goNoGo.min, when: shortDateTime(goNoGo.when) })}
+            </Text>
+          )}
           {refunds}
           {giveUp}
         </View>
@@ -456,8 +467,8 @@ function WebHandoff({ url }: { url: string | null }) {
   );
 }
 
-function RefundLines({ mine }: { mine: Mine }) {
-  const r = refundLines(mine);
+function RefundLines({ mine, eventStatus }: { mine: Mine; eventStatus: string }) {
+  const r = refundLines(mine, eventStatus);
   return (
     <>
       {r.refund && (

@@ -63,7 +63,14 @@ jobs:
       fail-fast: false
       matrix:
         # Offline tests with a mocked AWS provider; no credentials needed.
-        dir: [bootstrap, modules/environment, modules/github-oidc, modules/map-tiles]
+        dir:
+          [
+            bootstrap,
+            modules/environment,
+            modules/github-oidc,
+            modules/map-tiles,
+            modules/scheduler,
+          ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
@@ -125,20 +132,29 @@ jobs:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: terraform-plan-${{ github.run_id }}
+          mask-aws-account-id: true # logs of a public repository are public
       - name: init
         run: >-
           terraform init -lockfile=readonly
           -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
           -backend-config="region=${{ vars.AWS_REGION }}"
         working-directory: infra/envs/dev
+      # The logs and step summary of a public repository are public, and a
+      # full plan prints values (account ID in ARNs, email addresses in the
+      # SNS subscription and container environment). So the plan itself is not
+      # printed: only the action and address of each changed resource. This
+      # plan runs without the deployed settings (TFVARS and image tag), so it
+      # also lists differences that are not real; it checks that the
+      # configuration plans, not what the next deploy will change.
       - name: plan
-        shell: bash # -eo pipefail, so a failed plan fails the step despite tee
+        shell: bash # -eo pipefail
         run: |
-          terraform plan -no-color -out=tfplan | tee plan.txt
+          terraform plan -no-color -input=false -out=tfplan > /dev/null
+          terraform show -json tfplan > plan.json
           {
-            echo '### terraform plan (envs/dev)'
+            echo '### terraform plan (envs/dev): resources with changes'
             echo '```'
-            tail -n 60 plan.txt
+            jq -r '.resource_changes[] | select(.change.actions != ["no-op"] and .change.actions != ["read"]) | "\(.change.actions | join("+")) \(.address)"' plan.json | sort
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
         working-directory: infra/envs/dev

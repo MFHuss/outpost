@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
+import { REMOVED_IDENTITY_RETENTION_DAYS } from '../identity/removed-identity.js';
 import { MEDIA_STORAGE, MediaStorage } from '../media/storage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MAX_ATTEMPTS } from './outbox-relay.js';
@@ -27,15 +28,20 @@ export class Housekeeping {
 
   async run(now = new Date()) {
     const ago = (days: number) => new Date(now.getTime() - days * DAY);
-    const [outbox, failedPurged, processed, deliveries, notifications] = await Promise.all([
-      this.prisma.outboxMessage.deleteMany({ where: { publishedAt: { lt: ago(90) } } }),
-      this.prisma.outboxMessage.deleteMany({
-        where: { publishedAt: null, attempts: { gte: MAX_ATTEMPTS }, createdAt: { lt: ago(30) } },
-      }),
-      this.prisma.processedMessage.deleteMany({ where: { processedAt: { lt: ago(90) } } }),
-      this.prisma.notificationDelivery.deleteMany({ where: { createdAt: { lt: ago(90) } } }),
-      this.prisma.notification.deleteMany({ where: { readAt: { lt: ago(180) } } }),
-    ]);
+    const [outbox, failedPurged, processed, deliveries, notifications, removedIdentities] =
+      await Promise.all([
+        this.prisma.outboxMessage.deleteMany({ where: { publishedAt: { lt: ago(90) } } }),
+        this.prisma.outboxMessage.deleteMany({
+          where: { publishedAt: null, attempts: { gte: MAX_ATTEMPTS }, createdAt: { lt: ago(30) } },
+        }),
+        this.prisma.processedMessage.deleteMany({ where: { processedAt: { lt: ago(90) } } }),
+        this.prisma.notificationDelivery.deleteMany({ where: { createdAt: { lt: ago(90) } } }),
+        this.prisma.notification.deleteMany({ where: { readAt: { lt: ago(180) } } }),
+        // Every token from before the removal has expired by then (B009).
+        this.prisma.removedIdentity.deleteMany({
+          where: { removedAt: { lt: ago(REMOVED_IDENTITY_RETENTION_DAYS) } },
+        }),
+      ]);
     const failedOutbox = await this.prisma.outboxMessage.count({
       where: { publishedAt: null, attempts: { gte: MAX_ATTEMPTS } },
     });
@@ -62,6 +68,9 @@ export class Housekeeping {
     });
     for (const m of stale) {
       try {
+        // A photo rejected after it was published (moderation stopped between the
+        // two, then gave up) has a public copy too; nothing else would delete it.
+        if (m.moderationStatus === 'rejected') await this.storage.deletePublic(m.id, m.mime);
         await this.storage.discardUpload(m.id);
       } catch (error) {
         this.logger.warn({ err: error, mediaId: m.id }, 'Could not delete upload');
@@ -79,6 +88,7 @@ export class Housekeeping {
         processed: processed.count,
         deliveries: deliveries.count,
         notifications: notifications.count,
+        removedIdentities: removedIdentities.count,
         media: media.count,
         stuckMedia: stuck.count,
       },

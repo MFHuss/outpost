@@ -183,7 +183,9 @@ export default function EventPage() {
             </View>
           </View>
 
-          <SpotsBar spots={event.spots} mode={paidSpotsMode(event)} />
+          {!s.calledOff && (
+            <SpotsBar spots={event.spots} mode={paidSpotsMode(event)} closed={!s.joinable} />
+          )}
         </View>
 
         <View style={styles.section}>
@@ -237,31 +239,35 @@ export default function EventPage() {
         </View>
       )}
 
-      <View style={styles.section}>
-        <View style={styles.inline}>
-          <UsersThree size={24} color={colors.text} />
-          <Text variant="heading">{t('event.whosGoing')}</Text>
+      {/* A cancelled or called-off event has nobody going: the list would count people whose
+          money is on its way back. */}
+      {!s.calledOff && (
+        <View style={styles.section}>
+          <View style={styles.inline}>
+            <UsersThree size={24} color={colors.text} />
+            <Text variant="heading">{t('event.whosGoing')}</Text>
+          </View>
+          {event.going.count === 0 ? (
+            <Text tone="muted">{t('event.noOneYet')}</Text>
+          ) : (
+            <>
+              <Text tone="muted">{t('event.goingCount', { count: event.going.count })}</Text>
+              {event.going.named.length > 0 && (
+                <View style={styles.wrap}>
+                  {event.going.named.map((p) => (
+                    <PersonChip key={p.username} name={p.displayName} />
+                  ))}
+                </View>
+              )}
+              {s.quietCount > 0 && event.going.named.length > 0 && (
+                <Text variant="small" tone="muted">
+                  {t('event.goingQuietly', { count: s.quietCount })}
+                </Text>
+              )}
+            </>
+          )}
         </View>
-        {event.going.count === 0 ? (
-          <Text tone="muted">{t('event.noOneYet')}</Text>
-        ) : (
-          <>
-            <Text tone="muted">{t('event.goingCount', { count: event.going.count })}</Text>
-            {event.going.named.length > 0 && (
-              <View style={styles.wrap}>
-                {event.going.named.map((p) => (
-                  <PersonChip key={p.username} name={p.displayName} />
-                ))}
-              </View>
-            )}
-            {s.quietCount > 0 && event.going.named.length > 0 && (
-              <Text variant="small" tone="muted">
-                {t('event.goingQuietly', { count: s.quietCount })}
-              </Text>
-            )}
-          </>
-        )}
-      </View>
+      )}
 
       {s.live && (
         <View style={styles.section}>

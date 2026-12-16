@@ -171,7 +171,18 @@ export class Refunds {
       where: { id: participationId },
       include: { event: true, payments: { orderBy: { attempt: 'desc' }, take: 1 } },
     });
-    const payment = part.payments[0]?.status === 'captured' ? part.payments[0] : undefined;
+    const latest = part.payments[0];
+    if (
+      part.event.status === 'confirmed' &&
+      (latest?.status !== 'captured' || part.paymentState !== 'captured')
+    ) {
+      // Confirmed, but the hold or charge hasn't landed yet: leaving is refused
+      // until it has (`attendeeCancelled`), so the preview says the same rather
+      // than "free". The response has no field for "not yet"; the DTO pull
+      // request can add one (follow-up to #51).
+      throw new ConflictException({ code: 'payment_in_progress' });
+    }
+    const payment = latest?.status === 'captured' ? latest : undefined;
     if (part.event.status === 'open' || !payment) {
       // Before go/no-go: nothing was charged, and nothing will be.
       return {
