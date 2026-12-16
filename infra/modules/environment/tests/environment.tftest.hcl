@@ -392,7 +392,7 @@ run "prod_requires_a_certificate" {
     cognito_callback_urls = ["https://example.com/auth/callback"]
   }
 
-  expect_failures = [var.certificate_arn, var.api_domain_name]
+  expect_failures = [var.certificate_arn, var.api_domain_name, var.app_url]
 }
 
 run "prod_rejects_plain_http_urls" {
@@ -411,6 +411,23 @@ run "prod_rejects_plain_http_urls" {
   expect_failures = [var.app_url, var.cors_origins, var.cognito_callback_urls, var.cognito_logout_urls]
 }
 
+# B032: without app_url the API falls back to http://localhost:3000 for every
+# link it sends, and nothing at start-up notices.
+run "prod_requires_app_url" {
+  command = plan
+
+  variables {
+    environment           = "prod"
+    certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
+    api_domain_name       = "api.example.com"
+    cors_origins          = ["https://example.com"]
+    cognito_callback_urls = ["https://example.com/auth/callback"]
+    cognito_logout_urls   = ["https://example.com/"]
+  }
+
+  expect_failures = [var.app_url]
+}
+
 run "prod_with_https" {
   command = apply
 
@@ -418,6 +435,7 @@ run "prod_with_https" {
     environment           = "prod"
     certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
     api_domain_name       = "api.example.com"
+    app_url               = "https://example.com"
     cors_origins          = ["https://example.com"]
     cognito_callback_urls = ["https://example.com/auth/callback", "outpost://auth/callback"]
     cognito_logout_urls   = ["https://example.com/"]
@@ -472,6 +490,7 @@ run "prod_rejects_weak_retention" {
     environment              = "prod"
     certificate_arn          = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
     api_domain_name          = "api.example.com"
+    app_url                  = "https://example.com"
     cors_origins             = ["https://example.com"]
     cognito_callback_urls    = ["https://example.com/auth/callback"]
     cognito_logout_urls      = ["https://example.com/"]

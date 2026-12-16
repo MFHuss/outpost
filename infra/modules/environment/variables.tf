@@ -187,9 +187,14 @@ variable "enable_waf" {
 }
 
 variable "app_url" {
-  description = "Public origin of the web app (APP_URL), used for links in emails. null leaves it unset."
+  description = "Public origin of the web app (APP_URL), used for links in emails, calendar files and payout onboarding. Required in staging and prod; null in dev leaves it unset (the API then defaults to http://localhost:3000)."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.environment == "dev" || var.app_url != null
+    error_message = "app_url is required in staging and prod: without it emails and payout links point at http://localhost:3000."
+  }
 
   validation {
     condition     = var.environment == "dev" || var.app_url == null || can(regex("^https://", var.app_url))
