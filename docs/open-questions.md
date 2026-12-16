@@ -14,6 +14,7 @@
 - [x] Mobile tabs: Home · Explore · ＋ · Plans · You ([screen-inventory.md](product/screen-inventory.md)). Confirmed by Fahad on 2026-12-11.
 - [ ] Communities with their own payout account (money to the club, not a person): after the MVP? ([data-model.md](architecture/data-model.md#open-questions))
 - [ ] Track "no-show" for free events at all?
+- [ ] **Removing a finished paid event: should it stop the host's payout?** ([ADR 0056](adr/0056-removing-a-reported-event.md), added 2026-12-16.) Today a moderator's removal of an event that has already happened hides it but leaves its charges and the host's payout as they were. Nothing is built for this; it is the owner's call.
 - [x] Event description limit: 2,000 characters. Confirmed by Fahad on 2026-12-11.
 - [x] Default for "Guests can invite friends": on for open events. Confirmed by Fahad on 2026-12-11.
 
@@ -73,7 +74,7 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 
 ## From the security review (2026-12-06)
 Details in [security/review-2026-12.md](security/review-2026-12.md#8-owner-decisions-needed).
-- [ ] OQ-5: Retention periods for what account deletion keeps. The list of kept tables (`ACCOUNT_DELETION_COVERAGE` in `apps/api/src/identity/account.ts`) was accepted on 2026-12-11; how long each is kept still needs deciding with the privacy policy.
+- [ ] OQ-5: Retention periods for what account deletion keeps. The list of kept tables (`ACCOUNT_DELETION_COVERAGE` in `apps/api/src/identity/account.ts`) was accepted on 2026-12-11; how long each is kept still needs deciding with the privacy policy. Also to confirm (added 2026-12-16): the 15 days a hash of a removed sign-in subject is kept (`removed_identities`), and how long staff lookup audit rows (email hash and matched user ids) are kept; see the [retention schedule](compliance/policies/data-classification-and-retention.md#retention-schedule).
 - [ ] OQ-6: WAF is on by default in staging and prod (accepted 2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Still to check: WAF exists in ca-west-1.
 - [ ] OQ-7: Fahad to make the GitHub and AWS settings in the [checklist](../infra/README.md#settings-to-make-by-hand) (environment rules, code owner review). The scoped apply role is accepted (2026-12-11, [ADR 0025](adr/0025-ci-roles-detection-and-database-roles.md)). Turn on required code owner review only when someone is around to approve PRs.
 - [x] OQ-8: The API keeps accepting Cognito ID tokens as bearer tokens (Fahad, 2026-12-11), for the reason in [ADR 0016](adr/0016-web-session-handling.md): access tokens carry no email, which the first request needs. Mobile sends ID tokens too, and tests pin the API verifier's checks (`apps/api/src/auth/token-verifier.spec.ts`). The web can still send either (`API_TOKEN_USE`, [ADR 0027](adr/0027-web-session-and-browser-hardening.md)) if this is revisited.
