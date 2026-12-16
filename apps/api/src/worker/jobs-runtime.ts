@@ -74,7 +74,11 @@ export class JobRunner {
           // tracking is an open question, so nobody is marked absent.
           const paid = event.allInPriceCents > 0;
           await tx.participation.updateMany({
-            where: { eventId: event.id, status: 'going', ...(paid && { paymentState: 'captured' }) },
+            where: {
+              eventId: event.id,
+              status: 'going',
+              ...(paid && { paymentState: 'captured' }),
+            },
             data: { status: 'attended' },
           });
           if (paid) {

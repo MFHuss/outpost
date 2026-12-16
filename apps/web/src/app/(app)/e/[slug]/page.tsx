@@ -96,7 +96,8 @@ export default async function EventPage({ params, searchParams }: Props) {
   const going = status === 'going' && !calledOff;
   const ended = isOverStatus(event.status) || (live && new Date(event.endsAt) <= new Date());
   const canInvite = signedIn && joinable && (hosting || (going && event.guestsCanInvite));
-  const wasThere = signedIn && ended && (status === 'going' || status === 'attended');
+  // The API decides: on a paid event only people whose payment was captured (OQ-21).
+  const wasThere = signedIn && event.viewer.wasThere;
   const [inviteOptions, peopleAtEvent, paid] = await Promise.all([
     canInvite ? getInviteOptions(event.id) : Promise.resolve(null),
     wasThere ? getPeopleAtEvent(event.id) : Promise.resolve(null),

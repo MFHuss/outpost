@@ -92,9 +92,7 @@ export function isOver(event: { status: string }) {
  * were in, and there is no spot left to give back.
  */
 export function inAtEnd(event: { status: string }, participation: { status: string }) {
-  return (
-    participation.status === 'attended' || (isOver(event) && participation.status === 'going')
-  );
+  return participation.status === 'attended' || (isOver(event) && participation.status === 'going');
 }
 
 /**

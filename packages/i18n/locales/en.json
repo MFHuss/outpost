@@ -601,6 +601,8 @@
     "confirmedPaid": "It's happening. Cards were charged at the go/no-go time, and anyone who joins now is charged straight away.",
     "cancelHostOnly": "Ask the host to cancel a paid event. Only the host can see what it would refund.",
     "going": "Going",
+    "went": "Who went",
+    "nobodyWent": "Nobody went to this one.",
     "requests": "Requests",
     "noRequests": "No requests waiting.",
     "noOneYet": "Nobody's joined yet. Share the link to get it going.",
