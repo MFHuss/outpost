@@ -57,7 +57,10 @@ export async function fileReport(
   if (open) return { id: open.id };
   if (opts.cap) {
     const today = await tx.report.count({
-      where: { reporterId: input.reporterId, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
+      where: {
+        reporterId: input.reporterId,
+        createdAt: { gte: new Date(Date.now() - 86_400_000) },
+      },
     });
     if (today >= REPORTS_PER_DAY) throw new ConflictException({ code: 'report_cap_reached' });
   }
@@ -71,6 +74,11 @@ export async function fileReport(
       priority: priorityFor(input.reason),
     },
   });
-  await outbox.add(tx, 'notifications.report_filed', { type: 'report', id: r.id }, { reportId: r.id });
+  await outbox.add(
+    tx,
+    'notifications.report_filed',
+    { type: 'report', id: r.id },
+    { reportId: r.id },
+  );
   return { id: r.id };
 }

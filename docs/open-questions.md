@@ -205,6 +205,23 @@ Details in [ADR 0049](adr/0049-venue-booking-requests.md) (Proposed). `VENUE_REQ
 - [ ] Venue emails that carry no live link (cancelled, lapsed, and the receipts for a no and a withdrawal) still carry an already expired link in the footer, so "Not the right contact" and "stop emails" work from every email.
 - [ ] When staff change a venue's contact address, each open request goes again to the new address as a new revision, so links sent to the old address show "changed".
 
+## From event recaps (2026-12-16)
+Details in [ADR 0050](adr/0050-event-recap-photos.md) (Proposed). The API and worker are built; the member screens are not, so nothing can be posted from the apps yet. Defaults taken, to confirm:
+- [ ] **How long photos are kept (with OQ-5).** Nothing deletes recap photos on a timer yet. Proposed: a removed photo's file kept 14 days, or up to 30 while a report on it is open, and every photo deleted 12 months after its event. Until this is decided, removed photos stay in private storage (only the uploader and staff can reach them). The storage lifecycle rule for old file versions under `recaps/` waits on the same answer.
+- [ ] Sharing with the community is chosen per photo by the uploader, shown 48 hours after posting, and only for open events at a public venue with no sensitive tag. Narrower than the earlier docs.
+- [ ] "Untag myself" takes the photo down for everyone, and the person asking is never named to anyone but moderators (on the report they file).
+- [ ] Events with a sensitive tag have photos off until the host turns them on, for guests only. All-ages events have no photos.
+- [ ] A refund after the event ends photo access, as with the chat link.
+- [ ] Notices about new photos are inbox only, with no push or email, at most once a day per event.
+- [ ] Limits: 10 photos per person per event, 200 per event, 14 days after the event to add them. Photos removed by others count against the person's 10; their own deletions and rejected photos don't.
+- [ ] No captions.
+- [ ] Uploader names follow the person's attendance visibility (quiet hides it from other guests, friends-only from people who aren't friends). The spec said only quiet; this follows the event page's own rule. Hosts always see names, except across a block.
+- [ ] Instant take-down for a person's first 10 requests on an event, then hidden for review.
+- [ ] Warning or suspending someone over a hidden photo also removes it.
+- [ ] People whose payment never went through are not listed as having gone, and get no photo access.
+- [ ] People in photos who have no account have no way to ask yet: it needs a support address, which should exist before real events use this.
+- [ ] A recap photo uploaded but never added to an event is deleted after a day, like an abandoned upload.
+
 ## Resolved
 - 2026-12-11: **Fahad accepted the links-first messaging integrations** ([ADR 0047](adr/0047-links-first-messaging-integrations.md), [proposal](product/messaging-platform-integrations.md)): phase 1 gets built; the event chat link shows after the event to attendees only; WhatsApp messaging from Outpost waits for the SMS decision; no Discord connector is planned. OQ-20 (legal review) stays open.
 - 2026-12-11: **Fahad answered the mobile security review's questions.** OQ-14: a suspended person sees a plain suspended screen with the community guidelines, sign-out and (once the support email exists) an appeal contact, and no reason. OQ-15: lock screen pushes are generic for events with a sensitive-category tag and full text otherwise, with a generic-preview setting later; the app does not pin certificates. Details in [mobile-review-2026-12.md](security/mobile-review-2026-12.md#10-owner-decisions-needed).

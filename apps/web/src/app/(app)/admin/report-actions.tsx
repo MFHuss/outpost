@@ -26,7 +26,7 @@ export function ReportActions({
   restoreOnly = false,
 }: {
   reportId: string;
-  targetType: 'user' | 'event' | 'community' | 'announcement';
+  targetType: 'user' | 'event' | 'community' | 'announcement' | 'recap';
   canRestore: boolean;
   /** Already acted on: the only thing left to do is undo it. */
   restoreOnly?: boolean;

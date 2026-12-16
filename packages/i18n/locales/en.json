@@ -1170,7 +1170,8 @@
       "user": "Person",
       "event": "Event",
       "community": "Community",
-      "announcement": "Announcement"
+      "announcement": "Announcement",
+      "recap": "Photo"
     },
     "lookupLogged": "Every lookup is logged with your account and what you searched for.",
     "noUsers": "Nobody has that email or username.",

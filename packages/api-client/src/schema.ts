@@ -1076,6 +1076,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/events/{id}/recaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RecapsController_gallery"];
+        put?: never;
+        post: operations["RecapsController_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recaps/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["RecapsController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recaps/{id}/take-me-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RecapsController_takeMeOut"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/recaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RecapsController_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["RecapsController_setPhotos"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/communities/{slug}/recaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RecapsController_community"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reports": {
         parameters: {
             query?: never;
@@ -1134,6 +1230,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["AdminController_act"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/recaps/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AdminController_recapPhoto"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1763,7 +1875,7 @@ export interface components {
         };
         CreateUploadDto: {
             /** @enum {string} */
-            purpose: "avatar" | "event_cover" | "community_cover";
+            purpose: "avatar" | "event_cover" | "community_cover" | "recap";
             /** @enum {string} */
             contentType: "image/jpeg" | "image/png";
             byteSize: number;
@@ -1887,6 +1999,15 @@ export interface components {
             /** @description People this viewer may see: public attendance, friends who share with friends, never quiet. */
             named: components["schemas"]["PersonDto"][];
         };
+        EventPhotosDto: {
+            /** @description This viewer can open the gallery. */
+            canSee: boolean;
+            canAdd: boolean;
+            /** @description The host switch as it stands. Null for anyone but the hosts. */
+            allowed?: boolean | null;
+            /** @description False for all-ages events and events Outpost blocked. */
+            available: boolean;
+        };
         EventDetailDto: {
             /** Format: uuid */
             id: string;
@@ -1976,6 +2097,8 @@ export interface components {
             repeat: "none" | "weekly" | "biweekly";
             /** @description The venue confirmed a booking for this event (ADR 0049). False unless the viewer can see the place. */
             venueConfirmed: boolean;
+            /** @description Recap photos for this viewer (ADR 0050): the gallery, adding, and the host switch. */
+            photos: components["schemas"]["EventPhotosDto"];
         };
         PrivatePlaceInputDto: {
             /** @example (the host's street address) */
@@ -2204,12 +2327,14 @@ export interface components {
             /** @enum {string} */
             when?: "24h" | "2h";
             eventRemoved?: boolean;
+            /** @enum {string} */
+            reason?: "host" | "person_in_photo" | "moderator";
         };
         NotificationDto: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired" | "venue_booking";
+            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired" | "venue_booking" | "recap_photos" | "recap_removed";
             payload: components["schemas"]["NotificationPayloadDto"];
             read: boolean;
             /** Format: date-time */
@@ -2522,13 +2647,177 @@ export interface components {
             /** @description True when the person has no friends or communities yet. */
             newHere: boolean;
         };
+        RecapCommunityDto: {
+            slug: string;
+            name: string;
+        };
+        RecapDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Always `visible` on someone else's photo: other states reach the uploader only.
+             * @enum {string}
+             */
+            state: "removed" | "checking" | "rejected" | "held" | "visible";
+            /** @description A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it. */
+            url?: string | null;
+            width?: number | null;
+            height?: number | null;
+            /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
+            uploader?: components["schemas"]["PersonDto"] | null;
+            mine: boolean;
+            /** @description The uploader can delete it; a host or co-host can remove it. */
+            canRemove: boolean;
+            /**
+             * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
+             * @enum {string|null}
+             */
+            takeDown?: "now" | "review" | null;
+            canReport: boolean;
+            /**
+             * @description For the uploader and the hosts only.
+             * @enum {string|null}
+             */
+            audience?: "guests" | "community" | null;
+            /** @description The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only. */
+            communityFrom?: components["schemas"]["RecapCommunityDto"] | null;
+            /**
+             * @description For the uploader only.
+             * @enum {string|null}
+             */
+            removedReason?: "uploader" | "host" | "person_in_photo" | "moderator" | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        RecapGalleryDto: {
+            /** @description The event is over, photos are on and a host is active. */
+            open: boolean;
+            /** @description Newest first. Your own photos in any state. */
+            items: components["schemas"]["RecapDto"][];
+            nextCursor?: string | null;
+            canAdd: boolean;
+            /** Format: date-time */
+            addClosesAt: string;
+            /** @description Photos you can still add to this event. */
+            remaining: number;
+            communityAudienceAllowed: boolean;
+            communityName?: string | null;
+            /** @description You went quietly: other guests do not see your name on your photos. */
+            viewerIsQuiet: boolean;
+        };
+        AddRecapBody: {
+            /** Format: uuid */
+            mediaId: string;
+            /**
+             * @default guests
+             * @enum {string}
+             */
+            audience: "guests" | "community";
+        };
+        TakeDownResultDto: {
+            /** @enum {string} */
+            result: "removed" | "held" | "reported";
+        };
+        RecapEventRefDto: {
+            title: string;
+            slug: string;
+        };
+        MyRecapDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Always `visible` on someone else's photo: other states reach the uploader only.
+             * @enum {string}
+             */
+            state: "removed" | "checking" | "rejected" | "held" | "visible";
+            /** @description A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it. */
+            url?: string | null;
+            width?: number | null;
+            height?: number | null;
+            /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
+            uploader?: components["schemas"]["PersonDto"] | null;
+            mine: boolean;
+            /** @description The uploader can delete it; a host or co-host can remove it. */
+            canRemove: boolean;
+            /**
+             * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
+             * @enum {string|null}
+             */
+            takeDown?: "now" | "review" | null;
+            canReport: boolean;
+            /**
+             * @description For the uploader and the hosts only.
+             * @enum {string|null}
+             */
+            audience?: "guests" | "community" | null;
+            /** @description The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only. */
+            communityFrom?: components["schemas"]["RecapCommunityDto"] | null;
+            /**
+             * @description For the uploader only.
+             * @enum {string|null}
+             */
+            removedReason?: "uploader" | "host" | "person_in_photo" | "moderator" | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Null when Outpost removed the event. */
+            event?: components["schemas"]["RecapEventRefDto"] | null;
+        };
+        MyRecapsDto: {
+            items: components["schemas"]["MyRecapDto"][];
+            nextCursor?: string | null;
+        };
+        PhotosSwitchBody: {
+            allowed: boolean;
+        };
+        CommunityRecapDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Always `visible` on someone else's photo: other states reach the uploader only.
+             * @enum {string}
+             */
+            state: "removed" | "checking" | "rejected" | "held" | "visible";
+            /** @description A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it. */
+            url?: string | null;
+            width?: number | null;
+            height?: number | null;
+            /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
+            uploader?: components["schemas"]["PersonDto"] | null;
+            mine: boolean;
+            /** @description The uploader can delete it; a host or co-host can remove it. */
+            canRemove: boolean;
+            /**
+             * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
+             * @enum {string|null}
+             */
+            takeDown?: "now" | "review" | null;
+            canReport: boolean;
+            /**
+             * @description For the uploader and the hosts only.
+             * @enum {string|null}
+             */
+            audience?: "guests" | "community" | null;
+            /** @description The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only. */
+            communityFrom?: components["schemas"]["RecapCommunityDto"] | null;
+            /**
+             * @description For the uploader only.
+             * @enum {string|null}
+             */
+            removedReason?: "uploader" | "host" | "person_in_photo" | "moderator" | null;
+            /** Format: date-time */
+            createdAt: string;
+            event: components["schemas"]["RecapEventRefDto"];
+        };
+        CommunityRecapsDto: {
+            items: components["schemas"]["CommunityRecapDto"][];
+        };
         ReportBody: {
             /** @enum {string} */
-            targetType: "user" | "event" | "community" | "announcement";
+            targetType: "user" | "event" | "community" | "announcement" | "recap";
             /** Format: uuid */
             targetId: string;
             /** @enum {string} */
-            reason: "harassment" | "hate" | "spam" | "fraud" | "safety" | "tag_misuse" | "other";
+            reason: "harassment" | "hate" | "spam" | "fraud" | "safety" | "tag_misuse" | "other" | "photo_consent";
             details?: string;
         };
         IdDto: {
@@ -2547,17 +2836,19 @@ export interface components {
             link?: string | null;
             /** @description Events only: the group chat link, for moderators handling a report about it (ADR 0047). Not shown anywhere else outside the attendee rule. */
             chatLink?: string | null;
+            /** @description Recap photos only: the file exists, so "Show photo" can fetch it through GET /v1/admin/recaps/{id}/photo. */
+            hasPhoto?: boolean;
         };
         ReportItemDto: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            targetType: "user" | "event" | "community" | "announcement";
+            targetType: "user" | "event" | "community" | "announcement" | "recap";
             /** Format: uuid */
             targetId: string;
             target: components["schemas"]["ReportTargetDto"];
             /** @enum {string} */
-            reason: "harassment" | "hate" | "spam" | "fraud" | "safety" | "tag_misuse" | "other";
+            reason: "harassment" | "hate" | "spam" | "fraud" | "safety" | "tag_misuse" | "other" | "photo_consent";
             details?: string | null;
             priority: number;
             status: string;
@@ -2571,9 +2862,15 @@ export interface components {
             action: "dismiss" | "warn" | "remove_content" | "suspend" | "restore";
             /** @description Kept in the audit log. */
             reason: string;
+            /** @description Restore of a recap photo someone in it asked to take down: confirms the request was abuse. Recorded in the audit log. */
+            confirmAbuse?: boolean;
         };
         DoneDto: {
             done: boolean;
+        };
+        StaffPhotoDto: {
+            /** @description A signed link valid for up to 15 minutes. Never log it. */
+            url: string;
         };
         AdminUserDto: {
             /** Format: uuid */
@@ -4695,6 +4992,161 @@ export interface operations {
             };
         };
     };
+    RecapsController_gallery: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecapGalleryDto"];
+                };
+            };
+        };
+    };
+    RecapsController_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddRecapBody"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecapDto"];
+                };
+            };
+        };
+    };
+    RecapsController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RecapsController_takeMeOut: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeDownResultDto"];
+                };
+            };
+        };
+    };
+    RecapsController_mine: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyRecapsDto"];
+                };
+            };
+        };
+    };
+    RecapsController_setPhotos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotosSwitchBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDetailDto"];
+                };
+            };
+        };
+    };
+    RecapsController_community: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunityRecapsDto"];
+                };
+            };
+        };
+    };
     SafetyController_report: {
         parameters: {
             query?: never;
@@ -4783,6 +5235,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DoneDto"];
+                };
+            };
+        };
+    };
+    AdminController_recapPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffPhotoDto"];
                 };
             };
         };

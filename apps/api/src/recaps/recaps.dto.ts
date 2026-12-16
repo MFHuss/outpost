@@ -20,7 +20,7 @@ export class RecapDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({
     enum: RECAP_STATES,
-    description: 'Always `visible` on someone else\'s photo: other states reach the uploader only.',
+    description: "Always `visible` on someone else's photo: other states reach the uploader only.",
   })
   state!: (typeof RECAP_STATES)[number];
   @ApiPropertyOptional({
@@ -58,7 +58,8 @@ export class RecapDto {
   @ApiPropertyOptional({
     type: RecapCommunityDto,
     nullable: true,
-    description: 'The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only.',
+    description:
+      'The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only.',
   })
   communityFrom!: RecapCommunityDto | null;
   @ApiPropertyOptional({
@@ -81,7 +82,9 @@ export class RecapGalleryDto {
   @ApiProperty({ description: 'Photos you can still add to this event.' }) remaining!: number;
   @ApiProperty() communityAudienceAllowed!: boolean;
   @ApiPropertyOptional({ type: String, nullable: true }) communityName!: string | null;
-  @ApiProperty({ description: 'You went quietly: other guests do not see your name on your photos.' })
+  @ApiProperty({
+    description: 'You went quietly: other guests do not see your name on your photos.',
+  })
   viewerIsQuiet!: boolean;
 }
 

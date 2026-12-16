@@ -65,6 +65,17 @@ class FakeBucket {
   async deletePublic(id: string) {
     this.published.delete(id);
   }
+  /** Recap photos (ADR 0050) live under the private prefix. */
+  private = new Map<string, Uint8Array>();
+  async putPrivate(id: string, _mime: string, bytes: Uint8Array) {
+    this.private.set(id, bytes);
+  }
+  async deletePrivate(id: string) {
+    this.private.delete(id);
+  }
+  async presignRead(id: string) {
+    return `https://media.test/recaps/${id}.jpg?X-Amz-Signature=test`;
+  }
 }
 
 /** Remembers the pushes the notifier asked for, instead of calling Expo. */

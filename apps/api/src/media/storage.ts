@@ -151,7 +151,9 @@ export class MediaStorage {
    * past is UNVERIFIED; AWS S3 does.
    */
   presignRead(id: string, mime: string, now = new Date()): Promise<string> {
-    const signingDate = new Date(Math.floor(now.getTime() / READ_LINK_ROUND_MS) * READ_LINK_ROUND_MS);
+    const signingDate = new Date(
+      Math.floor(now.getTime() / READ_LINK_ROUND_MS) * READ_LINK_ROUND_MS,
+    );
     return getSignedUrl(
       this.client,
       new GetObjectCommand({ Bucket: this.bucket, Key: privateKey(id, mime) }),

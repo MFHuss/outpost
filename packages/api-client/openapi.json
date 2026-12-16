@@ -3015,6 +3015,270 @@
         ]
       }
     },
+    "/v1/events/{id}/recaps": {
+      "get": {
+        "operationId": "RecapsController_gallery",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecapGalleryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      },
+      "post": {
+        "operationId": "RecapsController_add",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddRecapBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecapDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
+    "/v1/recaps/{id}": {
+      "delete": {
+        "operationId": "RecapsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
+    "/v1/recaps/{id}/take-me-out": {
+      "post": {
+        "operationId": "RecapsController_takeMeOut",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeDownResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
+    "/v1/me/recaps": {
+      "get": {
+        "operationId": "RecapsController_mine",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyRecapsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
+    "/v1/events/{id}/photos": {
+      "put": {
+        "operationId": "RecapsController_setPhotos",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotosSwitchBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
+    "/v1/communities/{slug}/recaps": {
+      "get": {
+        "operationId": "RecapsController_community",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunityRecapsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
     "/v1/reports": {
       "post": {
         "operationId": "SafetyController_report",
@@ -3161,6 +3425,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DoneDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/recaps/{id}/photo": {
+      "get": {
+        "operationId": "AdminController_recapPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPhotoDto"
                 }
               }
             }
@@ -4772,7 +5071,8 @@
             "enum": [
               "avatar",
               "event_cover",
-              "community_cover"
+              "community_cover",
+              "recap"
             ]
           },
           "contentType": {
@@ -5197,6 +5497,32 @@
           "named"
         ]
       },
+      "EventPhotosDto": {
+        "type": "object",
+        "properties": {
+          "canSee": {
+            "type": "boolean",
+            "description": "This viewer can open the gallery."
+          },
+          "canAdd": {
+            "type": "boolean"
+          },
+          "allowed": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "The host switch as it stands. Null for anyone but the hosts."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "False for all-ages events and events Outpost blocked."
+          }
+        },
+        "required": [
+          "canSee",
+          "canAdd",
+          "available"
+        ]
+      },
       "EventDetailDto": {
         "type": "object",
         "properties": {
@@ -5421,6 +5747,14 @@
           "venueConfirmed": {
             "type": "boolean",
             "description": "The venue confirmed a booking for this event (ADR 0049). False unless the viewer can see the place."
+          },
+          "photos": {
+            "description": "Recap photos for this viewer (ADR 0050): the gallery, adding, and the host switch.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EventPhotosDto"
+              }
+            ]
           }
         },
         "required": [
@@ -5461,7 +5795,8 @@
           "attendanceVisibility",
           "chatLink",
           "repeat",
-          "venueConfirmed"
+          "venueConfirmed",
+          "photos"
         ]
       },
       "PrivatePlaceInputDto": {
@@ -6163,6 +6498,14 @@
           },
           "eventRemoved": {
             "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "host",
+              "person_in_photo",
+              "moderator"
+            ]
           }
         }
       },
@@ -6198,7 +6541,9 @@
               "payment_refunded",
               "waitlist_offer",
               "waitlist_offer_expired",
-              "venue_booking"
+              "venue_booking",
+              "recap_photos",
+              "recap_removed"
             ]
           },
           "payload": {
@@ -7316,6 +7661,492 @@
           "newHere"
         ]
       },
+      "RecapCommunityDto": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ]
+      },
+      "RecapDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "checking",
+              "rejected",
+              "held",
+              "visible"
+            ],
+            "description": "Always `visible` on someone else's photo: other states reach the uploader only."
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it."
+          },
+          "width": {
+            "type": "number",
+            "nullable": true
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          },
+          "uploader": {
+            "nullable": true,
+            "description": "Null when this viewer may not see who posted it: show \"Someone who was there\".",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonDto"
+              }
+            ]
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "canRemove": {
+            "type": "boolean",
+            "description": "The uploader can delete it; a host or co-host can remove it."
+          },
+          "takeDown": {
+            "type": "string",
+            "enum": [
+              "now",
+              "review"
+            ],
+            "nullable": true,
+            "description": "\"I'm in this photo\": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo."
+          },
+          "canReport": {
+            "type": "boolean"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "guests",
+              "community"
+            ],
+            "nullable": true,
+            "description": "For the uploader and the hosts only."
+          },
+          "communityFrom": {
+            "nullable": true,
+            "description": "The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecapCommunityDto"
+              }
+            ]
+          },
+          "removedReason": {
+            "type": "string",
+            "enum": [
+              "uploader",
+              "host",
+              "person_in_photo",
+              "moderator"
+            ],
+            "nullable": true,
+            "description": "For the uploader only."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "mine",
+          "canRemove",
+          "canReport",
+          "createdAt"
+        ]
+      },
+      "RecapGalleryDto": {
+        "type": "object",
+        "properties": {
+          "open": {
+            "type": "boolean",
+            "description": "The event is over, photos are on and a host is active."
+          },
+          "items": {
+            "description": "Newest first. Your own photos in any state.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "canAdd": {
+            "type": "boolean"
+          },
+          "addClosesAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "remaining": {
+            "type": "number",
+            "description": "Photos you can still add to this event."
+          },
+          "communityAudienceAllowed": {
+            "type": "boolean"
+          },
+          "communityName": {
+            "type": "string",
+            "nullable": true
+          },
+          "viewerIsQuiet": {
+            "type": "boolean",
+            "description": "You went quietly: other guests do not see your name on your photos."
+          }
+        },
+        "required": [
+          "open",
+          "items",
+          "canAdd",
+          "addClosesAt",
+          "remaining",
+          "communityAudienceAllowed",
+          "viewerIsQuiet"
+        ]
+      },
+      "AddRecapBody": {
+        "type": "object",
+        "properties": {
+          "mediaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "guests",
+              "community"
+            ],
+            "default": "guests"
+          }
+        },
+        "required": [
+          "mediaId"
+        ]
+      },
+      "TakeDownResultDto": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "held",
+              "reported"
+            ]
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "RecapEventRefDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "slug"
+        ]
+      },
+      "MyRecapDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "checking",
+              "rejected",
+              "held",
+              "visible"
+            ],
+            "description": "Always `visible` on someone else's photo: other states reach the uploader only."
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it."
+          },
+          "width": {
+            "type": "number",
+            "nullable": true
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          },
+          "uploader": {
+            "nullable": true,
+            "description": "Null when this viewer may not see who posted it: show \"Someone who was there\".",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonDto"
+              }
+            ]
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "canRemove": {
+            "type": "boolean",
+            "description": "The uploader can delete it; a host or co-host can remove it."
+          },
+          "takeDown": {
+            "type": "string",
+            "enum": [
+              "now",
+              "review"
+            ],
+            "nullable": true,
+            "description": "\"I'm in this photo\": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo."
+          },
+          "canReport": {
+            "type": "boolean"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "guests",
+              "community"
+            ],
+            "nullable": true,
+            "description": "For the uploader and the hosts only."
+          },
+          "communityFrom": {
+            "nullable": true,
+            "description": "The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecapCommunityDto"
+              }
+            ]
+          },
+          "removedReason": {
+            "type": "string",
+            "enum": [
+              "uploader",
+              "host",
+              "person_in_photo",
+              "moderator"
+            ],
+            "nullable": true,
+            "description": "For the uploader only."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event": {
+            "nullable": true,
+            "description": "Null when Outpost removed the event.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecapEventRefDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "mine",
+          "canRemove",
+          "canReport",
+          "createdAt"
+        ]
+      },
+      "MyRecapsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyRecapDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "PhotosSwitchBody": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowed"
+        ]
+      },
+      "CommunityRecapDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "checking",
+              "rejected",
+              "held",
+              "visible"
+            ],
+            "description": "Always `visible` on someone else's photo: other states reach the uploader only."
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it."
+          },
+          "width": {
+            "type": "number",
+            "nullable": true
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          },
+          "uploader": {
+            "nullable": true,
+            "description": "Null when this viewer may not see who posted it: show \"Someone who was there\".",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonDto"
+              }
+            ]
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "canRemove": {
+            "type": "boolean",
+            "description": "The uploader can delete it; a host or co-host can remove it."
+          },
+          "takeDown": {
+            "type": "string",
+            "enum": [
+              "now",
+              "review"
+            ],
+            "nullable": true,
+            "description": "\"I'm in this photo\": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo."
+          },
+          "canReport": {
+            "type": "boolean"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "guests",
+              "community"
+            ],
+            "nullable": true,
+            "description": "For the uploader and the hosts only."
+          },
+          "communityFrom": {
+            "nullable": true,
+            "description": "The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecapCommunityDto"
+              }
+            ]
+          },
+          "removedReason": {
+            "type": "string",
+            "enum": [
+              "uploader",
+              "host",
+              "person_in_photo",
+              "moderator"
+            ],
+            "nullable": true,
+            "description": "For the uploader only."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event": {
+            "$ref": "#/components/schemas/RecapEventRefDto"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "mine",
+          "canRemove",
+          "canReport",
+          "createdAt",
+          "event"
+        ]
+      },
+      "CommunityRecapsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommunityRecapDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "ReportBody": {
         "type": "object",
         "properties": {
@@ -7325,7 +8156,8 @@
               "user",
               "event",
               "community",
-              "announcement"
+              "announcement",
+              "recap"
             ]
           },
           "targetId": {
@@ -7341,7 +8173,8 @@
               "fraud",
               "safety",
               "tag_misuse",
-              "other"
+              "other",
+              "photo_consent"
             ]
           },
           "details": {
@@ -7414,6 +8247,10 @@
             "type": "string",
             "nullable": true,
             "description": "Events only: the group chat link, for moderators handling a report about it (ADR 0047). Not shown anywhere else outside the attendee rule."
+          },
+          "hasPhoto": {
+            "type": "boolean",
+            "description": "Recap photos only: the file exists, so \"Show photo\" can fetch it through GET /v1/admin/recaps/{id}/photo."
           }
         },
         "required": [
@@ -7434,7 +8271,8 @@
               "user",
               "event",
               "community",
-              "announcement"
+              "announcement",
+              "recap"
             ]
           },
           "targetId": {
@@ -7453,7 +8291,8 @@
               "fraud",
               "safety",
               "tag_misuse",
-              "other"
+              "other",
+              "photo_consent"
             ]
           },
           "details": {
@@ -7507,6 +8346,10 @@
             "type": "string",
             "maxLength": 1000,
             "description": "Kept in the audit log."
+          },
+          "confirmAbuse": {
+            "type": "boolean",
+            "description": "Restore of a recap photo someone in it asked to take down: confirms the request was abuse. Recorded in the audit log."
           }
         },
         "required": [
@@ -7523,6 +8366,18 @@
         },
         "required": [
           "done"
+        ]
+      },
+      "StaffPhotoDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A signed link valid for up to 15 minutes. Never log it."
+          }
+        },
+        "required": [
+          "url"
         ]
       },
       "AdminUserDto": {

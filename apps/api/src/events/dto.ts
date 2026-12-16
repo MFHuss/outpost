@@ -306,7 +306,8 @@ export class EventDetailDto extends EventSummaryDto {
   venueConfirmed!: boolean;
   @ApiProperty({
     type: EventPhotosDto,
-    description: 'Recap photos for this viewer (ADR 0050): the gallery, adding, and the host switch.',
+    description:
+      'Recap photos for this viewer (ADR 0050): the gallery, adding, and the host switch.',
   })
   photos!: EventPhotosDto;
 }

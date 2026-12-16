@@ -182,7 +182,8 @@ export class RecapModeration {
   /** A short-lived link for staff, only for a photo someone reported. Audited. */
   async staffPhoto(actor: User, id: string): Promise<{ url: string }> {
     const r = await this.prisma.recap.findUnique({ where: { id }, include: { media: true } });
-    const reported = r && (await this.prisma.report.count({ where: { targetType: 'recap', targetId: id } }));
+    const reported =
+      r && (await this.prisma.report.count({ where: { targetType: 'recap', targetId: id } }));
     if (!r || !reported || r.media.moderationStatus !== 'approved') {
       throw new NotFoundException({ code: 'recap_not_found' });
     }

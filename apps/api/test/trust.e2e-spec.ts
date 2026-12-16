@@ -48,6 +48,14 @@ class FakeStorage {
     if (this.failing.has(id)) throw new Error('bucket unreachable');
     this.deleted.push(id);
   }
+  /** Recap photos (ADR 0050): the private prefix. */
+  async putPrivate() {}
+  async deletePrivate(id: string) {
+    if (this.failing.has(id)) throw new Error('bucket unreachable');
+  }
+  async presignRead(id: string) {
+    return `https://media.test/recaps/${id}.jpg?X-Amz-Signature=test`;
+  }
   async discardUpload(id: string) {
     this.discarded.push(id);
   }

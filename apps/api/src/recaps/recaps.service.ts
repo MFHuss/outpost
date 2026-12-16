@@ -164,7 +164,8 @@ export class RecapsService {
         throw new ConflictException({ code: 'audience_not_allowed' });
       }
       const { mine, total } = await this.access.counts(tx, eventId, user.id);
-      if (mine >= RECAP_LIMITS.perPerson) throw new ConflictException({ code: 'recap_cap_reached' });
+      if (mine >= RECAP_LIMITS.perPerson)
+        throw new ConflictException({ code: 'recap_cap_reached' });
       if (total >= RECAP_LIMITS.perEvent) throw new ConflictException({ code: 'recap_event_full' });
       await tx.$queryRaw`SELECT id FROM media WHERE id = ${body.mediaId}::uuid FOR UPDATE`;
       await this.media.assertAttachable(tx, user.id, body.mediaId, 'recap');
@@ -350,7 +351,12 @@ export class RecapsService {
     for (const id of new Set(page.map((r) => r.eventId))) {
       events.set(id, await this.access.loadEvent(id));
     }
-    const ctx = { viewerId: user.id, role: null, friends: new Set<string>(), blocked: new Set<string>() };
+    const ctx = {
+      viewerId: user.id,
+      role: null,
+      friends: new Set<string>(),
+      blocked: new Set<string>(),
+    };
     const items = await Promise.all(
       page.map(async (r) => {
         const e = events.get(r.eventId)!;

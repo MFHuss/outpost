@@ -1,0 +1,650 @@
+// Event recap photos (ADR 0050; spec section 3.9). Who sees and adds photos, names,
+// blocks, take-downs, moderation, accounts and the worker's private copy.
+import type { INestApplication } from '@nestjs/common';
+import { Test, type TestingModule } from '@nestjs/testing';
+import request from 'supertest';
+import { randomUUID } from 'node:crypto';
+import { v7 as uuidv7 } from 'uuid';
+
+process.env.APP_ENV = 'local';
+process.env.AUTH_MODE = 'local';
+process.env.LOCAL_AUTH_SECRET ??= 'e2e-secret-that-is-at-least-32-characters';
+process.env.DATABASE_URL ??= 'postgresql://outpost:outpost@localhost:5434/outpost';
+process.env.LOG_LEVEL = 'error';
+process.env.EMAIL_FROM = '';
+process.env.MEDIA_MODERATION = 'none';
+
+const { AppModule } = await import('../src/app.module.js');
+const { PrismaService } = await import('../src/prisma/prisma.service.js');
+const { WorkerModule } = await import('../src/worker/worker.module.js');
+const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
+const { MediaModeration } = await import('../src/media/moderation.js');
+const { MEDIA_STORAGE } = await import('../src/media/storage.js');
+const { EMAIL_SENDER } = await import('../src/notifications/email.js');
+const { PUSH_SENDER } = await import('../src/notifications/push.js');
+
+const DAY = 86_400_000;
+type Auth = { authorization: string };
+interface Person {
+  auth: Auth;
+  id: string;
+  username: string;
+}
+
+/** The media bucket in memory, with the private prefix apart from the public one. */
+class FakeBucket {
+  uploads = new Map<string, Uint8Array>();
+  published = new Map<string, Uint8Array>();
+  private = new Map<string, Uint8Array>();
+  async readUpload(id: string) {
+    const bytes = this.uploads.get(id);
+    return bytes ? { bytes, versionId: 'v1' } : null;
+  }
+  async putPublic(id: string, _mime: string, bytes: Uint8Array) {
+    this.published.set(id, bytes);
+  }
+  async putPrivate(id: string, _mime: string, bytes: Uint8Array) {
+    this.private.set(id, bytes);
+  }
+  async discardUpload(id: string) {
+    this.uploads.delete(id);
+  }
+  async deletePublic(id: string) {
+    this.published.delete(id);
+  }
+  async deletePrivate(id: string) {
+    this.private.delete(id);
+  }
+  async presignRead(id: string) {
+    return `https://media.test/recaps/${id}.jpg?X-Amz-Signature=test`;
+  }
+}
+
+/** A tiny JPEG with an EXIF block carrying a GPS tag, then a 1x1 frame. */
+function jpegWithGps(): Uint8Array {
+  const exif = [0xff, 0xe1, 0x00, 0x0e, ...Buffer.from('Exif\0\0GPS51N', 'latin1')];
+  const sof = [0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00];
+  const sos = [0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9];
+  return new Uint8Array([0xff, 0xd8, ...exif, ...sof, ...sos]);
+}
+
+describe('event recaps (e2e)', () => {
+  let app: INestApplication;
+  let worker: TestingModule;
+  let prisma: InstanceType<typeof PrismaService>;
+  let venueId: string;
+  let tagId: string;
+  const bucket = new FakeBucket();
+  const server = () => app.getHttpServer();
+
+  let signIns = 0;
+  async function person(name: string): Promise<Person> {
+    signIns += 1;
+    const { body } = await request(server())
+      .post('/local-auth/token')
+      .set('x-forwarded-for', `198.19.${Math.floor(signIns / 250)}.${signIns % 250}`)
+      .send({ email: `${randomUUID()}@example.com` })
+      .expect(200);
+    const auth = { authorization: `Bearer ${body.idToken}` };
+    const me = await request(server()).get('/v1/me').set(auth).expect(200);
+    await request(server())
+      .post('/v1/onboarding/date-of-birth')
+      .set(auth)
+      .send({ dateOfBirth: '1991-06-21' })
+      .expect(200);
+    const username = `r${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    await request(server())
+      .put('/v1/me/profile')
+      .set(auth)
+      .send({ displayName: name, username })
+      .expect(200);
+    return { auth, id: me.body.id, username };
+  }
+
+  /** A published event, then moved into the past as if it happened. */
+  async function pastEvent(host: Person, over: Record<string, unknown> = {}, endedDaysAgo = 0) {
+    const { body: draft } = await request(server())
+      .post('/v1/events')
+      .set(host.auth)
+      .send({
+        title: 'Bow River cleanup',
+        description: 'Gloves and bags provided. Coffee after at Inglewood.',
+        venueId,
+        startsAt: new Date(Date.now() + 3 * DAY).toISOString(),
+        durationMinutes: 120,
+        minSpots: 1,
+        maxSpots: 30,
+        visibility: 'open',
+        locationReveal: 'public',
+        tagIds: [tagId],
+        repeat: 'none',
+        ...over,
+      })
+      .expect(201);
+    await request(server()).post(`/v1/events/${draft.id}/publish`).set(host.auth).expect(200);
+    const ends = Date.now() - endedDaysAgo * DAY - 60_000;
+    await prisma.event.update({
+      where: { id: draft.id },
+      data: {
+        status: 'completed',
+        startsAt: new Date(ends - 2 * 3600_000),
+        endsAt: new Date(ends),
+      },
+    });
+    return draft as { id: string; slug: string };
+  }
+
+  async function went(
+    eventId: string,
+    who: Person,
+    opts: {
+      status?: 'attended' | 'going';
+      paymentState?: 'captured' | 'held';
+      quiet?: boolean;
+    } = {},
+  ) {
+    await prisma.participation.create({
+      data: {
+        eventId,
+        userId: who.id,
+        status: opts.status ?? 'attended',
+        paymentState: opts.paymentState ?? null,
+        committedAt: new Date(),
+        attendanceVisibility: opts.quiet ? 'quiet' : 'public',
+      },
+    });
+  }
+
+  /** An uploaded recap photo row, as a finished upload leaves it. */
+  async function upload(who: Person, status: 'approved' | 'pending' = 'approved') {
+    const id = uuidv7();
+    await prisma.media.create({
+      data: {
+        id,
+        ownerId: who.id,
+        purpose: 'recap',
+        mime: 'image/jpeg',
+        byteSize: 1000,
+        s3Key: `uploads/${id}`,
+        moderationStatus: status,
+      },
+    });
+    return id;
+  }
+
+  const add = (who: Person, eventId: string, mediaId: string, audience?: string) =>
+    request(server())
+      .post(`/v1/events/${eventId}/recaps`)
+      .set(who.auth)
+      .send({ mediaId, audience });
+
+  async function posted(who: Person, eventId: string) {
+    const r = await add(who, eventId, await upload(who)).expect(201);
+    return r.body as { id: string };
+  }
+
+  const gallery = (who: Person, eventId: string) =>
+    request(server()).get(`/v1/events/${eventId}/recaps`).set(who.auth);
+
+  const ids = async (who: Person, eventId: string) =>
+    ((await gallery(who, eventId).expect(200)).body.items as { id: string }[]).map((i) => i.id);
+
+  async function relay() {
+    const r = worker.get(OutboxRelay);
+    for (let i = 0; i < 20 && (await r.relayBatch()) > 0; i++);
+  }
+
+  async function staff() {
+    const s = await person('Staff');
+    await prisma.userRole.create({ data: { userId: s.id, role: 'moderator' } });
+    return s;
+  }
+
+  const openReport = (recapId: string) =>
+    prisma.report.findFirstOrThrow({
+      where: { targetType: 'recap', targetId: recapId, status: 'open' },
+    });
+
+  const act = (who: Person, reportId: string, body: Record<string, unknown>) =>
+    request(server())
+      .post(`/v1/admin/reports/${reportId}/actions`)
+      .set(who.auth)
+      .send({ reason: 'Checked against the guidelines', ...body });
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(MEDIA_STORAGE)
+      .useValue(bucket)
+      .compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+    worker = await Test.createTestingModule({ imports: [WorkerModule] })
+      .overrideProvider(MEDIA_STORAGE)
+      .useValue(bucket)
+      .overrideProvider(PUSH_SENDER)
+      .useValue({ send: async () => {} })
+      .overrideProvider(EMAIL_SENDER)
+      .useValue({ send: async () => {} })
+      .compile();
+    await worker.init();
+    prisma = app.get(PrismaService);
+    tagId = (await prisma.tag.findFirstOrThrow({ where: { slug: 'board-games' } })).id;
+    const city = await prisma.city.findUniqueOrThrow({ where: { slug: 'calgary' } });
+    venueId = uuidv7();
+    await prisma.$executeRaw`
+      INSERT INTO venues (id, name, address, city_id, location, google_place_id)
+      VALUES (${venueId}::uuid, 'Inglewood Community Hall', '1740 24 Ave SE', ${city.id}::uuid,
+              ST_SetSRID(ST_MakePoint(-114.02, 51.03), 4326)::geography, ${`test:${venueId}`})`;
+  });
+
+  afterAll(async () => {
+    await worker.close();
+    await app.close();
+  });
+
+  it('checks a photo in the worker, stores it privately without its metadata, and tells people', async () => {
+    const host = await person('Maya');
+    const guest = await person('Gus');
+    const outsider = await person('Olu');
+    const e = await pastEvent(host);
+    await went(e.id, guest);
+    const mediaId = await upload(guest, 'pending');
+    bucket.uploads.set(mediaId, jpegWithGps());
+    const created = await add(guest, e.id, mediaId).expect(201);
+    expect(created.body.state).toBe('checking');
+    expect(created.body.url).toBeNull();
+    // Only the uploader sees a photo still being checked.
+    expect(await ids(host, e.id)).not.toContain(created.body.id);
+
+    await worker.get(MediaModeration).moderate(mediaId);
+    expect(bucket.published.has(mediaId)).toBe(false);
+    const stored = bucket.private.get(mediaId)!;
+    expect(Buffer.from(stored).includes(Buffer.from('GPS51N'))).toBe(false);
+    const media = await prisma.media.findUniqueOrThrow({ where: { id: mediaId } });
+    expect([media.width, media.height]).toEqual([1, 1]);
+    // No public address anywhere: the media route gives no URL for a recap photo.
+    const m = await request(server()).get(`/v1/media/${mediaId}`).set(guest.auth).expect(200);
+    expect(m.body.url).toBeNull();
+
+    const seen = (await gallery(host, e.id).expect(200)).body.items[0];
+    expect(seen.state).toBe('visible');
+    expect(seen.url).toContain('X-Amz-Signature');
+    expect(seen.url).not.toContain('/public/');
+
+    await relay();
+    expect(
+      await prisma.notification.count({ where: { userId: host.id, kind: 'recap_photos' } }),
+    ).toBe(1);
+    expect(
+      await prisma.notification.count({ where: { userId: guest.id, kind: 'recap_photos' } }),
+    ).toBe(0);
+    expect(
+      await prisma.notification.count({ where: { userId: outsider.id, kind: 'recap_photos' } }),
+    ).toBe(0);
+    // At most one a day per event and person.
+    await posted(guest, e.id);
+    await relay();
+    expect(
+      await prisma.notification.count({ where: { userId: host.id, kind: 'recap_photos' } }),
+    ).toBe(1);
+  });
+
+  it('lets only the hosts and people who were there in', async () => {
+    const host = await person('Maya');
+    const cohost = await person('Raj');
+    const guest = await person('Gus');
+    const outsider = await person('Olu');
+    const blocked = await person('Bea');
+    const goingOnly = await person('Gil');
+    const e = await pastEvent(host);
+    await prisma.eventCohost.create({ data: { eventId: e.id, userId: cohost.id } });
+    await went(e.id, guest);
+    await went(e.id, blocked);
+    await went(e.id, goingOnly, { status: 'going' });
+    await prisma.block.create({ data: { blockerId: host.id, blockedId: blocked.id } });
+
+    await gallery(host, e.id).expect(200);
+    await gallery(cohost, e.id).expect(200);
+    await gallery(guest, e.id).expect(200);
+    expect((await gallery(outsider, e.id).expect(403)).body.code).toBe('not_at_event');
+    expect((await gallery(goingOnly, e.id).expect(403)).body.code).toBe('not_at_event');
+    expect((await gallery(blocked, e.id).expect(404)).body.code).toBe('event_not_found');
+    await request(server()).get(`/v1/events/${e.id}/recaps`).expect(401);
+    expect((await add(outsider, e.id, await upload(outsider)).expect(403)).body.code).toBe(
+      'not_at_event',
+    );
+
+    // A paid event: only a captured payment counts (OQ-21).
+    const paid = await pastEvent(host);
+    await prisma.event.update({
+      where: { id: paid.id },
+      data: { allInPriceCents: 2500, priceCents: 2300, goNoGoAt: new Date(Date.now() - 2 * DAY) },
+    });
+    const held = await person('Hal');
+    const payer = await person('Pia');
+    await went(paid.id, held, { status: 'going', paymentState: 'held' });
+    await went(paid.id, payer, { status: 'attended', paymentState: 'captured' });
+    await gallery(held, paid.id).expect(403);
+    await gallery(payer, paid.id).expect(200);
+
+    // Removed by staff (ADR 0056): gone for everyone on these routes.
+    await prisma.event.update({ where: { id: e.id }, data: { removedAt: new Date() } });
+    await gallery(host, e.id).expect(404);
+
+    // The event page says what this viewer can do.
+    const page = await request(server()).get(`/v1/events/by-slug/${paid.slug}`).set(payer.auth);
+    expect(page.body.photos).toMatchObject({
+      canSee: true,
+      canAdd: true,
+      allowed: null,
+      available: true,
+    });
+    const hostPage = await request(server()).get(`/v1/events/by-slug/${paid.slug}`).set(host.auth);
+    expect(hostPage.body.photos.allowed).toBe(true);
+  });
+
+  it('hides names against the uploader’s choice, and photos across blocks', async () => {
+    const host = await person('Maya');
+    const quiet = await person('Quinn');
+    const friendsOnly = await person('Fern');
+    const guest = await person('Gus');
+    const blocker = await person('Bo');
+    const e = await pastEvent(host);
+    await went(e.id, quiet, { quiet: true });
+    await went(e.id, guest);
+    await went(e.id, blocker);
+    await prisma.participation.create({
+      data: {
+        eventId: e.id,
+        userId: friendsOnly.id,
+        status: 'attended',
+        attendanceVisibility: 'friends',
+      },
+    });
+    const q = await posted(quiet, e.id);
+    const f = await posted(friendsOnly, e.id);
+    const b = await posted(blocker, e.id);
+    await prisma.block.create({ data: { blockerId: blocker.id, blockedId: guest.id } });
+
+    const forGuest = (await gallery(guest, e.id).expect(200)).body;
+    const raw = JSON.stringify(forGuest);
+    expect(raw).not.toContain(quiet.username);
+    expect(raw).not.toContain(friendsOnly.username);
+    expect(forGuest.items.map((i: { id: string }) => i.id)).not.toContain(b.id);
+    expect(forGuest.items.find((i: { id: string }) => i.id === q.id).uploader).toBeNull();
+
+    const forHost = (await gallery(host, e.id).expect(200)).body.items as {
+      id: string;
+      uploader: { username: string } | null;
+    }[];
+    expect(forHost.find((i) => i.id === q.id)!.uploader!.username).toBe(quiet.username);
+    expect(forHost.find((i) => i.id === f.id)!.uploader!.username).toBe(friendsOnly.username);
+    // The host sees a blocked uploader's photo without the name.
+    await prisma.block.create({ data: { blockerId: host.id, blockedId: blocker.id } });
+    const after = (await gallery(host, e.id).expect(200)).body.items as typeof forHost;
+    expect(after.find((i) => i.id === b.id)!.uploader).toBeNull();
+    // A blocked uploader can still delete their own photo.
+    await request(server()).delete(`/v1/recaps/${b.id}`).set(blocker.auth).expect(204);
+    expect(await prisma.recap.findUnique({ where: { id: b.id } })).toBeNull();
+    expect((await gallery(quiet, e.id).expect(200)).body.viewerIsQuiet).toBe(true);
+  });
+
+  it('holds the limits, also under two posts at once', async () => {
+    const host = await person('Maya');
+    const guest = await person('Gus');
+    const e = await pastEvent(host);
+    await went(e.id, guest);
+    for (let i = 0; i < 9; i++) await posted(guest, e.id);
+    const [a, b] = await Promise.all([
+      add(guest, e.id, await upload(guest)),
+      add(guest, e.id, await upload(guest)),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    expect([a.body.code, b.body.code]).toContain('recap_cap_reached');
+    expect((await gallery(guest, e.id).expect(200)).body).toMatchObject({
+      canAdd: false,
+      remaining: 0,
+    });
+    // The same upload again returns the photo already added.
+    const mediaId = await upload(host);
+    const first = await add(host, e.id, mediaId).expect(201);
+    expect((await add(host, e.id, mediaId).expect(201)).body.id).toBe(first.body.id);
+
+    // Day 13 open, day 15 closed.
+    const late = await pastEvent(host, {}, 15);
+    const lateOk = await pastEvent(host, {}, 13);
+    await went(late.id, guest);
+    await went(lateOk.id, guest);
+    expect((await add(guest, late.id, await upload(guest)).expect(409)).body.code).toBe(
+      'recap_window_closed',
+    );
+    await add(guest, lateOk.id, await upload(guest)).expect(201);
+
+    // Not over yet; all ages; community sharing not allowed here.
+    const soon = await pastEvent(host);
+    await prisma.event.update({
+      where: { id: soon.id },
+      data: { status: 'open', endsAt: new Date(Date.now() + DAY) },
+    });
+    expect((await add(host, soon.id, await upload(host)).expect(409)).body.code).toBe(
+      'event_not_over',
+    );
+    const kids = await pastEvent(host);
+    await prisma.event.update({ where: { id: kids.id }, data: { ageCategory: 'all_ages' } });
+    expect((await add(host, kids.id, await upload(host)).expect(409)).body.code).toBe('photos_off');
+    const sw = await request(server())
+      .put(`/v1/events/${kids.id}/photos`)
+      .set(host.auth)
+      .send({ allowed: true })
+      .expect(409);
+    expect(sw.body.code).toBe('photos_not_available');
+    expect(
+      (await add(host, lateOk.id, await upload(host), 'community').expect(409)).body.code,
+    ).toBe('audience_not_allowed');
+    // The host switch: off hides the gallery, on brings it back.
+    await request(server())
+      .put(`/v1/events/${e.id}/photos`)
+      .set(guest.auth)
+      .send({ allowed: false })
+      .expect(403);
+    const off = await request(server())
+      .put(`/v1/events/${e.id}/photos`)
+      .set(host.auth)
+      .send({ allowed: false })
+      .expect(200);
+    expect(off.body.photos).toMatchObject({ allowed: false, canSee: false });
+    expect((await gallery(guest, e.id).expect(200)).body.open).toBe(false);
+  });
+
+  it('takes a photo down for a person in it, without naming them', async () => {
+    const host = await person('Maya');
+    const uploader = await person('Una');
+    const subject = await person('Sam');
+    const e = await pastEvent(host);
+    await went(e.id, uploader);
+    await went(e.id, subject);
+    // Ten from the uploader (their cap) and one from the host: eleven to ask about.
+    const photos: { id: string }[] = [];
+    for (let i = 0; i < 10; i++) photos.push(await posted(uploader, e.id));
+    photos.push(await posted(host, e.id));
+    const take = (id: string, who = subject) =>
+      request(server()).post(`/v1/recaps/${id}/take-me-out`).set(who.auth);
+    expect((await take(photos[0]!.id, uploader).expect(400)).body.code).toBe('own_photo');
+    for (let i = 0; i < 10; i++) {
+      expect((await take(photos[i]!.id).expect(200)).body.result).toBe('removed');
+    }
+    expect((await take(photos[0]!.id).expect(200)).body.result).toBe('removed');
+    expect((await take(photos[10]!.id).expect(200)).body.result).toBe('held');
+    expect((await openReport(photos[10]!.id)).reason).toBe('photo_consent');
+
+    await relay();
+    const mine = await request(server()).get('/v1/me/recaps').set(uploader.auth).expect(200);
+    const text =
+      JSON.stringify(mine.body) +
+      JSON.stringify((await request(server()).get('/v1/notifications').set(uploader.auth)).body);
+    expect(text).not.toContain(subject.id);
+    expect(text).not.toContain(subject.username);
+    expect(mine.body.items.find((i: { id: string }) => i.id === photos[0]!.id).removedReason).toBe(
+      'person_in_photo',
+    );
+    expect(
+      await prisma.notification.count({ where: { userId: uploader.id, kind: 'recap_removed' } }),
+    ).toBe(10);
+    // Removed photos stay in the person's own count.
+    expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(0);
+  });
+
+  it('applies every moderation rule to a photo', async () => {
+    const host = await person('Maya');
+    const uploader = await person('Una');
+    const guest = await person('Gus');
+    const mod = await staff();
+    const e = await pastEvent(host);
+    await went(e.id, uploader);
+    await went(e.id, guest);
+    const p = await posted(uploader, e.id);
+    const report = (who: Person, reason: string, targetId = p.id) =>
+      request(server())
+        .post('/v1/reports')
+        .set(who.auth)
+        .send({ targetType: 'recap', targetId, reason });
+
+    // Only someone who can see it; not your own; photo_consent only for photos and events.
+    expect((await report(uploader, 'safety').expect(400)).body.code).toBe('own_photo');
+    expect((await report(await person('Olu'), 'safety').expect(404)).body.code).toBe(
+      'report_target_not_found',
+    );
+    await request(server())
+      .post('/v1/reports')
+      .set(guest.auth)
+      .send({ targetType: 'user', targetId: uploader.id, reason: 'photo_consent' })
+      .expect(400);
+
+    // A safety report hides it, from the hosts too; dismissing brings it back reviewed.
+    await report(guest, 'safety').expect(201);
+    expect(await ids(host, e.id)).not.toContain(p.id);
+    expect((await gallery(uploader, e.id).expect(200)).body.items[0].state).toBe('held');
+    const staffView = await request(server())
+      .get(`/v1/admin/recaps/${p.id}/photo`)
+      .set(mod.auth)
+      .expect(200);
+    expect(staffView.body.url).toContain('X-Amz-Signature');
+    expect(
+      await prisma.auditLogEntry.count({
+        where: { action: 'admin.recap_viewed', subjectId: p.id },
+      }),
+    ).toBe(1);
+    await act(mod, (await openReport(p.id)).id, { action: 'dismiss' }).expect(200);
+    expect(await ids(host, e.id)).toContain(p.id);
+    // No second automatic hold after a review; take-down only reports it now.
+    await report(host, 'safety').expect(201);
+    expect(await ids(guest, e.id)).toContain(p.id);
+    const r = await request(server())
+      .post(`/v1/recaps/${p.id}/take-me-out`)
+      .set(guest.auth)
+      .expect(200);
+    expect(r.body.result).toBe('reported');
+
+    // Warn on a held photo also removes it.
+    const p2 = await posted(uploader, e.id);
+    await report(guest, 'photo_consent', p2.id).expect(201);
+    await act(mod, (await openReport(p2.id)).id, { action: 'warn' }).expect(200);
+    expect((await prisma.recap.findUniqueOrThrow({ where: { id: p2.id } })).removedReason).toBe(
+      'moderator',
+    );
+
+    // Restoring a take-down needs confirmAbuse.
+    const p3 = await posted(uploader, e.id);
+    await request(server()).post(`/v1/recaps/${p3.id}/take-me-out`).set(guest.auth).expect(200);
+    await report(host, 'other', p3.id).expect(404); // removed: nobody but the uploader sees it
+    const rep = await prisma.report.create({
+      data: {
+        reporterId: host.id,
+        targetType: 'recap',
+        targetId: p3.id,
+        reason: 'other',
+        priority: 2,
+      },
+    });
+    expect((await act(mod, rep.id, { action: 'restore' }).expect(409)).body.code).toBe(
+      'confirm_abuse_required',
+    );
+    await act(mod, rep.id, { action: 'restore', confirmAbuse: true }).expect(200);
+    expect(await ids(guest, e.id)).toContain(p3.id);
+
+    // The uploader deletes while a report is open: kept, then purged when it closes.
+    const p4 = await posted(uploader, e.id);
+    await report(guest, 'spam', p4.id).expect(201);
+    await request(server()).delete(`/v1/recaps/${p4.id}`).set(uploader.auth).expect(204);
+    expect((await prisma.recap.findUniqueOrThrow({ where: { id: p4.id } })).removedReason).toBe(
+      'uploader',
+    );
+    const rep4 = await openReport(p4.id);
+    expect((await act(mod, rep4.id, { action: 'restore' }).expect(409)).body.code).toBe(
+      'recap_not_restorable',
+    );
+    await act(mod, rep4.id, { action: 'dismiss' }).expect(200);
+    expect(await prisma.recap.findUnique({ where: { id: p4.id } })).toBeNull();
+
+    // Removing the event blocks photos for good: no adding, no host switch, not after restore.
+    const er = await prisma.report.create({
+      data: {
+        reporterId: guest.id,
+        targetType: 'event',
+        targetId: e.id,
+        reason: 'other',
+        priority: 2,
+      },
+    });
+    await act(mod, er.id, { action: 'remove_content' }).expect(200);
+    const ev = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
+    expect(ev.photosBlockedAt).not.toBeNull();
+    expect(await prisma.recap.count({ where: { eventId: e.id, removedAt: null } })).toBe(0);
+    await act(mod, er.id, { action: 'restore' }).expect(200);
+    expect((await add(guest, e.id, await upload(guest)).expect(409)).body.code).toBe('photos_off');
+    const sw = await request(server())
+      .put(`/v1/events/${e.id}/photos`)
+      .set(host.auth)
+      .send({ allowed: true });
+    expect(sw.body.code).toBe('photos_blocked');
+  });
+
+  it('hides a suspended uploader’s photos until restored, and deletes a deleted one’s', async () => {
+    const host = await person('Maya');
+    const uploader = await person('Una');
+    const guest = await person('Gus');
+    const e = await pastEvent(host);
+    await went(e.id, uploader);
+    await went(e.id, guest);
+    const p = await posted(uploader, e.id);
+    const removedByGuest = await posted(host, e.id);
+    await request(server())
+      .post(`/v1/recaps/${removedByGuest.id}/take-me-out`)
+      .set(guest.auth)
+      .expect(200);
+
+    await prisma.user.update({ where: { id: uploader.id }, data: { status: 'suspended' } });
+    expect(await ids(guest, e.id)).not.toContain(p.id);
+    await prisma.user.update({ where: { id: uploader.id }, data: { status: 'active' } });
+    expect(await ids(guest, e.id)).toContain(p.id);
+
+    const mediaId = (await prisma.recap.findUniqueOrThrow({ where: { id: p.id } })).mediaId;
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(uploader.auth)
+      .send({ confirm: true })
+      .expect(204);
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(guest.auth)
+      .send({ confirm: true })
+      .expect(204);
+    expect(await prisma.recap.count({ where: { uploaderId: uploader.id } })).toBe(0);
+    expect(await prisma.media.findUnique({ where: { id: mediaId } })).toBeNull();
+    expect(await prisma.recapTakedown.count({ where: { userId: guest.id } })).toBe(0);
+    // A photo they had taken down stays down.
+    expect(
+      (await prisma.recap.findUniqueOrThrow({ where: { id: removedByGuest.id } })).removedAt,
+    ).not.toBeNull();
+  });
+});

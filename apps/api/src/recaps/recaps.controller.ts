@@ -63,9 +63,7 @@ export class RecapsController {
     @CurrentUser() user: User,
     @Param('id', ParseUUIDPipe) id: string,
     @Body(
-      new ZodBody(
-        z.object({ mediaId: z.uuid(), audience: z.enum(RECAP_AUDIENCES).optional() }),
-      ),
+      new ZodBody(z.object({ mediaId: z.uuid(), audience: z.enum(RECAP_AUDIENCES).optional() })),
     )
     body: AddRecapBody,
   ): Promise<RecapDto> {
