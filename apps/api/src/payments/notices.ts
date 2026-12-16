@@ -307,6 +307,8 @@ export class PaymentNotices {
     event: {
       id: string;
       status: string;
+      endsAt: Date;
+      allInPriceCents: number;
       visibility: string;
       hostUserId: string;
       removedAt: Date | null;
@@ -316,7 +318,7 @@ export class PaymentNotices {
     own: { status: string; paymentState: string | null } | null,
   ): Promise<boolean> {
     if (event.removedAt) return false;
-    const viewer = viewerFor(event, userId, own?.status);
+    const viewer = viewerFor(event, userId, own);
     const blockedWithHost =
       viewer.role !== 'host' &&
       (await this.prisma.block.count({

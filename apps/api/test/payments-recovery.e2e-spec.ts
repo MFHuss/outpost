@@ -332,7 +332,7 @@ describe('M3 payments: recovery (e2e)', () => {
       const row = await part(event.id, a.id);
       // Never paid, so never counted as having gone (OQ-21).
       expect(row).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
-      expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
+      expect(await notices(row.id)).toEqual(['not_charged_after', 'capture_failed_host_after']);
       expect((await eventOf(event.id)).committedCount).toBe(1);
     });
 

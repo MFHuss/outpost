@@ -129,7 +129,9 @@ describe('Payment messages (e2e)', () => {
       const [a] = charged;
       await leave(a!, event.id).expect(200);
       const refund = (await latest(event.id, a!)).refunds[0]!;
-      await (await h.worker.resolve(Refunds)).apply(refund.id, {
+      await (
+        await h.worker.resolve(Refunds)
+      ).apply(refund.id, {
         id: '',
         status: 'failed',
         amountCents: refund.amountCents,

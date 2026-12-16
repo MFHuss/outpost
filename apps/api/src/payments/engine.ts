@@ -367,7 +367,10 @@ export class PaymentEngine {
    * `pay_place_retry`, booked with the payment, finishes it. That retry passes
    * `away`: the person may have left the page, so a decline is told to them.
    */
-  async executeOnSession(paymentId: string, opts: { away?: boolean } = {}): Promise<Payment | null> {
+  async executeOnSession(
+    paymentId: string,
+    opts: { away?: boolean } = {},
+  ): Promise<Payment | null> {
     try {
       return await this.execute(paymentId, { offSession: false, away: opts.away });
     } catch (error) {

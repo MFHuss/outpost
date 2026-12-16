@@ -145,13 +145,15 @@ Built while Fahad is travelling, so each open item below was built on the propos
   - a failed refund settled by the host is owed back to them in full, Outpost's fee included, with their next payout. A host with no later paid event needs a transfer by hand;
   - the attendee gets no notice when staff settle their refund outside the app.
 - [ ] **Payments follow-ups still to build (2026-12-16):**
-  - a refund that comes back leaves the guest with a "Refunded" email and no line in their panel;
-  - a decline found by a retry tells nobody once the person has left the page;
-  - the inbox line for a late charge says the event "is happening" after it ended;
-  - an expired waitlist offer says the spot went to the next person even when nobody was waiting;
-  - a retried money notice repeats its inbox row, push and email;
-  - rejoining a paid event does not apply the "go quietly" choice (needs `stricterVisibility` from #69);
-  - no alarm watches `payment_refund_returned` or `payout_withheld_for_refunds`.
+  - (built 2026-12-16, payment messages) a refund that fails or comes back now sends "Your refund didn't go through" (inbox kind `payment_refund_returned`), with no date; the guest's payment panel line is unchanged;
+  - (built) a decline found by a retry tells the person: "fix your card" if a window is left, otherwise "your spot was released";
+  - (built) a late charge uses the inbox kind `payment_charged`; a payment that never went through by the end of the event tells the guest as well as the host (`not_charged_after`). This replaces the default above that only the host is told;
+  - (built) an offer that runs out with nobody else offered the spot says only that the offer ran out;
+  - (built) payment notices use the notifier's delivery keys, so a retry repeats no inbox row, push or email;
+  - (built) rejoining a paid event, or its waitlist, writes the stricter attendance visibility;
+  - (built) alarms on `payment_refund_returned`, `payout_withheld_for_refunds`, `payment_cancel_given_up` (`pay_cancel_retry` now stops after 30 looks) and `payment_refund_succeeded_after_failure` ([payments-alarms.md](operations/payments-alarms.md)). Not applied anywhere;
+  - a hold still uncaptured when the event is `paid_out` is never closed: `hasSpot` has no `paid_out` case, so its capture is skipped and it stays `held`, with the host not told. Proposal: in `capture()`, on a `paid_out` event, cancel the hold, mark the spot `capture_failed` and send `not_charged_after` and `capture_failed_host_after`, charging nobody, since the payout did not count it;
+  - `payments-holds.e2e-spec.ts`, "gives the spot back on a decline whose webhook was recorded first", failed once in CI and passed on a rerun. Not reproduced locally (2026-12-16, one full run of the file passed); the cause is not found yet.
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): that a stored refusal is replayed under its idempotency key, that a payment may be placed again after the person left the page, that a customer's payment list shows one made a moment ago, that a refund returned by the bank arrives as `refund.failed` with a `refund_failure` balance line, whether cancelling a PaymentIntent that is `processing` is refused, how long idempotency keys are kept, Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)

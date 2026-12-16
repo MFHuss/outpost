@@ -527,7 +527,7 @@ export class Refunds {
         // (`succeeded` with a settled posting) they were paid twice, and if not
         // (`failed`) a person following it up would pay it again. Only the
         // nightly reconciliation would show it, so a person is told now.
-        if (result.status === 'succeeded' && refund.status !== 'pending') {
+        if (result.status === 'succeeded') {
           const byHand = refund.status === 'succeeded' && (await settled());
           if (refund.status === 'failed' || byHand) {
             this.logger.error(

@@ -157,7 +157,7 @@ describe('Paid attendance (OQ-21, e2e)', () => {
     const row = await part(event.id, p.id);
     expect(row).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
     expect(row.payments[0]!.refunds).toEqual([]);
-    expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
+    expect(await notices(row.id)).toEqual(['not_charged_after', 'capture_failed_host_after']);
     // As before: the spot is not given back, since the event is over.
     expect((await eventOf(event.id)).committedCount).toBe(1);
     expect(await kinds(event.id, 'capture')).toHaveLength(0);

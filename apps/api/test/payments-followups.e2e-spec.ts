@@ -219,11 +219,11 @@ describe('M3 payments: review follow-ups (e2e)', () => {
       expect(row).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
       expect(row.payments[0]!.status).toBe('canceled');
       expect(h.fake.capturedFor('payment_id', pay.id)).toHaveLength(0);
-      expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
+      expect(await notices(row.id)).toEqual(['not_charged_after', 'capture_failed_host_after']);
       expect(await payable(event.id)).toBe(-1500);
       // Again: nobody is told twice.
       await runJob('pay_after_event', event.id);
-      expect(await notices(row.id)).toHaveLength(1);
+      expect(await notices(row.id)).toHaveLength(2);
     });
 
     it('the charge had gone through: recorded, and the host is owed it', async () => {
@@ -246,7 +246,7 @@ describe('M3 payments: review follow-ups (e2e)', () => {
       expect(h.fake.paymentIntent(pay.providerPaymentIntentId!).status).toBe('canceled');
       const row = await part(event.id, p.id);
       expect(row).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
-      expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
+      expect(await notices(row.id)).toEqual(['not_charged_after', 'capture_failed_host_after']);
     });
 
     it('a hold whose capture message was lost is captured', async () => {
