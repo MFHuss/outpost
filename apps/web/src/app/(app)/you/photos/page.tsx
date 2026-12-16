@@ -15,7 +15,7 @@ export default async function YourPhotosPage() {
     <div className="flex flex-col gap-6">
       <PageTitle>{t('recap.yourPhotos')}</PageTitle>
       {data ? (
-        <MyRecaps items={data.items} />
+        <MyRecaps initial={data} />
       ) : (
         <p className="text-text">{tDynamic(errorKey(error))}</p>
       )}

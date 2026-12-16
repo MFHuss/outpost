@@ -57,6 +57,34 @@ describe('staff actions while the console is locked', () => {
   });
 });
 
+describe('one photo of a cover report (ADR 0050)', () => {
+  const reports = (handledAt: string | null) => ({
+    data: [{ id: 'r1', takenDown: [{ recapId: 'p1', handledAt }] }],
+  });
+
+  it('reads the report again and sends nothing when someone already looked at the photo', async () => {
+    open.value = true;
+    api.GET.mockResolvedValueOnce(reports('2026-12-16T15:00:00Z') as never);
+    const res = await moderate('r1', 'restore', 'abuse', { recapId: 'p1', confirmAbuse: true });
+    expect(res).toEqual({ error: 'admin.handledMeanwhile' });
+    expect(api.POST).not.toHaveBeenCalled();
+    // A report closed meanwhile is no longer in the open list: the same answer.
+    api.GET.mockResolvedValueOnce({ data: [] });
+    expect((await moderate('r1', 'dismiss', 'x', { recapId: 'p1' })).error).toBe(
+      'admin.handledMeanwhile',
+    );
+  });
+
+  it('acts when the photo still needs a look', async () => {
+    open.value = true;
+    api.GET.mockResolvedValueOnce(reports(null) as never);
+    expect(
+      (await moderate('r1', 'restore', 'abuse', { recapId: 'p1', confirmAbuse: true })).done,
+    ).toBe(true);
+    expect(api.POST).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('where the staff actions live', () => {
   it('are not importable from the member actions file', async () => {
     const social = await import('../social-actions');

@@ -30,6 +30,8 @@ interface Upload {
   file: File;
   status: 'uploading' | 'failed';
   error?: string;
+  /** Who it was chosen for; a retry keeps it, whatever the picker says now. */
+  audience: 'guests' | 'community';
   /** Set once the file is stored and checked in, so a retry only adds it to the event. */
   mediaId?: string;
 }
@@ -62,6 +64,9 @@ export function RecapGallery({
   const [intro, setIntro] = useState(false);
   const [audience, setAudience] = useState<'guests' | 'community'>('guests');
   const [stillChecking, setStillChecking] = useState(false);
+  /** How many of the last choice fitted, when there were more than that. */
+  const [tooMany, setTooMany] = useState<number | null>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   // Photos whose link was already renewed once; a second failure shows an error.
   const renewed = useRef(new Set<string>());
   const [broken, setBroken] = useState<Set<string>>(new Set());
@@ -140,7 +145,8 @@ export function RecapGallery({
         : list.map((u) => (u.key === key ? { ...u, ...change } : u)),
     );
 
-  async function uploadOne(u: Upload, chosen: typeof audience): Promise<void> {
+  async function uploadOne(u: Upload): Promise<void> {
+    const chosen = u.audience;
     patch(u.key, { status: 'uploading', error: undefined });
     let mediaId = u.mediaId;
     try {
@@ -193,14 +199,22 @@ export function RecapGallery({
 
   async function uploadAll(files: File[]) {
     const chosen = gallery.communityAudienceAllowed ? audience : 'guests';
+    const room = Math.max(0, gallery.remaining);
     const queued: Upload[] = files
-      .slice(0, Math.max(0, gallery.remaining))
-      .map((file, i) => ({ key: `${Date.now()}-${i}`, file, status: 'uploading' }));
+      .slice(0, room)
+      .map((file, i) => ({
+        key: `${Date.now()}-${i}`,
+        file,
+        status: 'uploading',
+        audience: chosen,
+      }));
     setUploads((list) => [...list, ...queued]);
+    // More than there is room for: say so, rather than dropping the rest quietly.
+    setTooMany(files.length > room ? room : null);
     setStatus(t('recap.uploading'));
     let next = 0;
     const worker = async () => {
-      while (next < queued.length) await uploadOne(queued[next++]!, chosen);
+      while (next < queued.length) await uploadOne(queued[next++]!);
     };
     await Promise.all(Array.from({ length: PARALLEL }, worker));
     await refresh();
@@ -230,6 +244,8 @@ export function RecapGallery({
   const onRemoved = (id: string, message: string, keep: boolean) => {
     if (!keep) setItems((list) => list.filter((r) => r.id !== id));
     setStatus(message);
+    // The photo (and its button) may be gone: focus goes to what happened, not the page.
+    if (!keep) requestAnimationFrame(() => statusRef.current?.focus());
     if (!keep) void refresh();
   };
 
@@ -240,7 +256,12 @@ export function RecapGallery({
   return (
     <div className="flex flex-col gap-5">
       {/* One live region for uploads, checks and take-downs. */}
-      <p role="status" className="text-sm font-medium text-text empty:hidden">
+      <p
+        ref={statusRef}
+        role="status"
+        tabIndex={-1}
+        className="text-sm font-medium text-text outline-none empty:hidden"
+      >
         {status}
       </p>
 
@@ -343,7 +364,7 @@ export function RecapGallery({
               ) : (
                 <>
                   <span className="font-medium text-danger">{u.error}</span>
-                  <Button tone="quiet" onPress={() => void uploadOne(u, audience)}>
+                  <Button tone="quiet" onPress={() => void uploadOne(u)}>
                     {t('common.retry')}
                   </Button>
                 </>
@@ -351,6 +372,12 @@ export function RecapGallery({
             </li>
           ))}
         </ul>
+      )}
+
+      {tooMany !== null && (
+        <p role="alert" className="text-sm font-medium text-text">
+          {t('recap.tooMany', { count: tooMany })}
+        </p>
       )}
 
       {stillChecking && <p className="text-sm text-text-muted">{t('recap.stillChecking')}</p>}

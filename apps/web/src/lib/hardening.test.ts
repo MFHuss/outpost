@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contentSecurityPolicy, showsPrivatePhotos } from './csp';
+import { contentSecurityPolicy, privatePhotoOrigin } from './csp';
 import { parseEnv } from './env-schema';
 import { isEventSlug } from './filename';
 import { safeExternalHref } from './safe-href';
@@ -77,60 +77,46 @@ describe('Content-Security-Policy', () => {
     expect(custom['connect-src']).toEqual(["'self'", 'https://bucket.s3.amazonaws.com']);
   });
 
-  it('allows private photo links only on pages that show them, from the bucket host (ADR 0050)', () => {
-    expect(deployed['img-src']).not.toContain('https://*.s3.ca-west-1.amazonaws.com');
-    const settings = {
-      nonce: 'abc',
-      appUrl: 'https://outpost.example',
-      uploadOrigins: 'https://outpost-prod-media.s3.ca-west-1.amazonaws.com',
-    };
-    const photos = directives(contentSecurityPolicy({ ...settings, privatePhotos: true }));
-    expect(photos['img-src']).toContain('https://outpost-prod-media.s3.ca-west-1.amazonaws.com');
-    expect(photos['img-src']).not.toContain('https://*.s3.ca-west-1.amazonaws.com');
+  it('allows the one private photo host on every page, never a wildcard (ADR 0050)', () => {
+    const prod = 'https://outpost-prod-media.s3.ca-west-1.amazonaws.com';
+    const staging = 'https://outpost-staging-media.s3.ca-west-1.amazonaws.com';
+    const settings = { nonce: 'abc', appUrl: 'https://outpost.example' };
+    // The policy has no page in it: what Home gets is what the event page gets.
+    const fromUploads = directives(contentSecurityPolicy({ ...settings, uploadOrigins: prod }));
+    expect(fromUploads['img-src']).toContain(prod);
     const own = directives(
-      contentSecurityPolicy({
-        ...settings,
-        privatePhotos: true,
-        privateMediaOrigins:
-          'https://outpost-staging-media.s3.ca-west-1.amazonaws.com; script-src *',
-      }),
+      contentSecurityPolicy({ ...settings, uploadOrigins: prod, privateMediaOrigins: staging }),
     );
-    expect(own['img-src']).toContain('https://outpost-prod-media.s3.ca-west-1.amazonaws.com');
-    expect(own['script-src']).toEqual(["'self'", "'nonce-abc'", "'strict-dynamic'"]);
-    const staging = directives(
-      contentSecurityPolicy({
-        ...settings,
-        privatePhotos: true,
-        privateMediaOrigins: 'https://outpost-staging-media.s3.ca-west-1.amazonaws.com',
-      }),
+    expect(own['img-src']).toContain(staging);
+    expect(own['img-src']).not.toContain(prod);
+    // Exactly one host, even when the setting lists more.
+    const two = directives(
+      contentSecurityPolicy({ ...settings, privateMediaOrigins: `${staging} ${prod}` }),
     );
-    expect(staging['img-src']).toContain(
-      'https://outpost-staging-media.s3.ca-west-1.amazonaws.com',
-    );
-    expect(staging['img-src']).not.toContain(
-      'https://outpost-prod-media.s3.ca-west-1.amazonaws.com',
-    );
+    expect(two['img-src']).toContain(staging);
+    expect(two['img-src']).not.toContain(prod);
+    for (const p of [fromUploads, own, two]) {
+      // (The public CDN's own default is not this setting's business.)
+      expect(p['img-src']!.some((v) => v.includes('*') && v.includes('amazonaws'))).toBe(false);
+    }
   });
 
-  it('knows which pages show private photos', () => {
-    for (const path of [
-      '/e/board-games-k3m9qa',
-      '/e/board-games-k3m9qa/photos',
-      '/c/yyc-climbers',
-      '/you/photos',
-      '/admin',
-    ]) {
-      expect(showsPrivatePhotos(path)).toBe(true);
-    }
-    for (const path of [
-      '/',
-      '/explore',
-      '/e/board-games-k3m9qa/manage',
-      '/c/yyc-climbers/members',
-      '/you',
-    ]) {
-      expect(showsPrivatePhotos(path)).toBe(false);
-    }
+  it('fails closed without a single bucket host: no private host, no regional wildcard', () => {
+    expect(deployed['img-src']!.some((v) => v.includes('amazonaws'))).toBe(false);
+    expect(privatePhotoOrigin(undefined, undefined)).toBeUndefined();
+    expect(privatePhotoOrigin('', '  ')).toBeUndefined();
+    expect(privatePhotoOrigin('https://*.s3.ca-west-1.amazonaws.com', undefined)).toBeUndefined();
+    // A bad PRIVATE_MEDIA_ORIGIN is not quietly swapped for another host.
+    expect(
+      privatePhotoOrigin('https://a.s3.amazonaws.com; script-src *', 'https://b.example'),
+    ).toBeUndefined();
+    const injected = directives(
+      contentSecurityPolicy({
+        nonce: 'abc',
+        privateMediaOrigins: 'https://a.s3.amazonaws.com; script-src *',
+      }),
+    );
+    expect(injected['script-src']).toEqual(["'self'", "'nonce-abc'", "'strict-dynamic'"]);
   });
 
   it('cannot be given extra directives through a setting', () => {

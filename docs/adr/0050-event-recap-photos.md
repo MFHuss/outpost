@@ -22,6 +22,7 @@ People who went to an event want to share photos from it afterwards (screen 4.14
 ## Consequences
 
 - The private prefix needs its own IAM grants: the API signs reads, the worker writes and deletes (`infra/modules/environment`).
+- The web app's content security policy allows the bucket's one host (`PRIVATE_MEDIA_ORIGIN`, else the first `UPLOAD_ORIGIN` host) in `img-src` on every page, not only on pages with photos: a browser keeps the policy of the first page it loaded while someone moves around the app (privacy review of PR #114, 2026-12-16). Without a single host it allows none, never a regional wildcard, and logs a line.
 - Photos over 2^26 pixels (about 67 megapixels) are rejected for every upload, before the paid check; a 50-megapixel phone photo fits.
 - A suspended uploader's photos are hidden and come back when they are restored; a deleted account's photo rows go at once and their files follow in the worker. The bucket is versioned, so storage keeps the deleted file's previous version for up to 30 days, as for every photo (the "Deleted photo versions" rule in the retention policy; how long is OQ-5). The record of who asked for a take-down goes with the account; the staff report covering their instant take-downs is kept like any other report, with its photos.
 - How long removed photos and old recaps are kept is not decided (open-questions.md, OQ-5): nothing deletes them on a timer yet.

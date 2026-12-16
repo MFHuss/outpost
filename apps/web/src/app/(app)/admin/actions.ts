@@ -22,6 +22,23 @@ const ok = (message?: string): Result => ({ done: true, message });
 const fail = (error: unknown): Result => ({ error: errorKey(error) });
 const locked = (): Result => ({ error: STAFF_LOCKED });
 
+/**
+ * Recap cover reports (ADR 0050): whether another staff member already looked at this
+ * photo, or closed the report, since this page loaded. Read just before acting, so
+ * one person's Put it back doesn't quietly undo another's decision. Not atomic: the
+ * API still takes the last action it is sent (listed as a follow-up in the PR).
+ */
+async function coverPhotoStillOpen(
+  api: Awaited<ReturnType<typeof serverApi>>,
+  reportId: string,
+  recapId: string,
+): Promise<boolean> {
+  const { data } = await api.GET('/v1/admin/reports', { params: { query: {} } });
+  const report = data?.find((r) => r.id === reportId);
+  const photo = report?.takenDown.find((p) => p.recapId === recapId);
+  return !!photo && !photo.handledAt;
+}
+
 export async function moderate(
   reportId: string,
   action: 'dismiss' | 'warn' | 'remove_content' | 'suspend' | 'restore',
@@ -31,6 +48,10 @@ export async function moderate(
 ): Promise<Result> {
   if (!(await staffConsoleIsOpen())) return locked();
   const api = await serverApi();
+  // No refresh here: it would take the message away with the buttons.
+  if (opts.recapId && !(await coverPhotoStillOpen(api, reportId, opts.recapId))) {
+    return { error: 'admin.handledMeanwhile' };
+  }
   const { error, response } = await api.POST('/v1/admin/reports/{id}/actions', {
     params: { path: { id: reportId } },
     body: {

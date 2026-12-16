@@ -1,6 +1,6 @@
 # Infrastructure
 
-Terraform for Outpost's AWS infrastructure ([ADR 0001](../docs/adr/0001-aws-and-terraform.md)). *As of 2026-09-30 nothing here has been applied: there is no AWS account yet. Every root passes `terraform validate`, and the offline tests pass with a mocked provider.*
+Terraform for Outpost's AWS infrastructure ([ADR 0001](../docs/adr/0001-aws-and-terraform.md)). _As of 2026-09-30 nothing here has been applied: there is no AWS account yet. Every root passes `terraform validate`, and the offline tests pass with a mocked provider._
 
 ## Layout
 
@@ -67,10 +67,10 @@ The three environment roots are thin: each calls `modules/environment` and diffe
    - set `api_desired_count = 1`, apply, then check `<api_url>/health`;
    - once an SES identity is verified, replace the `email_from` placeholder with that sender, then set `worker_desired_count = 1` and apply. The worker refuses to start without a real `EMAIL_FROM`, so Terraform refuses a worker count above 0 while `email_from` is unset or still on `example.invalid`.
 9. **Later, as accounts and domains appear:**
-    - domain in Route 53 and an ACM certificate: set `certificate_arn` and `api_domain_name` (the ALB then serves HTTPS and redirects HTTP). Staging and prod will not plan without both;
-    - SES identity verified: set `cognito_ses_email` (turns on email one-time codes), `email_from` (app email from the worker; required before the worker runs, see step 8) and `ops_email` (where the worker sends report alerts; it needs `email_from`);
-    - Google OAuth client or Apple developer account: store the secret in Secrets Manager under `outpost/<env>/idp/...` and set `google_identity_provider` / `apple_identity_provider`, plus `cognito_domain_prefix`;
-    - WAF is on by default in staging and prod; `enable_waf = true` turns it on in dev. Its per-IP rate rule blocks above `waf_rate_limit_per_5_minutes` (default 2000) requests per 5 minutes. The web app calls the API from its own server, so many visitors can share a few source addresses (how many Vercel uses is UNVERIFIED): raise the setting if real traffic is blocked. Exempting requests that carry a shared secret from the web server needs a web and API change and is not done yet.
+   - domain in Route 53 and an ACM certificate: set `certificate_arn` and `api_domain_name` (the ALB then serves HTTPS and redirects HTTP). Staging and prod will not plan without both;
+   - SES identity verified: set `cognito_ses_email` (turns on email one-time codes), `email_from` (app email from the worker; required before the worker runs, see step 8) and `ops_email` (where the worker sends report alerts; it needs `email_from`);
+   - Google OAuth client or Apple developer account: store the secret in Secrets Manager under `outpost/<env>/idp/...` and set `google_identity_provider` / `apple_identity_provider`, plus `cognito_domain_prefix`;
+   - WAF is on by default in staging and prod; `enable_waf = true` turns it on in dev. Its per-IP rate rule blocks above `waf_rate_limit_per_5_minutes` (default 2000) requests per 5 minutes. The web app calls the API from its own server, so many visitors can share a few source addresses (how many Vercel uses is UNVERIFIED): raise the setting if real traffic is blocked. Exempting requests that carry a shared secret from the web server needs a web and API change and is not done yet.
 
 ## Settings to make by hand
 
@@ -105,14 +105,14 @@ Terraform and the workflows cannot set these. Tick them off when the accounts ex
 
 ## Deploying
 
-*As of 2026-09-30 the workflow has never run: no AWS account, GitHub environment or Vercel project exists yet.*
+_As of 2026-09-30 the workflow has never run: no AWS account, GitHub environment or Vercel project exists yet._
 
 [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) deploys one environment at a time. It does nothing until the settings below exist, so ci never fails because of it.
 
 ### When it runs
 
 - **Automatically** after the `ci` workflow succeeds on a push to `main`, to the environment named in the repository variable `AUTO_DEPLOY_ENVIRONMENT` (normally `dev`). Unset: no automatic deploys. It uses `workflow_run` rather than a reusable workflow called from `ci.yml`, so pull request runs never get deploy permissions and a deploy can be re-run on its own. `workflow_run` always runs the copy of `deploy.yml` on `main` and checks out the commit that `ci` tested.
-- **By hand** with *Run workflow* (`workflow_dispatch`), choosing `dev`, `staging` or `prod`. It deploys the head of `main`, and refuses if `ci` did not pass for that commit.
+- **By hand** with _Run workflow_ (`workflow_dispatch`), choosing `dev`, `staging` or `prod`. It deploys the head of `main`, and refuses if `ci` did not pass for that commit.
 - One deploy per environment at a time (`concurrency`, never cancelled mid-run). A newer queued deploy replaces an older queued one.
 
 ### What a deploy does
@@ -131,16 +131,16 @@ Task logs stay in CloudWatch (the script prints the log group and stream). Set `
 
 Names only; values come from the bootstrap and environment outputs and are never committed.
 
-| Name | Kind | Where | Value |
-|---|---|---|---|
-| `AUTO_DEPLOY_ENVIRONMENT` | variable | repository | `dev` to deploy after every green `ci` run on `main`; unset to turn automatic deploys off |
-| `AWS_APPLY_ROLE_ARN` | variable | each environment | bootstrap output `github_apply_role_arn` for that environment's account |
-| `TF_STATE_BUCKET` | variable | each environment (or repository, while there is one account) | bootstrap output `state_bucket_name` |
-| `AWS_REGION` | variable | each environment (or repository) | `ca-west-1` |
-| `TFVARS` | variable (multi-line) | each environment | the contents of that environment's `<env>.tfvars` (see `envs/<env>/<env>.example.tfvars`): desired counts, `cors_origins`, Cognito URLs, `app_url`, `email_from` and so on. Required in every environment, dev included: `app_url` has no default anywhere, and staging and prod have no defaults for the web origins either. `image_tag` in it is ignored. |
-| `VERCEL_ORG_ID` | variable | repository | Vercel team (org) ID |
-| `VERCEL_PROJECT_ID` | variable | repository | Vercel project ID of the web app |
-| `VERCEL_TOKEN` | secret | repository | Vercel access token scoped to that team |
+| Name                      | Kind                  | Where                                                        | Value                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------- | --------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTO_DEPLOY_ENVIRONMENT` | variable              | repository                                                   | `dev` to deploy after every green `ci` run on `main`; unset to turn automatic deploys off                                                                                                                                                                                                                                                                   |
+| `AWS_APPLY_ROLE_ARN`      | variable              | each environment                                             | bootstrap output `github_apply_role_arn` for that environment's account                                                                                                                                                                                                                                                                                     |
+| `TF_STATE_BUCKET`         | variable              | each environment (or repository, while there is one account) | bootstrap output `state_bucket_name`                                                                                                                                                                                                                                                                                                                        |
+| `AWS_REGION`              | variable              | each environment (or repository)                             | `ca-west-1`                                                                                                                                                                                                                                                                                                                                                 |
+| `TFVARS`                  | variable (multi-line) | each environment                                             | the contents of that environment's `<env>.tfvars` (see `envs/<env>/<env>.example.tfvars`): desired counts, `cors_origins`, Cognito URLs, `app_url`, `email_from` and so on. Required in every environment, dev included: `app_url` has no default anywhere, and staging and prod have no defaults for the web origins either. `image_tag` in it is ignored. |
+| `VERCEL_ORG_ID`           | variable              | repository                                                   | Vercel team (org) ID                                                                                                                                                                                                                                                                                                                                        |
+| `VERCEL_PROJECT_ID`       | variable              | repository                                                   | Vercel project ID of the web app                                                                                                                                                                                                                                                                                                                            |
+| `VERCEL_TOKEN`            | secret                | repository                                                   | Vercel access token scoped to that team                                                                                                                                                                                                                                                                                                                     |
 
 An environment variable overrides a repository variable with the same name, so `TF_STATE_BUCKET` and `AWS_REGION` can start at repository level (they are already there for the plan job in `terraform.yml`) and move to the environments when staging and prod get their own accounts.
 
@@ -159,17 +159,18 @@ An environment variable overrides a repository variable with the same name, so `
 - Create the project from `apps/web` (Root Directory `apps/web`, framework Next.js) and **turn off Vercel's own Git deployments**, so only this workflow deploys (UNVERIFIED: via the project's Git settings or `git.deploymentEnabled` in `vercel.json`). That keeps web releases in step with the API they need.
 - Environment variables, from [`apps/web/.env.example`](../apps/web/.env.example), set in the Vercel project for **Production** (prod values) and **Preview** (dev or staging values; Vercel has one Preview set unless custom environments are available on the plan, UNVERIFIED):
 
-| Name | Value |
-|---|---|
-| `API_URL` | the environment's `api_url` output (server side only) |
-| `APP_URL` | the web app's public origin |
-| `AUTH_MODE` | `cognito` |
-| `COGNITO_DOMAIN` | the `cognito_hosted_domain` output (needs `cognito_domain_prefix`) |
-| `COGNITO_CLIENT_ID` | the `cognito_web_client_id` output |
-| `COGNITO_USER_POOL_ID` | the `cognito_user_pool_id` output (the web app refuses `AUTH_MODE=cognito` without it, so every request fails) |
-| `VISITOR_ADDRESS_SECRET` | optional, sensitive: the value in the API's `outpost/<env>/app/visitor-address-secret` secret (step 7 and [ADR 0058](../docs/adr/0058-visitor-address-behind-the-web-server.md)); one per Vercel variable set (Production, Preview) |
-| `VISITOR_ADDRESS_ENV` | with `VISITOR_ADDRESS_SECRET`: `APP_ENV` of the API in `API_URL` (`dev`, `staging` or `prod`) |
-| `UPLOAD_ORIGIN`, `MEDIA_ORIGIN` | only outside ca-west-1: the default content security policy allows `*.s3.ca-west-1.amazonaws.com` only (see `.env.example`) |
+| Name                            | Value                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_URL`                       | the environment's `api_url` output (server side only)                                                                                                                                                                                                                                                                                                   |
+| `APP_URL`                       | the web app's public origin                                                                                                                                                                                                                                                                                                                             |
+| `AUTH_MODE`                     | `cognito`                                                                                                                                                                                                                                                                                                                                               |
+| `COGNITO_DOMAIN`                | the `cognito_hosted_domain` output (needs `cognito_domain_prefix`)                                                                                                                                                                                                                                                                                      |
+| `COGNITO_CLIENT_ID`             | the `cognito_web_client_id` output                                                                                                                                                                                                                                                                                                                      |
+| `COGNITO_USER_POOL_ID`          | the `cognito_user_pool_id` output (the web app refuses `AUTH_MODE=cognito` without it, so every request fails)                                                                                                                                                                                                                                          |
+| `VISITOR_ADDRESS_SECRET`        | optional, sensitive: the value in the API's `outpost/<env>/app/visitor-address-secret` secret (step 7 and [ADR 0058](../docs/adr/0058-visitor-address-behind-the-web-server.md)); one per Vercel variable set (Production, Preview)                                                                                                                     |
+| `VISITOR_ADDRESS_ENV`           | with `VISITOR_ADDRESS_SECRET`: `APP_ENV` of the API in `API_URL` (`dev`, `staging` or `prod`)                                                                                                                                                                                                                                                           |
+| `UPLOAD_ORIGIN`, `MEDIA_ORIGIN` | only outside ca-west-1: the default content security policy allows `*.s3.ca-west-1.amazonaws.com` only (see `.env.example`)                                                                                                                                                                                                                             |
+| `PRIVATE_MEDIA_ORIGIN`          | the environment's media bucket host, `https://<bucket>.s3.ca-west-1.amazonaws.com` (one host, no wildcard): signed links to event photos point there ([ADR 0050](../docs/adr/0050-event-recap-photos.md)). It is allowed on every page. Without it (or a single `UPLOAD_ORIGIN` host) event photos don't load, and the web server logs a line saying so |
 
 `APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. The mobile app signs in through the same app client, so `cognito_callback_urls` also lists `outpost://auth/callback` and `cognito_logout_urls` lists `outpost://auth/signed-out` (whether Cognito accepts a custom scheme is UNVERIFIED). In dev without a certificate, `api_url` is plain HTTP.
 
@@ -193,18 +194,18 @@ Take a restore point: a manual RDS snapshot of `db_instance_identifier` plus a g
 
 ## Monthly cost per environment (rough, UNVERIFIED)
 
-| Item | USD/month |
-|---|---|
-| Fargate: 1 API + 1 worker task, 0.25 vCPU / 0.5 GB each, ARM64 | 15 to 25 |
-| ALB | 16 to 25 |
-| RDS db.t4g.micro, 20 GB gp3, single AZ | 15 to 25 |
-| Public IPv4 addresses (ALB and tasks) | 10 to 20 |
-| Secrets Manager (about 4 secrets), CloudWatch logs and alarms | 5 to 10 |
-| SQS, Scheduler, S3, CloudFront, Cognito (Essentials tier under its free threshold) at low volume | 0 to 10 |
-| KMS customer managed key for field encryption (about US$1 per key per month plus per-request charges, UNVERIFIED) | about 1 |
-| Rekognition image moderation, charged per image checked, one call per upload (per-image price UNVERIFIED) | 0 to 5 at early volume |
-| WAF (on in staging and prod) | 0 in dev, about 10 when on |
-| GuardDuty, state KMS key, VPC flow logs | 3 to 10 |
+| Item                                                                                                              | USD/month                  |
+| ----------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Fargate: 1 API + 1 worker task, 0.25 vCPU / 0.5 GB each, ARM64                                                    | 15 to 25                   |
+| ALB                                                                                                               | 16 to 25                   |
+| RDS db.t4g.micro, 20 GB gp3, single AZ                                                                            | 15 to 25                   |
+| Public IPv4 addresses (ALB and tasks)                                                                             | 10 to 20                   |
+| Secrets Manager (about 4 secrets), CloudWatch logs and alarms                                                     | 5 to 10                    |
+| SQS, Scheduler, S3, CloudFront, Cognito (Essentials tier under its free threshold) at low volume                  | 0 to 10                    |
+| KMS customer managed key for field encryption (about US$1 per key per month plus per-request charges, UNVERIFIED) | about 1                    |
+| Rekognition image moderation, charged per image checked, one call per upload (per-image price UNVERIFIED)         | 0 to 5 at early volume     |
+| WAF (on in staging and prod)                                                                                      | 0 in dev, about 10 when on |
+| GuardDuty, state KMS key, VPC flow logs                                                                           | 3 to 10                    |
 
 With `desired_count = 0` the Fargate line drops to zero; the ALB, RDS and IPv4 charges remain.
 
@@ -225,7 +226,7 @@ With `desired_count = 0` the Fargate line drops to zero; the ALB, RDS and IPv4 c
 
 ## Audit controls (SOC 2 readiness)
 
-*Added 2026-12-11 ([ADR 0040](../docs/adr/0040-soc2-readiness-programme.md) to [0044](../docs/adr/0044-evidence-collection-and-repository-controls.md)). Control matrix: [docs/compliance/control-matrix.md](../docs/compliance/control-matrix.md).*
+_Added 2026-12-11 ([ADR 0040](../docs/adr/0040-soc2-readiness-programme.md) to [0044](../docs/adr/0044-evidence-collection-and-repository-controls.md)). Control matrix: [docs/compliance/control-matrix.md](../docs/compliance/control-matrix.md)._
 
 - **Log retention and immutability** ([ADR 0042](../docs/adr/0042-log-retention-immutability-and-backups.md)). The CloudTrail bucket has Object Lock (GOVERNANCE, 365 days, `trail_object_lock_mode` in bootstrap). Outside dev, Terraform refuses log retention under 90 days, point-in-time recovery under 14 days, or deletion protection off. Staging and prod keep 35 days of backups. Bootstrap also blocks public S3 access account-wide, turns on EBS encryption by default, and alerts on changes to CloudTrail, GuardDuty, KMS keys, the S3 public access block and root sign-in.
 - **Alarms** ([ADR 0043](../docs/adr/0043-alarms-and-on-call-routing.md), `modules/environment/alarms.tf`; the target group checks the liveness probe `/health`, which does not touch the database, per [ADR 0055](../docs/adr/0055-shallow-liveness-check-for-the-load-balancer.md), so a database outage shows as API 5xx rather than no healthy task): load balancer and API 5xx, API p95 latency, no healthy API task, API and worker error logs, database CPU, storage and memory, payment failures a person must act on (reconciliation mismatch or failure, refused payouts, reversals and refunds; runbook in [docs/operations/payments-alarms.md](../docs/operations/payments-alarms.md)), plus the DLQ alarms. Thresholds are in the `alarms` variable.

@@ -16,26 +16,28 @@ export interface CspSettings {
   /** Card forms load Stripe.js (set when NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is). */
   stripe?: boolean;
   /**
-   * Where signed links to private recap photos point (ADR 0050): the media
-   * bucket's own S3 host, the same host uploads go to. Space or comma separated.
-   * Defaults to the upload origins.
+   * PRIVATE_MEDIA_ORIGIN: the media bucket's own S3 host, where signed links to
+   * private recap photos point (ADR 0050). See `privatePhotoOrigin`.
    */
   privateMediaOrigins?: string;
-  /** This page can show private recap photos (see `showsPrivatePhotos`). */
-  privatePhotos?: boolean;
 }
 
 /**
- * Pages that show recap photos, which load from signed private links. Only these
- * get the bucket's host in img-src; every other page keeps the narrower policy.
+ * The ONE host signed recap photo links point to, allowed in img-src on every page:
+ * a browser keeps the policy of the page it loaded first, and links inside the app
+ * don't load a new one, so a per-page rule would break photos reached from Home.
+ * PRIVATE_MEDIA_ORIGIN when set, otherwise UPLOAD_ORIGIN (the same bucket). Fails
+ * closed: a wildcard, an unparsable value, or neither setting gives no host at all,
+ * never a whole region (`undefined`; proxy.ts logs it once).
  */
-export function showsPrivatePhotos(path: string): boolean {
-  return (
-    /^\/e\/[^/]+(\/photos)?\/?$/.test(path) ||
-    /^\/c\/[^/]+\/?$/.test(path) ||
-    /^\/you\/photos\/?$/.test(path) ||
-    /^\/admin\/?$/.test(path)
-  );
+export function privatePhotoOrigin(
+  privateMediaOrigins: string | undefined,
+  uploadOrigins: string | undefined,
+): string | undefined {
+  const setting = privateMediaOrigins?.trim() ? privateMediaOrigins : uploadOrigins;
+  const first = setting?.split(/[\s,]+/).find((v) => v.trim());
+  const host = first && !first.includes('*') ? origin(first) : undefined;
+  return host;
 }
 
 // Stripe.js loads from js.stripe.com, draws its card field and 3-D Secure in
@@ -80,11 +82,7 @@ export function contentSecurityPolicy(settings: CspSettings): string {
   const secure = settings.appUrl?.startsWith('https://') ?? false;
   const media = origins(settings.mediaOrigins, secure ? DEPLOYED_MEDIA : LOCAL_STORAGE);
   const uploads = origins(settings.uploadOrigins, secure ? DEPLOYED_UPLOADS : LOCAL_STORAGE);
-  const privateMedia = settings.privatePhotos
-    ? settings.privateMediaOrigins?.trim()
-      ? origins(settings.privateMediaOrigins, uploads[0]!)
-      : uploads
-    : [];
+  const privateMedia = privatePhotoOrigin(settings.privateMediaOrigins, settings.uploadOrigins);
   const map = origin(settings.mapStyleUrl);
   // Sign-out is a form POST that redirects to Cognito, and browsers apply
   // form-action to the redirect as well.
@@ -102,7 +100,7 @@ export function contentSecurityPolicy(settings: CspSettings): string {
     ],
     // Inline style attributes come from React Aria, MapLibre and the spots bar.
     'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', 'blob:', ...media, ...privateMedia, map],
+    'img-src': ["'self'", 'data:', 'blob:', ...media, privateMedia, map],
     'font-src': ["'self'"],
     'connect-src': ["'self'", ...uploads, map, settings.stripe && STRIPE.connect],
     'frame-src': ["'self'", ...(settings.stripe ? STRIPE.frame : [])],

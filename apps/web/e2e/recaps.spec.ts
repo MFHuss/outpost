@@ -22,7 +22,9 @@ const openPhoto = (page: Page, index: number, count: number) =>
 
 /** No photo and no photo link anywhere in what the browser got, scripts included. */
 async function expectNoPhotoLink(page: Page) {
-  expect(await page.content()).not.toContain(PHOTO_LINK);
+  const html = await page.content();
+  const at = html.indexOf(PHOTO_LINK);
+  expect(at, `photo link in the page: ${html.slice(Math.max(0, at - 300), at + 100)}`).toBe(-1);
   await expect(page.locator(`img[src*="${PHOTO_LINK}"]`)).toHaveCount(0);
 }
 
@@ -106,7 +108,8 @@ test.describe('event photos', () => {
     await checkA11yLightDark(samPage, 'recaps-take-down-confirm');
     await viewer.getByRole('button', { name: t('recap.takeMeOutYes') }).click();
     await expect(samPage.getByRole('dialog')).toHaveCount(0);
-    await expect(samPage.getByText(t('recap.takeMeOutDone'))).toBeVisible();
+    // Focus goes to what happened, not to the page.
+    await expect(samPage.getByText(t('recap.takeMeOutDone'))).toBeFocused();
     await expect(openPhoto(samPage, 1, 1)).toHaveCount(0);
     await samPage.reload();
     await expect(samPage.getByText(t('recap.empty'))).toBeVisible();
@@ -114,9 +117,11 @@ test.describe('event photos', () => {
 
     // Gone for the host too, and the uploader sees why, without a link to the file.
     expect((await gallery(host, ev.id)).items.filter((r) => r.url)).toHaveLength(0);
+    // The uploader keeps her own photo in every state (ADR 0050): it is listed with its
+    // reason, and not shown.
     await page.reload();
     await expect(page.getByText(t('recap.removedPerson'))).toBeVisible();
-    await expectNoPhotoLink(page);
+    await expect(page.locator(`img[src*="${PHOTO_LINK}"]`)).toHaveCount(0);
     await A.drain();
     await page.goto('/notifications');
     await expect(page.getByText(/asked for it to come down/).first()).toBeVisible();
@@ -149,6 +154,17 @@ test.describe('event photos', () => {
       samPage.getByRole('dialog').getByRole('radio', { name: t('report.photo_consent') }),
     ).toBeVisible();
     await checkA11yLightDark(samPage, 'recaps-report-photo');
+    // Arrow keys in the form move the caret, not to another photo.
+    const details = samPage
+      .getByRole('dialog')
+      .getByRole('textbox', { name: t('report.detailsLabel') });
+    await details.fill('Taken by the courts');
+    await details.press('ArrowLeft');
+    await details.press('ArrowRight');
+    await expect(details).toHaveValue('Taken by the courts');
+    await expect(
+      samPage.getByRole('heading', { name: t('recap.viewer', { index: 1, count: 2 }) }),
+    ).toBeVisible();
     await samPage.keyboard.press('Escape');
 
     // Maya deletes both of hers, each behind its own question.
@@ -182,7 +198,8 @@ test.describe('event photos', () => {
     await page.goto(`/e/${ev.slug}/manage`);
     const photosSwitch = page.getByRole('switch', { name: t('recap.hostSwitch') });
     await expect(photosSwitch).toBeChecked();
-    await photosSwitch.click();
+    // The switch's input is visually hidden; people press its label.
+    await page.getByText(t('recap.hostSwitch'), { exact: true }).click();
     await expect(photosSwitch).not.toBeChecked();
     await expect(page.getByText(t('recap.hostSwitchOff'))).toBeVisible();
     await checkA11yLightDark(page, 'recaps-host-switch-off');
@@ -196,7 +213,7 @@ test.describe('event photos', () => {
     await expectNoPhotoLink(samPage);
 
     await page.reload();
-    await page.getByRole('switch', { name: t('recap.hostSwitch') }).click();
+    await page.getByText(t('recap.hostSwitch'), { exact: true }).click();
     await expect(page.getByRole('switch', { name: t('recap.hostSwitch') })).toBeChecked();
     await samPage.goto(`/e/${ev.slug}`);
     await expect(photosRegion(samPage).locator(`img[src*="${PHOTO_LINK}"]`)).toHaveCount(1);
@@ -231,8 +248,38 @@ test.describe('event photos', () => {
       await expect(photosRegion(visitor)).toHaveCount(0);
       await expectNoPhotoLink(visitor);
     }
-    await expect(visitor.getByRole('link', { name: t('signIn.title') })).toBeVisible();
+    await expect(
+      visitor
+        .getByRole('main')
+        .getByRole('link', { name: t('signIn.title') })
+        .or(visitor.getByRole('main').getByRole('button', { name: t('signIn.title') })),
+    ).toBeVisible();
     await ctx.close();
+  });
+});
+
+test.describe('your photos', () => {
+  test('photos load after moving through the app from a page with none, and Your photos lists them @phone', async ({
+    page,
+    me,
+  }) => {
+    const host = await A.person('Priya');
+    const ev = await pastEvent(host, [me]);
+    await addPhoto(me, ev.id, [600, 1000]);
+
+    // Settings has no photos. The browser keeps the policy of the first page it
+    // loaded, so the photo host must be allowed there too (the test stack serves
+    // photos from a host nothing else allows).
+    await page.goto('/you/settings');
+    await page.getByRole('link', { name: new RegExp(t('recap.yourPhotos')) }).click();
+    await expect(page).toHaveURL(/\/you\/photos$/);
+    const img = page.locator(`img[src*="${PHOTO_LINK}"]`);
+    await expect(img).toHaveCount(1);
+    await expect
+      .poll(() => img.evaluate((i: HTMLImageElement) => (i.complete ? i.naturalWidth : 0)))
+      .toBeGreaterThan(0);
+    await expect(page.getByText(t('recap.seenByGuests'))).toBeVisible();
+    await checkA11yLightDark(page, 'recaps-your-photos');
   });
 });
 
@@ -286,9 +333,8 @@ test.describe('staff and photos taken down', () => {
     await expect(
       photos.nth(0).getByText(new RegExp(`${t('admin.photoState.removed')} · `)),
     ).toBeVisible();
-    for (const p of [maya, sam, host]) {
-      const item = (await gallery(p, ev.id)).items.find((r) => r.id === first.id);
-      expect(item?.url ?? null).toBeNull();
+    for (const p of [sam, host]) {
+      expect((await gallery(p, ev.id)).items.map((r) => r.id)).not.toContain(first.id);
     }
     expect((await gallery(maya, ev.id)).items.find((r) => r.id === first.id)?.state).toBe(
       'removed',

@@ -153,7 +153,7 @@ describe('take-down', () => {
       new Response(JSON.stringify({ result: 'removed' }), { status: 200 }),
     );
     await openAndAsk(base);
-    expect(screen.getByText(/It disappears for everyone right away/)).toBeTruthy();
+    expect(screen.getByText(/hidden from everyone right away/)).toBeTruthy();
     // The refresh after the take-down.
     fetchMock
       .mockResolvedValueOnce(new Response(JSON.stringify({ result: 'removed' })))

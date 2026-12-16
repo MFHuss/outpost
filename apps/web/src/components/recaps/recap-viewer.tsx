@@ -50,6 +50,9 @@ export function RecapViewer({
             className="flex flex-col gap-3 p-4"
             onKeyDown={(e) => {
               if (count < 2) return;
+              // Arrows inside the report form move the caret or the reason, not the photo.
+              if ((e.target as HTMLElement).closest('form, input, textarea, [role="radiogroup"]'))
+                return;
               if (e.key === 'ArrowRight') go(1);
               if (e.key === 'ArrowLeft') go(-1);
             }}
