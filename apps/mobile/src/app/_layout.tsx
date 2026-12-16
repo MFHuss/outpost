@@ -8,6 +8,8 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { t } from '@outpost/i18n';
+import { BuildProblemScreen } from '@/components/build-problem-screen';
+import { config } from '@/lib/config';
 import { fontAssets } from '@/lib/fonts';
 import { pathFromPushData } from '@/lib/notification-text';
 import { registerIfPermitted, stopDeviceSide } from '@/lib/push';
@@ -53,11 +55,13 @@ export default function RootLayout() {
     if (ready) void SplashScreen.hideAsync();
   }, [ready]);
   useEffect(() => {
-    if (signedIn) void registerIfPermitted().catch(() => {});
+    if (signedIn && !config.problem) void registerIfPermitted().catch(() => {});
   }, [signedIn]);
   useNotificationTaps(ready && signedIn);
 
   if (!ready) return null;
+  // A release build without Cognito or https never reaches sign-in or the API (MOB-5).
+  if (config.problem) return <BuildProblemScreen code={config.problem} />;
 
   return (
     <QueryClientProvider client={queryClient}>

@@ -21,6 +21,8 @@ export function cookieNames(appUrl: string) {
     refreshToken: `${prefix}op_rt`,
     /** Where to go after sign-in and onboarding, e.g. the event page someone was on. */
     nextPath: `${prefix}op_next`,
+    /** Last use of the staff console, for its idle timeout (ADR 0054). */
+    staffSeen: `${prefix}op_staff_seen`,
   };
 }
 
@@ -88,7 +90,7 @@ export function expiredCookie(name: string, appUrl: string, path = '/'): Session
 /** The cookies that make up a session, all expired. */
 export function expiredSessionCookies(appUrl: string): SessionCookie[] {
   const names = cookieNames(appUrl);
-  return [names.idToken, names.accessToken, names.refreshToken].map((name) =>
+  return [names.idToken, names.accessToken, names.refreshToken, names.staffSeen].map((name) =>
     expiredCookie(name, appUrl),
   );
 }

@@ -165,6 +165,7 @@ describe('sign-out', () => {
       ['__Host-op_id', 0, true],
       ['__Host-op_at', 0, true],
       ['__Host-op_rt', 0, true],
+      ['__Host-op_staff_seen', 0, true],
       ['__Host-op_next', 0, true],
     ]);
   });

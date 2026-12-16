@@ -187,3 +187,74 @@ describe('sessions', () => {
     expect(setCookies(response).join('\n')).not.toContain('__Host-op_rt');
   });
 });
+
+// SOC-APP-18 (ADR 0054): the staff console locks after 15 minutes without use.
+describe('staff console idle timeout', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+  const signedIn = (secondsAgo: number) => fakeJwt(3600, { auth_time: now() - secondsAgo });
+  const seenCookie = (response: Response) =>
+    setCookies(response).find((c) => c.startsWith('__Host-op_staff_seen='));
+
+  it('opens right after signing in and marks the console as used', async () => {
+    const response = await proxy(request('/admin', { '__Host-op_id': signedIn(60) }));
+    expect(response.status).toBe(200);
+    expect(seenCookie(response)).toMatch(/Max-Age=900.*/i);
+    expect(seenCookie(response)).toMatch(/HttpOnly/i);
+  });
+
+  it('stays open while it is used, however long ago the sign-in was', async () => {
+    const response = await proxy(
+      request('/admin', {
+        '__Host-op_id': signedIn(5 * 3600),
+        '__Host-op_staff_seen': String(now() - 600),
+      }),
+    );
+    expect(response.status).toBe(200);
+  });
+
+  it.each([
+    ['idle too long', { '__Host-op_staff_seen': String(now() - 16 * 60) }],
+    ['never used since an old sign-in', {}],
+    ['a malformed last-use value', { '__Host-op_staff_seen': 'later' }],
+  ])('locks when %s', async (_case, extra: Record<string, string>) => {
+    const response = await proxy(
+      request('/admin', { '__Host-op_id': signedIn(2 * 3600), ...extra }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(`${APP}/admin/sign-in-again`);
+    expect(seenCookie(response)).toMatch(/Max-Age=0/i);
+  });
+
+  it('locks after 12 hours from sign-in even while in use, as the API does', async () => {
+    const response = await proxy(
+      request('/admin', {
+        '__Host-op_id': signedIn(13 * 3600),
+        '__Host-op_staff_seen': String(now() - 60),
+      }),
+    );
+    expect(response.status).toBe(303);
+  });
+
+  it('locks for a token with no auth_time', async () => {
+    const response = await proxy(request('/admin', { '__Host-op_id': fakeJwt(3600) }));
+    expect(response.status).toBe(303);
+  });
+
+  it('leaves the sign-in-again page and the rest of the app alone', async () => {
+    const old = { '__Host-op_id': signedIn(2 * 3600) };
+    expect((await proxy(request('/admin/sign-in-again', old))).status).toBe(200);
+    const home = await proxy(request('/home', old));
+    expect(home.status).toBe(200);
+    expect(seenCookie(home)).toBeUndefined();
+  });
+
+  it('checks the refreshed token when the proxy refreshes one', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ id_token: signedIn(3 * 3600) }));
+    const response = await proxy(
+      request('/admin', { '__Host-op_id': fakeJwt(10), '__Host-op_rt': 'rt' }),
+    );
+    expect(response.status).toBe(303);
+    // The session itself carries on with the new token.
+    expect(setCookies(response).join('\n')).toMatch(/__Host-op_id=ey/);
+  });
+});

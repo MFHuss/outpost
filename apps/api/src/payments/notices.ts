@@ -48,6 +48,13 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
+  charged_after: {
+    kind: 'payment_happening',
+    subject: 'email.payment.chargedAfter.subject',
+    body: 'email.payment.chargedAfter.body',
+    to: 'attendee',
+    path: (s) => `/e/${s}`,
+  },
   not_happening: {
     kind: 'payment_not_happening',
     subject: 'email.payment.notHappening.subject',
@@ -66,6 +73,14 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     kind: 'payment_host_shortfall',
     subject: 'email.payment.hostShortfall.subject',
     body: 'email.payment.hostShortfall.body',
+    to: 'host',
+    path: (s) => `/e/${s}/manage`,
+  },
+  // The event is already over: no spot was released, the host is just not paid for it.
+  capture_failed_host_after: {
+    kind: 'payment_host_shortfall',
+    subject: 'email.payment.hostShortfall.subject',
+    body: 'email.payment.hostShortfallAfter.body',
     to: 'host',
     path: (s) => `/e/${s}/manage`,
   },
@@ -159,6 +174,8 @@ export class PaymentNotices {
       eventTitle: event.title,
       startsAt: event.startsAt.toISOString(),
       personName: copy.to === 'host' ? vars.name : undefined,
+      // So account deletion can find the row that names this guest (B109).
+      personUsername: copy.to === 'host' ? (part.user.profile?.username ?? '') : undefined,
     });
     // A lock screen can be read by anyone: an event with a sensitive tag gets generic
     // text, with the same path so a tap still opens it (MOB-7, OQ-15). The inbox row

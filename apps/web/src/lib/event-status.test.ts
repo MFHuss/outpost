@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { isCalledOff, isJoinableNow, isOverStatus, showsNoChargeNotice } from './event-status';
+import {
+  eventBannerKey,
+  isCalledOff,
+  isJoinableNow,
+  isOverStatus,
+  showsNoChargeNotice,
+} from './event-status';
 
 describe('isOverStatus', () => {
   it('treats paid_out like completed', () => {
@@ -35,5 +41,19 @@ describe('what an event still offers', () => {
     expect(isCalledOff('cancelled_by_host')).toBe(true);
     expect(isCalledOff('not_happening')).toBe(true);
     expect(isCalledOff('open')).toBe(false);
+  });
+});
+
+describe('eventBannerKey', () => {
+  it('says something for every event that is over, called off or not started', () => {
+    for (const s of ['cancelled_by_host', 'not_happening', 'completed', 'paid_out', 'draft']) {
+      expect(eventBannerKey(s, false)).not.toBeNull();
+    }
+    expect(eventBannerKey('not_happening', true)).toBe('event.notHappening');
+  });
+  it('is quiet for a live event that has not started', () => {
+    expect(eventBannerKey('open', false)).toBeNull();
+    expect(eventBannerKey('confirmed', false)).toBeNull();
+    expect(eventBannerKey('open', true)).toBe('event.started');
   });
 });

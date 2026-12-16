@@ -127,6 +127,18 @@ describe('web settings', () => {
   it('needs the user pool id to check tokens', () => {
     expect(() => parseEnv({ ...cognito, COGNITO_USER_POOL_ID: '' })).toThrow(/USER_POOL_ID/);
   });
+
+  it('has no privacy contact until one is set, and only a real address (SOC-APP-19)', () => {
+    expect(parseEnv(cognito).PRIVACY_CONTACT_EMAIL).toBeUndefined();
+    expect(
+      parseEnv({ ...cognito, PRIVACY_CONTACT_EMAIL: ' ' }).PRIVACY_CONTACT_EMAIL,
+    ).toBeUndefined();
+    expect(
+      parseEnv({ ...cognito, PRIVACY_CONTACT_EMAIL: 'privacy@outpost.example' })
+        .PRIVACY_CONTACT_EMAIL,
+    ).toBe('privacy@outpost.example');
+    expect(() => parseEnv({ ...cognito, PRIVACY_CONTACT_EMAIL: 'ask us' })).toThrow();
+  });
 });
 
 describe('same-origin check', () => {

@@ -1,10 +1,16 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
+import type { Participation, Payment } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import { PaymentEngine } from './engine.js';
-import { JOB_EARLY_MS, type PaymentJobKind, type PaymentJobPayload } from './payment-jobs.js';
+import { captureMode, PaymentEngine } from './engine.js';
+import {
+  JOB_EARLY_MS,
+  PaymentJobs,
+  type PaymentJobKind,
+  type PaymentJobPayload,
+} from './payment-jobs.js';
 import { Payouts } from './payouts.js';
 import { Refunds } from './refunds.js';
 import { Waitlist } from './waitlist.js';
@@ -18,12 +24,29 @@ export type PaymentJobHandler = (job: {
   runAt: Date;
 }) => Promise<void>;
 
+/**
+ * How many people one transaction of the hold window or go/no-go handles. Each
+ * takes several statements, an event can have 500 spots, and a transaction
+ * that runs past its timeout rolls everything back, the same way on every retry.
+ */
+export const PEOPLE_PER_TX = 50;
+/** For those transactions: well above what a batch takes, instead of Prisma's 5 seconds. */
+const BATCH_TX = { timeout: 30_000 };
+/** When the rest of the people are picked up if the worker died part way. */
+const RESUME_MS = 2 * 60_000;
+
 interface LockedPaidEvent {
   id: string;
   status: string;
   min_spots: number;
   go_no_go_at: Date | null;
+  starts_at: Date;
   all_in_price_cents: number;
+}
+
+/** The hold go/no-go counts and captures: the person's current payment (the latest attempt), still held. */
+function currentHold(p: Participation & { payments: Payment[] }) {
+  return p.paymentState === 'held' && p.payments[0]?.status === 'held' ? p.payments[0] : null;
 }
 
 /**
@@ -34,6 +57,8 @@ interface LockedPaidEvent {
  */
 @Injectable()
 export class PaymentsWorker {
+  /** Smaller in tests. */
+  peoplePerTx = PEOPLE_PER_TX;
   private readonly jobHandlers = new Map<PaymentJobKind, PaymentJobHandler>();
 
   constructor(
@@ -44,6 +69,7 @@ export class PaymentsWorker {
     private readonly refunds: Refunds,
     private readonly waitlist: Waitlist,
     private readonly payouts: Payouts,
+    private readonly jobs: PaymentJobs,
     @Optional() private readonly eventJobs?: JobScheduler,
   ) {
     logger.setContext(PaymentsWorker.name);
@@ -53,7 +79,10 @@ export class PaymentsWorker {
     });
     this.jobHandlers.set('pay_hold_fix', (j) => this.holdFixExpired(j.payload.participationId!));
     this.jobHandlers.set('pay_action_timeout', (j) =>
-      this.engine.actionTimedOut(j.payload.paymentId!),
+      this.engine.actionTimedOut(j.payload.paymentId!, j.payload.attempt),
+    );
+    this.jobHandlers.set('pay_place_retry', (j) =>
+      this.engine.retryPlacement(j.payload.paymentId!),
     );
     this.jobHandlers.set('pay_offer_expiry', (j) =>
       this.waitlist.offerExpired(j.payload.participationId!),
@@ -117,36 +146,71 @@ export class PaymentsWorker {
 
   private async lockEvent(tx: Tx, eventId: string) {
     const [event] = await tx.$queryRaw<LockedPaidEvent[]>`
-      SELECT id, status, min_spots, go_no_go_at, all_in_price_cents
+      SELECT id, status, min_spots, go_no_go_at, starts_at, all_in_price_cents
       FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
     return event;
   }
 
   /**
+   * Books the job again before work that takes more than one transaction, in
+   * the first of them, and `work` cancels it when it is through. A worker that
+   * dies part way leaves the rest to it, whatever happens to its queue message.
+   */
+  private async resumeLater(
+    tx: Tx,
+    kind: 'pay_hold_window' | 'pay_go_no_go',
+    event: LockedPaidEvent,
+  ) {
+    const at = new Date(Date.now() + RESUME_MS);
+    if (at < event.starts_at)
+      await this.jobs.schedule(tx, kind, event.id, at, { eventId: event.id });
+  }
+
+  private finished(kind: 'pay_hold_window' | 'pay_go_no_go', eventId: string) {
+    return this.prisma.$transaction((tx) => this.jobs.cancel(tx, kind, eventId));
+  }
+
+  /**
    * Three days before go/no-go (payments.md): one hold per committed person, each
-   * its own message so one slow or failing card doesn't hold up the rest.
+   * its own message so one slow or failing card doesn't hold up the rest. People
+   * are taken in batches, each its own transaction: whoever is still `committed`
+   * is who is left, so a retry or a second copy of the message carries on.
    */
   async holdWindow(eventId: string) {
-    await this.prisma.$transaction(async (tx) => {
-      const event = await this.lockEvent(tx, eventId);
-      if (!event || event.status !== 'open' || event.all_in_price_cents <= 0) return;
-      const waiting = await tx.participation.findMany({
-        where: { eventId, status: 'going', paymentState: 'committed' },
-      });
-      for (const part of waiting) {
-        const payment = await this.engine.newPayment(tx, part, 'manual');
-        await tx.participation.update({
-          where: { id: part.id },
-          data: { paymentState: 'hold_pending' },
+    for (let first = true; ; first = false) {
+      const taken = await this.prisma.$transaction(async (tx) => {
+        const event = await this.lockEvent(tx, eventId);
+        if (!event || event.status !== 'open' || event.all_in_price_cents <= 0) return null;
+        const waiting = await tx.participation.findMany({
+          where: { eventId, status: 'going', paymentState: 'committed' },
+          orderBy: { id: 'asc' },
+          take: this.peoplePerTx,
         });
-        await this.outbox.add(
-          tx,
-          'payments.place_hold',
-          { type: 'payment', id: payment.id },
-          { paymentId: payment.id },
-        );
+        if (first && waiting.length === this.peoplePerTx) {
+          await this.resumeLater(tx, 'pay_hold_window', event);
+        }
+        for (const part of waiting) {
+          const payment = await this.engine.newPayment(tx, part, 'manual');
+          await tx.participation.update({
+            where: { id: part.id },
+            data: { paymentState: 'hold_pending' },
+          });
+          await this.outbox.add(
+            tx,
+            'payments.place_hold',
+            { type: 'payment', id: payment.id },
+            { paymentId: payment.id },
+          );
+        }
+        return waiting.length;
+      }, BATCH_TX);
+      // Called off or decided meanwhile: whoever did that released everyone.
+      if (taken === null) return;
+      if (taken < this.peoplePerTx) {
+        if (!first) await this.finished('pay_hold_window', eventId);
+        return;
       }
-    });
+    }
   }
 
   /**
@@ -157,28 +221,72 @@ export class PaymentsWorker {
    * A hold counts only if it is the person's current payment and is still held.
    * An earlier attempt that is still waiting for its cancel (they left and came
    * back, or changed card) is never captured.
+   *
+   * The decision commits first, on its own, and stands; the people follow in
+   * batches (`settleConfirmed`, `settleNotHappening`). Run again on an event that
+   * was decided already, it finishes whatever is left and decides nothing.
    */
   async goNoGo(eventId: string): Promise<'confirmed' | 'not_happening' | 'skipped'> {
-    return this.prisma.$transaction(async (tx) => {
+    const decision = await this.prisma.$transaction(async (tx) => {
       const event = await this.lockEvent(tx, eventId);
-      if (!event || event.status !== 'open' || event.all_in_price_cents <= 0) return 'skipped';
+      if (!event || event.all_in_price_cents <= 0) return null;
+      if (event.status === 'confirmed' || event.status === 'not_happening') {
+        await this.resumeLater(tx, 'pay_go_no_go', event);
+        return { outcome: event.status, decidedNow: false } as const;
+      }
+      if (event.status !== 'open') return null;
       const people = await tx.participation.findMany({
-        where: { eventId, status: 'going', paymentState: { not: null } },
+        where: { eventId, status: 'going', paymentState: { in: ['held', 'captured'] } },
         include: { payments: { orderBy: { attempt: 'desc' }, take: 1 } },
       });
-      const hold = (p: (typeof people)[number]) =>
-        p.paymentState === 'held' && p.payments[0]?.status === 'held' ? p.payments[0] : null;
-      const secured = people.filter((p) => hold(p) || p.paymentState === 'captured');
-      const now = new Date();
-
+      const secured = people.filter((p) => currentHold(p) || p.paymentState === 'captured');
+      await this.resumeLater(tx, 'pay_go_no_go', event);
       if (secured.length >= event.min_spots) {
         await tx.event.update({
           where: { id: eventId },
-          data: { status: 'confirmed', confirmedAt: now },
+          data: { status: 'confirmed', confirmedAt: new Date() },
         });
         await this.payouts.afterConfirmed(tx, eventId);
+        return { outcome: 'confirmed', decidedNow: true } as const;
+      }
+      await tx.event.update({ where: { id: eventId }, data: { status: 'not_happening' } });
+      await this.eventJobs?.cancelEventJobs(tx, eventId);
+      return { outcome: 'not_happening', decidedNow: true } as const;
+    }, BATCH_TX);
+    if (!decision) return 'skipped';
+    if (decision.outcome === 'confirmed') await this.settleConfirmed(eventId);
+    else await this.settleNotHappening(eventId);
+    await this.finished('pay_go_no_go', eventId);
+    return decision.decidedNow ? decision.outcome : 'skipped';
+  }
+
+  /**
+   * After "it's happening": captures every hold, and frees the spot of anyone
+   * who had none by go/no-go. Each batch checks the event again under its lock:
+   * if the host cancelled in between, `onCancelled` dealt with everyone. A hold
+   * already captured or already sent for capture is safe to send again
+   * (`PaymentEngine.capture`). Someone whose current payment is a charge joined,
+   * or fixed their card, after the event was confirmed: not go/no-go's to judge.
+   */
+  private async settleConfirmed(eventId: string) {
+    let after: string | undefined;
+    do {
+      after = await this.prisma.$transaction(async (tx) => {
+        const event = await this.lockEvent(tx, eventId);
+        if (event?.status !== 'confirmed') return undefined;
+        const people = await tx.participation.findMany({
+          where: {
+            eventId,
+            status: 'going',
+            paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
+            ...(after && { id: { gt: after } }),
+          },
+          include: { payments: { orderBy: { attempt: 'desc' }, take: 1 } },
+          orderBy: { id: 'asc' },
+          take: this.peoplePerTx,
+        });
         for (const p of people) {
-          const pay = hold(p);
+          const pay = currentHold(p);
           if (pay) {
             await this.outbox.add(
               tx,
@@ -186,24 +294,41 @@ export class PaymentsWorker {
               { type: 'payment', id: pay.id },
               { paymentId: pay.id },
             );
-          } else if (p.paymentState !== 'captured') {
+          } else if (!p.payments[0] || captureMode(p.payments[0]) === 'manual') {
             // No working card by go/no-go: the spot goes (screen 4.7, expired).
             await this.engine.release(tx, p.id, { freeSpot: true });
             await this.engine.notice(tx, p.id, 'hold_fix_expired');
             await this.engine.spotOpened(tx, eventId);
           }
         }
-        return 'confirmed';
-      }
+        return people.length === this.peoplePerTx ? people.at(-1)!.id : undefined;
+      }, BATCH_TX);
+    } while (after);
+  }
 
-      await tx.event.update({ where: { id: eventId }, data: { status: 'not_happening' } });
-      for (const p of people) {
-        await this.engine.release(tx, p.id, { freeSpot: false });
-        await this.engine.notice(tx, p.id, 'not_happening');
-      }
-      await this.eventJobs?.cancelEventJobs(tx, eventId);
-      return 'not_happening';
-    });
+  /** After "not enough people": every hold is released and everyone is told, once (`released` marks it). */
+  private async settleNotHappening(eventId: string) {
+    let more = true;
+    while (more) {
+      more = await this.prisma.$transaction(async (tx) => {
+        const event = await this.lockEvent(tx, eventId);
+        if (event?.status !== 'not_happening') return false;
+        const people = await tx.participation.findMany({
+          where: {
+            eventId,
+            status: 'going',
+            AND: [{ paymentState: { not: null } }, { paymentState: { not: 'released' } }],
+          },
+          orderBy: { id: 'asc' },
+          take: this.peoplePerTx,
+        });
+        for (const p of people) {
+          await this.engine.release(tx, p.id, { freeSpot: false });
+          await this.engine.notice(tx, p.id, 'not_happening');
+        }
+        return people.length === this.peoplePerTx;
+      }, BATCH_TX);
+    }
   }
 
   /** The 24 hours to fix a card are up (screen 4.7). */
