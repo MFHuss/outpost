@@ -239,6 +239,7 @@
       "noteLong": "Keep the note to 280 characters."
     },
     "api": {
+      "recent_sign_in_required": "Sign in again first. Suspending someone or removing something needs a sign-in from the last 10 minutes.",
       "event_full": "It's full. Try another date, or check back in case someone drops out.",
       "event_not_joinable": "This event isn't taking new people.",
       "request_declined": "The host couldn't fit you in this time.",
@@ -980,6 +981,11 @@
     "targetStatus": "Status: {{status}}",
     "noteHelp": "Needed to warn, remove or suspend. Kept in the audit log.",
     "noteRequired": "Write a short reason for the record.",
+    "signInAgain": {
+      "title": "Sign in again",
+      "body": "Moderation locks after 15 minutes without use, and 12 hours after you signed in. Sign in again to carry on.",
+      "action": "Sign in again"
+    },
     "target": {
       "user": "Person",
       "event": "Event",
