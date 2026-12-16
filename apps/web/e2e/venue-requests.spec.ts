@@ -16,6 +16,8 @@ import {
 } from './support/venues';
 
 const manage = (slug: string) => `/e/${slug}/manage`;
+/** The page's `isolate()`: a name from others, as it appears inside one of our sentences. */
+const isolated = (s: string) => `⁨${s}⁩`;
 const venueSection = (page: Page) => page.getByRole('region', { name: t('venueBooking.title') });
 
 /** The venue's browser: nobody signed in, like someone opening our email at work. */
@@ -257,7 +259,10 @@ test.describe('venue requests', () => {
     await page.getByRole('option', { name: venue.place }).click();
     await form.getByRole('button', { name: t('adminVenues.addPlace') }).click();
     await expect(
-      form.getByRole('button', { name: t('adminVenues.removePlace', { name: venue.place }) }),
+      // Names from others sit in a first-strong isolate inside our sentences.
+      form.getByRole('button', {
+        name: t('adminVenues.removePlace', { name: isolated(venue.place) }),
+      }),
     ).toBeVisible();
     // The picker starts empty again for the next place.
     await expect(picker).toHaveValue('');
@@ -283,7 +288,7 @@ test.describe('venue requests', () => {
     await expect(
       item.getByText(new RegExp(`^${t('adminVenues.statusValue.active')} · hall-`)),
     ).toBeVisible();
-    await item.getByText(t('adminVenues.edit', { name })).click();
+    await item.getByText(t('adminVenues.edit', { name: isolated(name) })).click();
     await item.getByRole('combobox', { name: t('adminVenues.status') }).selectOption('suspended');
     await item.getByRole('checkbox', { name: t('adminVenues.suspendConfirm') }).check();
     await item.getByRole('button', { name: t('adminVenues.save') }).click();
