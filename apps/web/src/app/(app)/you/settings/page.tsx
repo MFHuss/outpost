@@ -79,6 +79,16 @@ export default async function SettingsPage() {
           </span>
           <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
         </Link>
+        <Link
+          href="/you/photos"
+          className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
+        >
+          <span className="flex flex-col">
+            <span className="font-semibold text-text">{t('recap.yourPhotos')}</span>
+            <span className="text-sm text-text-muted">{t('recap.yourPhotosHelp')}</span>
+          </span>
+          <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
+        </Link>
       </Card>
 
       <Card title={t('pay.moneyTitle')}>

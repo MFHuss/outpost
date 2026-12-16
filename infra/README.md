@@ -172,6 +172,7 @@ An environment variable overrides a repository variable with the same name, so `
 | `VISITOR_ADDRESS_SECRET` | optional, sensitive: the value in the API's `outpost/<env>/app/visitor-address-secret` secret (step 7 and [ADR 0058](../docs/adr/0058-visitor-address-behind-the-web-server.md)); one per Vercel variable set (Production, Preview) |
 | `VISITOR_ADDRESS_ENV` | with `VISITOR_ADDRESS_SECRET`: `APP_ENV` of the API in `API_URL` (`dev`, `staging` or `prod`) |
 | `UPLOAD_ORIGIN`, `MEDIA_ORIGIN` | only outside ca-west-1: the default content security policy allows `*.s3.ca-west-1.amazonaws.com` only (see `.env.example`) |
+| `PRIVATE_MEDIA_ORIGIN` | the environment's media bucket host, `https://<bucket>.s3.ca-west-1.amazonaws.com` (one host, no wildcard): signed links to event photos point there ([ADR 0050](../docs/adr/0050-event-recap-photos.md)). It is allowed on every page. Without it (or a single `UPLOAD_ORIGIN` host) event photos don't load, and the web server logs a line saying so |
 
 `APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. The mobile app signs in through the same app client, so `cognito_callback_urls` also lists `outpost://auth/callback` and `cognito_logout_urls` lists `outpost://auth/signed-out` (whether Cognito accepts a custom scheme is UNVERIFIED). In dev without a certificate, `api_url` is plain HTTP.
 

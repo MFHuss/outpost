@@ -10,16 +10,25 @@ import { Button } from './button';
 import { useSwapFocus } from './swap-focus';
 
 const REASONS = ['safety', 'hate', 'harassment', 'fraud', 'spam', 'tag_misuse', 'other'] as const;
+type Reason = (typeof REASONS)[number] | 'photo_consent';
 
-/** Screen 10.1: reason, optional details, confirmation. Reachable from any person, event or community. */
+/** "Shows someone who didn't agree" is for photos and events only (the API refuses it elsewhere). */
+export function reasonsFor(targetType: string): readonly Reason[] {
+  return targetType === 'recap' || targetType === 'event' ? ['photo_consent', ...REASONS] : REASONS;
+}
+
+/** Screen 10.1: reason, optional details, confirmation. Reachable from any person, event, community or photo. */
 export function ReportButton({
   targetType,
   targetId,
   label,
+  defaultReason,
 }: {
-  targetType: 'user' | 'event' | 'community' | 'announcement';
+  targetType: 'user' | 'event' | 'community' | 'announcement' | 'recap';
   targetId: string;
   label: string;
+  /** Chosen when the form opens, e.g. "Shows someone who didn't agree" from a photo gallery. */
+  defaultReason?: Reason;
 }) {
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState(
@@ -63,9 +72,14 @@ export function ReportButton({
         {t('report.title')}
       </p>
       <p className="text-sm text-text-muted">{t('report.body')}</p>
-      <RadioGroup name="reason" isRequired className="flex flex-col gap-2">
+      <RadioGroup
+        name="reason"
+        isRequired
+        defaultValue={defaultReason}
+        className="flex flex-col gap-2"
+      >
         <Label className="text-sm font-semibold text-text">{t('report.reasonLabel')}</Label>
-        {REASONS.map((r) => (
+        {reasonsFor(targetType).map((r) => (
           <Radio
             key={r}
             value={r}
