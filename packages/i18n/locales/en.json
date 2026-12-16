@@ -452,7 +452,8 @@
     "not_sent": "We couldn't reach {{venue}} about {{title}}. Call them, or pick another place.",
     "withdrawn": "{{venue}} can no longer host {{title}}. Change the place or cancel the event.",
     "cannot_reask": "You changed {{title}} and there isn't time to ask {{venue}} again. Contact them directly.",
-    "closed_by_staff": "Your request to {{venue}} for {{title}} was closed. Contact the venue directly, or pick another place."
+    "closed_by_staff": "Your request to {{venue}} for {{title}} was closed. Contact the venue directly, or pick another place.",
+    "not_asked": "Your request to {{venue}} for {{title}} can't go ahead through Outpost. You can pick another place."
   },
   "venueBooking": {
     "title": "The venue",
@@ -478,6 +479,8 @@
     "hostWithdrew": "You withdrew this request.",
     "changedTooLate": "You changed the event and there wasn't time to ask again. Contact the venue directly.",
     "closed": "This request is closed.",
+    "notAsked": "This request can't go ahead through Outpost.",
+    "dateMoved": "This request was for the earlier date.",
     "group": "Group: {{size}}, hosts included",
     "sizeRange": "{{min}} to {{max}} people",
     "sizeOne": "{{min}} people",

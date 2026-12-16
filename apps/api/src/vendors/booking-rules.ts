@@ -74,6 +74,13 @@ export const ENDED_REASONS = [
   'not_sent',
   'wrong_contact',
   'vendor_suspended',
+  // The vendor checks a first ask makes (vendor active, address usable, host not
+  // muted, not a host's own address) failed for a re-ask or a queued send. The
+  // host is told only that it can't go ahead; the venue is told nothing.
+  'not_asked',
+  // The event had started and was then moved to a later date: the agreed date is
+  // over and the booking does not carry over. Nobody is told.
+  'date_moved',
   // Declines that came from "Something wrong?", not from the no button. Only the
   // venue's own page tells them apart from a no. `venue_flagged`: "this request
   // isn't OK" on this request. `venue_stopped_emails`: the address asked for no
@@ -117,6 +124,8 @@ export function linkEnding(
     case 'expired':
       return 'no_answer';
     case 'cancelled':
+      // The agreed date happened (or began) before the event moved: nothing was called off.
+      if (b.endedReason === 'date_moved') return null;
       // "We're not this venue" closes with the same reason staff use for a wrong
       // contact; only the venue's own flag marks the booking.
       return b.endedReason === 'wrong_contact' && b.flaggedAt ? 'flagged' : 'called_off';

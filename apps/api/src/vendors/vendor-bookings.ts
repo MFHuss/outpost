@@ -293,6 +293,21 @@ export class VendorBookings {
     }
   }
 
+  /**
+   * Takes a past booking off its event without telling anyone, for the two cases
+   * where it can't stand: the event moved to a later date after it started, or a
+   * paid event got no-go after its start. The caller holds the locks.
+   */
+  private async retirePast(tx: Tx, b: VendorBooking, reason: EndedReason, now: Date) {
+    if (!isActive(b.status) || !isPast(b, now)) return;
+    await this.links.revokeAll(tx, b.id, now);
+    await this.jobs.cancelAll(tx, b.id);
+    await tx.vendorBooking.update({
+      where: { id: b.id },
+      data: { status: 'cancelled', endedReason: reason },
+    });
+  }
+
   /** Free events confirmed more than a day out get a head count the day before. */
   private async scheduleCount(tx: Tx, b: VendorBooking, now: Date) {
     const at = new Date(b.startsAt.getTime() - COUNT_BEFORE_START_MS);
@@ -546,20 +561,32 @@ export class VendorBookings {
   }
 
   /** Go/no-go is never blocked by the venue. A `requested` booking is left for its deadline. */
-  async onGoNoGo(tx: Tx, eventId: string, outcome: 'go' | 'no_go') {
+  async onGoNoGo(tx: Tx, eventId: string, outcome: 'go' | 'no_go', now = new Date()) {
     const b = await this.activeFor(tx, eventId);
     if (!b) return;
     if (outcome === 'go') await this.apply(tx, b, { kind: 'go' });
-    else await this.apply(tx, b, { kind: 'end', reason: 'not_happening', tellVenue: true });
+    // A no-go decided after the start: the booking can't stand as held, but the
+    // date is over, so nobody is sent anything about it.
+    else if (isPast(b, now)) await this.retirePast(tx, b, 'not_happening', now);
+    else await this.apply(tx, b, { kind: 'end', reason: 'not_happening', tellVenue: true }, now);
   }
 
-  /** After a published event's edit is written. Drafts and started events are ignored. */
+  /** After a published event's edit is written. Drafts are ignored; see below for started events. */
   async onEventChanged(
     tx: Tx,
     before: { id: string; status: string; startsAt: Date },
     now = new Date(),
   ) {
-    if (before.status === 'draft' || before.startsAt.getTime() <= now.getTime()) return;
+    if (before.status === 'draft') return;
+    if (before.startsAt.getTime() <= now.getTime()) {
+      // A started event moved to a later date: the agreed date is over and the
+      // venue was never asked about the new one. The old booking comes off the
+      // event quietly, so the host can withdraw nothing, change place and ask again.
+      const moved = await this.activeFor(tx, before.id);
+      const ev = await tx.event.findUniqueOrThrow({ where: { id: before.id } });
+      if (moved && !isPast(ev, now)) await this.retirePast(tx, moved, 'date_moved', now);
+      return;
+    }
     const b = await this.activeFor(tx, before.id);
     if (!b) return;
     const ev = await tx.event.findUniqueOrThrow({
@@ -594,17 +621,17 @@ export class VendorBookings {
     }
     // Asking again is a new ask: the same vendor checks as the first one (not
     // paused, address usable, host not muted, not the host's own address).
-    const plan = reaskPlan(
-      b,
-      { startsAt: ev.startsAt, goNoGoAt: goNoGoFor(ev) },
-      b.vendor.status === 'active' && (await this.hostMayAskAgain(tx, b)),
-      now,
-    );
+    const allowed = b.vendor.status === 'active' && (await this.hostMayAskAgain(tx, b));
+    const plan = reaskPlan(b, { startsAt: ev.startsAt, goNoGoAt: goNoGoFor(ev) }, allowed, now);
     if (!plan) {
+      // Out of time or revisions: the venue hears it lapsed. Refused by the vendor
+      // checks: a neutral ending, the venue hears nothing and the host gets no reason.
       await this.apply(
         tx,
         b,
-        { kind: 'end', reason: 'changed_too_late', tellVenue: true, hostNotice: 'cannot_reask' },
+        allowed
+          ? { kind: 'end', reason: 'changed_too_late', tellVenue: true, hostNotice: 'cannot_reask' }
+          : { kind: 'end', reason: 'not_asked', tellVenue: false, hostNotice: 'not_asked' },
         now,
       );
       return;
@@ -706,7 +733,12 @@ export class VendorBookings {
     }
     // Once the event is over the page keeps only the state: who came and the note
     // are not the venue's to keep reading.
-    const details = STATES_WITH_DETAILS.includes(state) && now.getTime() < b.endsAt.getTime();
+    // Nor while the vendor is paused ("not us" from its address) or suspended: the
+    // address may not be the venue's.
+    const details =
+      STATES_WITH_DETAILS.includes(state) &&
+      now.getTime() < b.endsAt.getTime() &&
+      b.vendor.status === 'active';
     const goNoGoAt = goNoGoFor(b.event);
     return {
       state,

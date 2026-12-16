@@ -183,6 +183,17 @@ export class VendorsWorker {
       ) {
         return null;
       }
+      // The checks a first ask makes, again at sending: the vendor may have been
+      // paused, or the host muted, during the wait. A neutral ending, as for a re-ask.
+      if (b.vendor.status !== 'active' || !(await this.bookings.hostMayAskAgain(tx, b))) {
+        await this.bookings.apply(
+          tx,
+          b,
+          { kind: 'end', reason: 'not_asked', tellVenue: false, hostNotice: 'not_asked' },
+          now,
+        );
+        return null;
+      }
       // Too close to the deadline: left to expire as `not_sent`.
       if (!stillSendable(b.respondBy, now)) return null;
       const event = await tx.event.findUniqueOrThrow({

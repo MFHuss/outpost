@@ -2284,7 +2284,7 @@ export interface components {
             id: string;
             /** @enum {string} */
             status: "requested" | "held" | "confirmed" | "declined" | "expired" | "cancelled" | "cancelled_by_venue";
-            /** @description Why it ended: host_withdrew, host_cancelled, removed_by_staff, host_suspended, account_deleted, not_happening, place_changed, changed_too_late, no_answer, not_sent, wrong_contact, vendor_suspended. */
+            /** @description Why it ended: host_withdrew, host_cancelled, removed_by_staff, host_suspended, account_deleted, not_happening, place_changed, changed_too_late, no_answer, not_sent, wrong_contact, vendor_suspended, not_asked, date_moved. */
             endedReason: string | null;
             venueName: string;
             /** Format: date-time */
@@ -2449,7 +2449,7 @@ export interface components {
              * @description venue_booking only.
              * @enum {string}
              */
-            venueNotice?: "yes" | "no" | "expired" | "not_sent" | "withdrawn" | "cannot_reask" | "closed_by_staff";
+            venueNotice?: "yes" | "no" | "expired" | "not_sent" | "withdrawn" | "cannot_reask" | "closed_by_staff" | "not_asked";
             eventRemoved?: boolean;
             /** @enum {string} */
             reason?: "host" | "person_in_photo" | "moderator";

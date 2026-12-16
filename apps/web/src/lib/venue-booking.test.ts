@@ -64,6 +64,8 @@ describe('venueBookingLine', () => {
     expect(line({ status: 'cancelled', endedReason: 'host_withdrew' })).toBe(
       'venueBooking.hostWithdrew',
     );
+    expect(line({ status: 'cancelled', endedReason: 'not_asked' })).toBe('venueBooking.notAsked');
+    expect(line({ status: 'cancelled', endedReason: 'date_moved' })).toBe('venueBooking.dateMoved');
     expect(line({ status: 'cancelled', endedReason: 'changed_too_late' })).toBe(
       'venueBooking.changedTooLate',
     );

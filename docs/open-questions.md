@@ -205,6 +205,15 @@ Defaults taken in PR #96.
 - [ ] OQ-29: For a paid event the venue page says "If it doesn't, we'll email you that it's off" instead of the go/no-go time, because the link view has no go/no-go time. Add it to the view?
 - [ ] OQ-30: A venue that said no can't change to yes from its link (the API answers 409), and the answer link can't withdraw a yes; only the withdraw link in the follow-up email can. Should "change my answer" be possible before the deadline?
 
+## From the venue requests bug-fix lane (2026-12-16, ADR 0049)
+
+Defaults taken in PR #122; each is open to change.
+
+- [ ] OQ-32: **The start is the line.** A booking whose event has started is in the past and stands as it is: withdrawing, suspending the vendor, "We're not this venue", staff closing it and the host's events end nothing and send nothing to the venue or the host. Such a booking no longer blocks moving its venue to another vendor. There is no "completed" status; the booking stays `held` or `confirmed`. Keep the start (rather than the end) as the line?
+- [ ] OQ-33: **Two quiet endings for a past booking.** A started event moved to a later date ends its booking as `date_moved` (the host's page says it was for the earlier date), so the host can change place and ask again. A no-go decided after the start ends a held booking as `not_happening`. Neither sends anything to the venue or the host. Right, or should the venue hear about the new date?
+- [ ] OQ-34: **A refused re-ask or queued send.** When an edit needs a new ask, or a queued request is about to go out, and the vendor is paused, the host is muted, the address is unusable or it is a host's own address, the booking ends as `not_asked`. The venue is sent nothing. The host gets "Your request to {venue} for {title} can't go ahead through Outpost. You can pick another place.", with no reason (so a mute is not revealed) and no "contact them". Running out of time or of revisions still ends as `changed_too_late`, with the "lapsed" email to the venue and "there isn't time" to the host. Is the neutral line enough for the host?
+- [ ] OQ-35: **Venue page details.** The venue's link page shows no event details while its vendor is paused or suspended, or once the link went to an address staff have since replaced (the new `moved` state). Withdrawing still works for a paused vendor's agreed bookings. Keep?
+
 ## From the API fields for clients PR (2026-12-16)
 
 Defaults taken, to confirm:

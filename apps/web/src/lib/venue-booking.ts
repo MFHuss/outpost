@@ -46,6 +46,8 @@ export function venueBookingLine(b: VenueBooking, timeZone: string): Line {
     case 'cancelled':
       if (b.endedReason === 'host_withdrew') return { key: 'venueBooking.hostWithdrew' };
       if (b.endedReason === 'changed_too_late') return { key: 'venueBooking.changedTooLate' };
+      if (b.endedReason === 'not_asked') return { key: 'venueBooking.notAsked' };
+      if (b.endedReason === 'date_moved') return { key: 'venueBooking.dateMoved' };
       return { key: 'venueBooking.closed' };
   }
 }
