@@ -456,6 +456,23 @@
         "subject": "Your card was charged: {{title}}",
         "body": "Your card was charged {{amount}} for {{title}}. The charge went through late, after the event."
       },
+      "notChargedAfter": {
+        "subject": "Your payment didn't go through: {{title}}",
+        "body": "Your payment of {{amount}} for {{title}} didn't go through, and the event is over now. You weren't charged."
+      },
+      "declinedReleased": {
+        "subject": "Your spot was released: {{title}}",
+        "body": "Your payment for {{title}} didn't go through, so your spot was released. You weren't charged."
+      },
+      "refundReturned": {
+        "subject": "Your refund didn't go through: {{title}}",
+        "body": "The refund for {{title}} didn't go through, so the money hasn't reached you. We'll contact you about getting it to you another way."
+      },
+      "waitlistLapsed": {
+        "subject": "Your offer ran out: {{title}}",
+        "body": "The offer of a spot at {{title}} ran out, so you're off the waitlist."
+      },
+      "removedTitle": "an event that was removed",
       "notHappening": {
         "subject": "Not happening: {{title}}",
         "body": "Not enough people joined {{title}} this time. Nobody was charged, and the hold on your card is released."
@@ -677,11 +694,14 @@
     "paymentHoldFailed": "Your card didn't go through for {{title}}. Update it to keep your spot.",
     "paymentSpotReleased": "Your spot at {{title}} was released. Nothing was charged.",
     "paymentHappening": "{{title}} is happening. Your card was charged.",
+    "paymentChargedLate": "Your card was charged for {{title}}, after the event.",
+    "paymentNotCharged": "Your payment for {{title}} didn't go through. You weren't charged.",
+    "paymentRefundReturned": "Your refund for {{title}} didn't go through. We'll contact you about it.",
     "paymentNotHappening": "{{title}} isn't happening. Nobody was charged.",
     "paymentHostShortfall": "A card couldn't be charged for {{title}}, so that spot isn't part of your payout.",
     "paymentRefunded": "Your refund for {{title}} is on its way.",
     "waitlistOffer": "A spot opened at {{title}}. It's yours for 2 hours.",
-    "waitlistOfferExpired": "The spot at {{title}} went to the next person on the waitlist."
+    "waitlistOfferExpired": "Your offer of a spot at {{title}} ran out."
   },
   "you": {
     "title": "You",

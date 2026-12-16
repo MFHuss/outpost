@@ -275,6 +275,22 @@ locals {
       message     = "Refund failed"
       description = "The provider reported a refund as failed or cancelled."
     }
+    refund-returned = {
+      message     = "payment_refund_returned"
+      description = "A refund reported as succeeded was returned by the bank; the person is owed it again."
+    }
+    refund-succeeded-after-failure = {
+      message     = "payment_refund_succeeded_after_failure"
+      description = "A refund recorded as failed later succeeded at the provider; it may have been paid twice."
+    }
+    payout-withheld = {
+      message     = "payout_withheld_for_refunds"
+      description = "A final payout held back money for refunds that are still owed."
+    }
+    cancel-given-up = {
+      message     = "payment_cancel_given_up"
+      description = "Cancelling a payment at the provider was refused too many times, so the app stopped trying."
+    }
   }
 
   # The payments code runs in both containers (webhooks in the API, jobs in

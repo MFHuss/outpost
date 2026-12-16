@@ -31,9 +31,12 @@ const KINDS = [
   'payment_hold_failed',
   'payment_spot_released',
   'payment_happening',
+  'payment_charged_late',
+  'payment_not_charged',
   'payment_not_happening',
   'payment_host_shortfall',
   'payment_refunded',
+  'payment_refund_returned',
   'waitlist_offer',
   'waitlist_offer_expired',
 ] as const satisfies readonly NotificationKind[];

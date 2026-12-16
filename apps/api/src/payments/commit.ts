@@ -97,7 +97,7 @@ export class PaidCommit {
       if (existing?.status === 'waitlisted') {
         await tx.participation.update({
           where: { id: existing.id },
-          data: { paymentMethodId: card.id },
+          data: { paymentMethodId: card.id, attendanceVisibility: ctx.attendanceVisibility },
         });
       } else {
         await this.waitlist.add(tx, {
@@ -127,6 +127,9 @@ export class PaidCommit {
       holdFixBy: null,
       waitlistPosition: null,
       offerExpiresAt: null,
+      // Already the stricter of the old row's and the settings' value
+      // (stricterVisibility, in the join): coming back keeps "go quietly" (B059).
+      attendanceVisibility: ctx.attendanceVisibility,
     };
     const p = await tx.participation.upsert({
       where: { eventId_userId: { eventId: event.id, userId: user.id } },
@@ -134,7 +137,6 @@ export class PaidCommit {
       create: {
         eventId: event.id,
         userId: user.id,
-        attendanceVisibility: ctx.attendanceVisibility,
         invitedByUserId: ctx.invitedByUserId,
         ...fields,
       },

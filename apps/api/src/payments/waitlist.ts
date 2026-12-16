@@ -25,7 +25,9 @@ export class Waitlist {
     private readonly engine: PaymentEngine,
     private readonly jobs: PaymentJobs,
   ) {
-    engine.onSpotOpened((tx, eventId) => this.spotOpened(tx, eventId));
+    engine.onSpotOpened(async (tx, eventId) => {
+      await this.spotOpened(tx, eventId);
+    });
   }
 
   /** Offers still open, which hold a spot each. */
@@ -68,6 +70,9 @@ export class Waitlist {
       amountCents: data.amountCents,
       paymentMethodId: data.paymentMethodId,
       cancelledAt: null,
+      // The caller's value is already the stricter of the old row's and the
+      // settings' (stricterVisibility): coming back keeps "go quietly" (B059).
+      attendanceVisibility: data.attendanceVisibility,
     };
     // `paymentState` is left alone: waiting has no money of its own, and someone
     // who left a spot they paid for may still have a refund on its way. Taking an
@@ -78,7 +83,6 @@ export class Waitlist {
       create: {
         eventId: data.eventId,
         userId: data.userId,
-        attendanceVisibility: data.attendanceVisibility,
         invitedByUserId: data.invitedByUserId,
         ...fields,
       },
@@ -108,18 +112,19 @@ export class Waitlist {
   /**
    * Offers free spots to the next people in line. Free = capacity minus spots
    * taken minus offers still open, so calling this twice offers nothing twice.
+   * Returns how many people were offered a spot.
    */
-  async spotOpened(tx: Tx, eventId: string) {
+  async spotOpened(tx: Tx, eventId: string): Promise<number> {
     const [event] = await tx.$queryRaw<
       { status: string; starts_at: Date; committed_count: number; max_spots: number }[]
     >`SELECT status, starts_at, committed_count, max_spots FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
-    if (!event || !['open', 'confirmed'].includes(event.status)) return;
+    if (!event || !['open', 'confirmed'].includes(event.status)) return 0;
     const now = Date.now();
     const expires = Math.min(now + OFFER_MS, event.starts_at.getTime() - OFFER_CUTOFF_MS);
-    if (expires - now < MIN_OFFER_MS) return;
+    if (expires - now < MIN_OFFER_MS) return 0;
 
     const free = event.max_spots - event.committed_count - (await this.openOffers(tx, eventId));
-    if (free <= 0) return;
+    if (free <= 0) return 0;
     const next = await tx.participation.findMany({
       // Someone suspended could neither take the offer nor be told of it.
       where: { eventId, status: 'waitlisted', offerExpiresAt: null, user: { status: 'active' } },
@@ -135,6 +140,7 @@ export class Waitlist {
       });
       await this.engine.notice(tx, p.id, 'waitlist_offer');
     }
+    return next.length;
   }
 
   /**
@@ -186,10 +192,16 @@ export class Waitlist {
         where: { id: fresh.id },
         data: { status: 'cancelled', cancelledAt: new Date(), waitlistPosition: null },
       });
-      // "The spot went to the next person" would not be true of an event that is off or over.
+      // An event that is off or over has told everyone waiting already.
       if (!['open', 'confirmed'].includes(event?.status ?? '')) return;
-      await this.engine.notice(tx, fresh.id, 'waitlist_offer_expired');
-      await this.spotOpened(tx, fresh.eventId);
+      // "We offered the spot to the next person" only when someone was offered
+      // it: nobody may be waiting, or it may be too close to the start.
+      const offered = await this.spotOpened(tx, fresh.eventId);
+      await this.engine.notice(
+        tx,
+        fresh.id,
+        offered > 0 ? 'waitlist_offer_expired' : 'waitlist_offer_lapsed',
+      );
     });
   }
 }

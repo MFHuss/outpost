@@ -510,15 +510,33 @@ export class Refunds {
         if (providerRefundId !== refund.providerRefundId) {
           await tx.refund.update({ where: { id: refund.id }, data: { providerRefundId } });
         }
+        const settled = async () =>
+          (await tx.ledgerTransaction.count({
+            where: { idempotencyKey: settledKey(refund.id) },
+          })) > 0;
         if (
           refund.status === 'succeeded' &&
           (result.status === 'failed' || result.status === 'canceled') &&
           // Staff settled it since: this is the old failure reported again.
-          !(await tx.ledgerTransaction.count({
-            where: { idempotencyKey: settledKey(refund.id) },
-          }))
+          !(await settled())
         ) {
           await this.cameBack(tx, { ...refund, providerRefundId });
+        }
+        // `failed` is final, so a late success changes nothing here. But the
+        // money did reach the person, and if staff also settled it by hand they
+        // were paid twice; otherwise a person following up the failure would
+        // pay it again. Only the nightly reconciliation would show it, so a
+        // person is told now.
+        if (refund.status === 'failed' && result.status === 'succeeded') {
+          this.logger.error(
+            {
+              refundId: refund.id,
+              paymentId: refund.paymentId,
+              amountCents: refund.amountCents,
+              settledByHand: await settled(),
+            },
+            'payment_refund_succeeded_after_failure',
+          );
         }
         return;
       }
@@ -530,8 +548,10 @@ export class Refunds {
             : 'pending';
       await tx.refund.update({ where: { id: refund.id }, data: { status, providerRefundId } });
       if (status === 'failed') {
-        // Rare for cards (an expired or closed account): a person follows up (runbook).
+        // Rare for cards (an expired or closed account): a person follows up
+        // (runbook), and the attendee is told it did not go through.
         this.logger.error({ refundId }, 'Refund failed');
+        await this.engine.notice(tx, refund.payment.participationId, 'refund_returned');
         return;
       }
       if (status !== 'succeeded') return;
@@ -581,5 +601,7 @@ export class Refunds {
       { refundId: refund.id, paymentId: refund.paymentId, amountCents: refund.amountCents },
       'payment_refund_returned',
     );
+    // They were told "Refunded": that is no longer true.
+    await this.engine.notice(tx, refund.payment.participationId, 'refund_returned');
   }
 }

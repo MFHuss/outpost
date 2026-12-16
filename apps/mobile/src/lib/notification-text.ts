@@ -47,6 +47,12 @@ export function notificationText(n: Notification): string {
       return t('inbox.paymentSpotReleased', { title });
     case 'payment_happening':
       return t('inbox.paymentHappening', { title });
+    case 'payment_charged_late':
+      return t('inbox.paymentChargedLate', { title });
+    case 'payment_not_charged':
+      return t('inbox.paymentNotCharged', { title });
+    case 'payment_refund_returned':
+      return t('inbox.paymentRefundReturned', { title });
     case 'payment_not_happening':
       return t('inbox.paymentNotHappening', { title });
     case 'payment_host_shortfall':
