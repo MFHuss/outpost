@@ -554,12 +554,15 @@ export class EventsService {
       include: { ...summaryInclude, series: { select: { rrule: true } } },
     });
     if (!event) throw new NotFoundException({ code: 'event_not_found' });
+    // Moderators and admins (admins can do anything a moderator can).
+    let staffCheck: Promise<boolean> | undefined;
+    const staff = () =>
+      (staffCheck ??= user
+        ? this.prisma.userRole.count({ where: { userId: user.id } }).then((n) => n > 0)
+        : Promise.resolve(false));
     // Removed by a moderator (ADR 0056): gone for everyone, its host included; staff
     // still see it, as the evidence behind the report.
-    if (
-      event.removedAt &&
-      !(user && (await this.prisma.userRole.count({ where: { userId: user.id } })))
-    ) {
+    if (event.removedAt && !(await staff())) {
       throw new NotFoundException({ code: 'event_not_found' });
     }
 
@@ -582,8 +585,15 @@ export class EventsService {
       hasInviteToken: !!invite && invite === event.inviteLinkToken,
       hasOpenInvite: async () => !!user && (await hasOpenInvite(this.prisma, id, user.id)),
     });
-    if (!visible) throw new NotFoundException({ code: 'event_not_found' });
-    const joinNeedsInvite = visible === 'payment_history';
+    // Staff read a reported or removed event as evidence (ADR 0056), even where
+    // the rule above shuts them out (an invite-only event, a host who blocked
+    // them). Read only: it gives them no place on the list, so the address and
+    // the chat link stay as hidden as for anyone else, and joining needs the
+    // link or an invite, as join() checks.
+    const evidence =
+      !visible && (await staff()) && (!!event.removedAt || (await this.isReported(id)));
+    if (!visible && !evidence) throw new NotFoundException({ code: 'event_not_found' });
+    const joinNeedsInvite = visible === 'payment_history' || evidence;
 
     const [summary, going, pendingRequests] = await Promise.all([
       this.views.summary(event, user),
@@ -640,6 +650,11 @@ export class EventsService {
           ? event.chatLink
           : null,
     };
+  }
+
+  /** Someone has reported this event, open or already ruled on (detailById, staff). */
+  private async isReported(eventId: string): Promise<boolean> {
+    return (await this.prisma.report.count({ where: { targetType: 'event', targetId: eventId } })) > 0;
   }
 
   /**
