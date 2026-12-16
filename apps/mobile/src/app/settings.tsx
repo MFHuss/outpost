@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { t, type MessageKey } from '@outpost/i18n';
 import { Button } from '@/components/button';
@@ -8,13 +8,9 @@ import { Screen } from '@/components/screen';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { ToggleRow } from '@/components/toggle-row';
-import { signOut } from '@/lib/auth';
-import {
-  permissionState,
-  requestAndRegister,
-  unregisterThisDevice,
-  type PermissionState,
-} from '@/lib/push';
+import { sessionRevocation, signOut, signOutWithPushCheck } from '@/lib/auth';
+import type { Revocation } from '@/lib/oidc';
+import { permissionState, requestAndRegister, type PermissionState } from '@/lib/push';
 import { PrivacyCards } from '@/components/privacy-cards';
 import { useMe, useSetEmailPref, useSettings } from '@/lib/queries';
 import { colors, handRadius, shadows, space } from '@/lib/theme';
@@ -40,6 +36,7 @@ export default function Settings() {
   const [push, setPush] = useState<PermissionState | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [pushFailed, setPushFailed] = useState(false);
+  const revoke = useRef<Revocation | null>(null);
 
   // Re-check when coming back from the phone's settings app.
   useFocusEffect(
@@ -119,14 +116,12 @@ export default function Settings() {
           loading={signingOut}
           onPress={async () => {
             setSigningOut(true);
-            // Offer a retry while the session still exists. A refusal (a suspended
-            // account) is not a failure to retry: carry on.
-            if ((await unregisterThisDevice()) === 'failed') {
+            // Captured before the unregister: a 401 there clears the session.
+            revoke.current ??= sessionRevocation();
+            if ((await signOutWithPushCheck(qc, revoke.current)) === 'pushFailed') {
               setPushFailed(true);
               setSigningOut(false);
-              return;
             }
-            await signOut(qc, { skipPush: true });
           }}
         />
         {pushFailed && (
@@ -136,7 +131,7 @@ export default function Settings() {
             disabled={signingOut}
             onPress={async () => {
               setSigningOut(true);
-              await signOut(qc, { skipPush: true });
+              await signOut(qc, { skipPush: true, revoke: revoke.current ?? sessionRevocation() });
             }}
           />
         )}

@@ -104,11 +104,12 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
 /** Screen 9.8. Stops this phone's pushes, revokes the refresh token, clears local state. */
 export async function signOut(
   queryClient: QueryClient,
-  options: { skipPush?: boolean } = {},
+  options: { skipPush?: boolean; revoke?: Revocation | null } = {},
 ): Promise<void> {
   // Read the session first: a 401 during the push unregister clears it, and the refresh
-  // token must still be revoked and the managed login ended after that.
-  const revoke = sessionRevocation();
+  // token must still be revoked and the managed login ended after that. A caller that
+  // unregistered push itself passes what it captured before doing so.
+  const revoke = options.revoke !== undefined ? options.revoke : sessionRevocation();
   // A refused unregister (a suspended account) must never stop the sign-out.
   if (!options.skipPush) await unregisterThisDevice().catch(() => {});
   if (revoke) {
@@ -121,6 +122,21 @@ export async function signOut(
   }
   await clearSession();
   queryClient.clear();
+}
+
+/**
+ * Settings' sign-out (screen 9.8): unregisters push first so a network failure can be
+ * offered as a retry while the session still exists. A refusal (a suspended account,
+ * or a 401 that has already cleared the session) is not a failure to retry. `revoke` is
+ * captured before the unregister, so a 401 there cannot skip the revoke and /logout.
+ */
+export async function signOutWithPushCheck(
+  queryClient: QueryClient,
+  revoke: Revocation | null = sessionRevocation(),
+): Promise<'pushFailed' | 'signedOut'> {
+  if ((await unregisterThisDevice()) === 'failed') return 'pushFailed';
+  await signOut(queryClient, { skipPush: true, revoke });
+  return 'signedOut';
 }
 
 /** What to revoke for the current session, captured before anything can clear it. */
