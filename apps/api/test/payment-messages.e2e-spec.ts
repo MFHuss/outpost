@@ -400,6 +400,9 @@ describe('Payment messages (e2e)', () => {
         expect((await part(event.id, people[1]!.id)).offerExpiresAt).not.toBeNull();
       });
 
+      // A direct join is put on the waitlist first (the offer still held the
+      // spot), so it is always someone else waiting.
+      if (ending === 'join') continue;
       it(`with nobody else waiting (${ending}): it does not say the spot went to anyone`, async () => {
         const { people, first } = await offered(`Gil ${ending}`, 1, ending);
         expect(await notices(first.id)).toEqual(['waitlist_offer', 'waitlist_offer_lapsed']);
@@ -407,6 +410,16 @@ describe('Payment messages (e2e)', () => {
         expect(mail.text).not.toContain('next person');
       });
     }
+
+    it('a direct join with nobody else waiting: the joiner is offered the spot, so "the next person" is true', async () => {
+      const { event, first } = await offered('Gil join', 1, 'join');
+      expect(await notices(first.id)).toEqual(['waitlist_offer', 'waitlist_offer_expired']);
+      const joiner = await h.prisma.participation.findFirstOrThrow({
+        where: { eventId: event.id, userId: { not: first.userId }, status: 'waitlisted' },
+      });
+      expect(joiner).toMatchObject({ status: 'waitlisted' });
+      expect(joiner.offerExpiresAt).not.toBeNull();
+    });
   });
 
   // Point 4
