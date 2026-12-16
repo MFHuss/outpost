@@ -9,6 +9,7 @@ import { REMOVED_IDENTITY_RETENTION_DAYS } from '../identity/removed-identity.js
 import { MediaPurgeQueue, UNUSED_PHOTO_GRACE_MS } from '../media/purge.js';
 import { MEDIA_STORAGE, MediaStorage } from '../media/storage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { sweepDeletedRecaps } from '../recaps/recap-moderation.js';
 import { VendorSweeper } from '../vendors/vendor-sweeper.js';
 import { MAX_ATTEMPTS } from './outbox-relay.js';
 
@@ -25,7 +26,8 @@ const MEDIA_PAGES = 20;
  * payloads such as Cognito usernames (security review WRK-14). Each run logs how
  * many failed rows there are (`failedOutbox`), for an alarm on the log.
  * Photos still `pending` after a day are rejected (security review WRK-8).
- * Approved photos that nothing shows, uploaded over a day ago, are purged.
+ * Approved photos that nothing shows, uploaded over a day ago, are purged, and
+ * the files of recap photos their uploader deleted once no report waits on them.
  * Webhook rows never processed after 90 days are counted (`staleWebhooks`)
  * like the failed outbox rows. How long processed webhook rows are kept is
  * still open (open-questions.md), so none are deleted yet.
@@ -75,6 +77,14 @@ export class Housekeeping {
     for (const { mediaId, error } of unused?.failed ?? []) {
       this.logger.warn({ err: error, mediaId }, 'Could not purge an unused photo');
     }
+    // Recap photos their uploader deleted, once no report waits on them, whose
+    // purge was skipped while another request held the row (ADR 0050). Not by age.
+    const deletedRecaps = await step('deletedRecaps', () =>
+      sweepDeletedRecaps(this.prisma, this.mediaPurge, { batch: MEDIA_BATCH, pages: MEDIA_PAGES }),
+    );
+    for (const { recapId, error } of deletedRecaps?.failed ?? []) {
+      this.logger.warn({ err: error, recapId }, 'Could not purge a deleted recap photo');
+    }
     await step('vendors', () => this.vendorSweeper.run(now));
     const exports = await step('exports', () => this.sweepExports(now));
     // Repeating events that fell behind get their next dates (D005).
@@ -91,6 +101,8 @@ export class Housekeeping {
         stuckMedia: stuck ?? undefined,
         unusedMedia: unused?.purged,
         unusedMediaErrors: unused?.failed.length,
+        deletedRecaps: deletedRecaps?.purged,
+        deletedRecapErrors: deletedRecaps?.failed.length,
         seriesBehind: series?.series,
         seriesDates: series?.created,
         failedSweeps,

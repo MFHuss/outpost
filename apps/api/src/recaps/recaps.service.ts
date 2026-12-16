@@ -221,7 +221,8 @@ export class RecapsService {
    * The uploader deletes their photo; a host or co-host removes it. Anyone else
    * gets a 404. The uploader's photo is purged, file and row, unless an open
    * report still waits on it: then the deletion is recorded and the file kept
-   * until no report waits on it (moderation purges it then), also when someone
+   * until no report waits on it (moderation purges it then, or housekeeping), also
+   * when someone
    * else took it down first. A host's removal keeps the file, tells the uploader,
    * and is audited.
    */
@@ -240,12 +241,16 @@ export class RecapsService {
       const r = await this.lockRecap(tx, recapId);
       if (!r) return;
       if (mine) {
+        // Deleted already, kept only for a report: a repeat changes nothing and
+        // queues nothing. Its files go once no report waits on it (moderation, or
+        // housekeeping's `sweepDeletedRecaps`).
+        if (r.uploaderDeletedAt) return;
         // Counts even when someone else took it down first (E002): that removal's
         // reason stays, and the deletion is recorded, so staff can't restore it.
         // Kept whole while a report waits on it; then purged, or only its files
         // if others took it down (the row still counts against her limit).
         const awaiting = await awaitingStaff(tx, r.id, true);
-        if ((awaiting || r.removedAt) && !r.uploaderDeletedAt) {
+        if (awaiting || r.removedAt) {
           const now = new Date();
           await tx.recap.update({
             where: { id: r.id },
@@ -259,9 +264,11 @@ export class RecapsService {
         }
         if (!awaiting) {
           await purgeForUploader(tx, this.mediaPurge, {
+            id: r.id,
             mediaId: r.mediaId,
             mime: r.media.mime,
             removedReason: r.removedReason,
+            filesPurgedAt: r.filesPurgedAt,
           });
         }
         reason = 'uploader';

@@ -2349,6 +2349,11 @@ export interface components {
             paymentState?: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed";
             /** @description The card needs 3-D Secure; finish it, then refresh the payment. */
             action?: components["schemas"]["PaymentActionDto"];
+            /**
+             * Format: date-time
+             * @description Paid events, `waitlisted` only: a spot was offered to this person in the same request, and is theirs to take until then (screen 4.8). Nothing was charged.
+             */
+            offerExpiresAt?: string;
         };
         JoinEventDto: {
             note?: string;
@@ -2801,7 +2806,7 @@ export interface components {
             /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
             uploader?: components["schemas"]["PersonDto"] | null;
             mine: boolean;
-            /** @description The uploader can delete it; a host or co-host can remove it. */
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
             canRemove: boolean;
             /**
              * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
@@ -2872,7 +2877,7 @@ export interface components {
             /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
             uploader?: components["schemas"]["PersonDto"] | null;
             mine: boolean;
-            /** @description The uploader can delete it; a host or co-host can remove it. */
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
             canRemove: boolean;
             /**
              * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
@@ -2919,7 +2924,7 @@ export interface components {
             /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
             uploader?: components["schemas"]["PersonDto"] | null;
             mine: boolean;
-            /** @description The uploader can delete it; a host or co-host can remove it. */
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
             canRemove: boolean;
             /**
              * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.

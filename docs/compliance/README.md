@@ -16,7 +16,7 @@ Outpost is being built so that it can pass a SOC 2 examination and meet its duti
 | [policies/](policies/README.md) | The policy set, each with an owner and a review date |
 | [vendor-register.md](vendor-register.md) | Vendors that store or process Outpost data, what they get, where, and their assurance reports |
 | [risk-register.md](risk-register.md) | The current risk assessment |
-| [runbooks/](runbooks/) | Step-by-step procedures: [breach notification](runbooks/breach-notification.md), [quarterly access review](runbooks/access-review.md), [restore drill](runbooks/restore-drill.md) |
+| [runbooks/](runbooks/) | Step-by-step procedures: [breach notification](runbooks/breach-notification.md), [quarterly access review](runbooks/access-review.md), [restore drill](runbooks/restore-drill.md), [putting messages back from a dead-letter queue](runbooks/dlq-redrive.md) |
 
 ## Scope
 

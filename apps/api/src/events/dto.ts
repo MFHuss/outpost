@@ -491,6 +491,13 @@ export class ParticipationResultDto {
     description: 'The card needs 3-D Secure; finish it, then refresh the payment.',
   })
   action?: PaymentActionDto;
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    description:
+      'Paid events, `waitlisted` only: a spot was offered to this person in the same request, and is theirs to take until then (screen 4.8). Nothing was charged.',
+  })
+  offerExpiresAt?: Date;
 }
 
 export class SeriesDto {

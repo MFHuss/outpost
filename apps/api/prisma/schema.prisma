@@ -934,6 +934,10 @@ model Recap {
   /// The uploader deleted it, even after someone else took it down (that reason
   /// stays). Never restored; purged once no open report waits on it.
   uploaderDeletedAt DateTime?           @map("uploader_deleted_at") @db.Timestamptz(6)
+  /// The files of a photo the uploader deleted were queued for deletion, the row
+  /// kept because someone else took it down first (it still counts against her
+  /// limit). Empty until then: housekeeping finds the rest (ADR 0050).
+  filesPurgedAt     DateTime?           @map("files_purged_at") @db.Timestamptz(6)
   createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 

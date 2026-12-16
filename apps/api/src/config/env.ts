@@ -1,3 +1,4 @@
+import { SERVICE_FEE_BPS_MAX } from '@outpost/validation';
 import { z } from 'zod';
 
 const optional = z
@@ -184,7 +185,7 @@ const schema = z
     /** Signs the fake provider's webhooks, so they go through the same check. Local only. */
     FAKE_WEBHOOK_SECRET: z.string().default('whsec_fake_local_only_0123456789abcdef'),
     /** Outpost's service fee, added on top of the host's price (basis points). A placeholder. */
-    PAYMENTS_SERVICE_FEE_BPS: z.coerce.number().int().min(0).max(5000).default(1000),
+    PAYMENTS_SERVICE_FEE_BPS: z.coerce.number().int().min(0).max(SERVICE_FEE_BPS_MAX).default(1000),
     /** Early payout (ADR 0014): share of the host's amount, in basis points. */
     PAYOUT_EARLY_SHARE_BPS: z.coerce.number().int().min(0).max(10000).default(5000),
     /** Early payout cap per event, in cents. */
