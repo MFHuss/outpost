@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
+import type { Prisma } from '../generated/prisma/client.js';
 import { exportAudit } from '../data-rights/data-export.service.js';
 import { EXPORT_BUILD_STALE_MS, EXPORT_PURGE_RETRY_MS } from '../data-rights/export-state.js';
 import { EXPORT_STORAGE, type ExportStorage } from '../data-rights/export-storage.js';
@@ -160,33 +161,52 @@ export class Housekeeping {
     const ago = (days: number) => new Date(now.getTime() - days * DAY);
     const media = { count: 0 };
     let after: string | undefined;
+    const staleMedia: Prisma.MediaWhereInput = {
+      OR: [
+        { moderationStatus: 'awaiting_upload', createdAt: { lt: ago(1) } },
+        { moderationStatus: 'rejected', updatedAt: { lt: ago(30) } },
+        // A recap photo uploaded but never added to an event (ADR 0050), like
+        // an abandoned upload. Nothing else ever shows or deletes it.
+        { purpose: 'recap', recap: { is: null }, createdAt: { lt: ago(1) } },
+      ],
+    };
     for (let page = 0; page < MEDIA_PAGES; page++) {
       const stale = await this.prisma.media.findMany({
-        where: {
-          OR: [
-            { moderationStatus: 'awaiting_upload', createdAt: { lt: ago(1) } },
-            { moderationStatus: 'rejected', updatedAt: { lt: ago(30) } },
-          ],
-          ...(after && { id: { gt: after } }),
-        },
+        where: { ...staleMedia, ...(after && { id: { gt: after } }) },
         orderBy: { id: 'asc' },
         take: MEDIA_BATCH,
       });
-      const swept: string[] = [];
       for (const m of stale) {
         try {
-          // A photo rejected after it was published (moderation stopped between the
-          // two, then gave up) has a public copy too; nothing else would delete it.
+          if (m.purpose === 'recap') {
+            // A recap upload can still be added to an event, so it goes under its
+            // row lock, read again: adding a photo takes the same lock
+            // (RecapsService.add), and an upload attached since the list was read
+            // is kept, and its recap with it. No storage call under the lock: the
+            // row goes with a queued purge in the same transaction, and the worker
+            // deletes the files (`platform.media_purge`, retried until done).
+            media.count += await this.prisma.$transaction(async (tx) => {
+              await tx.$queryRaw`SELECT id FROM media WHERE id = ${m.id}::uuid FOR UPDATE`;
+              return this.mediaPurge.purge(tx, { id: m.id, ...staleMedia });
+            });
+            continue;
+          }
+          // Covers and avatars are never attached after they fail or go unused:
+          // files first, then the row, so a failed delete keeps the row that knows
+          // about them (B135). A photo rejected after it was published (moderation
+          // stopped between the two, then gave up) has a public copy too; nothing
+          // else would delete it.
           if (m.moderationStatus === 'rejected') await this.storage.deletePublic(m.id, m.mime);
           await this.storage.discardUpload(m.id);
-          swept.push(m.id);
+          media.count += (
+            await this.prisma.media.deleteMany({ where: { id: m.id, ...staleMedia } })
+          ).count;
         } catch (error) {
           // The row stays, so the next run tries again: without it, nothing would
           // know the files are there.
           this.logger.warn({ err: error, mediaId: m.id }, 'Could not delete upload');
         }
       }
-      media.count += (await this.prisma.media.deleteMany({ where: { id: { in: swept } } })).count;
       if (stale.length < MEDIA_BATCH) break;
       after = stale.at(-1)!.id;
     }

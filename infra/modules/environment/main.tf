@@ -410,6 +410,14 @@ data "aws_iam_policy_document" "api" {
     resources = [module.media.bucket_arn]
   }
 
+  # Event recap photos (ADR 0050): the API only presigns short GET links for
+  # people allowed to see a photo. No write, no delete: the worker does those.
+  statement {
+    sid       = "RecapPhotoLinks"
+    actions   = ["s3:GetObject"]
+    resources = [module.media.recaps_objects_arn]
+  }
+
   # Data export downloads: the API only presigns a short GET link, so it can
   # read copies and nothing else (no write, no delete, no listing). The worker
   # builds and deletes them. Both exist only while the feature is on.
@@ -515,6 +523,14 @@ data "aws_iam_policy_document" "worker" {
     sid       = "MediaPublish"
     actions   = ["s3:PutObject", "s3:DeleteObject"]
     resources = [module.media.public_objects_arn]
+  }
+
+  # Event recap photos (ADR 0050): write an approved photo, and delete it on a
+  # purge, a rejection or housekeeping. No read: only the API hands links out.
+  statement {
+    sid       = "RecapPhotoFiles"
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = [module.media.recaps_objects_arn]
   }
 
   # Data export files: write a copy, and delete it when it expires, is deleted

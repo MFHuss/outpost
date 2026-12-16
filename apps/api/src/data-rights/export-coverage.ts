@@ -236,6 +236,8 @@ export const EXPORT_COVERAGE: {
         cover_media_id: as('events.hosted', 'photo link'),
         invite_link_token: { withheld: 'an invite link; could be misused' },
         chat_link_set_by_user_id: as('events.hosted', 'set by you, yes or no'),
+        photos_allowed: as('events.hosted', 'recap photos on, off or the default'),
+        photos_blocked_at: { withheld: "a moderator's decision on the event" },
         ...into('events.hosted', [
           'slug',
           'title',
@@ -452,6 +454,27 @@ export const EXPORT_COVERAGE: {
         ...into('reportsFiled', ['target_type', 'reason', 'details', 'created_at']),
       },
     },
+    recaps: {
+      owner: 'uploader_id = $1',
+      columns: {
+        id: internal,
+        uploader_id: internal,
+        event_id: as('recaps', 'event title'),
+        media_id: as('recaps', 'the file, listed under photos'),
+        held_at: { withheld: "a moderator's review; the outcome is not shown" },
+        reviewed_at: { withheld: "a moderator's review; the outcome is not shown" },
+        removed_by_user_id: { withheld: 'which host or moderator; the reason is listed' },
+        ...into('recaps', ['audience', 'removed_at', 'removed_reason', 'created_at', 'updated_at']),
+      },
+    },
+    recap_takedowns: {
+      owner: 'user_id = $1',
+      columns: {
+        user_id: internal,
+        recap_id: as('recapTakedowns', 'event title'),
+        ...into('recapTakedowns', ['result', 'created_at']),
+      },
+    },
     moderation_actions: {
       owner: "target_type = 'user' AND target_id = $1 AND action <> 'dismiss'",
       columns: {
@@ -661,6 +684,10 @@ export const EXPORT_COVERAGE: {
       'id booking_id revision purpose token_hash contact_hash expires_at used_at revoked_at flagged_kinds created_at',
     ),
     vendor_emails: whole('a log of emails sent to a venue', 'id booking_id revision kind sent_at'),
+    recap_report_photos: whole(
+      "which photos a staff review of instant take-downs covers, and our team's progress on it; the review is listed under reports you made",
+      'report_id recap_id handled_at created_at',
+    ),
     removed_identities: whole(
       'only a hash of a removed sign-in, kept to refuse old tokens',
       'sub_hash removed_at',

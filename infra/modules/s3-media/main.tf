@@ -4,6 +4,8 @@
 # Object layout (set by the app):
 #   uploads/<id>          what the browser uploads; waits for moderation, never served
 #   public/<id>.<ext>     copied here by the worker once moderation approves it
+#   recaps/<id>.<ext>     event recap photos once approved (ADR 0050): never served;
+#                         the API hands out short presigned GET links
 #
 # CloudFront serves only the public prefix: its origin path is /public and the
 # bucket policy lets it read nothing else. Do not store private documents here;

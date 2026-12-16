@@ -70,6 +70,7 @@ jobs:
             modules/github-oidc,
             modules/map-tiles,
             modules/s3-exports,
+            modules/s3-media,
             modules/scheduler,
           ]
     steps:

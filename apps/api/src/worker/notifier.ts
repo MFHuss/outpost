@@ -13,8 +13,10 @@ import {
   NotificationsService,
   type NotificationKind,
 } from '../notifications/notifications.service.js';
-import type { VenueHostNotice } from '../outbox/messages.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import type { RecapRemovedNotice, VenueHostNotice } from '../outbox/messages.js';
+import { RecapAccess } from '../recaps/recap-access.js';
+import { recapState } from '../recaps/recap-policy.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { PrivatePlaces } from '../events/private-place.js';
 import {
   canSeeAddress,
@@ -64,6 +66,7 @@ export class Notifier {
     @Inject(ENV) private readonly env: Env,
     @Inject(PUSH_SENDER) private readonly push: PushSender,
     private readonly privatePlaces: PrivatePlaces,
+    private readonly recaps: RecapAccess,
   ) {}
 
   /**
@@ -258,9 +261,20 @@ export class Notifier {
       when?: '24h' | '2h';
       communitySlug?: string;
       communityName?: string;
+      /** Kept on the row, never sent: hides the title if staff remove the event. */
+      eventId?: string;
+      /** recap_removed: who took the photo down. */
+      reason?: string;
     };
     /** Inbox and push, no email (community posts, after-event prompts). */
     pushOnly?: boolean;
+    /** The inbox row only: no push, no email (recap photos, ADR 0050). */
+    inboxOnly?: boolean;
+    /**
+     * Run in one transaction with the inbox row: false means no row. For a limit
+     * that must hold when several messages arrive at once (it takes a lock).
+     */
+    gate?: (tx: Tx) => Promise<boolean>;
     /** The person this is about, if any: nothing is sent across a block. */
     aboutUserId?: string;
     /** Cancellations only: see eventAccess. */
@@ -281,7 +295,7 @@ export class Notifier {
     const kind = opts.kind;
     if (kind) {
       await this.once(opts.userId, key, async () => {
-        await this.notifications.create(this.prisma, opts.userId, kind, {
+        const payload = {
           // Without the page, the inbox item opens nothing. The id is always kept,
           // so the title is hidden if staff remove the event (ADR 0056), slug or not.
           ...(access.page && { eventSlug: event.slug }),
@@ -289,9 +303,18 @@ export class Notifier {
           eventTitle: event.title,
           startsAt: event.startsAt.toISOString(),
           ...opts.extra,
+        };
+        const { gate } = opts;
+        if (!gate) {
+          await this.notifications.create(this.prisma, opts.userId, kind, payload);
+          return;
+        }
+        await this.prisma.$transaction(async (tx) => {
+          if (await gate(tx)) await this.notifications.create(tx, opts.userId, kind, payload);
         });
       });
     }
+    if (opts.inboxOnly) return;
     if (!(await this.wants(opts.userId, opts.pref))) return;
     const vars = { title: event.title, ...opts.bodyKeys[0]?.vars };
     const path = access.page ? `/e/${event.slug}` : '/plans';
@@ -855,6 +878,85 @@ export class Notifier {
         pushOnly: true,
       }),
     );
+  }
+
+  /**
+   * A recap photo passed its check (ADR 0050): the hosts and the people who were
+   * there hear it in the inbox only, at most once per event in 24 hours, and only
+   * those who can see this photo now (RecapAccess.viewerOf, which applies the
+   * strict wasThere rule with the payment state, blocks, suspensions and the
+   * gallery switch). Nothing goes out about a removed event.
+   */
+  async recapPosted(recapId: string) {
+    const r = await this.prisma.recap.findUnique({
+      where: { id: recapId },
+      include: { media: { select: { moderationStatus: true } } },
+    });
+    if (!r || recapState(r, r.media) !== 'visible') return;
+    const event = await this.loadEvent(r.eventId);
+    if (!event || event.removedAt) return;
+    const guests = await this.prisma.participation.findMany({
+      where: { eventId: event.id, status: { in: ['going', 'attended'] } },
+      select: { userId: true },
+    });
+    const people = [
+      ...new Set([
+        event.hostUserId,
+        ...event.cohosts.map((c) => c.userId),
+        ...guests.map((g) => g.userId),
+      ]),
+    ].filter((id) => id !== r.uploaderId);
+    const since = new Date(Date.now() - 86_400_000);
+    await this.each(people, async (userId) => {
+      const viewer = await this.recaps.viewerOf(r, userId);
+      if (viewer !== 'host' && viewer !== 'guest') return;
+      await this.notify({
+        // One a day per person and event, counted under a lock on both, so two
+        // messages handled at once can't both find none (a repeat of this message
+        // is skipped by `once`).
+        gate: async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`recap-photos:${userId}:${event.id}`}, 0))`;
+          const recent = await tx.notification.count({
+            where: {
+              userId,
+              kind: 'recap_photos',
+              createdAt: { gte: since },
+              payload: { path: ['eventId'], equals: event.id },
+            },
+          });
+          return recent === 0;
+        },
+        userId,
+        kind: 'recap_photos',
+        pref: 'after_event',
+        event,
+        subjectKey: 'inbox.recapPhotos',
+        bodyKeys: [],
+        withPlace: false,
+        extra: { eventId: event.id },
+        inboxOnly: true,
+      });
+    });
+  }
+
+  /** Someone else took a recap photo down: its uploader hears that, never who asked. */
+  async recapRemoved(recapId: string, reason: RecapRemovedNotice) {
+    const r = await this.prisma.recap.findUnique({ where: { id: recapId } });
+    // Put back since, or purged: nothing to say.
+    if (!r || !r.removedAt || r.removedReason !== reason) return;
+    const event = await this.loadEvent(r.eventId);
+    if (!event || event.removedAt) return;
+    await this.notify({
+      userId: r.uploaderId,
+      kind: 'recap_removed',
+      pref: 'always',
+      event,
+      subjectKey: 'inbox.recapRemovedHost',
+      bodyKeys: [],
+      withPlace: false,
+      extra: { eventId: event.id, reason },
+      inboxOnly: true,
+    });
   }
 
   async warning(userId: string) {

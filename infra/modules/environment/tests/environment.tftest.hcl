@@ -739,6 +739,41 @@ run "task_roles_can_list_the_media_bucket" {
   }
 }
 
+# Event recap photos (ADR 0050): the API reads recaps/* (to presign links), the
+# worker writes and deletes them, and no other statement reaches recaps/.
+run "recap_photos_give_each_role_the_least_it_needs" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.api.statement :
+      toset(s.actions) == toset(["s3:GetObject"]) && toset(s.resources) == toset([module.media.recaps_objects_arn])
+      if s.sid == "RecapPhotoLinks"
+    ]) && anytrue([for s in data.aws_iam_policy_document.api.statement : s.sid == "RecapPhotoLinks"])
+    error_message = "The API may only s3:GetObject on recaps/*."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.worker.statement :
+      toset(s.actions) == toset(["s3:PutObject", "s3:DeleteObject"]) && toset(s.resources) == toset([module.media.recaps_objects_arn])
+      if s.sid == "RecapPhotoFiles"
+    ]) && anytrue([for s in data.aws_iam_policy_document.worker.statement : s.sid == "RecapPhotoFiles"])
+    error_message = "The worker may only s3:PutObject and s3:DeleteObject on recaps/*."
+  }
+
+  assert {
+    condition = !anytrue([
+      for d in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      anytrue([
+        for s in d.statement : contains(s.resources, module.media.recaps_objects_arn)
+        if !contains(["RecapPhotoLinks", "RecapPhotoFiles"], s.sid)
+      ])
+    ])
+    error_message = "Only the recap statements may name recaps/*."
+  }
+}
+
 # Backups, log retention and deletion protection have floors outside dev
 # (ADR 0042).
 run "prod_rejects_weak_retention" {

@@ -31,6 +31,9 @@ const PHOTO_USES: ((tx: Tx, mediaId: string) => Promise<number>)[] = [
   // The dates of a series copy the cover from the template, kept as JSON.
   (tx, mediaId) =>
     tx.eventSeries.count({ where: { template: { path: ['coverMediaId'], equals: mediaId } } }),
+  // A recap photo (ADR 0050) in any state, removed and held included: staff or
+  // the uploader's report can still restore it.
+  (tx, mediaId) => tx.recap.count({ where: { mediaId } }),
 ];
 
 /**
@@ -43,6 +46,10 @@ export const UNUSED_PHOTO_SWEEP: Record<MediaPurpose, boolean> = {
   avatar: true,
   event_cover: true,
   community_cover: true,
+  // Never by this sweep: a recap photo goes with its recap, its uploader's
+  // deletion or account, and one never added to an event goes after a day
+  // (`Housekeeping.sweepMedia`, ADR 0050).
+  recap: false,
 };
 
 /** The kinds UNUSED_PHOTO_SWEEP marks as swept. */
@@ -252,6 +259,9 @@ export class MediaPurger {
   async purge(items: PurgeItem[]): Promise<void> {
     for (const m of items) {
       await this.storage.deletePublic(m.id, m.mime);
+      // Recap photos live under recaps/ (ADR 0050). The message doesn't carry the
+      // purpose, so every purge deletes both keys; deleting a missing key succeeds.
+      await this.storage.deletePrivate(m.id, m.mime);
       await this.storage.discardUpload(m.id);
     }
     await this.cdn.invalidate(items.map((m) => cdnPath(this.env.MEDIA_PUBLIC_BASE_URL, m)));

@@ -25,7 +25,7 @@ export function ReportActions({
   canRestore,
 }: {
   reportId: string;
-  targetType: 'user' | 'event' | 'community' | 'announcement';
+  targetType: 'user' | 'event' | 'community' | 'announcement' | 'recap';
   canRestore: boolean;
 }) {
   const [note, setNote] = useState('');

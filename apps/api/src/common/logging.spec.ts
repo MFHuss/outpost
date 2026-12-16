@@ -49,6 +49,7 @@ describe('security event names (SOC-APP-08)', () => {
       'authz.reauth_required',
       'data.exported',
       'event.chat_link_changed',
+      'recap.removed',
       'role.granted',
       'role.revoked',
       'throttle.limited',

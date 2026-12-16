@@ -15,6 +15,8 @@ const SECTIONS = [
   'privateInterests',
   'consents',
   'photos',
+  'recaps',
+  'recapTakedowns',
   'events',
   'venuesAdded',
   'communities',

@@ -49,6 +49,7 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0047](0047-links-first-messaging-integrations.md) | Messaging platforms are integrated by links, not by bots | Accepted (refines 0013) |
 | [0048](0048-transfer-outcome-unknown-and-sweeper.md) | Transfers whose outcome is unknown, reversals capped at the open debt, and a sweeper | Proposed (refines 0033) |
 | [0049](0049-venue-booking-requests.md) | Venue booking requests by email, with a manual connector | Proposed |
+| [0050](0050-event-recap-photos.md) | Event recap photos: who sees them, private storage, take-down instead of tagging | Proposed (refines 0018, 0029) |
 | [0051](0051-data-export.md) | Personal data export: private bucket, one copy a day, off until the owner sets a retention | Proposed |
 | [0053](0053-web-browser-tests-playwright.md) | Web browser tests with Playwright against the real stack | Proposed |
 | [0054](0054-staff-session-limits-and-recent-sign-in.md) | Staff session limits: console idle timeout and a recent sign-in for destructive actions | Proposed (extends 0016, 0027) |
