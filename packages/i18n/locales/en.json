@@ -790,7 +790,8 @@
       },
       "refunded": {
         "subject": "Refund on its way: {{title}}",
-        "body": "We refunded {{refund}} for {{title}}. Banks usually take 5 to 10 business days to show it."
+        "body": "We refunded {{refund}} for {{title}}. Banks usually take 5 to 10 business days to show it.",
+        "totalBody": "We've refunded {{refund}} in total for {{title}}. Banks usually take 5 to 10 business days to show it."
       },
       "waitlistOffer": {
         "subject": "A spot opened: {{title}}",

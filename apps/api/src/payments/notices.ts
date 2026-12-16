@@ -232,13 +232,18 @@ export class PaymentNotices {
   async send(
     participationId: string,
     notice: PaymentNotice,
-    opts: { checking?: boolean; answers?: string[] } = {},
+    opts: { checking?: boolean; answers?: string[]; refundId?: string } = {},
   ) {
     const base = COPY[notice];
     const checking = !!opts.checking && !!base.checking;
+    // "Refunded" names the refund it is about. Only a message queued before
+    // refunds were named (no `refundId`) gives the total, and says so (E005).
+    const total = notice === 'refunded' && !opts.refundId;
     const copy = checking
       ? { ...base, body: base.checking!, subject: base.checkingSubject ?? base.subject }
-      : base;
+      : total
+        ? { ...base, body: 'email.payment.refunded.totalBody' as MessageKey }
+        : base;
     const part = await this.prisma.participation.findUnique({
       where: { id: participationId },
       include: {
@@ -261,10 +266,21 @@ export class PaymentNotices {
     const captured = answered.length
       ? { amountCents: answered.reduce((sum, p) => sum + p.amountCents, 0) }
       : part.payments.find((p) => p.status === 'captured');
-    const refunded = await this.prisma.refund.aggregate({
-      where: { payment: { participationId }, status: 'succeeded' },
-      _sum: { amountCents: true },
-    });
+    // The refund this notice is about, whatever its row says now: a refund the
+    // bank returned and the provider later confirmed is still `failed` here.
+    const refundCents = opts.refundId
+      ? ((
+          await this.prisma.refund.findFirst({
+            where: { id: opts.refundId, payment: { participationId } },
+            select: { amountCents: true },
+          })
+        )?.amountCents ?? 0)
+      : ((
+          await this.prisma.refund.aggregate({
+            where: { payment: { participationId }, status: 'succeeded' },
+            _sum: { amountCents: true },
+          })
+        )._sum.amountCents ?? 0);
     // A page staff removed answers 404 to everyone else, its host included, and
     // its title is not shown again (ADR 0056): not in the inbox, the push or the
     // email, whenever the notice was queued.
@@ -275,7 +291,7 @@ export class PaymentNotices {
         captured?.amountCents ?? part.amountCents ?? event.allInPriceCents,
         event.currency,
       ),
-      refund: money(refunded._sum.amountCents ?? 0, event.currency),
+      refund: money(refundCents, event.currency),
       name: part.user.profile?.displayName ?? '',
       deadline: part.holdFixBy
         ? new Intl.DateTimeFormat('en-CA', {

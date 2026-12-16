@@ -483,6 +483,43 @@ describe('Payment messages (e2e)', () => {
     });
   });
 
+  // E005 (bug hunt four): each "Refunded" gave the guest's running total.
+  it('a part refund, then the rest: each "Refunded" names the refund it is about', async () => {
+    const { hostP, event, charged } = await confirmed('Remy');
+    const [a] = charged;
+    // Leaves (the price back once the spot is refilled), and takes it again:
+    // the refill is their own, so the first refund goes out.
+    await leave(a!, event.id).expect(200);
+    await join(a!, event.id).expect(200);
+    await h.relay();
+    await h.deliverWebhooks();
+    // The host cancels: the new payment back, and the fee kept on the first.
+    await h
+      .api()
+      .post(`/v1/events/${event.id}/cancel`)
+      .set(hostP.auth)
+      .send({ reason: 'The gym at Shouldice double-booked the court.' })
+      .expect(200);
+    await h.relay();
+    await h.deliverWebhooks();
+    await h.relay();
+    const refunds = (await part(event.id, a!.id)).payments
+      .flatMap((p) => p.refunds)
+      .filter((r) => r.status === 'succeeded');
+    expect(refunds.length).toBeGreaterThanOrEqual(2);
+    const said = (await mailTo(a!))
+      .filter((m) => m.subject.startsWith('Refund on its way'))
+      .map((m) => m.text);
+    expect(said).toHaveLength(refunds.length);
+    for (const r of refunds) {
+      expect(said.filter((s) => s.includes(`We refunded ${money(r.amountCents)} for`))).not.toEqual(
+        [],
+      );
+    }
+    const total = refunds.reduce((sum, r) => sum + r.amountCents, 0);
+    expect(said.join('\n')).not.toContain(money(total));
+  });
+
   // Point 2: a decline found by a retry, once the person may have left the page.
   it('an on-session payment declined on its retry tells the person', async () => {
     const hostP = await host('Eve Host');
@@ -761,7 +798,7 @@ describe('Payment messages (e2e)', () => {
           status: 'succeeded',
           amountCents: refund.amountCents,
         });
-      return { refund, refunds, row, late };
+      return { refund, refunds, row, late, a };
     }
 
     it('an old "succeeded" delivered after the bank returned it: no alarm, no notice', async () => {
@@ -771,7 +808,7 @@ describe('Payment messages (e2e)', () => {
     });
 
     it('one the provider confirms: an alarm, and the guest is told it was refunded, once', async () => {
-      const { row, late } = await failedRefund('Pia', false);
+      const { row, late, refund, a } = await failedRefund('Pia', false);
       expect(await errorsDuring(late)).toContain('payment_refund_succeeded_after_failure');
       expect(await notices(row.id)).toEqual([
         'happening',
@@ -781,6 +818,15 @@ describe('Payment messages (e2e)', () => {
       ]);
       await late();
       expect(await notices(row.id)).toHaveLength(4);
+      // The correction names the refund it is about, though its row still says
+      // failed (E005: it said "We refunded $0.00").
+      await h.relay();
+      const said = (await mailTo(a!))
+        .filter((m) => m.subject.startsWith('Refund on its way'))
+        .map((m) => m.text);
+      expect(said).toHaveLength(2);
+      expect(said[1]).toContain(`We refunded ${money(refund.amountCents)} for`);
+      expect(said[1]).not.toContain(money(0));
     });
 
     it('two late messages at once: "Refunded" is sent once', async () => {
