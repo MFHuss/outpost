@@ -27,6 +27,7 @@ const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { MediaService } = await import('../src/media/media.js');
 const { MediaPurgeQueue, UNUSED_PHOTO_SWEEP } = await import('../src/media/purge.js');
 const { SeriesMaterializer } = await import('../src/events/series-materializer.js');
+const { ModerationService } = await import('../src/moderation/moderation.service.js');
 const { ACCOUNT_DELETION_COVERAGE } = await import('../src/identity/account.js');
 const { PLACES_PROVIDER } = await import('../src/venues/places.js');
 const { LocalTokenVerifier } = await import('../src/auth/token-verifier.js');
@@ -801,16 +802,18 @@ describe('Security review fixes (e2e)', () => {
     const remove1 = await staffRemove('event', e1.id);
     const remove2 = await staffRemove('event', e2.id);
 
-    // An attach holds the photo, so both removals lock their own event and then
-    // wait for it. When it lets go, each needs the other's event (the photo's row
-    // going clears both covers): Postgres ends one, which runs again.
+    // An attach holds the photo, so the first removal locks its event and waits
+    // for it; the second waits for the first before locking anything. Before
+    // the photo lock (`reserveTakeDown`) each held its own event and needed the
+    // other's (the photo's row going clears both covers).
     const attach = holdOpen(async (tx) => {
       await tx.$queryRaw`SELECT id FROM media WHERE id = ${cover}::uuid FOR SHARE`;
     });
     await attach.started;
     const first = remove1().then((r) => r);
     const second = remove2().then((r) => r);
-    await waitForLockWait('%FROM media WHERE id%FOR UPDATE%', 2);
+    await waitForLockWait('%FROM media WHERE id%FOR UPDATE%');
+    await waitForLockWait('%pg_advisory_xact_lock%media-takedown%');
     attach.commit();
     await attach.done;
     await Promise.all([first, second]);
@@ -821,6 +824,38 @@ describe('Security review fixes (e2e)', () => {
         (await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).removedAt,
       ).not.toBeNull();
     }
+  });
+
+  it('D016: two staff removals of events sharing a photo never deadlock, so neither runs twice', async () => {
+    const host = await person('Twin Removal Order Host');
+    const cover = await approvedMedia(host.id, 'event_cover');
+    const e1 = await event(host.auth, { coverMediaId: cover });
+    const e2 = await event(host.auth, { coverMediaId: cover });
+    const remove1 = await staffRemove('event', e1.id);
+    const remove2 = await staffRemove('event', e2.id);
+    // Each transaction a removal runs; a deadlock shows as a third.
+    const runs = vi.spyOn(
+      app.get(ModerationService) as unknown as { actTx: () => Promise<void> },
+      'actTx',
+    );
+    try {
+      // Both are made to queue on the photo at once, the order the deadlock came from.
+      const attach = holdOpen(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM media WHERE id = ${cover}::uuid FOR SHARE`;
+      });
+      await attach.started;
+      const first = remove1().then((r) => r);
+      await waitForLockWait('%FROM media WHERE id%FOR UPDATE%');
+      const second = remove2().then((r) => r);
+      await waitForLockWait('%pg_advisory_xact_lock%media-takedown%');
+      attach.commit();
+      await attach.done;
+      await Promise.all([first, second]);
+      expect(runs).toHaveBeenCalledTimes(2);
+    } finally {
+      runs.mockRestore();
+    }
+    expect(await mediaExists(cover)).toBe(false);
   });
 
   it('D016: deleting a draft purges its cover', async () => {
