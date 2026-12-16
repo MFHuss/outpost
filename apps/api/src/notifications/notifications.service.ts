@@ -37,6 +37,19 @@ export interface NotificationPayload {
   communitySlug?: string;
   communityName?: string;
   when?: '24h' | '2h';
+  /**
+   * The event was removed by a moderator (ADR 0056): the row says so in plain
+   * words and carries none of its text or its link.
+   */
+  eventRemoved?: boolean;
+}
+
+/**
+ * Stored only: the user id of the person a row names, so deleting their account
+ * finds the row after a username change (B109). Never sent to the app.
+ */
+interface StoredPayload extends NotificationPayload {
+  personId?: string;
 }
 
 const PAGE = 30;
@@ -45,14 +58,22 @@ const PAGE = 30;
 export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  create(
+  async create(
     client: Tx | PrismaService,
     userId: string,
     kind: NotificationKind,
     payload: NotificationPayload,
   ) {
+    const stored: StoredPayload = { ...payload };
+    if (payload.personUsername) {
+      const named = await client.profile.findUnique({
+        where: { username: payload.personUsername },
+        select: { userId: true },
+      });
+      if (named) stored.personId = named.userId;
+    }
     return client.notification.create({
-      data: { userId, kind, payload: payload as unknown as Prisma.InputJsonValue },
+      data: { userId, kind, payload: stored as unknown as Prisma.InputJsonValue },
     });
   }
 
@@ -63,11 +84,23 @@ export class NotificationsService {
       take: PAGE + 1,
     });
     const items = rows.slice(0, PAGE);
+    const payloads = items.map((n) => n.payload as unknown as StoredPayload);
+    const slugs = [...new Set(payloads.map((p) => p.eventSlug).filter((s): s is string => !!s))];
+    const removed = new Set(
+      (
+        await this.prisma.event.findMany({
+          where: { slug: { in: slugs }, removedAt: { not: null } },
+          select: { slug: true },
+        })
+      ).map((e) => e.slug),
+    );
+    const shown = ({ personId: _id, ...p }: StoredPayload): NotificationPayload =>
+      p.eventSlug && removed.has(p.eventSlug) ? { eventRemoved: true } : p;
     return {
-      items: items.map((n) => ({
+      items: items.map((n, i) => ({
         id: n.id,
         kind: n.kind as NotificationKind,
-        payload: n.payload as unknown as NotificationPayload,
+        payload: shown(payloads[i]!),
         read: n.readAt !== null,
         createdAt: n.createdAt.toISOString(),
       })),

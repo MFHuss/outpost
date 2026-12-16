@@ -403,13 +403,15 @@ export class ModerationService {
       // A private address goes with the event, as when the host cancels (ADR 0023).
       await tx.eventPrivatePlace.deleteMany({ where: { eventId } });
       await this.jobs.cancelEventJobs(tx, eventId);
-      await this.outbox.add(
-        tx,
-        'notifications.event_cancelled',
-        { type: 'event', id: eventId },
-        { eventId },
-      );
     }
+    // One notice for the whole removal, to the hosts and guests of every date,
+    // in place of a cancellation notice per date that would repeat its title.
+    await this.outbox.add(
+      tx,
+      'notifications.event_removed',
+      { type: 'event', id },
+      { eventId: id },
+    );
     for (const cover of covers) await this.purgeCover(tx, cover, { eventIds: ids });
   }
 

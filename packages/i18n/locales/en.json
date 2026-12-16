@@ -374,6 +374,12 @@
       "body": "The host cancelled {{title}}.",
       "reason": "Their note: \"{{reason}}\""
     },
+    "eventRemoved": {
+      "hostSubject": "Outpost removed your event",
+      "hostBody": "We removed your event on {{when}} because it broke our community guidelines. If it repeats, every date was removed. Dates still to come are cancelled, and the people who joined have been told.",
+      "guestSubject": "An event you joined was removed",
+      "guestBody": "Outpost removed the event you joined on {{when}} because it broke our community guidelines. If it was still to come, it's cancelled."
+    },
     "eventChanged": {
       "subject": "Changed: {{title}}",
       "body": "The host changed the time or place of {{title}}. Here are the new details."
@@ -634,6 +640,7 @@
     "requestApproved": "You're in: {{title}}",
     "requestDeclined": "The host couldn't fit you in for {{title}}",
     "eventCancelled": "{{title}} was cancelled",
+    "eventRemoved": "Outpost removed an event you were part of for breaking the community guidelines",
     "eventChanged": "{{title}} has a new time or place",
     "reminder24h": "{{title}} is tomorrow",
     "reminder2h": "{{title}} starts in about 2 hours",

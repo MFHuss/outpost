@@ -61,6 +61,7 @@ export class Dispatcher {
       'notifications.participation_joined': ({ participationId }) =>
         notifier.participationJoined(participationId),
       'notifications.event_cancelled': ({ eventId }) => notifier.eventCancelled(eventId),
+      'notifications.event_removed': ({ eventId }) => notifier.eventRemoved(eventId),
       'notifications.event_changed': ({ eventId }) => notifier.eventChanged(eventId),
       'platform.schedule_sync': ({ jobId }) => scheduleSync.sync(jobId),
       'platform.job_due': ({ jobId }) => jobs.run(jobId),

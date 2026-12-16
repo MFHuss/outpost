@@ -269,6 +269,48 @@ describe('Trust fixes (e2e)', () => {
     await page(ended.slug).expect(200);
   });
 
+  it('B034: a removed event is not named in met-at, the inbox or manage; its people are told plainly', async () => {
+    const host = await person('Named Host');
+    const guest = await person('Named Guest');
+    const reporter = await person('Named Reporter');
+    const mod = await moderator('Named Mod');
+    const e = await event(host.auth, { visibility: 'approval' });
+    await request(server()).post(`/v1/events/${e.id}/participation`).set(guest.auth).send({});
+    await prisma.personSave.create({
+      data: { saverId: guest.id, savedId: host.id, metAtEventId: e.id },
+    });
+    await relay();
+    const inbox = async (p: Person) =>
+      (await request(server()).get('/v1/notifications').set(p.auth).expect(200)).body.items as {
+        kind: string;
+        payload: Record<string, unknown>;
+      }[];
+    expect(JSON.stringify(await inbox(host))).toContain(e.title);
+
+    await act(mod, await report(reporter, 'event', e.id), 'remove_content').expect(200);
+    await relay();
+
+    for (const p of [host, guest]) {
+      const rows = await inbox(p);
+      expect(JSON.stringify(rows)).not.toContain(e.title);
+      expect(JSON.stringify(rows)).not.toContain(e.slug);
+      expect(rows.some((r) => r.payload.eventRemoved === true)).toBe(true);
+    }
+    // The host's own notice says so, without the title.
+    const told = await prisma.notification.count({
+      where: { userId: host.id, payload: { path: ['eventRemoved'], equals: true } },
+    });
+    expect(told).toBe(1);
+    await request(server()).get(`/v1/events/${e.id}/manage`).set(host.auth).expect(404);
+    const { body: people } = await request(server()).get('/v1/me/people').set(guest.auth);
+    expect(people.metAt).toEqual([expect.objectContaining({ eventSlug: null, eventTitle: null })]);
+    const { body: profile } = await request(server())
+      .get(`/v1/people/${host.username}`)
+      .set(guest.auth)
+      .expect(200);
+    expect(profile.metAt).toBeNull();
+  });
+
   it('B035: removing one date of a series removes every date and ends the series', async () => {
     const host = await person('Series Host');
     const reporter = await person('Series Reporter');
@@ -297,6 +339,12 @@ describe('Trust fixes (e2e)', () => {
       .post(`/v1/series/${seriesId}/resume`)
       .set(host.auth)
       .expect(409, { code: 'series_ended' });
+    // The host's series screen lists none of the removed dates.
+    const { body: screen } = await request(server())
+      .get(`/v1/series/${seriesId}`)
+      .set(host.auth)
+      .expect(200);
+    expect(screen.upcoming).toEqual([]);
     // Even unpaused, the series makes no more dates.
     await prisma.eventSeries.update({ where: { id: seriesId! }, data: { pausedAt: null } });
     expect(await worker.get(SeriesMaterializer).materialize(seriesId!)).toBe(0);
@@ -444,6 +492,34 @@ describe('Trust fixes (e2e)', () => {
       .expect(204);
     expect(await naming(lee)).toBe(0);
     expect(await naming(priya)).toBe(0);
+  });
+
+  it('B109: the rows go even after the person changed their username', async () => {
+    const sam = await person('Sam Renamed');
+    const lee = await person('Lee Saved');
+    await request(server())
+      .post(`/v1/people/${lee.username}/save`)
+      .set(sam.auth)
+      .send({})
+      .expect(200);
+    await relay();
+    const rows = () => prisma.notification.count({ where: { userId: lee.id, kind: 'saved_you' } });
+    expect(await rows()).toBe(1);
+    const { body: inbox } = await request(server()).get('/v1/notifications').set(lee.auth);
+    // The stored id is not sent to the app.
+    expect(JSON.stringify(inbox)).not.toContain(sam.id);
+
+    await request(server())
+      .put('/v1/me/profile')
+      .set(sam.auth)
+      .send({ displayName: 'Sam Renamed', username: `r${randomUUID().slice(0, 8)}` })
+      .expect(200);
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(sam.auth)
+      .send({ confirm: true })
+      .expect(204);
+    expect(await rows()).toBe(0);
   });
 
   // B111 ---------------------------------------------------------------------------

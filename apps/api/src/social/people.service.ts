@@ -67,9 +67,10 @@ export class PeopleService {
         },
         include: { community: { select: { slug: true, name: true, memberListVisibility: true } } },
       }),
+      // A removed event's title is not shown again (ADR 0056).
       rel.metAtEventId
-        ? this.prisma.event.findUnique({
-            where: { id: rel.metAtEventId },
+        ? this.prisma.event.findFirst({
+            where: { id: rel.metAtEventId, removedAt: null },
             select: { slug: true, title: true, startsAt: true },
           })
         : null,
@@ -366,7 +367,11 @@ export class PeopleService {
     const metEvents = new Map(
       (
         await this.prisma.event.findMany({
-          where: { id: { in: mine.map((m) => m.metAtEventId).filter((x): x is string => !!x) } },
+          where: {
+            id: { in: mine.map((m) => m.metAtEventId).filter((x): x is string => !!x) },
+            // A removed event is not named; the saved person still is (ADR 0056).
+            removedAt: null,
+          },
           select: { id: true, slug: true, title: true },
         })
       ).map((e) => [e.id, e]),

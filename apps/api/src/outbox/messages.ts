@@ -19,6 +19,11 @@ export interface OutboxMessages {
   'notifications.participation_joined': { participationId: string };
   /** The host cancelled: tell everyone who was going or waiting. */
   'notifications.event_cancelled': { eventId: string };
+  /**
+   * A moderator removed the event (and its series, ADR 0056): tell its hosts and
+   * guests once, without its text.
+   */
+  'notifications.event_removed': { eventId: string };
   /** Time or place changed after people joined. */
   'notifications.event_changed': { eventId: string; changed: ('time' | 'venue')[] };
 
@@ -114,6 +119,7 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   }),
   'notifications.participation_joined': z.object({ participationId: id }),
   'notifications.event_cancelled': z.object({ eventId: id }),
+  'notifications.event_removed': z.object({ eventId: id }),
   'notifications.event_changed': z.object({
     eventId: id,
     changed: z.array(z.enum(['time', 'venue'])),

@@ -3,7 +3,7 @@ import type { MessageKey } from '@outpost/i18n';
 import { buildIcs } from '../common/ics.js';
 import { ENV, type Env } from '../config/env.js';
 import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
-import { eventEmail, plainEmail } from '../notifications/email-templates.js';
+import { eventEmail, formatWhen, plainEmail } from '../notifications/email-templates.js';
 import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
 import { eventHasSensitiveTag, genericEventPush } from '../notifications/push-text.js';
 import { t } from '@outpost/i18n';
@@ -336,6 +336,51 @@ export class Notifier {
     }
   }
 
+  /**
+   * A moderator removed the event, with every date of its series (ADR 0056). Its
+   * hosts and guests hear it once, in plain words: the date, not the title or a
+   * link, since the event is hidden from them now.
+   */
+  async eventRemoved(eventId: string) {
+    const event = await this.prisma.event.findUnique({ where: { id: eventId } });
+    if (!event?.removedAt) return;
+    const dates = await this.prisma.event.findMany({
+      where: event.seriesId
+        ? { seriesId: event.seriesId, removedAt: event.removedAt }
+        : { id: eventId },
+      include: { cohosts: true },
+      orderBy: { startsAt: 'asc' },
+    });
+    const hosts = new Set([
+      event.hostUserId,
+      ...dates.flatMap((d) => d.cohosts.map((c) => c.userId)),
+    ]);
+    const guests = new Map<string, Date>();
+    for (const p of await this.prisma.participation.findMany({
+      where: {
+        eventId: { in: dates.map((d) => d.id) },
+        status: { in: ['going', 'requested', 'attended'] },
+      },
+      include: { event: { select: { startsAt: true } } },
+      orderBy: { event: { startsAt: 'asc' } },
+    })) {
+      if (!hosts.has(p.userId) && !guests.has(p.userId)) guests.set(p.userId, p.event.startsAt);
+    }
+    const tell = (userId: string, startsAt: Date, host: boolean) =>
+      this.notifyPlain({
+        userId,
+        kind: 'event_cancelled',
+        pref: host ? 'always' : 'event_changes',
+        payload: { eventRemoved: true },
+        subjectKey: host ? 'email.eventRemoved.hostSubject' : 'email.eventRemoved.guestSubject',
+        bodyKey: host ? 'email.eventRemoved.hostBody' : 'email.eventRemoved.guestBody',
+        vars: { when: formatWhen(startsAt, event.timezone) },
+        link: { path: '/help/guidelines', labelKey: 'email.viewGuidelines' },
+      });
+    for (const userId of hosts) await tell(userId, event.startsAt, true);
+    for (const [userId, startsAt] of guests) await tell(userId, startsAt, false);
+  }
+
   async eventChanged(eventId: string) {
     const event = await this.loadEvent(eventId);
     if (!event) return;
@@ -386,6 +431,7 @@ export class Notifier {
       communityName?: string;
       eventSlug?: string;
       eventTitle?: string;
+      eventRemoved?: boolean;
     };
     subjectKey: MessageKey;
     bodyKey: MessageKey;
