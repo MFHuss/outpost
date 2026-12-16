@@ -809,6 +809,22 @@ describe('Security review fixes (e2e)', () => {
     expect(await prisma.report.count({ where: { reporterId: reporter.id } })).toBe(1);
   });
 
+  it('T11: reports sent at the same moment still keep one open report (D032)', async () => {
+    const reporter = await person('Burst Reporter');
+    const target = await person('Burst Reported');
+    const sent = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        request(server())
+          .post('/v1/reports')
+          .set(reporter.auth)
+          .send({ targetType: 'user', targetId: target.id, reason: 'spam' }),
+      ),
+    );
+    expect(sent.map((r) => r.status)).toEqual(Array(6).fill(201));
+    expect(new Set(sent.map((r) => r.body.id)).size).toBe(1);
+    expect(await prisma.report.count({ where: { reporterId: reporter.id } })).toBe(1);
+  });
+
   it('T11: a person can hold at most ten open upload tickets', async () => {
     const uploader = await person('Uploader');
     const ticket = () =>
