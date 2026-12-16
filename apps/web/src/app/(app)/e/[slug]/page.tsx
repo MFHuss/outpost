@@ -277,12 +277,9 @@ export default async function EventPage({ params, searchParams }: Props) {
                     </p>
                     <p className="text-sm font-semibold text-text">
                       {event.status === 'confirmed'
-                        ? t(
-                            event.spots.taken >= event.spots.max
-                              ? 'pay.waitlistChargeLater'
-                              : 'pay.chargedNow',
-                            { amount: money(event.price.allInCents, event.price.currency) },
-                          )
+                        ? t(event.spots.open === 0 ? 'pay.waitlistChargeLater' : 'pay.chargedNow', {
+                            amount: money(event.price.allInCents, event.price.currency),
+                          })
                         : t('pay.noChargeUnless')}
                     </p>
                   </div>
@@ -328,7 +325,7 @@ export default async function EventPage({ params, searchParams }: Props) {
                     ? event.viewer.participationStatus
                     : 'none'
                 }
-                full={event.spots.taken >= event.spots.max}
+                full={event.spots.open === 0}
                 calendarHref={`/e/${event.slug}/calendar.ics${inviteQuery}`}
               />
             )

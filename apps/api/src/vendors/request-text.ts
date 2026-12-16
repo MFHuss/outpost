@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { t } from '@outpost/i18n';
 import { containsLink, formatInZone } from '@outpost/validation';
 
@@ -26,6 +27,11 @@ export interface RequestFacts {
 /** A missing title (staff removed the event) or one that looks like a link reads "an event". */
 export function shownTitle(title: string): string {
   return !title.trim() || containsLink(title) ? t('venueEmail.anEvent') : title;
+}
+
+/** sha256 of the name as a venue email shows it, to tell what the venue was last sent. */
+export function titleHash(title: string): string {
+  return createHash('sha256').update(shownTitle(title)).digest('hex');
 }
 
 export function sizeText(min: number, max: number): string {

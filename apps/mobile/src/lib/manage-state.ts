@@ -20,14 +20,6 @@ export interface Line {
 export const isLive = (status: Detail['status']) => status === 'open' || status === 'confirmed';
 
 /**
- * The cancel-impact endpoint answers the event's own host only (a co-host gets 403), so
- * the money lines are for the person named as host.
- */
-export function isPrimaryHost(eventHostUsername: string, myUsername: string | undefined) {
-  return !!myUsername && eventHostUsername === myUsername;
-}
-
-/**
  * The go/no-go status line. Open: the web event page's "Happens if N are in by <time>".
  * Free events have none.
  */

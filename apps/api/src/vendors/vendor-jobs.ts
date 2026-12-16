@@ -31,6 +31,20 @@ export const RENAME_DELAY_MS = 15 * 60_000;
 /** Rename emails per booking, and per vendor and series, in any 24 hours. */
 export const RENAMES_PER_DAY = 3;
 
+/** The same, per host and venue over all their events, so many one-off events can't get around the cap. */
+export const RENAMES_PER_DAY_HOST_VENUE = 5;
+export const RENAME_WINDOW_MS = 24 * 3600_000;
+
+/**
+ * When a cap of `cap` emails per window has room again, given the send times in
+ * the window (one entry per email). Null if there is room now.
+ */
+export function windowFreesAt(sentAt: number[], cap: number): number | null {
+  const sorted = [...new Set(sentAt)].sort((a, b) => a - b);
+  if (sorted.length < cap) return null;
+  return sorted[sorted.length - cap]! + RENAME_WINDOW_MS;
+}
+
 export interface VendorJobPayload {
   bookingId: string;
   revision: number;

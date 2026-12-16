@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ENV, type Env } from '../config/env.js';
+import { OFFER_HELD_WHERE } from '../events/event-view.js';
 import type { Event, RefundPolicy } from '../generated/prisma/client.js';
 import type { Tx } from '../prisma/prisma.service.js';
 import { isOver, PaymentEngine } from './engine.js';
@@ -122,7 +123,7 @@ export class PaidEvents {
   async assertMaxCoversOffers(tx: Tx, event: Event, maxSpots: number) {
     if (maxSpots >= event.maxSpots) return;
     const offers = await tx.participation.count({
-      where: { eventId: event.id, status: 'waitlisted', offerExpiresAt: { not: null } },
+      where: { eventId: event.id, ...OFFER_HELD_WHERE },
     });
     if (offers > 0 && maxSpots < event.committedCount + offers) {
       throw new ConflictException({
