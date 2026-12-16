@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from './api';
 import { config } from './config';
 import {
+  alreadyLeft,
   cardMode,
   expectedLeave,
   joinChanged,
@@ -158,6 +159,8 @@ export function usePaidActions(eventId: string, slug: string) {
         qc.setQueryData(payKeys.preview(eventId), changed);
         return { leaveChanged: changed };
       }
+      // A press whose answer was lost already gave the spot up: read again as after a leave.
+      if (alreadyLeft(res.error)) return {};
       return unwrap(Promise.resolve(res));
     },
     onSettled: refresh,

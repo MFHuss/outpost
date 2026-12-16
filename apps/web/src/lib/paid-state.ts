@@ -122,6 +122,34 @@ export function leaveChanged(error: unknown): Schemas['LeaveChangedDto'] | null 
 }
 
 /**
+ * The API's 404 `not_participating` on a leave: the person is no longer in the event, most
+ * likely because an earlier press went through and its answer was lost. That is the outcome
+ * they asked for, so the page is read again as after a leave, not shown "You're not in this
+ * event" over a sheet that still says they are. Same rule as the app's.
+ */
+export function alreadyLeft(error: unknown): boolean {
+  return (error as { code?: unknown } | undefined)?.code === 'not_participating';
+}
+
+/**
+ * The money line on the host's cancel sheet. Only the refunds are checked when the cancel goes
+ * through (`cancel_changed`), so the line names no count of holds, which can change meanwhile.
+ * On a confirmed event a charge can still be on its way, and a cancel stops it or refunds it in
+ * full, so "nobody has been charged" is said only while the event is open. Same rule as the app.
+ */
+export function cancelImpactLine(
+  impact: Pick<Schemas['CancelImpactDto'], 'refunded' | 'refundCents'>,
+  eventStatus: string,
+):
+  | { key: 'pay.cancelImpact'; refunded: number; refundCents: number }
+  | { key: 'pay.cancelImpactNone' | 'pay.cancelImpactNoneConfirmed' } {
+  if (impact.refunded > 0) {
+    return { key: 'pay.cancelImpact', refunded: impact.refunded, refundCents: impact.refundCents };
+  }
+  return { key: eventStatus === 'open' ? 'pay.cancelImpactNone' : 'pay.cancelImpactNoneConfirmed' };
+}
+
+/**
  * The refunds the host's cancel sheet showed, from its hidden fields, as the cancel request's
  * expectation. Null when the sheet showed none (a free event, a draft, a co-host).
  */

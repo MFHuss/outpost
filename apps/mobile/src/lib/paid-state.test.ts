@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
 import {
+  afterLeave,
+  alreadyLeft,
   cancelCopy,
   canGiveUp,
   cardMode,
@@ -412,6 +414,26 @@ describe('previewState', () => {
     expect(previewState(at({ dataUpdatedAt: 1200 }))).toBe('ready');
     expect(previewState(at({ isError: true }))).toBe('failed');
     expect(previewState(at({ isError: true, isFetching: true }))).toBe('loading');
+  });
+
+  it('after a refused leave (payment_in_progress) the old figures no longer enable Confirm', () => {
+    // The sheet was ready with figures read at 1200; the leave is refused at 5000.
+    const refused = afterLeave('refused', 5000);
+    expect(refused).toEqual({ reopenedAt: 5000, changed: false });
+    const openedAt = refused.reopenedAt ?? 1000;
+    expect(previewState(at({ openedAt, dataUpdatedAt: 1200 }))).toBe('loading');
+    expect(previewState(at({ openedAt, dataUpdatedAt: 5100 }))).toBe('ready');
+    // leave_changed brings the figures with it: nothing to wait for, and a line says so.
+    expect(afterLeave('changed', 5000)).toEqual({ reopenedAt: null, changed: true });
+    expect(afterLeave('done', 5000)).toEqual({ reopenedAt: null, changed: false });
+  });
+});
+
+describe('alreadyLeft', () => {
+  it('reads a leave answered not_participating as already done, and nothing else', () => {
+    expect(alreadyLeft({ code: 'not_participating' })).toBe(true);
+    expect(alreadyLeft({ code: 'payment_in_progress' })).toBe(false);
+    expect(alreadyLeft(undefined)).toBe(false);
   });
 });
 

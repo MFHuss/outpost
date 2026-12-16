@@ -61,6 +61,20 @@ export function assertLeaveExpected(input: LeaveExpectation | undefined, now: Le
   }
 }
 
+/**
+ * A paid leave or cancel that came without the sheet's figures (an older app) is not checked.
+ * One structured line each time, with no ids or personal data, so the logs show when no client
+ * sends such requests any more and the check can be made compulsory.
+ */
+export function noteWithoutFigures(
+  logger: { info(obj: object, msg: string): void },
+  request: 'leave' | 'cancel',
+  eventStatus: string,
+  sent: boolean,
+) {
+  if (!sent) logger.info({ request, eventStatus }, 'paid_request_without_figures');
+}
+
 /** What the host's cancel sheet showed (screen 5.11): people refunded and the amount. */
 export interface CancelExpectation {
   expectedRefunded?: number;

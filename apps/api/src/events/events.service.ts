@@ -17,11 +17,7 @@ import { personSelect, toPerson, type PersonDto } from '../social/person.js';
 import { MediaUrls } from '../media/media.js';
 import { Prisma, type EventStatus, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
-import {
-  assertCancelExpected,
-  cancelExpectationSent,
-  type CancelExpectation,
-} from '../payments/leave-expectation.js';
+import { cancelExpectationSent, type CancelExpectation } from '../payments/leave-expectation.js';
 import { PaidEvents } from '../payments/paid-events.js';
 import { settleTxOptions } from '../payments/settle-tx.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
@@ -542,7 +538,7 @@ export class EventsService {
         throw new ConflictException({ code: 'event_not_cancellable' });
       }
       if (event.allInPriceCents > 0) {
-        assertCancelExpected(expected, await this.paid.cancelImpact(tx, id));
+        await this.paid.checkCancel(tx, id, event.status, expected);
       }
       await this.paid.onCancelled(tx, event);
       await this.vendorBookings.onEventEnded(tx, event.id, 'host_cancelled');

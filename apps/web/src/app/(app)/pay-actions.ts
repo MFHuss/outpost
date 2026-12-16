@@ -6,6 +6,7 @@ import type { Schemas } from '@outpost/api-client';
 import { errorKey, serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
 import {
+  alreadyLeft,
   expectedLeave,
   leaveChanged,
   type JoinChanged,
@@ -206,6 +207,8 @@ export async function giveUpSpot(
   revalidatePath(`/e/${ids.slug}`);
   const changed = leaveChanged(error);
   if (changed) return { leaveChanged: changed };
+  // A press whose answer was lost already gave the spot up: the page is read again as after it.
+  if (alreadyLeft(error)) return { done: true };
   return error ? { error: errorKey(error) } : { done: true };
 }
 

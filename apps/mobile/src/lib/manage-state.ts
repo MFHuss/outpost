@@ -93,21 +93,23 @@ export function cancelView(i: {
   if (!i.primaryHost) return { kind: 'hostOnly' };
   if (i.impact.status === 'pending') return { kind: 'impactLoading' };
   if (i.impact.status === 'error') return { kind: 'impactFailed' };
-  return { kind: 'paid', going: i.going, impact: impactLine(i.impact.data) };
+  return { kind: 'paid', going: i.going, impact: impactLine(i.impact.data, i.status) };
 }
 
-/** The web's `pay.cancelImpact` line, or "nobody has been charged yet" when nobody gets money back. */
-export function impactLine(impact: Impact, currency = 'CAD'): Line {
-  return impact.refunded > 0
-    ? {
-        key: 'pay.cancelImpact',
-        values: {
-          refunded: impact.refunded,
-          amount: money(impact.refundCents, currency),
-          released: impact.released,
-        },
-      }
-    : { key: 'pay.cancelImpactNone' };
+/**
+ * The web's cancel money line (`cancelImpactLine`). Only the refunds are checked when the cancel
+ * goes through, so it names no count of holds, which can change meanwhile. On a confirmed event
+ * a charge can still be on its way (a cancel stops it or refunds it in full), so "nobody has
+ * been charged yet" is said only while the event is open.
+ */
+export function impactLine(impact: Impact, status: string, currency = 'CAD'): Line {
+  if (impact.refunded > 0) {
+    return {
+      key: 'pay.cancelImpact',
+      values: { refunded: impact.refunded, amount: money(impact.refundCents, currency) },
+    };
+  }
+  return { key: status === 'open' ? 'pay.cancelImpactNone' : 'pay.cancelImpactNoneConfirmed' };
 }
 
 export interface PayoutRow {

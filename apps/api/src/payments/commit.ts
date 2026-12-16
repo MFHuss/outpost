@@ -12,7 +12,13 @@ import type { PaymentState, User } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
 import { fromWaitlist, isOver, PaymentEngine } from './engine.js';
-import { assertLeaveExpected, FREE_LEAVE, type LeaveExpectation } from './leave-expectation.js';
+import {
+  assertLeaveExpected,
+  FREE_LEAVE,
+  leaveExpectationSent,
+  noteWithoutFigures,
+  type LeaveExpectation,
+} from './leave-expectation.js';
 import { keptServiceFees, Refunds } from './refunds.js';
 import { holdWindowOpen } from './timeline.js';
 import { Waitlist } from './waitlist.js';
@@ -370,6 +376,7 @@ export class PaidCommit {
    * capture still on its way is refused as before (`payment_in_progress`).
    */
   async leave(tx: Tx, eventStatus: string, participationId: string, expected?: LeaveExpectation) {
+    noteWithoutFigures(this.logger, 'leave', eventStatus, leaveExpectationSent(expected ?? {}));
     if (
       eventStatus === 'open' ||
       (eventStatus === 'confirmed' && (await this.refunds.leavesForFree(tx, participationId)))

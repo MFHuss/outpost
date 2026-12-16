@@ -92,6 +92,12 @@ describe('giveUpSpot sends what the leave sheet showed (D001)', () => {
     });
   });
 
+  it('a repeated press after a lost answer finds the spot already given up: done, not an error', async () => {
+    del.mockResolvedValue({ error: { code: 'not_participating' }, response: { status: 404 } });
+    expect(await giveUpSpot(ids, shown)).toEqual({ done: true });
+    expect(await giveUpSpot(ids)).toEqual({ done: true });
+  });
+
   it('treats any other refusal as an error', async () => {
     del.mockResolvedValue({ error: { code: 'payment_in_progress' }, response: { status: 409 } });
     expect(await giveUpSpot(ids, shown)).toEqual({ error: 'errors.generic' });

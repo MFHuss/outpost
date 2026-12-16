@@ -271,6 +271,30 @@ export function leaveChanged(error: unknown): Schemas['LeaveChangedDto'] | null 
     : null;
 }
 
+/**
+ * The API's 404 `not_participating` on a leave: the person is no longer in the event, most
+ * likely because an earlier press went through and its answer was lost. That is what they
+ * asked for, so the event is read again as after a leave, not shown "You're not in this event"
+ * over a sheet that still says they are. Same rule as the web's.
+ */
+export function alreadyLeft(error: unknown): boolean {
+  return (error as { code?: unknown } | undefined)?.code === 'not_participating';
+}
+
+/**
+ * The leave sheet after "Give up my spot" answered. `changed`: the API's figures are on screen
+ * now, with a line saying so. `refused` (a capture still on its way, a network error): the
+ * figures on screen may no longer be what leaving does, so the sheet counts as opened again at
+ * `now` and Confirm waits for a preview read after it (`previewState`). The web reads it again
+ * the same way.
+ */
+export function afterLeave(
+  outcome: 'done' | 'changed' | 'refused',
+  now: number,
+): { reopenedAt: number | null; changed: boolean } {
+  return { reopenedAt: outcome === 'refused' ? now : null, changed: outcome === 'changed' };
+}
+
 /** The API's 409 `cancel_changed` on the host's cancel: the refunds cancelling gives now. */
 export function cancelChanged(error: unknown): Schemas['CancelImpactDto'] | null {
   const e = error as Partial<Schemas['CancelChangedDto']> | undefined;

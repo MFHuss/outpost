@@ -59,7 +59,7 @@ describe('CancelEvent on a paid event', () => {
 
   it('keeps Confirm off when the refunds could not be read, and offers a retry', async () => {
     getCancelImpact.mockResolvedValueOnce({ error: 'errors.generic' });
-    render(<CancelEvent {...props} isDraft={false} paidImpact />);
+    render(<CancelEvent {...props} isDraft={false} paidImpact eventStatus="open" />);
     await open();
     expect(confirmButton().hasAttribute('disabled')).toBe(true);
     getCancelImpact.mockResolvedValueOnce({

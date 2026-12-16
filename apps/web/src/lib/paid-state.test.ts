@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   afterEventLines,
+  alreadyLeft,
+  cancelImpactLine,
   cancelledLines,
   chargedLine,
   chosenCard,
@@ -63,6 +65,24 @@ describe('the leave sheet and the host cancel send what they showed (D001)', () 
     expect(shownImpact(form)).toEqual({ expectedRefunded: 12, expectedRefundCents: 19_800 });
     form.set('expectedRefundCents', '-5');
     expect(shownImpact(form)).toBeNull();
+  });
+
+  it('the cancel line names no count of holds, and says nobody is charged only while open', () => {
+    const none = { refunded: 0, refundCents: 0 };
+    expect(cancelImpactLine(none, 'open').key).toBe('pay.cancelImpactNone');
+    // Confirmed: a capture can still be on its way, so "nobody has been charged" may not hold.
+    expect(cancelImpactLine(none, 'confirmed').key).toBe('pay.cancelImpactNoneConfirmed');
+    expect(cancelImpactLine({ refunded: 2, refundCents: 3300 }, 'confirmed')).toEqual({
+      key: 'pay.cancelImpact',
+      refunded: 2,
+      refundCents: 3300,
+    });
+  });
+
+  it('a leave answered not_participating already happened', () => {
+    expect(alreadyLeft({ code: 'not_participating' })).toBe(true);
+    expect(alreadyLeft({ code: 'payment_in_progress' })).toBe(false);
+    expect(alreadyLeft(undefined)).toBe(false);
   });
 });
 

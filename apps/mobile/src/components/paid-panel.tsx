@@ -12,6 +12,7 @@ import { config as appConfig } from '@/lib/config';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
 import {
+  afterLeave,
   canGiveUp,
   cancelCopy,
   changedNotice,
@@ -48,6 +49,7 @@ import { Text } from './text';
 type Detail = Schemas['EventDetailDto'];
 type Price = Schemas['PriceDto'];
 type Mine = Schemas['MyPaymentDto'];
+type LeaveAnswer = Parameters<typeof afterLeave>[0];
 type Action = NonNullable<Mine['action']>;
 
 /** The price block (4.2): one all-in price, exactly as the API returned it. Nothing is added later. */
@@ -260,14 +262,15 @@ export function PaidPanel({
       error={error}
       onConfirm={async (shown) => {
         // The figures on the sheet go with the leave; the API refuses it if leaving now does
-        // something else, and the sheet shows what it does now.
-        let changed = false;
+        // something else, and the sheet shows what it does now. Any other refusal leaves
+        // `refused`, and the sheet reads the figures again.
+        let outcome: LeaveAnswer = 'refused';
         await run(async () => {
           const res = await actions.giveUp.mutateAsync(shown);
-          changed = 'leaveChanged' in res;
+          outcome = 'leaveChanged' in res ? 'changed' : 'done';
           return {};
         });
-        return changed;
+        return outcome;
       }}
     />
   );
@@ -521,8 +524,8 @@ function GiveUp({
   >;
   busy: boolean;
   error: string | null;
-  /** Gives the spot up with the figures shown; true when the API said they had changed. */
-  onConfirm: (shown: Schemas['CancelPreviewDto']) => Promise<boolean>;
+  /** Gives the spot up with the figures shown, and says how the API answered. */
+  onConfirm: (shown: Schemas['CancelPreviewDto']) => Promise<LeaveAnswer>;
 }) {
   // The API refused the leave because the figures changed: the new ones are on screen now.
   const [changed, setChanged] = useState(false);
@@ -592,7 +595,16 @@ function GiveUp({
           loading={busy}
           disabled={loading || failed || !data}
           onPress={() => {
-            if (data) void onConfirm(data).then(setChanged);
+            if (!data) return;
+            void onConfirm(data).then((answer) => {
+              const next = afterLeave(answer, Date.now());
+              setChanged(next.changed);
+              if (next.reopenedAt !== null) {
+                // The old figures may not hold any more: Confirm waits for a fresh preview.
+                setOpenedAt(next.reopenedAt);
+                void preview.refetch();
+              }
+            });
           }}
         />
         <Button tone="quiet" label={t('pay.keepSpot')} onPress={() => setOpenedAt(null)} />

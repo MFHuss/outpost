@@ -25,6 +25,7 @@ import { FormError } from '@/components/fields';
 import { useSwapFocus } from '@/components/swap-focus';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
 import { money } from '@/lib/money';
+import { cancelImpactLine } from '@/lib/paid-state';
 import { getCancelImpact } from '../../../pay-actions';
 import { TagFields } from '../../../create/event-form';
 import type { SeriesInitial } from '../../series-form';
@@ -382,6 +383,7 @@ export function CancelEvent({
   going,
   isDraft,
   paidImpact = false,
+  eventStatus,
 }: {
   eventId: string;
   slug: string;
@@ -389,6 +391,8 @@ export function CancelEvent({
   going: number;
   isDraft: boolean;
   paidImpact?: boolean;
+  /** The event's status: on a confirmed event charges can still be on their way. */
+  eventStatus?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [impact, setImpact] = useState<
@@ -436,6 +440,7 @@ export function CancelEvent({
     );
   }
   const shown = paidImpact && impact.state === 'ready' ? impact.data : null;
+  const line = shown && cancelImpactLine(shown, eventStatus ?? 'confirmed');
   return (
     <ActionForm
       action={action}
@@ -462,16 +467,15 @@ export function CancelEvent({
           </Button>
         </>
       )}
-      {shown && (
+      {line && (
         <p className="font-semibold text-text">
-          {shown.refunded > 0
-            ? t('pay.cancelImpact', {
-                count: shown.refunded,
-                refunded: shown.refunded,
-                amount: money(shown.refundCents),
-                released: shown.released,
+          {line.key === 'pay.cancelImpact'
+            ? t(line.key, {
+                count: line.refunded,
+                refunded: line.refunded,
+                amount: money(line.refundCents),
               })
-            : t('pay.cancelImpactNone')}
+            : t(line.key)}
         </p>
       )}
       {shown && (

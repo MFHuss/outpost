@@ -166,10 +166,18 @@ export const cancelEventSchema = z.object({
  * as the request is a DELETE.
  */
 export const leaveEventSchema = z.object({
-  expectedPaidCents: z.coerce.number().pipe(cents).optional(),
-  expectedRefundCents: z.coerce.number().pipe(cents).optional(),
-  expectedIfRefilledCents: z.coerce.number().pipe(cents).optional(),
+  expectedPaidCents: queryCents().optional(),
+  expectedRefundCents: queryCents().optional(),
+  expectedIfRefilledCents: queryCents().optional(),
 });
+
+/**
+ * Cents from a query string: digits only. `z.coerce.number()` reads `?expectedPaidCents=` (or
+ * spaces) as 0, which would check the leave against a figure nobody showed.
+ */
+function queryCents() {
+  return z.union([z.number(), z.string().regex(/^\d+$/).transform(Number)]).pipe(cents);
+}
 export type LeaveEventInput = z.infer<typeof leaveEventSchema>;
 
 /** Screen 4.4. */

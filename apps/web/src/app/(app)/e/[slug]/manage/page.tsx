@@ -247,6 +247,7 @@ export default async function ManagePage({
           // Screen 5.11: the event's own host reads the refunds when the sheet opens. Co-hosts
           // are refused them by the API (an open question), so their sheet has no money line.
           paidImpact={paidLive && summary.viewer.primaryHost}
+          eventStatus={event.status}
         />
       )}
     </div>

@@ -6,6 +6,7 @@ import {
   cancelExpectationSent,
   FREE_LEAVE,
   leaveExpectationSent,
+  noteWithoutFigures,
 } from './leave-expectation.js';
 import { attendeeRefund } from './refund-policy.js';
 
@@ -94,6 +95,25 @@ describe('assertLeaveExpected (giving up a paid spot checks what the sheet showe
     expect(leaveEventSchema.parse({})).toEqual({});
     expect(leaveEventSchema.safeParse({ expectedPaidCents: '-1' }).success).toBe(false);
     expect(leaveEventSchema.safeParse({ expectedPaidCents: 'abc' }).success).toBe(false);
+  });
+
+  it('refuses an empty or blank figure instead of reading it as 0', () => {
+    for (const blank of ['', ' ', '1.5', '1e3']) {
+      expect(leaveEventSchema.safeParse({ expectedPaidCents: blank }).success).toBe(false);
+    }
+  });
+});
+
+describe('noteWithoutFigures (an older client, so it shows when none are left)', () => {
+  it('logs one line with no ids when the figures are missing, and nothing when sent', () => {
+    const info = vi.fn();
+    noteWithoutFigures({ info }, 'leave', 'confirmed', false);
+    expect(info).toHaveBeenCalledWith(
+      { request: 'leave', eventStatus: 'confirmed' },
+      'paid_request_without_figures',
+    );
+    noteWithoutFigures({ info }, 'cancel', 'open', true);
+    expect(info).toHaveBeenCalledTimes(1);
   });
 });
 
