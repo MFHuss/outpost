@@ -140,3 +140,16 @@ export function markInvited(
 
 export const toggleIn = (list: string[], value: string): string[] =>
   list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+
+/**
+ * What the "Go quietly" toggle shows: the value being saved while a save is on its way,
+ * otherwise the event's own value from the API. Never a copy taken when the page
+ * first rendered, which could be from an old cache and say the wrong thing about who
+ * can see the person's name.
+ */
+export function goQuietlyOn(
+  visibility: Visibility,
+  saving: { visibility: Visibility } | undefined,
+): boolean {
+  return (saving?.visibility ?? visibility) === 'quiet';
+}
