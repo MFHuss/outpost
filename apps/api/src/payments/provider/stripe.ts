@@ -276,6 +276,15 @@ export class StripePaymentProvider implements PaymentProvider {
     };
   }
 
+  async retrieveRefund(id: string): Promise<RefundResult> {
+    const r = await this.call(() => this.stripe.refunds.retrieve(id));
+    return {
+      id: r.id,
+      status: (r.status ?? 'pending') as RefundResult['status'],
+      amountCents: r.amount,
+    };
+  }
+
   private accountView(a: Stripe.Account): ConnectedAccount {
     return {
       id: a.id,

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
+import type { PaymentNotice } from '../outbox/messages.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import type { Tx } from '../prisma/prisma.service.js';
 import { holdWindowOpensAt } from './timeline.js';
@@ -38,11 +39,23 @@ export interface PaymentJobPayload {
    * own key at the provider.
    */
   attempt?: number;
+  /**
+   * `pay_cancel_retry`: looks since the latest request to cancel. Unlike
+   * `attempt`, which keeps every key unused, it starts again at each request.
+   */
+  looks?: number;
+  /**
+   * `pay_place_recheck`: notices that say nothing was charged, held back until
+   * the lookup has answered, and whose they are.
+   */
+  heldNotices?: PaymentNotice[];
   /** Reconciliation window. */
   windowStart?: string;
   windowEnd?: string;
   /** `pay_payout_final`: times it was booked again because the early transfer was in flight. */
   earlyWaits?: number;
+  /** `pay_payout_final`: `payout_withheld_for_refunds` was already logged at error level. */
+  withheldLogged?: boolean;
 }
 
 /**

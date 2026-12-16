@@ -120,12 +120,16 @@ export class PaymentsHarness {
     const events = this.fake.takeEvents();
     for (const event of events) {
       const { body, signature } = this.fake.sign(event);
-      await request(this.server())
+      const res = await request(this.server())
         .post('/v1/payments/webhook')
         .set('content-type', 'application/json')
         .set('stripe-signature', signature)
-        .send(body)
-        .expect(200);
+        .send(body);
+      if (res.status !== 200) {
+        throw new Error(
+          `Webhook ${event.type} answered ${res.status}, not 200: ${JSON.stringify(res.body)}`,
+        );
+      }
     }
     await this.relay();
     return events;

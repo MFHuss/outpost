@@ -493,7 +493,7 @@ export class Refunds {
 
   /** Records the provider's answer (from our call or a webhook); repeats change nothing. */
   async apply(refundId: string, result: RefundResult) {
-    await this.prisma.$transaction(async (tx) => {
+    const late = await this.prisma.$transaction(async (tx) => {
       const ref = await tx.refund.findUniqueOrThrow({
         where: { id: refundId },
         select: { payment: { select: { eventId: true } } },
@@ -522,23 +522,13 @@ export class Refunds {
         ) {
           await this.cameBack(tx, { ...refund, providerRefundId });
         }
-        // A failure is final, so a late success changes nothing here. But the
-        // money did reach the person: if staff settled the failure by hand
-        // (`succeeded` with a settled posting) they were paid twice, and if not
-        // (`failed`) a person following it up would pay it again. Only the
-        // nightly reconciliation would show it, so a person is told now.
+        // A failure is final, so a late success changes nothing here. It may
+        // be an old message delivered late, so the provider is asked once this
+        // transaction is over (`lateSuccess`).
         if (result.status === 'succeeded') {
           const byHand = refund.status === 'succeeded' && (await settled());
           if (refund.status === 'failed' || byHand) {
-            this.logger.error(
-              {
-                refundId: refund.id,
-                paymentId: refund.paymentId,
-                amountCents: refund.amountCents,
-                settledByHand: byHand,
-              },
-              'payment_refund_succeeded_after_failure',
-            );
+            return { refund: { ...refund, providerRefundId }, byHand };
           }
         }
         return;
@@ -569,6 +559,51 @@ export class Refunds {
       });
       await recordRefundedState(tx, refund.payment);
       await this.engine.notice(tx, refund.payment.participationId, 'refunded');
+    });
+    if (late) await this.lateSuccess(late.refund, late.byHand);
+  }
+
+  /**
+   * A refund recorded as failed that a message now calls succeeded. Messages
+   * come late and out of order (an old "succeeded" delivered after the bank
+   * returned it), so the provider is asked first. Only a refund it calls
+   * succeeded now is handed to a person: if staff settled the failure by hand
+   * the attendee was paid twice, and if not a follow-up would pay them again.
+   * The attendee, told it did not go through, is told it did.
+   */
+  private async lateSuccess(refund: Refund & { payment: Payment }, byHand: boolean) {
+    const context = {
+      refundId: refund.id,
+      paymentId: refund.paymentId,
+      amountCents: refund.amountCents,
+      settledByHand: byHand,
+    };
+    let now: RefundResult | null = null;
+    try {
+      if (this.provider && refund.providerRefundId) {
+        now = await this.provider.retrieveRefund(refund.providerRefundId);
+      }
+    } catch (error) {
+      // Refused, not unanswered: nothing to go on. A timeout is thrown, and the
+      // webhook is delivered again.
+      if (!(error instanceof ProviderError)) throw error;
+    }
+    if (now?.status !== 'succeeded') {
+      this.logger.warn({ ...context, status: now?.status }, 'Late refund success not confirmed');
+      return;
+    }
+    this.logger.error(context, 'payment_refund_succeeded_after_failure');
+    const participationId = refund.payment.participationId;
+    await this.prisma.$transaction(async (tx) => {
+      const said = await tx.outboxMessage.findMany({
+        where: { messageType: 'notifications.payment', aggregateId: participationId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
+      const last = said
+        .map((m) => (m.payload as { notice?: string }).notice)
+        .find((n) => n === 'refunded' || n === 'refund_returned');
+      // Told once: a repeat of this message finds "refunded" already said.
+      if (last === 'refund_returned') await this.engine.notice(tx, participationId, 'refunded');
     });
   }
 

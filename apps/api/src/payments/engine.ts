@@ -77,6 +77,18 @@ const RECHECK_RETRY_MS = 3600_000;
  */
 export const CANCEL_MAX_LOOKS = 30;
 
+/**
+ * Guest notices that say nothing was charged. `hold_failed` says so too, but
+ * asks for a new card by a deadline, so it is never held back.
+ */
+const NOT_CHARGED: PaymentNotice[] = [
+  'not_charged_after',
+  'hold_fix_expired',
+  'declined_released',
+  'capture_failed',
+  'not_happening',
+];
+
 /** Intents that can still be cancelled: nothing was taken, or only held. */
 const CANCELLABLE: PaymentIntentResult['status'][] = ['requires_capture', 'requires_action'];
 
@@ -258,23 +270,66 @@ export class PaymentEngine {
 
   /** The same notice to many people, in one statement. */
   async notices(tx: Tx, participationIds: string[], notice: PaymentNotice) {
+    const held = await this.holdForRecheck(tx, participationIds, notice);
     await this.outbox.addMany(
       tx,
       'notifications.payment',
-      participationIds.map((id) => ({
-        aggregate: { type: 'participation', id },
-        payload: { participationId: id, notice },
-      })),
+      participationIds
+        .filter((id) => !held.has(id))
+        .map((id) => ({
+          aggregate: { type: 'participation', id },
+          payload: { participationId: id, notice },
+        })),
     );
   }
 
   async notice(tx: Tx, participationId: string, notice: PaymentNotice) {
+    if ((await this.holdForRecheck(tx, [participationId], notice)).size) return;
     await this.outbox.add(
       tx,
       'notifications.payment',
       { type: 'participation', id: participationId },
       { participationId, notice },
     );
+  }
+
+  /**
+   * Of these participations, the ones with a payment whose answer was lost and
+   * that the provider did not know about: it is asked about again a day later
+   * (`pay_place_recheck`, ADR 0048), and until then "you weren't charged" may
+   * not be true. Such a notice waits in that job and goes out once the lookup
+   * finds nothing taken (`recheckUnplaced`); a charge it finds is refunded, and
+   * that notice says so. Returns the participations held back.
+   */
+  private async holdForRecheck(
+    tx: Tx,
+    participationIds: string[],
+    notice: PaymentNotice,
+  ): Promise<Set<string>> {
+    const held = new Set<string>();
+    if (!NOT_CHARGED.includes(notice) || !participationIds.length) return held;
+    const rows = await tx.payment.findMany({
+      where: { participationId: { in: participationIds }, status: 'canceled' },
+      select: { id: true, participationId: true },
+    });
+    if (!rows.length) return held;
+    const byJob = new Map(rows.map((r) => [`pay_place_recheck-${r.id}`, r.participationId]));
+    const jobs = await tx.scheduledJob.findMany({
+      where: { scheduleName: { in: [...byJob.keys()] }, status: 'scheduled' },
+    });
+    for (const job of jobs) {
+      const participationId = byJob.get(job.scheduleName)!;
+      if (held.has(participationId)) continue;
+      held.add(participationId);
+      const payload = job.payload as PaymentJobPayload;
+      const waiting = payload.heldNotices ?? [];
+      if (waiting.includes(notice)) continue;
+      await tx.scheduledJob.update({
+        where: { id: job.id },
+        data: { payload: { ...payload, participationId, heldNotices: [...waiting, notice] } },
+      });
+    }
+    return held;
   }
 
   /**
@@ -471,9 +526,9 @@ export class PaymentEngine {
     return customer ? provider.findPayment(customer.providerCustomerId, p.id, p.createdAt) : null;
   }
 
-  private bookRecheck(tx: Tx, paymentId: string, afterMs: number) {
+  private bookRecheck(tx: Tx, paymentId: string, afterMs: number, keep: PaymentJobPayload = {}) {
     return this.jobs.schedule(tx, 'pay_place_recheck', paymentId, new Date(Date.now() + afterMs), {
-      payload: { paymentId },
+      payload: { ...keep, paymentId },
     });
   }
 
@@ -482,12 +537,16 @@ export class PaymentEngine {
    * it, a day later. A charge found now is recorded and refunded in full, a hold
    * is cancelled (`apply`), each once: the row's status, the refund's key and the
    * cancel's key are the same ones a late webhook uses. The next look is booked
-   * before the provider is asked and dropped once it has answered.
+   * before the provider is asked and dropped once it has answered. Notices
+   * held back until now (`holdForRecheck`) go out when nothing was taken.
    */
   async recheckUnplaced(paymentId: string): Promise<void> {
     const p = await this.prisma.payment.findUnique({ where: { id: paymentId } });
     if (p?.status !== 'canceled') return;
-    await this.prisma.$transaction((tx) => this.bookRecheck(tx, paymentId, RECHECK_RETRY_MS));
+    await this.prisma.$transaction(async (tx) => {
+      const job = await this.jobs.find(tx, 'pay_place_recheck', paymentId);
+      await this.bookRecheck(tx, paymentId, RECHECK_RETRY_MS, job?.payload as PaymentJobPayload);
+    });
     const found = await this.findPlaced(p);
     if (found && !['canceled', 'failed'].includes(found.status)) {
       this.logger.error(
@@ -497,7 +556,17 @@ export class PaymentEngine {
       await this.apply(paymentId, found);
       if (found.status === 'processing') return;
     }
-    await this.prisma.$transaction((tx) => this.jobs.cancel(tx, 'pay_place_recheck', paymentId));
+    await this.prisma.$transaction(async (tx) => {
+      const job = await this.jobs.find(tx, 'pay_place_recheck', paymentId);
+      await this.jobs.cancel(tx, 'pay_place_recheck', paymentId);
+      // A charge found now is refunded, and that notice says so. A hold found
+      // is cancelled: nothing was taken.
+      if (found?.status === 'succeeded') return;
+      const { participationId, heldNotices = [] } = (job?.payload ?? {}) as PaymentJobPayload;
+      for (const notice of participationId ? heldNotices : []) {
+        await this.notice(tx, participationId!, notice);
+      }
+    });
   }
 
   /**
@@ -526,7 +595,9 @@ export class PaymentEngine {
 
   /**
    * The event is over and this person's payment did not go through: the host is
-   * told, and so is the person, who may have left the page long before.
+   * told, and so is the person, who may have left the page long before. When
+   * the provider is to be asked again (`giveUp`), the person hears only once it
+   * has answered (`holdForRecheck`).
    */
   private async attendedUnpaid(tx: Tx, participationId: string) {
     await tx.participation.update({
@@ -1037,7 +1108,7 @@ export class PaymentEngine {
     const p = await this.prisma.payment.findUnique({ where: { id: paymentId } });
     if (!p) return;
     if (!p.providerPaymentIntentId) {
-      await this.cancelUnplaced(p);
+      await this.cancelUnplaced(p, look);
       return;
     }
     if (p.status === 'captured') return;
@@ -1076,15 +1147,18 @@ export class PaymentEngine {
   private async bookCancelRetry(paymentId: string, look: number, afterMs: number) {
     await this.prisma.$transaction(async (tx) => {
       const job = await this.jobs.find(tx, 'pay_cancel_retry', paymentId);
-      const last = (job?.payload as PaymentJobPayload | undefined)?.attempt ?? 0;
-      const attempt = Math.max(last, look) + 1;
-      if (attempt > CANCEL_MAX_LOOKS) {
+      const prev = job?.payload as PaymentJobPayload | undefined;
+      const attempt = Math.max(prev?.attempt ?? 0, look) + 1;
+      // A new request to cancel (`look` 0) counts its looks from one again; the
+      // keys still never repeat (`attempt`).
+      const looks = look ? (prev?.looks ?? prev?.attempt ?? look) + 1 : 1;
+      if (looks > CANCEL_MAX_LOOKS) {
         this.logger.error({ paymentId, attempt: attempt - 1 }, 'payment_cancel_given_up');
         return;
       }
       this.logger.warn({ paymentId, attempt }, 'payment_cancel_refused');
       await this.jobs.schedule(tx, 'pay_cancel_retry', paymentId, new Date(Date.now() + afterMs), {
-        payload: { paymentId, attempt },
+        payload: { paymentId, attempt, looks },
       });
     });
   }
@@ -1096,7 +1170,7 @@ export class PaymentEngine {
    * row: a hold is cancelled, a charge with no spot behind it is refunded. A call
    * may still be on its way, so it is asked about once more a day later.
    */
-  private async cancelUnplaced(p: Payment): Promise<void> {
+  private async cancelUnplaced(p: Payment, look: number): Promise<void> {
     if (p.status === 'pending') {
       const marked = await this.prisma.$transaction(async (tx) => {
         const { count } = await tx.payment.updateMany({
@@ -1114,7 +1188,7 @@ export class PaymentEngine {
     const found = await this.findPlaced(p);
     if (!found) return;
     await this.apply(p.id, found);
-    if (found.status === 'processing') await this.bookCancelRetry(p.id, 0, ACTION_TIMEOUT_MS);
+    if (found.status === 'processing') await this.bookCancelRetry(p.id, look, ACTION_TIMEOUT_MS);
   }
 
   /**

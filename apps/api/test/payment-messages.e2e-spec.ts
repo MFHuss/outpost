@@ -14,7 +14,8 @@ const { settleRefundOutside } = await import('../src/payments/settle-refund.js')
 const { Dispatcher } = await import('../src/worker/dispatcher.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
 const { PUSH_SENDER } = await import('../src/notifications/push.js');
-const { CANCEL_MAX_LOOKS } = await import('../src/payments/engine.js');
+const { CANCEL_MAX_LOOKS, PaymentEngine } = await import('../src/payments/engine.js');
+const { Payouts } = await import('../src/payments/payouts.js');
 const { PAYMENT_PROVIDER, ProviderUnknownOutcome } =
   await import('../src/payments/provider/types.js');
 
@@ -156,11 +157,18 @@ describe('Payment messages (e2e)', () => {
       expect(inbox.map((n) => n.kind)).toEqual(['payment_charged']);
     });
 
-    it('a payment that never went through: the guest is told as well as the host', async () => {
-      const { event } = await confirmed('Dee');
-      const p = await player('Dee Late');
-      provider().failNext('createPayment', new ProviderUnknownOutcome('The request timed out'));
+    /**
+     * A payment whose answer was lost, given up after the event. `lost` makes
+     * the call go through at the provider, though its list does not show it yet.
+     */
+    async function givenUpAfter(name: string, lost: boolean) {
+      const { event } = await confirmed(name);
+      const p = await player(`${name} Late`);
+      if (lost) provider().crashAfterNext('createPayment');
+      else
+        provider().failNext('createPayment', new ProviderUnknownOutcome('The request timed out'));
       await join(p, event.id).expect(200);
+      provider().takeEvents();
       const pay = await latest(event.id, p);
       await runJob('event_complete', event.id);
       await h.prisma.scheduledJob.updateMany({
@@ -168,13 +176,42 @@ describe('Payment messages (e2e)', () => {
         data: { status: 'cancelled' },
       });
       await runJob('pay_after_event', event.id);
-      await runJob('pay_place_retry', pay.id);
+      const fake = provider();
+      fake.findPayment = async () => null;
+      try {
+        await runJob('pay_place_retry', pay.id);
+      } finally {
+        delete (fake as Partial<typeof h.fake>).findPayment;
+      }
       const row = await part(event.id, p.id);
       expect(row.paymentState).toBe('capture_failed');
-      expect(await notices(row.id)).toEqual(['not_charged_after', 'capture_failed_host_after']);
+      return { event, p, pay, row };
+    }
+
+    it('a payment that never went through: the host at once, the guest once the provider is asked again', async () => {
+      const { p, pay, row } = await givenUpAfter('Dee', false);
+      // The provider may yet find it, so the guest hears nothing yet.
+      expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
+      expect((await job('pay_place_recheck', pay.id))?.status).toBe('scheduled');
+      await runJob('pay_place_recheck', pay.id);
+      // Added in one transaction each, so in no set order.
+      expect((await notices(row.id)).sort()).toEqual([
+        'capture_failed_host_after',
+        'not_charged_after',
+      ]);
       const [mail] = await mailTo(p);
       expect(mail!.subject).toContain("didn't go through");
       expect(mail!.text).not.toContain('released');
+    });
+
+    it('a charge found by the second lookup: the guest is never told "you weren\'t charged"', async () => {
+      const { p, pay, row } = await givenUpAfter('Eve', true);
+      expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
+      await runJob('pay_place_recheck', pay.id);
+      await h.deliverWebhooks();
+      expect(await notices(row.id)).not.toContain('not_charged_after');
+      expect(await notices(row.id)).toContain('refunded');
+      expect((await mailTo(p)).map((m) => m.text).join('\n')).not.toContain("weren't charged");
     });
   });
 
@@ -347,32 +384,120 @@ describe('Payment messages (e2e)', () => {
     const logged = await errorsDuring(() => runJob('pay_cancel_retry', pay.id));
     expect((await job('pay_cancel_retry', pay.id))?.status).not.toBe('scheduled');
     expect(logged).toContain('payment_cancel_given_up');
+
+    // A new request to cancel the same payment counts from one again, under a new key.
+    const again = await errorsDuring(async () =>
+      (await h.worker.resolve(PaymentEngine)).cancel(pay.id),
+    );
+    expect(again).not.toContain('payment_cancel_given_up');
+    expect(await job('pay_cancel_retry', pay.id)).toMatchObject({
+      status: 'scheduled',
+      payload: { attempt: CANCEL_MAX_LOOKS + 1, looks: 1 },
+    });
+  });
+
+  it('a final payout that waits a day for the host logs the withheld refunds as an error once', async () => {
+    const { hostP, event, charged } = await confirmed('Rae', 2);
+    await leave(charged[0]!, event.id).expect(200);
+    const refund = (await latest(event.id, charged[0]!)).refunds[0]!;
+    await (
+      await h.worker.resolve(Refunds)
+    ).apply(refund.id, { id: '', status: 'failed', amountCents: refund.amountCents });
+    const account = await h.prisma.paymentAccount.update({
+      where: { userId: hostP.id },
+      data: { payoutsEnabled: false, status: 'restricted' },
+    });
+    h.fake.completeOnboarding(account.providerAccountId, false);
+    const payouts = await h.worker.resolve(Payouts);
+    expect(await errorsDuring(() => payouts.final(event.id))).toContain(
+      'payout_withheld_for_refunds',
+    );
+    expect((await job('pay_payout_final', event.id))?.payload).toMatchObject({
+      withheldLogged: true,
+    });
+    // The next day's run: a warning, not another alarm.
+    expect(await errorsDuring(() => runJob('pay_payout_final', event.id))).not.toContain(
+      'payout_withheld_for_refunds',
+    );
+    expect((await job('pay_payout_final', event.id))?.status).toBe('scheduled');
   });
 
   // Point 9
-  it('a refund settled by hand that later succeeds at the provider logs an error', async () => {
-    const { event, charged } = await confirmed('Ned', 2);
-    const [a] = charged;
-    await leave(a!, event.id).expect(200);
-    const refund = (await latest(event.id, a!)).refunds[0]!;
-    const refunds = await h.worker.resolve(Refunds);
-    await refunds.apply(refund.id, { id: '', status: 'failed', amountCents: refund.amountCents });
-    await settleRefundOutside(h.prisma, new Ledger(), {
-      refundId: refund.id,
-      paidBy: 'outpost',
-      reason: 'E-transfer sent, support ticket 31',
+  describe('a refund reported as succeeded after it was recorded as failed', () => {
+    /**
+     * A refund that went through at the provider, then a failure message for it
+     * (`cameBack`): recorded as failed, and the guest told it did not go through.
+     * `bank` makes the bank really return it, so the provider says failed too.
+     */
+    async function failedRefund(name: string, bank: boolean) {
+      const { event, charged } = await confirmed(name, 2);
+      const [a] = charged;
+      await leave(a!, event.id).expect(200);
+      await h.relay();
+      await h.deliverWebhooks();
+      const refund = (await latest(event.id, a!)).refunds[0]!;
+      expect(refund).toMatchObject({ status: 'succeeded' });
+      const refunds = await h.worker.resolve(Refunds);
+      if (bank) {
+        h.fake.returnRefund(refund.providerRefundId!);
+        await h.deliverWebhooks();
+      } else {
+        await refunds.apply(refund.id, {
+          id: refund.providerRefundId!,
+          status: 'failed',
+          amountCents: refund.amountCents,
+        });
+      }
+      const row = await part(event.id, a!.id);
+      expect(row.payments.at(-1)!.refunds[0]!.status).toBe('failed');
+      expect(await notices(row.id)).toEqual(['happening', 'refunded', 'refund_returned']);
+      const late = () =>
+        refunds.apply(refund.id, {
+          id: refund.providerRefundId!,
+          status: 'succeeded',
+          amountCents: refund.amountCents,
+        });
+      return { refund, refunds, row, late };
+    }
+
+    it('an old "succeeded" delivered after the bank returned it: no alarm, no notice', async () => {
+      const { row, late } = await failedRefund('Ola', true);
+      expect(await errorsDuring(late)).not.toContain('payment_refund_succeeded_after_failure');
+      expect(await notices(row.id)).toEqual(['happening', 'refunded', 'refund_returned']);
     });
-    const logged = await errorsDuring(() =>
-      refunds.apply(refund.id, {
-        id: `re_${randomUUID()}`,
-        status: 'succeeded',
-        amountCents: refund.amountCents,
-      }),
-    );
-    expect(logged).toContain('payment_refund_succeeded_after_failure');
-    // Nothing else changes: the settled refund and its ledger stay as they were.
-    expect((await h.prisma.refund.findUniqueOrThrow({ where: { id: refund.id } })).status).toBe(
-      'succeeded',
-    );
+
+    it('one the provider confirms: an alarm, and the guest is told it was refunded, once', async () => {
+      const { row, late } = await failedRefund('Pia', false);
+      expect(await errorsDuring(late)).toContain('payment_refund_succeeded_after_failure');
+      expect(await notices(row.id)).toEqual([
+        'happening',
+        'refunded',
+        'refund_returned',
+        'refunded',
+      ]);
+      await late();
+      expect(await notices(row.id)).toHaveLength(4);
+    });
+
+    it('settled by hand, then confirmed by the provider: an alarm', async () => {
+      const { refund, refunds } = await failedRefund('Ned', false);
+      await settleRefundOutside(h.prisma, new Ledger(), {
+        refundId: refund.id,
+        paidBy: 'outpost',
+        reason: 'E-transfer sent, support ticket 31',
+      });
+      const logged = await errorsDuring(() =>
+        refunds.apply(refund.id, {
+          id: refund.providerRefundId!,
+          status: 'succeeded',
+          amountCents: refund.amountCents,
+        }),
+      );
+      expect(logged).toContain('payment_refund_succeeded_after_failure');
+      // Nothing else changes: the settled refund and its ledger stay as they were.
+      expect((await h.prisma.refund.findUniqueOrThrow({ where: { id: refund.id } })).status).toBe(
+        'succeeded',
+      );
+    });
   });
 });

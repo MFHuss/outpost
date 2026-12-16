@@ -437,7 +437,7 @@ export class Payouts {
    * Final part, after the event and the dispute buffer: what's still owed,
    * less any debt the host has from another event, then the event is paid out.
    */
-  async final(eventId: string, opts: { earlyWaits?: number } = {}) {
+  async final(eventId: string, opts: { earlyWaits?: number; withheldLogged?: boolean } = {}) {
     await this.checkClosedAccount(eventId);
     const transferId = await this.prisma.$transaction(async (tx) => {
       // One final payout at a time per host, so two of their events cannot both
@@ -486,8 +486,12 @@ export class Payouts {
       const withheld = await this.refundsOwed(tx, eventId);
       if (withheld > 0) {
         // Attendees' money, not the host's. It stays on the event's ledger
-        // account until the refund goes through or a person settles it.
-        this.logger.error({ eventId, withheldCents: withheld }, 'payout_withheld_for_refunds');
+        // account until the refund goes through or a person settles it. Logged
+        // at error level once: the alarm fires on any single line, and a daily
+        // retry (below) would only raise it again. Later runs log a warning.
+        const context = { eventId, withheldCents: withheld };
+        if (opts.withheldLogged) this.logger.warn(context, 'payout_withheld_for_refunds');
+        else this.logger.error(context, 'payout_withheld_for_refunds');
         owed -= withheld;
       }
       owed += await this.carried(tx, event.hostUserId, eventId);
@@ -502,6 +506,7 @@ export class Payouts {
         this.logger.warn({ eventId }, 'Final payout waiting for the payout account');
         await this.jobs.schedule(tx, 'pay_payout_final', eventId, new Date(Date.now() + DAY_MS), {
           eventId,
+          payload: { withheldLogged: opts.withheldLogged || withheld > 0 },
         });
         return null;
       }

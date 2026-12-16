@@ -113,15 +113,16 @@ Message `payment_refund_returned`. A refund the provider first reported as succe
 
 ## `refund-succeeded-after-failure`
 
-Message `payment_refund_succeeded_after_failure`. A refund recorded as `failed` was later reported as succeeded by the provider. `failed` is final in the app, so nothing changes there, but the money did reach the person. The line has `refundId`, `paymentId`, `amountCents` and `settledByHand`.
+Message `payment_refund_succeeded_after_failure`. A refund recorded as `failed` was later reported as succeeded, and the app then read the refund back from the provider, which also said `succeeded` (`Refunds.lateSuccess`). A "succeeded" message the provider no longer agrees with logs only a warning, `Late refund success not confirmed`. `failed` is final in the app, so nothing changes there. The attendee, who was told the refund did not go through, is sent "Refunded". The line has `refundId`, `paymentId`, `amountCents` and `settledByHand`.
 
-1. If `settledByHand` is true, the person was paid twice: once by hand and once by the provider. Decide with a second person whether to ask for the money back.
-2. If it is false, a follow-up for the earlier failure may still be open: stop it, so the person is not paid a second time.
-3. Either way, the ledger does not show the provider's refund: record it with a second person, and expect the next reconciliation to report it until then.
+1. First, open the refund in the provider's dashboard (Stripe: Payments, then the payment, then its refunds; UNVERIFIED) and check that it shows as succeeded and that no later failure or return follows it. If it failed or was returned after all, this is not a late success: work it as `refund-returned` above and stop here.
+2. If `settledByHand` is true, the person was paid twice: once by hand and once by the provider. Decide with a second person whether to ask for the money back.
+3. If it is false and the dashboard confirms the refund, a follow-up for the earlier failure may still be open: close it, so the person is not paid a second time.
+4. Either way, the ledger does not show the provider's refund: record it with a second person, and expect the next reconciliation to report it until then.
 
 ## `payout-withheld`
 
-Message `payout_withheld_for_refunds`. A host's final payout left out money still owed to attendees as refunds (a refund that failed or came back, not yet settled). That money stays on the event's ledger account. The line has `eventId` and `withheldCents`.
+Message `payout_withheld_for_refunds`. A host's final payout left out money still owed to attendees as refunds (a refund that failed or came back, not yet settled). That money stays on the event's ledger account. The line has `eventId` and `withheldCents`. It is logged at error level (and alarms) on the first run only; a final payout booked again the next day because the host's account cannot take payouts logs the same message as a warning, so the alarm does not fire every day.
 
 1. Find the refunds on the event: `select r.id, r.status, r.amount_cents from refunds r join payments p on p.id = r.payment_id where p.event_id = '<eventId>' and r.status <> 'succeeded'`.
 2. Work each failed one as in `refund-returned` above; a pending one may still go through.
@@ -129,7 +130,7 @@ Message `payout_withheld_for_refunds`. A host's final payout left out money stil
 
 ## `cancel-given-up`
 
-Message `payment_cancel_given_up`. Cancelling a payment at the provider was refused, or the payment was still processing, on every one of `CANCEL_MAX_LOOKS` (30) looks by `pay_cancel_retry` (`engine.ts`), so the app stopped asking. The line has `paymentId` and `attempt`.
+Message `payment_cancel_given_up`. Cancelling a payment at the provider was refused, or the payment was still processing, on every one of `CANCEL_MAX_LOOKS` (30) looks by `pay_cancel_retry` (`engine.ts`), so the app stopped asking. A new request to cancel the same payment (the spot goes again, say) starts counting from one. The line has `paymentId` and `attempt`.
 
 1. Find the payment: `select status, provider_payment_intent_id, participation_id from payments where id = '<paymentId>'`.
 2. Look at the PaymentIntent in the Stripe Dashboard (UNVERIFIED). A hold that is still open can be cancelled there; an uncaptured hold also lapses on its own after about 7 days (UNVERIFIED).
