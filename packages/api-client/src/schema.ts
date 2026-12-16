@@ -1492,6 +1492,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/events/{id}/venue-booking/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueBookingController_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{id}/venue-booking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueBookingController_ask"];
+        delete: operations["VenueBookingController_withdraw"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/venue-links/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueLinksController_view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/venue-links/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueLinksController_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/venue-links/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueLinksController_withdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/venue-links/flag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueLinksController_flag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/vendors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorAdminController_list"];
+        put?: never;
+        post: operations["VendorAdminController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/vendors/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["VendorAdminController_update"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1858,6 +1986,8 @@ export interface components {
             chatLinkSetBy: components["schemas"]["PersonDto"] | null;
             /** @enum {string} */
             repeat: "none" | "weekly" | "biweekly";
+            /** @description The venue confirmed a booking for this event (ADR 0049). False unless the viewer can see the place. */
+            venueConfirmed: boolean;
         };
         PrivatePlaceInputDto: {
             /** @example (the host's street address) */
@@ -1960,6 +2090,44 @@ export interface components {
              */
             paymentState: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
         };
+        VenueBookingDto: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "requested" | "held" | "confirmed" | "declined" | "expired" | "cancelled" | "cancelled_by_venue";
+            /** @description Why it ended: host_withdrew, host_cancelled, removed_by_staff, host_suspended, account_deleted, not_happening, place_changed, changed_too_late, no_answer, not_sent, wrong_contact, vendor_suspended. */
+            endedReason: string | null;
+            venueName: string;
+            /** Format: date-time */
+            askedAt: string;
+            /** Format: date-time */
+            sentAt: string | null;
+            /** @description Sending failed and has not worked yet; the worker keeps trying. */
+            sendFailed: boolean;
+            /** Format: date-time */
+            respondBy: string;
+            /** Format: date-time */
+            answeredAt: string | null;
+            /** @enum {string|null} */
+            declineReason: "fully_booked" | "too_big" | "closed" | "other" | null;
+            /** @description Plain text. Never render links in it. */
+            venueNote: string | null;
+            /** @description Hosts included. */
+            partyMin: number;
+            /** @description Hosts included. */
+            partyMax: number;
+            /** Format: date-time */
+            startsAt: string;
+            revision: number;
+            /** @description False when the venue has opted out or has no usable address. */
+            venueCanBeEmailed: boolean;
+        };
+        ManageVenueBookingDto: {
+            canAsk: boolean;
+            /** @description venue_requests_off, only_host_asks_venue, event_not_open, event_started, venue_already_asked, venue_not_available or too_late_to_ask. */
+            cannotAskReason: string | null;
+            latest: components["schemas"]["VenueBookingDto"] | null;
+        };
         ManageEventDto: {
             event: components["schemas"]["EventDetailDto"];
             requests: components["schemas"]["JoinRequestDto"][];
@@ -1973,6 +2141,8 @@ export interface components {
             refunded: components["schemas"]["AttendeeDto"][];
             /** @description Fields that can no longer change because people have joined. */
             lockedFields: string[];
+            /** @description Asking the venue (ADR 0049). Null for private places and drafts. */
+            venueBooking?: components["schemas"]["ManageVenueBookingDto"] | null;
         };
         PaymentActionDto: {
             /** Format: uuid */
@@ -2075,7 +2245,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired";
+            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired" | "venue_booking";
             payload: components["schemas"]["NotificationPayloadDto"];
             read: boolean;
             /** Format: date-time */
@@ -2598,6 +2768,117 @@ export interface components {
             status: "pending" | "paid" | "failed" | "reversed";
             /** Format: date-time */
             createdAt: string;
+        };
+        VenueBookingAskDto: {
+            /** @description One line, no links. */
+            note?: string;
+            /** @default false */
+            shareEmail: boolean;
+        };
+        VenueBookingPreviewDto: {
+            subject: string;
+            lines: string[];
+            /** Format: date-time */
+            respondBy: string;
+            venueName: string;
+            /** @description goes_ahead_without_venue for a paid event. */
+            warnings: string[];
+        };
+        VenueLinkTokenDto: {
+            token: string;
+        };
+        VenueLinkRequestDto: {
+            /** @description Empty when staff removed the event: show "An event". */
+            title: string;
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+            timezone: string;
+            partyMin: number;
+            partyMax: number;
+            /** @description People in so far, hosts included. Never final. */
+            peopleSoFar: number;
+            hostName: string;
+            hostNote: string | null;
+            /** @description Only when the host shared it. */
+            hostEmail: string | null;
+            paid: boolean;
+            /** Format: date-time */
+            respondBy: string;
+        };
+        VenueLinkViewDto: {
+            /** @enum {string} */
+            state: "open" | "accepted" | "declined" | "withdrawable" | "withdrawn" | "changed" | "expired" | "closed";
+            venueName: string;
+            /** @description Only for open, accepted and withdrawable. */
+            request: components["schemas"]["VenueLinkRequestDto"] | null;
+            /** Format: date-time */
+            answeredAt: string | null;
+            canWithdraw: boolean;
+        };
+        VenueLinkAnswerDto: {
+            token: string;
+            /** @enum {string} */
+            answer: "yes" | "no";
+            /** @enum {string} */
+            reason?: "fully_booked" | "too_big" | "closed" | "other";
+            note?: string;
+        };
+        VenueLinkWithdrawDto: {
+            token: string;
+            note?: string;
+        };
+        VenueLinkFlagDto: {
+            token: string;
+            /** @enum {string} */
+            kind: "not_us" | "bad_request" | "stop_emails";
+        };
+        VendorVenueDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        VendorAdminDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            status: "active" | "paused" | "suspended";
+            contactEmail: string | null;
+            /** @enum {string} */
+            checkMethod: "phone_callback" | "in_person" | "published_email";
+            checkNote: string;
+            /** Format: date-time */
+            checkedAt: string;
+            venues: components["schemas"]["VendorVenueDto"][];
+            flags: number;
+            /** Format: date-time */
+            lastSendFailureAt: string | null;
+            optedOut: boolean;
+        };
+        VendorPageDto: {
+            items: components["schemas"]["VendorAdminDto"][];
+            nextCursor: string | null;
+        };
+        VendorCreateDto: {
+            name: string;
+            venueIds: string[];
+            /** @description Checked by a route staff found themselves, never one a host gave. */
+            contactEmail: string;
+            /** @enum {string} */
+            checkMethod: "phone_callback" | "in_person" | "published_email";
+            checkNote: string;
+        };
+        VendorUpdateDto: {
+            name?: string;
+            venueIds?: string[];
+            contactEmail?: string | null;
+            /** @enum {string} */
+            checkMethod?: "phone_callback" | "in_person" | "published_email";
+            checkNote?: string;
+            /** @enum {string} */
+            status?: "active" | "paused" | "suspended";
         };
     };
     responses: never;
@@ -5035,6 +5316,237 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayoutAccountDto"];
+                };
+            };
+        };
+    };
+    VenueBookingController_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueBookingAskDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueBookingPreviewDto"];
+                };
+            };
+        };
+    };
+    VenueBookingController_ask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueBookingAskDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueBookingDto"];
+                };
+            };
+        };
+    };
+    VenueBookingController_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VenueLinksController_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueLinkTokenDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueLinkViewDto"];
+                };
+            };
+        };
+    };
+    VenueLinksController_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueLinkAnswerDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueLinkViewDto"];
+                };
+            };
+        };
+    };
+    VenueLinksController_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueLinkWithdrawDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueLinkViewDto"];
+                };
+            };
+        };
+    };
+    VenueLinksController_flag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueLinkFlagDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueLinkViewDto"];
+                };
+            };
+        };
+    };
+    VendorAdminController_list: {
+        parameters: {
+            query?: {
+                cursor?: unknown;
+                q?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorPageDto"];
+                };
+            };
+        };
+    };
+    VendorAdminController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorCreateDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorAdminDto"];
+                };
+            };
+        };
+    };
+    VendorAdminController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorUpdateDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorAdminDto"];
                 };
             };
         };

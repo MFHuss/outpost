@@ -20,6 +20,7 @@ import type { OutboxMessages } from '../outbox/messages.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
 import { personRemovalTx } from '../payments/settle-tx.js';
+import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { lockEvents } from '../events/event-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
@@ -63,6 +64,7 @@ export class ModerationService {
     private readonly mediaPurge: MediaPurgeQueue,
     private readonly paid: PaidEvents,
     private readonly paidCommit: PaidCommit,
+    private readonly vendorBookings: VendorBookings,
   ) {}
 
   private async targetExists(type: ReportTarget, id: string) {
@@ -386,15 +388,15 @@ export class ModerationService {
       seriesId
         ? (await tx.event.findMany({ where: { seriesId }, select: { id: true } })).map((e) => e.id)
         : [id];
-    // The row locks every payment result is recorded under, before reading a status:
-    // events first (by id), then the series row, the order publishing takes.
-    const locked = await lockEvents(tx, await siblings());
+    // The series row first, then the dates by id (the row locks every payment
+    // result is recorded under), before reading a status: the order the
+    // materializer and a host's series edit take, so a removal can't deadlock with
+    // either. With the series held, no new date can appear meanwhile.
     if (seriesId) {
       await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${seriesId}::uuid FOR UPDATE`;
-      // A date the worker created before the series lock was taken. Newer ids sort
-      // after the ones already locked, so the lock order still holds.
-      const late = (await siblings()).filter((e) => !locked.has(e));
-      for (const [k, v] of await lockEvents(tx, late)) locked.set(k, v);
+    }
+    const locked = await lockEvents(tx, await siblings());
+    if (seriesId) {
       const series = await tx.eventSeries.findUniqueOrThrow({ where: { id: seriesId } });
       const now = new Date();
       await tx.eventSeries.update({
@@ -433,6 +435,9 @@ export class ModerationService {
       if (e.coverMediaId) covers.add(e.coverMediaId);
       // The chat link goes whatever the status, past events included (ADR 0047).
       const removed = { removedAt, chatLink: null, chatLinkSetByUserId: null };
+      // Every date: one still to come ends its venue request; one that has started
+      // keeps its booking and only loses the stored title and note (ADR 0049).
+      await this.vendorBookings.onEventEnded(tx, eventId, 'removed_by_staff');
       if (!cancelling.has(eventId)) {
         await tx.event.update({ where: { id: eventId }, data: removed });
         continue;
@@ -631,6 +636,7 @@ export class ModerationService {
     for (const e of upcoming) {
       // Holds released, charges dealt with, as when the host cancels.
       await this.paid.onCancelled(tx, e);
+      await this.vendorBookings.onEventEnded(tx, e.id, 'host_suspended');
       await tx.event.update({
         where: { id: e.id },
         data: {
