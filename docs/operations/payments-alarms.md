@@ -45,7 +45,7 @@ Message `payment_captured_without_spot`. The provider reported a capture for som
 
 1. Check the refund was created and succeeded: `select status from refunds where payment_id = '<paymentId>'`.
 2. Check the event's and participation's states in the line: an unexpected pair is a state machine bug worth a ticket.
-3. If no refund exists, refund it from the Stripe Dashboard (UNVERIFIED) and record why.
+3. If no refund exists, do not refund from the Stripe Dashboard alone: the app ignores refunds it did not create (`refundObject` in `payment-webhooks.ts`), so the ledger never records it, the next reconciliation reports `missing_in_ledger`, and a later app refund would pay the person twice. Open an incident with a second person.
 
 ## `transfer-refused`
 
@@ -93,12 +93,12 @@ Message `Refund refused by the provider`. The provider refused to create a refun
 
 1. Read `code` and find the payment: `select payment_id, amount_cents from refunds where id = '<refundId>'`.
 2. Check the payment in the Stripe Dashboard (UNVERIFIED): already refunded, disputed, or too old.
-3. The person is still owed the money: arrange it another way and record it.
+3. The person is still owed the money: arrange it another way and record it. Any money returned outside the app is not in the ledger: record it with a second person.
 
 ## `refund-failed`
 
-Message `Refund failed`. The provider accepted a refund and later reported it failed or cancelled (rare for cards: an expired or closed account). The line has `refundId`.
+Message `Refund failed`. The provider accepted a refund and later reported it failed or cancelled (rare for cards: an expired or closed account). The line has `refundId`. A refund the provider refused (`refund-refused`) also logs this line, so both alarms fire together; work it there.
 
 1. Find the refund and its payment as above.
 2. Check the reason on the refund in the Stripe Dashboard (UNVERIFIED).
-3. Contact the person to return the money another way, and record it.
+3. Contact the person to return the money another way, and record it. Any money returned outside the app is not in the ledger: record it with a second person.
