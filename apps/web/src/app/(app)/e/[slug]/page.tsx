@@ -21,7 +21,7 @@ import { ShareButtons } from '@/components/share-buttons';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
 import { hasSession } from '@/lib/api';
 import { env } from '@/lib/env';
-import { isCalledOff, isOverStatus } from '@/lib/event-status';
+import { eventBannerKey, isCalledOff, isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes } from '@/lib/format';
 import { money } from '@/lib/money';
 import { getEvent, getInviteOptions, getPaidState, getPeopleAtEvent } from './data';
@@ -106,16 +106,8 @@ export default async function EventPage({ params, searchParams }: Props) {
   const styleUrl = mapStyleUrl();
   const [hostBefore, hostAfter] = around(t('event.hostedBy', { name: marker }), marker);
 
-  const banner =
-    event.status === 'cancelled_by_host'
-      ? t('event.cancelled')
-      : isOverStatus(event.status)
-        ? t('event.completed')
-        : event.status === 'draft'
-          ? t('event.draft')
-          : live && started
-            ? t('event.started')
-            : null;
+  const bannerKey = eventBannerKey(event.status, started);
+  const banner = bannerKey ? t(bannerKey) : null;
 
   return (
     <article className="flex flex-col gap-8">
