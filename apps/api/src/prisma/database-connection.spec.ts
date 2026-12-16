@@ -6,7 +6,7 @@ import {
   iamPasswordProvider,
   poolConfigFor,
 } from './database-connection.js';
-import { PrismaService } from './prisma.service.js';
+import { PrismaService, STARTUP_CHECK_TIMEOUT_MS } from './prisma.service.js';
 
 const signerOptions: unknown[] = [];
 let tokenCalls = 0;
@@ -158,24 +158,38 @@ describe('pg and the password function', () => {
   });
 });
 
-describe('PrismaService start-up (ADR 0022)', () => {
+describe('PrismaService start-up (ADR 0022, ADR 0055)', () => {
+  const master = { ...cognito, DATABASE_URL: 'postgresql://u:p@localhost:5432/db' };
+  const spyQuery = (service: PrismaService) =>
+    vi.spyOn(service as unknown as { $queryRaw: () => Promise<unknown> }, '$queryRaw');
+  afterEach(() => vi.useRealTimers());
+
   it('in IAM mode runs SELECT 1 first, so a bad role or region stops the process', async () => {
     const service = new PrismaService(loadEnv(iam));
-    const query = vi
-      .spyOn(service as unknown as { $queryRaw: () => Promise<unknown> }, '$queryRaw')
-      .mockRejectedValue(new Error('PAM authentication failed'));
-    await expect(service.onModuleInit()).rejects.toThrow('PAM authentication failed');
+    const query = spyQuery(service).mockRejectedValue(new Error('PAM authentication failed'));
+    await expect(service.onModuleInit()).rejects.toThrow(/DB_AUTH=iam.*PAM authentication failed/);
     expect(query).toHaveBeenCalledOnce();
   });
 
-  it('in master mode does not connect at start-up, as before', async () => {
-    const service = new PrismaService(
-      loadEnv({ ...cognito, DATABASE_URL: 'postgresql://u:p@localhost:5432/db' }),
-    );
-    const query = vi
-      .spyOn(service as unknown as { $queryRaw: () => Promise<unknown> }, '$queryRaw')
-      .mockResolvedValue([]);
-    await service.onModuleInit();
-    expect(query).not.toHaveBeenCalled();
+  it('in master mode also runs SELECT 1, so a release that cannot reach the database never listens', async () => {
+    const service = new PrismaService(loadEnv(master));
+    const query = spyQuery(service).mockRejectedValue(new Error('password authentication failed'));
+    await expect(service.onModuleInit()).rejects.toThrow(/DB_AUTH=master.*password authentication/);
+    expect(query).toHaveBeenCalledOnce();
+  });
+
+  it('starts when the database answers', async () => {
+    const service = new PrismaService(loadEnv(master));
+    spyQuery(service).mockResolvedValue([{ '?column?': 1 }]);
+    await expect(service.onModuleInit()).resolves.toBeUndefined();
+  });
+
+  it('gives up on a database that never answers instead of hanging the start', async () => {
+    vi.useFakeTimers();
+    const service = new PrismaService(loadEnv(master));
+    spyQuery(service).mockReturnValue(new Promise(() => {}));
+    const outcome = expect(service.onModuleInit()).rejects.toThrow(/timed out/);
+    await vi.advanceTimersByTimeAsync(STARTUP_CHECK_TIMEOUT_MS + 1);
+    await outcome;
   });
 });

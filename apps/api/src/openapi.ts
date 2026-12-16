@@ -1,5 +1,6 @@
-// Writes the OpenAPI document for packages/api-client. Needs no database: Prisma
-// connects on first query, and no query runs here.
+// Writes the OpenAPI document for packages/api-client. Needs no database: the
+// app is never initialised (no `init` or `listen`), so PrismaService's start-up
+// check does not run, and no query runs here.
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 

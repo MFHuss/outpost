@@ -3,25 +3,11 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { PinoLogger } from 'nestjs-pino';
 import { Public } from './auth/decorators.js';
+import { within } from './common/within.js';
 import { PrismaService } from './prisma/prisma.service.js';
 
 /** How long the readiness check waits for the database before answering 503. */
 export const READINESS_TIMEOUT_MS = 2_000;
-
-/** Resolves with `work`, or rejects after `ms` (the timer is always cleared). */
-async function within<T>(work: PromiseLike<T>, ms: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /**
  * Two probes (ADR 0055). `/health` is liveness: the process is up and serving
