@@ -479,21 +479,39 @@ describe('Events core (e2e)', () => {
 
   it('E023: a lifted suspension brings back the dates it cancelled, and only those, once', async () => {
     const host = await person('Ines');
-    const first = await published(host.auth, { repeat: 'weekly', title: 'Bowness Park skate' });
+    const c = await community(host.auth, `Bowness Skaters ${randomUUID().slice(0, 6)}`);
+    const follower = await person('Follower');
+    await prisma.communityMember.create({ data: { communityId: c.id, userId: follower.id } });
+    const first = await published(host.auth, {
+      repeat: 'weekly',
+      title: 'Bowness Park skate',
+      communityId: c.id,
+    });
     await relay();
     const seriesId = first.seriesId!;
     const before = await prisma.event.findMany({
       where: { seriesId, status: { in: ['open', 'confirmed'] } },
       orderBy: { startsAt: 'asc' },
     });
-    expect(before.length).toBeGreaterThanOrEqual(4);
-    // The host skips one date themselves; it must stay skipped.
-    const skipped = before[2]!;
+    expect(before.length).toBeGreaterThanOrEqual(5);
+    // The host skips two dates themselves, one with the very words a suspension
+    // writes; both must stay skipped.
+    const skipped = [before[3]!, before[4]!];
     await request(server())
-      .post(`/v1/events/${skipped.id}/cancel`)
+      .post(`/v1/events/${skipped[0]!.id}/cancel`)
       .set(host.auth)
       .send({})
       .expect(200);
+    await request(server())
+      .post(`/v1/events/${skipped[1]!.id}/cancel`)
+      .set(host.auth)
+      .send({ reason: 'The host is no longer available.' })
+      .expect(200);
+    // The cancels ask for new dates at once; that runs before the suspension.
+    await relay();
+    const { materializedUntil } = await prisma.eventSeries.findUniqueOrThrow({
+      where: { id: seriesId },
+    });
 
     const mod = await person('Moderator');
     await prisma.userRole.create({ data: { userId: mod.id, role: 'admin' } });
@@ -509,27 +527,44 @@ describe('Events core (e2e)', () => {
       .send(reason)
       .expect(200);
     await relay();
-    const announcedBefore = await prisma.outboxMessage.count({
-      where: { messageType: 'notifications.community_event' },
-    });
+    const told = () =>
+      prisma.notification.count({ where: { userId: follower.id, kind: 'community_event' } });
+    const toldBefore = await told();
 
+    // The sweep runs a week and a day on: the first dates have gone by meanwhile.
     const materializer = await worker.resolve(SeriesMaterializer);
-    const now = new Date();
-    await materializer.sweep(now);
+    const later = new Date(Date.now() + 8 * DAY);
+    await materializer.sweep(later);
     const live = await prisma.event.findMany({
-      where: { seriesId, status: { in: ['open', 'confirmed'] } },
+      where: {
+        seriesId,
+        status: { in: ['open', 'confirmed'] },
+        startsAt: { lte: materializedUntil },
+      },
       orderBy: { startsAt: 'asc' },
     });
-    // The same dates as before, less the one the host skipped: none past, none twice.
-    expect(live.map((e) => e.startsAt.toISOString())).toEqual(
-      before.filter((e) => e.id !== skipped.id).map((e) => e.startsAt.toISOString()),
+    // The same dates as before, less those the host skipped and those gone by:
+    // none past, none twice.
+    const skippedIds = skipped.map((e) => e.id);
+    const expected = before.filter(
+      (e) => !skippedIds.includes(e.id) && e.startsAt.getTime() > later.getTime() + 3600_000,
     );
-    expect(live.every((e) => e.startsAt > now)).toBe(true);
-    // Running again makes nothing more, and no follower was told of the new dates.
-    expect(await materializer.materialize(seriesId, new Date())).toBe(0);
+    expect(expected.length).toBeGreaterThan(0);
+    expect(live.map((e) => e.startsAt.toISOString())).toEqual(
+      expected.map((e) => e.startsAt.toISOString()),
+    );
+    // Running again makes nothing more, and no follower is told of the new dates.
+    expect(await materializer.materialize(seriesId, later)).toBe(0);
+    await relay();
+    expect(await told()).toBe(toldBefore);
     expect(
-      await prisma.outboxMessage.count({ where: { messageType: 'notifications.community_event' } }),
-    ).toBe(announcedBefore);
+      await prisma.outboxMessage.count({
+        where: {
+          messageType: 'notifications.community_event',
+          aggregateId: { in: live.map((e) => e.id) },
+        },
+      }),
+    ).toBe(0);
   });
 
   it('changes no date of a series when one date refuses the edit', async () => {

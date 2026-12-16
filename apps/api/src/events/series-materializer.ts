@@ -108,27 +108,37 @@ export class SeriesMaterializer {
       // other date (live, or one the host skipped or cancelled) is left as it is,
       // so a second run makes nothing. Followers are not told: like every date the
       // materializer makes, these are not announced (only a publish is).
+      const from = new Date(soon - SLOT_SLACK_MS);
+      const to = new Date(series.materializedUntil.getTime() + SLOT_SLACK_MS);
       const nearby = await tx.event.findMany({
-        where: {
-          seriesId,
-          startsAt: {
-            gt: new Date(soon - SLOT_SLACK_MS),
-            lte: new Date(series.materializedUntil.getTime() + SLOT_SLACK_MS),
-          },
-        },
-        select: { startsAt: true, status: true, cancelReason: true, removedAt: true },
+        where: { seriesId, startsAt: { gt: from, lte: to } },
+        select: { id: true, startsAt: true },
       });
-      if (nearby.some(bySuspension)) {
-        const near = (slot: Date, rows: typeof nearby) =>
-          rows.filter((e) => Math.abs(e.startsAt.getTime() - slot.getTime()) < SLOT_SLACK_MS);
+      // A host can type the suspension's reason when cancelling a date, and times
+      // can't tell the two apart, so a date counts only if the same transaction
+      // that cancelled it (xmin, unchanged since) recorded a suspension.
+      const suspended = new Set(
+        (
+          await tx.$queryRaw<{ id: string }[]>`
+            SELECT e.id FROM events e
+            WHERE e.series_id = ${seriesId}::uuid AND e.starts_at > ${from} AND e.starts_at <= ${to}
+              AND e.status = 'cancelled_by_host' AND e.removed_at IS NULL
+              AND e.cancel_reason = ${SUSPENSION_CANCEL_REASON}
+              AND EXISTS (SELECT 1 FROM moderation_actions m
+                WHERE m.xmin = e.xmin AND m.action = 'suspend')`
+        ).map((r) => r.id),
+      );
+      if (suspended.size) {
         for (
           let slot = series.materializedUntil;
           slot.getTime() >= soon;
           slot = addLocalDays(slot, -stepDays, series.timezone)
         ) {
           if (slot > until) continue;
-          const rows = near(slot, nearby);
-          if (rows.length && rows.every(bySuspension)) await make(slot);
+          const rows = nearby.filter(
+            (e) => Math.abs(e.startsAt.getTime() - slot.getTime()) < SLOT_SLACK_MS,
+          );
+          if (rows.length && rows.every((e) => suspended.has(e.id))) await make(slot);
         }
       }
 
@@ -174,13 +184,14 @@ export class SeriesMaterializer {
             WHERE c.series_id = s.id AND c.status = 'cancelled_by_host'
               AND c.cancel_reason = ${SUSPENSION_CANCEL_REASON} AND c.removed_at IS NULL
               AND c.starts_at > ${soon}
+              AND EXISTS (SELECT 1 FROM moderation_actions m
+                WHERE m.xmin = c.xmin AND m.action = 'suspend')
               AND NOT EXISTS (SELECT 1 FROM events o
                 WHERE o.series_id = s.id
                   AND o.starts_at > c.starts_at - interval '3 days'
                   AND o.starts_at < c.starts_at + interval '3 days'
-                  AND NOT (o.status = 'cancelled_by_host'
-                    AND o.cancel_reason IS NOT DISTINCT FROM ${SUSPENSION_CANCEL_REASON}
-                    AND o.removed_at IS NULL))))
+                  AND NOT EXISTS (SELECT 1 FROM moderation_actions m
+                    WHERE m.xmin = o.xmin AND m.action = 'suspend'))))
         AND u.status = 'active'
         AND EXISTS (SELECT 1 FROM events e WHERE e.series_id = s.id AND e.status <> 'draft')
       ORDER BY s.materialized_until
@@ -212,15 +223,3 @@ export const SUSPENSION_CANCEL_REASON = 'The host is no longer available.';
 
 /** How near a date must be to a slot to count as that slot's date (a time-of-day change moves it). */
 const SLOT_SLACK_MS = 3 * 24 * 3600_000;
-
-function bySuspension(e: {
-  status: string;
-  cancelReason: string | null;
-  removedAt: Date | null;
-}): boolean {
-  return (
-    e.status === 'cancelled_by_host' &&
-    e.cancelReason === SUSPENSION_CANCEL_REASON &&
-    e.removedAt === null
-  );
-}
