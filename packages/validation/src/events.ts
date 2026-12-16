@@ -148,9 +148,31 @@ export type EventUpdate = z.infer<typeof eventUpdateSchema>;
 export const eventChatLinkSchema = z.object({ chatLink: chatLinkValue('errors.event.chatLink') });
 export type EventChatLinkInput = z.infer<typeof eventChatLinkSchema>;
 
+const cents = z.number().int().min(0).max(10_000_000);
+
 export const cancelEventSchema = z.object({
   reason: z.string().trim().max(500).optional(),
+  /**
+   * Paid events, the event's host (screen 5.11): the refunds the sheet showed (people refunded
+   * and the amount). When cancelling now would refund something else the cancel is refused
+   * (`cancel_changed`) and nothing happens. Both or neither; omitted: no check (older clients).
+   */
+  expectedRefunded: z.number().int().min(0).max(1_000_000).optional(),
+  expectedRefundCents: cents.optional(),
 });
+
+/**
+ * Giving up a paid spot (screen 4.9): what the sheet showed, from the cancel preview. When
+ * leaving now would charge or give back something else, the leave is refused (`leave_changed`)
+ * and nothing changes. All three or none; omitted: no check (older clients). Query parameters,
+ * as the request is a DELETE.
+ */
+export const leaveEventSchema = z.object({
+  expectedPaidCents: z.coerce.number().pipe(cents).optional(),
+  expectedRefundCents: z.coerce.number().pipe(cents).optional(),
+  expectedIfRefilledCents: z.coerce.number().pipe(cents).optional(),
+});
+export type LeaveEventInput = z.infer<typeof leaveEventSchema>;
 
 /** Screen 4.4. */
 export const joinEventSchema = z.object({

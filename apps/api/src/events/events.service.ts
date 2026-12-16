@@ -17,6 +17,11 @@ import { personSelect, toPerson, type PersonDto } from '../social/person.js';
 import { MediaUrls } from '../media/media.js';
 import { Prisma, type EventStatus, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import {
+  assertCancelExpected,
+  cancelExpectationSent,
+  type CancelExpectation,
+} from '../payments/leave-expectation.js';
 import { PaidEvents } from '../payments/paid-events.js';
 import { settleTxOptions } from '../payments/settle-tx.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
@@ -505,8 +510,17 @@ export class EventsService {
     return this.detailById(id, user);
   }
 
-  /** Free events can be cancelled any time before they start. Paid cancellation (5.11) is M3. */
-  async cancel(user: User, id: string, reason?: string): Promise<EventDetailDto> {
+  /**
+   * Free events can be cancelled any time before they start. Paid events (5.11): `expected` is
+   * the refunds the host's sheet showed, checked under the event's lock before anything changes.
+   */
+  async cancel(
+    user: User,
+    id: string,
+    reason?: string,
+    expected: CancelExpectation = {},
+  ): Promise<EventDetailDto> {
+    cancelExpectationSent(expected);
     // Every place is given up in this one transaction, so a very large event needs
     // more than Prisma's 5 seconds, as a suspension does.
     const spots = await this.prisma.participation.count({
@@ -526,6 +540,9 @@ export class EventsService {
       }
       if (!['open', 'confirmed'].includes(event.status)) {
         throw new ConflictException({ code: 'event_not_cancellable' });
+      }
+      if (event.allInPriceCents > 0) {
+        assertCancelExpected(expected, await this.paid.cancelImpact(tx, id));
       }
       await this.paid.onCancelled(tx, event);
       await this.vendorBookings.onEventEnded(tx, event.id, 'host_cancelled');
