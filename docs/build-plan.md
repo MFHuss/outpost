@@ -15,9 +15,9 @@
 
 ## Progress
 
-*As of 2026-12-16 (main at `2108e32`, PR #55).* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
+*As of 2026-12-16 (main at `f36c9d9`, PR #57).* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
 
-**CI verified on GitHub Actions, 2026-12-06** (PR `ci-green`): every job in `ci.yml` and `terraform.yml` is green. That is the first time CI has run. The M4 migration `social_media_safety` applies cleanly to Postgres 17 + PostGIS, it holds the CHECK constraints (`person_saves_not_self`, `blocks_not_self`, `friendships_ordered`) and the partial index `community_members_active_user_idx`, `prisma migrate diff` reports no drift, and all 11 tests in `social.e2e-spec.ts` pass. The M4 Terraform changes pass `fmt`, `validate` (bootstrap, dev, staging, prod), `terraform test` and tflint. The arm64 image build runs on `main` only and has passed there (checked on `2108e32`, 2026-12-16). Still not run: `plan (envs/dev)` (needs the AWS account).
+**CI verified on GitHub Actions, 2026-12-06** (PR `ci-green`): every job in `ci.yml` and `terraform.yml` is green. That is the first time CI has run. The M4 migration `social_media_safety` applies cleanly to Postgres 17 + PostGIS, it holds the CHECK constraints (`person_saves_not_self`, `blocks_not_self`, `friendships_ordered`) and the partial index `community_members_active_user_idx`, `prisma migrate diff` reports no drift, and all 11 tests in `social.e2e-spec.ts` pass. The M4 Terraform changes pass `fmt`, `validate` (bootstrap, dev, staging, prod), `terraform test` and tflint. The arm64 image build runs on `main` only and has passed there (checked on `2108e32`, PR #55, 2026-12-16). Still not run: `plan (envs/dev)` (needs the AWS account).
 
 **M0 Foundations**
 - [x] Turborepo + pnpm monorepo; TypeScript 6 (7.0 is too new for typescript-eslint), ESLint 9 (10 is too new for the Next.js plugins), Prettier
@@ -71,6 +71,8 @@
 - [x] Rejoin pays the service fee once (PR #49, merged 2026-12-12; Fahad's rule of 2026-12-11, [payments.md](architecture/payments.md#leaving-and-rejoining)): `payments.service_fee_cents`, the kept fee refunded on a host cancel, `joinPriceCents` on `GET /v1/events/{id}/payment/me`; `test/payments-rejoin.e2e-spec.ts`
 - [x] Payout recovery (PR #51, merged 2026-12-12, [ADR 0048](adr/0048-transfer-outcome-unknown-and-sweeper.md), Proposed): `sending` and `reversing` transfer states for an answer that was lost, reversals capped at the open debt under the per-host lock, and an hourly sweeper (`apps/api/src/payments/transfer-sweeper.ts`); `test/payments-payouts.e2e-spec.ts`
 - [x] Paid screens follow-ups on web and mobile (PR #54, merged 2026-12-12): one shared wording in `@outpost/i18n` (`pay.*`), a confirmed event says the card is charged now, the waitlist button reads the event again first, a removed card is never picked
+- [x] Payment state follow-ups (PR #57, merged 2026-12-16): a 3-D Secure step never finished is timed out after 15 minutes and the spot released (`PaymentEngine.actionTimedOut`, `ACTION_TIMEOUT_MS`); a fix window after go/no-go; a hold that arrives for a failed payment; the cancel preview; and a second lookup a day later for a transfer dropped as not found (`Payouts.recheckUnseen`); tests in `test/payments-holds.e2e-spec.ts` and `test/payments-payouts.e2e-spec.ts`
+- [x] Click-through fixes (PR #58, merged 2026-12-16): a cancelled event page shows only the refund lines, "You won't be charged unless it happens" only while the event is open, a race on the first `GET /v1/me/privacy` fixed, closed events no longer offer spots, and copy fixes. A click-through against Stripe test mode is still open
 - [ ] Alarms on the payments error lines (reconciliation mismatch and failure, refused payouts, reversals and refunds): PR #60, open as of 2026-12-16
 - [ ] **Done when** the paid-event flows 1, 2, 4 and 5 pass end to end in staging: needs the Stripe account and staging. Until then they pass end to end in CI on the fake provider
 

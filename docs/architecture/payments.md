@@ -109,7 +109,7 @@ Double entry, append-only ([ADR 0031](../adr/0031-payments-ledger.md)): each `le
 | Account | |
 |---|---|
 | `platform_clearing` | money on the platform's Stripe balance: captured and not yet paid out or refunded |
-| `host_payable:{event}` | owed to the host for one event; negative while an early payout must be recovered |
+| `host_payable:{event}` | owed to the host for one event (a credit); a debit balance means the host owes Outpost, for example after an early payout on an event they cancelled |
 | `revenue:service_fee` | Outpost's fee |
 | `stripe_fees` | Stripe's processing cost |
 | `dispute_losses` | reserved for disputes, which are not handled yet |
