@@ -358,8 +358,9 @@ describe('Trust fixes (e2e)', () => {
       });
     expect(await notices()).toBe(1);
     const marked = await prisma.event.findMany({ where: { seriesId: seriesId! } });
-    // Remove on that other report again: nothing new to take down, nobody told twice.
-    await act(mod, onOtherDate, 'remove_content').expect(200);
+    // That report is handled already, so a second removal on it is refused:
+    // nothing new to take down, nobody told twice.
+    await act(mod, onOtherDate, 'remove_content').expect(409);
     expect(await notices()).toBe(1);
     for (const e of await prisma.event.findMany({ where: { seriesId: seriesId! } })) {
       expect(e.removedAt).toEqual(marked.find((m) => m.id === e.id)!.removedAt);
@@ -591,7 +592,19 @@ describe('Trust fixes (e2e)', () => {
       });
     }
     // Taking it down is allowed: when they are the only staff, abuse can still go.
-    await act(communityHost, aboutCommunity, 'warn').expect(200);
+    // A warning settles every report on its target, so it is tried on another community.
+    const warned = await prisma.community.create({
+      data: {
+        slug: `trust-${randomUUID().slice(0, 8)}`,
+        name: 'Inglewood Walkers',
+        cityId: community.cityId,
+        createdById: host.id,
+      },
+    });
+    await prisma.communityMember.create({
+      data: { communityId: warned.id, userId: communityHost.id, role: 'host' },
+    });
+    await act(communityHost, await report(reporter, 'community', warned.id), 'warn').expect(200);
     await act(communityHost, aboutCommunity, 'remove_content').expect(200);
     expect((await prisma.community.findUniqueOrThrow({ where: { id: community.id } })).status).toBe(
       'suspended',
