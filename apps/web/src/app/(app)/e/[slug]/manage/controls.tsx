@@ -55,7 +55,11 @@ export function RequestActions(ids: { eventId: string; slug: string; participati
           {t('manage.decline')}
         </Button>
       </div>
-      {error && <p className="text-sm font-medium text-danger">{tDynamic(error)}</p>}
+      {error && (
+        <p role="alert" className="text-sm font-medium text-danger">
+          {tDynamic(error)}
+        </p>
+      )}
     </div>
   );
 }
@@ -336,7 +340,9 @@ export function SeriesEdit({
         <p className="-mt-3 text-sm text-text-muted">{t('create.tagsHelp')}</p>
         <TagFields tags={tags} selected={tagIds} onChange={setTagIds} />
         {tagIds.length > EVENT_TAGS_MAX && (
-          <p className="text-sm font-medium text-danger">{t('errors.event.tooManyTags')}</p>
+          <p role="alert" className="text-sm font-medium text-danger">
+            {t('errors.event.tooManyTags')}
+          </p>
         )}
       </div>
       <ActionFormError state={state} />

@@ -450,7 +450,11 @@ export function EventForm({
           <p className={label}>{t('create.tagsLabel')}</p>
           <p className={`${help} -mt-3`}>{t('create.tagsHelp')}</p>
           <TagFields tags={tags} selected={v.tagIds} onChange={(ids) => set('tagIds', ids)} />
-          {tagError && <p className={errorText}>{tagError}</p>}
+          {tagError && (
+            <p role="alert" className={errorText}>
+              {tagError}
+            </p>
+          )}
         </div>
       </Section>
 
