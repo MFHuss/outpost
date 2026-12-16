@@ -220,6 +220,8 @@ describe('Paid attendance (OQ-21, e2e)', () => {
       role: 'participant',
       participationStatus: 'attended',
       wasThere: true,
+      primaryHost: false,
+      paymentState: null,
     });
     expect(detail.body.going.count).toBe(1);
     const manage = await api().get(`/v1/events/${event.id}/manage`).set(hostP.auth).expect(200);

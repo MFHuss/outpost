@@ -13,7 +13,8 @@ vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
 const { commitPaid, getCancelPreview } = await import('./pay-actions');
 
 const ids = { eventId: 'e1', slug: 'pickup-soccer' };
-const spots = (taken: number) => ({ taken, min: 4, max: 8 });
+const waitlistButton = { waitlist: true, amountCents: 1650 };
+const payButton = { waitlist: false, amountCents: 1650 };
 
 beforeEach(() => {
   get.mockReset();
@@ -21,29 +22,36 @@ beforeEach(() => {
   post.mockResolvedValue({ data: { status: 'waitlisted' }, response: { status: 200 } });
 });
 
-describe('commitPaid from the "Join the waitlist" button', () => {
-  it('does not commit, and so does not charge, when a spot has opened', async () => {
-    get.mockResolvedValue({ data: { spots: spots(7) } });
-    expect(await commitPaid(ids, 'card1', true)).toEqual({ reopened: true });
-    expect(post).not.toHaveBeenCalled();
-  });
-
-  it('commits when the event is still full', async () => {
-    get.mockResolvedValue({ data: { spots: spots(8) } });
-    expect(await commitPaid(ids, 'card1', true)).toMatchObject({ done: true });
-    expect(post).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses to guess when the event cannot be read', async () => {
-    get.mockResolvedValue({ data: undefined });
-    expect(await commitPaid(ids, 'card1', true)).toEqual({ error: 'errors.generic' });
-    expect(post).not.toHaveBeenCalled();
-  });
-
-  it('the ordinary commit button never reads the event first', async () => {
-    await commitPaid(ids, 'card1');
+describe('commitPaid sends what the button showed', () => {
+  it('lets the API check the waitlist button and the amount, in one call', async () => {
+    expect(await commitPaid(ids, 'card1', waitlistButton)).toMatchObject({ done: true });
     expect(get).not.toHaveBeenCalled();
     expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]![1].body).toMatchObject({
+      paymentMethodId: 'card1',
+      expectWaitlist: true,
+      expectedAmountCents: 1650,
+    });
+    await commitPaid(ids, 'card1', payButton);
+    expect(post.mock.calls[1]![1].body).toMatchObject({
+      expectWaitlist: false,
+      expectedAmountCents: 1650,
+    });
+  });
+
+  it('returns what is true now when the API refuses with join_changed', async () => {
+    post.mockResolvedValue({
+      error: { code: 'join_changed', waitlist: false, amountCents: 1500 },
+      response: { status: 409 },
+    });
+    expect(await commitPaid(ids, 'card1', waitlistButton)).toEqual({
+      changed: { waitlist: false, amountCents: 1500 },
+    });
+  });
+
+  it('treats any other refusal as an error', async () => {
+    post.mockResolvedValue({ error: { code: 'event_full' }, response: { status: 409 } });
+    expect(await commitPaid(ids, 'card1', payButton)).toEqual({ error: 'errors.generic' });
   });
 });
 

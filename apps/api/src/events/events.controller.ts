@@ -13,7 +13,14 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiOkResponse,
+  ApiProduces,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   cancelEventSchema,
   eventChatLinkSchema,
@@ -43,6 +50,7 @@ import {
   EventPageDto,
   EventSummaryDto,
   EventUpdateDto,
+  JoinChangedDto,
   JoinEventDto,
   ManageEventDto,
   ParticipationResultDto,
@@ -242,6 +250,11 @@ export class EventsController {
   @HttpCode(200)
   @ApiBearerAuth()
   @ApiOkResponse({ type: ParticipationResultDto })
+  @ApiConflictResponse({
+    type: JoinChangedDto,
+    description:
+      'Paid events: joining no longer matches expectWaitlist / expectedAmountCents. Nothing was charged; show what is true now and ask again. Other 409 codes use the usual error body.',
+  })
   join(
     @CurrentUser() user: User,
     @Param('id', id) eventId: string,

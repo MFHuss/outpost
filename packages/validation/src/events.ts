@@ -159,6 +159,14 @@ export const joinEventSchema = z.object({
   invite: z.string().max(64).optional(),
   /** Paid events: the saved card to use (screen 4.2). Omitted: the default card. */
   paymentMethodId: z.uuid().optional(),
+  /**
+   * Paid events: what the screen showed when the person pressed the button.
+   * `expectWaitlist` is the "Join the waitlist" button; `expectedAmountCents` is
+   * the amount shown on it. When either is no longer true the join is refused
+   * (`join_changed`) and nothing is charged. Omitted: no check (older clients).
+   */
+  expectWaitlist: z.boolean().optional(),
+  expectedAmountCents: z.number().int().min(0).max(10_000_000).optional(),
 });
 export type JoinEventInput = z.infer<typeof joinEventSchema>;
 
