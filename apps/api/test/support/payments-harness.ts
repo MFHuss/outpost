@@ -12,7 +12,8 @@ process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
 process.env.LOCAL_AUTH_SECRET ??= 'e2e-secret-that-is-at-least-32-characters';
 process.env.DATABASE_URL ??= 'postgresql://outpost:outpost@localhost:5434/outpost';
-process.env.LOG_LEVEL = 'error';
+// A spec that reads the logs sets its own level before importing this file.
+process.env.LOG_LEVEL ??= 'error';
 process.env.EMAIL_FROM = '';
 process.env.PAYMENTS_PROVIDER = 'fake';
 process.env.FAKE_WEBHOOK_SECRET = 'whsec_e2e_fake_secret';

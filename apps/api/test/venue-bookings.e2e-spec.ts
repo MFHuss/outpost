@@ -3,27 +3,69 @@
 // follows the event. The worker's email sender is replaced by a recorder, so every
 // assertion about what a venue was told reads the emails themselves.
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import { v7 as uuidv7 } from 'uuid';
-import { DAY, PaymentsHarness, type Person } from './support/payments-harness.js';
+import { vi } from 'vitest';
+import type { Email } from '../src/notifications/email.js';
+import type { Person } from './support/payments-harness.js';
 
+// Every log line the API and the worker write in this file, at info and as JSON,
+// so the last test can check that no token or venue address reached them. Set
+// before the harness loads the app modules, which read the level at import time.
+process.env.LOG_LEVEL = 'info';
+process.env.NODE_ENV = 'production';
+const logLines: string[] = [];
+const isLogLine = (fd: unknown, data: unknown) =>
+  fd === 1 &&
+  (typeof data === 'string' ? data : Buffer.isBuffer(data) ? data.toString('utf8', 0, 12) : '')
+    .trimStart()
+    .startsWith('{"level"');
+const byteLength = (data: string | Buffer) =>
+  typeof data === 'string' ? Buffer.byteLength(data) : data.length;
+type WriteSync = (fd: number, data: string | Buffer, ...rest: unknown[]) => number;
+type Write = (fd: number, data: string | Buffer, ...rest: unknown[]) => void;
+const realWriteSync = fs.writeSync as unknown as WriteSync;
+const realWrite = fs.write as unknown as Write;
+(fs as unknown as { writeSync: WriteSync }).writeSync = (fd, data, ...rest) => {
+  if (!isLogLine(fd, data)) return realWriteSync(fd, data, ...rest);
+  logLines.push(String(data));
+  return byteLength(data);
+};
+(fs as unknown as { write: Write }).write = (fd, data, ...rest) => {
+  if (!isLogLine(fd, data)) return realWrite(fd, data, ...rest);
+  logLines.push(String(data));
+  const done = rest.at(-1) as (err: null, n: number) => void;
+  process.nextTick(() => done(null, byteLength(data)));
+};
+
+const { DAY, PaymentsHarness } = await import('./support/payments-harness.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
 const { ENV } = await import('../src/config/env.js');
 const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
+const { VendorBookings } = await import('../src/vendors/vendor-bookings.js');
+const { VendorsWorker } = await import('../src/vendors/vendors-worker.js');
+const { VendorSweeper } = await import('../src/vendors/vendor-sweeper.js');
 
 type Sent = { to: string; subject: string; text: string; html: string };
 const TOKEN = /\/venue\/answer\/([A-Za-z0-9_-]{43})/;
+const TOKENS = /\/venue\/answer\/([A-Za-z0-9_-]{43})/g;
 const GUEST = 'Gwendolyn Okafor';
 
 describe('venue booking requests (e2e)', () => {
   const h = new PaymentsHarness();
   const sent: Sent[] = [];
+  /** Every venue address used here, for the last test. */
+  const contacts: string[] = [];
+  /** Sends to these addresses fail, the way SES rejects a message. */
+  const failFor = new Set<string>();
   let staff: Person;
   let cityId: string;
 
   beforeAll(async () => {
     await h.start();
     const emails = h.worker.get(EMAIL_SENDER);
-    emails.send = async (e: Parameters<typeof emails.send>[0]) => {
+    emails.send = async (e: Email) => {
+      if (failFor.has(e.to)) throw new Error(`Message rejected: ${e.to}`);
       sent.push(e as unknown as Sent);
     };
     staff = await h.person('Staff');
@@ -51,6 +93,7 @@ describe('venue booking requests (e2e)', () => {
   /** A public venue with a staff-checked contact. Each test gets its own, so no limit carries over. */
   async function place(name = "Vern's Hall", contact = `vern-${randomUUID()}@venue.example`) {
     const venueId = uuidv7();
+    contacts.push(contact);
     await h.prisma.$executeRaw`
       INSERT INTO venues (id, name, address, city_id, location, google_place_id)
       VALUES (${venueId}::uuid, ${name}, '1101 5 St SW', ${cityId}::uuid,
@@ -379,6 +422,7 @@ describe('venue booking requests (e2e)', () => {
 
     // Staff change the contact: a new revision to the new address only.
     const moved = `bookings-${randomUUID()}@venue.example`;
+    contacts.push(moved);
     const optOutsBefore = await h.prisma.vendorEmailOptOut.count();
     await api()
       .patch(`/v1/admin/vendors/${v.vendorId}`)
@@ -657,5 +701,401 @@ describe('venue booking requests (e2e)', () => {
       where: { id: second.id },
       data: { status: 'cancelled' },
     });
+  });
+
+  // -------------------------------------------------------------------------
+  // Sending: failures, retries, the hourly sweep
+  // -------------------------------------------------------------------------
+
+  it('a failed send is retried; one that keeps failing ends as not_sent at the deadline', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const hostEmail = await emailOf(host);
+    failFor.add(v.contact);
+
+    // Fails, is retried and fails again, then goes through once the address works.
+    const recovers = await freeEvent(host, v.venueId);
+    await ask(host, recovers.id).expect(201);
+    await relay();
+    const failed = await bookingOf(recovers.id);
+    expect(failed).toMatchObject({ status: 'requested', sentAt: null });
+    expect(failed.sendFailedAt).not.toBeNull();
+    // The relay keeps the error for operators; the address in it is blanked.
+    const stored = await h.prisma.outboxMessage.findFirstOrThrow({
+      where: { aggregateId: failed.id, messageType: 'vendors.send_request' },
+    });
+    expect(stored.lastError).toContain('Message rejected');
+    expect(stored.lastError).not.toContain(v.contact);
+    const manage = await api().get(`/v1/events/${recovers.id}/manage`).set(host.auth).expect(200);
+    expect(manage.body.venueBooking.latest).toMatchObject({ sendFailed: true, sentAt: null });
+    await relay();
+    expect(to(v.contact)).toEqual([]);
+    failFor.delete(v.contact);
+    await relay();
+    expect(to(v.contact).length).toBe(1);
+    const sentNow = await bookingOf(recovers.id);
+    expect(sentNow.sentAt).not.toBeNull();
+    expect(sentNow.sendFailedAt).toBeNull();
+    await relay();
+    expect(to(v.contact).length).toBe(1);
+
+    // Never goes through: at the deadline it ends as not_sent, and the host is told.
+    failFor.add(v.contact);
+    const never = await freeEvent(host, v.venueId);
+    await ask(host, never.id).expect(201);
+    await relay();
+    await relay();
+    const b = await bookingOf(never.id);
+    expect(b.sentAt).toBeNull();
+    const past = new Date(Date.now() - 60_000);
+    await h.prisma.vendorBooking.update({ where: { id: b.id }, data: { respondBy: past } });
+    await h.prisma.scheduledJob.update({
+      where: { scheduleName: `vendor_request_expire-${b.id}` },
+      data: { runAt: past },
+    });
+    await h.runJob('vendor_request_expire', b.id);
+    expect(await bookingOf(never.id)).toMatchObject({ status: 'expired', endedReason: 'not_sent' });
+    expect(to(hostEmail).some((m) => m.text.includes("We couldn't reach Vern's Hall"))).toBe(true);
+    // The address works again: the queued retry finds the request ended and sends nothing.
+    failFor.delete(v.contact);
+    await relay();
+    expect(to(v.contact).length).toBe(1);
+  });
+
+  it('the hourly sweep sends a lost request once, never a delivered one, and ends late ones', async () => {
+    const sweeper = await h.worker.resolve(VendorSweeper);
+    const v = await place();
+    const host = await h.person('Priya');
+    const lost = await freeEvent(host, v.venueId);
+    await ask(host, lost.id).expect(201);
+    const b = await bookingOf(lost.id);
+    // The message never reached the worker.
+    await h.prisma.outboxMessage.updateMany({
+      where: { aggregateId: b.id, messageType: 'vendors.send_request', publishedAt: null },
+      data: { publishedAt: new Date() },
+    });
+    const old = new Date(Date.now() - 31 * 60_000);
+    await h.prisma
+      .$executeRaw`UPDATE vendor_bookings SET updated_at = ${old} WHERE id = ${b.id}::uuid`;
+    await sweeper.run();
+    await relay();
+    expect(to(v.contact).length).toBe(1);
+    // Delivered now: a later sweep sends nothing more.
+    await h.prisma
+      .$executeRaw`UPDATE vendor_bookings SET updated_at = ${old} WHERE id = ${b.id}::uuid`;
+    await sweeper.run();
+    await relay();
+    expect(to(v.contact).length).toBe(1);
+
+    // A request whose expiry job never ran is ended by the sweep.
+    const late = await freeEvent(host, v.venueId);
+    await asked(host, late.id, v.contact);
+    const l = await bookingOf(late.id);
+    await h.prisma.vendorBooking.update({
+      where: { id: l.id },
+      data: { respondBy: new Date(Date.now() - 60_000) },
+    });
+    await sweeper.run();
+    expect(await bookingOf(late.id)).toMatchObject({
+      status: 'expired',
+      endedReason: 'no_answer',
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Limits and refusals
+  // -------------------------------------------------------------------------
+
+  /** Booking rows as earlier asks leave them: the limits count rows, not emails. */
+  async function earlierRows(
+    n: number,
+    where: { eventId: string; vendorId: string; venueId: string },
+  ) {
+    const e = await h.prisma.event.findUniqueOrThrow({ where: { id: where.eventId } });
+    await h.prisma.vendorBooking.createMany({
+      data: Array.from({ length: n }, () => ({
+        ...where,
+        status: 'cancelled' as const,
+        endedReason: 'host_withdrew',
+        eventTitle: e.title,
+        startsAt: e.startsAt,
+        endsAt: e.endsAt,
+        partyMin: 2,
+        partyMax: 13,
+        askAt: new Date(),
+        respondBy: new Date(Date.now() + DAY),
+      })),
+    });
+  }
+
+  it('enforces every count limit, and gives one neutral body for every unavailable venue', async () => {
+    const withdraw = (p: Person, id: string) =>
+      api().delete(`/v1/events/${id}/venue-booking`).set(p.auth).expect(204);
+
+    // One active per event; twice in total per event and venue.
+    const v = await place();
+    const host = await h.person('Priya');
+    const e = await freeEvent(host, v.venueId);
+    await ask(host, e.id).expect(201);
+    expect((await ask(host, e.id).expect(409)).body.code).toBe('venue_already_asked');
+    await withdraw(host, e.id);
+    await ask(host, e.id).expect(201);
+    await withdraw(host, e.id);
+    expect((await ask(host, e.id).expect(409)).body.code).toBe('venue_already_asked_twice');
+    // Two a day per host and venue.
+    const e2 = await freeEvent(host, v.venueId);
+    expect((await ask(host, e2.id).expect(429)).body.code).toBe('too_many_venue_requests');
+
+    // Five open per host.
+    const busy = await h.person('Raj');
+    for (let i = 0; i < 5; i++) {
+      const p = await place();
+      await ask(busy, (await freeEvent(busy, p.venueId)).id).expect(201);
+    }
+    const sixth = await place();
+    const refused = await ask(busy, (await freeEvent(busy, sixth.venueId)).id).expect(429);
+    expect(refused.body.code).toBe('too_many_venue_requests');
+
+    // Ten new per host per day.
+    const keen = await h.person('Mei');
+    const k = await place();
+    const ke = await freeEvent(keen, k.venueId);
+    await earlierRows(10, { eventId: ke.id, vendorId: k.vendorId, venueId: k.venueId });
+    const fresh = await place();
+    const tenth = await ask(keen, (await freeEvent(keen, fresh.venueId)).id).expect(429);
+    expect(tenth.body.code).toBe('too_many_venue_requests');
+
+    // Twenty new per venue per day: the neutral refusal, the same body as every other cause.
+    const popular = await place();
+    const elsewhere = await freeEvent(await h.person('Ana'), popular.venueId);
+    await earlierRows(20, {
+      eventId: elsewhere.id,
+      vendorId: popular.vendorId,
+      venueId: popular.venueId,
+    });
+    const asker = await h.person('Tomas');
+    const capped = await ask(asker, (await freeEvent(asker, popular.venueId)).id).expect(409);
+    expect(capped.body.code).toBe('venue_not_available');
+
+    const paused = await place();
+    await api()
+      .patch(`/v1/admin/vendors/${paused.vendorId}`)
+      .set(staff.auth)
+      .send({ status: 'paused' })
+      .expect(200);
+    const pausedRefusal = await ask(asker, (await freeEvent(asker, paused.venueId)).id).expect(409);
+
+    const self = await h.person('Ines');
+    const own = await place("Ines's Studio", await emailOf(self));
+    const ownRefusal = await ask(self, (await freeEvent(self, own.venueId)).id).expect(409);
+
+    const noVendor = uuidv7();
+    await h.prisma.$executeRaw`
+      INSERT INTO venues (id, name, address, city_id, location, google_place_id)
+      VALUES (${noVendor}::uuid, 'Prince''s Island Park', '698 Eau Claire Ave SW', ${cityId}::uuid,
+              ST_SetSRID(ST_MakePoint(-114.0697, 51.0532), 4326)::geography, ${`test:${noVendor}`})`;
+    const noVendorRefusal = await ask(asker, (await freeEvent(asker, noVendor)).id).expect(409);
+
+    for (const r of [pausedRefusal, ownRefusal, noVendorRefusal])
+      expect(r.body).toEqual(capped.body);
+  });
+
+  it('refuses co-hosts, other people, moderators and signed-out callers', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const cohost = await h.person('Raj');
+    const other = await h.person('Mei');
+    const mod = await h.person('Moderator');
+    await h.prisma.userRole.create({ data: { userId: mod.id, role: 'moderator' } });
+    const e = await freeEvent(host, v.venueId);
+    await h.prisma.eventCohost.create({ data: { eventId: e.id, userId: cohost.id } });
+
+    const calls = (who?: Person) => {
+      const auth = who ? who.auth : {};
+      return [
+        api()
+          .post(`/v1/events/${e.id}/venue-booking/preview`)
+          .set(auth)
+          .send({ shareEmail: false }),
+        api().post(`/v1/events/${e.id}/venue-booking`).set(auth).send({ shareEmail: false }),
+        api().delete(`/v1/events/${e.id}/venue-booking`).set(auth),
+      ];
+    };
+    for (const r of await Promise.all(calls(cohost))) {
+      expect([r.status, r.body.code]).toEqual([403, 'only_host_asks_venue']);
+    }
+    for (const who of [other, mod]) {
+      for (const r of await Promise.all(calls(who))) {
+        expect([r.status, r.body.code]).toEqual([403, 'not_event_host']);
+      }
+    }
+    for (const r of await Promise.all(calls())) expect(r.status).toBe(401);
+
+    // The host asks; the co-host sees the status and cannot act on it.
+    await ask(host, e.id).expect(201);
+    const seen = await api().get(`/v1/events/${e.id}/manage`).set(cohost.auth).expect(200);
+    expect(seen.body.venueBooking).toMatchObject({
+      canAsk: false,
+      latest: { status: 'requested' },
+    });
+    await api().delete(`/v1/events/${e.id}/venue-booking`).set(cohost.auth).expect(403);
+    expect(await bookingOf(e.id)).toMatchObject({ status: 'requested' });
+
+    // Staff routes: admins only.
+    for (const who of [host, mod]) {
+      await api().get('/v1/admin/vendors').set(who.auth).expect(403);
+      await api()
+        .patch(`/v1/admin/vendors/${v.vendorId}`)
+        .set(who.auth)
+        .send({ status: 'paused' })
+        .expect(403);
+    }
+    await api().get('/v1/admin/vendors').expect(401);
+  });
+
+  // -------------------------------------------------------------------------
+  // Edits that end a request
+  // -------------------------------------------------------------------------
+
+  it('a new place cancels the booking and does not ask the new venue', async () => {
+    const v = await place();
+    const w = await place('The Ship and Anchor');
+    const host = await h.person('Priya');
+    const e = await freeEvent(host, v.venueId);
+    const token = await asked(host, e.id, v.contact);
+    await link('answer', { token, answer: 'yes' }).expect(200);
+    await relay();
+    await api().patch(`/v1/events/${e.id}`).set(host.auth).send({ venueId: w.venueId }).expect(200);
+    expect(await bookingOf(e.id)).toMatchObject({
+      status: 'cancelled',
+      endedReason: 'place_changed',
+    });
+    expect(await h.prisma.vendorBooking.count({ where: { eventId: e.id } })).toBe(1);
+    await relay();
+    expect(to(v.contact).at(-1)!.subject).toMatch(/^Cancelled: the group on /);
+    expect(to(w.contact)).toEqual([]);
+  });
+
+  it('too late to ask again after a yes: the venue gets "lapsed" and the host is told', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const hostEmail = await emailOf(host);
+    const e = await freeEvent(host, v.venueId);
+    const token = await asked(host, e.id, v.contact);
+    await link('answer', { token, answer: 'yes' }).expect(200);
+    await relay();
+    const withdrawToken = tokenIn(to(v.contact).at(-1));
+    // Four hours out: less than two hours would be left to answer.
+    const soon = new Date(Date.now() + 4 * 3600_000).toISOString();
+    await api().patch(`/v1/events/${e.id}`).set(host.auth).send({ startsAt: soon }).expect(200);
+    expect(await bookingOf(e.id)).toMatchObject({
+      status: 'cancelled',
+      endedReason: 'changed_too_late',
+    });
+    await relay();
+    const lapsed = to(v.contact).at(-1)!;
+    expect(lapsed.subject).toMatch(/^Changed: the group on /);
+    expect(lapsed.text).toContain('What you agreed to no longer stands');
+    expect(to(hostEmail).some((m) => m.text.includes("there isn't time to ask"))).toBe(true);
+    expect((await link('view', { token: withdrawToken }).expect(200)).body.state).toBe('changed');
+  });
+
+  it('a request is asked at most four times; the fifth version ends it', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const e = await freeEvent(host, v.venueId, { maxSpots: 12 });
+    await asked(host, e.id, v.contact);
+    for (const [maxSpots, revision] of [
+      [13, 2],
+      [14, 3],
+      [15, 4],
+    ] as const) {
+      await api().patch(`/v1/events/${e.id}`).set(host.auth).send({ maxSpots }).expect(200);
+      const b = await bookingOf(e.id);
+      expect(b).toMatchObject({ status: 'requested', revision });
+      await sendReask(b.id);
+    }
+    expect(to(v.contact).length).toBe(4);
+    await api().patch(`/v1/events/${e.id}`).set(host.auth).send({ maxSpots: 16 }).expect(200);
+    expect(await bookingOf(e.id)).toMatchObject({
+      status: 'cancelled',
+      endedReason: 'changed_too_late',
+      revision: 4,
+    });
+    await relay();
+    // Never agreed, so a plain cancel rather than "lapsed".
+    expect(to(v.contact).at(-1)!.subject).toMatch(/^Cancelled: the group on /);
+  });
+
+  // -------------------------------------------------------------------------
+  // A worker that dies at go/no-go
+  // -------------------------------------------------------------------------
+
+  it('a worker killed between the go decision and the venue notice: the venue hears once', async () => {
+    const v = await place();
+    const hostP = await h.host('Priya');
+    const event = await h.paidEvent(hostP, 4 * DAY, { venueId: v.venueId, minSpots: 1 });
+    const token = await asked(hostP, event.id, v.contact);
+    await link('answer', { token, answer: 'yes' }).expect(200);
+    await relay();
+    await h.join(await h.player('Sol'), event.id).expect(200);
+    const payments = await h.worker.resolve(PaymentsWorker);
+    const bookings = h.worker.get(VendorBookings);
+    const goes = () => to(v.contact).filter((m) => m.subject.startsWith("It's happening"));
+
+    const kill = vi.spyOn(bookings, 'onGoNoGo').mockRejectedValueOnce(new Error('worker killed'));
+    await expect(payments.goNoGo(event.id)).rejects.toThrow('worker killed');
+    kill.mockRestore();
+    expect((await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } })).status).toBe(
+      'confirmed',
+    );
+    expect(await bookingOf(event.id)).toMatchObject({ status: 'held' });
+    await relay();
+    expect(goes()).toEqual([]);
+
+    // The job runs again: the decision stands and the venue is told once.
+    expect(await payments.goNoGo(event.id)).toBe('skipped');
+    expect(await bookingOf(event.id)).toMatchObject({ status: 'confirmed' });
+    await relay();
+    expect(goes().length).toBe(1);
+    // Another run, and a redelivered notice, send nothing more.
+    await payments.goNoGo(event.id);
+    const b = await bookingOf(event.id);
+    const vendorsWorker = await h.worker.resolve(VendorsWorker);
+    await vendorsWorker.sendNotice({ bookingId: b.id, revision: b.revision }, 'go');
+    await relay();
+    expect(goes().length).toBe(1);
+  });
+
+  // -------------------------------------------------------------------------
+  // Last: what every test above wrote to logs and audit rows
+  // -------------------------------------------------------------------------
+
+  it('no log line, audit row or stored error holds a venue link token or a venue address', async () => {
+    expect(logLines.length).toBeGreaterThan(100);
+    const tokens = [
+      ...new Set(sent.flatMap((m) => [...m.text.matchAll(TOKENS)].map((x) => x[1]!))),
+    ];
+    expect(tokens.length).toBeGreaterThan(20);
+    const logs = logLines.join('\n');
+    const lower = logs.toLowerCase();
+    for (const t of tokens) expect(logs).not.toContain(t);
+    for (const c of contacts) expect(lower).not.toContain(c.toLowerCase());
+
+    const audit = JSON.stringify(
+      await h.prisma.auditLogEntry.findMany({ where: { action: { startsWith: 'vendor.' } } }),
+    ).toLowerCase();
+    expect(audit).toContain('vendor.created');
+    const outboxErrors = JSON.stringify(
+      await h.prisma.outboxMessage.findMany({
+        where: { lastError: { not: null } },
+        select: { lastError: true, payload: true },
+      }),
+    ).toLowerCase();
+    for (const c of contacts) {
+      expect(audit).not.toContain(c.toLowerCase());
+      expect(outboxErrors).not.toContain(c.toLowerCase());
+    }
+    for (const t of tokens) expect(outboxErrors).not.toContain(t.toLowerCase());
   });
 });
