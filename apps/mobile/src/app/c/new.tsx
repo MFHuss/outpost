@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
 import {
   COMMUNITY_DESCRIPTION_MAX,
@@ -18,7 +18,7 @@ import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { api, unwrap } from '@/lib/api';
-import { fieldErrors } from '@/lib/form';
+import { fieldErrors, firstFormError } from '@/lib/form';
 import { refreshSocial, useTags } from '@/lib/queries';
 import { toggleIn } from '@/lib/social';
 import { space } from '@/lib/theme';
@@ -56,7 +56,10 @@ export default function NewCommunity() {
   async function submit() {
     const parsed = communityInputSchema.safeParse({ ...v, tagIds });
     if (!parsed.success) {
-      setErrors(fieldErrors(parsed.error.issues));
+      const shown = fieldErrors(parsed.error.issues);
+      setErrors(shown);
+      const first = firstFormError(shown);
+      if (first) AccessibilityInfo.announceForAccessibility(first);
       return;
     }
     setErrors({});

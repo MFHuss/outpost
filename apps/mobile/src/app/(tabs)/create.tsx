@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { MapPin } from 'phosphor-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { EVENT_DESCRIPTION_MAX, EVENT_TAGS_MAX, EVENT_TITLE_MAX } from '@outpost/validation';
@@ -31,6 +31,7 @@ import {
   type CreateDraft,
   type PaymentsSetup,
 } from '@/lib/create-event';
+import { firstFormError } from '@/lib/form';
 import { money } from '@/lib/money';
 import { payKeys, usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
 import { refreshEventChanged, useCommunity, useTags } from '@/lib/queries';
@@ -108,8 +109,14 @@ export default function Create() {
   async function save(intent: 'draft' | 'publish') {
     const input = toEventInput(draft, payments);
     if (!input.ok) {
-      setErrors(Object.fromEntries(Object.entries(input.errors).map(([k, v]) => [k, tDynamic(v)])));
+      const shown = Object.fromEntries(
+        Object.entries(input.errors).map(([k, v]) => [k, tDynamic(v)]),
+      );
+      setErrors(shown);
       setError(null);
+      // The field with the error can be scrolled out of sight behind the pinned button.
+      const first = firstFormError(shown);
+      if (first) AccessibilityInfo.announceForAccessibility(first);
       return;
     }
     setErrors({});
