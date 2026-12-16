@@ -28,16 +28,13 @@ import { MediaUrls } from '../media/media.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { personSelect, toPerson } from '../social/person.js';
 import { emailHash } from '../identity/email-hash.js';
+import { RecapModeration } from '../recaps/recap-moderation.js';
+import { fileReport, lockReporter, priorityFor } from './report-filing.js';
 
-/** Hate and safety reports first (data-model.md, moderation). */
-export function priorityFor(reason: ReportReason): number {
-  if (reason === 'hate' || reason === 'safety') return 0;
-  if (reason === 'harassment' || reason === 'fraud') return 1;
-  return 2;
-}
+/** Reasons that only make sense for a photo or an event (ADR 0050). */
+const PHOTO_REASONS: readonly ReportReason[] = ['photo_consent'];
 
-/** Daily cap per reporter, so the queue can't be flooded by one account. */
-const REPORTS_PER_DAY = 20;
+export { priorityFor };
 
 /** How far an action goes, for acting again on a report that was already handled. */
 const STRICTNESS: Record<ModerationActionKind, number> = {
@@ -93,6 +90,7 @@ export class ModerationService {
     private readonly paid: PaidEvents,
     private readonly paidCommit: PaidCommit,
     private readonly vendorBookings: VendorBookings,
+    private readonly recaps: RecapModeration,
   ) {}
 
   private async targetExists(type: ReportTarget, id: string) {
@@ -105,6 +103,8 @@ export class ModerationService {
         return !!(await this.prisma.community.findUnique({ where: { id } }));
       case 'announcement':
         return !!(await this.prisma.communityAnnouncement.findUnique({ where: { id } }));
+      case 'recap':
+        return this.recaps.exists(id);
     }
   }
 
@@ -116,47 +116,27 @@ export class ModerationService {
     if (input.targetType === 'user' && input.targetId === user.id) {
       throw new BadRequestException({ code: 'cannot_report_self' });
     }
-    if (!(await this.targetExists(input.targetType, input.targetId))) {
+    if (
+      PHOTO_REASONS.includes(input.reason) &&
+      input.targetType !== 'recap' &&
+      input.targetType !== 'event'
+    ) {
+      throw new BadRequestException({ code: 'report_reason_not_allowed' });
+    }
+    // A photo can be reported only by someone who can see it (ADR 0050).
+    if (input.targetType === 'recap') await this.recaps.assertReportable(user, input.targetId);
+    else if (!(await this.targetExists(input.targetType, input.targetId))) {
       throw new NotFoundException({ code: 'report_target_not_found' });
     }
-    const report = await this.prisma.$transaction(async (tx) => {
-      // One reporter's reports go one at a time, so reports sent at the same
-      // moment can't all pass the two checks below before any is saved (D032).
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`reports:${user.id}`}, 0))`;
-      // One open report per person and target (T11, API-7): repeating it would only
-      // inflate the count moderators see.
-      const open = await tx.report.findFirst({
-        where: {
-          reporterId: user.id,
-          targetType: input.targetType,
-          targetId: input.targetId,
-          status: { in: ['open', 'in_review'] },
-        },
-      });
-      if (open) return open;
-      const today = await tx.report.count({
-        where: { reporterId: user.id, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
-      });
-      if (today >= REPORTS_PER_DAY) throw new ConflictException({ code: 'report_cap_reached' });
-      const r = await tx.report.create({
-        data: {
-          reporterId: user.id,
-          targetType: input.targetType,
-          targetId: input.targetId,
-          reason: input.reason,
-          details: input.details ?? null,
-          priority: priorityFor(input.reason),
-        },
-      });
-      await this.outbox.add(
-        tx,
-        'notifications.report_filed',
-        { type: 'report', id: r.id },
-        { reportId: r.id },
-      );
-      return r;
+    // One open report per person and target, the daily cap, and the automatic
+    // hold on a photo: report-filing.ts, shared with recap take-downs.
+    // One reporter's reports go one at a time (`lockReporter`, the `reports:<id>`
+    // lock), so reports sent at the same moment can't all pass the cap, and each
+    // hide a photo, before any is saved (D032).
+    return this.prisma.$transaction(async (tx) => {
+      await lockReporter(tx, user.id);
+      return fileReport(tx, this.outbox, { ...input, reporterId: user.id }, { cap: true });
     });
-    return { id: report.id };
   }
 
   // Admin console (screen 11.6) ---------------------------------------------------
@@ -204,6 +184,9 @@ export class ModerationService {
           link: a ? `/c/${a.community.slug}` : null,
         };
       }
+      case 'recap':
+        // The photo itself only through the audited staff route (Show photo).
+        return this.recaps.describe(id);
     }
   }
 
@@ -240,6 +223,7 @@ export class ModerationService {
         reportsOnTarget: countFor(r),
         reporter: toPerson(r.reporter.profile, this.urls),
         createdAt: r.createdAt.toISOString(),
+        takenDown: r.targetType === 'recap' ? await this.recaps.coveredBy(r.id) : [],
       })),
     );
   }
@@ -254,6 +238,7 @@ export class ModerationService {
       action: ModerationActionKind;
       reason: string;
     },
+    extra: Record<string, unknown> = {},
   ) {
     await tx.moderationAction.create({
       data: {
@@ -274,6 +259,7 @@ export class ModerationService {
         metadata: {
           reportId: input.reportId ?? null,
           reason: input.reason,
+          ...extra,
         } as Prisma.InputJsonValue,
       },
     });
@@ -286,9 +272,13 @@ export class ModerationService {
       return (await this.prisma.event.findUnique({ where: { id } }))?.hostUserId ?? null;
     if (type === 'community')
       return (await this.prisma.community.findUnique({ where: { id } }))?.createdById ?? null;
-    return (
-      (await this.prisma.communityAnnouncement.findUnique({ where: { id } }))?.authorId ?? null
-    );
+    if (type === 'recap') return this.recaps.ownerOf(id);
+    if (type === 'announcement') {
+      return (
+        (await this.prisma.communityAnnouncement.findUnique({ where: { id } }))?.authorId ?? null
+      );
+    }
+    return null;
   }
 
   /**
@@ -309,6 +299,7 @@ export class ModerationService {
       return !!e && (e.cohosts.length > 0 || (await runsCommunity(e.communityId)));
     }
     if (type === 'community') return runsCommunity(id);
+    if (type === 'recap') return this.recaps.runs(id, userId);
     if (type === 'announcement') {
       const a = await this.prisma.communityAnnouncement.findUnique({ where: { id } });
       return runsCommunity(a?.communityId);
@@ -319,11 +310,25 @@ export class ModerationService {
   async act(
     actor: User,
     reportId: string,
-    input: { action: ModerationActionKind; reason: string },
+    input: {
+      action: ModerationActionKind;
+      reason: string;
+      confirmAbuse?: boolean;
+      recapId?: string;
+    },
   ) {
     const report = await this.prisma.report.findUnique({ where: { id: reportId } });
     if (!report) throw new NotFoundException({ code: 'report_not_found' });
-    const { targetType, targetId } = report;
+    const { targetType } = report;
+    // A report covering someone's instant take-downs on an event (ADR 0050) acts on
+    // any photo it covers, named by `recapId`; any other report on its own target.
+    let targetId = report.targetId;
+    if (input.recapId && input.recapId !== report.targetId) {
+      if (targetType !== 'recap' || !(await this.recaps.covers(reportId, input.recapId))) {
+        throw new BadRequestException({ code: 'recap_not_covered' });
+      }
+      targetId = input.recapId;
+    }
     // Nobody rules on a report about themselves or their own content: another
     // moderator does (B083). Someone who runs the content without being its
     // author (a co-host, a community owner or host) may take it down, warn or
@@ -350,7 +355,7 @@ export class ModerationService {
     // second deadlock is a 409 to try again.
     for (let attempt = 1; ; attempt++) {
       try {
-        await this.actTx(actor, reportId, targetType, targetId, input, limits);
+        await this.actTx(actor, report, targetId, input, limits);
         return { done: true };
       } catch (error) {
         if (input.action !== 'remove_content' || !isDeadlock(error)) throw error;
@@ -361,12 +366,20 @@ export class ModerationService {
 
   private async actTx(
     actor: User,
-    reportId: string,
-    targetType: ReportTarget,
+    report: { id: string; targetType: ReportTarget; targetId: string },
+    /** The report target, or the covered photo named by `recapId`. */
     targetId: string,
-    input: { action: ModerationActionKind; reason: string },
+    input: {
+      action: ModerationActionKind;
+      reason: string;
+      confirmAbuse?: boolean;
+      recapId?: string;
+    },
     limits: Awaited<ReturnType<ModerationService['removalTx']>> | undefined,
   ) {
+    const { id: reportId, targetType } = report;
+    const { confirmAbuse } = input;
+    const logged = { action: input.action, reason: input.reason };
     await this.prisma.$transaction(async (tx) => {
       // One moderator at a time per target. The status is read again under the
       // lock, so two moderators can't both act on the same report. A restore may
@@ -399,6 +412,12 @@ export class ModerationService {
           throw new ConflictException({ code: 'report_already_handled' });
       }
       let alsoTaken: string[] = [];
+      let extra: Record<string, unknown> = {};
+      // A recap photo has its own effects for each action (ADR 0050), taken first so
+      // a refused restore changes nothing.
+      if (targetType === 'recap') {
+        extra = await this.recaps.onAction(tx, actor, targetId, input.action, { confirmAbuse });
+      }
       switch (input.action) {
         case 'dismiss':
           break;
@@ -414,7 +433,10 @@ export class ModerationService {
           break;
         }
         case 'remove_content':
-          alsoTaken = await this.removeContent(tx, targetType, targetId, input.reason);
+          // A recap photo was removed above.
+          if (targetType !== 'recap') {
+            alsoTaken = await this.removeContent(tx, actor, targetType, targetId);
+          }
           break;
         case 'suspend': {
           const owner = await this.ownerOf(targetType, targetId);
@@ -425,18 +447,36 @@ export class ModerationService {
           break;
         }
         case 'restore':
-          await this.restore(tx, actor, targetType, targetId);
+          if (targetType !== 'recap') await this.restore(tx, actor, targetType, targetId);
           break;
       }
-      await this.record(tx, actor, { reportId, targetType, targetId, ...input });
+      await this.record(tx, actor, { reportId, targetType, targetId, ...logged }, extra);
+      // A report covering someone's instant take-downs (ADR 0050) lists several
+      // photos: this one is dealt with in every such report that lists it.
+      if (targetType === 'recap') await this.recaps.markHandled(tx, targetId, new Date());
       // Every open report on the same target is resolved together, and on the
-      // other dates of a series a removal took down with it.
-      await tx.report.updateMany({
+      // other dates of a series a removal took down with it. A cover report stays
+      // open while a photo it lists is still to be looked at, unless staff close
+      // it: an action on it without `recapId`.
+      const closing = await tx.report.findMany({
         where: {
-          targetType,
-          targetId: { in: [targetId, ...alsoTaken] },
           status: { in: ['open', 'in_review'] },
+          OR: [
+            { targetType, targetId: { in: [targetId, ...alsoTaken] } },
+            ...(input.recapId ? [] : [{ id: reportId }]),
+            ...(targetType === 'recap' ? [{ coverPhotos: { some: { recapId: targetId } } }] : []),
+          ],
         },
+        select: {
+          id: true,
+          coverPhotos: { where: { handledAt: null }, select: { recapId: true }, take: 1 },
+        },
+      });
+      const closed = closing
+        .filter((r) => !r.coverPhotos.length || (r.id === reportId && !input.recapId))
+        .map((r) => r.id);
+      await tx.report.updateMany({
+        where: { id: { in: closed } },
         data: {
           status: input.action === 'dismiss' ? 'dismissed' : 'actioned',
           resolvedAt: new Date(),
@@ -476,7 +516,7 @@ export class ModerationService {
    * is removed, the ones to come are cancelled, and the series makes no more
    * (B035).
    */
-  private async removeEvent(tx: Tx, id: string) {
+  private async removeEvent(tx: Tx, id: string, actor: User) {
     const target = await tx.event.findUnique({ where: { id }, select: { seriesId: true } });
     if (!target) return;
     const { seriesId } = target;
@@ -560,6 +600,13 @@ export class ModerationService {
     if (notice) {
       await this.outbox.add(tx, 'notifications.event_removed', { type: 'event', id }, notice);
     }
+    // Photos off for good on every date it took down, and their photos removed (ADR 0050).
+    await this.recaps.onEventsRemoved(
+      tx,
+      fresh.map((e) => e.id),
+      removedAt,
+      actor.id,
+    );
     // Removed content takes its cover photo with it, off the bucket and the CDN
     // (T06, WRK-1), from every page that shows it, the host's other events
     // included: nothing says whether the photo was the problem (open-questions.md).
@@ -644,13 +691,12 @@ export class ModerationService {
   /** Returns the other targets the removal took down with it (the dates of a series). */
   private async removeContent(
     tx: Tx,
+    actor: User,
     type: ReportTarget,
     id: string,
-    reason: string,
   ): Promise<string[]> {
-    void reason;
     if (type === 'event') {
-      return (await this.removeEvent(tx, id)) ?? [];
+      return (await this.removeEvent(tx, id, actor)) ?? [];
     } else if (type === 'community') {
       const c = await tx.community.update({ where: { id }, data: { status: 'suspended' } });
       // As for an event: the cover goes from the owner's other communities too.

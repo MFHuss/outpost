@@ -73,11 +73,17 @@ export function PhotoUpload({
       if (current.current !== mediaId) return;
       const res = await fetch(`/api/media/${mediaId}`);
       if (!res.ok || current.current !== mediaId) return;
-      const m = (await res.json()) as { status: PhotoValue['status']; url: string | null };
+      const m = (await res.json()) as {
+        status: PhotoValue['status'];
+        url: string | null;
+        rejection?: 'too_many_pixels' | null;
+      };
       if (current.current !== mediaId) return;
       if (m.status !== 'pending') {
         onChange({ mediaId, url: m.url, status: m.status });
-        if (m.status === 'rejected') setError(t('photo.rejected'));
+        if (m.status === 'rejected') {
+          setError(t(m.rejection === 'too_many_pixels' ? 'photo.tooManyPixels' : 'photo.rejected'));
+        }
         return;
       }
     }

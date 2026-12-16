@@ -42,6 +42,8 @@ const KINDS = [
   'waitlist_offer_expired',
   'data_export_ready',
   'venue_booking',
+  'recap_photos',
+  'recap_removed',
 ] as const satisfies readonly NotificationKind[];
 
 class NotificationPayloadDto {
@@ -60,6 +62,9 @@ class NotificationPayloadDto {
   venueNotice?: VenueHostNotice;
   /** The event was removed by Outpost (ADR 0056); the row has no title or link. */
   @ApiPropertyOptional() eventRemoved?: boolean;
+  /** recap_removed only: who took the photo down. Never names the person. */
+  @ApiPropertyOptional({ enum: ['host', 'person_in_photo', 'moderator'] })
+  reason?: string;
   /**
    * A payment notice sent while its payment is being checked: the apps say
    * "we're still checking whether your payment went through" instead of

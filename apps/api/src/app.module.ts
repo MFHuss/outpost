@@ -1,4 +1,5 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
+import { RecapsCoreModule, RecapsModule } from './recaps/recaps.module.js';
 import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
 import { FeatureOffFilter } from './common/feature-off.filter.js';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -60,6 +61,8 @@ const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'producti
     CommunitiesModule,
     PrivacyModule,
     HomeModule,
+    RecapsCoreModule,
+    RecapsModule,
     ModerationModule,
     PaymentsModule,
     DataRightsModule,

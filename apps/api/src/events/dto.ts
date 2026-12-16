@@ -4,6 +4,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PersonDto } from '../social/person.js';
 import { TagDto } from '../taxonomy/taxonomy.js';
 import { ManageVenueBookingDto } from '../vendors/dto.js';
+import { EventPhotosDto } from '../recaps/recaps.dto.js';
 
 const STATUSES = [
   'draft',
@@ -395,6 +396,12 @@ export class EventDetailDto extends EventSummaryDto {
       'The venue confirmed a booking for this event (ADR 0049). False unless the viewer can see the place.',
   })
   venueConfirmed!: boolean;
+  @ApiProperty({
+    type: EventPhotosDto,
+    description:
+      'Recap photos for this viewer (ADR 0050): the gallery, adding, and the host switch.',
+  })
+  photos!: EventPhotosDto;
 }
 
 export class EventPageDto {

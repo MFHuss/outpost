@@ -1,6 +1,7 @@
 import { t } from '@outpost/i18n';
 import type { Env } from '../config/env.js';
 import { MediaUrls } from '../media/media.js';
+import { TAKEDOWN_COVER_PRIORITY } from '../moderation/report-filing.js';
 import { inboxPayload, type StoredPayload } from '../notifications/notifications.service.js';
 import type { Tx } from '../prisma/prisma.service.js';
 import { hostEndedReason } from '../vendors/booking-rules.js';
@@ -22,6 +23,7 @@ export function notIncludedNotes(includeAddresses: boolean): string[] {
     t('dataExport.notIncluded.others'),
     t('dataExport.notIncluded.privateInterests'),
     t('dataExport.notIncluded.limits'),
+    t('dataExport.notIncluded.recapFiles'),
     t('dataExport.notIncluded.lookups'),
     t('dataExport.notIncluded.secrets'),
     ...(includeAddresses ? [] : [t('dataExport.notIncluded.addresses')]),
@@ -200,6 +202,7 @@ export async function readExport(
     removedAt: true,
     chatLink: true,
     chatLinkSetByUserId: true,
+    photosAllowed: true,
     priceCents: true,
     currency: true,
     feeBps: true,
@@ -529,7 +532,43 @@ export async function readExport(
     'reportsFiled',
     await tx.report.findMany({
       where: { reporterId: userId },
-      select: { targetType: true, targetId: true, reason: true, details: true, createdAt: true },
+      select: {
+        targetType: true,
+        targetId: true,
+        reason: true,
+        details: true,
+        createdAt: true,
+        // Only to say which ones Outpost opened for an instant take-down (ADR 0050).
+        priority: true,
+      },
+      take: TAKE,
+    }),
+  );
+  // Recap photos the person added (ADR 0050); the files are listed under photos.
+  const recapEvent = { select: { title: true, slug: true, removedAt: true } } as const;
+  const recaps = capped(
+    'recaps',
+    await tx.recap.findMany({
+      where: { uploaderId: userId },
+      select: {
+        audience: true,
+        removedAt: true,
+        removedReason: true,
+        createdAt: true,
+        updatedAt: true,
+        event: recapEvent,
+      },
+      orderBy: { createdAt: 'asc' },
+      take: TAKE,
+    }),
+  );
+  // Photos they asked to have taken down: theirs to see, nobody else's.
+  const recapTakedowns = capped(
+    'recapTakedowns',
+    await tx.recapTakedown.findMany({
+      where: { userId },
+      select: { result: true, createdAt: true, recap: { select: { event: recapEvent } } },
+      orderBy: { createdAt: 'asc' },
       take: TAKE,
     }),
   );
@@ -878,7 +917,22 @@ export async function readExport(
       status: p.moderationStatus,
       createdAt: iso(p.createdAt),
       updatedAt: iso(p.updatedAt),
-      link: urls.url(p),
+      // A recap photo has no public address (ADR 0050): the app shows it.
+      link: p.purpose === 'recap' ? null : urls.url(p),
+    })),
+    recaps: recaps.map((r) => ({
+      event: removedTitle(r.event),
+      eventSlug: r.event.removedAt ? null : r.event.slug,
+      audience: r.audience,
+      addedAt: iso(r.createdAt),
+      updatedAt: iso(r.updatedAt),
+      removedAt: iso(r.removedAt),
+      removedBecause: r.removedReason,
+    })),
+    recapTakedowns: recapTakedowns.map((t) => ({
+      event: removedTitle(t.recap.event),
+      result: t.result,
+      askedAt: iso(t.createdAt),
     })),
     events: {
       hosted: hosted.map((e) => ({
@@ -914,6 +968,8 @@ export async function readExport(
         removedByOutpostAt: iso(e.removedAt),
         chatLink: e.chatLink,
         chatLinkSetByYou: e.chatLinkSetByUserId === null ? null : e.chatLinkSetByUserId === userId,
+        // Recap photos switched on or off; null is the default for the event.
+        photosAllowed: e.photosAllowed,
         priceCents: e.priceCents,
         currency: e.currency,
         feeBps: e.feeBps,
@@ -1120,6 +1176,9 @@ export async function readExport(
         reason: r.reason,
         yourWords: r.details,
         reportedAt: iso(r.createdAt),
+        // A photo you asked to take down came down at once: Outpost opened this
+        // report so our team can check it. You didn't write it.
+        note: r.priority === TAKEDOWN_COVER_PRIORITY ? t('dataExport.takedownReport') : null,
       };
     }),
     moderation: moderation.map((m) => ({

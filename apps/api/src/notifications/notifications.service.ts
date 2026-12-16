@@ -33,7 +33,10 @@ export type NotificationKind =
   | 'waitlist_offer_expired'
   | 'data_export_ready'
   // Venue requests (ADR 0049); opens /e/<slug>/manage
-  | 'venue_booking';
+  | 'venue_booking'
+  // Event recap photos (ADR 0050); inbox only, open /e/<slug>/photos
+  | 'recap_photos'
+  | 'recap_removed';
 
 export interface NotificationPayload {
   eventSlug?: string;
@@ -47,6 +50,8 @@ export interface NotificationPayload {
   /** venue_booking only. */
   venueName?: string;
   venueNotice?: VenueHostNotice;
+  /** recap_removed only: who took the photo down (host, person_in_photo, moderator), never a name. */
+  reason?: string;
   /**
    * The event was removed by a moderator (ADR 0056): the row says so in plain
    * words and carries none of its text or its link.

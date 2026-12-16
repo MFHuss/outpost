@@ -22,6 +22,7 @@ import { cancelExpectationSent, type CancelExpectation } from '../payments/leave
 import { PaidEvents } from '../payments/paid-events.js';
 import { settleTxOptions } from '../payments/settle-tx.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
+import { RecapAccess } from '../recaps/recap-access.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { TaxonomyService } from '../taxonomy/taxonomy.js';
@@ -154,6 +155,7 @@ export class EventsService {
     private readonly graph: SocialGraph,
     private readonly paid: PaidEvents,
     private readonly vendorBookings: VendorBookings,
+    private readonly recaps: RecapAccess,
     // Global in the API; the worker builds EventsService without it, and only API
     // routes change a chat link, so the audit line is written there.
     @Optional() private readonly securityEvents?: SecurityEvents,
@@ -760,6 +762,7 @@ export class EventsService {
           ? await this.personById(event.chatLinkSetByUserId)
           : null,
       venueConfirmed: await this.vendorBookings.venueConfirmed(id, !!place && !event.privatePlace),
+      photos: await this.recaps.eventPhotos(id, user?.id),
     };
   }
 

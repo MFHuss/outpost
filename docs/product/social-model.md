@@ -87,9 +87,10 @@ Discovery is Reddit-style: you go to it, it isn't pushed at you.
 
 - **Community announcements are posted by hosts only.** There are no member posts or comment threads.
 - **Photo recaps can be posted by any attendee** of a completed event (the participant status must be `captured` or free-RSVP `attended`):
-  - They appear on the event's past-event page and the community page.
+  - They appear on the event's past-event page, for the host team and the people who were there; the uploader may also share a photo with the community (open events at a public venue, no sensitive tag, shown after 48 hours). Refined 2026-12-16 in [ADR 0050](../adr/0050-event-recap-photos.md).
   - The host can remove any recap photo, and anyone can report one.
-  - Faces-of-others consent: an attendee can untag or hide themselves from any recap photo.
+  - Faces-of-others consent (refined 2026-12-16, ADR 0050): there is no untagging. Anyone in a photo can ask for it to come down. Someone who was there removes it at once for their first 10 requests on an event, and staff can review and undo those; later requests, and community members' requests, hide it until a moderator looks, up to 10 a day, after which the normal report remains. A host asking for themselves removes it as a host, which is audited. The uploader is told someone asked, never who.
+  - Uploader names follow the uploader's attendance visibility (quiet, friends-only).
   - Uploads go through automated image moderation (e.g. **Amazon Rekognition** content moderation) before they appear.
 - **"Open to plans" is visible to all friends.** It isn't shown to "met at" connections or strangers.
 

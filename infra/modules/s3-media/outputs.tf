@@ -33,6 +33,11 @@ output "public_objects_arn" {
   value       = "${aws_s3_bucket.this.arn}/${var.public_prefix}/*"
 }
 
+output "recaps_objects_arn" {
+  description = "ARN pattern of event recap photos (ADR 0050): private, never served by CloudFront (for IAM policies)."
+  value       = "${aws_s3_bucket.this.arn}/${var.recaps_prefix}/*"
+}
+
 output "cdn_distribution_arn" {
   description = "CloudFront distribution ARN, or null."
   value       = var.enable_cloudfront ? aws_cloudfront_distribution.this[0].arn : null

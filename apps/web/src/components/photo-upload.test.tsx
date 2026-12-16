@@ -11,8 +11,10 @@ afterEach(() => {
 });
 
 let release: () => void = () => {};
+let verdict: Record<string, unknown> = { status: 'approved', url: 'https://cdn/A.jpg' };
 
 beforeEach(() => {
+  verdict = { status: 'approved', url: 'https://cdn/A.jpg' };
   // jsdom has no image decoding or canvas; the photo is re-encoded before upload.
   vi.stubGlobal('createImageBitmap', async () => ({ width: 800, height: 600, close() {} }));
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
@@ -27,7 +29,7 @@ beforeEach(() => {
     if (url === 'https://up/A') return new Response(null);
     if (url === '/api/media/A/complete') return Response.json({ status: 'pending', url: null });
     await moderated;
-    return Response.json({ status: 'approved', url: 'https://cdn/A.jpg' });
+    return Response.json(verdict);
   });
 });
 
@@ -74,4 +76,26 @@ describe('PhotoUpload', () => {
     await act(() => new Promise((r) => setTimeout(r, 1700)));
     expect(seen.at(-1)).toBeNull();
   });
+
+  it('says why when a photo has too many pixels, and the general sentence otherwise', async () => {
+    for (const [rejection, sentence] of [
+      [
+        'too_many_pixels',
+        'That photo is too large to use. Try a smaller copy, under 50 megapixels.',
+      ],
+      [null, "That photo didn't pass our check. Try a different one."],
+    ] as const) {
+      verdict = { status: 'rejected', url: null, rejection };
+      const { container } = render(<Holder />);
+      await act(async () => {
+        fireEvent.change(container.querySelector('input[type="file"]')!, {
+          target: { files: [new File(['x'], 'cover.jpg', { type: 'image/jpeg' })] },
+        });
+      });
+      release();
+      await act(() => new Promise((r) => setTimeout(r, 1700)));
+      expect(container.textContent).toContain(sentence);
+      cleanup();
+    }
+  }, 10_000);
 });

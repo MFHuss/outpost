@@ -42,6 +42,12 @@ class FakeStorage {
   async deletePublic(id: string) {
     this.deleted.push(id);
   }
+  /** Recap photos (ADR 0050): the private prefix. */
+  async putPrivate() {}
+  async deletePrivate() {}
+  async presignRead(id: string) {
+    return `https://media.test/recaps/${id}.jpg?X-Amz-Signature=test`;
+  }
   async discardUpload(id: string) {
     this.discarded.push(id);
   }
@@ -931,6 +937,8 @@ describe('Security review fixes (e2e)', () => {
       'payment_account_id',
       'transaction_id',
       'message_id',
+      'media_id',
+      'recap_id',
     ]);
     const columns = await prisma.$queryRaw<{ table_name: string; column_name: string }[]>`
       SELECT table_name, column_name FROM information_schema.columns

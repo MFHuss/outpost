@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { RecapsCoreModule } from '../recaps/recaps.module.js';
 import { Logger, LoggerModule } from 'nestjs-pino';
 import { ConfigModule } from '../config/config.module.js';
 import { pinoHttpOptions, SecurityEventsModule } from '../common/logging.js';
@@ -92,6 +93,7 @@ export function usesSqs(env: Env): boolean {
     PrivatePlacesModule,
     PaymentsCoreModule,
     VendorsCoreModule,
+    RecapsCoreModule,
     // The data export emits `data.exported` (ADR 0051); global once imported.
     SecurityEventsModule,
   ],
