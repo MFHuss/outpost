@@ -41,16 +41,94 @@ export function isManager(
   );
 }
 
+/** The viewer's own row, as the attendance rules read it. */
+export interface OwnSpot {
+  status: string;
+  paymentState: string | null;
+}
+
+/** What the attendance rules need of an event. */
+export interface AttendanceEvent {
+  status: string;
+  endsAt: Date;
+  allInPriceCents: number;
+}
+
+/**
+ * The viewer's relationship to the event. `own` is their participation (a bare
+ * status still works for callers that only need the role, such as the notifier:
+ * `wasThere` is then false on paid events, which need the payment state).
+ */
 export function viewerFor(
-  event: { hostUserId: string; cohosts: { userId: string }[] },
+  event: { hostUserId: string; cohosts: { userId: string }[] } & AttendanceEvent,
   userId: string | undefined,
-  participationStatus: string | undefined,
+  own: OwnSpot | string | null | undefined,
+  now = new Date(),
 ): ViewerDto {
-  if (isManager(event, userId)) return { role: 'host', participationStatus: null };
-  const status = VISIBLE_STATUSES.includes(participationStatus as ViewerParticipationStatus)
-    ? (participationStatus as ViewerParticipationStatus)
+  if (isManager(event, userId)) {
+    return { role: 'host', participationStatus: null, wasThere: false };
+  }
+  const spot = typeof own === 'string' ? { status: own, paymentState: null } : (own ?? null);
+  const status = VISIBLE_STATUSES.includes(spot?.status as ViewerParticipationStatus)
+    ? (spot!.status as ViewerParticipationStatus)
     : null;
-  return { role: status ? 'participant' : 'none', participationStatus: status };
+  return {
+    role: status ? 'participant' : 'none',
+    participationStatus: status,
+    wasThere: wasThere(event, spot, now),
+  };
+}
+
+/**
+ * OQ-21 (decided 2026-12-16): on a paid event a person counts as having gone
+ * only once their payment is captured. The completion job marks only those
+ * people `attended` (JobRunner); someone whose payment is still open, or failed,
+ * stays `going`, and a capture that lands later marks them then
+ * (PaymentEngine.apply). Two rules read that:
+ *
+ * `wasThere`, strict, gives access after the event (the chat link, the
+ * after-event panel): the event has ended and wasn't called off, and on a free
+ * event the person is `attended`; on a paid one `attended` or `going` with the
+ * payment `captured` (`going` covers the minutes between the end and the
+ * completion job). A refund after the event ends it, as the payment state moves on.
+ */
+export function wasThere(
+  event: AttendanceEvent,
+  own: OwnSpot | null | undefined,
+  now = new Date(),
+): boolean {
+  if (!own || !eventHasEnded(event, now)) return false;
+  if (event.allInPriceCents > 0) {
+    return (own.status === 'attended' || own.status === 'going') && own.paymentState === 'captured';
+  }
+  return own.status === 'attended';
+}
+
+/**
+ * `countsAsThere`, lenient, is who counts in lists and totals: `going` or
+ * `attended`, and once a paid event has ended, a captured payment as well. So
+ * before a paid event ends everyone holding a spot counts, whatever their
+ * payment is doing; after it, only the people who paid. Free events are as before.
+ */
+export function countsAsThere(
+  event: AttendanceEvent,
+  row: OwnSpot | null | undefined,
+  now = new Date(),
+): boolean {
+  if (!row || (row.status !== 'going' && row.status !== 'attended')) return false;
+  if (event.allInPriceCents > 0 && eventHasEnded(event, now)) {
+    return row.paymentState === 'captured';
+  }
+  return true;
+}
+
+/** `countsAsThere` as a participation filter, for queries. */
+export function countsAsThereWhere(event: AttendanceEvent, now = new Date()) {
+  return {
+    status: { in: ['going' as const, 'attended' as const] },
+    ...(event.allInPriceCents > 0 &&
+      eventHasEnded(event, now) && { paymentState: 'captured' as const }),
+  } satisfies Prisma.ParticipationWhereInput;
 }
 
 /**
@@ -267,10 +345,9 @@ export interface ChatLinkOwners {
 
 /**
  * The after-event chat link (ADR 0047; phase 1 spec, section 2). Hosts and co-hosts
- * always see it. Anyone else needs an active account, an event that has ended and
- * wasn't cancelled, and to have been there: on a free event `attended`; on a paid
- * event `attended` or `going` and the payment `captured` (the completion job marks
- * everyone going as attended, whether or not the charge went through).
+ * always see it. Anyone else needs an active account and to have been there
+ * (`wasThere`: the event has ended and wasn't cancelled; on a paid event the
+ * payment was captured, OQ-21).
  *
  * The link points into the group of whoever set it, so both the host and that
  * person must have active accounts, the setter must still host or co-host the
@@ -292,12 +369,8 @@ export function canSeeChatLink(
   if (!owners || owners.hostStatus !== 'active') return false;
   const setter = owners.setter;
   if (!setter || setter.status !== 'active' || !setter.stillManages || setter.blocked) return false;
-  if (!user || user.status !== 'active' || !own) return false;
-  if (!eventHasEnded(event, now)) return false;
-  if (event.allInPriceCents > 0) {
-    return (own.status === 'attended' || own.status === 'going') && own.paymentState === 'captured';
-  }
-  return own.status === 'attended';
+  if (!user || user.status !== 'active') return false;
+  return wasThere(event, own, now);
 }
 
 /**
