@@ -22,6 +22,7 @@ import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { MediaUrls } from '../media/media.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { personSelect, toPerson } from '../social/person.js';
+import { emailHash } from '../identity/email-hash.js';
 
 /** Hate and safety reports first (data-model.md, moderation). */
 export function priorityFor(reason: ReportReason): number {
@@ -530,7 +531,13 @@ export class ModerationService {
         action: 'admin.user_lookup',
         subjectType: 'query',
         subjectId: actor.id,
-        metadata: { q, results: users.length },
+        // Who was found, not what was typed: an email in the append-only log would
+        // outlive the account's deletion (B111). A hash still answers "was this
+        // address looked up?".
+        metadata:
+          q.includes('@') && !q.startsWith('@')
+            ? { kind: 'email', emailHash: emailHash(q), matched: users.map((u) => u.id) }
+            : { kind: 'username', q, matched: users.map((u) => u.id) },
       },
     });
     return Promise.all(

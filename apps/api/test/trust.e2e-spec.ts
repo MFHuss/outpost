@@ -353,6 +353,24 @@ describe('Trust fixes (e2e)', () => {
     expect(storage.discarded).toContain(id);
   });
 
+  // B111 ---------------------------------------------------------------------------
+
+  it('B111: a lookup by email audits who was found, not the address', async () => {
+    const mod = await moderator('Lookup Mod');
+    const found = await person('Looked Up');
+    await request(server())
+      .get('/v1/admin/users')
+      .query({ q: found.email })
+      .set(mod.auth)
+      .expect(200);
+    const entry = await prisma.auditLogEntry.findFirstOrThrow({
+      where: { action: 'admin.user_lookup', actorId: mod.id },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(JSON.stringify(entry.metadata)).not.toContain(found.email);
+    expect(entry.metadata).toMatchObject({ kind: 'email', matched: [found.id] });
+  });
+
   it('B009: housekeeping forgets a removed sign-in once its tokens have expired', async () => {
     const old = subHash(`gone-${randomUUID()}`);
     const recent = subHash(`gone-${randomUUID()}`);
