@@ -6,7 +6,6 @@ import {
   goNoGoLine,
   impactLine,
   impactQueryFor,
-  isPrimaryHost,
   payoutRows,
   safeErrorCode,
   webRowUrl,
@@ -23,7 +22,7 @@ const price = {
   currency: 'CAD',
   goNoGoAt: '2026-12-20T18:00:00.000Z',
 };
-const spots = { min: 4, max: 12, taken: 2 };
+const spots = { min: 4, max: 12, taken: 2, offered: 0, open: 10 };
 
 describe('go/no-go line', () => {
   it('says what has to happen by when while the event is open', () => {
@@ -86,11 +85,6 @@ describe('cancel view', () => {
     for (const status of ['draft', 'cancelled_by_host', 'completed', 'not_happening'] as const) {
       expect(cancelView({ ...base, status, impact: { status: 'pending' } }).kind).toBe('none');
     }
-  });
-  it('knows the host by username', () => {
-    expect(isPrimaryHost('sam', 'sam')).toBe(true);
-    expect(isPrimaryHost('sam', 'priya')).toBe(false);
-    expect(isPrimaryHost('sam', undefined)).toBe(false);
   });
 });
 

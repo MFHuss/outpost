@@ -69,7 +69,7 @@ export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
   else if (!joinable) panel = { kind: 'none' };
   else if (status === 'requested') panel = { kind: 'requested' };
   else if (status === 'declined') panel = { kind: 'declined' };
-  else if (event.spots.taken >= event.spots.max) panel = { kind: 'full' };
+  else if (event.spots.open === 0) panel = { kind: 'full' };
   else panel = { kind: 'join', mode: event.visibility === 'approval' ? 'approval' : 'open' };
 
   return {
@@ -86,19 +86,21 @@ export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
 
 /** "6 of 8 in" plus the status beside it. Free events only show room left. */
 export function spotsStatus(
-  spots: { taken: number; min: number; max: number },
+  /** `open`: the API's spots this viewer could take, offers to people on the waitlist held back. */
+  spots: { taken: number; min: number; max: number; open?: number },
   mode: 'threshold' | 'free' = 'free',
   closed = false,
 ) {
   const needed = Math.max(spots.min - spots.taken, 0);
-  const full = spots.taken >= spots.max;
+  const left = Math.max(spots.open ?? spots.max - spots.taken, 0);
+  const full = left === 0;
   const happening = !closed && mode === 'threshold' && needed === 0;
   const status = closed
     ? ''
     : full
       ? t('event.full')
       : mode === 'free'
-        ? t('event.spotsLeft', { count: spots.max - spots.taken })
+        ? t('event.spotsLeft', { count: left })
         : happening
           ? t('event.happening')
           : t('event.needed', { count: needed });

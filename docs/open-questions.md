@@ -188,6 +188,15 @@ Defaults taken in PR #69; each can be changed without a migration.
 - [ ] OQ-25: Someone rejoining an event keeps the stricter of their old attendance visibility and the one their settings give now (quiet, then friends, then public), and a tag added by an edit makes attendees with a matching quiet rule quiet. An edit never makes anyone more visible.
 - [ ] OQ-26: Someone whose request was still pending when the host made the event invite-only can no longer open it (a request does not count as being on the list), and the manage screens show requests only on approval events, so the request is stuck. Should the change to invite-only decline pending requests (and tell the people), or keep the page open to them until the host decides?
 
+## From the API fields for clients PR (2026-12-16)
+
+Defaults taken, to confirm:
+
+- [ ] **Co-hosts see no money.** A co-host gets `viewer.primaryHost: false`, no payment state on the manage list, an empty "Didn't pay" list and an empty per-event payout list, and still no cancel impact. Co-hosts may still cancel a paid event (unchanged: `managedEvent` lets them); they cancel without the impact numbers. Should co-hosts lose the cancel button on paid events, or get counts without amounts?
+- [ ] **"Didn't pay" means** a spot held (`going` or `attended`) on a paid event that has ended whose payment state is anything but `captured`: a failed or missing capture, and a refund after the event. Shown to the event's own host with the raw payment state, no card or decline reason.
+- [ ] **A join that sends `expectedAmountCents` alone is refused when it would waitlist** the person (they were shown a spot, not a waitlist), even though a waitlist join charges nothing.
+- [ ] **`spots.open` is per viewer:** the person holding an offer sees the offered spot as open; everyone else sees it as taken.
+
 ## From the API security tickets (2026-12-16)
 Defaults taken in PR #59 without a decision; each can be changed later.
 - [x] Restore drill counts are public (SOC-APP-10). **Decided in the review of #59:** the public report and artifact say only that the tables were readable and the schema matched; the numbers stay in the task's CloudWatch log.

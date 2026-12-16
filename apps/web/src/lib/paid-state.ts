@@ -36,7 +36,8 @@ export function commitView(i: {
   eventStatus: string;
   mine: Pick<Mine, 'status' | 'amountCents' | 'joinPriceCents'>;
   price: { allInCents: number };
-  spots: { taken: number; max: number };
+  /** `open` is the API's count of spots this viewer could take (offers to others held back). */
+  spots: { open: number };
 }): { amountCents: number; chargesNow: boolean; feePaid: boolean; waitlist: boolean } {
   const amountCents = joinAmountCents(i.mine);
   return {
@@ -44,17 +45,33 @@ export function commitView(i: {
     chargesNow: i.eventStatus === 'confirmed',
     // Rejoining after leaving: the fee paid the first time is not charged again (payments.md).
     feePaid: i.mine.joinPriceCents < i.price.allInCents,
-    waitlist: i.spots.taken >= i.spots.max,
+    waitlist: i.spots.open === 0,
   };
 }
 
+/** What the button showed, sent with the join so the API refuses it if that changed. */
+export interface ShownJoin {
+  waitlist: boolean;
+  amountCents: number;
+}
+
+/** The API's 409 `join_changed`: nothing was charged, and this is what is true now. */
+export interface JoinChanged {
+  waitlist: boolean;
+  amountCents: number;
+}
+
 /**
- * Whether "Join the waitlist" may go on: only if the event is still full once the numbers are
- * read again. If a spot opened, the button now means "count me in for $X", so the tap shows
- * that instead of charging.
+ * The line shown above the button after a refused join, before the person presses again. The
+ * page has re-read the event, so the button already shows the new state or amount.
  */
-export function stillFull(spots: { taken: number; max: number } | undefined): boolean {
-  return !spots || spots.taken >= spots.max;
+export function changedNotice(
+  shown: ShownJoin,
+  now: JoinChanged,
+): { key: 'pay.spotOpened' | 'pay.spotTaken' | 'pay.amountChanged'; amountCents?: number } {
+  if (shown.waitlist && !now.waitlist) return { key: 'pay.spotOpened' };
+  if (!shown.waitlist && now.waitlist) return { key: 'pay.spotTaken' };
+  return { key: 'pay.amountChanged', amountCents: now.amountCents };
 }
 
 /**

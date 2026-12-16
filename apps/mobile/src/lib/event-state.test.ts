@@ -29,7 +29,7 @@ function event(
     visibility: 'open',
     placeName: 'Shouldice Athletic Park',
     cityName: 'Calgary',
-    spots: { taken: 6, min: 8, max: 14 },
+    spots: { taken: 6, min: 8, max: 14, offered: 0, open: 8 },
     tags: [],
     host: { displayName: 'Priya', username: 'priya' },
     recurring: false,
@@ -73,7 +73,7 @@ describe('eventState', () => {
   });
 
   it('full events cannot be joined', () => {
-    const full = event({ spots: { taken: 14, min: 8, max: 14 } });
+    const full = event({ spots: { taken: 14, min: 8, max: 14, offered: 0, open: 0 } });
     expect(eventState(full, true, before).panel.kind).toBe('full');
   });
 
