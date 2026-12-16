@@ -9753,7 +9753,8 @@
               "withdrawn",
               "changed",
               "expired",
-              "closed"
+              "closed",
+              "moved"
             ]
           },
           "venueName": {

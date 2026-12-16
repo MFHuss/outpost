@@ -4,6 +4,7 @@ import {
   changeEffect,
   HOUR,
   hostEndedReason,
+  isPast,
   linkEnding,
   linkState,
   MAX_ANSWER_MS,
@@ -178,6 +179,13 @@ describe('linkEnding (the venue page)', () => {
   });
 });
 
+describe('isPast', () => {
+  it('a booking is in the past from the moment its event starts', () => {
+    expect(isPast({ startsAt: plus(MINUTE) }, now)).toBe(false);
+    expect(isPast({ startsAt: now }, now)).toBe(true);
+  });
+});
+
 describe('linkState', () => {
   const b = (status: BookingStatus, over: Partial<Parameters<typeof linkState>[1]> = {}) => ({
     status,
@@ -216,6 +224,13 @@ describe('linkState', () => {
     expect(linkState(withdraw, b('confirmed', { startsAt: now }), now)).toBe('closed');
     expect(linkState(withdraw, b('cancelled_by_venue'), now)).toBe('withdrawn');
     expect(linkState(withdraw, b('requested'), now)).toBe('closed');
+  });
+
+  it('a withdraw link revoked under an agreed booking (contact changed) offers nothing', () => {
+    const revoked = { ...withdraw, revokedAt: now };
+    expect(linkState(revoked, b('confirmed'), now)).toBe('moved');
+    expect(linkState(revoked, b('held'), now)).toBe('moved');
+    expect(linkState(revoked, b('cancelled_by_venue'), now)).toBe('withdrawn');
   });
 });
 

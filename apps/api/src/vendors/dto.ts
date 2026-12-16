@@ -19,6 +19,7 @@ const LINK_STATES = [
   'changed',
   'expired',
   'closed',
+  'moved',
 ] as const;
 const LINK_ENDINGS = [
   'said_no',

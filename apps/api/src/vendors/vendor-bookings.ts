@@ -25,6 +25,7 @@ import {
   goNoGoFor,
   isActive,
   isPaidAndOpen,
+  isPast,
   LIMITS,
   hostEndedReason,
   linkEnding,
@@ -268,7 +269,9 @@ export class VendorBookings {
         return after;
       }
       case 'end': {
-        if (!isActive(b.status)) return b;
+        // A past booking happened as agreed: whatever asks to end it now, it stays,
+        // and neither the venue nor the host hears about it.
+        if (!isActive(b.status) || isPast(b, now)) return b;
         const agreed = b.status === 'held' || b.status === 'confirmed';
         const after = await end('cancelled', { endedReason: change.reason });
         if (change.tellVenue) {
@@ -516,7 +519,9 @@ export class VendorBookings {
       }
       const b = await this.activeFor(tx, eventId);
       if (!b) throw new NotFoundException({ code: 'no_venue_booking' });
-      await this.apply(tx, b, { kind: 'end', reason: 'host_withdrew', tellVenue: true });
+      const now = new Date();
+      if (isPast(b, now)) throw new ConflictException({ code: 'event_started' });
+      await this.apply(tx, b, { kind: 'end', reason: 'host_withdrew', tellVenue: true }, now);
     });
   }
 
@@ -587,10 +592,12 @@ export class VendorBookings {
       }
       return;
     }
+    // Asking again is a new ask: the same vendor checks as the first one (not
+    // paused, address usable, host not muted, not the host's own address).
     const plan = reaskPlan(
       b,
       { startsAt: ev.startsAt, goNoGoAt: goNoGoFor(ev) },
-      await this.contactUsable(tx, b.vendor),
+      b.vendor.status === 'active' && (await this.hostMayAskAgain(tx, b)),
       now,
     );
     if (!plan) {
@@ -688,6 +695,11 @@ export class VendorBookings {
       },
     });
     let state = linkState(link, b, now);
+    // A link to an address staff have since replaced shows nothing of a booking
+    // that is still going: the host's details are for the venue's current contact.
+    const atCurrentAddress =
+      !!b.vendor.contactEmail && emailHash(b.vendor.contactEmail) === link.contactHash;
+    if (isActive(b.status) && !atCurrentAddress) state = 'moved';
     if (now.getTime() >= link.expiresAt.getTime()) {
       if (state === 'open') state = 'expired';
       if (state === 'withdrawable') state = 'closed';
@@ -699,7 +711,10 @@ export class VendorBookings {
     return {
       state,
       venueName: b.vendor.name,
-      answeredAt: b.answeredAt && state !== 'changed' ? b.answeredAt.toISOString() : null,
+      answeredAt:
+        b.answeredAt && state !== 'changed' && state !== 'moved'
+          ? b.answeredAt.toISOString()
+          : null,
       canWithdraw: state === 'withdrawable',
       request: details
         ? {

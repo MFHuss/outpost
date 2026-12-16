@@ -548,6 +548,7 @@
     "changed": "The host changed this event. Use the link in our newest email.",
     "expired": "The time to answer has passed.",
     "closed": "This request is closed. You don't need to do anything.",
+    "moved": "This link no longer works because the venue's contact address on Outpost changed. You don't need to do anything.",
     "notValid": "This link doesn't work. Check that you opened the whole link from our email.",
     "slowDown": "Too many tries with this link in a short time. Wait a minute, then reload the page.",
     "wrongTitle": "Something wrong?",

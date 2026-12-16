@@ -3280,7 +3280,7 @@ export interface components {
         };
         VenueLinkViewDto: {
             /** @enum {string} */
-            state: "open" | "accepted" | "declined" | "withdrawable" | "withdrawn" | "changed" | "expired" | "closed";
+            state: "open" | "accepted" | "declined" | "withdrawable" | "withdrawn" | "changed" | "expired" | "closed" | "moved";
             venueName: string;
             /** @description Only for open, accepted and withdrawable. */
             request: components["schemas"]["VenueLinkRequestDto"] | null;

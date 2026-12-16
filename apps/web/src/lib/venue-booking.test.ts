@@ -162,6 +162,14 @@ describe('venueSection', () => {
       expect(mode.kind === 'shown' && mode.canWithdraw).toBe(false);
     }
   });
+
+  it('offers no withdraw once the event has started: the booking happened', () => {
+    const confirmed = vb({ latest: booking({ status: 'confirmed' }) });
+    const before = venueSection(confirmed, "Vern's Hall", true, new Date('2027-01-17T01:29:00Z'));
+    const after = venueSection(confirmed, "Vern's Hall", true, new Date('2027-01-17T01:30:00Z'));
+    expect(before.kind === 'shown' && before.canWithdraw).toBe(true);
+    expect(after.kind === 'shown' && after.canWithdraw).toBe(false);
+  });
 });
 
 describe('withdraw and paid lines', () => {
