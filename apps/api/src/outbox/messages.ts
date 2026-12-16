@@ -322,7 +322,10 @@ function isKnownType(type: string): type is OutboxMessageType {
  * Parses a queue message body into an envelope, or says why it can't. A
  * well-formed envelope of a type this build doesn't know is `retry: true`:
  * during a rolling deploy a newer worker may have published it, and a worker
- * on the new build will handle it (or it ends in the dead-letter queue).
+ * on the new build will handle it (or it ends in the dead-letter queue). So is
+ * a known type whose payload fails only on values outside a list (a payment
+ * notice added later, say): every other field checked out, so a newer build
+ * probably wrote it. Anything else wrong with the payload is malformed.
  */
 export function parseEnvelope(
   body: string,
@@ -337,6 +340,12 @@ export function parseEnvelope(
   if (!outer.success) return { ok: false, reason: 'not an envelope' };
   if (!isKnownType(outer.data.type)) return { ok: false, reason: 'unknown type', retry: true };
   const payload = payloadSchemas[outer.data.type].safeParse(outer.data.payload);
-  if (!payload.success) return { ok: false, reason: `bad payload for ${outer.data.type}` };
+  if (!payload.success) {
+    // z.enum and z.literal report a value outside their list as `invalid_value`.
+    if (payload.error.issues.every((issue) => issue.code === 'invalid_value')) {
+      return { ok: false, reason: `unknown value in ${outer.data.type}`, retry: true };
+    }
+    return { ok: false, reason: `bad payload for ${outer.data.type}` };
+  }
   return { ok: true, envelope: { ...outer.data, payload: payload.data } as Envelope };
 }

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { PinoLogger } from 'nestjs-pino';
 import { parseEnvelope } from '../outbox/messages.js';
 import { CLAIM_TIMEOUT_SECONDS, Dispatcher, HEARTBEAT_SECONDS } from './dispatcher.js';
+import { NEWER_WORKER_DELAY_SECONDS, NewerWorkerNeeded } from './newer-worker.js';
 import { backoffSeconds, MAX_BACKOFF_SECONDS } from './outbox-relay.js';
 import {
   BATCH_HOLD_SECONDS,
@@ -69,13 +70,62 @@ describe('SqsConsumer.handle', () => {
     expect(sent).toHaveLength(1);
   });
 
+  /** What the consumer asked of SQS: command names and visibility timeouts. */
+  const calls = (sent: unknown[]) =>
+    sent.map((s) => {
+      const cmd = s as { constructor: { name: string }; input: { VisibilityTimeout?: number } };
+      return [cmd.constructor.name, cmd.input.VisibilityTimeout];
+    });
+  const leftForLater = [['ChangeMessageVisibilityCommand', NEWER_WORKER_DELAY_SECONDS]];
+
   it('leaves a well-formed message of an unknown type on the queue, for a newer worker', async () => {
     const { c, sent, dispatched } = consumer();
     const body = JSON.stringify({ ...good, type: 'notifications.added_next_release' });
     expect(parseEnvelope(body)).toMatchObject({ ok: false, retry: true });
     await c.handle({ MessageId: 'm3', ReceiptHandle: 'r3', Body: body } as Message);
     expect(dispatched).toEqual([]);
-    expect(sent).toHaveLength(0);
+    expect(calls(sent)).toEqual(leftForLater);
+  });
+
+  // F013: a payment notice added in the release being rolled out reaches a
+  // worker on the release before it. It is left for a newer worker, not dropped.
+  const payment = (payload: Record<string, unknown>) =>
+    JSON.stringify({ ...good, type: 'notifications.payment', payload });
+  const participationId = '01939a5e-0000-7000-8000-000000000003';
+
+  it('F013: leaves a known type with a value this build does not know for a newer worker', async () => {
+    const body = payment({ participationId, notice: 'added_next_release' });
+    expect(parseEnvelope(body)).toMatchObject({ ok: false, retry: true });
+    const { c, sent, dispatched } = consumer();
+    await c.handle({ MessageId: 'm4', ReceiptHandle: 'r4', Body: body } as Message);
+    expect(dispatched).toEqual([]);
+    expect(calls(sent)).toEqual(leftForLater);
+  });
+
+  it.each([
+    ['a field of the wrong type', { participationId: 7, notice: 'hold_failed' }],
+    ['a missing field', { notice: 'hold_failed' }],
+    ['an unknown value next to a bad field', { participationId: 'x', notice: 'added_later' }],
+  ])('F013: still drops a payload with %s at once', async (_name, payload) => {
+    const body = payment(payload);
+    const parsed = parseEnvelope(body);
+    expect(parsed.ok).toBe(false);
+    expect(parsed).not.toHaveProperty('retry');
+    const { c, sent } = consumer();
+    await c.handle({ MessageId: 'm5', ReceiptHandle: 'r5', Body: body } as Message);
+    expect(calls(sent)).toEqual([['DeleteMessageCommand', undefined]]);
+  });
+
+  it('F005: leaves a message whose handler needs a newer worker on the queue', async () => {
+    const { c, sent } = consumer();
+    const dispatcher = {
+      dispatch: async () => {
+        throw new NewerWorkerNeeded('job kind pay_added_later');
+      },
+    };
+    Object.assign(c, { dispatcher });
+    await c.handle({ MessageId: 'm6', ReceiptHandle: 'r6', Body: JSON.stringify(good) } as Message);
+    expect(calls(sent)).toEqual(leftForLater);
   });
 
   it('dispatches a good message, then deletes it', async () => {
