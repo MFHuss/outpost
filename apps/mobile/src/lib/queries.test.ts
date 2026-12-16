@@ -1,14 +1,15 @@
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 
 // The cache invalidation rules only; the API client and session are not needed.
-vi.mock('./api', () => ({ api: {}, unwrap: vi.fn(), ApiRequestError: class extends Error {} }));
+const unwrap = vi.fn(async () => ({ refunded: 0 }));
+vi.mock('./api', () => ({ api: { GET: vi.fn() }, unwrap, ApiRequestError: class extends Error {} }));
 vi.mock('./session', () => ({ useSessionStatus: () => 'signedIn' }));
 vi.mock('./config', () => ({ config: { stripePublishableKey: null } }));
 
 const { keys, refreshEventChanged, refreshSocial, socialKeys } = await import('./queries');
 const { payKeys, refreshPaidEvent } = await import('./payments');
-const { manageKeys, refreshManaged } = await import('./manage');
+const { cancelImpactQuery, manageKeys, refreshManaged } = await import('./manage');
 
 function seeded(queryKeys: readonly (readonly unknown[])[]) {
   const qc = new QueryClient();
@@ -55,6 +56,25 @@ describe('refreshManaged', () => {
     const qc = seeded(all);
     await refreshManaged(qc, 'e1', 'run-club');
     for (const key of all) expect(invalidated(qc, key)).toBe(true);
+  });
+});
+
+describe('cancelImpactQuery', () => {
+  it('fetches again when the cancel card reopens within the 30-second default (E016)', async () => {
+    // The app's own default (_layout.tsx), and an observer that stays, like the mounted card.
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
+    const card = new QueryObserver(qc, cancelImpactQuery('e1', false));
+    const stop = card.subscribe(() => {});
+    unwrap.mockClear();
+
+    const fetched = () => qc.getQueryState(manageKeys.impact('e1'))?.dataUpdateCount ?? 0;
+    card.setOptions(cancelImpactQuery('e1', true));
+    await vi.waitFor(() => expect(fetched()).toBe(1));
+    card.setOptions(cancelImpactQuery('e1', false));
+    card.setOptions(cancelImpactQuery('e1', true));
+    await vi.waitFor(() => expect(fetched()).toBe(2));
+    expect(unwrap).toHaveBeenCalledTimes(2);
+    stop();
   });
 });
 
