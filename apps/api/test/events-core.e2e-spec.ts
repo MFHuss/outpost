@@ -576,6 +576,44 @@ describe('Events core (e2e)', () => {
     }
   });
 
+  it('account deletion takes the host series before the events, as series edits do', async () => {
+    const host = await person('Priya');
+    const first = await published(host.auth, { repeat: 'weekly', title: 'Kensington run' });
+    await relay();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${first.seriesId!}::uuid FOR UPDATE`;
+        locked();
+        await held;
+      },
+      { timeout: 20_000 },
+    );
+    await isLocked;
+    const deletion = request(server())
+      .post('/v1/me/delete-account')
+      .set(host.auth)
+      .send({ confirm: true })
+      .then((r) => r);
+    await new Promise((r) => setTimeout(r, 1500));
+    // Waiting on the series: none of the host's events may be locked yet (the old
+    // order locked them first, so a series edit holding the series could deadlock).
+    const free = await prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM events WHERE host_user_id = ${host.id}::uuid FOR UPDATE SKIP LOCKED`;
+      return rows.length;
+    });
+    const total = await prisma.event.count({ where: { hostUserId: host.id } });
+    release();
+    await holder;
+    expect((await deletion).status).toBe(204);
+    expect(free).toBe(total);
+  });
+
   it('refuses to publish a community draft once the host no longer hosts the community', async () => {
     const owner = await person('Rae');
     const c = await community(owner.auth, `Bridgeland Games ${randomUUID().slice(0, 6)}`);
