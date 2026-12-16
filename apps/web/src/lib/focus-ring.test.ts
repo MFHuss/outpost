@@ -46,4 +46,15 @@ describe('focus rings', () => {
     // paid-panel.tsx belongs to another change in flight; see the PR notes.
     expect(offenders.filter((o) => !o.includes('paid-panel'))).toEqual([]);
   });
+
+  it('never uses outline-hidden, which outlines every control in forced colours', () => {
+    // Its forced-colors rule (2px solid transparent) is not tied to focus, and the
+    // system colour makes it visible. outline-none plus a solid focus ring shows
+    // the ring in forced colours only on focus.
+    const root = join(__dirname, '..');
+    const offenders = sources(root).filter((file) =>
+      /(['"`\s])outline-hidden(\s|['"`])/.test(readFileSync(file, 'utf8')),
+    );
+    expect(offenders).toEqual([]);
+  });
 });

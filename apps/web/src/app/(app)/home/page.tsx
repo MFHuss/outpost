@@ -94,7 +94,7 @@ export default async function HomePage() {
                   <Fastener tape={false} />
                   <Link
                     href={`/u/${o.person.username}`}
-                    className="self-start rounded-pill outline-hidden focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
+                    className="self-start rounded-pill outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
                   >
                     <PersonChip
                       person={{

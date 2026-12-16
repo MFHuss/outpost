@@ -174,7 +174,7 @@ export function CardForm({
             <Radio
               key={c}
               value={c}
-              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border-2 border-border bg-surface px-4 text-sm text-text outline-hidden data-[selected]:border-accent data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info"
+              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border-2 border-border bg-surface px-4 text-sm text-text outline-none data-[selected]:border-accent data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info"
             >
               {tDynamic(`pay.testCard_${c}`)}
             </Radio>

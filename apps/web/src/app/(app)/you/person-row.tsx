@@ -17,7 +17,7 @@ export function PersonRow({
     <li className="flex flex-wrap items-center justify-between gap-3 py-3">
       <Link
         href={`/u/${person.username}`}
-        className="flex min-w-0 items-center gap-3 rounded-md outline-hidden focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
+        className="flex min-w-0 items-center gap-3 rounded-md outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
       >
         <Avatar person={{ name: person.displayName, avatarUrl: person.avatarUrl ?? undefined }} />
         <span className="flex min-w-0 flex-col leading-tight">
