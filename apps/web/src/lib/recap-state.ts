@@ -69,7 +69,8 @@ export type PhotoAction = 'delete' | 'hostRemove' | 'takeDown' | 'askReview';
 export function actionsFor(r: Recap): PhotoAction[] {
   const out: PhotoAction[] = [];
   if (r.mine) {
-    if (r.canRemove) out.push('delete');
+    // Already deleted (the API may still say canRemove): nothing left to offer.
+    if (r.canRemove && r.removedReason !== 'uploader') out.push('delete');
     return out;
   }
   if (r.canRemove) out.push('hostRemove');

@@ -1215,7 +1215,7 @@
     "removedHost": "The host removed this photo.",
     "removedPerson": "Someone asked for this photo to come down because they're in it.",
     "removedOutpost": "Outpost removed this photo after a review.",
-    "removedUploader": "You deleted this photo. It stays with our team until they finish a review.",
+    "removedUploader": "You deleted this photo.",
     "credit": "Photo by {{name}}",
     "anonymous": "Someone who was there",
     "alt": "Photo from {{title}}",

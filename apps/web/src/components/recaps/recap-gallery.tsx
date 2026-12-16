@@ -200,14 +200,12 @@ export function RecapGallery({
   async function uploadAll(files: File[]) {
     const chosen = gallery.communityAudienceAllowed ? audience : 'guests';
     const room = Math.max(0, gallery.remaining);
-    const queued: Upload[] = files
-      .slice(0, room)
-      .map((file, i) => ({
-        key: `${Date.now()}-${i}`,
-        file,
-        status: 'uploading',
-        audience: chosen,
-      }));
+    const queued: Upload[] = files.slice(0, room).map((file, i) => ({
+      key: `${Date.now()}-${i}`,
+      file,
+      status: 'uploading',
+      audience: chosen,
+    }));
     setUploads((list) => [...list, ...queued]);
     // More than there is room for: say so, rather than dropping the rest quietly.
     setTooMany(files.length > room ? room : null);
@@ -246,8 +244,7 @@ export function RecapGallery({
     setStatus(message);
     // The photo (and its button) may be gone: focus goes to what happened, not the page.
     // Two frames: the viewer gives focus back to its opener in a frame of its own first.
-    if (!keep)
-      requestAnimationFrame(() => requestAnimationFrame(() => statusRef.current?.focus()));
+    if (!keep) requestAnimationFrame(() => requestAnimationFrame(() => statusRef.current?.focus()));
     if (!keep) void refresh();
   };
 

@@ -71,6 +71,21 @@ describe('what a viewer can do', () => {
     expect(actionsFor(recap({ mine: true, canRemove: true, takeDown: null }))).toEqual(['delete']);
   });
 
+  it('offers no Delete on a photo its uploader already deleted, whatever canRemove says', () => {
+    const deleted = recap({
+      mine: true,
+      canRemove: true,
+      state: 'removed',
+      removedReason: 'uploader',
+    });
+    expect(actionsFor(deleted)).toEqual([]);
+    expect(stateLine(deleted)).toBe('recap.removedUploader');
+    // Someone else's take-down leaves her the Delete.
+    expect(
+      actionsFor(recap({ mine: true, canRemove: true, state: 'removed', removedReason: 'host' })),
+    ).toEqual(['delete']);
+  });
+
   it('offers a host Remove, not a second take-down', () => {
     expect(actionsFor(recap({ canRemove: true, takeDown: 'now' }))).toEqual(['hostRemove']);
   });
