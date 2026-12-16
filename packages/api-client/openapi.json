@@ -6566,6 +6566,9 @@
           },
           "eventRemoved": {
             "type": "boolean"
+          },
+          "paymentChecking": {
+            "type": "boolean"
           }
         }
       },
@@ -6596,9 +6599,12 @@
               "payment_hold_failed",
               "payment_spot_released",
               "payment_happening",
+              "payment_charged",
+              "payment_not_charged",
               "payment_not_happening",
               "payment_host_shortfall",
               "payment_refunded",
+              "payment_refund_returned",
               "waitlist_offer",
               "waitlist_offer_expired",
               "data_export_ready",
@@ -8228,6 +8234,10 @@
             "type": "number",
             "description": "Refunds sent or waiting for a refill."
           },
+          "paymentChecking": {
+            "type": "boolean",
+            "description": "The current payment was given up on with no record at the provider and is being checked again (pay_place_recheck): say nothing about money yet."
+          },
           "action": {
             "description": "3-D Secure still to finish.",
             "allOf": [
@@ -8242,7 +8252,8 @@
           "joinPriceCents",
           "chargedCents",
           "refundedCents",
-          "refundPendingCents"
+          "refundPendingCents",
+          "paymentChecking"
         ]
       },
       "CancelPreviewDto": {

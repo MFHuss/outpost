@@ -31,9 +31,12 @@ const KINDS = [
   'payment_hold_failed',
   'payment_spot_released',
   'payment_happening',
+  'payment_charged',
+  'payment_not_charged',
   'payment_not_happening',
   'payment_host_shortfall',
   'payment_refunded',
+  'payment_refund_returned',
   'waitlist_offer',
   'waitlist_offer_expired',
   'data_export_ready',
@@ -51,6 +54,12 @@ class NotificationPayloadDto {
   @ApiPropertyOptional({ enum: ['24h', '2h'] }) when?: '24h' | '2h';
   /** The event was removed by Outpost (ADR 0056); the row has no title or link. */
   @ApiPropertyOptional() eventRemoved?: boolean;
+  /**
+   * A payment notice sent while its payment is being checked: the apps say
+   * "we're still checking whether your payment went through" instead of
+   * anything about money.
+   */
+  @ApiPropertyOptional() paymentChecking?: boolean;
 }
 
 class NotificationDto {

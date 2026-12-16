@@ -3,7 +3,15 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { exchangeCode } from '@/lib/cognito';
 import { env } from '@/lib/env';
 import { verifyIdToken } from '@/lib/id-token';
-import { expiredCookie, OAUTH_COOKIE_PATH, oauthCookieName, tokenCookies } from '@/lib/session';
+import {
+  cookieNames,
+  expiredCookie,
+  nextPathCookie,
+  OAUTH_COOKIE_PATH,
+  oauthCookieName,
+  safeNextPath,
+  tokenCookies,
+} from '@/lib/session';
 
 function sameString(a: string, b: string): boolean {
   const x = Buffer.from(a);
@@ -46,6 +54,9 @@ export async function GET(request: NextRequest) {
     for (const cookie of tokenCookies(tokens, APP_URL, API_TOKEN_USE)) {
       response.cookies.set(cookie);
     }
+    // Signed in now: the page to come back to may wait through onboarding.
+    const back = safeNextPath(request.cookies.get(cookieNames(APP_URL).nextPath)?.value);
+    if (back) response.cookies.set(nextPathCookie(back, APP_URL, 'signed-in'));
     return finish(response);
   } catch {
     return failed();

@@ -103,6 +103,11 @@ class MyPaymentDto {
   @ApiProperty() refundedCents!: number;
   @ApiProperty({ description: 'Refunds sent or waiting for a refill.' })
   refundPendingCents!: number;
+  @ApiProperty({
+    description:
+      'The current payment was given up on with no record at the provider and is being checked again (pay_place_recheck): say nothing about money yet.',
+  })
+  paymentChecking!: boolean;
   @ApiPropertyOptional({ type: PaymentActionDto, description: '3-D Secure still to finish.' })
   action?: PaymentActionDto;
 }
@@ -262,6 +267,8 @@ export class PaymentsController {
       refundPendingCents: sum(
         refunds.filter((r) => ['pending', 'awaiting_refill'].includes(r.status)),
       ),
+      paymentChecking:
+        !!part && (await this.engine.checkingPayments(this.prisma, [part.id])).has(part.id),
       action,
     };
   }

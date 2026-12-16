@@ -561,6 +561,16 @@ export class EventsService {
         { type: 'event', id },
         { eventId: id },
       );
+      // A series whose dates were all cancelled gets no completion to ask for more
+      // (D005); ask now. The hourly sweep (housekeeping.ts) is the backstop.
+      if (event.seriesId) {
+        await this.outbox.add(
+          tx,
+          'platform.series_materialize',
+          { type: 'series', id: event.seriesId },
+          { seriesId: event.seriesId },
+        );
+      }
     }, settleTxOptions(spots));
     const still = await this.prisma.event.findUnique({ where: { id } });
     if (!still) throw new NotFoundException({ code: 'draft_deleted' });
@@ -962,7 +972,9 @@ export class EventsService {
     const where: Prisma.EventWhereInput = {
       status: LIVE,
       visibility: { in: ['open', 'approval'] },
-      startsAt: { gte: from, lte: to },
+      // `to` is the start of the next day or week the clients ask for: an event
+      // starting at that midnight belongs to it, not to this range (D024).
+      startsAt: { gte: from, lt: to },
       ...(blocked.length && { hostUserId: { notIn: blocked } }),
       ...(query.tag && {
         tags: { some: { tag: { OR: [{ slug: query.tag }, { parent: { slug: query.tag } }] } } },
@@ -1004,14 +1016,24 @@ export class EventsService {
   /** Screen 8.1. */
   async plans(user: User, tab: 'going' | 'hosting' | 'past'): Promise<EventSummaryDto[]> {
     const now = new Date();
-    const mine: Prisma.EventWhereInput = {
-      OR: [{ hostUserId: user.id }, { cohosts: { some: { userId: user.id } } }],
-    };
-    const joined: Prisma.EventWhereInput = {
-      participations: {
-        some: { userId: user.id, status: { in: ['going', 'requested', 'attended'] } },
-      },
-    };
+    // Hosting and Past read the person's own co-host and spot rows first, by
+    // index, so the event query is an OR of indexed conditions. As relation
+    // filters these became subqueries that Postgres can't combine with the host
+    // index, so every load read the whole events table (D023).
+    const cohosting = async () =>
+      (
+        await this.prisma.eventCohost.findMany({
+          where: { userId: user.id },
+          select: { eventId: true },
+        })
+      ).map((c) => c.eventId);
+    const joinedIds = async () =>
+      (
+        await this.prisma.participation.findMany({
+          where: { userId: user.id, status: { in: ['going', 'requested', 'attended'] } },
+          select: { eventId: true },
+        })
+      ).map((p) => p.eventId);
     // Waitlisted people see the event under Going, to check on or leave the
     // waitlist (screen-inventory 8.1); it never counts as a past plan (B088).
     const upcomingJoined: Prisma.EventWhereInput = {
@@ -1022,13 +1044,24 @@ export class EventsService {
         },
       },
     };
-    const where: Prisma.EventWhereInput =
-      tab === 'hosting'
-        ? // A draft whose date has passed stays here, so it can be moved or deleted (B089).
-          { AND: [mine, { OR: [{ endsAt: { gte: now } }, { status: 'draft' }] }] }
-        : tab === 'going'
-          ? { ...upcomingJoined, endsAt: { gte: now }, status: { not: 'draft' } }
-          : { OR: [mine, joined], endsAt: { lt: now }, status: { not: 'draft' } };
+    let where: Prisma.EventWhereInput;
+    if (tab === 'going') {
+      where = { ...upcomingJoined, endsAt: { gte: now }, status: { not: 'draft' } };
+    } else {
+      const [cohosted, joined] = await Promise.all([
+        cohosting(),
+        tab === 'past' ? joinedIds() : [],
+      ]);
+      // Hosting: theirs or co-hosted. Past: those, or one they held a spot at.
+      const involved = {
+        OR: [{ hostUserId: user.id }, { id: { in: [...cohosted, ...joined] } }],
+      };
+      where =
+        tab === 'hosting'
+          ? // A draft whose date has passed stays here, so it can be moved or deleted (B089).
+            { AND: [involved, { OR: [{ endsAt: { gte: now } }, { status: 'draft' }] }] }
+          : { ...involved, endsAt: { lt: now }, status: { not: 'draft' } };
+    }
     const rows = await this.prisma.event.findMany({
       // A removed event's text is not shown again, to its host or its guests (ADR 0056).
       where: { ...where, removedAt: null },

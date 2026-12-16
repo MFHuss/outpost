@@ -694,11 +694,21 @@
     "payment": {
       "holdFailed": {
         "subject": "Your card didn't go through: {{title}}",
-        "body": "We couldn't place the hold for {{title}}. Update your card by {{deadline}} to keep your spot. Nothing has been charged."
+        "body": "We couldn't place the hold for {{title}}. Update your card by {{deadline}} to keep your spot. Nothing has been charged.",
+        "checking": "We couldn't place the hold for {{title}}. Update your card by {{deadline}} to keep your spot. We're still checking whether your earlier payment went through, and we'll tell you."
       },
       "spotReleased": {
         "subject": "Your spot was released: {{title}}",
-        "body": "We couldn't place a hold on your card in time, so your spot for {{title}} was released. You weren't charged."
+        "body": "We couldn't place a hold on your card in time, so your spot for {{title}} was released. You weren't charged.",
+        "checking": "We couldn't confirm your payment in time, so your spot for {{title}} was released. We're still checking whether your payment went through, and we'll tell you."
+      },
+      "checkedNotCharged": {
+        "subject": "You weren't charged: {{title}}",
+        "body": "We've finished checking your payment for {{title}}. It didn't go through, and you weren't charged."
+      },
+      "checkedRefunded": {
+        "subject": "Your payment is being refunded: {{title}}",
+        "body": "We've finished checking your payment for {{title}}. It did go through, so we're refunding the full {{amount}}. You'll get another message when the refund is sent."
       },
       "happening": {
         "subject": "It's happening: {{title}}",
@@ -708,13 +718,35 @@
         "subject": "Your card was charged: {{title}}",
         "body": "Your card was charged {{amount}} for {{title}}. The charge went through late, after the event."
       },
+      "notChargedAfter": {
+        "subject": "Your payment didn't go through: {{title}}",
+        "body": "Your payment of {{amount}} for {{title}} didn't go through, and the event is over now. You weren't charged.",
+        "checkingSubject": "We're checking your payment: {{title}}",
+        "checking": "{{title}} is over, and we couldn't confirm your payment of {{amount}}. We're still checking whether it went through, and we'll tell you."
+      },
+      "declinedReleased": {
+        "subject": "Your spot was released: {{title}}",
+        "body": "Your payment for {{title}} didn't go through, so your spot was released. You weren't charged.",
+        "checking": "We couldn't confirm your payment for {{title}}, so your spot was released. We're still checking whether your payment went through, and we'll tell you."
+      },
+      "refundReturned": {
+        "subject": "Your refund didn't go through: {{title}}",
+        "body": "The refund for {{title}} didn't go through, so the money hasn't reached you. We'll contact you about getting it to you another way."
+      },
+      "waitlistLapsed": {
+        "subject": "Your offer ran out: {{title}}",
+        "body": "The offer of a spot at {{title}} ran out, so you're off the waitlist."
+      },
+      "removedTitle": "an event that was removed",
       "notHappening": {
         "subject": "Not happening: {{title}}",
-        "body": "Not enough people joined {{title}} this time. Nobody was charged, and the hold on your card is released."
+        "body": "Not enough people joined {{title}} this time. Nobody was charged, and the hold on your card is released.",
+        "checking": "Not enough people joined {{title}} this time. We're still checking whether your payment went through, and we'll tell you."
       },
       "captureFailed": {
         "subject": "Your spot was released: {{title}}",
-        "body": "{{title}} is happening, but the charge on your card didn't go through, so your spot was released. You weren't charged."
+        "body": "{{title}} is happening, but the charge on your card didn't go through, so your spot was released. You weren't charged.",
+        "checking": "{{title}} is happening, but we couldn't confirm your payment, so your spot was released. We're still checking whether your payment went through, and we'll tell you."
       },
       "hostShortfall": {
         "subject": "A payment didn't go through: {{title}}",
@@ -736,10 +768,12 @@
         "body": "The offer for {{title}} ran out, so we offered the spot to the next person on the waitlist."
       },
       "waitlistNotHappening": {
-        "body": "Not enough people joined {{title}} this time, so the waitlist is closed. You weren't charged."
+        "body": "Not enough people joined {{title}} this time, so the waitlist is closed. You weren't charged.",
+        "checking": "Not enough people joined {{title}} this time, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       },
       "waitlistEventCancelled": {
-        "body": "{{title}} was cancelled, so the waitlist is closed. You weren't charged."
+        "body": "{{title}} was cancelled, so the waitlist is closed. You weren't charged.",
+        "checking": "{{title}} was cancelled, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       }
     }
   },
@@ -937,12 +971,20 @@
     "warning": "A note from Outpost about your account",
     "paymentHoldFailed": "Your card didn't go through for {{title}}. Update it to keep your spot.",
     "paymentSpotReleased": "Your spot at {{title}} was released. Nothing was charged.",
+    "paymentSpotReleasedChecking": "Your spot at {{title}} was released. We're still checking whether your payment went through.",
+    "paymentNotChargedChecking": "{{title}} is over. We're still checking whether your payment went through.",
+    "paymentNotHappeningChecking": "{{title}} isn't happening. We're still checking whether your payment went through.",
     "paymentHappening": "{{title}} is happening. Your card was charged.",
+    "paymentCharged": "Your card was charged for {{title}}.",
+    "eventUpdate": "There's an update about {{title}}.",
+    "update": "You have a new update.",
+    "paymentNotCharged": "Your payment for {{title}} didn't go through. You weren't charged.",
+    "paymentRefundReturned": "Your refund for {{title}} didn't go through. We'll contact you about it.",
     "paymentNotHappening": "{{title}} isn't happening. Nobody was charged.",
     "paymentHostShortfall": "A card couldn't be charged for {{title}}, so that spot isn't part of your payout.",
     "paymentRefunded": "Your refund for {{title}} is on its way.",
     "waitlistOffer": "A spot opened at {{title}}. It's yours for 2 hours.",
-    "waitlistOfferExpired": "The spot at {{title}} went to the next person on the waitlist.",
+    "waitlistOfferExpired": "Your offer of a spot at {{title}} ran out.",
     "dataExportReady": "Your copy of your data is ready to download."
   },
   "dataExport": {
@@ -1520,6 +1562,8 @@
     "state_captured_over": "You were charged {{amount}}. The event is over.",
     "state_notCharged_over": "You weren't charged for this event.",
     "state_released": "Your hold was released. Nothing was charged.",
+    "checking": "We're still checking whether your payment went through.",
+    "notHappeningChecking": "Not enough people this time. We're still checking whether your payment went through.",
     "state_capture_failed": "We couldn't charge your card when the event confirmed, so your spot was released. Nothing was charged.",
     "notHappening": "Not enough people this time. Nobody was charged.",
     "holdFailed": "Your card didn't go through. Update it by {{deadline}} to keep your spot.",
@@ -1551,7 +1595,7 @@
     "payoutAfter": "You're paid after the event, once the 7-day dispute window has passed.",
     "payoutNeeded": "Set up payouts before you publish a paid event.",
     "setUpPayouts": "Set up payouts",
-    "payoutsNewTab": "It opens in a new tab, so what you've typed here stays. Come back to this tab to publish, or save a draft.",
+    "payoutsNewTab": "It opens in a new tab. Save a draft first, so what you've typed here is kept even if this tab closes.",
     "lockedAfterPublish": "The price, refund policy and go/no-go time can't change once it's published, and the minimum can't change once someone has joined.",
     "cancelImpact": "Refunded in full: {{refunded}} people, {{amount}} in all. Any card holds are released, and a charge still going through is stopped or refunded in full.",
     "cancelImpact_one": "Refunded in full: 1 person, {{amount}}. Any card holds are released, and a charge still going through is stopped or refunded in full.",

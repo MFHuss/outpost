@@ -157,7 +157,10 @@ export function JoinPanel({
     case 'declined':
       return <Text tone="muted">{t('event.requestDeclined')}</Text>;
     case 'full':
-      return <Button size="lg" block disabled label={t('event.full')} />;
+      // Only paid events have a waitlist (their own panel offers it).
+      return (
+        <Button size="lg" block disabled label={t(event.price ? 'event.full' : 'event.fullFree')} />
+      );
     case 'join':
       return (
         <View style={styles.block}>

@@ -240,6 +240,31 @@ export function afterEventLines(
 }
 
 /**
+ * The sentence about money when nothing was taken: on an event that is not happening (`off`), once
+ * it is over unpaid (`over`), or for a spot given up (`history`). While the payment is being checked
+ * (`paymentChecking`) nobody knows yet, so it says we're still checking instead. Null when there is
+ * nothing to say.
+ */
+export function unpaidLine(
+  mine: Pick<Mine, 'paymentChecking' | 'paymentState'>,
+  where: 'off' | 'over' | 'history',
+):
+  | 'pay.notHappening'
+  | 'pay.notHappeningChecking'
+  | 'pay.checking'
+  | 'pay.state_notCharged_over'
+  | 'pay.state_released'
+  | 'pay.state_capture_failed'
+  | null {
+  if (where === 'off')
+    return mine.paymentChecking ? 'pay.notHappeningChecking' : 'pay.notHappening';
+  if (where === 'over') return mine.paymentChecking ? 'pay.checking' : 'pay.state_notCharged_over';
+  if (mine.paymentState !== 'released' && mine.paymentState !== 'capture_failed') return null;
+  if (mine.paymentChecking) return 'pay.checking';
+  return mine.paymentState === 'released' ? 'pay.state_released' : 'pay.state_capture_failed';
+}
+
+/**
  * Which "you were charged" sentence a going person reads. Once the event is over, "It's
  * happening" is stale: they were charged and it is done.
  */
