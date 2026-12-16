@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 let session: { idToken: string; refreshToken: string | null; localEmail: string | null } | null =
   null;
 let owed = false;
+let webOwed = false;
 const revokeAsync = vi.fn(async () => true);
 const openAuthSessionAsync = vi.fn(async () => ({ type: 'success' }));
 const unregisterThisDevice = vi.fn(async (): Promise<string> => 'ok');
@@ -35,6 +36,7 @@ vi.mock('./push', () => ({ unregisterThisDevice }));
 vi.mock('./config', () => ({
   config: {
     apiUrl: 'https://api.outpost.example',
+    webUrl: 'https://outpost.example',
     cognito: { domain: 'https://auth.outpost.example', clientId: 'client' },
   },
 }));
@@ -49,6 +51,10 @@ vi.mock('./session', () => ({
   logoutOwed: vi.fn(async () => owed),
   logoutDone: vi.fn(async () => {
     owed = false;
+  }),
+  webLogoutOwed: vi.fn(async () => webOwed),
+  webLogoutDone: vi.fn(async () => {
+    webOwed = false;
   }),
 }));
 
@@ -87,12 +93,21 @@ describe('the managed login /logout page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     owed = false;
+    webOwed = false;
     session = { idToken: 'id', refreshToken: 'refresh-1', localEmail: null };
   });
 
   it('is marked as completed only when the page really opened', async () => {
     await signOutWithPushCheck(queryClient);
     expect(clearSession).toHaveBeenLastCalledWith({ loggedOut: true });
+  });
+
+  it("goes through the website's sign-out page, so its session ends in the same browser (E015)", async () => {
+    await signOutWithPushCheck(queryClient);
+    expect(openAuthSessionAsync).toHaveBeenCalledWith(
+      'https://outpost.example/auth/app-sign-out',
+      'outpost://auth/signed-out',
+    );
   });
 
   it.each([{ type: 'cancel' }, { type: 'dismiss' }])(
@@ -117,6 +132,8 @@ describe('the managed login /logout page', () => {
       promptResult = { type: 'cancel' };
     });
 
+    // The flag on its own: clearSession() sets the website's with it, which opens a page first
+    // (the E015 block below).
     it('asks who is signing in (prompt=login) and does not open /logout first', async () => {
       owed = true;
       await signInCognito();
@@ -142,6 +159,35 @@ describe('the managed login /logout page', () => {
     it('sends the request as before when nothing is owed', async () => {
       await signInCognito();
       expect(authRequests[0]?.extraParams).not.toHaveProperty('prompt');
+    });
+  });
+
+  describe("sign-in with the website's sign-out owed (E015)", () => {
+    beforeEach(() => {
+      session = null;
+      authRequests.length = 0;
+      promptResult = { type: 'cancel' };
+      owed = true;
+      webOwed = true;
+    });
+
+    it('ends the last session in the browser first, which settles both', async () => {
+      await signInCognito();
+      expect(openAuthSessionAsync).toHaveBeenCalledWith(
+        'https://outpost.example/auth/app-sign-out',
+        'outpost://auth/signed-out',
+      );
+      expect(webOwed).toBe(false);
+      expect(owed).toBe(false);
+      expect(authRequests[0]?.extraParams).not.toHaveProperty('prompt');
+    });
+
+    it('stays owed when that page did not finish, and still lets the person sign in', async () => {
+      openAuthSessionAsync.mockResolvedValueOnce({ type: 'cancel' });
+      promptResult = { type: 'success', params: { code: 'c' } };
+      await expect(signInCognito()).resolves.toEqual({ ok: true });
+      expect(webOwed).toBe(true);
+      expect(authRequests[0]?.extraParams).toMatchObject({ prompt: 'login' });
     });
   });
 });

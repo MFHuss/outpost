@@ -1,6 +1,6 @@
 # Data model
 
-*Last updated 2026-09-30. Status: **partly built** (see "Built so far" at the end). Brings together the entities from [vision.md](../product/vision.md), [social-model.md](../product/social-model.md), [identity-communities.md](../product/identity-communities.md), [payments.md](payments.md), [vendor-integrations.md](vendor-integrations.md) and ADRs 0005–0008. It replaces the v1 schema in `private/reference/original/`.*
+*Last updated 2026-09-30. Status: **partly built** (see "Built so far" at the end). Brings together the entities from [vision.md](../product/vision.md), [social-model.md](../product/social-model.md), [identity-communities.md](../product/identity-communities.md), [payments.md](payments.md), [vendor-integrations.md](vendor-integrations.md) and ADRs 0005–0008. It replaces the v1 schema.*
 
 ## Conventions
 
@@ -404,7 +404,7 @@ This is the single source for both state machines; [payments.md](payments.md) re
 
 - **Account deletion:**
   - the profile, sensitive interests, saves, friendships, crews, push tokens and media are purged;
-  - participations and recaps are anonymized (user shown as "Former member");
+  - participations are anonymized (user shown as "Former member"); recaps are deleted with the person's media, and the bucket keeps a previous version for up to 30 days;
   - **financial records** (payments, ledger, refunds, transfers) are kept with a pseudonymous reference for the legally required period. That's about 6 years for CRA records (UNVERIFIED; confirm with the accountant).
 - **Data export and venue requests:** a host's own venue requests (their note, the venue's answer) are in their data export under `events.vendorRequests`. `vendor_muted_hosts` rows are removed on account deletion, and the export leaves out that table, `vendor_booking_links`, `vendor_emails` and the venue contact (`apps/api/src/data-rights/export-coverage.ts`).
 - **Data export copies** are deleted by the app when their retention ends (`DATA_EXPORT_RETENTION_HOURS`, set by the owner, OQ-5), when the person deletes them, and on account deletion. The bucket's lifecycle rule is a backstop one day later. A copy whose deletion message is lost after the account is gone has no row left to retry from; the dead-letter alarm and the lifecycle rule cover that case ([operations/data-export.md](../operations/data-export.md)).

@@ -31,6 +31,7 @@ async function materialize(lastStart: string, now: string): Promise<Date[]> {
     user: { findUnique: async () => ({ status: 'active' }) },
     event: {
       count: async () => 1,
+      findMany: async () => [],
       create: async ({ data }: { data: { startsAt: Date } }) => {
         starts.push(data.startsAt);
         return data;

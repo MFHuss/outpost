@@ -57,6 +57,9 @@ export async function GET(request: NextRequest) {
     // Signed in now: the page to come back to may wait through onboarding.
     const back = safeNextPath(request.cookies.get(cookieNames(APP_URL).nextPath)?.value);
     if (back) response.cookies.set(nextPathCookie(back, APP_URL, 'signed-in'));
+    // A finished sign-in settles an earlier method conflict (E013); onboarding sets it again
+    // if this one is refused the same way.
+    response.cookies.set(expiredCookie(cookieNames(APP_URL).conflict, APP_URL));
     return finish(response);
   } catch {
     return failed();
