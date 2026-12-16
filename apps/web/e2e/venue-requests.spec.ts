@@ -27,11 +27,6 @@ async function venueBrowser(browser: Browser, baseURL: string | undefined, js = 
 }
 
 test.describe('venue requests', () => {
-  // In order, on one worker: the co-host test turns the setting off for the whole
-  // test API for a moment, and no other test may ask a venue meanwhile. No other
-  // spec touches venues.
-  test.describe.configure({ mode: 'default' });
-
   test('host previews and sends; the venue says yes; the host sees it and withdraws @phone', async ({
     page,
     me,
@@ -213,8 +208,9 @@ test.describe('venue requests', () => {
 
     // With the setting off the API says venue_requests_off, not only_host_asks_venue,
     // to everyone. A page that told co-hosts apart by that reason showed them the
-    // host's controls; only the viewer's own role may decide it.
-    await venueRequests(false);
+    // host's controls; only the viewer's own role may decide it. The stack gives
+    // that answer for this event only, so tests running alongside keep the setting.
+    await venueRequests(ev.id, false);
     try {
       await c.reload();
       const off = venueSection(c);
@@ -222,7 +218,7 @@ test.describe('venue requests', () => {
       await expect(off.getByRole('button', { name: t('venueBooking.withdraw') })).toHaveCount(0);
       await expect(off.getByRole('button', { name: t('venueBooking.ask') })).toHaveCount(0);
     } finally {
-      await venueRequests(true);
+      await venueRequests(ev.id, true);
     }
 
     const stranger = await person('Lee');

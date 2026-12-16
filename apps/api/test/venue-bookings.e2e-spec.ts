@@ -1213,8 +1213,12 @@ describe('venue booking requests (e2e)', () => {
     const host = await h.person('Priya');
     const e1 = await freeEvent(host, v.venueId);
     const t1 = await asked(host, e1.id, v.contact);
+    const mailsBefore = to(v.contact).length;
     await link('flag', { token: t1, kind: 'bad_request' }).expect(200);
     expect(await bookingOf(e1.id)).toMatchObject({ status: 'declined' });
+    // Nobody pressed no, so no "You said no" receipt goes out.
+    await relay();
+    expect(to(v.contact).length).toBe(mailsBefore);
     const e2 = await freeEvent(host, v.venueId);
     const muted = await ask(host, e2.id).expect(409);
     expect(muted.body.code).toBe('venue_not_available');
@@ -1227,6 +1231,7 @@ describe('venue booking requests (e2e)', () => {
     const e4 = await freeEvent(host, w.venueId);
     await ask(host, e4.id).expect(201);
     await relay();
+    const t4 = tokenIn(to(w.contact).at(-1));
     await h.prisma.vendorBookingLink.updateMany({
       where: { booking: { eventId: e3.id } },
       data: { expiresAt: new Date(Date.now() - 60_000), revokedAt: new Date() },
@@ -1234,6 +1239,15 @@ describe('venue booking requests (e2e)', () => {
     await link('flag', { token: t3, kind: 'stop_emails' }).expect(200);
     expect(await bookingOf(e3.id)).toMatchObject({ status: 'declined' });
     expect(await bookingOf(e4.id)).toMatchObject({ status: 'declined' });
+    // The request nobody opened says why it closed, not "you told us something was wrong".
+    const { body: unopened } = await link('view', { token: t4 }).expect(200);
+    expect([unopened.state, unopened.ended]).toEqual(['declined', 'emails_stopped']);
+    // The host sees a plain no, as before.
+    const { body: hostView } = await api()
+      .get(`/v1/events/${e4.id}/manage`)
+      .set(host.auth)
+      .expect(200);
+    expect(hostView.venueBooking.latest).toMatchObject({ status: 'declined', endedReason: null });
     const e5 = await freeEvent(other, w.venueId);
     const optedOut = await ask(other, e5.id).expect(409);
     expect(optedOut.body).toEqual(muted.body);
@@ -1273,6 +1287,16 @@ describe('venue booking requests (e2e)', () => {
       expect(manage.body.venueBooking).toMatchObject({
         canAsk: false,
         cannotAskReason: 'venue_requests_off',
+      });
+      // A co-host gets the same reason and still sees the request (the browser
+      // suite's stack gives this answer per event, e2e/stack-venues.mjs).
+      const cohost = await h.person('Raj');
+      await h.prisma.eventCohost.create({ data: { eventId: existing.id, userId: cohost.id } });
+      const seen = await api().get(`/v1/events/${existing.id}/manage`).set(cohost.auth).expect(200);
+      expect(seen.body.venueBooking).toMatchObject({
+        canAsk: false,
+        cannotAskReason: 'venue_requests_off',
+        latest: { status: 'requested' },
       });
       await api().post(`/v1/events/${existing.id}/cancel`).set(host.auth).send({}).expect(200);
       await relay();

@@ -114,6 +114,11 @@ export function stateLine(
   if ((view.state === 'declined' || view.state === 'closed') && view.ended === 'flagged') {
     return { key: 'venueAnswer.flagged' };
   }
+  // "Stop emails" also closes requests at this address that nobody opened: it
+  // says why, without claiming anyone looked at this one.
+  if (view.state === 'declined' && view.ended === 'emails_stopped') {
+    return { key: 'venueAnswer.emailsStopped' };
+  }
   switch (view.state) {
     case 'open':
       return { key: 'venueAnswer.openTitle' };

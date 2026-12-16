@@ -95,6 +95,9 @@ describe('venue answer page', () => {
     const after = t('venueAnswer.afterAnswer', { host: 'Priya' });
     const noPart = after.slice(after.indexOf('If you say no'));
     expect(noPart).toMatch(/email/);
+    // Never that a no is the end: the host may ask the same venue once more
+    // (LIMITS.perEventAndVendor in the API).
+    expect(noPart).not.toMatch(/nothing (else|more)|that's it|won't hear/i);
     expect(page).toContain(noPart.replace('Priya', '⁨Priya⁩'));
   });
 

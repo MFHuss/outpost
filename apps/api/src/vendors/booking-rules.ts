@@ -59,22 +59,28 @@ export const ENDED_REASONS = [
   'not_sent',
   'wrong_contact',
   'vendor_suspended',
-  // A decline the venue made through "Something wrong?" (bad request, stop emails),
-  // not by pressing no. Only the venue's own page tells the two apart.
+  // Declines that came from "Something wrong?", not from the no button. Only the
+  // venue's own page tells them apart from a no. `venue_flagged`: "this request
+  // isn't OK" on this request. `venue_stopped_emails`: the address asked for no
+  // more email, which also declines requests at that address nobody opened.
   'venue_flagged',
+  'venue_stopped_emails',
 ] as const;
 export type EndedReason = (typeof ENDED_REASONS)[number];
+
+const FLAG_REASONS: readonly (string | null)[] = ['venue_flagged', 'venue_stopped_emails'];
 
 /**
  * Why a booking ended, as its host (and the host's data export) may see it: a
  * decline reads the same whether the venue pressed no or flagged the request.
  */
 export function hostEndedReason(b: { endedReason: string | null }): string | null {
-  return b.endedReason === 'venue_flagged' ? null : b.endedReason;
+  return FLAG_REASONS.includes(b.endedReason) ? null : b.endedReason;
 }
 
 /** How a request ended, for the venue's own page (ADR 0049). */
-export type LinkEnding = 'said_no' | 'flagged' | 'withdrew' | 'no_answer' | 'called_off';
+export type LinkEnding =
+  'said_no' | 'flagged' | 'emails_stopped' | 'withdrew' | 'no_answer' | 'called_off';
 
 /**
  * The venue's own view of an ending. Everything on Outpost's side (the host
@@ -88,7 +94,9 @@ export function linkEnding(
   if (state === 'changed') return null;
   switch (b.status) {
     case 'declined':
-      return b.endedReason === 'venue_flagged' ? 'flagged' : 'said_no';
+      if (b.endedReason === 'venue_flagged') return 'flagged';
+      if (b.endedReason === 'venue_stopped_emails') return 'emails_stopped';
+      return 'said_no';
     case 'cancelled_by_venue':
       return 'withdrew';
     case 'expired':

@@ -144,6 +144,8 @@ describe('linkEnding (the venue page)', () => {
   it('tells a no apart from a flag that declined the request', () => {
     expect(linkEnding('declined', b('declined'))).toBe('said_no');
     expect(linkEnding('declined', b('declined', 'venue_flagged', now))).toBe('flagged');
+    // "Stop emails" closes requests at the address nobody opened: not "you told us".
+    expect(linkEnding('declined', b('declined', 'venue_stopped_emails'))).toBe('emails_stopped');
     expect(linkEnding('closed', b('cancelled', 'wrong_contact', now))).toBe('flagged');
   });
 
@@ -171,6 +173,7 @@ describe('linkEnding (the venue page)', () => {
 
   it('never shows the host that the venue flagged them', () => {
     expect(hostEndedReason(b('declined', 'venue_flagged'))).toBeNull();
+    expect(hostEndedReason(b('declined', 'venue_stopped_emails'))).toBeNull();
     expect(hostEndedReason(b('cancelled', 'host_withdrew'))).toBe('host_withdrew');
   });
 });

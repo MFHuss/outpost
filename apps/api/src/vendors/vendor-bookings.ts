@@ -57,12 +57,18 @@ export type BookingChange =
       note?: string;
       via: 'link';
       /** A no that came from "Something wrong?", not from the no button. */
-      flagged?: boolean;
+      flag?: 'bad_request' | 'stop_emails';
     }
   | { kind: 'venue_withdraw'; note?: string }
   | { kind: 'go' }
   | { kind: 'end'; reason: EndedReason; tellVenue: boolean; hostNotice?: VenueHostNotice }
   | { kind: 'expire' };
+
+/** How a decline made by a flag is stored (see linkEnding). */
+const FLAG_ENDINGS = {
+  bad_request: 'venue_flagged',
+  stop_emails: 'venue_stopped_emails',
+} as const satisfies Record<string, EndedReason>;
 
 /** The one refusal a host sees for every reason a venue can't be asked (never says which). */
 export const notAvailable = () => new ConflictException({ code: 'venue_not_available' });
@@ -215,9 +221,17 @@ export class VendorBookings {
           answeredVia: change.via,
           declineReason: outcome.to === 'declined' ? (change.reason ?? null) : null,
           venueNote: change.note || null,
-          endedReason: outcome.to === 'declined' && change.flagged ? 'venue_flagged' : null,
+          endedReason: outcome.to === 'declined' && change.flag ? FLAG_ENDINGS[change.flag] : null,
         });
-        await this.venueNotice(tx, after, outcome.to === 'declined' ? 'receipt_no' : 'receipt_yes');
+        // A no that came from a flag gets no "you said no" receipt: nobody pressed
+        // no, and the flag page has already said what happens.
+        if (!change.flag) {
+          await this.venueNotice(
+            tx,
+            after,
+            outcome.to === 'declined' ? 'receipt_no' : 'receipt_yes',
+          );
+        }
         await this.hostNotice(tx, b.id, outcome.to === 'declined' ? 'no' : 'yes');
         if (outcome.to === 'confirmed') await this.scheduleCount(tx, after, now);
         // Renamed since the venue was last told (request or reminder): it hears the
@@ -850,7 +864,7 @@ export class VendorBookings {
             await this.apply(
               tx,
               o,
-              { kind: 'answer', answer: 'no', via: 'link', flagged: true },
+              { kind: 'answer', answer: 'no', via: 'link', flag: 'stop_emails' },
               now,
             );
           }
@@ -887,7 +901,7 @@ export class VendorBookings {
           await this.apply(
             tx,
             b,
-            { kind: 'answer', answer: 'no', via: 'link', flagged: true },
+            { kind: 'answer', answer: 'no', via: 'link', flag: 'bad_request' },
             now,
           );
         } else if (b.status === 'held' || b.status === 'confirmed') {

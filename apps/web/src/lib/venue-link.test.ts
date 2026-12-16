@@ -57,6 +57,7 @@ describe('stateLine', () => {
     expect(key('declined', 'flagged')).toBe('venueAnswer.flagged');
     expect(key('closed', 'flagged')).toBe('venueAnswer.flagged');
     expect(key('closed', 'called_off')).toBe('venueAnswer.calledOff');
+    expect(key('declined', 'emails_stopped')).toBe('venueAnswer.emailsStopped');
     expect(key('declined', 'said_no')).not.toBe(key('declined', 'flagged'));
   });
 });

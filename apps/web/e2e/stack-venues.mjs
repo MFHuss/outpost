@@ -8,16 +8,28 @@
 // every other spec), and a link whose token they know.
 import { randomUUID } from 'node:crypto';
 
-/** @param {{ prisma: any, hashToken: (t: string) => string, emailHash: (e: string) => string, env: { VENUE_REQUESTS: 'on' | 'off' } }} deps */
-export function venueActions({ prisma, hashToken, emailHash, env }) {
+/**
+ * @param {{ prisma: any, hashToken: (t: string) => string, emailHash: (e: string) => string, vendorBookings: any }} deps
+ */
+export function venueActions({ prisma, hashToken, emailHash, vendorBookings }) {
+  // Events whose manage page answers as if VENUE_REQUESTS were off. Per event, so
+  // tests running at the same time (the @phone copies too) keep the setting on.
+  const offFor = new Set();
+  const manageView = vendorBookings.manageView.bind(vendorBookings);
+  // With the setting off the API's first check answers venue_requests_off to
+  // everyone, host or co-host, and still shows the latest request
+  // (VendorBookings.cannotAskReason). This gives that answer for one event.
+  vendorBookings.manageView = async (eventId, user) => {
+    const view = await manageView(eventId, user);
+    return view && offFor.has(eventId)
+      ? { ...view, canAsk: false, cannotAskReason: 'venue_requests_off' }
+      : view;
+  };
   return {
-    /**
-     * { on } Turns VENUE_REQUESTS on or off in this process; the API reads it on
-     * every request. Only for tests in venue-requests.spec.ts, which run in order
-     * (no other spec touches venues), and each turns it back on when done.
-     */
-    async 'venue-requests'({ on }) {
-      env.VENUE_REQUESTS = on ? 'on' : 'off';
+    /** { eventId, on } Answers this event's manage page as if VENUE_REQUESTS were on or off. */
+    async 'venue-requests'({ eventId, on }) {
+      if (on) offFor.delete(eventId);
+      else offFor.add(eventId);
       return {};
     },
     /**
