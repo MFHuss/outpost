@@ -49,11 +49,22 @@ export function useCancelEvent(eventId: string, slug: string) {
           body: reason.trim() ? { reason: reason.trim().slice(0, 500) } : {},
         }),
       ),
-    onSuccess: () =>
-      Promise.all([
-        refreshEventChanged(qc, slug),
-        qc.invalidateQueries({ queryKey: manageKeys.manage(eventId) }),
-        qc.invalidateQueries({ queryKey: payKeys.payouts }),
-      ]),
+    onSuccess: () => refreshManaged(qc, eventId, slug),
   });
+}
+
+/**
+ * Everything the manage screen shows, and the lists the event appears in. After a
+ * cancel, a pull to refresh, and coming back from the website (publish, edit, approve).
+ */
+export function refreshManaged(
+  qc: ReturnType<typeof useQueryClient>,
+  eventId: string,
+  slug: string,
+) {
+  return Promise.all([
+    refreshEventChanged(qc, slug),
+    qc.invalidateQueries({ queryKey: manageKeys.manage(eventId) }),
+    qc.invalidateQueries({ queryKey: payKeys.payouts }),
+  ]);
 }

@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
@@ -16,7 +17,7 @@ import { errorKey } from '@/lib/api';
 import { config } from '@/lib/config';
 import { eventShareUrl } from '@/lib/event-state';
 import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
-import { useCancelEvent, useCancelImpact, useManage } from '@/lib/manage';
+import { refreshManaged, useCancelEvent, useCancelImpact, useManage } from '@/lib/manage';
 import {
   cancelView,
   impactQueryFor,
@@ -67,6 +68,7 @@ export default function Manage() {
   const isHost = event?.viewer.role === 'host';
   const manage = useManage(event?.id, isHost);
   const me = useMe();
+  const qc = useQueryClient();
 
   if (eventQuery.isPending) return <Shell body={<CardSkeletons count={3} />} />;
   // Error screens only when nothing loaded: a failed background refetch keeps the page.
@@ -92,6 +94,7 @@ export default function Manage() {
   }
 
   const { event: detail, requests, attendees } = manage.data;
+  const refresh = () => refreshManaged(qc, event.id, slug);
   const primaryHost = isPrimaryHost(event.host.username, me.data?.profile?.username);
   const notice =
     published === '1' ? t('create.published') : saved === 'draft' ? t('create.draftSaved') : null;
@@ -103,6 +106,8 @@ export default function Manage() {
 
   return (
     <Shell
+      refreshing={eventQuery.isRefetching || manage.isRefetching}
+      onRefresh={() => void refresh()}
       body={
         <>
           <Notice tone="success" message={notice} />
@@ -177,7 +182,12 @@ export default function Manage() {
                       ? `${say(row.label)} (${requests.length})`
                       : say(row.label)
                   }
-                  onPress={() => void WebBrowser.openBrowserAsync(url)}
+                  onPress={async () => {
+                    // Whatever was done on the website shows here on return. (On Android
+                    // this resolves at once; the foreground refetch covers that.)
+                    await WebBrowser.openBrowserAsync(url).catch(() => {});
+                    void refresh();
+                  }}
                 />
               ))}
             </Card>
@@ -199,9 +209,17 @@ export default function Manage() {
   );
 }
 
-function Shell({ body }: { body: React.ReactNode }) {
+function Shell({
+  body,
+  refreshing,
+  onRefresh,
+}: {
+  body: React.ReactNode;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+}) {
   return (
-    <Screen edges={['bottom']}>
+    <Screen edges={['bottom']} refreshing={refreshing} onRefresh={onRefresh}>
       <Stack.Screen options={{ title: t('manage.title') }} />
       {body}
     </Screen>

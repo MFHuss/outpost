@@ -8,6 +8,7 @@ vi.mock('./config', () => ({ config: { stripePublishableKey: null } }));
 
 const { keys, refreshEventChanged, refreshSocial, socialKeys } = await import('./queries');
 const { payKeys, refreshPaidEvent } = await import('./payments');
+const { manageKeys, refreshManaged } = await import('./manage');
 
 function seeded(queryKeys: readonly (readonly unknown[])[]) {
   const qc = new QueryClient();
@@ -45,6 +46,15 @@ describe('refreshPaidEvent', () => {
     await refreshPaidEvent(qc, 'e1', 'bow-river-swim');
     for (const key of all) expect(invalidated(qc, key)).toBe(true);
     expect(invalidated(qc, payKeys.mine('other'))).toBe(false);
+  });
+});
+
+describe('refreshManaged', () => {
+  it('reloads the manage screen and the event after a visit to the website', async () => {
+    const all = [manageKeys.manage('e1'), keys.event('run-club'), keys.plans, payKeys.payouts];
+    const qc = seeded(all);
+    await refreshManaged(qc, 'e1', 'run-club');
+    for (const key of all) expect(invalidated(qc, key)).toBe(true);
   });
 });
 

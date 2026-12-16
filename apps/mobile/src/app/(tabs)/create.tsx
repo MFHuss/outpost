@@ -32,7 +32,7 @@ import {
   type PaymentsSetup,
 } from '@/lib/create-event';
 import { money } from '@/lib/money';
-import { usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
+import { payKeys, usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
 import { refreshEventChanged, useTags } from '@/lib/queries';
 import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 
@@ -420,6 +420,7 @@ function PriceFields({
   onPrice: (price: string) => void;
   onChange: (change: Partial<CreateDraft>) => void;
 }) {
+  const qc = useQueryClient();
   const payoutsLink = payoutsUrl(config.webUrl);
   const preview = pricePreview(draft.price, setup.serviceFeeBps);
   return (
@@ -476,7 +477,12 @@ function PriceFields({
                 tone="secondary"
                 label={t('pay.setUpPayouts')}
                 disabled={!payoutsLink}
-                onPress={() => payoutsLink && void WebBrowser.openBrowserAsync(payoutsLink)}
+                onPress={async () => {
+                  if (!payoutsLink) return;
+                  // This tab stays mounted: re-read the payout account on return.
+                  await WebBrowser.openBrowserAsync(payoutsLink).catch(() => {});
+                  void qc.invalidateQueries({ queryKey: payKeys.account });
+                }}
               />
             </View>
           )}
