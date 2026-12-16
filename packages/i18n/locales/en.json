@@ -612,6 +612,7 @@
     "title": "Notifications",
     "empty": "Nothing new. Updates about your plans show up here.",
     "older": "Show older notifications",
+    "unread": "New:",
     "joinRequest": "{{name}} asked to join {{title}}",
     "requestApproved": "You're in: {{title}}",
     "requestDeclined": "The host couldn't fit you in for {{title}}",
