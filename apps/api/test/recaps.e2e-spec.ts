@@ -945,10 +945,135 @@ describe('event recaps (e2e)', () => {
     expect((await prisma.recap.findUniqueOrThrow({ where: { id: p } })).removedReason).toBe('host');
     await deletePhoto(uploader, p);
     expect(await fileKept(file)).toBe(false);
+    const row = await prisma.recap.findUniqueOrThrow({ where: { id: p } });
+    expect(row.uploaderDeletedAt).not.toBe(null);
+    expect(row.filesPurgedAt).not.toBe(null);
+    expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(9);
+
+    // Nothing left to delete: not offered, and a repeat is a quiet success that
+    // queues no second purge.
+    const mine = await request(server()).get('/v1/me/recaps').set(uploader.auth).expect(200);
+    expect(mine.headers['cache-control']).toBe('private, no-store');
+    expect(
+      (mine.body.items as { id: string; canRemove: boolean }[]).find((i) => i.id === p),
+    ).toMatchObject({ canRemove: false });
+    const purges = () =>
+      prisma.outboxMessage.count({
+        where: { messageType: 'platform.media_purge', aggregateId: row.mediaId },
+      });
+    const before = await purges();
+    await deletePhoto(uploader, p);
+    expect(await purges()).toBe(before);
+    const again = await prisma.recap.findUniqueOrThrow({ where: { id: p } });
+    expect(again.uploaderDeletedAt).toEqual(row.uploaderDeletedAt);
+    expect(again.updatedAt).toEqual(row.updatedAt);
+  });
+
+  it('purges in housekeeping a deleted photo whose purge was skipped, once, and keeps one a report still needs', async () => {
+    const host = await person('Maya');
+    const uploader = await person('Una');
+    const gus = await person('Gus');
+    const ines = await person('Ines');
+    const e = await pastEvent(host);
+    for (const who of [uploader, gus, ines]) await went(e.id, who);
+    const [p, q, r] = [
+      (await posted(uploader, e.id)).id,
+      (await posted(uploader, e.id)).id,
+      (await posted(uploader, e.id)).id,
+    ];
+    // P and Q taken down by two people (one cover report each); R reported.
+    await request(server()).post(`/v1/recaps/${p}/take-me-out`).set(gus.auth).expect(200);
+    await request(server()).post(`/v1/recaps/${q}/take-me-out`).set(ines.auth).expect(200);
+    await request(server())
+      .post('/v1/reports')
+      .set(gus.auth)
+      .send({ targetType: 'recap', targetId: r, reason: 'safety' })
+      .expect(201);
+    const [pFile, qFile] = [await stored(p), await stored(q)];
+    const rMedia = (await prisma.recap.findUniqueOrThrow({ where: { id: r } })).mediaId;
+    for (const id of [p, q, r]) await deletePhoto(uploader, id);
+    const gallery1 = await gallery(uploader, e.id).expect(200);
+    expect(gallery1.headers['cache-control']).toBe('private, no-store');
+    expect((gallery1.body.items as { canRemove: boolean }[]).every((i) => !i.canRemove)).toBe(true);
+
+    // Gus's reports close while another request holds P's and R's rows, so the
+    // moderation purge skips them (`purgeDeleted`, SKIP LOCKED): only the status
+    // changes. Ines's report still waits on Q.
+    await prisma.report.updateMany({
+      where: { reporterId: gus.id, status: { in: ['open', 'in_review'] } },
+      data: { status: 'actioned', resolvedAt: new Date() },
+    });
+    expect(await fileKept(pFile)).toBe(true);
+
+    await worker.get(Housekeeping).run();
+    // P: others took it down, so its row stays, counted, and only its files go.
+    expect(await fileKept(pFile)).toBe(false);
+    const pRow = await prisma.recap.findUniqueOrThrow({ where: { id: p } });
+    expect(pRow.filesPurgedAt).not.toBeNull();
+    // R: her own deletion, row and photo gone.
+    expect(await recapGone(r)).toBe(true);
+    expect(await prisma.media.count({ where: { id: rMedia } })).toBe(0);
+    // Q: a report still needs it.
+    expect(await fileKept(qFile)).toBe(true);
+    expect((await prisma.recap.findUniqueOrThrow({ where: { id: q } })).filesPurgedAt).toBeNull();
+
+    // A second run queues nothing more for P.
+    const purges = () =>
+      prisma.outboxMessage.count({
+        where: { messageType: 'platform.media_purge', aggregateId: pRow.mediaId },
+      });
+    const before = await purges();
+    await worker.get(Housekeeping).run();
+    expect(await purges()).toBe(before);
+  });
+
+  it('locks the reports on a photo in id order when its uploader deletes it, so a moderator never deadlocks with her', async () => {
+    const host = await person('Maya');
+    const uploader = await person('Una');
+    const gus = await person('Gus');
+    const ines = await person('Ines');
+    const e = await pastEvent(host);
+    for (const who of [uploader, gus, ines]) await went(e.id, who);
+    const p = (await posted(uploader, e.id)).id;
+    // Two open reports on P, the one with the higher id stored first, so a scan
+    // without an order meets it first.
+    const [lo, hi] = [uuidv7(), uuidv7()];
+    for (const [id, reporter] of [
+      [hi, gus],
+      [lo, ines],
+    ] as const) {
+      await prisma.report.create({
+        data: {
+          id,
+          reporterId: reporter.id,
+          targetType: 'recap',
+          targetId: p,
+          reason: 'safety',
+          priority: 1,
+        },
+      });
+    }
+    // A moderator's transaction holds the lower one (as `markHandled` would) and
+    // then wants the higher one, while her deletion locks both FOR SHARE.
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => (held = resolve));
+    const moderator = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM reports WHERE id = ${lo}::uuid FOR NO KEY UPDATE`;
+        held();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        await tx.$queryRaw`SELECT id FROM reports WHERE id = ${hi}::uuid FOR NO KEY UPDATE`;
+      },
+      { timeout: 15_000 },
+    );
+    await holding;
+    const deletion = request(server()).delete(`/v1/recaps/${p}`).set(uploader.auth);
+    const [mod, del] = await Promise.allSettled([moderator, deletion]);
+    expect(mod.status).toBe('fulfilled');
+    expect(del.status === 'fulfilled' && del.value.status).toBe(204);
     expect((await prisma.recap.findUniqueOrThrow({ where: { id: p } })).uploaderDeletedAt).not.toBe(
       null,
     );
-    expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(9);
   });
 
   it('keeps a removed recap photo older than a day through housekeeping, whatever the sweep list says', async () => {
@@ -1171,6 +1296,8 @@ describe('event recaps (e2e)', () => {
       .set(mod.auth)
       .expect(200);
     expect(staffView.body.url).toContain('X-Amz-Signature');
+    // A signed link: never kept by a browser or proxy.
+    expect(staffView.headers['cache-control']).toBe('private, no-store');
     expect(
       await prisma.auditLogEntry.count({
         where: { action: 'admin.recap_viewed', subjectId: p.id },
