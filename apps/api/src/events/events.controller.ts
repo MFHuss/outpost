@@ -121,6 +121,7 @@ export class EventsController {
         : e.cityName,
       url: new URL(`/e/${e.slug}`, this.env.APP_URL).toString(),
       cancelled: e.status === 'cancelled_by_host',
+      sequence: await this.events.calendarSequence(e.id),
     });
   }
 

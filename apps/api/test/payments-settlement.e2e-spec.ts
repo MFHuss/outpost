@@ -212,6 +212,33 @@ describe('M3 payments: settlement and spots (e2e)', () => {
     expect((await part(event.id, second.id)).offerExpiresAt).toBeNull();
   });
 
+  // B048 through a series edit. A paid event cannot be created as a series, so one
+  // is put in a series row to reach the shared per-date edit.
+  it('more spots from a series edit are offered to the waitlist too', async () => {
+    const hostP = await host('Gus');
+    const event = await paidEvent(hostP, 10 * DAY, { minSpots: 1, maxSpots: 1 });
+    const row = await eventOf(event.id);
+    const series = await h.prisma.eventSeries.create({
+      data: {
+        hostUserId: hostP.id,
+        rrule: 'FREQ=WEEKLY',
+        template: { minSpots: 1, maxSpots: 1 },
+        timezone: row.timezone,
+        firstStartsAt: row.startsAt,
+        durationMinutes: 120,
+        materializedUntil: row.startsAt,
+      },
+    });
+    await h.prisma.event.update({ where: { id: event.id }, data: { seriesId: series.id } });
+    await joined(event.id, 'Gus A');
+    const first = await waiting(event.id, 'Gus B');
+    const second = await waiting(event.id, 'Gus C');
+
+    await api().patch(`/v1/series/${series.id}`).set(hostP.auth).send({ maxSpots: 2 }).expect(200);
+    expect((await part(event.id, first.id)).offerExpiresAt).not.toBeNull();
+    expect((await part(event.id, second.id)).offerExpiresAt).toBeNull();
+  });
+
   // B049
   it("the minimum can't change once someone has joined", async () => {
     const hostP = await host('Hal');
