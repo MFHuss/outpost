@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from './api';
 import { payKeys } from './payments';
-import { keys } from './queries';
+import { refreshEventChanged } from './queries';
 import { useSessionStatus } from './session';
 
 export const manageKeys = {
@@ -49,14 +49,22 @@ export function useCancelEvent(eventId: string, slug: string) {
           body: reason.trim() ? { reason: reason.trim().slice(0, 500) } : {},
         }),
       ),
-    onSuccess: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: keys.event(slug) }),
-        qc.invalidateQueries({ queryKey: manageKeys.manage(eventId) }),
-        qc.invalidateQueries({ queryKey: keys.plans }),
-        qc.invalidateQueries({ queryKey: ['explore'] }),
-        qc.invalidateQueries({ queryKey: payKeys.payouts }),
-        qc.invalidateQueries({ queryKey: keys.unread }),
-      ]),
+    onSuccess: () => refreshManaged(qc, eventId, slug),
   });
+}
+
+/**
+ * Everything the manage screen shows, and the lists the event appears in. After a
+ * cancel, a pull to refresh, and coming back from the website (publish, edit, approve).
+ */
+export function refreshManaged(
+  qc: ReturnType<typeof useQueryClient>,
+  eventId: string,
+  slug: string,
+) {
+  return Promise.all([
+    refreshEventChanged(qc, slug),
+    qc.invalidateQueries({ queryKey: manageKeys.manage(eventId) }),
+    qc.invalidateQueries({ queryKey: payKeys.payouts }),
+  ]);
 }

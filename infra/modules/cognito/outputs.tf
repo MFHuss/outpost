@@ -32,3 +32,8 @@ output "identity_providers" {
   description = "Identity providers enabled on the web client."
   value       = aws_cognito_user_pool_client.web.supported_identity_providers
 }
+
+output "logout_urls" {
+  description = "Sign-out redirect URLs registered on the app client."
+  value       = aws_cognito_user_pool_client.web.logout_urls
+}

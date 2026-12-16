@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
@@ -9,16 +10,17 @@ import { Card, SectionTitle } from '@/components/card';
 import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
-import { CardSkeletons, ErrorState } from '@/components/states';
+import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text, type TextTone } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { errorKey } from '@/lib/api';
 import { config } from '@/lib/config';
 import { eventShareUrl } from '@/lib/event-state';
 import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
-import { useCancelEvent, useCancelImpact, useManage } from '@/lib/manage';
+import { refreshManaged, useCancelEvent, useCancelImpact, useManage } from '@/lib/manage';
 import {
   cancelView,
+  eventGone,
   impactQueryFor,
   goNoGoLine,
   isLive,
@@ -67,15 +69,21 @@ export default function Manage() {
   const isHost = event?.viewer.role === 'host';
   const manage = useManage(event?.id, isHost);
   const me = useMe();
+  const qc = useQueryClient();
 
   if (eventQuery.isPending) return <Shell body={<CardSkeletons count={3} />} />;
-  if (eventQuery.isError || !event) {
+  // A refetch that finds the event gone drops it, as the event page does.
+  if (eventGone(eventQuery.error)) {
+    return <Shell body={<EmptyCard message={t('event.notFound')} />} />;
+  }
+  // Error screens only when nothing loaded: a failed background refetch keeps the page.
+  if (eventQuery.isLoadingError || !event) {
     return <Shell body={<ErrorState onRetry={() => void eventQuery.refetch()} />} />;
   }
   // Same as the web: anyone who isn't a host goes to the public page.
   if (!isHost) return <Redirect href={{ pathname: '/e/[slug]', params: { slug } }} />;
   if (manage.isPending || me.isPending) return <Shell body={<CardSkeletons count={3} />} />;
-  if (manage.isError || !manage.data || me.isError) {
+  if (manage.isLoadingError || !manage.data || me.isLoadingError) {
     return (
       <Shell
         body={
@@ -91,6 +99,7 @@ export default function Manage() {
   }
 
   const { event: detail, requests, attendees } = manage.data;
+  const refresh = () => refreshManaged(qc, event.id, slug);
   const primaryHost = isPrimaryHost(event.host.username, me.data?.profile?.username);
   const notice =
     published === '1' ? t('create.published') : saved === 'draft' ? t('create.draftSaved') : null;
@@ -102,6 +111,8 @@ export default function Manage() {
 
   return (
     <Shell
+      refreshing={eventQuery.isRefetching || manage.isRefetching}
+      onRefresh={() => void refresh()}
       body={
         <>
           <Notice tone="success" message={notice} />
@@ -176,7 +187,12 @@ export default function Manage() {
                       ? `${say(row.label)} (${requests.length})`
                       : say(row.label)
                   }
-                  onPress={() => void WebBrowser.openBrowserAsync(url)}
+                  onPress={async () => {
+                    // Whatever was done on the website shows here on return. (On Android
+                    // this resolves at once; the foreground refetch covers that.)
+                    await WebBrowser.openBrowserAsync(url).catch(() => {});
+                    void refresh();
+                  }}
                 />
               ))}
             </Card>
@@ -198,9 +214,17 @@ export default function Manage() {
   );
 }
 
-function Shell({ body }: { body: React.ReactNode }) {
+function Shell({
+  body,
+  refreshing,
+  onRefresh,
+}: {
+  body: React.ReactNode;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+}) {
   return (
-    <Screen edges={['bottom']}>
+    <Screen edges={['bottom']} refreshing={refreshing} onRefresh={onRefresh}>
       <Stack.Screen options={{ title: t('manage.title') }} />
       {body}
     </Screen>

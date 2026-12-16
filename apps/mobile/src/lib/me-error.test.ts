@@ -15,4 +15,11 @@ describe('meErrorScreen', () => {
     expect(meErrorScreen('invalid_token')).toBe('retry');
     expect(meErrorScreen('internal_error')).toBe('retry');
   });
+
+  it('keeps the loaded tabs when only a background refetch failed', () => {
+    expect(meErrorScreen(undefined, true)).toBe('keep');
+    expect(meErrorScreen('internal_error', true)).toBe('keep');
+    // A suspension still takes over, loaded data or not.
+    expect(meErrorScreen('account_suspended', true)).toBe('suspended');
+  });
 });

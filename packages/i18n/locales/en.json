@@ -693,6 +693,7 @@
     "signOutAnyway": "Sign out anyway",
     "pushOn": "On for this phone.",
     "pushOff": "Off for this phone.",
+    "pushNotSetUp": "Allowed on this phone, but not set up yet, so notifications won't arrive here.",
     "pushOpenSettings": "Open phone settings",
     "pushTurnOn": "Turn on",
     "prefInvites": "When a friend invites me to an event",
