@@ -41,6 +41,21 @@ interface VendorConnector {
 | 4 | **Rinks and leisure centres** | Often municipal or legacy systems, frequently no API | Likely manual plus a CSV import; a real-world integration problem worth writing up |
 | 5 | **Outpost Partner API** | Outpost's own REST API + webhooks + OpenAPI docs for venues and platforms to integrate with | Turns Outpost into a platform |
 
+### Manual connector as built (2026-12-16, [ADR 0049](../adr/0049-venue-booking-requests.md))
+
+The first version asks when the host asks, not at go/no-go, and is off in every deployed environment (`VENUE_REQUESTS = "off"`, checked by a Terraform test).
+
+- **Links.** Random tokens, stored as a sha256, revoked when the request changes. Each link row also stores the hash of the address its email went to.
+- **"Something wrong?"** Each choice acts and emails staff once per link.
+  - *Stop emails* opts out the address the email reached and declines every request still waiting there, under any vendor with that address.
+  - *Not us* pauses that vendor and tells staff; that vendor's open requests close and each host is told. Nothing is opted out.
+  - *Bad request* mutes the host for that venue.
+  - A choice from an email sent to an earlier contact never changes anything at the current one.
+- **Contact changes.** Staff check the new contact. A waiting request is asked again at the new address only when the first ask's checks still pass there (not opted out, host not muted, not a host or co-host address); otherwise it closes and the host is told.
+- **After the event.** The link page keeps only the state; a title that looks like a link shows as "an event". A date that has started keeps its booking when its event is removed; only the title and note are cleared.
+- **Renames** wait 15 minutes in one job per booking, then the venue gets the latest name only if it is not the one it was last sent. At most three rename emails a day per booking, and per vendor and series. Dates of one series at the same venue share one email, with a cancel link for each date. Other host edits are bounded already: a new time or bigger group asks again after a 10-minute wait, at most four revisions; a smaller group sends nothing; asking again after a cancel counts against the ask limits.
+- **Host notices** go through the notifier: once per message, and email and push follow the host's event-changes setting.
+
 ## Outpost for Venues (dashboard)
 
 A small web area in `apps/web` for venues:

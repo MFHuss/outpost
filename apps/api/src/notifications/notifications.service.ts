@@ -29,7 +29,9 @@ export type NotificationKind =
   | 'payment_refunded'
   | 'payment_refund_returned'
   | 'waitlist_offer'
-  | 'waitlist_offer_expired';
+  | 'waitlist_offer_expired'
+  // Venue requests (ADR 0049); opens /e/<slug>/manage
+  | 'venue_booking';
 
 export interface NotificationPayload {
   eventSlug?: string;
@@ -40,6 +42,9 @@ export interface NotificationPayload {
   communitySlug?: string;
   communityName?: string;
   when?: '24h' | '2h';
+  /** venue_booking only. */
+  venueName?: string;
+  venueNotice?: string;
   /**
    * The event was removed by a moderator (ADR 0056): the row says so in plain
    * words and carries none of its text or its link.

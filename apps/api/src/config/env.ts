@@ -96,6 +96,11 @@ const schema = z
      * APP_ENV=local; `none` turns paid events off, and is the default.
      */
     PAYMENTS_PROVIDER: z.enum(['stripe', 'fake', 'none']).default('none'),
+    /**
+     * Asking venues to hold the space (ADR 0049). Unset: `on` when APP_ENV=local,
+     * else `off`. Off refuses new requests only; existing ones still finish.
+     */
+    VENUE_REQUESTS: z.enum(['on', 'off']).optional(),
     /** Secret API key (sk_test_... in test mode). Never logged. */
     STRIPE_SECRET_KEY: optional,
     /** Signing secret of the webhook endpoint (whsec_...). */
@@ -181,7 +186,10 @@ const schema = z
   });
 
 /** `databaseUrl` is undefined when DB_AUTH=iam: there is no URL to build without a password. */
-export type Env = z.infer<typeof schema> & { databaseUrl: string | undefined };
+export type Env = Omit<z.infer<typeof schema>, 'VENUE_REQUESTS'> & {
+  databaseUrl: string | undefined;
+  VENUE_REQUESTS: 'on' | 'off';
+};
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = schema.safeParse(source);
@@ -189,7 +197,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     const issues = parsed.error.issues.map((i) => `  ${i.path.join('.') || 'env'}: ${i.message}`);
     throw new Error(`Invalid environment:\n${issues.join('\n')}`);
   }
-  const env = parsed.data;
+  const env = {
+    ...parsed.data,
+    VENUE_REQUESTS: parsed.data.VENUE_REQUESTS ?? (parsed.data.APP_ENV === 'local' ? 'on' : 'off'),
+  } as const;
   if (env.DB_AUTH === 'iam') return { ...env, databaseUrl: undefined };
   const databaseUrl =
     env.DATABASE_URL ??

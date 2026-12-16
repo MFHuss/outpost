@@ -11,6 +11,7 @@ const deployed = {
   SQS_QUEUE_URL_NOTIFICATIONS: 'https://sqs/notifications',
   SQS_QUEUE_URL_PLATFORM: 'https://sqs/platform',
   SQS_QUEUE_ARN_PLATFORM: 'arn:aws:sqs:ca-west-1:1:platform',
+  SQS_QUEUE_URL_VENDORS: 'https://sqs/vendors',
   SCHEDULER_GROUP_NAME: 'outpost',
   SCHEDULER_ROLE_ARN: 'arn:aws:iam::1:role/scheduler',
   // Required in staging and prod (mobile review MOB-9).
@@ -29,6 +30,7 @@ describe('workerBackends (T08)', () => {
   it.each([
     ['EMAIL_FROM', /EMAIL_FROM/],
     ['SQS_QUEUE_URL_NOTIFICATIONS', /SQS_QUEUE_URL_NOTIFICATIONS/],
+    ['SQS_QUEUE_URL_VENDORS', /SQS_QUEUE_URL_VENDORS/],
     ['SCHEDULER_ROLE_ARN', /SCHEDULER_GROUP_NAME/],
   ])('refuses a deployed worker without %s', (key, message) => {
     for (const APP_ENV of ['dev', 'staging', 'prod']) {
