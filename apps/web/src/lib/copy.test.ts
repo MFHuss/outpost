@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { oneFullStop, t } from '@outpost/i18n';
+import { oneFullStop, t, tDynamic } from '@outpost/i18n';
 
 describe('a sentence that ends on a time', () => {
   it('has one full stop, not "p.m.."', () => {
@@ -37,4 +37,14 @@ describe('the cancel impact line', () => {
       '2 people',
     );
   });
+});
+
+describe('API refusals both apps show through errorKey', () => {
+  // Retrying can't fix these, so "Something went wrong on our side" would be untrue.
+  it.each(['crew_full', 'event_not_found', 'onboarding_required'])(
+    '%s has its own line',
+    (code) => {
+      expect(tDynamic(`errors.api.${code}`)).not.toBe(t('errors.generic'));
+    },
+  );
 });

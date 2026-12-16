@@ -65,6 +65,9 @@ function text(n: Notification): string {
       return t('inbox.waitlistOffer', { title });
     case 'waitlist_offer_expired':
       return t('inbox.waitlistOfferExpired', { title });
+    case 'venue_booking':
+      // The payload's venue name and notice aren't in the API's DTO yet, so the line stays general.
+      return t('venueNotice.subject', { title });
     case 'data_export_ready':
       return t('inbox.dataExportReady');
     default:
@@ -83,6 +86,7 @@ function href(n: Notification): string | null {
       return null;
     case 'join_request':
     case 'payment_host_shortfall':
+    case 'venue_booking':
       return `/e/${p.eventSlug}/manage`;
     case 'saved_you':
     case 'new_friend':

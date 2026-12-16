@@ -76,4 +76,24 @@ describe('NotificationsPage', () => {
     expect(page).not.toContain('before=');
     expect(page).not.toContain('Mark all read');
   });
+
+  it('names the event for a venue update and opens its manage page', async () => {
+    answer(
+      {
+        items: [
+          {
+            id: 'v1',
+            kind: 'venue_booking',
+            read: false,
+            createdAt: '2027-01-14T02:00:00.000Z',
+            payload: { eventSlug: 'board-games-k3m9qa', eventTitle: 'Board games and chili' },
+          },
+        ],
+      },
+      1,
+    );
+    const page = await html();
+    expect(page).toContain('About the venue for Board games and chili');
+    expect(page).toContain('href="/e/board-games-k3m9qa/manage"');
+  });
 });

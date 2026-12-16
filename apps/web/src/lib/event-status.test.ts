@@ -3,6 +3,7 @@ import {
   eventBannerKey,
   isCalledOff,
   isJoinableNow,
+  isLiveNow,
   isOverStatus,
   showsNoChargeNotice,
 } from './event-status';
@@ -36,6 +37,14 @@ describe('what an event still offers', () => {
     expect(showsNoChargeNotice({ status: 'confirmed', startsAt: soon }, now)).toBe(false);
     expect(showsNoChargeNotice({ status: 'completed', startsAt: past }, now)).toBe(false);
     expect(showsNoChargeNotice({ status: 'cancelled_by_host', startsAt: soon }, now)).toBe(false);
+  });
+  it('is live for the host until it ends, whatever the status still says', () => {
+    expect(isLiveNow({ status: 'confirmed', endsAt: soon }, now)).toBe(true);
+    expect(isLiveNow({ status: 'open', endsAt: soon }, now)).toBe(true);
+    // Past its end but not yet completed by the job: no edit, share or cancel.
+    expect(isLiveNow({ status: 'confirmed', endsAt: past }, now)).toBe(false);
+    expect(isLiveNow({ status: 'open', endsAt: past }, now)).toBe(false);
+    expect(isLiveNow({ status: 'draft', endsAt: soon }, now)).toBe(false);
   });
   it('knows a called-off event', () => {
     expect(isCalledOff('cancelled_by_host')).toBe(true);

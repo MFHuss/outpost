@@ -208,4 +208,24 @@ describe('signed-in areas', () => {
   ])('%s is public', (path) => {
     expect(needsSession(path)).toBe(false);
   });
+
+  it("keeps the venue's answer page public: the link is the credential", () => {
+    expect(needsSession(`/venue/answer/${'k'.repeat(43)}`)).toBe(false);
+  });
+});
+
+describe('venue answer page headers (ADR 0049)', () => {
+  it('come after the general rule, so they replace its Referrer-Policy', async () => {
+    const { default: config } = await import('../../next.config');
+    const rules = await config.headers!();
+    const last = rules.at(-1)!;
+    expect(last.source).toBe('/venue/answer/:path*');
+    const value = (key: string) => last.headers.find((h) => h.key === key)?.value;
+    // Not no-referrer: the form post would then carry Origin: null and be refused.
+    expect(value('Referrer-Policy')).toBe('strict-origin');
+    expect(value('X-Robots-Tag')).toBe('noindex, nofollow');
+    expect(rules[0]!.headers.find((h) => h.key === 'Referrer-Policy')?.value).toBe(
+      'strict-origin-when-cross-origin',
+    );
+  });
 });
