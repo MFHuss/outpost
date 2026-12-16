@@ -148,6 +148,64 @@ describe('claim lease and queue redelivery', () => {
     }
   });
 
+  // C007: a message waiting in a batch behind slow ones must stay hidden from
+  // the receive on, not only once its own handler has started.
+  it('keeps every message of a batch hidden from the receive until it is done', async () => {
+    vi.useFakeTimers();
+    try {
+      const visibility: { handle: unknown; seconds: unknown; at: number }[] = [];
+      let received = false;
+      const client = {
+        send: async (cmd: { constructor: { name: string }; input: Record<string, unknown> }) => {
+          if (cmd.constructor.name === 'ChangeMessageVisibilityCommand') {
+            visibility.push({
+              handle: cmd.input.ReceiptHandle,
+              seconds: cmd.input.VisibilityTimeout,
+              at: Date.now(),
+            });
+          }
+          if (cmd.constructor.name !== 'ReceiveMessageCommand') return {};
+          if (received) return new Promise(() => {});
+          received = true;
+          return {
+            Messages: [
+              { MessageId: 'm1', ReceiptHandle: 'r1', Body: JSON.stringify(good) },
+              { MessageId: 'm2', ReceiptHandle: 'r2', Body: JSON.stringify(good) },
+            ],
+          };
+        },
+      };
+      const finish: (() => void)[] = [];
+      const dispatcher = {
+        dispatch: () => new Promise<void>((r) => finish.push(r)),
+      };
+      const c = new SqsConsumer(
+        client as never,
+        'https://sqs.example/queue',
+        dispatcher as unknown as Dispatcher,
+        { error: () => {} } as unknown as PinoLogger,
+      );
+      const start = Date.now();
+      c.start();
+      // The first message takes 50 s; the second waits behind it.
+      await vi.advanceTimersByTimeAsync(50_000);
+      const r2 = visibility.filter((v) => v.handle === 'r2');
+      expect(r2.length).toBeGreaterThan(0);
+      expect(r2[0]!.at - start).toBeLessThan(QUEUE_VISIBILITY_TIMEOUT_SECONDS * 1000);
+      expect(r2.every((v) => v.seconds === QUEUE_VISIBILITY_TIMEOUT_SECONDS)).toBe(true);
+      finish[0]!();
+      await vi.advanceTimersByTimeAsync(1);
+      finish[1]!();
+      await vi.advanceTimersByTimeAsync(1);
+      // Both done: nothing is renewed after.
+      const before = visibility.length;
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_SECONDS * 3 * 1000);
+      expect(visibility).toHaveLength(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('on stop, puts received messages it has not started back on the queue', async () => {
     const sent: { name: string; input: Record<string, unknown> }[] = [];
     let received = false;

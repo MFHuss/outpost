@@ -7,7 +7,7 @@ import {
 } from '@aws-sdk/client-sqs';
 import type { PinoLogger } from 'nestjs-pino';
 import { parseEnvelope } from '../outbox/messages.js';
-import type { Dispatcher } from './dispatcher.js';
+import { HEARTBEAT_SECONDS, type Dispatcher } from './dispatcher.js';
 
 /**
  * The queues' visibility timeout (infra/modules/queues, visibility_timeout_seconds).
@@ -58,13 +58,28 @@ export class SqsConsumer {
           }),
           { abortSignal: this.abort.signal },
         );
-        // In order: FIFO batches hold one group's messages in sequence.
-        for (const [i, message] of Messages.entries()) {
-          if (!this.running) {
-            await this.release(Messages.slice(i));
-            break;
+        // Every message's visibility runs from this receive, not from when its
+        // turn comes: the whole batch is kept hidden until each one is done, or
+        // one waiting behind slow messages would be offered to another worker
+        // while it is still to be handled here (C007).
+        const pending = new Set(Messages);
+        const keep = setInterval(
+          () => void this.keepHidden(pending),
+          HEARTBEAT_SECONDS * 1000,
+        );
+        try {
+          // In order: FIFO batches hold one group's messages in sequence.
+          for (const [i, message] of Messages.entries()) {
+            if (!this.running) {
+              clearInterval(keep);
+              await this.release(Messages.slice(i));
+              break;
+            }
+            await this.handle(message);
+            pending.delete(message);
           }
-          await this.handle(message);
+        } finally {
+          clearInterval(keep);
         }
       } catch (error) {
         if (!this.running) break;
@@ -85,9 +100,8 @@ export class SqsConsumer {
     try {
       const parsed = parseEnvelope(message.Body ?? '');
       if (parsed.ok) {
-        await this.dispatcher.dispatch(parsed.envelope, {
-          heartbeat: () => this.setVisibility(message, QUEUE_VISIBILITY_TIMEOUT_SECONDS),
-        });
+        // Its visibility is kept by the batch (loop), from the receive on.
+        await this.dispatcher.dispatch(parsed.envelope);
       } else if (parsed.retry) {
         this.logger.warn(
           { messageId: message.MessageId, queueUrl: this.queueUrl, reason: parsed.reason },
@@ -116,6 +130,24 @@ export class SqsConsumer {
         VisibilityTimeout: seconds,
       }),
     );
+  }
+
+  /**
+   * Hides each message received and not yet done for another full timeout. A
+   * failure is logged and left for the next beat; the claim in processed_messages
+   * still stops a second worker from handling it at the same time.
+   */
+  private async keepHidden(messages: Set<Message>): Promise<void> {
+    for (const message of [...messages]) {
+      try {
+        await this.setVisibility(message, QUEUE_VISIBILITY_TIMEOUT_SECONDS);
+      } catch (error) {
+        this.logger.error(
+          { err: error, messageId: message.MessageId },
+          'Could not keep message hidden',
+        );
+      }
+    }
   }
 
   /** Received but not started: back on the queue now, for another worker. */
