@@ -600,11 +600,12 @@ describe('Worker correctness (e2e)', () => {
       where: { eventId: ev.id, userId: guest.id },
     });
     await worker.get(PaymentNotices).send(p.id, notice);
-    const to = notice === 'capture_failed_host' ? host.id : guest.id;
+    const toHost = notice === 'capture_failed_host' || notice === 'capture_failed_host_after';
+    const to = toHost ? host.id : guest.id;
     const mine = pushes.sent.filter((s) => s.userId === to).map((s) => s.message);
     return {
       mine,
-      path: notice === 'capture_failed_host' ? `/e/${ev.slug}/manage` : `/e/${ev.slug}`,
+      path: toHost ? `/e/${ev.slug}/manage` : `/e/${ev.slug}`,
       title,
       hostName,
       guestName,
