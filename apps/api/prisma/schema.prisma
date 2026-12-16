@@ -1134,6 +1134,8 @@ enum MembershipStatus {
   active
   pending
   removed
+  /// A host declined the request. `joined_at` is when; the person can ask again 30 days later.
+  declined
 
   @@map("membership_status")
 }

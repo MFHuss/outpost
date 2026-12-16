@@ -130,9 +130,9 @@ export class ModerationService {
     }
     // One open report per person and target, the daily cap, and the automatic
     // hold on a photo: report-filing.ts, shared with recap take-downs.
-    // One reporter's reports go one at a time (`lockReporter`), so reports sent at
-    // the same moment can't all pass the cap, and each hide a photo, before any is
-    // saved (D032).
+    // One reporter's reports go one at a time (`lockReporter`, the `reports:<id>`
+    // lock), so reports sent at the same moment can't all pass the cap, and each
+    // hide a photo, before any is saved (D032).
     return this.prisma.$transaction(async (tx) => {
       await lockReporter(tx, user.id);
       return fileReport(tx, this.outbox, { ...input, reporterId: user.id }, { cap: true });

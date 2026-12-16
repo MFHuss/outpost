@@ -47,6 +47,9 @@ const eventWithPlace = {
   cohosts: { select: { userId: true } },
 } as const;
 
+/** A host hears about requests from one person for one event or community at most once in this time. */
+export const REQUEST_NOTICE_GAP_MS = 24 * 60 * 60 * 1000;
+
 type EventRow = NonNullable<Awaited<ReturnType<Notifier['loadEvent']>>>;
 
 /**
@@ -377,6 +380,11 @@ export class Notifier {
     if (!p || p.status !== 'requested') return;
     const event = await this.loadEvent(p.eventId);
     if (!event) return;
+    if (
+      await this.requestToldToday(event.hostUserId, 'join_request', p.userId, { eventId: event.id })
+    ) {
+      return;
+    }
     const name = p.user.profile?.displayName ?? '';
     await this.notify({
       userId: event.hostUserId,
@@ -669,6 +677,34 @@ export class Notifier {
     return !(await this.deliveredByThisMessage(userId, kind));
   }
 
+  /**
+   * Whether an earlier message already told this host about a request from this
+   * person for the same event or community in the last day. Asking, withdrawing
+   * and asking again would otherwise send a new notice each time (D006, D013):
+   * the request still shows in the host's list, but nobody is told twice a day.
+   */
+  private async requestToldToday(
+    userId: string,
+    kind: 'join_request' | 'community_request',
+    personId: string,
+    about: { eventId: string } | { communitySlug: string },
+  ) {
+    const [path, value] =
+      'eventId' in about ? ['eventId', about.eventId] : ['communitySlug', about.communitySlug];
+    const n = await this.prisma.notification.count({
+      where: {
+        userId,
+        kind,
+        createdAt: { gt: new Date(Date.now() - REQUEST_NOTICE_GAP_MS) },
+        AND: [
+          { payload: { path: ['personId'], equals: personId } },
+          { payload: { path: [path], equals: value } },
+        ],
+      },
+    });
+    return n > 0 && !(await this.deliveredByThisMessage(userId, kind));
+  }
+
   /** "Sam saved you" (a friend request), or "You and Sam are now friends". */
   async personSaved(saverId: string, savedId: string, friends: boolean) {
     const kind = friends ? 'new_friend' : 'saved_you';
@@ -771,12 +807,24 @@ export class Notifier {
   async communityRequested(communityId: string, userId: string) {
     const community = await this.prisma.community.findUnique({ where: { id: communityId } });
     if (!community) return;
+    // Re-read at delivery: a request withdrawn or answered since tells nobody.
+    const request = await this.prisma.communityMember.findUnique({
+      where: { communityId_userId: { communityId, userId } },
+    });
+    if (request?.status !== 'pending') return;
     const who = await this.personName(userId);
     const hosts = await this.prisma.communityMember.findMany({
       where: { communityId, status: 'active', role: { in: ['owner', 'host'] } },
     });
-    await this.each(hosts, (h) =>
-      this.notifyPlain({
+    await this.each(hosts, async (h) => {
+      if (
+        await this.requestToldToday(h.userId, 'community_request', userId, {
+          communitySlug: community.slug,
+        })
+      ) {
+        return;
+      }
+      await this.notifyPlain({
         userId: h.userId,
         kind: 'community_request',
         pref: 'join_requests',
@@ -792,8 +840,8 @@ export class Notifier {
         vars: { name: who.name, community: community.name },
         link: { path: `/c/${community.slug}/members`, labelKey: 'email.viewCommunity' },
         aboutUserId: userId,
-      }),
-    );
+      });
+    });
   }
 
   async communityApproved(communityId: string, userId: string) {

@@ -183,9 +183,9 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 |---|---|
 | community_id, user_id | PK |
 | role | enum `owner, host, member` |
-| status | enum `active, pending, removed` |
+| status | enum `active, pending, removed, declined`. `declined` is a request a host turned down; the person can ask again 30 days later (2026-12-16) |
 | private_follow | bool: hides this membership from everyone but the user |
-| joined_at | |
+| joined_at | when the row took its status: joined, asked, or was declined |
 
 "Regular" (3+ events attended) is **derived** from participations, not stored.
 

@@ -58,7 +58,7 @@ const label = (tag: { slug: string; labelI18n: unknown }) =>
 /** Who is shown by name: active accounts with no block either way (as PeopleService does). */
 interface People {
   name(id: string | null | undefined): { name: string; username: string } | string;
-  /** Your own blocked list names people while their account is active. */
+  /** Your own blocked list names people while their account is active and they haven't blocked you. */
   blockedName(id: string): { name: string; username: string } | string;
 }
 
@@ -591,6 +591,7 @@ export async function readExport(
   const blockedEither = new Set(
     blocks.map((b) => (b.blockerId === userId ? b.blockedId : b.blockerId)),
   );
+  const blockedMe = new Set(blocks.filter((b) => b.blockedId === userId).map((b) => b.blockerId));
   const byId = new Map(others.map((o) => [o.id, o]));
   const named = (id: string) => {
     const p = byId.get(id)?.profile;
@@ -603,7 +604,9 @@ export async function readExport(
       if (!o || o.status !== 'active' || blockedEither.has(id)) return someone;
       return named(id);
     },
-    blockedName: (id) => (byId.get(id)?.status === 'active' ? named(id) : someone),
+    // Not named when they blocked you too, as on screen 7.3 (D002 review).
+    blockedName: (id) =>
+      byId.get(id)?.status === 'active' && !blockedMe.has(id) ? named(id) : someone,
   };
   // As on screen 7.1: friends, people you saved and people who saved you are
   // listed only while their account is active (PeopleService.myPeople).
