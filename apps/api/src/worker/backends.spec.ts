@@ -16,6 +16,10 @@ const deployed = {
   SCHEDULER_ROLE_ARN: 'arn:aws:iam::1:role/scheduler',
   // Required in staging and prod (mobile review MOB-9).
   EXPO_ACCESS_TOKEN: 'expo-token',
+  // Required outside local (B032).
+  APP_URL: 'https://outpost.example',
+  FIELD_ENCRYPTION: 'kms',
+  FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:1:key/x',
 };
 
 describe('workerBackends (T08)', () => {

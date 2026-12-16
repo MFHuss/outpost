@@ -198,26 +198,52 @@ variable "waf_rate_limit_per_5_minutes" {
 }
 
 variable "app_url" {
-  description = "Public origin of the web app (APP_URL), used for links in emails, calendar files and payout onboarding. Required in staging and prod; null in dev leaves it unset (the API then defaults to http://localhost:3000)."
+  description = "Public https origin of the web app (APP_URL), used for links in emails, calendar files and payout onboarding. Required in every environment, dev included: each is deployed, sends real email, and the API refuses to start without a public https APP_URL."
   type        = string
   default     = null
 
   validation {
-    condition     = var.environment == "dev" || var.app_url != null
-    error_message = "app_url is required in staging and prod: without it emails and payout links point at http://localhost:3000."
+    condition     = var.app_url != null
+    error_message = "app_url is required: the API refuses to start without APP_URL, so links in emails and payout onboarding never point at localhost by accident."
+  }
+
+  # The same rules as APP_URL in apps/api/src/config/env.ts (parseOrigin,
+  # isPublicHost), so a value that plans never stops the tasks at start-up.
+  # Case-insensitive, like the URL parser.
+  validation {
+    condition     = var.app_url == null || can(regex("^https://([a-z0-9-]+\\.)*[a-z0-9-]+\\.?(:[0-9]{1,5})?/?$", lower(coalesce(var.app_url, "x"))))
+    error_message = "app_url must be an https origin only: a host name and an optional port, at most a trailing slash, with no user name, password, path, query or fragment."
   }
 
   validation {
-    condition     = var.environment == "dev" || var.app_url == null || can(regex("^https://", var.app_url))
-    error_message = "app_url must be https outside dev."
+    condition     = var.app_url == null || try(tonumber(regex(":([0-9]+)/?$", coalesce(var.app_url, "x"))[0]) <= 65535, true)
+    error_message = "app_url has a port above 65535."
+  }
+
+  # localhost (also with a trailing dot or under .localhost) and IP addresses,
+  # which covers loopback and private ranges. A numeric last label (decimal or
+  # 0x hex) is an IPv4 address to the URL parser.
+  validation {
+    condition     = var.app_url == null || !can(regex("^https://([a-z0-9-]+\\.)*(localhost|0x[0-9a-f]*|[0-9]+)\\.?(:[0-9]+)?/?$", lower(coalesce(var.app_url, "x"))))
+    error_message = "app_url must be a public host name, not localhost or an IP address: people get these links in emails."
   }
 }
 
 variable "email_from" {
-  description = "Verified SES sender for app email (EMAIL_FROM), e.g. hello@example.com. null disables SES sending; the worker then logs emails instead."
+  description = "Verified SES sender for app email (EMAIL_FROM), e.g. hello@example.com. Required once the worker runs (worker_desired_count > 0): the worker refuses to start without it outside a developer machine. The example tfvars carry a placeholder on example.invalid that must be replaced."
   type        = string
   default     = null
   sensitive   = true # a failed validation must not print the address into a public log
+
+  validation {
+    condition     = nonsensitive(var.worker_desired_count == 0 || var.email_from != null)
+    error_message = "email_from is required when worker_desired_count is above 0: the worker refuses to start without EMAIL_FROM (a verified SES sender)."
+  }
+
+  validation {
+    condition     = nonsensitive(var.worker_desired_count == 0 || var.email_from == null || !endswith(lower(coalesce(var.email_from, "x")), ".invalid"))
+    error_message = "email_from is still the example placeholder (example.invalid): set the verified SES sender before the worker runs."
+  }
 }
 
 variable "ops_email" {
