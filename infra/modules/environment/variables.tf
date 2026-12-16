@@ -198,7 +198,7 @@ variable "waf_rate_limit_per_5_minutes" {
 }
 
 variable "app_url" {
-  description = "Public origin of the web app (APP_URL), used for links in emails, calendar files and payout onboarding. Required: the API refuses to start without it outside a developer machine. Dev may use http://localhost:3000 while its web app runs on a laptop."
+  description = "Public https origin of the web app (APP_URL), used for links in emails, calendar files and payout onboarding. Required in every environment, dev included: each is deployed, sends real email, and the API refuses to start without a public https APP_URL."
   type        = string
   default     = null
 
@@ -208,16 +208,26 @@ variable "app_url" {
   }
 
   validation {
-    condition     = var.environment == "dev" || var.app_url == null || can(regex("^https://", var.app_url))
-    error_message = "app_url must be https outside dev."
+    condition     = var.app_url == null || can(regex("^https://[^/]+", var.app_url)) && !can(regex("^https://(localhost|127\\.0\\.0\\.1|\\[::1\\]|0\\.0\\.0\\.0)(:|/|$)", var.app_url))
+    error_message = "app_url must be the web app's public https origin, not localhost: people get these links in emails."
   }
 }
 
 variable "email_from" {
-  description = "Verified SES sender for app email (EMAIL_FROM), e.g. hello@example.com. null disables SES sending; the worker then logs emails instead."
+  description = "Verified SES sender for app email (EMAIL_FROM), e.g. hello@example.com. Required once the worker runs (worker_desired_count > 0): the worker refuses to start without it outside a developer machine. The example tfvars carry a placeholder on example.invalid that must be replaced."
   type        = string
   default     = null
   sensitive   = true # a failed validation must not print the address into a public log
+
+  validation {
+    condition     = nonsensitive(var.worker_desired_count == 0 || var.email_from != null)
+    error_message = "email_from is required when worker_desired_count is above 0: the worker refuses to start without EMAIL_FROM (a verified SES sender)."
+  }
+
+  validation {
+    condition     = nonsensitive(var.worker_desired_count == 0 || var.email_from == null || !endswith(lower(coalesce(var.email_from, "x")), ".invalid"))
+    error_message = "email_from is still the example placeholder (example.invalid): set the verified SES sender before the worker runs."
+  }
 }
 
 variable "ops_email" {

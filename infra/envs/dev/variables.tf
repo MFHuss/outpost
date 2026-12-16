@@ -122,13 +122,13 @@ variable "alert_email" {
 }
 
 variable "app_url" {
-  description = "Public origin of the web app, used for links in emails. Must also be in cors_origins and the Cognito URLs. The default matches a web app running on a laptop."
+  description = "Public https origin of the dev web app (its Vercel deployment), used for links in emails. Required: dev is deployed and sends real email. Must also be in cors_origins and the Cognito URLs."
   type        = string
-  default     = "http://localhost:3000"
+  default     = null
 }
 
 variable "email_from" {
-  description = "Verified SES sender for app email. null: the worker logs emails instead of sending."
+  description = "Verified SES sender for app email. Required once worker_desired_count is above 0: the worker refuses to start without it."
   type        = string
   default     = null
 }

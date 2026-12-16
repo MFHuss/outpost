@@ -28,7 +28,7 @@ const cognito = {
   COGNITO_USER_POOL_ID: 'ca-west-1_abc',
   COGNITO_CLIENT_ID: 'client',
   // Required outside local (B032).
-  APP_URL: 'http://localhost:3000',
+  APP_URL: 'https://outpost.example',
   FIELD_ENCRYPTION: 'kms',
   FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:1:key/x',
 };

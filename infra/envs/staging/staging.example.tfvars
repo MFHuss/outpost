@@ -38,8 +38,11 @@ enable_map_tiles = false
 
 # alert_email = "alerts@example.com"
 
-# App email through SES (needs a verified identity), and where report alerts go:
-# email_from = "hello@example.com"
+# App email through SES (needs a verified identity). The worker refuses to start
+# without it, so Terraform refuses a worker_desired_count above 0 while this is
+# unset or still the placeholder below. Replace it with the verified sender.
+email_from = "replace-me@example.invalid"
+# Where report alerts go (sent from email_from):
 # ops_email  = "ops@example.com"
 
 # On-call paging for alarms (ADR 0043): store the paging tool's HTTPS

@@ -117,7 +117,7 @@ mock_provider "aws" {
 variables {
   environment           = "dev"
   image_tag             = "test"
-  app_url               = "http://localhost:3000"
+  app_url               = "https://dev.example.com"
   cors_origins          = ["http://localhost:3000"]
   cognito_callback_urls = ["http://localhost:3000/auth/callback"]
 }
@@ -389,6 +389,7 @@ run "prod_requires_a_certificate" {
 
   variables {
     environment           = "prod"
+    app_url               = null
     cors_origins          = ["https://example.com"]
     cognito_callback_urls = ["https://example.com/auth/callback"]
   }
@@ -421,6 +422,7 @@ run "prod_requires_app_url" {
     environment           = "prod"
     certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
     api_domain_name       = "api.example.com"
+    app_url               = null
     cors_origins          = ["https://example.com"]
     cognito_callback_urls = ["https://example.com/auth/callback"]
     cognito_logout_urls   = ["https://example.com/"]
@@ -429,8 +431,8 @@ run "prod_requires_app_url" {
   expect_failures = [var.app_url]
 }
 
-# The API now refuses to start without APP_URL outside a developer machine, so
-# dev must pass one too (envs/dev defaults to the laptop web app).
+# Dev is deployed and sends real email, and the API refuses to start without a
+# public https APP_URL outside a developer machine, so dev needs one too.
 run "dev_requires_app_url" {
   command = plan
 
@@ -441,12 +443,53 @@ run "dev_requires_app_url" {
   expect_failures = [var.app_url]
 }
 
+run "dev_rejects_a_localhost_app_url" {
+  command = plan
+
+  variables {
+    app_url = "https://localhost:3000"
+  }
+
+  expect_failures = [var.app_url]
+}
+
 run "dev_passes_app_url" {
   command = plan
 
   assert {
-    condition     = local.shared_config["APP_URL"] == "http://localhost:3000"
+    condition     = local.shared_config["APP_URL"] == "https://dev.example.com"
     error_message = "APP_URL must reach the containers in dev."
+  }
+}
+
+# The worker refuses to start without EMAIL_FROM outside a developer machine.
+run "running_worker_requires_email_from" {
+  command = plan
+
+  variables {
+    worker_desired_count = 1
+  }
+
+  expect_failures = [var.email_from]
+}
+
+run "running_worker_rejects_the_example_sender" {
+  command = plan
+
+  variables {
+    worker_desired_count = 1
+    email_from           = "replace-me@example.invalid"
+  }
+
+  expect_failures = [var.email_from]
+}
+
+# Before the first deploy the worker is at 0, and the placeholder is accepted.
+run "stopped_worker_accepts_the_example_sender" {
+  command = plan
+
+  variables {
+    email_from = "replace-me@example.invalid"
   }
 }
 

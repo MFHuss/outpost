@@ -77,16 +77,12 @@ describe('loadEnv', () => {
     });
 
     it.each([
+      ['dev', 'http://localhost:3000'],
       ['staging', 'http://localhost:3000'],
       ['prod', 'https://localhost'],
       ['prod', 'http://outpost.example'],
-    ])('refuses APP_URL=%s on %s', (APP_ENV, APP_URL) => {
+    ])('refuses on %s APP_URL=%s', (APP_ENV, APP_URL) => {
       expect(() => loadEnv({ ...deployed, APP_ENV, APP_URL })).toThrow(/public https origin/);
-    });
-
-    it('accepts a localhost APP_URL in dev, whose web app runs on a laptop', () => {
-      const env = loadEnv({ ...deployed, APP_ENV: 'dev', APP_URL: 'http://localhost:3000' });
-      expect(env.APP_URL).toBe('http://localhost:3000');
     });
 
     it.each(['dev', 'prod'])('refuses a missing FIELD_ENCRYPTION when APP_ENV=%s', (APP_ENV) => {
@@ -116,7 +112,7 @@ describe('loadEnv', () => {
       AUTH_MODE: 'cognito',
       COGNITO_USER_POOL_ID: 'ca-west-1_abc',
       COGNITO_CLIENT_ID: 'client',
-      APP_URL: 'http://localhost:3000',
+      APP_URL: 'https://outpost.example',
       FIELD_ENCRYPTION: 'kms',
       FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:000000000000:key/x',
       DB_HOST: 'db.internal',

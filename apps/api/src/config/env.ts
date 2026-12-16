@@ -164,10 +164,11 @@ const schema = z
         );
       }
     }
-    if ((env.APP_ENV === 'staging' || env.APP_ENV === 'prod') && env.APP_URL) {
+    // Dev is a deployed AWS environment too: its emails reach real inboxes.
+    if (env.APP_ENV !== 'local' && env.APP_URL) {
       const url = new URL(env.APP_URL);
       if (url.protocol !== 'https:' || LOCAL_HOSTS.has(url.hostname)) {
-        fail('APP_URL must be a public https origin when APP_ENV is staging or prod');
+        fail('APP_URL must be a public https origin unless APP_ENV=local');
       }
     }
     if (env.MEDIA_MODERATION === 'none' && env.APP_ENV !== 'local') {

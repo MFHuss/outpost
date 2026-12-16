@@ -126,7 +126,7 @@ variable "app_url" {
 }
 
 variable "email_from" {
-  description = "Verified SES sender for app email. null: the worker logs emails instead of sending."
+  description = "Verified SES sender for app email. Required once worker_desired_count is above 0: the worker refuses to start without it."
   type        = string
   default     = null
 }
