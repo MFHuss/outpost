@@ -27,7 +27,7 @@ const { NestFactory } = await import(
 
 await load('load-env.js');
 const { AppModule } = await load('app.module.js');
-const { loadEnv } = await load('config/env.js');
+const { ENV, loadEnv } = await load('config/env.js');
 const { WorkerModule } = await load('worker/worker.module.js');
 const { JobPoller, JobRunner } = await load('worker/jobs-runtime.js');
 const { OutboxRelay } = await load('worker/outbox-relay.js');
@@ -93,8 +93,12 @@ const { venueActions } = await import('./stack-venues.mjs');
 const { hashToken } = await load('vendors/vendor-links.js');
 const { emailHash } = await load('identity/email-hash.js');
 
+// The settings object the API's providers read (VendorBookings reads VENUE_REQUESTS
+// on every request), so a test can turn the feature off in this process.
+const apiEnv = app.get(ENV);
+
 const actions = {
-  ...venueActions({ prisma, hashToken, emailHash }),
+  ...venueActions({ prisma, hashToken, emailHash, env: apiEnv }),
   /** { eventId, startsInHours, goNoGoInHours? } Hours from now; negative is the past. */
   async 'move-event'({ eventId, startsInHours, goNoGoInHours }) {
     await prisma.event.update({

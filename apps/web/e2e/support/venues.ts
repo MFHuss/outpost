@@ -83,3 +83,6 @@ export const grantRole = (p: Person, role: 'admin' | 'moderator') =>
 
 export const makeCohost = (eventId: string, p: Person) =>
   control('cohost', { eventId, email: p.email });
+
+/** Turns VENUE_REQUESTS on or off in the test API. Turn it back on in a `finally`. */
+export const venueRequests = (on: boolean) => control('venue-requests', { on });

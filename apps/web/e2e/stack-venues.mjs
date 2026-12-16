@@ -8,9 +8,18 @@
 // every other spec), and a link whose token they know.
 import { randomUUID } from 'node:crypto';
 
-/** @param {{ prisma: any, hashToken: (t: string) => string, emailHash: (e: string) => string }} deps */
-export function venueActions({ prisma, hashToken, emailHash }) {
+/** @param {{ prisma: any, hashToken: (t: string) => string, emailHash: (e: string) => string, env: { VENUE_REQUESTS: 'on' | 'off' } }} deps */
+export function venueActions({ prisma, hashToken, emailHash, env }) {
   return {
+    /**
+     * { on } Turns VENUE_REQUESTS on or off in this process; the API reads it on
+     * every request. Only for tests in venue-requests.spec.ts, which run in order
+     * (no other spec touches venues), and each turns it back on when done.
+     */
+    async 'venue-requests'({ on }) {
+      env.VENUE_REQUESTS = on ? 'on' : 'off';
+      return {};
+    },
     /**
      * { name } A new public place, copied from a seeded one (city, point, address),
      * with its own name and place id, so the place search finds it.

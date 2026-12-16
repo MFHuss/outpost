@@ -12,6 +12,7 @@ import {
   makeCohost,
   testVenue,
   venueLink,
+  venueRequests,
 } from './support/venues';
 
 const manage = (slug: string) => `/e/${slug}/manage`;
@@ -24,6 +25,11 @@ async function venueBrowser(browser: Browser, baseURL: string | undefined, js = 
 }
 
 test.describe('venue requests', () => {
+  // In order, on one worker: the co-host test turns the setting off for the whole
+  // test API for a moment, and no other test may ask a venue meanwhile. No other
+  // spec touches venues.
+  test.describe.configure({ mode: 'default' });
+
   test('host previews and sends; the venue says yes; the host sees it and withdraws @phone', async ({
     page,
     me,
@@ -92,7 +98,8 @@ test.describe('venue requests', () => {
 
     // The venue's old link now says it is over, with nothing to press.
     await v.goto(url);
-    await expect(v.getByRole('heading', { level: 1 })).toHaveText(t('venueAnswer.closed'));
+    // It says the request was called off, never by whom.
+    await expect(v.getByRole('heading', { level: 1 })).toHaveText(t('venueAnswer.calledOff'));
     await expect(v.getByRole('button', { name: t('venueAnswer.yes') })).toHaveCount(0);
     await venuePage.ctx.close();
   });
@@ -118,9 +125,8 @@ test.describe('venue requests', () => {
       .fill('Try us for a weeknight in January.');
     await v.getByRole('button', { name: t('venueAnswer.no') }).click();
     await expect(v.getByRole('status')).toHaveText(t('venueAnswer.answered'));
-    await expect(v.getByRole('heading', { level: 1 })).toHaveText(
-      /^This request was turned down on /,
-    );
+    // Its own no, not a line it would share with a flag.
+    await expect(v.getByRole('heading', { level: 1 })).toHaveText(/^You said no on /);
     await ctx.close();
 
     await page.goto(manage(ev.slug));
@@ -202,6 +208,20 @@ test.describe('venue requests', () => {
     await expect(section.getByText(t('venueBooking.onlyHost'))).toBeVisible();
     await expect(section.getByRole('button', { name: t('venueBooking.withdraw') })).toHaveCount(0);
     await expect(section.getByRole('button', { name: t('venueBooking.ask') })).toHaveCount(0);
+
+    // With the setting off the API says venue_requests_off, not only_host_asks_venue,
+    // to everyone. A page that told co-hosts apart by that reason showed them the
+    // host's controls; only the viewer's own role may decide it.
+    await venueRequests(false);
+    try {
+      await c.reload();
+      const off = venueSection(c);
+      await expect(off.getByText(t('venueBooking.onlyHost'))).toBeVisible();
+      await expect(off.getByRole('button', { name: t('venueBooking.withdraw') })).toHaveCount(0);
+      await expect(off.getByRole('button', { name: t('venueBooking.ask') })).toHaveCount(0);
+    } finally {
+      await venueRequests(true);
+    }
 
     const stranger = await person('Lee');
     const s = await pageFor(stranger);
