@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import * as Notifications from 'expo-notifications';
 import { Stack, useRouter } from 'expo-router';
@@ -6,13 +6,15 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { t } from '@outpost/i18n';
 import { BuildProblemScreen } from '@/components/build-problem-screen';
+import { connectAppFocus } from '@/lib/app-focus';
 import { config } from '@/lib/config';
 import { fontAssets } from '@/lib/fonts';
 import { pathFromPushData } from '@/lib/notification-text';
-import { registerIfPermitted, stopDeviceSide } from '@/lib/push';
+import { stopDeviceSide } from '@/lib/push';
 import {
   justSignedIn,
   onSessionCleared,
@@ -25,6 +27,9 @@ import { colors, fonts } from '@/lib/theme';
 void SplashScreen.preventAutoHideAsync();
 // Closes the auth browser if the app was reopened from the sign-in redirect.
 WebBrowser.maybeCompleteAuthSession();
+
+// Refetch stale queries when the app comes back to the foreground.
+connectAppFocus(focusManager, AppState);
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
@@ -78,9 +83,6 @@ export default function RootLayout() {
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
   }, [ready]);
-  useEffect(() => {
-    if (signedIn && !config.problem) void registerIfPermitted().catch(() => {});
-  }, [signedIn]);
   useNotificationTaps(ready && signedIn);
   useHomeAfterSignIn(status);
 

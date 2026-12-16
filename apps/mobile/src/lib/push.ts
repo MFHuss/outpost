@@ -6,7 +6,12 @@ import { Platform } from 'react-native';
 import { registerPushToken, unregisterPushToken } from './api';
 import { config } from './config';
 import { logWarning } from './log';
-import { tokenRemoved, unregisterWithRetry, type PushTokenResult } from './push-unregister';
+import {
+  tokenRegistered,
+  tokenRemoved,
+  unregisterWithRetry,
+  type PushTokenResult,
+} from './push-unregister';
 import { deleteSecure, readSecure, writeSecure } from './secure-store';
 import { t } from '@outpost/i18n';
 
@@ -64,7 +69,9 @@ async function register(): Promise<PushSetup> {
   if (result === 'unavailable') {
     return { status: 'skipped', reason: 'The API has no /v1/me/push-tokens endpoint yet.' };
   }
-  if (result === 'failed') return { status: 'skipped', reason: 'The API refused the push token.' };
+  if (!tokenRegistered(result)) {
+    return { status: 'skipped', reason: `The API did not take the push token (${result}).` };
+  }
   await writeSecure(TOKEN_KEY, token);
   return { status: 'registered' };
 }
@@ -77,11 +84,28 @@ export async function requestAndRegister(): Promise<PushSetup> {
   return logged(await register());
 }
 
-/** At startup when signed in: tokens can change, so re-send it if permission was given before. */
+/** True when this phone's push token was taken by the API (and not removed since). */
+export async function isRegistered(): Promise<boolean> {
+  return !!(await readSecure(TOKEN_KEY).catch(() => null));
+}
+
+/**
+ * Once the person is active, and each time the app comes back to the foreground:
+ * tokens can change, and permission may have been given in the phone's settings.
+ */
 export async function registerIfPermitted(): Promise<void> {
   if ((await permissionState()) !== 'granted') return;
   await ensureAndroidChannel();
   logged(await register());
+}
+
+/**
+ * On coming back to the foreground: registers when permission was given in the phone's
+ * settings while away, or when an earlier attempt did not go through.
+ */
+export async function registerIfNotYet(): Promise<void> {
+  if (await isRegistered()) return;
+  await registerIfPermitted();
 }
 
 /**

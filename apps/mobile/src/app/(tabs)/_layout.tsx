@@ -9,7 +9,7 @@ import {
   type IconProps,
 } from 'phosphor-react-native';
 import { useEffect, type ComponentType } from 'react';
-import { StyleSheet, View, type ColorValue } from 'react-native';
+import { AppState, StyleSheet, View, type ColorValue } from 'react-native';
 import { t } from '@outpost/i18n';
 import { BellButton } from '@/components/bell-button';
 import { ErrorState } from '@/components/states';
@@ -18,6 +18,7 @@ import { Wordmark } from '@/components/wordmark';
 import { errorCode } from '@/lib/api';
 import { takePendingPath } from '@/lib/auth';
 import { meErrorScreen } from '@/lib/me-error';
+import { registerIfNotYet, registerIfPermitted } from '@/lib/push';
 import { useMe } from '@/lib/queries';
 import { clearSession } from '@/lib/session';
 import { colors, fonts, space } from '@/lib/theme';
@@ -60,6 +61,18 @@ export default function TabsLayout() {
     if (!conflict) return;
     void clearSession().then(() => router.replace('/welcome?signIn=conflict'));
   }, [conflict, router]);
+
+  // Push registration waits until the person is active: the API refuses it during
+  // onboarding. Coming back to the foreground covers permission given in the phone's
+  // settings, and an earlier attempt that did not go through.
+  useEffect(() => {
+    if (!active) return;
+    void registerIfPermitted().catch(() => {});
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void registerIfNotYet().catch(() => {});
+    });
+    return () => sub.remove();
+  }, [active]);
 
   // A link opened before sign-in (an event page) continues once the person is in.
   useEffect(() => {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   pushTokenResult,
   shouldRetryUnregister,
+  tokenRegistered,
   tokenRemoved,
   unregisterWithRetry,
   type PushTokenResult,
@@ -29,6 +30,16 @@ describe('pushTokenResult', () => {
 
   it('treats a server error as retryable', () => {
     expect(pushTokenResult(500, 'DELETE')).toBe('failed');
+  });
+});
+
+describe('tokenRegistered', () => {
+  it('records a registration only when the API took the token', () => {
+    expect(tokenRegistered('ok')).toBe(true);
+    // A 403 while the person is still onboarding must be tried again later.
+    expect(tokenRegistered(pushTokenResult(403, 'POST'))).toBe(false);
+    expect(tokenRegistered('unavailable')).toBe(false);
+    expect(tokenRegistered('failed')).toBe(false);
   });
 });
 

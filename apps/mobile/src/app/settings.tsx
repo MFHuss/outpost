@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { t, type MessageKey } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { Screen } from '@/components/screen';
@@ -10,7 +10,13 @@ import { Text } from '@/components/text';
 import { ToggleRow } from '@/components/toggle-row';
 import { sessionRevocation, signOut, signOutWithPushCheck } from '@/lib/auth';
 import type { Revocation } from '@/lib/oidc';
-import { permissionState, requestAndRegister, type PermissionState } from '@/lib/push';
+import {
+  isRegistered,
+  permissionState,
+  registerIfNotYet,
+  requestAndRegister,
+  type PermissionState,
+} from '@/lib/push';
 import { PrivacyCards } from '@/components/privacy-cards';
 import { useMe, useSetEmailPref, useSettings } from '@/lib/queries';
 import { colors, handRadius, shadows, space } from '@/lib/theme';
@@ -34,17 +40,32 @@ export default function Settings() {
   const settings = useSettings();
   const setPref = useSetEmailPref();
   const [push, setPush] = useState<PermissionState | null>(null);
+  const [registered, setRegistered] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [pushFailed, setPushFailed] = useState(false);
   const revoke = useRef<Revocation | null>(null);
 
-  // Re-check when coming back from the phone's settings app.
+  // "On" means the API has this phone's token, not only that the phone allows it.
+  const recheck = useCallback(async () => {
+    try {
+      const state = await permissionState();
+      if (state === 'granted') await registerIfNotYet().catch(() => {});
+      setPush(state);
+      setRegistered(await isRegistered());
+    } catch {
+      setPush(null);
+    }
+  }, []);
+  // On opening this screen, and when coming back from the phone's settings app
+  // (an app-foreground event, not a navigation focus).
   useFocusEffect(
     useCallback(() => {
-      void permissionState()
-        .then(setPush)
-        .catch(() => setPush(null));
-    }, []),
+      void recheck();
+      const sub = AppState.addEventListener('change', (state) => {
+        if (state === 'active') void recheck();
+      });
+      return () => sub.remove();
+    }, [recheck]),
   );
 
   return (
@@ -77,14 +98,20 @@ export default function Settings() {
       {push && (
         <View style={styles.card}>
           <Text variant="heading">{t('you.pushTitle')}</Text>
-          <Text tone="muted">{push === 'granted' ? t('you.pushOn') : t('you.pushOff')}</Text>
+          <Text tone="muted">
+            {push !== 'granted'
+              ? t('you.pushOff')
+              : registered
+                ? t('you.pushOn')
+                : t('you.pushNotSetUp')}
+          </Text>
           {push === 'undetermined' ? (
             <Button
               tone="secondary"
               label={t('you.pushTurnOn')}
               onPress={async () => {
                 await requestAndRegister();
-                setPush(await permissionState());
+                await recheck();
               }}
             />
           ) : (
