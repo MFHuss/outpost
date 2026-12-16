@@ -249,7 +249,7 @@ export class CommunitiesService {
     const listVisible = this.listVisibleTo(c.memberListVisibility, member, host);
 
     const [summary] = await this.summaries([c], user);
-    const [hostRows, upcoming, announcements, pendingRequests, regulars] = await Promise.all([
+    const [hostRows, upcoming, announcements, pendingRows, regulars] = await Promise.all([
       this.prisma.communityMember.findMany({
         where: { communityId: c.id, status: 'active', role: { in: ['owner', 'host'] } },
         include: { user: { select: personSelect } },
@@ -272,8 +272,11 @@ export class CommunitiesService {
         take: 10,
       }),
       host
-        ? this.prisma.communityMember.count({ where: { communityId: c.id, status: 'pending' } })
-        : 0,
+        ? this.prisma.communityMember.findMany({
+            where: { communityId: c.id, status: 'pending', user: { status: 'active' } },
+            select: { userId: true },
+          })
+        : [],
       listVisible ? this.regulars(c.id) : [],
     ]);
     const blocked = user ? await this.graph.blockedIds(user.id) : new Set<string>();
@@ -304,7 +307,8 @@ export class CommunitiesService {
           author: toPerson(a.author.profile, this.urls),
           createdAt: a.createdAt.toISOString(),
         })),
-      pendingRequests,
+      // The same people as the host's pending list in members(), so the two agree.
+      pendingRequests: pendingRows.filter((r) => !blocked.has(r.userId)).length,
       status: c.status,
       coverMediaId: host ? c.coverMediaId : null,
     };
@@ -351,7 +355,7 @@ export class CommunitiesService {
     const [pending, declinedRows] = host
       ? await Promise.all([
           this.prisma.communityMember.findMany({
-            where: { communityId: c.id, status: 'pending' },
+            where: { communityId: c.id, status: 'pending', user: { status: 'active' } },
             include: { user: { select: personSelect } },
             orderBy: { joinedAt: 'asc' },
           }),
@@ -370,21 +374,20 @@ export class CommunitiesService {
         ])
       : [[], []];
     // Only declines that still hold, and nobody in a block either way with this
-    // host: they couldn't let them in (decide), so they aren't offered it.
-    const [timeZone, hidden] = declinedRows.length
-      ? await Promise.all([this.zone(c.cityId), this.graph.blockedIds(user.id)])
-      : [DEFAULT_ZONE, new Set<string>()];
+    // host (pending or declined): they couldn't decide on them (decide), so they
+    // aren't offered it. Suspended accounts are left out by the queries above.
+    const [timeZone, hidden] =
+      pending.length || declinedRows.length
+        ? await Promise.all([this.zone(c.cityId), this.graph.blockedIds(user.id)])
+        : [DEFAULT_ZONE, new Set<string>()];
     const declined = declinedRows
       .filter((p) => declineHolds(p, timeZone) && !hidden.has(p.userId))
       .map((p) => toPerson(p.user.profile, this.urls));
+    const asking = pending
+      .filter((p) => !hidden.has(p.userId))
+      .map((p) => toPerson(p.user.profile, this.urls));
     if (!this.listVisibleTo(c.memberListVisibility, member, host)) {
-      return {
-        visible: false,
-        count,
-        members: [],
-        pending: pending.map((p) => toPerson(p.user.profile, this.urls)),
-        declined,
-      };
+      return { visible: false, count, members: [], pending: asking, declined };
     }
     const [rows, friends, blocked] = await Promise.all([
       this.prisma.communityMember.findMany({
@@ -413,7 +416,7 @@ export class CommunitiesService {
         }))
         // Hosts first, then friends, then everyone else (social-model.md).
         .sort((a, b) => order[a.role] - order[b.role] || Number(b.friend) - Number(a.friend)),
-      pending: pending.map((p) => toPerson(p.user.profile, this.urls)),
+      pending: asking,
       declined,
     };
   }
@@ -553,21 +556,27 @@ export class CommunitiesService {
 
   async decide(user: User, slug: string, username: string, approve: boolean) {
     const { community } = await this.hostedCommunity(slug, user);
-    const m = await this.memberByUsername(community.id, username);
+    const m = await this.prisma.communityMember.findFirst({
+      where: { communityId: community.id, user: { profile: { username } } },
+      include: { user: { select: { status: true } } },
+    });
+    // A request the host can act on: pending, or declined while the decline holds
+    // (after that they can ask again themselves).
+    const open =
+      m?.status === 'pending' ||
+      (m?.status === 'declined' && declineHolds(m, await this.zone(community.cityId)));
+    // A request the host's lists leave out (members()) answers like no request at
+    // all: no such name, a closed account, nothing asked, a suspended account or a
+    // block either way. So the answer can't tell a block from the rest (D002).
+    if (
+      !m ||
+      (open && (m.user.status !== 'active' || (await this.graph.isBlocked(user.id, m.userId))))
+    ) {
+      throw new NotFoundException({ code: 'not_a_member' });
+    }
     // A host can still let in someone they declined (D006); a decline needs a request.
     if (!(m.status === 'pending' || (approve && m.status === 'declined'))) {
       throw new ConflictException({ code: 'request_already_decided' });
-    }
-    if (m.status === 'declined') {
-      // Only while the decline holds: after that they can ask again themselves.
-      if (!declineHolds(m, await this.zone(community.cityId))) {
-        throw new ConflictException({ code: 'request_already_decided' });
-      }
-      // Not across a block made since, either way. Answered as for a name with no
-      // request, which is how the host's list already shows it (members()).
-      if (await this.graph.isBlocked(user.id, m.userId)) {
-        throw new NotFoundException({ code: 'not_a_member' });
-      }
     }
     await this.prisma.$transaction(async (tx) => {
       if (approve) {

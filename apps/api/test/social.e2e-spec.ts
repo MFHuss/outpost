@@ -912,6 +912,80 @@ describe('M4 social and safety (e2e)', () => {
     ).toBe(0);
   });
 
+  it.each(['pending', 'declined'] as const)(
+    'a %s request: a block either way, a suspended or closed account and no request all answer alike (D002 review)',
+    async (state) => {
+      const owner = await person('Owner');
+      const { body: c } = await request(server())
+        .post('/v1/communities')
+        .set(owner.auth)
+        .send({
+          name: 'Sunnyside Climbers',
+          description: '',
+          tagIds: [],
+          joinPolicy: 'request',
+          memberListVisibility: 'members',
+        })
+        .expect(201);
+      const asked = async (name: string) => {
+        const p = await person(name);
+        await request(server())
+          .post(`/v1/communities/${c.slug}/membership`)
+          .set(p.auth)
+          .send({})
+          .expect(200);
+        if (state === 'declined') {
+          await request(server())
+            .post(`/v1/communities/${c.slug}/requests/${p.username}/decline`)
+            .set(owner.auth)
+            .expect(200);
+        }
+        return p;
+      };
+      const blocker = await asked('Blocking Asker');
+      const blocked = await asked('Blocked Asker');
+      const suspended = await asked('Suspended Asker');
+      const closed = await asked('Closed Asker');
+      const never = await person('Never Asked');
+      await request(server()).post(`/v1/people/${owner.username}/block`).set(blocker.auth);
+      await request(server()).post(`/v1/people/${blocked.username}/block`).set(owner.auth);
+      await prisma.user.update({ where: { id: suspended.id }, data: { status: 'suspended' } });
+      await request(server())
+        .post('/v1/me/delete-account')
+        .set(closed.auth)
+        .send({ confirm: true })
+        .expect(204);
+
+      const answer = async (username: string, action: 'approve' | 'decline') => {
+        const res = await request(server())
+          .post(`/v1/communities/${c.slug}/requests/${username}/${action}`)
+          .set(owner.auth);
+        return { status: res.status, body: res.body };
+      };
+      for (const action of ['approve', 'decline'] as const) {
+        const none = await answer(never.username, action);
+        expect(none.status).toBe(404);
+        for (const p of [blocker, blocked, suspended, closed]) {
+          expect(await answer(p.username, action)).toEqual(none);
+        }
+        expect(await answer('nobody-has-this-name', action)).toEqual(none);
+      }
+
+      // The host's lists and the request count leave out the same people.
+      const list = await request(server()).get(`/v1/communities/${c.slug}/members`).set(owner.auth);
+      expect(list.body.pending).toEqual([]);
+      expect(list.body.declined).toEqual([]);
+      const page = await request(server()).get(`/v1/communities/${c.slug}`).set(owner.auth);
+      expect(page.body.pendingRequests).toBe(0);
+      const row = await prisma.community.findUniqueOrThrow({ where: { slug: c.slug } });
+      expect(
+        await prisma.communityMember.count({
+          where: { communityId: row.id, status: 'active', userId: { not: owner.id } },
+        }),
+      ).toBe(0);
+    },
+  );
+
   it('asking, withdrawing and asking again tells the host once a day (D006, D013)', async () => {
     const owner = await person('Owner');
     const asker = await person('Asker');
