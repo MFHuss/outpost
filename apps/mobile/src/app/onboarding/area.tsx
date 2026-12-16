@@ -10,6 +10,7 @@ import { Notice } from '@/components/notice';
 import { OnboardingShell } from '@/components/onboarding-shell';
 import { NeighbourhoodField } from '@/components/profile-fields';
 import { api, unwrap } from '@/lib/api';
+import { RequestTimeoutError } from '@/lib/fetch-timeout';
 import { fieldErrors } from '@/lib/form';
 import { keys } from '@/lib/queries';
 import { space } from '@/lib/theme';
@@ -36,8 +37,8 @@ export default function AreaStep() {
       await unwrap(api.PATCH('/v1/me/profile', { body: parsed.data }));
       await qc.invalidateQueries({ queryKey: keys.me });
       next();
-    } catch {
-      setError(t('errors.generic'));
+    } catch (e) {
+      setError(t(e instanceof RequestTimeoutError ? 'errors.timeout' : 'errors.generic'));
     } finally {
       setPending(false);
     }

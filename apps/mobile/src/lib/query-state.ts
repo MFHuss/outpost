@@ -12,6 +12,15 @@ export function showsLoadError(
   return q.isLoadingError || (q.isError && gone);
 }
 
+/**
+ * The API refused the request (403, such as account_suspended). A refetch that answers
+ * this must not leave the old page and its forms up. Reads `status` so it needs no
+ * native module.
+ */
+export function refused(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'status' in error && error.status === 403;
+}
+
 /** A failed "Show more" keeps the list; the error and "Try again" sit by the button. */
 export function nextPageFailed(q: {
   isFetchNextPageError: boolean;

@@ -17,6 +17,7 @@ import { TextField } from '@/components/text-field';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { api, ApiRequestError, errorKey, unwrap } from '@/lib/api';
 import { config } from '@/lib/config';
+import { useAnnounce } from '@/lib/announce';
 import { RequestTimeoutError } from '@/lib/fetch-timeout';
 import { venueSearchNote } from '@/lib/query-state';
 import {
@@ -581,6 +582,7 @@ function VenueSearch({
   const [pickError, setPickError] = useState<string | null>(null);
   const searching = query.trim().length >= 2 && query !== venue?.name;
   const note = venueSearchNote({ searching, loading, failed, count: results.length });
+  useAnnounce(note === 'create.venueSearchFailed' ? t(note) : null);
 
   useEffect(() => {
     if (!searching) return;

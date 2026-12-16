@@ -11,6 +11,7 @@ import { InterestsPicker, publicInterestTags } from '@/components/profile-fields
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { api, unwrap } from '@/lib/api';
+import { RequestTimeoutError } from '@/lib/fetch-timeout';
 import { fieldErrors } from '@/lib/form';
 import { keys, useTags } from '@/lib/queries';
 import { space } from '@/lib/theme';
@@ -36,8 +37,8 @@ export default function InterestsStep() {
       await unwrap(api.PUT('/v1/me/interests', { body: parsed.data }));
       await qc.invalidateQueries({ queryKey: keys.me });
       next();
-    } catch {
-      setError(t('errors.generic'));
+    } catch (e) {
+      setError(t(e instanceof RequestTimeoutError ? 'errors.timeout' : 'errors.generic'));
     } finally {
       setPending(false);
     }

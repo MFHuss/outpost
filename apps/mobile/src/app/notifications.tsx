@@ -9,6 +9,7 @@ import { ErrorNotice } from '@/components/notice';
 import { Screen } from '@/components/screen';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
+import { useAnnounce } from '@/lib/announce';
 import { api } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { notificationPath, notificationText } from '@/lib/notification-text';
@@ -26,6 +27,7 @@ export default function Inbox() {
   const list = useNotifications();
   const markAll = useMarkAllRead();
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  useAnnounce(nextPageFailed(list) ? t('common.moreFailed') : null);
   const unread = items.some((n) => !n.read);
 
   function open(n: Notification) {

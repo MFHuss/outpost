@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { nextPageFailed, resultsLine, showsLoadError, venueSearchNote } from './query-state';
+import {
+  nextPageFailed,
+  refused,
+  resultsLine,
+  showsLoadError,
+  venueSearchNote,
+} from './query-state';
 
 describe('showsLoadError', () => {
   it('shows the error screen when the first load failed', () => {
@@ -13,6 +19,23 @@ describe('showsLoadError', () => {
 
   it('drops the loaded page when the refetch says it is gone', () => {
     expect(showsLoadError({ isLoadingError: false, isError: true }, true)).toBe(true);
+  });
+});
+
+describe('refused', () => {
+  it('drops the page when a refetch is refused, such as for a suspended account', () => {
+    const suspended = Object.assign(new Error('API error 403'), {
+      status: 403,
+      code: 'account_suspended',
+    });
+    expect(refused(suspended)).toBe(true);
+    expect(showsLoadError({ isLoadingError: false, isError: true }, refused(suspended))).toBe(true);
+  });
+
+  it('keeps the page for other failures', () => {
+    expect(refused(Object.assign(new Error('API error 500'), { status: 500 }))).toBe(false);
+    expect(refused(new TypeError('Network request failed'))).toBe(false);
+    expect(refused(null)).toBe(false);
   });
 });
 

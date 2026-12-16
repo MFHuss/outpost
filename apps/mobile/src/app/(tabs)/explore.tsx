@@ -28,6 +28,7 @@ import {
   type ExploreFilters,
   type When,
 } from '@/lib/explore-query';
+import { useAnnounce } from '@/lib/announce';
 import { useExplore, useTags } from '@/lib/queries';
 import { nextPageFailed, resultsLine, showsLoadError } from '@/lib/query-state';
 import { colors, fontSize, fonts, handRadius, radius, space, tapTarget } from '@/lib/theme';
@@ -94,6 +95,7 @@ export default function Explore() {
   const activeTag = (tags.data ?? []).find((tag) => tag.slug === filters.tag);
   const items = page.data?.pages.flatMap((p) => p.items) ?? [];
   const results = resultsLine(items.length, page.hasNextPage);
+  useAnnounce(nextPageFailed(page) ? t('common.moreFailed') : null);
   const filtered = isFiltered(filters);
   const update = (change: Partial<ExploreFilters>) => {
     // Once the tag is changed here, forget the ?tag= that brought it, so tapping the
