@@ -425,19 +425,11 @@ export class ModerationService {
 
   /**
    * Removed content takes its cover photo with it, off the bucket and the CDN
-   * (T06, WRK-1), unless another event that is still on (a series shares one
-   * cover) uses the same photo.
+   * (T06, WRK-1), unless something else (a series shares one cover) still uses
+   * the same photo.
    */
   private async purgeCover(tx: Tx, mediaId: string | null, except: { eventIds?: string[] }) {
-    if (!mediaId) return;
-    const inUse = await tx.event.count({
-      where: {
-        coverMediaId: mediaId,
-        id: { notIn: except.eventIds ?? [] },
-        status: { in: ['draft', 'open', 'confirmed'] },
-      },
-    });
-    if (!inUse) await this.mediaPurge.purge(tx, { id: mediaId });
+    await this.mediaPurge.purgeIfUnused(tx, mediaId, except);
   }
 
   /**

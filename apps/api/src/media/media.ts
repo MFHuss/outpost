@@ -160,13 +160,19 @@ export class MediaService {
     return this.urls.dto(media);
   }
 
-  /** For attaching to a profile, event or community: theirs, the right kind, uploaded. */
+  /**
+   * For attaching to a profile, event or community: theirs, the right kind, uploaded.
+   * Call it inside the transaction that saves the reference: the photo's row is
+   * locked (FOR SHARE) until that commits, so `MediaPurgeQueue.purgeIfUnused`
+   * leaves it alone, and a photo purged a moment before is read as gone here.
+   */
   async assertAttachable(
     client: Tx | PrismaService,
     userId: string,
     mediaId: string,
     purpose: MediaPurpose,
   ): Promise<void> {
+    await client.$queryRaw`SELECT id FROM media WHERE id = ${mediaId}::uuid FOR SHARE`;
     const media = await client.media.findUnique({ where: { id: mediaId } });
     if (
       !media ||

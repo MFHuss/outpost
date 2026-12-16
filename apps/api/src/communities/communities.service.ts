@@ -13,6 +13,7 @@ import { EventsService } from '../events/events.service.js';
 import { summaryInclude } from '../events/event-view.js';
 import type { CommunityMember, Prisma, User } from '../generated/prisma/client.js';
 import { MediaService, MediaUrls } from '../media/media.js';
+import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SocialGraph } from '../social/graph.js';
@@ -47,6 +48,7 @@ export class CommunitiesService {
     private readonly outbox: OutboxService,
     private readonly urls: MediaUrls,
     private readonly media: MediaService,
+    private readonly mediaPurge: MediaPurgeQueue,
     private readonly taxonomy: TaxonomyService,
     private readonly events: EventsService,
   ) {}
@@ -121,30 +123,27 @@ export class CommunitiesService {
 
   async create(user: User, input: CommunityInput): Promise<CommunityDetailDto> {
     await this.checkTags(input.tagIds);
-    if (input.coverMediaId) {
-      await this.media.assertAttachable(
-        this.prisma,
-        user.id,
-        input.coverMediaId,
-        'community_cover',
-      );
-    }
     const city = await this.taxonomy.defaultCity();
-    const c = await this.prisma.community.create({
-      data: {
-        slug: eventSlug(input.name),
-        name: input.name,
-        description: input.description,
-        neighbourhood: input.neighbourhood,
-        cityId: city.id,
-        joinPolicy: input.joinPolicy,
-        memberListVisibility: input.memberListVisibility,
-        chatLink: input.chatLink,
-        coverMediaId: input.coverMediaId ?? null,
-        createdById: user.id,
-        tags: { create: input.tagIds.map((tagId) => ({ tagId })) },
-        members: { create: { userId: user.id, role: 'owner' } },
-      },
+    const c = await this.prisma.$transaction(async (tx) => {
+      if (input.coverMediaId) {
+        await this.media.assertAttachable(tx, user.id, input.coverMediaId, 'community_cover');
+      }
+      return tx.community.create({
+        data: {
+          slug: eventSlug(input.name),
+          name: input.name,
+          description: input.description,
+          neighbourhood: input.neighbourhood,
+          cityId: city.id,
+          joinPolicy: input.joinPolicy,
+          memberListVisibility: input.memberListVisibility,
+          chatLink: input.chatLink,
+          coverMediaId: input.coverMediaId ?? null,
+          createdById: user.id,
+          tags: { create: input.tagIds.map((tagId) => ({ tagId })) },
+          members: { create: { userId: user.id, role: 'owner' } },
+        },
+      });
     });
     return this.detail(c.slug, user);
   }
@@ -160,29 +159,30 @@ export class CommunitiesService {
   async update(user: User, slug: string, input: CommunityUpdate): Promise<CommunityDetailDto> {
     const { community } = await this.hostedCommunity(slug, user);
     await this.checkTags(input.tagIds);
-    // An unchanged cover is not checked again: a co-host may not own it (as for events).
-    if (input.coverMediaId && input.coverMediaId !== community.coverMediaId) {
-      await this.media.assertAttachable(
-        this.prisma,
-        user.id,
-        input.coverMediaId,
-        'community_cover',
-      );
-    }
-    await this.prisma.community.update({
-      where: { id: community.id },
-      data: {
-        name: input.name,
-        description: input.description,
-        neighbourhood: input.neighbourhood,
-        joinPolicy: input.joinPolicy,
-        memberListVisibility: input.memberListVisibility,
-        chatLink: input.chatLink,
-        coverMediaId: input.coverMediaId,
-        ...(input.tagIds && {
-          tags: { deleteMany: {}, create: input.tagIds.map((tagId) => ({ tagId })) },
-        }),
-      },
+    await this.prisma.$transaction(async (tx) => {
+      // An unchanged cover is not checked again: a co-host may not own it (as for events).
+      const changed =
+        input.coverMediaId !== undefined && input.coverMediaId !== community.coverMediaId;
+      if (changed && input.coverMediaId) {
+        await this.media.assertAttachable(tx, user.id, input.coverMediaId, 'community_cover');
+      }
+      await tx.community.update({
+        where: { id: community.id },
+        data: {
+          name: input.name,
+          description: input.description,
+          neighbourhood: input.neighbourhood,
+          joinPolicy: input.joinPolicy,
+          memberListVisibility: input.memberListVisibility,
+          chatLink: input.chatLink,
+          coverMediaId: input.coverMediaId,
+          ...(input.tagIds && {
+            tags: { deleteMany: {}, create: input.tagIds.map((tagId) => ({ tagId })) },
+          }),
+        },
+      });
+      // Removed or replaced: the old cover leaves the bucket and the CDN.
+      if (changed) await this.mediaPurge.purgeIfUnused(tx, community.coverMediaId);
     });
     return this.detail(slug, user);
   }

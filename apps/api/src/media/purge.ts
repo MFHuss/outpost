@@ -40,6 +40,50 @@ export class MediaPurgeQueue {
     if (rows.length) await tx.media.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
     return rows.length;
   }
+
+  /**
+   * Whether anything still shows this photo. The ONE list of places a photo is
+   * attached: a new kind of use (a recap, say) is added here, or its photo is
+   * purged out from under it. A removed event, a suspended community and an
+   * ended series' template (moderation clears it) no longer count.
+   */
+  async inUse(tx: Tx, mediaId: string, except: { eventIds?: string[] } = {}): Promise<boolean> {
+    const [avatars, events, communities, series] = await Promise.all([
+      tx.profile.count({ where: { avatarMediaId: mediaId } }),
+      tx.event.count({
+        where: {
+          coverMediaId: mediaId,
+          removedAt: null,
+          id: { notIn: except.eventIds ?? [] },
+        },
+      }),
+      tx.community.count({ where: { coverMediaId: mediaId, status: { not: 'suspended' } } }),
+      // The dates of a series copy the cover from the template, kept as JSON.
+      tx.eventSeries.count({ where: { template: { path: ['coverMediaId'], equals: mediaId } } }),
+    ]);
+    return avatars + events + communities + series > 0;
+  }
+
+  /**
+   * Called when a profile, event, community or series stops pointing at a photo
+   * (removed, replaced), in the same transaction as the change: purges it unless
+   * something else still uses it. The photo's row is locked first, skipping a row
+   * someone else holds: a photo being attached holds it (`MediaService.assertAttachable`,
+   * FOR SHARE), so it is left alone rather than purged under them, and a second
+   * purge of the same photo finds the row gone and does nothing.
+   */
+  async purgeIfUnused(
+    tx: Tx,
+    mediaId: string | null | undefined,
+    except: { eventIds?: string[] } = {},
+  ): Promise<number> {
+    if (!mediaId) return 0;
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM media WHERE id = ${mediaId}::uuid FOR UPDATE SKIP LOCKED`;
+    if (!locked.length) return 0;
+    if (await this.inUse(tx, mediaId, except)) return 0;
+    return this.purge(tx, { id: mediaId });
+  }
 }
 
 /** Removes cached copies from the CDN in front of `public/`. */

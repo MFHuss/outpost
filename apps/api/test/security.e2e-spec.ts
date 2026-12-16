@@ -22,6 +22,8 @@ const { PrismaService } = await import('../src/prisma/prisma.service.js');
 const { WorkerModule } = await import('../src/worker/worker.module.js');
 const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
 const { MEDIA_STORAGE } = await import('../src/media/storage.js');
+const { MediaService } = await import('../src/media/media.js');
+const { MediaPurgeQueue } = await import('../src/media/purge.js');
 const { ACCOUNT_DELETION_COVERAGE } = await import('../src/identity/account.js');
 const { PLACES_PROVIDER } = await import('../src/venues/places.js');
 const { LocalTokenVerifier } = await import('../src/auth/token-verifier.js');
@@ -174,7 +176,10 @@ describe('Security review fixes (e2e)', () => {
     });
   }
 
-  async function approvedMedia(ownerId: string, purpose: 'avatar' | 'event_cover') {
+  async function approvedMedia(
+    ownerId: string,
+    purpose: 'avatar' | 'event_cover' | 'community_cover',
+  ) {
     const id = uuidv7();
     await prisma.media.create({
       data: {
@@ -395,6 +400,131 @@ describe('Security review fixes (e2e)', () => {
     expect(await prisma.media.count({ where: { id: cover } })).toBe(0);
     await relay();
     expect(storage.deleted).toContain(cover);
+  });
+
+  // D016: a photo that is removed or replaced leaves the bucket, unless still shown -----
+
+  it('D016: removing or replacing a profile photo purges the old one, once', async () => {
+    const p = await person('Photo Person');
+    const first = await approvedMedia(p.id, 'avatar');
+    const second = await approvedMedia(p.id, 'avatar');
+    const set = (avatarMediaId: string | null) =>
+      request(server()).patch('/v1/me/profile').set(p.auth).send({ avatarMediaId }).expect(200);
+    await set(first);
+    expect(await prisma.media.count({ where: { id: first } })).toBe(1);
+    // Replaced.
+    await set(second);
+    expect(await prisma.media.count({ where: { id: first } })).toBe(0);
+    expect(await prisma.media.count({ where: { id: second } })).toBe(1);
+    // Removed.
+    await set(null);
+    expect(await prisma.media.count({ where: { id: second } })).toBe(0);
+    await relay();
+    expect(storage.deleted).toContain(first);
+    expect(storage.deleted).toContain(second);
+    // A save that leaves the photo as it is purges nothing.
+    const third = await approvedMedia(p.id, 'avatar');
+    await set(third);
+    await request(server()).patch('/v1/me/profile').set(p.auth).send({ bio: 'Hi' }).expect(200);
+    expect(await prisma.media.count({ where: { id: third } })).toBe(1);
+  });
+
+  it('D016: replacing an event cover purges it, but not while another event or a series still shows it', async () => {
+    const host = await person('Cover Replacer');
+    const next = () => approvedMedia(host.id, 'event_cover');
+    const replace = (id: string, coverMediaId: string | null) =>
+      request(server()).patch(`/v1/events/${id}`).set(host.auth).send({ coverMediaId }).expect(200);
+    const exists = async (id: string) => (await prisma.media.count({ where: { id } })) === 1;
+
+    // Alone: replaced, then removed.
+    const one = await next();
+    const e = await event(host.auth, { coverMediaId: one });
+    const two = await next();
+    await replace(e.id, two);
+    expect(await exists(one)).toBe(false);
+    await replace(e.id, null);
+    expect(await exists(two)).toBe(false);
+
+    // The same photo on two events: the first to change keeps it, the last to leave purges it.
+    const shared = await next();
+    const a = await event(host.auth, { coverMediaId: shared });
+    const b = await event(host.auth, { coverMediaId: shared });
+    await replace(a.id, null);
+    expect(await exists(shared)).toBe(true);
+    await replace(b.id, null);
+    expect(await exists(shared)).toBe(false);
+
+    // A series: every date and the template share one cover.
+    const seriesCover = await next();
+    const first = await event(host.auth, { repeat: 'weekly', coverMediaId: seriesCover });
+    await relay();
+    const { seriesId } = await prisma.event.findUniqueOrThrow({ where: { id: first.id } });
+    const dates = await prisma.event.findMany({
+      where: { seriesId: seriesId! },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(dates.length).toBeGreaterThan(2);
+    expect(dates.every((d) => d.coverMediaId === seriesCover)).toBe(true);
+    await replace(dates[0]!.id, await next());
+    expect(await exists(seriesCover)).toBe(true);
+    // Even with every date moved off it, the template still copies it onto new dates.
+    for (const d of dates.slice(1)) await replace(d.id, null);
+    expect(await exists(seriesCover)).toBe(true);
+  });
+
+  it('D016: replacing a community cover purges it', async () => {
+    const host = await person('Community Cover');
+    const first = await approvedMedia(host.id, 'community_cover');
+    const { body: c } = await request(server())
+      .post('/v1/communities')
+      .set(host.auth)
+      .send({
+        name: `Cover Club ${randomUUID().slice(0, 6)}`,
+        description: 'Short walks, long talks.',
+        neighbourhood: 'Mission',
+        tagIds: [tagIds['board-games']],
+        joinPolicy: 'open',
+        memberListVisibility: 'public',
+        coverMediaId: first,
+      })
+      .expect(201);
+    const second = await approvedMedia(host.id, 'community_cover');
+    await request(server())
+      .patch(`/v1/communities/${c.slug}`)
+      .set(host.auth)
+      .send({ coverMediaId: second })
+      .expect(200);
+    expect(await prisma.media.count({ where: { id: first } })).toBe(0);
+    expect(await prisma.media.count({ where: { id: second } })).toBe(1);
+    await relay();
+    expect(storage.deleted).toContain(first);
+  });
+
+  it('D016: purging the same photo twice queues one purge, and a photo being attached is left alone', async () => {
+    const owner = await person('Twice Purger');
+    const queue = app.get(MediaPurgeQueue);
+    const id = await approvedMedia(owner.id, 'event_cover');
+    const run = () => prisma.$transaction((tx) => queue.purgeIfUnused(tx, id));
+    expect(await run()).toBe(1);
+    expect(await run()).toBe(0);
+    expect(await prisma.outboxMessage.count({ where: { aggregateId: id } })).toBe(1);
+
+    // A transaction attaching the photo holds its row; a purge meanwhile skips it.
+    const held = await approvedMedia(owner.id, 'event_cover');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const hasLock = new Promise<void>((r) => (locked = r));
+    const attaching = prisma.$transaction(async (tx) => {
+      await app.get(MediaService).assertAttachable(tx, owner.id, held, 'event_cover');
+      locked();
+      await gate;
+    });
+    await hasLock;
+    expect(await prisma.$transaction((tx) => queue.purgeIfUnused(tx, held))).toBe(0);
+    release();
+    await attaching;
+    expect(await prisma.media.count({ where: { id: held } })).toBe(1);
   });
 
   // T07 (WRK-4, WRK-5, WRK-15) ---------------------------------------------------
