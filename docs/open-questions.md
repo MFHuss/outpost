@@ -197,6 +197,18 @@ Defaults taken in PR #96.
 - [ ] OQ-29: For a paid event the venue page says "If it doesn't, we'll email you that it's off" instead of the go/no-go time, because the link view has no go/no-go time. Add it to the view?
 - [ ] OQ-30: A venue that said no can't change to yes from its link (the API answers 409), and the answer link can't withdraw a yes; only the withdraw link in the follow-up email can. Should "change my answer" be possible before the deadline?
 
+## From the API fields for clients PR (2026-12-16)
+
+Defaults taken, to confirm:
+
+- [ ] **Co-hosts see no money.** A co-host gets `viewer.primaryHost: false`, no payment state on the manage list, an empty "Didn't pay" list and an empty per-event payout list, and still no cancel impact. Co-hosts may still cancel a paid event (unchanged: `managedEvent` lets them); they cancel without the impact numbers. Should co-hosts lose the cancel button on paid events, or get counts without amounts?
+- [ ] **"Didn't pay" means** (changed in the review of #91): after a paid event ends, the event's own host sees everyone who held a spot then (`going` or `attended`) exactly once, in one of four lists (`afterEventPayment`): `attendees` (`captured`), `pending` (`held`, `hold_pending`: still open, can still be charged), `unpaid` (`capture_failed`, `released`, `committed`, `hold_failed`) and `refunded` (`refund_pending`, `partially_refunded`, `refunded`). `committed` and `hold_failed` count as unpaid because no new card or hold can come after the end: the fix deadline is never past the start, and `pay_after_event` closes both as `capture_failed`. A row with no payment state stays in `attendees` with nothing shown. Co-hosts keep the list rule (only `captured` after the end) and get the three other lists empty.
+  - Late webhooks: until `pay_after_event` has run, a provider webhook that reports a `failed` payment as captured after all can still move a `hold_failed` row to `captured` (`transitions.ts`, `PaymentEngine.apply`); the row then moves from `unpaid` to `attendees` on the next read. Once that job has closed it as `capture_failed`, a late charge is refunded instead, so the row stays in `unpaid`. Is showing `hold_failed` as "didn't pay" in that window acceptable, or should it count as pending until the job has run?
+- [ ] **Half an expectation is refused** (review of #91): a paid join sends `expectWaitlist` and `expectedAmountCents` together or neither (older clients); one alone is 400 `join_expectation_incomplete`, before anything is read.
+- [ ] **`spots.offered` was dropped** (review of #91): no screen read it, and it went to everyone. `spots.open` carries what screens need.
+- [ ] **An offer holds its spot until it is ended** (after #93): the card, the page and the join count an offer while `offerExpiresAt` is set (`holdsOffer` / `OFFER_HELD_WHERE`), run out or not. A paid join checks what the card showed before ending anything; someone who goes to the waitlist is added first, then offers that ran out end and their spots go down the line (so they may get the offer at once); someone who takes a spot has run-out offers ended and passed on first, and is refused with `join_changed` only if the spot they saw went to someone ahead of them in line.
+- [ ] **`spots.open` is per viewer:** the person holding an offer sees the offered spot as open; everyone else sees it as taken.
+
 ## From the API security tickets (2026-12-16)
 Defaults taken in PR #59 without a decision; each can be changed later.
 - [x] Restore drill counts are public (SOC-APP-10). **Decided in the review of #59:** the public report and artifact say only that the tables were readable and the schema matched; the numbers stay in the task's CloudWatch log.

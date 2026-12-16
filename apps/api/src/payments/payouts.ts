@@ -281,10 +281,15 @@ export class Payouts {
     }
   }
 
-  /** Screen 9.6: payout history. */
-  async history(user: User) {
+  /**
+   * Screen 9.6: payout history, newest first, at most 100. With `eventId`, only
+   * that event's payouts (the manage screen): every one of them, as an event has
+   * only a few. Always the viewer's own account, so a co-host or anyone else
+   * gets an empty list, never the host's money.
+   */
+  async history(user: User, eventId?: string) {
     const rows = await this.prisma.transfer.findMany({
-      where: { paymentAccount: { userId: user.id } },
+      where: { paymentAccount: { userId: user.id }, ...(eventId && { eventId }) },
       include: { event: { select: { id: true, title: true, slug: true, startsAt: true } } },
       orderBy: { createdAt: 'desc' },
       take: 100,
