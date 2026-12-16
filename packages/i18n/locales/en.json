@@ -1578,6 +1578,7 @@
     "refunded": "Refunded {{amount}}. Banks usually take 5 to 10 business days to show it.",
     "cancelTitle": "Give up your spot?",
     "cancelFree": "Nothing is charged, and any hold on your card is released.",
+    "cancelChecking": "We're still checking whether your payment went through. You can still give up your spot: if it did go through, it's cancelled or refunded in full.",
     "cancelRefund": "You paid {{paid}}. You get {{refund}} back.",
     "cancelNoRefund": "You paid {{paid}}. The host's refund policy gives nothing back now.",
     "cancelRefill": "If someone on the waitlist takes your spot by {{when}}, you get {{refill}} back instead.",

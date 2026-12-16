@@ -566,6 +566,8 @@ function GiveUp({
           <Notice tone="danger" message={t('errors.generic')} />
           <Button tone="secondary" label={t('common.retry')} onPress={open} />
         </>
+      ) : copy.kind === 'checking' ? (
+        <Text variant="small">{t('pay.cancelChecking')}</Text>
       ) : copy.kind === 'free' || !data ? (
         <Text variant="small">{t('pay.cancelFree')}</Text>
       ) : (
@@ -578,7 +580,7 @@ function GiveUp({
                 })
               : t('pay.cancelNoRefund', { paid: money(data.paidCents) })}
           </Text>
-          {copy.refill && data.waitEndsAt && (
+          {'refill' in copy && copy.refill && data.waitEndsAt && (
             <Text variant="small" tone="muted">
               {t('pay.cancelRefill', {
                 when: shortDateTime(data.waitEndsAt),

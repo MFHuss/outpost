@@ -122,6 +122,35 @@ export function leaveChanged(error: unknown): Schemas['LeaveChangedDto'] | null 
 }
 
 /**
+ * The leave sheet's line when leaving charges nothing. While a payment of this person is being
+ * checked again (`paymentChecking`) "nothing is charged" may not be true, so it says we're still
+ * checking instead; leaving stays possible. Same rule as the app's `cancelCopy`.
+ */
+export function freeLeaveLine(
+  p: Pick<Schemas['CancelPreviewDto'], 'paymentChecking'> | null,
+): 'pay.cancelFree' | 'pay.cancelChecking' {
+  return p?.paymentChecking ? 'pay.cancelChecking' : 'pay.cancelFree';
+}
+
+/**
+ * The sheet's preview after `leave_changed`: the new figures, and the "still checking" flag of
+ * the preview it replaces (the 409 does not carry it). Same rule as the app's.
+ */
+export function withLeaveChanged(
+  old: Pick<Schemas['CancelPreviewDto'], 'paymentChecking'> | undefined,
+  changed: Schemas['LeaveChangedDto'],
+): Schemas['CancelPreviewDto'] {
+  return {
+    paidCents: changed.paidCents,
+    refundCents: changed.refundCents,
+    ifRefilledCents: changed.ifRefilledCents,
+    waitsForRefill: changed.waitsForRefill,
+    waitEndsAt: changed.waitEndsAt ?? null,
+    paymentChecking: old?.paymentChecking ?? false,
+  };
+}
+
+/**
  * The API's 404 `not_participating` on a leave: the person is no longer in the event, most
  * likely because an earlier press went through and its answer was lost. That is the outcome
  * they asked for, so the page is read again as after a leave, not shown "You're not in this

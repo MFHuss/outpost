@@ -12,7 +12,9 @@ import {
   changedNotice,
   cancelChanged,
   expectedLeave,
+  freeLeaveLine,
   leaveChanged,
+  withLeaveChanged,
   refundLines,
   shownImpact,
   unpaidLine,
@@ -78,6 +80,25 @@ describe('the leave sheet and the host cancel send what they showed (D001)', () 
       refunded: 2,
       refundCents: 3300,
     });
+  });
+
+  it('the free leave line says "still checking" while a payment is checked again', () => {
+    expect(freeLeaveLine(null)).toBe('pay.cancelFree');
+    expect(freeLeaveLine({ paymentChecking: false })).toBe('pay.cancelFree');
+    expect(freeLeaveLine({ paymentChecking: true })).toBe('pay.cancelChecking');
+    // A leave_changed answer keeps the flag of the preview it replaces.
+    const changed = {
+      code: 'leave_changed' as const,
+      paidCents: 0,
+      refundCents: 0,
+      ifRefilledCents: 0,
+      waitsForRefill: false,
+      waitEndsAt: null,
+    };
+    expect(freeLeaveLine(withLeaveChanged({ paymentChecking: true }, changed))).toBe(
+      'pay.cancelChecking',
+    );
+    expect(withLeaveChanged(undefined, changed)).not.toHaveProperty('code');
   });
 
   it('a leave answered not_participating already happened', () => {

@@ -6,7 +6,7 @@ import { eventShareUrl } from './event-state';
 import { safeExternalUrl } from './safe-url';
 
 type Mine = Schemas['MyPaymentDto'];
-type Preview = Schemas['CancelPreviewDto'];
+export type Preview = Schemas['CancelPreviewDto'];
 type Config = Schemas['PaymentsConfigDto'];
 type Summary = Pick<Schemas['EventDetailDto'], 'status' | 'price' | 'spots'>;
 
@@ -149,11 +149,15 @@ export function historyLines(mine: Mine) {
   };
 }
 
-/** The leave sheet (4.9): what the policy gives back, from the API's preview. */
+/**
+ * The leave sheet (4.9): what the policy gives back, from the API's preview. While a payment of
+ * this person is being checked again (`paymentChecking`), "nothing is charged" may not be true,
+ * so it says we're still checking instead (leaving stays possible). Same rule as the web's.
+ */
 export function cancelCopy(
   p: Preview | null,
-): { kind: 'free' } | { kind: 'refund' | 'noRefund'; refill: boolean } {
-  if (!p || p.paidCents === 0) return { kind: 'free' };
+): { kind: 'free' | 'checking' } | { kind: 'refund' | 'noRefund'; refill: boolean } {
+  if (!p || p.paidCents === 0) return { kind: p?.paymentChecking ? 'checking' : 'free' };
   return {
     kind: p.refundCents > 0 ? 'refund' : 'noRefund',
     refill: p.waitsForRefill && !!p.waitEndsAt,
@@ -300,6 +304,24 @@ export function afterLeave(
   now: number,
 ): { reopenedAt: number | null; changed: boolean } {
   return { reopenedAt: outcome === 'refused' ? now : null, changed: outcome === 'changed' };
+}
+
+/**
+ * The sheet's preview after `leave_changed`: the new figures, and the "still checking" flag of
+ * the preview it replaces (the 409 does not carry it). Same rule as the web's.
+ */
+export function withLeaveChanged(
+  old: Pick<Preview, 'paymentChecking'> | undefined,
+  changed: Schemas['LeaveChangedDto'],
+): Preview {
+  return {
+    paidCents: changed.paidCents,
+    refundCents: changed.refundCents,
+    ifRefilledCents: changed.ifRefilledCents,
+    waitsForRefill: changed.waitsForRefill,
+    waitEndsAt: changed.waitEndsAt ?? null,
+    paymentChecking: old?.paymentChecking ?? false,
+  };
 }
 
 /** The API's 409 `cancel_changed` on the host's cancel: the refunds cancelling gives now. */

@@ -2775,6 +2775,8 @@ export interface components {
             waitsForRefill: boolean;
             /** Format: date-time */
             waitEndsAt?: string | null;
+            /** @description A payment of this person, any attempt, is being checked again (pay_place_recheck): the sheet says we are still checking instead of "nothing is charged". Leaving is still allowed; what the check finds is cancelled or refunded in full. Not compared when leaving. */
+            paymentChecking: boolean;
         };
         CancelImpactDto: {
             /** @description People charged who would get everything back. */

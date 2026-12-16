@@ -25,9 +25,11 @@ import {
   chargedLine,
   chosenCard,
   commitView,
+  freeLeaveLine,
   goNoGoNote,
   refundLines,
   withAdded,
+  withLeaveChanged,
   type ShownJoin,
   unpaidLine,
 } from '@/lib/paid-state';
@@ -170,7 +172,8 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
       const res = await giveUpSpot({ eventId: props.eventId, slug: props.slug }, shown);
       if (res.leaveChanged) {
         asked.current++;
-        setPreview({ state: 'ready', data: res.leaveChanged });
+        const old = preview.state === 'ready' ? preview.data : undefined;
+        setPreview({ state: 'ready', data: withLeaveChanged(old, res.leaveChanged) });
         setChanged(true);
         return {};
       }
@@ -228,7 +231,7 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
           </Button>
         </>
       ) : !p || p.paidCents === 0 ? (
-        <p className="text-sm text-text">{t('pay.cancelFree')}</p>
+        <p className="text-sm text-text">{t(freeLeaveLine(p))}</p>
       ) : (
         <>
           <p className="text-sm text-text">

@@ -10,6 +10,8 @@ import {
   expectedLeave,
   joinChanged,
   leaveChanged,
+  withLeaveChanged,
+  type Preview as ShownPreview,
   type ShownJoin,
   type ShownLeave,
 } from './paid-state';
@@ -156,7 +158,9 @@ export function usePaidActions(eventId: string, slug: string) {
       });
       const changed = leaveChanged(res.error);
       if (changed) {
-        qc.setQueryData(payKeys.preview(eventId), changed);
+        qc.setQueryData(payKeys.preview(eventId), (old: ShownPreview | undefined) =>
+          withLeaveChanged(old, changed),
+        );
         return { leaveChanged: changed };
       }
       // A press whose answer was lost already gave the spot up: read again as after a leave.

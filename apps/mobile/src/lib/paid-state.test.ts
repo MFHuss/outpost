@@ -27,6 +27,7 @@ import {
   leaveChanged,
   stripeKey,
   webEventUrl,
+  withLeaveChanged,
 } from './paid-state';
 
 describe('the leave sheet and the host cancel send what they showed (D001, as the web)', () => {
@@ -238,11 +239,28 @@ describe('cancelCopy', () => {
     refundCents: 1300,
     ifRefilledCents: 1500,
     waitsForRefill: false,
+    paymentChecking: false,
   };
 
   it('is free before anything was charged, or when there is no preview', () => {
     expect(cancelCopy(null)).toEqual({ kind: 'free' });
     expect(cancelCopy({ ...preview, paidCents: 0, refundCents: 0 })).toEqual({ kind: 'free' });
+  });
+
+  it('says "still checking", not "nothing is charged", while a payment is checked again', () => {
+    const free = { ...preview, paidCents: 0, refundCents: 0, paymentChecking: true };
+    expect(cancelCopy(free)).toEqual({ kind: 'checking' });
+    // A leave_changed answer keeps the flag of the preview it replaces.
+    const changed = {
+      code: 'leave_changed' as const,
+      paidCents: 0,
+      refundCents: 0,
+      ifRefilledCents: 0,
+      waitsForRefill: false,
+      waitEndsAt: null,
+    };
+    expect(cancelCopy(withLeaveChanged(free, changed))).toEqual({ kind: 'checking' });
+    expect(withLeaveChanged(undefined, changed)).not.toHaveProperty('code');
   });
 
   it('says what the policy gives back, and the refill bonus only with a deadline', () => {
