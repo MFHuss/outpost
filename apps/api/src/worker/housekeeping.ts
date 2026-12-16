@@ -66,19 +66,21 @@ export class Housekeeping {
       },
       take: 500,
     });
+    const swept: string[] = [];
     for (const m of stale) {
       try {
         // A photo rejected after it was published (moderation stopped between the
         // two, then gave up) has a public copy too; nothing else would delete it.
         if (m.moderationStatus === 'rejected') await this.storage.deletePublic(m.id, m.mime);
         await this.storage.discardUpload(m.id);
+        swept.push(m.id);
       } catch (error) {
+        // The row stays, so the next run tries again: without it, nothing would
+        // know the files are there.
         this.logger.warn({ err: error, mediaId: m.id }, 'Could not delete upload');
       }
     }
-    const media = await this.prisma.media.deleteMany({
-      where: { id: { in: stale.map((m) => m.id) } },
-    });
+    const media = await this.prisma.media.deleteMany({ where: { id: { in: swept } } });
 
     this.logger.info(
       {

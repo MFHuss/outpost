@@ -233,6 +233,31 @@ export class ModerationService {
     );
   }
 
+  /**
+   * Whether this person runs the reported content alongside its owner: a co-host
+   * of the event, or an owner or host of the community it belongs to.
+   */
+  private async runs(type: ReportTarget, id: string, userId: string): Promise<boolean> {
+    const runsCommunity = async (communityId: string | null | undefined) =>
+      !!communityId &&
+      (await this.prisma.communityMember.count({
+        where: { communityId, userId, status: 'active', role: { in: ['owner', 'host'] } },
+      })) > 0;
+    if (type === 'event') {
+      const e = await this.prisma.event.findUnique({
+        where: { id },
+        select: { communityId: true, cohosts: { where: { userId }, select: { userId: true } } },
+      });
+      return !!e && (e.cohosts.length > 0 || (await runsCommunity(e.communityId)));
+    }
+    if (type === 'community') return runsCommunity(id);
+    if (type === 'announcement') {
+      const a = await this.prisma.communityAnnouncement.findUnique({ where: { id } });
+      return runsCommunity(a?.communityId);
+    }
+    return false;
+  }
+
   async act(
     actor: User,
     reportId: string,
@@ -241,9 +266,12 @@ export class ModerationService {
     const report = await this.prisma.report.findUnique({ where: { id: reportId } });
     if (!report) throw new NotFoundException({ code: 'report_not_found' });
     const { targetType, targetId } = report;
-    // Nobody rules on a report about themselves or their own content: another
-    // moderator does (B083).
-    if ((await this.ownerOf(targetType, targetId)) === actor.id) {
+    // Nobody rules on a report about themselves or content they run, as owner,
+    // co-host or community host: another moderator does (B083).
+    if (
+      (await this.ownerOf(targetType, targetId)) === actor.id ||
+      (await this.runs(targetType, targetId, actor.id))
+    ) {
       throw new ForbiddenException({ code: 'cannot_act_on_own_report' });
     }
     await this.prisma.$transaction(async (tx) => {
@@ -525,6 +553,7 @@ export class ModerationService {
       include: { profile: { select: personSelect.profile.select }, roles: true },
       take: 5,
     });
+    const address = /[^\s@]+@[^\s@]+/.exec(q)?.[0];
     await this.prisma.auditLogEntry.create({
       data: {
         actorId: actor.id,
@@ -533,11 +562,11 @@ export class ModerationService {
         subjectId: actor.id,
         // Who was found, not what was typed: an email in the append-only log would
         // outlive the account's deletion (B111). A hash still answers "was this
-        // address looked up?".
-        metadata:
-          q.includes('@') && !q.startsWith('@')
-            ? { kind: 'email', emailHash: emailHash(q), matched: users.map((u) => u.id) }
-            : { kind: 'username', q, matched: users.map((u) => u.id) },
+        // address looked up?". Anything with an address in it counts, "@x@mail.com"
+        // included; only a plain "@username" is kept as typed.
+        metadata: address
+          ? { kind: 'email', emailHash: emailHash(address), matched: users.map((u) => u.id) }
+          : { kind: 'username', q, matched: users.map((u) => u.id) },
       },
     });
     return Promise.all(

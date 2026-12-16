@@ -32,7 +32,10 @@ type Person = { auth: Auth; username: string; id: string; email: string };
 class FakeStorage {
   deleted: string[] = [];
   discarded: string[] = [];
+  /** Ids whose public delete fails, as when the bucket is unreachable. */
+  failing = new Set<string>();
   async deletePublic(id: string) {
+    if (this.failing.has(id)) throw new Error('bucket unreachable');
     this.deleted.push(id);
   }
   async discardUpload(id: string) {
@@ -316,6 +319,37 @@ describe('Trust fixes (e2e)', () => {
     await act(other, aboutMo, 'dismiss').expect(200);
   });
 
+  it('B083: a co-host or community host who moderates cannot act on reports about it', async () => {
+    const host = await person('Cohost Owner');
+    const cohost = await moderator('Cohost Mod');
+    const communityHost = await moderator('Community Host Mod');
+    const other = await moderator('Neutral Mod');
+    const reporter = await person('Cohost Reporter');
+    const e = await event(host.auth);
+    await prisma.eventCohost.create({ data: { eventId: e.id, userId: cohost.id } });
+    const community = await prisma.community.create({
+      data: {
+        slug: `trust-${randomUUID().slice(0, 8)}`,
+        name: 'Bridgeland Board Gamers',
+        cityId: (await prisma.city.findUniqueOrThrow({ where: { slug: 'calgary' } })).id,
+        createdById: host.id,
+      },
+    });
+    await prisma.communityMember.create({
+      data: { communityId: community.id, userId: communityHost.id, role: 'host' },
+    });
+    const aboutEvent = await report(reporter, 'event', e.id);
+    const aboutCommunity = await report(reporter, 'community', community.id);
+    for (const action of ['dismiss', 'restore']) {
+      await act(cohost, aboutEvent, action).expect(403, { code: 'cannot_act_on_own_report' });
+      await act(communityHost, aboutCommunity, action).expect(403, {
+        code: 'cannot_act_on_own_report',
+      });
+    }
+    await act(other, aboutEvent, 'dismiss').expect(200);
+    await act(other, aboutCommunity, 'dismiss').expect(200);
+  });
+
   // B095, B135 --------------------------------------------------------------------
 
   it('B095: two completes of one upload queue one moderation check', async () => {
@@ -355,6 +389,31 @@ describe('Trust fixes (e2e)', () => {
     expect(await prisma.media.count({ where: { id } })).toBe(0);
     expect(storage.deleted).toContain(id);
     expect(storage.discarded).toContain(id);
+  });
+
+  it('B135: housekeeping keeps a rejected photo whose public copy it could not delete', async () => {
+    const owner = await person('Stuck Photo');
+    const id = uuidv7();
+    await prisma.media.create({
+      data: {
+        id,
+        ownerId: owner.id,
+        purpose: 'avatar',
+        mime: 'image/jpeg',
+        byteSize: 1000,
+        s3Key: `uploads/${id}`,
+        moderationStatus: 'rejected',
+      },
+    });
+    await prisma.$executeRaw`UPDATE media SET updated_at = now() - interval '31 days' WHERE id = ${id}::uuid`;
+    storage.failing.add(id);
+    await worker.get(Housekeeping).run();
+    expect(await prisma.media.count({ where: { id } })).toBe(1);
+    // The next run, with the bucket back, finishes the job.
+    storage.failing.delete(id);
+    await worker.get(Housekeeping).run();
+    expect(await prisma.media.count({ where: { id } })).toBe(0);
+    expect(storage.deleted).toContain(id);
   });
 
   // B109 ---------------------------------------------------------------------------
@@ -403,6 +462,18 @@ describe('Trust fixes (e2e)', () => {
     });
     expect(JSON.stringify(entry.metadata)).not.toContain(found.email);
     expect(entry.metadata).toMatchObject({ kind: 'email', matched: [found.id] });
+  });
+
+  it('B111: a lookup with an address after a leading @ is audited as an email', async () => {
+    const mod = await moderator('Lookup Mod Two');
+    const q = `@${randomUUID()}@mail.com`;
+    await request(server()).get('/v1/admin/users').query({ q }).set(mod.auth).expect(200);
+    const entry = await prisma.auditLogEntry.findFirstOrThrow({
+      where: { action: 'admin.user_lookup', actorId: mod.id },
+      orderBy: { at: 'desc' },
+    });
+    expect(JSON.stringify(entry.metadata)).not.toContain(q.slice(1));
+    expect(entry.metadata).toMatchObject({ kind: 'email' });
   });
 
   it('B009: housekeeping forgets a removed sign-in once its tokens have expired', async () => {
