@@ -50,6 +50,10 @@ test.describe('onboarding', () => {
     await page.getByText(t('onboarding.notYet.waitlistConsent')).click();
     await page.getByRole('button', { name: t('onboarding.notYet.waitlistSubmit') }).click();
     await expect(page.getByText(t('onboarding.notYet.waitlistDone'))).toBeVisible();
+
+    // Nothing was kept: the same email starts again as a brand-new account.
+    await signIn(page, email);
+    await expect(page).toHaveURL(/\/onboarding\/age/);
   });
 
   test('a person who turns 18 tomorrow is still under 18', async ({ page }) => {

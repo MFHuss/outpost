@@ -1,15 +1,34 @@
 // Page helpers shared by specs. Selectors are by role and accessible name, with
 // names taken from the English locale file, so copy edits do not break tests.
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { t } from '@outpost/i18n';
 
-/** Types a date into a react-aria date field, segment by segment. */
+/** Types a date into a react-aria date field, segment by segment (any segment order). */
 export async function fillDate(page: Page, d: Date, scope = page.locator('body')) {
-  const seg = (name: string) =>
-    scope.getByRole('spinbutton', { name: new RegExp(name, 'i') }).first();
-  await seg(t('onboarding.age.day')).fill(String(d.getDate()));
-  await seg(t('onboarding.age.month')).fill(String(d.getMonth() + 1));
-  await seg(t('onboarding.age.year')).fill(String(d.getFullYear()));
+  const parts: [string, string][] = [
+    [t('onboarding.age.year'), String(d.getFullYear())],
+    [t('onboarding.age.month'), String(d.getMonth() + 1).padStart(2, '0')],
+    [t('onboarding.age.day'), String(d.getDate()).padStart(2, '0')],
+  ];
+  for (const [name, value] of parts) {
+    await scope
+      .getByRole('spinbutton', { name: new RegExp(`^${name}`, 'i') })
+      .first()
+      .click();
+    await page.keyboard.type(value);
+  }
+}
+
+/** Picks a venue in the create form's place search. */
+export async function pickPlace(page: Page, query = 'Shouldice') {
+  const place = page.getByRole('combobox', { name: t('create.venueLabel') });
+  await place.click();
+  await place.pressSequentially(query);
+  await page
+    .getByRole('option', { name: new RegExp(query, 'i') })
+    .first()
+    .click();
+  await expect(place).not.toHaveAttribute('aria-invalid', 'true');
 }
 
 export const yearsAgo = (years: number, extraDays = 0) => {
