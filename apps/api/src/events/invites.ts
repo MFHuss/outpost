@@ -200,17 +200,24 @@ export class InvitesService {
       // sender, so two requests at once can't both pass it (T11, API-11).
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`invites:${user.id}`}, 0))`;
       remaining = INVITES_PER_DAY - (await this.sentToday(user.id, tx));
-      if (eligible.length > remaining) {
+      // Only new invites count against the cap: people this sender already
+      // invited are skipped, not sent again (C020).
+      const invited = new Set(
+        (
+          await tx.eventInvite.findMany({
+            where: { eventId, fromUserId: user.id, toUserId: { in: eligible } },
+            select: { toUserId: true },
+          })
+        ).map((i) => i.toUserId),
+      );
+      const fresh = eligible.filter((id) => !invited.has(id));
+      if (fresh.length > remaining) {
         throw new ConflictException({
           code: 'invite_cap_reached',
           remaining: Math.max(remaining, 0),
         });
       }
-      for (const toUserId of eligible) {
-        const exists = await tx.eventInvite.findUnique({
-          where: { eventId_fromUserId_toUserId: { eventId, fromUserId: user.id, toUserId } },
-        });
-        if (exists) continue;
+      for (const toUserId of fresh) {
         const invite = await tx.eventInvite.create({
           data: { eventId, fromUserId: user.id, toUserId },
         });

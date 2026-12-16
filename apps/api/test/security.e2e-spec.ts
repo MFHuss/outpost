@@ -848,6 +848,30 @@ describe('Security review fixes (e2e)', () => {
     expect(await prisma.eventInvite.count({ where: { fromUserId: host.id } })).toBe(16);
   });
 
+  it('C020: people already invited do not count against the daily cap when invited again', async () => {
+    const host = await person('Crew Inviter');
+    const e = await event(host.auth);
+    const friends: Person[] = [];
+    for (let i = 0; i < 28; i++) friends.push(await person(`Climber ${i}`));
+    await prisma.friendship.createMany({
+      data: friends.map((f) =>
+        host.id < f.id
+          ? { userLowId: host.id, userHighId: f.id }
+          : { userLowId: f.id, userHighId: host.id },
+      ),
+    });
+    const send = (group: Person[]) =>
+      request(server())
+        .post(`/v1/events/${e.id}/invites`)
+        .set(host.auth)
+        .send({ usernames: group.map((f) => f.username) });
+    await send(friends.slice(0, 25)).expect(200);
+    // 5 left today: the 25 already invited and 3 new ones go through, as 3 invites.
+    const { body } = await send(friends).expect(200);
+    expect(body).toEqual({ sent: 3, skipped: 25, remainingToday: 2 });
+    expect(await prisma.eventInvite.count({ where: { fromUserId: host.id } })).toBe(28);
+  });
+
   // T19 (API-12, WRK-16) --------------------------------------------------------
 
   it('T19: search treats % and _ as plain characters', async () => {
