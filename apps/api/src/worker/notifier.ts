@@ -59,13 +59,14 @@ export const REQUEST_NOTICE_GAP_MS = 24 * 60 * 60 * 1000;
 export const COMMUNITY_EVENT_PAGE = 200;
 
 /**
- * The id of the part after `after`, the same however often it is worked out, so
- * a part handled again after a crash adds no second copy of the next one: the
- * outbox skips the row, and the dispatcher a message already done. A version 8
- * (custom) UUID from a SHA-256 of the two.
+ * The id of the part that follows the one starting after `start` (the first
+ * message: its own id). The same however often it is worked out, so a part
+ * handled again adds no second copy of the next one: the outbox skips the row,
+ * and the dispatcher a message already done. A version 8 (custom) UUID from a
+ * SHA-256 of the two.
  */
-export function communityEventPartId(origin: string, after: string): string {
-  const h = createHash('sha256').update(`${origin}:${after}`).digest('hex').split('');
+export function communityEventPartId(origin: string, start: string): string {
+  const h = createHash('sha256').update(`${origin}:${start}`).digest('hex').split('');
   h[12] = '8';
   h[16] = ((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16);
   const s = h.join('');
@@ -98,6 +99,22 @@ export class Notifier {
    */
   loadEvent(eventId: string) {
     return this.prisma.event.findUnique({ where: { id: eventId }, include: eventWithPlace });
+  }
+
+  /**
+   * The event, only while it is still to come: not removed, not cancelled or
+   * called off, not over. Every notice that asks someone to come, confirms a
+   * place or adds the event to a calendar goes out only for these. A message
+   * handled late or again (a retry, a slow relay, a parallel worker) after the
+   * host cancelled must not tell anyone "you're in" or "the time changed", or put
+   * the event back in their calendar (E004).
+   */
+  private async loadUpcoming(eventId: string) {
+    const event = await this.loadEvent(eventId);
+    if (!event || event.removedAt) return null;
+    if (event.status !== 'open' && event.status !== 'confirmed') return null;
+    if (event.endsAt.getTime() <= Date.now()) return null;
+    return event;
   }
 
   /** One step of a notice, at most once per message (delivery-keys.ts, shared with payment notices). */
@@ -305,6 +322,8 @@ export class Notifier {
     inviteId?: string;
   }) {
     const { event } = opts;
+    // Read again for each person: a cancel can commit while a long list is sent.
+    if (opts.attachIcs === 'publish' && !(await this.loadUpcoming(event.id))) return;
     const user = await this.activeRecipient(opts.userId);
     if (!user) return;
     if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
@@ -400,7 +419,7 @@ export class Notifier {
       include: { user: { include: { profile: true } } },
     });
     if (!p || p.status !== 'requested') return;
-    const event = await this.loadEvent(p.eventId);
+    const event = await this.loadUpcoming(p.eventId);
     if (!event) return;
     if (
       await this.requestToldToday(event.hostUserId, 'join_request', p.userId, { eventId: event.id })
@@ -436,8 +455,8 @@ export class Notifier {
     // Re-read at delivery (WRK-3): an approval that was since cancelled must not
     // send the address, and a stale message must not contradict the current state.
     if (!p || p.status !== (approved ? 'going' : 'declined')) return;
-    const event = await this.loadEvent(p.eventId);
-    if (!event || event.removedAt) return;
+    const event = await this.loadUpcoming(p.eventId);
+    if (!event) return;
     await this.notify({
       userId: p.userId,
       kind: approved ? 'request_approved' : 'request_declined',
@@ -454,10 +473,10 @@ export class Notifier {
   async participationJoined(participationId: string) {
     const p = await this.prisma.participation.findUnique({ where: { id: participationId } });
     if (!p || p.status !== 'going') return;
-    const event = await this.loadEvent(p.eventId);
     // Nothing about a removed event names it or adds it to a calendar (eventRemoved
-    // is the one notice that goes out).
-    if (!event || event.removedAt) return;
+    // is the one notice that goes out), nor about one cancelled or over since.
+    const event = await this.loadUpcoming(p.eventId);
+    if (!event) return;
     await this.notify({
       userId: p.userId,
       pref: 'always',
@@ -572,8 +591,8 @@ export class Notifier {
   }
 
   async eventChanged(eventId: string) {
-    const event = await this.loadEvent(eventId);
-    if (!event || event.removedAt) return;
+    const event = await this.loadUpcoming(eventId);
+    if (!event) return;
     const going = await this.prisma.participation.findMany({ where: { eventId, status: 'going' } });
     await this.each(going, (p) =>
       this.notify({
@@ -771,9 +790,8 @@ export class Notifier {
     // A mute made after the invite was queued still holds; mutes stay silent (T10).
     if (await this.mutedInvites(invite.toUserId, invite.fromUserId)) return;
     const from = await this.personName(invite.fromUserId);
-    const event = await this.loadEvent(invite.eventId);
+    const event = await this.loadUpcoming(invite.eventId);
     if (!event) return;
-    if (!['open', 'confirmed'].includes(event.status)) return;
     await this.notify({
       userId: invite.toUserId,
       kind: 'invited',
@@ -801,42 +819,82 @@ export class Notifier {
    * order (F006). The next part is queued before this page is sent, so a
    * recipient who keeps failing holds up only this page. Every part keys its
    * deliveries on the first message's id (`origin`), so nobody hears twice
-   * whichever part runs again. Outside a message (a test) everyone is told at once.
+   * whichever part runs again. Every part re-reads the event, so the rest stop
+   * once it is cancelled, removed or over. Outside a message (a test) everyone
+   * is told at once.
    */
   async communityEvent(eventId: string, part?: { origin: string; after: string }) {
-    const event = await this.loadEvent(eventId);
-    if (!event) return;
     // Re-read at delivery: the event may have been cancelled or made invite-only since.
-    if (
-      !event.communityId ||
-      !['open', 'confirmed'].includes(event.status) ||
-      event.visibility === 'invite_link'
-    ) {
-      return;
-    }
+    const event = await this.loadUpcoming(eventId);
+    if (!event || !event.communityId || event.visibility === 'invite_link') return;
     const community = await this.prisma.community.findUnique({ where: { id: event.communityId } });
     if (!community || community.status !== 'active') return;
     const origin = part?.origin ?? currentMessageId();
-    const members = await this.prisma.communityMember.findMany({
+    const members = origin
+      ? await this.communityPage(eventId, event.hostUserId, community.id, origin, part?.after)
+      : await this.communityMembers(community.id, event.hostUserId);
+    const send = () => this.tellMembers(event, community, members);
+    await (origin ? withMessage(origin, send) : send());
+  }
+
+  /** Active members but the host, in user id order, after `after` and up to `upTo`. */
+  private communityMembers(
+    communityId: string,
+    hostUserId: string,
+    range: { after?: string; upTo?: string; take?: number } = {},
+  ) {
+    return this.prisma.communityMember.findMany({
       where: {
-        communityId: community.id,
+        communityId,
         status: 'active',
-        userId: { not: event.hostUserId, ...(part && { gt: part.after }) },
+        userId: {
+          not: hostUserId,
+          ...(range.after && { gt: range.after }),
+          ...(range.upTo && { lte: range.upTo }),
+        },
       },
       orderBy: { userId: 'asc' },
-      ...(origin && { take: this.communityEventPage }),
+      ...(range.take && { take: range.take }),
     });
-    const last = members.at(-1);
-    if (origin && last && members.length === this.communityEventPage) {
+  }
+
+  /**
+   * This part's page, queueing the next part first when there are more. The
+   * next part's id comes from where this one starts, not where it ends: run
+   * again after a failure, with someone gone from the community since, this
+   * part finds the next one it queued and ends where that one starts, so there
+   * is one chain of parts and nobody falls between two pages.
+   */
+  private async communityPage(
+    eventId: string,
+    hostUserId: string,
+    communityId: string,
+    origin: string,
+    after: string | undefined,
+  ) {
+    const nextId = communityEventPartId(origin, after ?? origin);
+    const queued = async () => {
+      const row = await this.prisma.outboxMessage.findUnique({ where: { id: nextId } });
+      return (row?.payload as OutboxMessages['notifications.community_event_part'] | undefined)
+        ?.after;
+    };
+    let upTo = await queued();
+    if (!upTo) {
+      const page = await this.communityMembers(communityId, hostUserId, {
+        after,
+        take: this.communityEventPage,
+      });
+      const last = page.at(-1);
+      if (!last || page.length < this.communityEventPage) return page;
       const next: OutboxMessages['notifications.community_event_part'] = {
         eventId,
         origin,
         after: last.userId,
       };
-      await this.prisma.outboxMessage.createMany({
+      const { count } = await this.prisma.outboxMessage.createMany({
         data: [
           {
-            id: communityEventPartId(origin, last.userId),
+            id: nextId,
             messageType: 'notifications.community_event_part',
             aggregateType: 'event',
             aggregateId: eventId,
@@ -845,9 +903,11 @@ export class Notifier {
         ],
         skipDuplicates: true,
       });
+      if (count === 1) return page;
+      // Queued by another run of this part in between: end where it starts.
+      upTo = (await queued()) ?? last.userId;
     }
-    const send = () => this.tellMembers(event, community, members);
-    await (origin ? withMessage(origin, send) : send());
+    return this.communityMembers(communityId, hostUserId, { after, upTo });
   }
 
   private tellMembers(

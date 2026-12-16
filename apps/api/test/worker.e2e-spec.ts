@@ -849,6 +849,62 @@ describe('Worker correctness (e2e)', () => {
     return { mine, path: `/e/${ev.slug}`, title, hostName, guestName, to, kindId: ev.id };
   }
 
+  it.each(['cancelled_by_host', 'not_happening', 'removed', 'ended'] as const)(
+    'E004: a late join, approval, change, request or invite notice is dropped for an event now %s',
+    async (state) => {
+      const notifier = worker.get(Notifier);
+      const tag = () => randomUUID().slice(0, 6);
+      const host = await person(`Hostess${tag()}`);
+      const guest = await person(`Guestling${tag()}`);
+      const asker = await person(`Asker${tag()}`);
+      const invitee = await person(`Invitee${tag()}`);
+      const ev = await event(host.auth, { visibility: 'approval' });
+      const ask = async (who: { auth: Record<string, string>; id: string }) => {
+        await request(server())
+          .post(`/v1/events/${ev.id}/participation`)
+          .set(who.auth)
+          .send({})
+          .expect(200);
+        return prisma.participation.findFirstOrThrow({
+          where: { eventId: ev.id, userId: who.id },
+        });
+      };
+      const going = await ask(guest);
+      await prisma.participation.update({ where: { id: going.id }, data: { status: 'going' } });
+      const asked = await ask(asker);
+      const invite = await prisma.eventInvite.create({
+        data: { eventId: ev.id, fromUserId: host.id, toUserId: invitee.id },
+      });
+      const past = Date.now() - 3 * 3600_000;
+      await prisma.event.update({
+        where: { id: ev.id },
+        data:
+          state === 'removed'
+            ? { removedAt: new Date() }
+            : state === 'ended'
+              ? { startsAt: new Date(past), endsAt: new Date(past + 2 * 3600_000) }
+              : { status: state, cancelledAt: new Date() },
+      });
+      const people = [host, guest, invitee];
+      const before = people.map((p) => [pushesTo(p.id), emails.to(p.email).length]);
+      // The messages queued before the change, handled after it (a retry, a slow relay).
+      await notifier.participationJoined(going.id);
+      await notifier.participationDecided(going.id, true);
+      await notifier.eventChanged(ev.id);
+      await notifier.participationRequested(asked.id);
+      await notifier.invited(invite.id);
+      expect(people.map((p) => [pushesTo(p.id), emails.to(p.email).length])).toEqual(before);
+      expect(
+        await prisma.notification.count({
+          where: {
+            userId: { in: people.map((p) => p.id) },
+            payload: { path: ['eventId'], equals: ev.id },
+          },
+        }),
+      ).toBe(0);
+    },
+  );
+
   it.each(PUSH_KINDS)(
     'MOB-7: a %s push about an event with a sensitive tag has generic text and the event path',
     async (kind) => {
