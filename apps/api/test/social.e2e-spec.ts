@@ -979,4 +979,67 @@ describe('M4 social and safety (e2e)', () => {
     const ids = popular.body.map((x: { id: string }) => x.id);
     expect(ids[0]).toBe(e.id);
   });
+
+  it('popular leaves out blocked hosts before it takes the top 8', async () => {
+    // Titles carry this run's id: the database keeps what earlier passes left.
+    const run = randomUUID().slice(0, 8);
+    const blockedHost = await person('Blocked Popular Host');
+    const otherHost = await person('Other Popular Host');
+    const viewer = await person('Popular Viewer');
+    const filler = await person('Popular Filler');
+    const fine = await event(otherHost.auth, { title: `Quiet but fine ${run}` });
+    // Eight events from the blocked host, each with more commits than any other.
+    const top = await prisma.participation.groupBy({
+      by: ['eventId'],
+      where: {
+        status: { in: ['going', 'attended'] },
+        committedAt: { gte: new Date(Date.now() - 7 * DAY) },
+      },
+      _count: { _all: true },
+      orderBy: { _count: { eventId: 'desc' } },
+      take: 1,
+    });
+    const commits = (top[0]?._count._all ?? 0) + 1;
+    const tag = randomUUID();
+    await prisma.user.createMany({
+      data: Array.from({ length: commits }, (_, i) => ({
+        cognitoSub: `popular-${tag}-${i}`,
+        email: `popular-${tag}-${i}@example.com`,
+        status: 'active' as const,
+      })),
+    });
+    const fillers = await prisma.user.findMany({
+      where: { cognitoSub: { startsWith: `popular-${tag}-` } },
+      select: { id: true },
+    });
+    const crowd = (eventId: string) =>
+      prisma.participation.createMany({
+        data: fillers.map((u) => ({
+          eventId,
+          userId: u.id,
+          status: 'going' as const,
+          committedAt: new Date(),
+        })),
+      });
+    // The fine event leads everything else, but each of the blocked host's eight has
+    // one more commit, so without the filter they take the whole top 8.
+    await crowd(fine.id);
+    for (let i = 0; i < 8; i++) {
+      const id = (await event(blockedHost.auth, { title: `Blocked host popular ${run} ${i}` })).id;
+      await crowd(id);
+      await prisma.participation.create({
+        data: { eventId: id, userId: filler.id, status: 'going', committedAt: new Date() },
+      });
+    }
+    await request(server())
+      .post(`/v1/people/${blockedHost.username}/block`)
+      .set(viewer.auth)
+      .expect(200);
+    const popular = await request(server()).get('/v1/explore/popular').set(viewer.auth).expect(200);
+    const titles = popular.body.map((x: { title: string }) => x.title);
+    expect(
+      titles.some((t: string) => t.includes(run) && t.startsWith('Blocked host popular')),
+    ).toBe(false);
+    expect(titles).toContain(`Quiet but fine ${run}`);
+  });
 });

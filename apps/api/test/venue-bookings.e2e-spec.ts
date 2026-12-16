@@ -710,6 +710,9 @@ describe('venue booking requests (e2e)', () => {
     const notice = to(hostEmail).slice(hostBefore);
     expect(notice.length).toBe(1);
     expect(notice[0]!.subject + notice[0]!.text).not.toContain('Board games');
+    // And no link to the manage page, which shows nothing for a removed event.
+    expect(notice[0]!.text).not.toContain('/manage');
+    expect(notice[0]!.html).not.toContain('/manage');
   });
 
   it('a suspended host and a deleted account end their requests', async () => {
