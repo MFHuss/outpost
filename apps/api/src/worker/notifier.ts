@@ -12,6 +12,7 @@ import {
   NotificationsService,
   type NotificationKind,
 } from '../notifications/notifications.service.js';
+import type { VenueHostNotice } from '../outbox/messages.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PrivatePlaces } from '../events/private-place.js';
 import {
@@ -860,5 +861,64 @@ export class Notifier {
         settingsUrl: this.url('/admin'),
       }),
     );
+  }
+
+  /**
+   * A venue's answer, or the end of a request, to the event's host (ADR 0049).
+   * Once per message, and email and push follow the host's event-change setting.
+   * Opens the manage page, where the venue section is.
+   */
+  async venueBooking(bookingId: string, notice: VenueHostNotice) {
+    const b = await this.prisma.vendorBooking.findUnique({
+      where: { id: bookingId },
+      include: { vendor: true, event: true },
+    });
+    if (!b) return;
+    const { event } = b;
+    const host = await this.activeRecipient(event.hostUserId);
+    if (!host) return;
+    // Staff removed the event: none of its text goes out (ADR 0056).
+    const removed = !!event.removedAt;
+    const title = removed ? t('venueEmail.anEvent') : event.title;
+    const vars = { venue: b.vendor.name, title };
+    // The manage page shows nothing for a removed event, so no link goes to it.
+    const path = removed ? '/plans' : `/e/${event.slug}/manage`;
+    await this.once(host.id, 'venue_booking', async () => {
+      await this.notifications.create(this.prisma, host.id, 'venue_booking', {
+        eventSlug: event.slug,
+        ...(removed ? { eventId: event.id } : { eventTitle: event.title }),
+        startsAt: event.startsAt.toISOString(),
+        venueName: b.vendor.name,
+        venueNotice: notice,
+      });
+      if (!(await this.wants(host.id, 'event_changes'))) return;
+      await this.push.send(
+        host.id,
+        removed || (await eventHasSensitiveTag(this.prisma, event.id))
+          ? genericEventPush(path)
+          : { title: t('venueNotice.subject', vars), body: t(`venueNotice.${notice}`, vars), path },
+      );
+      await this.email.send(
+        removed
+          ? plainEmail({
+              to: host.email,
+              subject: t('venueNotice.subject', vars),
+              paragraphs: [t(`venueNotice.${notice}`, vars)],
+              settingsUrl: this.url('/you/settings'),
+            })
+          : eventEmail({
+              to: host.email,
+              subjectKey: 'venueNotice.subject',
+              bodyKeys: [{ key: `venueNotice.${notice}`, vars }],
+              event: {
+                title,
+                startsAt: event.startsAt,
+                timezone: event.timezone,
+                url: this.url(path),
+              },
+              settingsUrl: this.url('/you/settings'),
+            }),
+      );
+    });
   }
 }

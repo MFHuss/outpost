@@ -13,6 +13,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import type { JobKind } from '../platform/jobs.js';
 import { isPaymentJob } from '../payments/payment-jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isVendorJob } from '../vendors/vendor-jobs.js';
 
 // ---------------------------------------------------------------------------
 // Running a due job
@@ -54,6 +55,16 @@ export class JobRunner {
         await this.outbox.add(
           tx,
           'payments.job_due',
+          { type: 'scheduled_job', id: j.id },
+          { jobId: j.id },
+        );
+      }
+
+      // Venue-request jobs (ADR 0049) likewise go to the vendors queue.
+      if (isVendorJob(j.kind)) {
+        await this.outbox.add(
+          tx,
+          'vendors.job_due',
           { type: 'scheduled_job', id: j.id },
           { jobId: j.id },
         );
