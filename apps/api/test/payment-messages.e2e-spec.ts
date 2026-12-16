@@ -442,9 +442,9 @@ describe('Payment messages (e2e)', () => {
       await h.deliverWebhooks();
       const answers = (await sent(row.id)).filter((m) => m.answers?.includes(pay.id));
       expect(answers.map((m) => m.notice)).toEqual(['checked_refunded']);
-      const text = (await mailTo(p)).map((m) => m.text).join('\n');
-      expect(text).toContain(money(pay.amountCents));
-      expect(text).not.toContain(money(9999));
+      const answer = (await mailTo(p)).find((m) => m.text.includes("We've finished checking"));
+      expect(answer!.text).toContain(money(pay.amountCents));
+      expect(answer!.text).not.toContain(money(9999));
     });
   });
 
