@@ -15,7 +15,7 @@
 
 ## Progress
 
-*As of 2026-12-16 (after PR #134; the merged pull requests of 2026-12-16 are listed under M5 below). Open and not described as built here: #85, #99, #115 and #122.* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
+*As of 2026-12-16 (after PRs #130 to #134; the merged pull requests of 2026-12-16 are listed under M5 below). Open and not described as built here: #85, #99, #115 and #122.* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
 
 **CI verified on GitHub Actions, 2026-12-06** (PR `ci-green`): every job in `ci.yml` and `terraform.yml` is green. That is the first time CI has run. The M4 migration `social_media_safety` applies cleanly to Postgres 17 + PostGIS, it holds the CHECK constraints (`person_saves_not_self`, `blocks_not_self`, `friendships_ordered`) and the partial index `community_members_active_user_idx`, `prisma migrate diff` reports no drift, and all 11 tests in `social.e2e-spec.ts` pass. The M4 Terraform changes pass `fmt`, `validate` (bootstrap, dev, staging, prod), `terraform test` and tflint. The arm64 image build runs on `main` only and has passed there (checked on `2108e32`, PR #55, 2026-12-16). Still not run: `plan (envs/dev)` (needs the AWS account).
 
@@ -130,6 +130,7 @@
     - #60 CloudWatch alarms for payment failures
     - #84, #102 test stability fixes
   - **Sixth bug hunt and later** (one line each; add new ones here)
+    - #130 web: honest errors, so a server error or unreachable API on an event or community page shows "We couldn't load this page" (HTTP 500) instead of "not found"; people who are mid sign-up are sent to finish it before `/create` and `/c/new`; "N more going" on long going lists (a new `GoingDto.more` field, web and mobile); the email switches show a "couldn't load" line when settings fail to load; Open to plans keeps typed text after an error; the Stripe publishable key name documented in `apps/web/.env.example`
     - #131 mobile: a failed refetch no longer replaces the community and payment-methods pages, a 20 s deadline on every API request, "Show more" and venue search failures shown instead of an empty list, onboarding Skip disabled while saving
     - #132 API: deleting an account hands a community to its longest-standing active host instead of archiving it (archived only when no host is left), a paid event's reminder waits for its go/no-go, the waitlist row under the account's email is deleted with the account, inbox wording, and two infra README corrections (`COGNITO_DOMAIN`, the OTLP sidecar port)
     - #133 payments (fake provider only): `admin:settle-refund <id> --check-only` looks up a given-up refund at the provider and records a found answer without settling anything, so the runbook now says check, pay only when it says so, then record; cancels of holds that landed are marked so the answer no longer says "you weren't charged" afterwards
