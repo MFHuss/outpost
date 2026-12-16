@@ -69,7 +69,7 @@ function RequestForm({ privateAddressCount }: { privateAddressCount: number }) {
       )}
       <div>
         <Button
-          isPending={pending}
+          isDisabled={pending}
           onPress={() =>
             start(async () => {
               const res = await requestDataExport(addresses);
