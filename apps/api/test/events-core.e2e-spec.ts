@@ -272,6 +272,33 @@ describe('Events core (e2e)', () => {
     expect(personal.every((d) => d.communityId === null)).toBe(true);
   });
 
+  it('changes no date of a series when one date refuses the edit', async () => {
+    const host = await person('Omar');
+    const first = await published(host.auth, {
+      repeat: 'weekly',
+      title: 'Bowness run',
+      maxSpots: 20,
+    });
+    await relay();
+    const dates = await prisma.event.findMany({
+      where: { seriesId: first.seriesId! },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(dates.length).toBeGreaterThanOrEqual(4);
+    await prisma.event.update({ where: { id: dates[3]!.id }, data: { committedCount: 15 } });
+
+    const { body } = await request(server())
+      .patch(`/v1/series/${first.seriesId}`)
+      .set(host.auth)
+      .send({ maxSpots: 10, title: 'Bowness evening run' })
+      .expect(409);
+    expect(body.code).toBe('max_below_taken');
+    const after = await prisma.event.findMany({ where: { seriesId: first.seriesId! } });
+    expect(after.every((d) => d.maxSpots === 20 && d.title === 'Bowness run')).toBe(true);
+    const series = await prisma.eventSeries.findUniqueOrThrow({ where: { id: first.seriesId! } });
+    expect(series.template).toMatchObject({ maxSpots: 20, title: 'Bowness run' });
+  });
+
   it('refuses to publish a community draft once the host no longer hosts the community', async () => {
     const owner = await person('Rae');
     const c = await community(owner.auth, `Bridgeland Games ${randomUUID().slice(0, 6)}`);

@@ -271,111 +271,122 @@ export class EventsService {
 
   /** Screen 5.10. People who joined hear about time and place changes. */
   async update(user: User, id: string, input: EventUpdate): Promise<EventDetailDto> {
-    let chatLinkBefore: { value: string | null } | null = null;
     await this.checkRefs(input);
     await this.checkOwnership(user, input);
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`;
-      const event = await this.managedEvent(tx, id, user);
-      if (!['draft', 'open', 'confirmed'].includes(event.status)) {
-        throw new ConflictException({ code: 'event_not_editable' });
-      }
-      if (input.privatePlace && event.seriesId) {
-        throw new ConflictException({ code: 'private_place_no_repeat' });
-      }
-      this.paid.assertEditable(event, input);
-      // Stays hidden until people are in, whatever the host sends.
-      const private_ = !!input.privatePlace || (event.venueId === null && !input.venueId);
-
-      const startsAt = input.startsAt ? toMinute(new Date(input.startsAt)) : event.startsAt;
-      const duration =
-        input.durationMinutes ?? (event.endsAt.getTime() - event.startsAt.getTime()) / 60_000;
-      const endsAt = new Date(startsAt.getTime() + duration * 60_000);
-      const minSpots = input.minSpots ?? event.minSpots;
-      const maxSpots = input.maxSpots ?? event.maxSpots;
-      if (minSpots > maxSpots) throw new BadRequestException({ code: 'min_over_max' });
-      if (maxSpots < event.committedCount) {
-        throw new ConflictException({ code: 'max_below_taken', taken: event.committedCount });
-      }
-      // Only a new start needs the lead time: the form sends the start with every
-      // save, and a host fixing the details just before (or during) the event
-      // must not be told to move it (B029).
-      if (
-        event.status !== 'draft' &&
-        startsAt.getTime() !== event.startsAt.getTime() &&
-        startsAt.getTime() < Date.now() + MIN_LEAD_MS
-      ) {
-        throw new BadRequestException({ code: 'starts_too_soon' });
-      }
-
-      await tx.event.update({
-        where: { id },
-        data: {
-          title: input.title,
-          description: input.description,
-          venueId: input.privatePlace ? null : input.venueId,
-          locationReveal: private_ ? 'after_approval' : input.locationReveal,
-          visibility: input.visibility,
-          startsAt,
-          endsAt,
-          minSpots,
-          maxSpots,
-          communityId: input.communityId,
-          coverMediaId: input.coverMediaId,
-          guestsCanInvite: input.guestsCanInvite,
-          ...(input.chatLink !== undefined && {
-            chatLink: input.chatLink,
-            chatLinkSetByUserId: chatLinkSetter(event, input.chatLink, user.id),
-          }),
-          ...(event.status === 'draft' &&
-            (input.priceCents !== undefined ||
-              input.goNoGoHoursBefore !== undefined ||
-              input.refundPolicy !== undefined ||
-              event.allInPriceCents > 0) &&
-            this.paid.fields(
-              { ...input, repeat: event.seriesId ? 'weekly' : 'none' },
-              startsAt,
-              event,
-            )),
-          ...(input.tagIds && {
-            tags: { deleteMany: {}, create: input.tagIds.map((tagId) => ({ tagId })) },
-          }),
-        },
-      });
-
-      if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
-      else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
-      if (input.tagIds?.length) await this.applyQuietCategories(tx, id, input.tagIds);
-
-      if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
-      if (event.status === 'draft') return;
-      const changed: ('time' | 'venue')[] = [];
-      if (
-        startsAt.getTime() !== event.startsAt.getTime() ||
-        endsAt.getTime() !== event.endsAt.getTime()
-      ) {
-        changed.push('time');
-        await this.jobs.scheduleEventJobs(tx, { id, startsAt, endsAt });
-      }
-      if (input.privatePlace || (input.venueId && input.venueId !== event.venueId)) {
-        changed.push('venue');
-      }
-      if (changed.length && event.committedCount > 0) {
-        await this.outbox.add(
-          tx,
-          'notifications.event_changed',
-          { type: 'event', id },
-          {
-            eventId: id,
-            changed,
-          },
-        );
-      }
-    });
-    // Assigned inside the transaction callback, which TypeScript does not follow.
-    const prev = chatLinkBefore as { value: string | null } | null;
+    const prev = await this.prisma.$transaction((tx) => this.applyUpdate(tx, user, id, input));
     if (prev) this.auditChatLink(user.id, id, prev.value, input.chatLink ?? null);
     return this.detailById(id, user);
+  }
+
+  /**
+   * One event's edit inside the caller's transaction: update() for a single
+   * event, updateSeries() for every upcoming date together. Returns the chat link
+   * as it was when the edit sets one, for the audit line.
+   */
+  private async applyUpdate(
+    tx: Tx,
+    user: User,
+    id: string,
+    input: EventUpdate,
+  ): Promise<{ value: string | null } | null> {
+    let chatLinkBefore: { value: string | null } | null = null;
+    await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`;
+    const event = await this.managedEvent(tx, id, user);
+    if (!['draft', 'open', 'confirmed'].includes(event.status)) {
+      throw new ConflictException({ code: 'event_not_editable' });
+    }
+    if (input.privatePlace && event.seriesId) {
+      throw new ConflictException({ code: 'private_place_no_repeat' });
+    }
+    this.paid.assertEditable(event, input);
+    // Stays hidden until people are in, whatever the host sends.
+    const private_ = !!input.privatePlace || (event.venueId === null && !input.venueId);
+
+    const startsAt = input.startsAt ? toMinute(new Date(input.startsAt)) : event.startsAt;
+    const duration =
+      input.durationMinutes ?? (event.endsAt.getTime() - event.startsAt.getTime()) / 60_000;
+    const endsAt = new Date(startsAt.getTime() + duration * 60_000);
+    const minSpots = input.minSpots ?? event.minSpots;
+    const maxSpots = input.maxSpots ?? event.maxSpots;
+    if (minSpots > maxSpots) throw new BadRequestException({ code: 'min_over_max' });
+    if (maxSpots < event.committedCount) {
+      throw new ConflictException({ code: 'max_below_taken', taken: event.committedCount });
+    }
+    // Only a new start needs the lead time: the form sends the start with every
+    // save, and a host fixing the details just before (or during) the event
+    // must not be told to move it (B029).
+    if (
+      event.status !== 'draft' &&
+      startsAt.getTime() !== event.startsAt.getTime() &&
+      startsAt.getTime() < Date.now() + MIN_LEAD_MS
+    ) {
+      throw new BadRequestException({ code: 'starts_too_soon' });
+    }
+
+    await tx.event.update({
+      where: { id },
+      data: {
+        title: input.title,
+        description: input.description,
+        venueId: input.privatePlace ? null : input.venueId,
+        locationReveal: private_ ? 'after_approval' : input.locationReveal,
+        visibility: input.visibility,
+        startsAt,
+        endsAt,
+        minSpots,
+        maxSpots,
+        communityId: input.communityId,
+        coverMediaId: input.coverMediaId,
+        guestsCanInvite: input.guestsCanInvite,
+        ...(input.chatLink !== undefined && {
+          chatLink: input.chatLink,
+          chatLinkSetByUserId: chatLinkSetter(event, input.chatLink, user.id),
+        }),
+        ...(event.status === 'draft' &&
+          (input.priceCents !== undefined ||
+            input.goNoGoHoursBefore !== undefined ||
+            input.refundPolicy !== undefined ||
+            event.allInPriceCents > 0) &&
+          this.paid.fields(
+            { ...input, repeat: event.seriesId ? 'weekly' : 'none' },
+            startsAt,
+            event,
+          )),
+        ...(input.tagIds && {
+          tags: { deleteMany: {}, create: input.tagIds.map((tagId) => ({ tagId })) },
+        }),
+      },
+    });
+
+    if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
+    else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
+    if (input.tagIds?.length) await this.applyQuietCategories(tx, id, input.tagIds);
+
+    if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
+    if (event.status === 'draft') return chatLinkBefore;
+    const changed: ('time' | 'venue')[] = [];
+    if (
+      startsAt.getTime() !== event.startsAt.getTime() ||
+      endsAt.getTime() !== event.endsAt.getTime()
+    ) {
+      changed.push('time');
+      await this.jobs.scheduleEventJobs(tx, { id, startsAt, endsAt });
+    }
+    if (input.privatePlace || (input.venueId && input.venueId !== event.venueId)) {
+      changed.push('venue');
+    }
+    if (changed.length && event.committedCount > 0) {
+      await this.outbox.add(
+        tx,
+        'notifications.event_changed',
+        { type: 'event', id },
+        {
+          eventId: id,
+          changed,
+        },
+      );
+    }
+    return chatLinkBefore;
   }
 
   /**
@@ -895,14 +906,35 @@ export class EventsService {
   /**
    * Screen 5.12. Applies the change to the series template (so future dates get
    * it) and to every upcoming date already created, through the normal edit path,
-   * so people who joined hear about time and place changes.
+   * so people who joined hear about time and place changes. All in one
+   * transaction: if any date refuses the change (more people in than the new
+   * maximum, say), nothing is changed, the template included (B030). The series
+   * row is locked first, as the materializer does, then each date in start order.
    */
   async updateSeries(user: User, seriesId: string, input: SeriesUpdate): Promise<SeriesDto> {
-    const series = await this.prisma.eventSeries.findUnique({ where: { id: seriesId } });
-    if (!series || series.hostUserId !== user.id) {
+    const found = await this.prisma.eventSeries.findUnique({ where: { id: seriesId } });
+    if (!found || found.hostUserId !== user.id) {
       throw new NotFoundException({ code: 'series_not_found' });
     }
     await this.checkRefs(input);
+    await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${seriesId}::uuid FOR UPDATE`;
+        const series = await tx.eventSeries.findUniqueOrThrow({ where: { id: seriesId } });
+        await this.applySeriesUpdate(tx, user, series, input);
+      },
+      { timeout: 30_000 },
+    );
+    return this.series(user, seriesId);
+  }
+
+  private async applySeriesUpdate(
+    tx: Tx,
+    user: User,
+    series: Prisma.EventSeriesGetPayload<object>,
+    input: SeriesUpdate,
+  ) {
+    const seriesId = series.id;
     const template = series.template as unknown as SeriesTemplate;
     const next: SeriesTemplate = {
       ...template,
@@ -918,7 +950,7 @@ export class EventsService {
     };
     if (next.minSpots > next.maxSpots) throw new BadRequestException({ code: 'min_over_max' });
 
-    const upcoming = await this.prisma.event.findMany({
+    const upcoming = await tx.event.findMany({
       where: { seriesId, status: { in: ['open', 'confirmed'] }, startsAt: { gt: new Date() } },
       orderBy: { startsAt: 'asc' },
     });
@@ -929,7 +961,7 @@ export class EventsService {
         const w = wallTimeIn(e.startsAt, e.timezone);
         startsAt = zonedTimeToUtc({ ...w, hour: h, minute: m }, e.timezone).toISOString();
       }
-      await this.update(user, e.id, {
+      await this.applyUpdate(tx, user, e.id, {
         title: input.title,
         description: input.description,
         venueId: input.venueId,
@@ -947,7 +979,7 @@ export class EventsService {
       const w = wallTimeIn(series.materializedUntil, series.timezone);
       materializedUntil = zonedTimeToUtc({ ...w, hour: h, minute: m }, series.timezone);
     }
-    await this.prisma.eventSeries.update({
+    await tx.eventSeries.update({
       where: { id: seriesId },
       data: {
         template: next as unknown as Prisma.InputJsonValue,
@@ -955,6 +987,5 @@ export class EventsService {
         materializedUntil,
       },
     });
-    return this.series(user, seriesId);
   }
 }
