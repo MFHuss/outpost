@@ -85,6 +85,15 @@ run "apply_role_is_scoped" {
     error_message = "Creating roles or granting them permissions must require the boundary."
   }
 
+  # B093: the boundary caps what the task roles can be granted, so it must
+  # allow s3:ListBucket on the media buckets as well.
+  assert {
+    condition = anytrue([
+      for s in jsondecode(local.boundary_policy).Statement : contains(flatten([s.Action]), "s3:ListBucket") && s.Effect == "Allow"
+    ])
+    error_message = "The boundary must allow s3:ListBucket on the media bucket."
+  }
+
   assert {
     condition = alltrue([
       for a in ["iam:CreateUser", "iam:CreateAccessKey", "iam:CreateOpenIDConnectProvider", "iam:CreatePolicyVersion", "cloudtrail:StopLogging"] :

@@ -16,6 +16,7 @@ import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { emailHash } from './email-hash.js';
+import { recordRemovedIdentity } from './removed-identity.js';
 
 /**
  * Every column that can hold a user id, and what account deletion does with it
@@ -300,12 +301,22 @@ export class AccountService {
       await tx.pushToken.deleteMany({ where: { userId: user.id } });
       await tx.userSettings.deleteMany({ where: { userId: user.id } });
       await tx.notification.deleteMany({ where: { userId: user.id } });
+      // Other people's inbox rows that name the person ("Sam saved you") go too:
+      // they would keep showing the name after the profile is gone (B109).
+      const profile = await tx.profile.findUnique({ where: { userId: user.id } });
+      if (profile) {
+        await tx.notification.deleteMany({
+          where: { payload: { path: ['personUsername'], equals: profile.username } },
+        });
+      }
       await tx.notificationDelivery.deleteMany({ where: { userId: user.id } });
       await tx.userRole.deleteMany({ where: { userId: user.id } });
       await tx.profile.deleteMany({ where: { userId: user.id } });
       // Photo rows go now; the files and their CDN copies follow in the worker (T06).
       await this.mediaPurge.purge(tx, { ownerId: user.id });
 
+      // A token from before now can't recreate the account (B009).
+      await recordRemovedIdentity(tx, user.cognitoSub, now);
       await tx.user.update({
         where: { id: user.id },
         data: {

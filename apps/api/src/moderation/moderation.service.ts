@@ -23,6 +23,7 @@ import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { MediaUrls } from '../media/media.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { personSelect, toPerson } from '../social/person.js';
+import { emailHash } from '../identity/email-hash.js';
 
 /** Hate and safety reports first (data-model.md, moderation). */
 export function priorityFor(reason: ReportReason): number {
@@ -126,8 +127,8 @@ export class ModerationService {
       case 'event': {
         const e = await this.prisma.event.findUnique({ where: { id } });
         return {
-          label: e?.title ?? 'Deleted event',
-          status: e?.status ?? 'deleted',
+          label: e ? `${e.title}${e.seriesId ? ' (repeating)' : ''}` : 'Deleted event',
+          status: e?.removedAt ? 'removed' : (e?.status ?? 'deleted'),
           link: e ? `/e/${e.slug}` : null,
           // Moderators only (this view): a report may be about the group chat link.
           chatLink: e?.chatLink ?? null,
@@ -242,6 +243,11 @@ export class ModerationService {
     const report = await this.prisma.report.findUnique({ where: { id: reportId } });
     if (!report) throw new NotFoundException({ code: 'report_not_found' });
     const { targetType, targetId } = report;
+    // Nobody rules on a report about themselves or their own content: another
+    // moderator does (B083).
+    if ((await this.ownerOf(targetType, targetId)) === actor.id) {
+      throw new ForbiddenException({ code: 'cannot_act_on_own_report' });
+    }
     await this.prisma.$transaction(async (tx) => {
       switch (input.action) {
         case 'dismiss':
@@ -291,54 +297,101 @@ export class ModerationService {
    * (T06, WRK-1), unless another event that is still on (a series shares one
    * cover) uses the same photo.
    */
-  private async purgeCover(tx: Tx, mediaId: string | null, except: { eventId?: string }) {
+  private async purgeCover(tx: Tx, mediaId: string | null, except: { eventIds?: string[] }) {
     if (!mediaId) return;
     const inUse = await tx.event.count({
       where: {
         coverMediaId: mediaId,
-        id: { not: except.eventId },
+        id: { notIn: except.eventIds ?? [] },
         status: { in: ['draft', 'open', 'confirmed'] },
       },
     });
     if (!inUse) await this.mediaPurge.purge(tx, { id: mediaId });
   }
 
+  /**
+   * Removing an event takes it down whatever its status (B034, ADR 0056): it is
+   * marked removed, which hides it from everyone but staff, and its text stays in
+   * the row as the evidence. An event still to come is cancelled as well. The dates
+   * of a series are copies of one template, so the whole series goes: every date
+   * is removed, the ones to come are cancelled, and the series makes no more
+   * (B035).
+   */
+  private async removeEvent(tx: Tx, id: string) {
+    const target = await tx.event.findUnique({ where: { id }, select: { seriesId: true } });
+    if (!target) return;
+    const { seriesId } = target;
+    const siblings = async () =>
+      seriesId
+        ? (await tx.event.findMany({ where: { seriesId }, select: { id: true } })).map((e) => e.id)
+        : [id];
+    // The row locks every payment result is recorded under, before reading a status:
+    // events first (by id), then the series row, the order publishing takes.
+    const locked = await lockEvents(tx, await siblings());
+    if (seriesId) {
+      await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${seriesId}::uuid FOR UPDATE`;
+      // A date the worker created before the series lock was taken. Newer ids sort
+      // after the ones already locked, so the lock order still holds.
+      const late = (await siblings()).filter((e) => !locked.has(e));
+      for (const [k, v] of await lockEvents(tx, late)) locked.set(k, v);
+      const series = await tx.eventSeries.findUniqueOrThrow({ where: { id: seriesId } });
+      const now = new Date();
+      await tx.eventSeries.update({
+        where: { id: seriesId },
+        data: {
+          // Ended, not only paused: a host resuming it makes no new dates.
+          pausedAt: series.pausedAt ?? now,
+          activeUntil: now,
+          // The cover is purged below; a later copy must not point at it.
+          template: {
+            ...(series.template as Record<string, unknown>),
+            coverMediaId: null,
+          } as Prisma.InputJsonValue,
+        },
+      });
+    }
+
+    const removedAt = new Date();
+    const ids = [...locked.keys()];
+    const covers = new Set<string>();
+    for (const eventId of ids) {
+      const e = await tx.event.findUniqueOrThrow({ where: { id: eventId } });
+      if (e.coverMediaId) covers.add(e.coverMediaId);
+      // The chat link goes whatever the status, past events included (ADR 0047).
+      const removed = { removedAt, chatLink: null, chatLinkSetByUserId: null };
+      // Any status, so a past date's stored title goes too (ADR 0049).
+      await this.vendorBookings.onEventEnded(tx, eventId, 'removed_by_staff');
+      if (!['open', 'confirmed', 'draft'].includes(locked.get(eventId)!)) {
+        await tx.event.update({ where: { id: eventId }, data: removed });
+        continue;
+      }
+      // Holds released, charges dealt with, as when the host cancels.
+      if (e.status !== 'draft') await this.paid.onCancelled(tx, e);
+      await tx.event.update({
+        where: { id: eventId },
+        data: {
+          ...removed,
+          status: 'cancelled_by_host',
+          cancelledAt: removedAt,
+          cancelReason: 'Removed by Outpost for breaking the community guidelines.',
+        },
+      });
+      // A private address goes with the event, as when the host cancels (ADR 0023).
+      await tx.eventPrivatePlace.deleteMany({ where: { eventId } });
+      await this.jobs.cancelEventJobs(tx, eventId);
+      await this.outbox.add(
+        tx,
+        'notifications.event_cancelled',
+        { type: 'event', id: eventId },
+        { eventId },
+      );
+    }
+    for (const cover of covers) await this.purgeCover(tx, cover, { eventIds: ids });
+  }
+
   private async removeContent(tx: Tx, type: ReportTarget, id: string, reason: string) {
     if (type === 'event') {
-      // The row lock every payment result is recorded under, before reading the status.
-      await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`;
-      const e = await tx.event.findUnique({ where: { id } });
-      await this.purgeCover(tx, e?.coverMediaId ?? null, { eventId: id });
-      // The chat link goes whatever the status, past events included (ADR 0047).
-      if (e?.chatLink) {
-        await tx.event.update({
-          where: { id },
-          data: { chatLink: null, chatLinkSetByUserId: null },
-        });
-      }
-      // Any status, so a past event's stored title goes too (ADR 0049).
-      if (e) await this.vendorBookings.onEventEnded(tx, id, 'removed_by_staff');
-      if (e && ['open', 'confirmed', 'draft'].includes(e.status)) {
-        // Holds released, charges dealt with, as when the host cancels.
-        if (e.status !== 'draft') await this.paid.onCancelled(tx, e);
-        await tx.event.update({
-          where: { id },
-          data: {
-            status: 'cancelled_by_host',
-            cancelledAt: new Date(),
-            cancelReason: 'Removed by Outpost for breaking the community guidelines.',
-          },
-        });
-        // A private address goes with the event, as when the host cancels (ADR 0023).
-        await tx.eventPrivatePlace.deleteMany({ where: { eventId: id } });
-        await this.jobs.cancelEventJobs(tx, id);
-        await this.outbox.add(
-          tx,
-          'notifications.event_cancelled',
-          { type: 'event', id },
-          { eventId: id },
-        );
-      }
+      await this.removeEvent(tx, id);
     } else if (type === 'community') {
       const c = await tx.community.update({ where: { id }, data: { status: 'suspended' } });
       await this.purgeCover(tx, c.coverMediaId, {});
@@ -452,7 +505,17 @@ export class ModerationService {
       await tx.community.update({ where: { id }, data: { status: 'active' } });
     else if (type === 'announcement')
       await tx.communityAnnouncement.update({ where: { id }, data: { deletedAt: null } });
-    // A cancelled event stays cancelled: people were told it's off.
+    else if (type === 'event') {
+      // Shown again, with the dates removed alongside it. A cancelled event stays
+      // cancelled (people were told it's off), and an ended series stays ended.
+      const e = await tx.event.findUnique({ where: { id } });
+      if (e?.removedAt) {
+        await tx.event.updateMany({
+          where: e.seriesId ? { seriesId: e.seriesId, removedAt: e.removedAt } : { id },
+          data: { removedAt: null },
+        });
+      }
+    }
   }
 
   /** User lookup by email or username. Every lookup is audited (data-model.md, audit_log). */
@@ -473,7 +536,13 @@ export class ModerationService {
         action: 'admin.user_lookup',
         subjectType: 'query',
         subjectId: actor.id,
-        metadata: { q, results: users.length },
+        // Who was found, not what was typed: an email in the append-only log would
+        // outlive the account's deletion (B111). A hash still answers "was this
+        // address looked up?".
+        metadata:
+          q.includes('@') && !q.startsWith('@')
+            ? { kind: 'email', emailHash: emailHash(q), matched: users.map((u) => u.id) }
+            : { kind: 'username', q, matched: users.map((u) => u.id) },
       },
     });
     return Promise.all(

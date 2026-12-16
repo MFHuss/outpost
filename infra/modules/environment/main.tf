@@ -141,6 +141,8 @@ module "waf" {
   name               = "${local.name}-api"
   resource_arn       = module.alb.arn
   log_retention_days = var.log_retention_days
+
+  rate_limit_per_5_minutes = var.waf_rate_limit_per_5_minutes
 }
 
 # ---------------------------------------------------------------------------
@@ -161,6 +163,7 @@ module "rds" {
   backup_retention_days        = var.db_backup_retention_days
   deletion_protection          = var.deletion_protection
   skip_final_snapshot          = var.db_skip_final_snapshot
+  log_retention_days           = var.log_retention_days
   performance_insights_enabled = var.db_performance_insights_enabled
 }
 
@@ -377,6 +380,16 @@ data "aws_iam_policy_document" "api" {
     resources = [module.media.uploads_objects_arn]
   }
 
+  # Without s3:ListBucket, S3 answers HEAD and GET for a key that does not
+  # exist with 403, not 404, so "upload missing" would surface as an error.
+  # No s3:prefix condition: HEAD and GET requests do not carry that key.
+  # https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html
+  statement {
+    sid       = "MediaBucketList"
+    actions   = ["s3:ListBucket"]
+    resources = [module.media.bucket_arn]
+  }
+
   # Private identity interests and private places. The encryption context
   # condition keeps this grant from being used for anything else.
   statement {
@@ -453,8 +466,15 @@ data "aws_iam_policy_document" "worker" {
   # delete the upload afterwards or when it is rejected or abandoned.
   statement {
     sid       = "MediaUploads"
-    actions   = ["s3:GetObject", "s3:DeleteObject"]
+    actions   = ["s3:GetObject", "s3:GetObjectVersion", "s3:DeleteObject"]
     resources = [module.media.uploads_objects_arn]
+  }
+
+  # ListBucket makes a missing upload a 404 (NoSuchKey) instead of a 403.
+  statement {
+    sid       = "MediaBucketList"
+    actions   = ["s3:ListBucket"]
+    resources = [module.media.bucket_arn]
   }
 
   # DeleteObject: photos leave the public prefix on account deletion and
