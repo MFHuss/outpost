@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { singleLine } from './text.js';
+import { singleLine, text } from './text.js';
 import { chatLinkField, chatLinkValue } from './chat-links.js';
 
 export const EVENT_TITLE_MAX = 80;
@@ -27,13 +27,11 @@ export const PRIVATE_AREA_MAX = 80;
  * about 1 km and shows only that publicly. `address` is stored encrypted.
  */
 export const privatePlaceSchema = z.object({
-  address: z
-    .string()
+  address: text()
     .trim()
     .min(5, 'errors.event.privateAddress')
     .max(PRIVATE_ADDRESS_MAX, 'errors.event.privateAddress'),
-  areaName: z
-    .string()
+  areaName: text()
     .trim()
     .min(2, 'errors.event.privateArea')
     .max(PRIVATE_AREA_MAX, 'errors.event.privateArea'),
@@ -49,7 +47,7 @@ const eventFields = {
     .trim()
     .min(3, 'errors.event.titleShort')
     .max(EVENT_TITLE_MAX, 'errors.event.titleLong'),
-  description: z.string().trim().max(EVENT_DESCRIPTION_MAX, 'errors.event.descriptionLong'),
+  description: text().trim().max(EVENT_DESCRIPTION_MAX, 'errors.event.descriptionLong'),
   venueId: z.uuid('errors.event.venueRequired'),
   /** ISO 8601 with an offset, e.g. 2026-10-08T18:30:00-06:00. */
   startsAt: z.iso.datetime({ offset: true, message: 'errors.event.startsAt' }),
@@ -151,7 +149,7 @@ export type EventChatLinkInput = z.infer<typeof eventChatLinkSchema>;
 const cents = z.number().int().min(0).max(10_000_000);
 
 export const cancelEventSchema = z.object({
-  reason: z.string().trim().max(500).optional(),
+  reason: text().trim().max(500).optional(),
   /**
    * Paid events, the event's host (screen 5.11): the refunds the sheet showed (people refunded
    * and the amount). When cancelling now would refund something else the cancel is refused
@@ -176,7 +174,7 @@ export type LeaveEventInput = z.infer<typeof leaveEventSchema>;
 
 /** Screen 4.4. */
 export const joinEventSchema = z.object({
-  note: z.string().trim().max(280, 'errors.join.noteLong').optional(),
+  note: text().trim().max(280, 'errors.join.noteLong').optional(),
   /** Needed for invite-link events. */
   invite: z.string().max(64).optional(),
   /** Paid events: the saved card to use (screen 4.2). Omitted: the default card. */
@@ -196,8 +194,8 @@ export type JoinEventInput = z.infer<typeof joinEventSchema>;
 export const exploreQuerySchema = z.object({
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
-  tag: z.string().max(60).optional(),
-  q: z.string().trim().max(100).optional(),
+  tag: text().max(60).optional(),
+  q: text().trim().max(100).optional(),
   lat: z.coerce.number().min(-90).max(90).optional(),
   lng: z.coerce.number().min(-180).max(180).optional(),
   radiusKm: z.coerce.number().min(1).max(100).default(15),
