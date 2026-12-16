@@ -76,6 +76,12 @@ describe('request log level and probes (SOC-APP-08, SOC-APP-12)', () => {
     expect(requestLogLevel({}, { statusCode: 200 })).toBe('info');
   });
 
+  it('logs a 503 from a feature that is off on purpose as warn, but only that', () => {
+    expect(requestLogLevel({}, { statusCode: 503, locals: { featureOff: true } })).toBe('warn');
+    expect(requestLogLevel({}, { statusCode: 503, locals: {} })).toBe('error');
+    expect(requestLogLevel({}, { statusCode: 500, locals: { featureOff: true } })).toBe('error');
+  });
+
   it('does not log the load balancer probes', () => {
     expect(isProbe('/health')).toBe(true);
     expect(isProbe('/health/ready')).toBe(true);

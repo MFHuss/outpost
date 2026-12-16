@@ -32,7 +32,8 @@ services:
       timeout: 5s
       retries: 20
 
-  # One-off: creates the bucket. Anonymous read of public/ comes from the S3 config above.
+  # One-off: creates the buckets. Anonymous read of outpost-media/public/ comes from the
+  # S3 config above; outpost-exports (copies of people's data) has no anonymous access.
   storage-init:
     image: chrislusf/seaweedfs:4.57
     depends_on:
@@ -41,7 +42,7 @@ services:
     restart: 'no'
     entrypoint: ['/bin/sh', '-c']
     command:
-      - echo 's3.bucket.create -name outpost-media' | weed shell -master=storage:9333
+      - echo 's3.bucket.create -name outpost-media' | weed shell -master=storage:9333 && echo 's3.bucket.create -name outpost-exports' | weed shell -master=storage:9333
 
 volumes:
   db-data:

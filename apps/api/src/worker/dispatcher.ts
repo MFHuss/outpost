@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ExportBuilder } from '../data-rights/export-builder.js';
 import { SeriesMaterializer } from '../events/series-materializer.js';
 import { MediaModeration } from '../media/moderation.js';
 import { MediaPurger } from '../media/purge.js';
@@ -64,6 +65,7 @@ export class Dispatcher {
     webhooks: WebhookProcessor,
     payments: PaymentsWorker,
     paymentNotices: PaymentNotices,
+    exportBuilder: ExportBuilder,
     vendors: VendorsWorker,
   ) {
     this.handlers = {
@@ -85,6 +87,9 @@ export class Dispatcher {
       'platform.series_materialize': ({ seriesId }) => series.materialize(seriesId),
       'platform.media_moderate': ({ mediaId }) => media.moderate(mediaId),
       'platform.media_purge': ({ media: items }) => purger.purge(items),
+      'platform.data_export_build': ({ exportId }) => exportBuilder.build(exportId),
+      'platform.data_export_purge': ({ exportIds }) => exportBuilder.purge(exportIds),
+      'notifications.data_export_ready': ({ exportId }) => notifier.dataExportReady(exportId),
       'identity.user_deleted': (payload) => identity.remove('deleted', payload),
       'notifications.person_saved': ({ saverId, savedId, friends }) =>
         notifier.personSaved(saverId, savedId, friends),
