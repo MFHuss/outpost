@@ -712,16 +712,35 @@ export class EventsService {
     if (query.lat !== undefined && query.lng !== undefined) {
       const point = Prisma.sql`ST_SetSRID(ST_MakePoint(${query.lng}, ${query.lat}), 4326)::geography`;
       const meters = query.radiusKm * 1000;
-      const [venues, areas] = await Promise.all([
+      const [venues, roundedVenues, areas] = await Promise.all([
         this.prisma.$queryRaw<{ id: string }[]>`
           SELECT id FROM venues WHERE ST_DWithin(location, ${point}, ${meters})`,
+        // An event that hides its venue matches on the venue point rounded the way a
+        // private area is (two decimals, ADR 0023), so moving the search circle about
+        // can't find the venue. Rounding moves a point well under 1 km, so the wider
+        // first test only narrows the rows for the index.
+        this.prisma.$queryRaw<{ id: string }[]>`
+          SELECT id FROM venues
+          WHERE ST_DWithin(location, ${point}, ${meters + 1000})
+            AND ST_DWithin(
+              ST_SetSRID(ST_MakePoint(
+                round(ST_X(location::geometry)::numeric, 2)::float8,
+                round(ST_Y(location::geometry)::numeric, 2)::float8), 4326)::geography,
+              ${point}, ${meters})`,
         // Private places match on their rounded area point, never the exact address.
         this.prisma.$queryRaw<{ id: string }[]>`
           SELECT event_id AS id FROM event_private_places
           WHERE ST_DWithin(ST_SetSRID(ST_MakePoint(area_lng, area_lat), 4326)::geography, ${point}, ${meters})`,
       ]);
       near = {
-        OR: [{ venueId: { in: venues.map((r) => r.id) } }, { id: { in: areas.map((r) => r.id) } }],
+        OR: [
+          { locationReveal: 'public', venueId: { in: venues.map((r) => r.id) } },
+          {
+            locationReveal: { not: 'public' },
+            venueId: { in: roundedVenues.map((r) => r.id) },
+          },
+          { id: { in: areas.map((r) => r.id) } },
+        ],
       };
     }
 

@@ -271,4 +271,41 @@ describe('Events core (e2e)', () => {
     });
     expect(personal.every((d) => d.communityId === null)).toBe(true);
   });
+
+  // -------------------------------------------------------------------------
+  // Hidden venues in near-me search
+  // -------------------------------------------------------------------------
+
+  it('matches a hidden venue in near-me search only on its rounded point', async () => {
+    const host = await person('Noor');
+    // Rounds to 51.05, -114.07: about 540 m north-west of the venue.
+    const hall = await venueAt(51.04621, -114.06512);
+    const tag = randomUUID().slice(0, 8);
+    const hidden = await published(host.auth, {
+      venueId: hall,
+      title: `Quiet hall ${tag}`,
+      visibility: 'approval',
+      locationReveal: 'after_approval',
+    });
+    const open = await published(host.auth, { venueId: hall, title: `Open hall ${tag}` });
+    const near = async (lat: number, lng: number) => {
+      const { body } = await request(server())
+        .get('/v1/explore')
+        .query({ q: tag, lat, lng, radiusKm: 1 })
+        .expect(200);
+      return (body.items as { id: string; location: unknown; placeName: unknown }[]).map(
+        (i) => i.id,
+      );
+    };
+
+    // 800 m south-east of the venue: inside 1 km of it, about 1.3 km from the rounded point.
+    const southEast = await near(51.04064, -114.05792);
+    expect(southEast).toContain(open.id);
+    expect(southEast).not.toContain(hidden.id);
+    // On the rounded point the hidden event is found, still without a place.
+    expect(await near(51.05, -114.07)).toContain(hidden.id);
+    const { body } = await request(server()).get('/v1/explore').query({ q: tag }).expect(200);
+    const card = body.items.find((i: { id: string }) => i.id === hidden.id);
+    expect(card).toMatchObject({ placeName: null, location: null });
+  });
 });
