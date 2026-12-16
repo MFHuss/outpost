@@ -241,7 +241,8 @@ describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
       .get(`/v1/events/${event.id}/payment/cancel-impact`)
       .set(hostP.auth)
       .expect(200);
-    expect(impact.refundCents).toBe(ALL_IN); // Ivy's; nothing for Hal's fee
+    // Ivy's, and Hal's first price waiting for a refill (C004); nothing for Hal's fee.
+    expect(impact.refundCents).toBe(ALL_IN + PRICE);
     await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
     await h.relay();
 
