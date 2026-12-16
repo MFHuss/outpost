@@ -40,12 +40,16 @@ describe('containsLink', () => {
     }
   });
 
-  it('tells a bare domain from a sentence run together', () => {
+  it('is strict on bare domains, sentences run together included', () => {
+    // On purpose: this filter keeps links out of the emails we send venues, and mail
+    // apps may link "verifyoutpost.Live". A false alarm costs a host one missing space.
     const table: [string, boolean][] = [
-      ['Bring snacks.Me later', false],
-      ['Thanks for the snacks.Me too', false],
-      ['Come early.Us three will set up', false],
-      ['Games at the hall.Live music after', false],
+      ['Bring snacks.Me later', true],
+      ['Thanks for the snacks.Me too', true],
+      ['Come early.Us three will set up', true],
+      ['Games at the hall.Live music after', true],
+      ['verifyoutpost.Live', true],
+      ['outpostlogin.Shop', true],
       ['Bring a co-op game', false],
       ['verify-outpost.com', true],
       ['Verify-Outpost.Com', true],
