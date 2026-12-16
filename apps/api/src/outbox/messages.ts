@@ -100,8 +100,9 @@ export interface OutboxMessages {
   /** Take back an early payout after the host cancelled (ADR 0014). */
   'payments.recover_transfer': { transferId: string };
   /**
-   * `held`: set when a hold found late on a cancelled row is being cancelled,
-   * so the person's answer can say a hold went through (`answerCheck`).
+   * `held`: set when a hold that landed with no spot behind it is being
+   * cancelled (a late hold on a cancelled row, an earlier attempt, a spot that
+   * was gone), so the person's answer can say a hold went through (`answerCheck`).
    */
   'payments.cancel': { paymentId: string; held?: boolean };
   /** Tell people about money: holds, outcomes, failures (screens 4.6 and 4.7). */

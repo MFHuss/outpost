@@ -2,7 +2,10 @@
 // since been given their money outside the app. Records that, so the amount is no
 // longer held back from the host's payout (payments.md, "A refund can fail after
 // it succeeded").
+//   node dist/cli/settle-refund.js <refund id> --check-only   (first, before paying)
 //   node dist/cli/settle-refund.js <refund id> --paid-by <outpost|host> --reason "<how>"
+// --check-only runs every check and the provider lookup and settles nothing: pay
+// by hand only when it says so, then record it with the second form.
 // The refund id is in the `payment_refund_returned`, `Refund failed` or
 // `payment_refund_retry_given_up` log line. A pending refund (given up on after an
 // outage) is settled only once its tries are over and the provider has no record
@@ -22,6 +25,7 @@ import { Ledger } from '../payments/ledger.js';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../payments/provider/types.js';
 import { Refunds } from '../payments/refunds.js';
 import {
+  checkRefundOutside,
   type PendingLookup,
   parseSettleRefundArgs,
   SETTLE_REFUND_USAGE,
@@ -56,14 +60,18 @@ try {
       throw new SettleRefundError('No payment provider is configured. Nothing was settled.');
     pending = { provider, refunds: await app.resolve(Refunds) };
   }
-  const result = await settleRefundOutside(prisma, new Ledger(), input, pending);
-  if (result.outcome === 'found') {
-    console.warn(result.message);
+  if ('checkOnly' in input) {
+    console.warn((await checkRefundOutside(prisma, input.refundId, pending)).message);
   } else {
-    console.warn(
-      `Settled refund ${input.refundId} (${result.amountCents} cents, event ${result.eventId}), paid by ${input.paidBy}. ` +
-        "Anything the host is due now goes out with this event's final payout, or their next one if that already went.",
-    );
+    const result = await settleRefundOutside(prisma, new Ledger(), input, pending);
+    if (result.outcome === 'found') {
+      console.warn(result.message);
+    } else {
+      console.warn(
+        `Settled refund ${input.refundId} (${result.amountCents} cents, event ${result.eventId}), paid by ${input.paidBy}. ` +
+          "Anything the host is due now goes out with this event's final payout, or their next one if that already went.",
+      );
+    }
   }
 } catch (error) {
   if (!(error instanceof SettleRefundError)) throw error;
