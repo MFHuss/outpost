@@ -6,13 +6,7 @@ import * as AuthSession from 'expo-auth-session';
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import type { QueryClient } from '@tanstack/react-query';
-import {
-  cognitoDiscovery,
-  logoutUrl,
-  SCOPES,
-  SIGN_OUT_URI,
-  type IdentityProvider,
-} from './cognito';
+import { cognitoDiscovery, SCOPES, SIGN_OUT_URI, type IdentityProvider } from './cognito';
 import { config } from './config';
 import { logWarning } from './log';
 import {
@@ -30,6 +24,8 @@ import {
   logoutDone,
   logoutOwed,
   saveSession,
+  webLogoutDone,
+  webLogoutOwed,
 } from './session';
 
 export type SignInResult = { ok: true } | { ok: false; reason: 'cancelled' | 'failed' };
@@ -57,6 +53,13 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
   if (!domain || !clientId) {
     logWarning('EXPO_PUBLIC_COGNITO_DOMAIN and EXPO_PUBLIC_COGNITO_CLIENT_ID must be set');
     return { ok: false, reason: 'failed' };
+  }
+  // The website's session from before may still be in the in-app browser, and no sign-in ends
+  // it (E015): open the sign-out page first. It ends the managed login's session too. A failure
+  // keeps both owed and never holds the person up.
+  if ((await webLogoutOwed()) && (await openLogout())) {
+    await webLogoutDone();
+    await logoutDone();
   }
   // A logout is owed when the last session ended without /logout having opened, so the
   // managed login's cookie may still be there. prompt=login makes Cognito ask who is
@@ -120,16 +123,23 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
 }
 
 /**
- * Opens the managed login's /logout page so its cookie is dropped. True only when the
- * browser returned through the sign-out redirect, which is the page really having opened.
- * That `success` is what Android's Custom Tabs return for it is UNVERIFIED.
+ * Opens the website's /auth/app-sign-out page (E015), which ends the website's own session in
+ * this browser and then forwards to the managed login's /logout, so both cookies are dropped
+ * in one trip. The website pages the app links to (payouts, editing, card steps) open in the
+ * same browser, and without this the next person on the phone opened them as the last one.
+ * True only when the browser returned through the sign-out redirect, which is both pages
+ * really having opened. UNVERIFIED on a device: that Android's Custom Tabs return `success`
+ * for it, and that iOS's sign-in browser shares cookies with the one the website links use.
  */
-export async function openLogout(domain: string, clientId: string): Promise<boolean> {
-  const result = await WebBrowser.openAuthSessionAsync(
-    logoutUrl(domain, clientId),
-    SIGN_OUT_URI,
-  ).catch(() => null);
+export async function openLogout(): Promise<boolean> {
+  const result = await WebBrowser.openAuthSessionAsync(appSignOutUrl(), SIGN_OUT_URI).catch(
+    () => null,
+  );
   return result?.type === 'success';
+}
+
+export function appSignOutUrl(): string {
+  return `${config.webUrl}/auth/app-sign-out`;
 }
 
 /** Screen 9.8. Stops this phone's pushes, revokes the refresh token, clears local state. */
@@ -147,9 +157,9 @@ export async function signOut(
   if (revoke) {
     await revokeRefreshToken(revoke);
     // End the managed login's browser session too, or the next sign-in skips the login
-    // page. If the page did not really open (cancelled, failed, offline), the logout stays
-    // owed and is retried before the next sign-in.
-    loggedOut = await openLogout(revoke.domain, revoke.clientId);
+    // page, and the website's, or the next person opens it signed in as this one. If the page
+    // did not really open (cancelled, failed, offline), both stay owed (clearSession).
+    loggedOut = await openLogout();
   }
   await clearSession({ loggedOut });
   queryClient.clear();

@@ -145,6 +145,8 @@ describe('sign-in and callback', () => {
     expect(response.cookies.get('__Host-op_id')?.value).toBe(idToken);
     expect(response.cookies.get('__Host-op_rt')?.value).toBe('rt');
     expect(response.cookies.get(cookie.name)?.value).toBe('');
+    // A finished sign-in settles an earlier method conflict (E013).
+    expect(response.cookies.get('__Host-op_conflict')).toMatchObject({ value: '', maxAge: 0 });
   });
 
   it('keeps the page to come back to for one sign-in attempt, then an hour once signed in', async () => {
@@ -239,6 +241,57 @@ describe('sign-out', () => {
   });
 });
 
+describe("the mobile app's sign-out page (E015)", () => {
+  const open = async (headers: Record<string, string>) => {
+    const { GET } = await import('./auth/app-sign-out/route');
+    return GET(
+      new NextRequest(`${APP}/auth/app-sign-out`, {
+        headers: { cookie: '__Host-op_id=id; __Host-op_rt=rt', ...headers },
+      }),
+    );
+  };
+
+  it("ends this site's session in the app's browser, then the managed login's, back to the app", async () => {
+    const response = await open({ 'sec-fetch-site': 'none' });
+    expect(calls.map((c) => c.url)).toEqual([`${AUTH}/oauth2/revoke`]);
+    const target = new URL(response.headers.get('location')!);
+    expect(`${target.origin}${target.pathname}`).toBe(`${AUTH}/logout`);
+    expect(target.searchParams.get('logout_uri')).toBe('outpost://auth/signed-out');
+    const cleared = response.headers.getSetCookie().join('\n');
+    expect(cleared).toMatch(/__Host-op_id=;[^\n]*Max-Age=0/i);
+    expect(cleared).toMatch(/__Host-op_rt=;[^\n]*Max-Age=0/i);
+    // Only expires cookies: it can't sign anyone in.
+    for (const cookie of response.headers.getSetCookie())
+      expect(cookie).toMatch(/^[^=]+=;.*Max-Age=0/i);
+  });
+
+  it.each<Record<string, string>>([
+    { 'sec-fetch-site': 'cross-site' },
+    { 'sec-fetch-site': 'same-site' },
+    {},
+  ])(
+    'changes nothing when another site sends someone there, but offers a button (%o)',
+    async (headers) => {
+      const response = await open(headers);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('<form method="post" action="/auth/app-sign-out">');
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it("signs out from that button, and only from this site's page", async () => {
+    const { POST } = await import('./auth/app-sign-out/route');
+    const press = (origin: string) =>
+      POST(post('/auth/app-sign-out', { origin, cookie: '__Host-op_id=id; __Host-op_rt=rt' }));
+    expect((await press('https://evil.example')).status).toBe(403);
+    expect(calls).toHaveLength(0);
+    const response = await press(APP);
+    expect(response.headers.get('location')).toContain(`${AUTH}/logout`);
+    expect(response.headers.getSetCookie().join('\n')).toMatch(/__Host-op_id=;[^\n]*Max-Age=0/i);
+  });
+});
+
 describe('sign-in method conflict', () => {
   const location = async () => {
     const { GET } = await import('./auth/conflict/route');
@@ -259,9 +312,26 @@ describe('sign-in method conflict', () => {
         status: 409,
         headers: { 'content-type': 'application/json' },
       });
-    expect(await location()).toBe('/?signIn=conflict');
+    // E013: Cognito's own session ends too, or Sign in hands back the same account.
+    const target = new URL((await location())!);
+    expect(`${target.origin}${target.pathname}`).toBe(`${AUTH}/logout`);
+    expect(target.searchParams.get('logout_uri')).toBe(APP);
     expect(calls.map((c) => c.url)).toContain(`${AUTH}/oauth2/revoke`);
     expect(jar.written.find((c) => c.name === '__Host-op_id')?.maxAge).toBe(0);
+    const notice = jar.written.find((c) => c.name === '__Host-op_conflict');
+    expect(notice).toMatchObject({ value: '1', maxAge: 600, secure: true });
+  });
+
+  it('asks for a new login on the next sign-in until one finishes (E013)', async () => {
+    const { GET } = await import('./auth/sign-in/route');
+    const authorize = (cookie?: string) => {
+      const response = GET(
+        new NextRequest(`${APP}/auth/sign-in`, { headers: cookie ? { cookie } : {} }),
+      );
+      return new URL(response.headers.get('location')!).searchParams.get('prompt');
+    };
+    expect(authorize()).toBeNull();
+    expect(authorize('__Host-op_conflict=1')).toBe('login');
   });
 
   it('leaves a working session alone', async () => {
@@ -273,6 +343,57 @@ describe('sign-in method conflict', () => {
     expect(await location()).toBe('/onboarding');
     expect(jar.written).toHaveLength(0);
     expect(calls.map((c) => c.url)).not.toContain(`${AUTH}/oauth2/revoke`);
+  });
+});
+
+describe('a suspended account (E014)', () => {
+  const suspended = () =>
+    new Response(JSON.stringify({ code: 'account_suspended' }), {
+      status: 403,
+      headers: { 'content-type': 'application/json' },
+    });
+  const redirectOf = async (render: () => Promise<unknown>) => {
+    try {
+      await render();
+    } catch (e) {
+      const digest = (e as { digest?: string }).digest;
+      if (digest?.startsWith('NEXT_REDIRECT')) return digest.split(';')[2];
+      throw e;
+    }
+    return null;
+  };
+
+  beforeEach(() => {
+    jar.values.set('__Host-op_id', fakeJwt(3600));
+  });
+
+  it('is sent from onboarding (where every signed-in page leads) to its own page', async () => {
+    respond = suspended;
+    const { default: Onboarding } = await import('./onboarding/page');
+    expect(await redirectOf(() => Onboarding())).toBe('/suspended');
+  });
+
+  it('sees that it is suspended and a way to sign out, not an error', async () => {
+    respond = suspended;
+    const { default: Suspended } = await import('./suspended/page');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const html = renderToStaticMarkup(await Suspended());
+    const { t } = await import('@outpost/i18n');
+    expect(html).toContain(t('suspended.title'));
+    expect(html).toContain('href="/help/guidelines"');
+    expect(html).toMatch(/<form action="\/auth\/sign-out" method="post">/);
+    // The first render loads the page and React's server renderer, slow on a busy runner.
+  }, 30_000);
+
+  it('is never shown to an account that is not suspended, or to nobody', async () => {
+    respond = () =>
+      new Response(JSON.stringify({ status: 'active' }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    const { default: Suspended } = await import('./suspended/page');
+    expect(await redirectOf(() => Suspended())).toBe('/onboarding');
+    jar.values.clear();
+    expect(await redirectOf(() => Suspended())).toBe('/');
   });
 });
 
