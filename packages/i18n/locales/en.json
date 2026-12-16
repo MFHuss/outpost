@@ -9,7 +9,17 @@
     "promise": "Paid events only charge you if they happen.",
     "getStarted": "Get started",
     "signIn": "I already have an account",
-    "madeIn": "Made in Calgary"
+    "madeIn": "Made in Calgary",
+    "legalBeforeSignUp": "Before you sign up, you can read these:"
+  },
+  "legal": {
+    "label": "Legal",
+    "privacyTitle": "Privacy notice",
+    "termsTitle": "Terms of use",
+    "refundsTitle": "Refund policy",
+    "draftLabel": "Draft",
+    "draftBody": "This page isn't final. The text is being prepared with a lawyer and will be published here with a date. Until then, nothing on this page applies.",
+    "privacyContact": "Questions about your information? Write to our privacy contact:"
   },
   "signIn": {
     "title": "Sign in or create an account",
@@ -328,6 +338,16 @@
   "email": {
     "footer": "You're getting this because of your plans on Outpost. Choose which emails you get: {{settingsUrl}}",
     "viewEvent": "See the event",
+    "breachNotice": {
+      "subject": "Something happened to your Outpost information",
+      "greeting": "Hi {{name}},",
+      "found": "On {{date}}, we found that {{what}}. This affected {{information}}, from {{period}}.",
+      "done": "Here is what we have done: {{actions}}",
+      "youCanDo": "Here is what you can do: {{steps}}",
+      "reported": "We have reported this to the Office of the Privacy Commissioner of Canada and the Office of the Information and Privacy Commissioner of Alberta. You have the right to complain to either office.",
+      "sorry": "We are sorry. If you have questions, reply to this email or write to {{contact}}.",
+      "signOff": "{{name}}, Privacy Officer, Outpost"
+    },
     "joined": {
       "subject": "You're in: {{title}}",
       "body": "You're going to {{title}}.",

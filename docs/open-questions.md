@@ -85,6 +85,7 @@ Details in [compliance/](compliance/README.md) and the tickets in [compliance/ga
 - [ ] OQ-11: Apply the repository rulesets (`scripts/github/apply-rulesets.sh`) and set the evidence variables, including the age recipient, before the repository goes public ([ADR 0044](adr/0044-evidence-collection-and-repository-controls.md)).
 - [ ] OQ-12: Have the breach notification runbook and data retention periods checked by a privacy lawyer; the PIPEDA and Alberta PIPA facts in it are UNVERIFIED.
 - [ ] OQ-13: Target date for a SOC 2 Type I, and whether to use a compliance platform then.
+- [ ] Legal pages (SOC-APP-19, 2026-12-16): the terms of use, privacy notice and refund policy pages at `/help/terms`, `/help/privacy` and `/help/refunds` show only a draft notice. A lawyer writes the text (with OQ-12); set `PRIVACY_CONTACT_EMAIL` on the web once the address exists (SOC-ORG-08). Defaults chosen: the pages live under `/help` (public, same layout as the guidelines), and mobile opens the web pages rather than having its own copies.
 
 ## From the mobile security review (2026-12-11)
 
