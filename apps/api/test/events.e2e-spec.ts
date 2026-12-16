@@ -166,17 +166,20 @@ describe('M2 events (e2e)', () => {
       expect.arrayContaining(['soccer', 'beginner-friendly']),
     );
 
+    // Explore pages by start time and the database is shared with other files, so
+    // pin the window to this event's own start to keep it on the first page.
+    const window = { from: draft.startsAt, to: draft.startsAt };
     const explore = await request(server())
       .get('/v1/explore')
-      .query({ tag: 'active-sports', q: 'pickup' });
+      .query({ tag: 'active-sports', q: 'pickup', ...window });
     expect(explore.body.items.map((e: { id: string }) => e.id)).toContain(draft.id);
     const near = await request(server())
       .get('/v1/explore')
-      .query({ lat: 51.07, lng: -114.14, radiusKm: 2 });
+      .query({ lat: 51.07, lng: -114.14, radiusKm: 2, ...window });
     expect(near.body.items.map((e: { id: string }) => e.id)).toContain(draft.id);
     const far = await request(server())
       .get('/v1/explore')
-      .query({ lat: 50.9, lng: -113.9, radiusKm: 2 });
+      .query({ lat: 50.9, lng: -113.9, radiusKm: 2, ...window });
     expect(far.body.items.map((e: { id: string }) => e.id)).not.toContain(draft.id);
   });
 
