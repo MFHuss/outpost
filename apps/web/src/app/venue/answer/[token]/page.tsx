@@ -143,9 +143,15 @@ function LinkPage({
           {t('venueAnswer.for', { venue: view.venueName })}
         </p>
         <h1 className="font-heading text-2xl font-bold text-text">{t(line.key, line.vars)}</h1>
+        {open && (
+          <p className="text-base text-text">
+            {t('venueAnswer.intro', { host: r.hostName, venue: view.venueName })}
+          </p>
+        )}
 
         {r && (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-base">
+          // minmax(0, 1fr) and wrap-anywhere: a long unbroken title or note wraps on a phone.
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-base [overflow-wrap:anywhere]">
             <dt className="font-semibold text-text-muted">{t('venueAnswer.event')}</dt>
             <dd className="text-text">{r.title}</dd>
             <dt className="font-semibold text-text-muted">{t('venueAnswer.when')}</dt>
@@ -217,6 +223,9 @@ function LinkPage({
                 </select>
               </div>
               <NoteField id="venue-note" label={t('venueAnswer.noteLabel')} />
+              <p className="text-sm text-text">
+                {t('venueAnswer.afterAnswer', { host: r.hostName })}
+              </p>
               <div className="flex flex-col gap-2">
                 <button
                   type="submit"

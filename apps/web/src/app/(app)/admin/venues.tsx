@@ -44,7 +44,10 @@ export async function VenuesTab({ q, cursor }: { q?: string; cursor?: string }) 
       ) : (
         <ul className="flex flex-col gap-3">
           {items.map((v) => (
-            <li key={v.id} className="flex flex-col gap-2 rounded-hand bg-surface p-4 shadow-card">
+            <li
+              key={v.id}
+              className="flex flex-col gap-2 rounded-hand bg-surface p-4 shadow-card [overflow-wrap:anywhere]"
+            >
               <p className="font-bold text-text">{v.name}</p>
               <p className="text-sm text-text-muted">{v.venues.map((p) => p.name).join(', ')}</p>
               <p className="text-sm text-text">

@@ -43,7 +43,10 @@ export function VenueBookingSection({
   const size = latest ? groupSize(latest.partyMin, latest.partyMax) : null;
 
   return (
-    <section aria-labelledby="venue-booking-title" className="flex flex-col gap-3">
+    <section
+      aria-labelledby="venue-booking-title"
+      className="flex flex-col gap-3 [overflow-wrap:anywhere]"
+    >
       <SectionHeading id="venue-booking-title">{t('venueBooking.title')}</SectionHeading>
       {latest && (
         <div className="flex flex-col gap-2">
