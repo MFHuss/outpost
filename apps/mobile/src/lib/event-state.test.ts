@@ -243,10 +243,8 @@ describe('socialState', () => {
     const viewer = { role: 'participant', participationStatus: 'going' } as const;
     expect(badgeFor(event({ status: 'not_happening', viewer }), now)?.label).toBe('Not happening');
     expect(
-      badgeFor(
-        event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }),
-        now,
-      )?.label,
+      badgeFor(event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }), now)
+        ?.label,
     ).toBe("You're on the waitlist");
     expect(
       badgeFor(event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }), past)

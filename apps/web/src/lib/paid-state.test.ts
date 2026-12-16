@@ -137,7 +137,12 @@ describe('refund lines on every status and payment state', () => {
 describe('afterEventLines', () => {
   // The API reports an attended (or unpaid, still going) spot as 'none' once the event is over.
   const row = (paymentState: string | null, refundedCents = 0, refundPendingCents = 0) =>
-    ({ status: 'none', paymentState, refundedCents, refundPendingCents }) as never;
+    ({ status: 'none', paymentState, refundedCents, refundPendingCents }) as {
+      status: 'none' | 'going';
+      paymentState: never;
+      refundedCents: number;
+      refundPendingCents: number;
+    };
 
   it('keeps the charge, the failure and the refund on show after the event', () => {
     expect(afterEventLines(row('captured'), 'completed')).toEqual({

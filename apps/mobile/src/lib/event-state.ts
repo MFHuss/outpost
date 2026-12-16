@@ -114,10 +114,7 @@ export function spotsStatus(
 export type BadgeTone = 'success' | 'muted' | 'accent';
 
 /** The status line a person most needs about their relationship to an event. */
-export function badgeFor(
-  e: Summary,
-  now = new Date(),
-): { label: string; tone: BadgeTone } | null {
+export function badgeFor(e: Summary, now = new Date()): { label: string; tone: BadgeTone } | null {
   if (e.status === 'cancelled_by_host') return { label: t('event.cancelled'), tone: 'muted' };
   // Go/no-go said no. People stay `going` on the row, but nothing is happening.
   if (e.status === 'not_happening') return { label: t('plans.notHappening'), tone: 'muted' };
