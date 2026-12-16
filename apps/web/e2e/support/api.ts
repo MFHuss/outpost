@@ -223,6 +223,17 @@ export const runJobs = (kind: string, match: string) =>
 
 export const drain = () => control('drain');
 
+/** Makes a person a co-host of an event. */
+export const addCohost = (p: Person, eventId: string) =>
+  control('add-cohost', { eventId, email: p.email });
+
+/** Sets one person's spot to a payment state (and status), straight in the database. */
+export const setParticipation = (
+  p: Person,
+  eventId: string,
+  data: { paymentState?: string; status?: string },
+) => control('set-participation', { eventId, email: p.email, ...data });
+
 /** A community made through the API. Returns its slug. */
 export async function community(host: Person, name: string, tag = 'running') {
   const c = await api<{ slug: string; id: string }>('/v1/communities', {

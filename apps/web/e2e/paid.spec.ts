@@ -137,6 +137,82 @@ test.describe('paid events', () => {
     });
   });
 
+  test('after a paid event the host sees where each payment ended up; a co-host sees no money @phone', async ({
+    pageFor,
+  }) => {
+    const host = await A.host('Dana');
+    const ev = await A.event(host, {
+      title: `Sunday paid ultimate ${token()}`,
+      priceCents: 1500,
+      minSpots: 1,
+      maxSpots: 10,
+    });
+    const people = [];
+    for (const name of ['Eli', 'Kai', 'Noor', 'Sam']) {
+      const p = await A.person(name);
+      await A.join(p, ev.id, await A.addCard(p));
+      people.push(p);
+    }
+    await confirm(ev.id);
+    // One person per after-event list. A partial refund and a failed charge cannot be reached
+    // with the fake provider inside a test, so those two states are set directly.
+    const [paid, open, notCharged, refunded] = people as [A.Person, A.Person, A.Person, A.Person];
+    await A.setParticipation(open, ev.id, { paymentState: 'held' });
+    await A.setParticipation(notCharged, ev.id, { paymentState: 'capture_failed' });
+    await A.setParticipation(refunded, ev.id, { paymentState: 'partially_refunded' });
+    const cohost = await A.person('Rae');
+    await A.addCohost(cohost, ev.id);
+    await A.moveEvent(ev.id, -6);
+
+    const hostPage = await pageFor(host);
+    await hostPage.goto(`/e/${ev.slug}/manage`);
+    const section = (key: Parameters<typeof t>[0]) =>
+      hostPage.getByRole('region', { name: new RegExp(`^${t(key)} \\(1\\)$`) });
+    const name = { exact: true };
+    await expect(section('manage.paidGroup').getByText(paid.name, name)).toBeVisible();
+    await expect(section('manage.pendingGroup').getByText(open.name, name)).toBeVisible();
+    await expect(section('manage.pendingGroup').getByText(t('manage.pay_held'))).toBeVisible();
+    await expect(section('manage.unpaidGroup').getByText(notCharged.name, name)).toBeVisible();
+    await expect(section('manage.refundedGroup').getByText(refunded.name, name)).toBeVisible();
+    await expect(
+      section('manage.refundedGroup').getByText(t('manage.pay_partially_refunded')),
+    ).toBeVisible();
+    for (const key of [
+      'manage.paidGroup',
+      'manage.pendingGroup',
+      'manage.unpaidGroup',
+      'manage.refundedGroup',
+    ] as const) {
+      await expect(
+        hostPage.getByRole('heading', { name: new RegExp(`^${t(key)} `) }),
+      ).toBeVisible();
+    }
+
+    // The co-host gets the plain list, and not one word about money.
+    const cohostPage = await pageFor(cohost);
+    await cohostPage.goto(`/e/${ev.slug}/manage`);
+    await expect(
+      cohostPage.getByRole('heading', { name: new RegExp(`^${t('manage.went')} `) }),
+    ).toBeVisible();
+    await expect(cohostPage.getByText(paid.name, name)).toBeVisible();
+    for (const key of [
+      'manage.paidGroup',
+      'manage.pendingGroup',
+      'manage.unpaidGroup',
+      'manage.refundedGroup',
+      'manage.nobodyPaid',
+      'manage.pay_held',
+      'manage.pay_captured',
+      'manage.pay_notCharged',
+      'manage.pay_partially_refunded',
+    ] as const) {
+      await expect(cohostPage.getByText(t(key), { exact: true })).toHaveCount(0);
+    }
+    await expect(
+      cohostPage.getByRole('heading', { name: new RegExp(`^${t('manage.paidGroup')}`) }),
+    ).toHaveCount(0);
+  });
+
   test('a waitlisted person takes an offered spot', async ({ page, me }) => {
     const host = await A.host('Dana');
     const ev = await A.event(host, {
