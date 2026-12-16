@@ -12,6 +12,7 @@ import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
+import { personRemovalTx } from '../payments/settle-tx.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { emailHash } from './email-hash.js';
@@ -116,6 +117,7 @@ export class AccountService {
 
   async delete(user: User, identity: VerifiedIdentity): Promise<void> {
     const now = new Date();
+    const limits = await personRemovalTx(this.prisma, user.id);
     await this.prisma.$transaction(async (tx) => {
       // Every draft, and every live event that hasn't ended yet, in progress included (T07).
       const candidates = await tx.event.findMany({
@@ -330,7 +332,7 @@ export class AccountService {
       await tx.auditLogEntry.create({
         data: { actorId: user.id, action: 'user.deleted', subjectType: 'user', subjectId: user.id },
       });
-    });
+    }, limits);
     // After the commit: a rolled-back deletion must not be counted.
     this.securityEvents.emit(SECURITY_EVENTS.accountDeleted, { userId: user.id });
   }

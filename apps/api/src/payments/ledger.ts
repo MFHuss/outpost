@@ -15,6 +15,8 @@ export const ACCOUNTS = {
   serviceFee: 'revenue:service_fee',
   stripeFees: 'stripe_fees',
   disputes: 'dispute_losses',
+  /** Money Outpost paid from outside the provider's balance (a refund settled by hand). */
+  outside: 'outside_provider',
 } as const;
 
 export type LedgerKind =
@@ -104,6 +106,33 @@ export function refundReturnedPosting(
     ...e,
     amountCents: -e.amountCents,
   }));
+}
+
+/** Who gave the attendee their money when a failed refund was settled by hand. */
+export type SettledBy = 'outpost' | 'host';
+
+/**
+ * A failed refund the attendee got outside the app. It is charged to the host's
+ * share and Outpost's fee like any refund, but nothing left the provider's
+ * balance: whoever paid the attendee is owed it instead. For Outpost that is
+ * `outside_provider`; a host who paid is owed it on the event, so their payout
+ * carries it.
+ */
+export function refundSettledPosting(
+  eventId: string,
+  amountCents: number,
+  serviceFeeCents: number,
+  paidBy: SettledBy,
+): Entry[] {
+  return balanced([
+    ...refundPosting(eventId, amountCents, serviceFeeCents).filter(
+      (e) => e.account !== ACCOUNTS.clearing,
+    ),
+    {
+      account: paidBy === 'host' ? ACCOUNTS.hostPayable(eventId) : ACCOUNTS.outside,
+      amountCents: -amountCents,
+    },
+  ]);
 }
 
 /** A payout to the host's connected account (early or final). */
