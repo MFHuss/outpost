@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import appConfig, { ANDROID_BLOCKED_PERMISSIONS, ANDROID_PERMISSIONS } from '../../app.config';
+
+// Mobile review MOB-10 (docs/security/mobile-review-2026-12.md): the Android permission
+// allow-list and what is blocked from the template and library manifests.
+const config = appConfig({ config: {} } as Parameters<typeof appConfig>[0]);
+
+describe('Android permissions', () => {
+  it('asks for the allow-list and nothing it also blocks', () => {
+    expect(config.android?.permissions).toEqual([...ANDROID_PERMISSIONS]);
+    const allowed = new Set<string>(ANDROID_PERMISSIONS);
+    expect(ANDROID_BLOCKED_PERMISSIONS.filter((p) => allowed.has(p))).toEqual([]);
+  });
+
+  it('blocks the calendar and storage permissions the app never uses', () => {
+    const blocked = config.android?.blockedPermissions ?? [];
+    for (const p of [
+      'READ_CALENDAR',
+      'WRITE_CALENDAR',
+      'READ_EXTERNAL_STORAGE',
+      'SYSTEM_ALERT_WINDOW',
+    ])
+      expect(blocked).toContain(`android.permission.${p}`);
+  });
+
+  it('asks for no background location', () => {
+    expect(ANDROID_PERMISSIONS.join(' ')).not.toMatch(/BACKGROUND_LOCATION/);
+  });
+
+  it("keeps expo-secure-store's plugin, which writes the backup rules that leave its storage out", () => {
+    expect(config.plugins).toContain('expo-secure-store');
+  });
+});

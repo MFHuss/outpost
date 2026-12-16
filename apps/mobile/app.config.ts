@@ -15,6 +15,40 @@ const LINK_DOMAIN = process.env.APP_LINK_DOMAIN || '';
 /** Set once `eas init` has created the project. Needed for Expo push tokens. */
 const EAS_PROJECT_ID = process.env.EAS_PROJECT_ID || '';
 
+/**
+ * What the Android app asks for, and nothing else (mobile review MOB-10). Expo's
+ * `permissions` only adds to the manifest, so the allow-list is enforced by blocking
+ * what the template and the libraries add on their own (a `tools:node="remove"` entry,
+ * applied when Gradle merges the library manifests). Findings from `expo prebuild`
+ * are in docs/architecture/mobile.md, "Release build checks"; app-config.test.ts
+ * keeps the two lists apart.
+ */
+export const ANDROID_PERMISSIONS = [
+  'android.permission.INTERNET',
+  'android.permission.POST_NOTIFICATIONS',
+  // Near me (expo-location, foreground only).
+  'android.permission.ACCESS_COARSE_LOCATION',
+  'android.permission.ACCESS_FINE_LOCATION',
+  // expo-haptics on the join button.
+  'android.permission.VIBRATE',
+] as const;
+
+export const ANDROID_BLOCKED_PERMISSIONS = [
+  // expo-calendar's plugin. "Add to calendar" opens the system form (ACTION_INSERT), which needs neither.
+  'android.permission.READ_CALENDAR',
+  'android.permission.WRITE_CALENDAR',
+  // The prebuild template, expo-file-system and expo-screen-capture (screenshot detection,
+  // which the app does not use; FLAG_SECURE needs no permission).
+  'android.permission.READ_EXTERNAL_STORAGE',
+  'android.permission.WRITE_EXTERNAL_STORAGE',
+  'android.permission.READ_MEDIA_IMAGES',
+  'android.permission.DETECT_SCREEN_CAPTURE',
+  // The template's main manifest; React Native's dev menu overlay, which a release build has none of.
+  'android.permission.SYSTEM_ALERT_WINDOW',
+  // expo-notifications, to restore scheduled local notifications after a reboot. The app schedules none.
+  'android.permission.RECEIVE_BOOT_COMPLETED',
+] as const;
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Outpost',
@@ -32,6 +66,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: BUNDLE_ID,
     adaptiveIcon: { backgroundColor: CANVAS },
+    permissions: [...ANDROID_PERMISSIONS],
+    blockedPermissions: [...ANDROID_BLOCKED_PERMISSIONS],
     ...(LINK_DOMAIN && {
       intentFilters: [
         {

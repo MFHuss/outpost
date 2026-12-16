@@ -7,6 +7,7 @@ vi.mock('expo-secure-store', () => ({
   getItemAsync: vi.fn(async (k: string) => store.get(k) ?? null),
   setItemAsync: vi.fn(async (k: string, v: string) => void store.set(k, v)),
   deleteItemAsync: vi.fn(async (k: string) => void store.delete(k)),
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
 }));
 vi.mock('expo-auth-session', () => ({
   refreshAsync: vi.fn(async () => {

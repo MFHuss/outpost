@@ -13,6 +13,7 @@ import {
   type IdentityProvider,
 } from './cognito';
 import { config } from './config';
+import { logWarning } from './log';
 import { unregisterThisDevice } from './push';
 import { clearSession, currentSession, fetchLocalToken, saveSession } from './session';
 
@@ -26,7 +27,7 @@ export async function signInLocal(email: string): Promise<SignInResult> {
     await saveSession({ idToken, refreshToken: null, localEmail: normalized });
     return { ok: true };
   } catch (e) {
-    console.warn('Local sign-in failed', e);
+    logWarning('Local sign-in failed', e);
     return { ok: false, reason: 'failed' };
   }
 }
@@ -39,7 +40,7 @@ export function cognitoRedirectUri(): string {
 export async function signInCognito(provider?: IdentityProvider): Promise<SignInResult> {
   const { domain, clientId } = config.cognito;
   if (!domain || !clientId) {
-    console.warn('EXPO_PUBLIC_COGNITO_DOMAIN and EXPO_PUBLIC_COGNITO_CLIENT_ID must be set');
+    logWarning('EXPO_PUBLIC_COGNITO_DOMAIN and EXPO_PUBLIC_COGNITO_CLIENT_ID must be set');
     return { ok: false, reason: 'failed' };
   }
   const discovery = cognitoDiscovery(domain);
@@ -75,7 +76,7 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
     });
     return { ok: true };
   } catch (e) {
-    console.warn('Cognito sign-in failed', e);
+    logWarning('Cognito sign-in failed', e);
     return { ok: false, reason: 'failed' };
   }
 }
@@ -93,7 +94,7 @@ export async function signOut(
     await AuthSession.revokeAsync(
       { token: session.refreshToken, clientId: config.cognito.clientId },
       discovery,
-    ).catch((e: unknown) => console.warn('Revoking the refresh token failed', e));
+    ).catch((e: unknown) => logWarning('Revoking the refresh token failed', e));
     // End the managed login's browser session too, or the next sign-in skips the login page.
     await WebBrowser.openAuthSessionAsync(
       logoutUrl(config.cognito.domain, config.cognito.clientId),

@@ -1,6 +1,6 @@
 # Mobile app (Expo)
 
-*Last updated 2026-12-06. Status: **written and bundling locally, never run on a simulator or phone**. Nothing here has been built with EAS, because the Expo, Apple and Google accounts don't exist yet.*
+*Last updated 2026-12-16. Status: **written and bundling locally, never run on a simulator or phone**. Nothing here has been built with EAS, because the Expo, Apple and Google accounts don't exist yet.*
 
 The iOS and Android app lives in `apps/mobile` (package `@outpost/mobile`). It follows [ADR 0002](../adr/0002-client-stack.md) (Expo with Expo Router, UI written per platform), [ADR 0009](../adr/0009-ui-foundation.md) (unstyled primitives, shared tokens, Phosphor icons) and [ADR 0016](../adr/0016-web-session-handling.md) (Cognito managed login; on mobile the tokens live in the platform keystore). [ADR 0010](../adr/0010-web-first-through-m3.md) puts the M2 screens on mobile in M3b; this is that catch-up, written early because it needs no accounts.
 
@@ -122,7 +122,7 @@ Routing rules live in the root layout with Expo Router's `Stack.Protected`: the 
 
 ## Auth flow
 
-**Local (`EXPO_PUBLIC_AUTH_MODE=local`, development only).** The sign-in screen posts an email to `POST /local-auth/token`, which returns a 12-hour test token. The app keeps the token and the email in the keystore and mints a new token from the email when the old one is about to run out. The API refuses local tokens outside `APP_ENV=local`, and the app logs a warning if a release build is set to local mode.
+**Local (`EXPO_PUBLIC_AUTH_MODE=local`, development only).** The sign-in screen posts an email to `POST /local-auth/token`, which returns a 12-hour test token. The app keeps the token and the email in the keystore and mints a new token from the email when the old one is about to run out. The API refuses local tokens outside `APP_ENV=local`, and a release build set to local mode does not start (see [Release build checks](#release-build-checks)).
 
 **Cognito (`EXPO_PUBLIC_AUTH_MODE=cognito`). UNVERIFIED: written to the Cognito and `expo-auth-session` docs, not run against a user pool.**
 
@@ -154,6 +154,44 @@ Tapping a push opens the path in its data: `{ "path": "/e/<slug>" }` or `{ "even
 ## Network and certificate pinning
 
 **Decided (Fahad, 2026-12-11, OQ-15): the app does not pin certificates.** It relies on the platform's TLS validation for the API and for Cognito's managed login. Both certificates are issued and rotated by AWS (ACM on the load balancer, Cognito's own domain), and a pinned app would stop working for everyone who hasn't updated after a rotation. Release builds must still talk to https only (ticket SOC-APP-22 adds that check). Background: finding MOB-14 in the [mobile security review](../security/mobile-review-2026-12.md).
+
+## Release build checks
+
+Ticket SOC-APP-22 (mobile review MOB-5, MOB-10, MOB-11, MOB-13), as of 2026-12-16. **Code done; the device checks at the end of this section are still open.**
+
+**Refused configuration.** Outside `__DEV__`, `releaseConfigProblem()` in `src/lib/release-config.ts` refuses a build whose `EXPO_PUBLIC_AUTH_MODE` is not exactly `cognito`, that has no Cognito domain or client ID, or whose Cognito domain, `EXPO_PUBLIC_API_URL` or `EXPO_PUBLIC_WEB_URL` is not `https://`. The development defaults (`local`, `http://localhost:*`) are therefore never filled in for a release build. The root layout then shows a plain "this copy can't start" screen with the problem code (`local_auth`, `cognito_unset`, `insecure_cognito_domain`, `insecure_api_url`, `insecure_web_url`) instead of the app, so no sign-in form that cannot work is shown and no request leaves in cleartext. A malformed URL still throws in development, as before. This mirrors the web's checks (WEB-5, WEB-7), where local mode and http are allowed on localhost only.
+
+**Logging.** App code may not call `console` (ESLint `no-restricted-properties` on `src`, outside tests). `logWarning` and `logError` in `src/lib/log.ts` write the full error in development and, in a release build, the fixed message plus a short code: the error's `code` when it is a short identifier, else its class name. Messages are fixed strings; anything variable goes in the error argument.
+
+**Keychain.** Every `expo-secure-store` call goes through `src/lib/secure-store.ts` with `keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so on iOS the session and push token stay out of encrypted backups and device migration; people sign in again on a new iPhone. In `expo-secure-store` 57.0.4's iOS source (`SecureStoreModule.swift`) the accessibility is set only when an item is added and is not part of the lookup, and a write over an existing item updates the value only. So reads find items written with the old default, and `writeSecure` deletes before it adds, which moves an older item to the new setting the next time it is saved. Android ignores the option.
+
+**Android manifest, from `expo prebuild` (2026-12-16, Expo SDK 57, run on Windows in a scratch copy; the generated folders are not committed).**
+
+| Permission | Where it came from | Now |
+|---|---|---|
+| `INTERNET` | template, `expo-file-system` | kept |
+| `POST_NOTIFICATIONS` | `expo-notifications` library manifest | kept |
+| `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` | `expo-location` plugin and library | kept (Near me, foreground only; no background location) |
+| `VIBRATE` | template, `expo-haptics` | kept (join button haptics) |
+| `READ_CALENDAR`, `WRITE_CALENDAR` | `expo-calendar` plugin | blocked: "Add to calendar" calls `createEventInCalendarAsync`, which on Android launches `Intent.ACTION_INSERT` (`CreateEventContract.kt`) and needs no permission |
+| `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` (max SDK 32) | template, `expo-file-system` | blocked |
+| `READ_MEDIA_IMAGES`, `DETECT_SCREEN_CAPTURE` | `expo-screen-capture` (screenshot listener) | blocked: the app only sets `FLAG_SECURE`, which needs no permission |
+| `SYSTEM_ALERT_WINDOW` | template main manifest (the dev menu overlay) | blocked in main; the template's debug manifest still adds it for development builds |
+| `RECEIVE_BOOT_COMPLETED` | `expo-notifications` library manifest | blocked: it restores scheduled local notifications after a reboot, and the app schedules none |
+
+`android.permissions` in `app.config.ts` only adds entries, so the allow-list is enforced through `android.blockedPermissions` (a `tools:node="remove"` entry that applies when Gradle merges the library manifests). `src/lib/app-config.test.ts` keeps the two lists apart.
+
+- **Cleartext:** the release (`main`) manifest sets no `usesCleartextTraffic` and no network security config, so Android's default for apps targeting API 28 and later (no cleartext) applies. Only the template's `debug` and `debugOptimized` manifests allow cleartext, for Metro.
+- **Backups:** `allowBackup` is `true`, with `fullBackupContent` and `dataExtractionRules` pointing at `expo-secure-store`'s own rules. Both exclude its `SecureStore` shared preferences from cloud backup and device transfer. The values there are encrypted with an Android Keystore key, which is not backed up either. Other shared preferences are included; the app's own code writes none, but libraries may (not inspected).
+- **iOS:** `expo prebuild` does not generate the iOS project on Windows, so `Info.plist` (App Transport Security exceptions, usage strings) has not been inspected. On iOS 17 and later, `createEventInCalendarAsync` presents the form without a permission check; on earlier versions it requires calendar permission, which the app never requests, so "Add to calendar" falls back to the `.ics` file there. The calendar usage string stays for that reason.
+
+**Still open (needs a Mac, an Android SDK or a device):**
+
+1. Run `./gradlew :app:processReleaseManifest` and read the merged release manifest. The Stripe SDK and Firebase Messaging come in as Maven artifacts whose manifests are not in `node_modules` (for example `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, the C2DM receive permission; UNVERIFIED), and the blocked entries' effect is only visible after the merge.
+2. Run `expo prebuild --platform ios` on macOS and check `Info.plist` for `NSAppTransportSecurity` exceptions in the Release configuration.
+3. On an iPhone: a session written by an older build is still read after the update, and is moved to this-device-only on the next refresh.
+4. On a release build: each problem code shows the screen, and a correct build starts normally.
+5. When EAS Update is added, turn on update code signing (MOB-15).
 
 ## Styling recommendation
 
