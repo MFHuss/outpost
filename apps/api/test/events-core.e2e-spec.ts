@@ -320,6 +320,16 @@ describe('Events core (e2e)', () => {
     ).toBe(0);
   });
 
+  it('gives the downloaded calendar file the same revision as the emailed copy', async () => {
+    const host = await person('Sofia');
+    const e = await published(host.auth);
+    const { updatedAt } = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
+    const ics = await request(server())
+      .get(`/v1/events/by-slug/${e.slug}/calendar.ics`)
+      .expect(200);
+    expect(ics.text).toContain(`SEQUENCE:${Math.floor(updatedAt.getTime() / 1000)}`);
+  });
+
   it('stops naming a suspended friend on event cards', async () => {
     const host = await person('Host');
     const maya = await person('Maya');

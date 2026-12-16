@@ -531,6 +531,19 @@ export class EventsService {
     return this.detailById(event.id, user, invite);
   }
 
+  /**
+   * The calendar file's revision: the same SEQUENCE the emailed copies carry
+   * (notifier), so a download after a change replaces the older copy (B090).
+   * Call after detailBySlug, which does the access check.
+   */
+  async calendarSequence(id: string): Promise<number> {
+    const e = await this.prisma.event.findUniqueOrThrow({
+      where: { id },
+      select: { updatedAt: true },
+    });
+    return Math.floor(e.updatedAt.getTime() / 1000);
+  }
+
   async detailById(id: string, user?: User, invite?: string): Promise<EventDetailDto> {
     const event = await this.prisma.event.findUnique({
       where: { id },
