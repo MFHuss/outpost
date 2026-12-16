@@ -70,9 +70,11 @@ export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const signedInArea = needsSession(path);
   // The app-link file and the share image are public and cacheable; they never
-  // need a person's session, so they never refresh one.
+  // need a person's session, so they never refresh one. Nor does the venue's
+  // answer page (ADR 0049): it answers as the link, never as whoever is signed in.
   const sessionFree =
     path.startsWith('/auth/') ||
+    path.startsWith('/venue/answer/') ||
     path.startsWith('/.well-known/') ||
     /\/opengraph-image(-[^/]*)?\/?$/.test(path);
   if (!signedInArea && (!request.cookies.has(names.refreshToken) || sessionFree)) {
