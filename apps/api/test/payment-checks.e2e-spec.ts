@@ -191,6 +191,18 @@ describe('Payment checks (e2e)', () => {
       data: { status: 'done' },
     });
     expect(await overdue()).toBe(1);
+    // A dead run is looked at for a week after its run time, not for ever:
+    // `done` rows stay behind after every run (review of #123, point 4).
+    await h.prisma.scheduledJob.update({
+      where: { scheduleName: `pay_place_recheck-${pay.id}` },
+      data: { runAt: new Date(Date.now() - 6 * DAY) },
+    });
+    expect(await overdue()).toBe(1);
+    await h.prisma.scheduledJob.update({
+      where: { scheduleName: `pay_place_recheck-${pay.id}` },
+      data: { runAt: new Date(Date.now() - 8 * DAY) },
+    });
+    expect(await overdue()).toBe(0);
     // Booked again by a person (runbook), it runs and answers: the check is over.
     await h.prisma.scheduledJob.update({
       where: { scheduleName: `pay_place_recheck-${pay.id}` },
@@ -199,6 +211,29 @@ describe('Payment checks (e2e)', () => {
     await runJob('pay_place_recheck', pay.id);
     expect((await job('pay_place_recheck', pay.id))?.status).toBe('cancelled');
     expect(await overdue()).toBe(0);
+  });
+
+  // Review of #123, point 2: a late `requires_action` (3-D Secure never
+  // finished) on a cancelled payment was answered "a hold did go through".
+  it('a payment found waiting for 3-D Secure after it was cancelled is answered "not charged"', async () => {
+    const { p, pay, row } = await givenUp('Uma', true);
+    expect(await latest(row.eventId, p)).toMatchObject({ id: pay.id, status: 'canceled' });
+    const { providerCustomerId } = await h.prisma.paymentCustomer.findUniqueOrThrow({
+      where: { userId: p.id },
+    });
+    const found = await provider().findPayment(providerCustomerId, pay.id, pay.createdAt);
+    provider().moveTo(found!.id, 'requires_action');
+
+    await runJob('pay_place_recheck', pay.id);
+    // Cancelled at the provider all the same, so it can't be finished later.
+    const cancels = await h.prisma.outboxMessage.findMany({
+      where: { messageType: 'payments.cancel', aggregateId: pay.id },
+    });
+    expect(cancels.length).toBeGreaterThan(0);
+    expect(cancels.every((m) => (m.payload as { held?: boolean }).held !== true)).toBe(true);
+    expect(
+      (await sent(row.id)).filter((m) => m.answers?.includes(pay.id)).map((m) => m.notice),
+    ).toEqual(['checked_not_charged']);
   });
 
   // Point 9: the leave sheet says that while a payment is being checked, one

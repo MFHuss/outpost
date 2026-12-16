@@ -99,7 +99,11 @@ export interface OutboxMessages {
   'payments.refund': { refundId: string };
   /** Take back an early payout after the host cancelled (ADR 0014). */
   'payments.recover_transfer': { transferId: string };
-  'payments.cancel': { paymentId: string };
+  /**
+   * `held`: set when a hold found late on a cancelled row is being cancelled,
+   * so the person's answer can say a hold went through (`answerCheck`).
+   */
+  'payments.cancel': { paymentId: string; held?: boolean };
   /** Tell people about money: holds, outcomes, failures (screens 4.6 and 4.7). */
   /**
    * `checking`: the person's payments being checked, so the text says so
@@ -281,7 +285,7 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'payments.job_due': z.object({ jobId: id }),
   'payments.place_hold': z.object({ paymentId: id }),
   'payments.capture': z.object({ paymentId: id }),
-  'payments.cancel': z.object({ paymentId: id }),
+  'payments.cancel': z.object({ paymentId: id, held: z.boolean().optional() }),
   'payments.refund': z.object({ refundId: id }),
   'payments.recover_transfer': z.object({ transferId: id }),
   'notifications.payment': z.object({

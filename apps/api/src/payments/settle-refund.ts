@@ -9,6 +9,7 @@ import {
   recordRefundedState,
   REFUND_RETRY_END_MS,
   REFUND_RETRY_MS,
+  type Refunds,
   settledKey,
 } from './refunds.js';
 
@@ -43,6 +44,23 @@ export function parseSettleRefundArgs(argv: string[]): SettleRefundInput | null 
 
 /** Why a refund was not settled, in words for the operator. */
 export class SettleRefundError extends Error {}
+
+/** Only for a pending refund: the provider to ask, and where its answer goes. */
+export interface PendingLookup {
+  provider: Pick<PaymentProvider, 'findRefund'>;
+  refunds: Pick<Refunds, 'apply'>;
+}
+
+export type SettleRefundOutcome =
+  | { outcome: 'settled'; eventId: string; amountCents: number }
+  | {
+      /** The provider had the refund; its answer was recorded instead. */
+      outcome: 'found';
+      eventId: string;
+      status: string;
+      providerRefundId: string;
+      message: string;
+    };
 
 /**
  * Why a `pending` refund may not be settled by hand yet, or null when the app
@@ -90,10 +108,14 @@ export async function pendingNotGivenUp(
  * The refund is either `failed`, or `pending` and given up on after an outage
  * (`pendingNotGivenUp`). A pending one may have reached the provider with its
  * answer lost, so the provider is asked first, outside the transaction
- * (`findRefund`): if it has the refund, nothing is settled. Once settled the
- * row is `succeeded`, so nothing in the app sends it again; a record the
- * provider shows later anyway (a list that lagged, UNVERIFIED) is logged as
- * `payment_refund_succeeded_after_failure` for a person (`Refunds.lateSuccess`).
+ * (`findRefund`). If it has the refund, its answer is recorded the way a
+ * webhook's is (`Refunds.apply`: the same locks, the ledger and the attendee's
+ * notice once only) and nothing is settled in that run: a refund the provider
+ * calls failed is then `failed`, and a later run may settle it by hand. Once
+ * settled the row is `succeeded`, so nothing in the app sends it again; a
+ * record the provider shows later anyway (a list that lagged, UNVERIFIED) is
+ * logged as `payment_refund_succeeded_after_failure` for a person
+ * (`Refunds.lateSuccess`).
  *
  * What the host is then due goes out with the next payout run: this event's own
  * final payout if it made no transfer yet (it is booked again when it already
@@ -103,30 +125,39 @@ export async function settleRefundOutside(
   prisma: Pick<PrismaClient, '$transaction' | 'refund' | 'scheduledJob' | 'outboxMessage'>,
   ledger: Ledger,
   { refundId, paidBy, reason }: SettleRefundInput,
-  provider: Pick<PaymentProvider, 'findRefund'> | null = null,
-) {
+  pending: PendingLookup | null = null,
+): Promise<SettleRefundOutcome> {
   if (!reason.trim()) throw new SettleRefundError('A reason is required');
   const before = await prisma.refund.findUnique({
     where: { id: refundId },
-    include: { payment: { select: { providerPaymentIntentId: true } } },
+    include: { payment: { select: { providerPaymentIntentId: true, eventId: true } } },
   });
   if (before?.status === 'pending') {
     const why = await pendingNotGivenUp(prisma, before);
     if (why) throw new SettleRefundError(`${why}. Nothing was settled.`);
-    if (!provider) {
+    if (!pending) {
       throw new SettleRefundError(
         'A pending refund is only settled after the payment provider is asked. Nothing was settled.',
       );
     }
     const intent = before.payment.providerPaymentIntentId;
-    const found = intent ? await provider.findRefund(intent, refundId) : null;
+    const found = intent ? await pending.provider.findRefund(intent, refundId) : null;
     if (found) {
-      throw new SettleRefundError(
-        `The provider has this refund (${found.id}, ${found.status}), so the attendee may have the money already. Nothing was settled.`,
-      );
+      // The call landed and only its answer was lost: the answer takes the
+      // webhook's path, with its locks and its once-only ledger and notices.
+      // Nothing is settled by hand in the same run.
+      await pending.refunds.apply(refundId, found);
+      const now = await prisma.refund.findUniqueOrThrow({ where: { id: refundId } });
+      return {
+        outcome: 'found',
+        eventId: before.payment.eventId,
+        status: now.status,
+        providerRefundId: found.id,
+        message: foundMessage(found.id, now.status),
+      };
     }
   }
-  return prisma.$transaction(async (tx) => {
+  const settled = await prisma.$transaction(async (tx) => {
     const ref = await tx.refund.findUnique({
       where: { id: refundId },
       select: { payment: { select: { eventId: true, event: { select: { hostUserId: true } } } } },
@@ -191,4 +222,26 @@ export async function settleRefundOutside(
     }
     return { eventId, amountCents: refund.amountCents };
   });
+  return { outcome: 'settled', ...settled };
+}
+
+/** What staff are told when the provider had the refund after all. */
+function foundMessage(providerRefundId: string, status: string): string {
+  if (status === 'succeeded') {
+    return (
+      `The provider refunded this (${providerRefundId}). It is now recorded as refunded, ` +
+      'and the attendee is told. Nothing was settled by hand.'
+    );
+  }
+  if (status === 'failed') {
+    return (
+      `The provider says this refund failed (${providerRefundId}). It is now recorded as failed, ` +
+      'and the attendee is told it did not go through. Nothing was settled in this run: once ' +
+      'the attendee has their money another way, run this command again.'
+    );
+  }
+  return (
+    `The provider has this refund (${providerRefundId}) and has not finished it. Its answer is ` +
+    'recorded when it comes, and the attendee is told then. Nothing was settled.'
+  );
 }

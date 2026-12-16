@@ -106,6 +106,8 @@ const RECHECK_RETRY_MS = 3600_000;
  * a day, or the run died (`overdueChecks`, `payment_check_overdue`).
  */
 export const CHECK_OVERDUE_MS = UNPLACED_RECHECK_MS + 24 * 3600_000;
+/** How long after its run time a check whose run died is still looked at (`overdueChecks`). */
+export const CHECK_DEAD_RUN_ALARM_MS = 7 * 24 * 3600_000;
 
 /**
  * `pay_cancel_retry` looks this many times (about an hour at 2 minutes a look,
@@ -462,7 +464,9 @@ export class PaymentEngine {
     const held = payments.filter((p) => p.status === 'held');
     // A hold that landed on a row already cancelled here (found by a recheck or
     // a webhook): the row stays `canceled`, and `apply` queued a cancel for it
-    // at the provider after the row was cancelled. The outbox keeps that.
+    // at the provider after the row was cancelled, marked `held`. The outbox
+    // keeps that. A late `requires_action` is cancelled unmarked: no hold
+    // exists, so "you weren't charged" stays the answer.
     let cancelling = false;
     if (!refunded) {
       const late = await tx.payment.findMany({
@@ -475,6 +479,7 @@ export class PaymentEngine {
             messageType: 'payments.cancel',
             aggregateId: p.id,
             createdAt: { gt: p.canceledAt! },
+            payload: { path: ['held'], equals: true },
           },
         });
         if (asked) cancelling = true;
@@ -803,8 +808,26 @@ export class PaymentEngine {
    * run, and logged again each run while still open.
    */
   async overdueChecks(now = new Date(), limit = 50): Promise<string[]> {
+    // `done` rows stay behind after every run, so only recent ones are read.
+    // Safe: a check is booked when its payment is cancelled, for a day later,
+    // and booked again only from a run, so its `runAt` is at least a day after
+    // `canceledAt`. A dead run's `runAt` is therefore at most a day old when it
+    // first counts as overdue (`CHECK_OVERDUE_MS` after `canceledAt`, or at the
+    // hand-over if that is later), and it is logged every hour for at least
+    // `CHECK_DEAD_RUN_ALARM_MS` minus that day. `scheduled` rows are one per
+    // open check and are all read: one long past its time means the scheduler
+    // itself is stuck.
     const jobs = await this.prisma.scheduledJob.findMany({
-      where: { kind: 'pay_place_recheck', status: { in: ['scheduled', 'done'] } },
+      where: {
+        kind: 'pay_place_recheck',
+        OR: [
+          { status: 'scheduled' },
+          {
+            status: 'done',
+            runAt: { gte: new Date(now.getTime() - CHECK_DEAD_RUN_ALARM_MS) },
+          },
+        ],
+      },
       select: { scheduleName: true, status: true, runAt: true },
     });
     if (!jobs.length) return [];
@@ -909,11 +932,14 @@ export class PaymentEngine {
           (p.status === 'canceled' || p.status === 'failed') &&
           (result.status === 'requires_capture' || result.status === 'requires_action')
         ) {
+          // `held`: only `requires_capture` is a hold on the card. A late
+          // `requires_action` (3-D Secure never finished) is cancelled too, but
+          // nothing landed, so `answerCheck` must not say a hold went through.
           await this.outbox.add(
             tx,
             'payments.cancel',
             { type: 'payment', id: p.id },
-            { paymentId: p.id },
+            { paymentId: p.id, held: result.status === 'requires_capture' },
           );
         }
         return tx.payment.update({ where: { id: p.id }, data: known });

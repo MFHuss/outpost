@@ -554,13 +554,18 @@ describe('M3 payments: provider outage (e2e)', () => {
       const runEnded = (refundId: string) =>
         h.prisma
           .$executeRaw`UPDATE scheduled_jobs SET updated_at = now() - interval '16 minutes' WHERE schedule_name = ${`pay_refund_retry-${refundId}`}`;
-      const settle = (refundId: string) =>
+      const settle = async (
+        refundId: string,
+        provider: Pick<typeof h.fake, 'findRefund'> = h.fake,
+      ) =>
         settleRefundOutside(
           h.prisma,
           new Ledger(),
           { refundId, paidBy: 'outpost', reason: 'e-transfer sent by support' },
-          h.fake,
+          { provider, refunds: await h.worker.resolve(Refunds) },
         );
+      const ledgerKeys = async (eventId: string) =>
+        (await h.ledgerFor(eventId)).map((t) => t.idempotencyKey);
 
       it('only once the tries are over and the provider has no record; then it is never sent', async () => {
         const { event, refund } = await givenUp('Kofi');
@@ -580,16 +585,76 @@ describe('M3 payments: provider outage (e2e)', () => {
         await expect(settle(refund.id)).rejects.toThrow('settled already');
       });
 
-      it('not when the provider has it: the call landed and only its answer was lost', async () => {
+      // Review of #123, point 1: found at the provider, it stayed `pending` for good.
+      it('found at the provider, refunded: recorded as the webhook would, not settled', async () => {
         const { event, a, refund } = await givenUp('Lena', { firstLands: true });
         await triesEnd(refund.id);
         await runEnded(refund.id);
-        await expect(settle(refund.id)).rejects.toThrow('The provider has this refund');
-        expect((await refundOf(event.id, a)).status).toBe('pending');
+        const result = await settle(refund.id);
+        expect(result).toMatchObject({ outcome: 'found', status: 'succeeded' });
+        expect(result.outcome === 'found' && result.message).toContain('recorded as refunded');
+        const row = await refundOf(event.id, a);
+        expect(row).toMatchObject({ status: 'succeeded', providerRefundId: expect.any(String) });
+        const keys = await ledgerKeys(event.id);
+        expect(keys.filter((k) => k === `refund:${refund.id}`)).toHaveLength(1);
+        expect(keys).not.toContain(`refund_settled:${refund.id}`);
         const pay = (await part(event.id, a.id)).payments.at(-1)!;
+        expect(await notices(pay.participationId)).toContain('refunded');
         expect(h.fake.paymentIntent(pay.providerPaymentIntentId!).amountRefunded).toBe(
           refund.amountCents,
         );
+        // Once only: the webhook arriving after changes nothing, and staff can't settle it.
+        await h.deliverWebhooks();
+        await h.relay();
+        expect(
+          (await ledgerKeys(event.id)).filter((k) => k === `refund:${refund.id}`),
+        ).toHaveLength(1);
+        expect((await notices(pay.participationId)).filter((n) => n === 'refunded')).toHaveLength(
+          1,
+        );
+        await expect(settle(refund.id)).rejects.toThrow('Only a failed refund');
+      });
+
+      it('found at the provider, not finished: its id is kept, nothing settled', async () => {
+        const { event, a, refund } = await givenUp('Mateo', { firstLands: true });
+        await triesEnd(refund.id);
+        await runEnded(refund.id);
+        const stillPending = {
+          findRefund: async (intent: string, id: string) => {
+            const r = await h.fake.findRefund(intent, id);
+            return r && { ...r, status: 'pending' as const };
+          },
+        };
+        const result = await settle(refund.id, stillPending);
+        expect(result).toMatchObject({ outcome: 'found', status: 'pending' });
+        expect(result.outcome === 'found' && result.message).toContain('has not finished it');
+        const row = await refundOf(event.id, a);
+        expect(row).toMatchObject({ status: 'pending', providerRefundId: expect.any(String) });
+        expect(await ledgerKeys(event.id)).not.toContain(`refund_settled:${refund.id}`);
+        // The provider id is now known, so it is not settled by hand either.
+        await expect(settle(refund.id, stillPending)).rejects.toThrow(
+          'The provider has this refund',
+        );
+      });
+
+      it('found at the provider, failed: recorded as failed, then settled by hand in a later run', async () => {
+        const { event, a, refund } = await givenUp('Noor', { firstLands: true });
+        await triesEnd(refund.id);
+        await runEnded(refund.id);
+        const pay = (await part(event.id, a.id)).payments.at(-1)!;
+        const there = await h.fake.findRefund(pay.providerPaymentIntentId!, refund.id);
+        h.fake.returnRefund(there!.id);
+        const result = await settle(refund.id);
+        expect(result).toMatchObject({ outcome: 'found', status: 'failed' });
+        const message = result.outcome === 'found' ? result.message : '';
+        expect(message).toContain('failed');
+        expect(message).not.toContain('may have the money already');
+        expect((await refundOf(event.id, a)).status).toBe('failed');
+        expect(await ledgerKeys(event.id)).not.toContain(`refund_settled:${refund.id}`);
+        expect(await notices(pay.participationId)).toContain('refund_returned');
+        // Not settled in that run; the next one settles it under the usual rules.
+        await expect(settle(refund.id)).resolves.toMatchObject({ outcome: 'settled' });
+        expect((await refundOf(event.id, a)).status).toBe('succeeded');
       });
     });
   });
