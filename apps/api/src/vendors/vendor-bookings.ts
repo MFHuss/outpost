@@ -696,8 +696,10 @@ export class VendorBookings {
   /**
    * The three "Something wrong?" choices. They work for as long as the link row
    * exists, expired or revoked. `not_us` and `stop_emails` add the address to the
-   * opt-out list first, in the same transaction, so nothing queued here or later
-   * reaches it.
+   * opt-out list in the same transaction, so nothing queued here or later reaches
+   * it, and they end every other request still waiting at that address (under any
+   * vendor) so none hangs until its deadline: `not_us` closes them and tells each
+   * host, `stop_emails` declines them.
    */
   async linkFlag(token: string, kind: 'not_us' | 'bad_request' | 'stop_emails', now = new Date()) {
     const link = await this.linkOrThrow(token);
@@ -706,48 +708,64 @@ export class VendorBookings {
       include: { vendor: true, event: { select: { hostUserId: true } } },
     });
     const vendor = first.vendor;
-    const optOut = async (tx: Tx) => {
-      if (!vendor.contactEmail) return;
-      await tx.vendorEmailOptOut.createMany({
-        data: [{ emailHash: emailHash(vendor.contactEmail) }],
-        skipDuplicates: true,
-      });
-    };
+    const address = kind === 'bad_request' ? null : vendor.contactEmail;
 
-    if (kind === 'stop_emails') {
-      await this.prisma.$transaction(async (tx) => {
-        await optOut(tx);
-        // Every request still waiting for this venue is declined. Agreed bookings stand.
-        const open = await tx.vendorBooking.findMany({
-          where: { vendorId: vendor.id, status: 'requested' },
-          select: { id: true, eventId: true },
+    await this.prisma.$transaction(async (tx) => {
+      // The opt-out is by address, so requests still waiting under any vendor with
+      // this address would otherwise hang until they expire. They end here too.
+      const vendorIds = address
+        ? (
+            await tx.vendor.findMany({ where: { contactEmail: address }, select: { id: true } })
+          ).map((v) => v.id)
+        : [];
+      const open = vendorIds.length
+        ? await tx.vendorBooking.findMany({
+            where: { vendorId: { in: vendorIds }, status: 'requested', id: { not: first.id } },
+            select: { id: true, eventId: true },
+          })
+        : [];
+      // The one lock order: event rows, then vendor rows, then booking rows, each by id.
+      await lockEvents(tx, [first.eventId, ...open.map((o) => o.eventId)]);
+      for (const id of [...new Set([vendor.id, ...vendorIds])].sort()) {
+        await tx.$queryRaw`SELECT id FROM vendors WHERE id = ${id}::uuid FOR UPDATE`;
+      }
+      const locked = new Map<string, BookingWithVendor>();
+      for (const id of [first.id, ...open.map((o) => o.id)].sort()) {
+        const row = await this.lockBooking(tx, id);
+        if (row) locked.set(id, row);
+      }
+      const b = locked.get(first.id);
+      if (!b) throw new NotFoundException({ code: 'link_not_valid' });
+      // Re-checked under the lock: something may have answered or ended them meanwhile.
+      const others = [...locked.values()].filter(
+        (o) => o.id !== first.id && o.status === 'requested',
+      );
+      if (address) {
+        await tx.vendorEmailOptOut.createMany({
+          data: [{ emailHash: emailHash(address) }],
+          skipDuplicates: true,
         });
-        await lockEvents(
-          tx,
-          open.map((o) => o.eventId),
-        );
-        for (const o of [...open].sort((a, b) => a.id.localeCompare(b.id))) {
-          const b = await this.lockBooking(tx, o.id);
-          if (b?.status !== 'requested') continue;
-          if (now.getTime() < b.respondBy.getTime()) {
-            await this.apply(tx, b, { kind: 'answer', answer: 'no', via: 'link' }, now);
+      }
+
+      if (kind === 'stop_emails') {
+        // Every request still waiting at this address is declined. Agreed bookings stand.
+        for (const o of [b, ...others]) {
+          if (o.status === 'requested' && now.getTime() < o.respondBy.getTime()) {
+            await this.apply(tx, o, { kind: 'answer', answer: 'no', via: 'link' }, now);
           }
         }
-      });
-      return { bookingId: first.id, vendorId: vendor.id };
-    }
+        return;
+      }
 
-    await this.underLock(link, async (tx, b) => {
-      await tx.$queryRaw`SELECT id FROM vendors WHERE id = ${vendor.id}::uuid FOR UPDATE`;
       if (kind === 'not_us') {
-        await optOut(tx);
         await tx.vendor.update({ where: { id: vendor.id }, data: { status: 'paused' } });
-        await this.apply(
-          tx,
-          b,
-          { kind: 'end', reason: 'wrong_contact', tellVenue: false, hostNotice: 'closed_by_staff' },
-          now,
-        );
+        const closed: BookingChange = {
+          kind: 'end',
+          reason: 'wrong_contact',
+          tellVenue: false,
+          hostNotice: 'closed_by_staff',
+        };
+        for (const o of [b, ...others]) await this.apply(tx, o, closed, now);
       } else {
         await tx.vendorMutedHost.createMany({
           data: [{ vendorId: vendor.id, userId: first.event.hostUserId }],
