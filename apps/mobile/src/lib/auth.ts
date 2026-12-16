@@ -58,12 +58,11 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
     logWarning('EXPO_PUBLIC_COGNITO_DOMAIN and EXPO_PUBLIC_COGNITO_CLIENT_ID must be set');
     return { ok: false, reason: 'failed' };
   }
-  // The last person's managed-login cookie must be gone first, or this sign-in would land
-  // in their account. If /logout cannot be opened now, sign-in waits (cancelled).
-  if (await logoutOwed()) {
-    if (!(await openLogout(domain, clientId))) return { ok: false, reason: 'cancelled' };
-    await logoutDone();
-  }
+  // A logout is owed when the last session ended without /logout having opened, so the
+  // managed login's cookie may still be there. prompt=login makes Cognito ask who is
+  // signing in anyway; the person is never held up. UNVERIFIED: AWS documents it for
+  // managed login only, and the pool uses the classic hosted UI (version 1).
+  const logoutIsOwed = await logoutOwed();
   const discovery = cognitoDiscovery(domain);
   const redirectUri = cognitoRedirectUri();
   // expo-auth-session 57 checks the returned state itself (state_mismatch in
@@ -80,7 +79,11 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
       usePKCE: true,
       codeChallengeMethod: AuthSession.CodeChallengeMethod.S256,
       state: base64UrlFromBytes(Crypto.getRandomBytes(RANDOM_BYTES)),
-      extraParams: { nonce, ...(provider ? { identity_provider: provider } : {}) },
+      extraParams: {
+        nonce,
+        ...(provider ? { identity_provider: provider } : {}),
+        ...(logoutIsOwed ? { prompt: 'login' } : {}),
+      },
     });
     const result = await request.promptAsync(discovery);
     if (result.type === 'cancel' || result.type === 'dismiss')
@@ -107,6 +110,8 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
       refreshToken: tokens.refreshToken ?? null,
       localEmail: null,
     });
+    // Only a finished sign-in settles it: a cancelled one keeps the flag for the next try.
+    await logoutDone();
     return { ok: true };
   } catch (e) {
     logWarning('Cognito sign-in failed', e);

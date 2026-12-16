@@ -438,7 +438,7 @@ run "prod_with_https" {
     app_url               = "https://example.com"
     cors_origins          = ["https://example.com"]
     cognito_callback_urls = ["https://example.com/auth/callback", "outpost://auth/callback"]
-    cognito_logout_urls   = ["https://example.com/"]
+    cognito_logout_urls   = ["https://example.com/", "outpost://auth/signed-out"]
   }
 
   assert {
@@ -449,6 +449,13 @@ run "prod_with_https" {
   assert {
     condition     = length(module.waf) == 1
     error_message = "WAF must be on by default outside dev."
+  }
+
+  # The mobile app's sign-out redirect, which the app opens so the managed login
+  # forgets the last person. Whether Cognito accepts a custom scheme here is UNVERIFIED.
+  assert {
+    condition     = contains(module.cognito.logout_urls, "outpost://auth/signed-out")
+    error_message = "The app client must list the mobile sign-out redirect."
   }
 }
 

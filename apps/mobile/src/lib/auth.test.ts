@@ -9,9 +9,25 @@ const revokeAsync = vi.fn(async () => true);
 const openAuthSessionAsync = vi.fn(async () => ({ type: 'success' }));
 const unregisterThisDevice = vi.fn(async (): Promise<string> => 'ok');
 
+const authRequests: { extraParams: Record<string, string> }[] = [];
+let promptResult: Record<string, unknown> = { type: 'cancel' };
 vi.mock('expo-auth-session', () => ({
   revokeAsync,
   makeRedirectUri: () => 'outpost://auth/callback',
+  ResponseType: { Code: 'code' },
+  CodeChallengeMethod: { S256: 'S256' },
+  AuthRequest: class {
+    codeVerifier = 'v';
+    constructor(args: { extraParams: Record<string, string> }) {
+      authRequests.push(args);
+    }
+    promptAsync = async () => promptResult;
+  },
+  exchangeCodeAsync: async () => ({ idToken: 'id-token', refreshToken: 'r' }),
+}));
+vi.mock('./oidc', async (importActual) => ({
+  ...(await importActual<typeof import('./oidc')>()),
+  idTokenProblem: () => null,
 }));
 vi.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(16) }));
 vi.mock('expo-web-browser', () => ({ openAuthSessionAsync }));
@@ -94,17 +110,38 @@ describe('the managed login /logout page', () => {
     expect(clearSession).toHaveBeenLastCalledWith({ loggedOut: false });
   });
 
-  it('is opened before the next sign-in, which waits if it cannot be', async () => {
-    owed = true;
-    openAuthSessionAsync.mockResolvedValueOnce({ type: 'cancel' });
-    await expect(signInCognito()).resolves.toEqual({ ok: false, reason: 'cancelled' });
-    expect(owed).toBe(true);
-  });
+  describe('sign-in with a logout owed', () => {
+    beforeEach(() => {
+      session = null;
+      authRequests.length = 0;
+      promptResult = { type: 'cancel' };
+    });
 
-  it('is settled before the sign-in goes on', async () => {
-    owed = true;
-    await signInCognito(); // goes on to the (unmocked) authorization request and fails there
-    expect(openAuthSessionAsync).toHaveBeenCalledTimes(1);
-    expect(owed).toBe(false);
+    it('asks who is signing in (prompt=login) and does not open /logout first', async () => {
+      owed = true;
+      await signInCognito();
+      expect(authRequests[0]?.extraParams).toMatchObject({ prompt: 'login' });
+      expect(openAuthSessionAsync).not.toHaveBeenCalled();
+    });
+
+    it('keeps the flag after a cancelled sign-in, and the person can try again at once', async () => {
+      owed = true;
+      await expect(signInCognito()).resolves.toEqual({ ok: false, reason: 'cancelled' });
+      expect(owed).toBe(true);
+      await expect(signInCognito()).resolves.toEqual({ ok: false, reason: 'cancelled' });
+      expect(authRequests).toHaveLength(2);
+    });
+
+    it('clears the flag once a sign-in has succeeded', async () => {
+      owed = true;
+      promptResult = { type: 'success', params: { code: 'c' } };
+      await expect(signInCognito()).resolves.toEqual({ ok: true });
+      expect(owed).toBe(false);
+    });
+
+    it('sends the request as before when nothing is owed', async () => {
+      await signInCognito();
+      expect(authRequests[0]?.extraParams).not.toHaveProperty('prompt');
+    });
   });
 });
