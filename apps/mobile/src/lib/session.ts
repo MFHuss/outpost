@@ -125,9 +125,24 @@ export async function logoutDone(): Promise<void> {
   await deleteSecure(LOGOUT_OWED_KEY).catch(() => {});
 }
 
+// Set with the logout above, but cleared only when the website's own session has really been
+// ended in the in-app browser (E015): a sign-in does not end it, so the next person's "open
+// the website" would land in the last person's web account. Keystore, like the flag above.
+const WEB_LOGOUT_OWED_KEY = 'outpost.webLogoutOwed';
+
+/** True when the website's session in the in-app browser may still be the last person's. */
+export async function webLogoutOwed(): Promise<boolean> {
+  return !!(await readSecure(WEB_LOGOUT_OWED_KEY).catch(() => null));
+}
+
+export async function webLogoutDone(): Promise<void> {
+  await deleteSecure(WEB_LOGOUT_OWED_KEY).catch(() => {});
+}
+
 /**
- * Ends the session. A Cognito session leaves a logout owed unless the caller has just
- * opened /logout (`loggedOut`); local-mode sessions have no managed login.
+ * Ends the session. A Cognito session leaves a logout owed (managed login and website) unless
+ * the caller has just opened the sign-out page (`loggedOut`); local-mode sessions have no
+ * managed login.
  */
 export async function clearSession(options: { loggedOut?: boolean } = {}): Promise<void> {
   const owe =
@@ -143,8 +158,14 @@ export async function clearSession(options: { loggedOut?: boolean } = {}): Promi
     }
   });
   await Promise.all(Object.values(KEYS).map((k) => deleteSecure(k))).catch(() => {});
-  if (owe) await writeSecure(LOGOUT_OWED_KEY, '1').catch(() => {});
-  else if (options.loggedOut) await logoutDone();
+  if (owe) {
+    await writeSecure(LOGOUT_OWED_KEY, '1').catch(() => {});
+    await writeSecure(WEB_LOGOUT_OWED_KEY, '1').catch(() => {});
+  } else if (options.loggedOut) {
+    // The sign-out page ends the website's session and then the managed login's.
+    await logoutDone();
+    await webLogoutDone();
+  }
   emit('signedOut');
 }
 

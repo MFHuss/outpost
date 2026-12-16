@@ -24,7 +24,12 @@ export function useManage(eventId: string | undefined, enabled: boolean) {
 
 /** What cancelling does to people's money (5.11). The event's own host only; others get 403. */
 export function useCancelImpact(eventId: string | undefined, enabled: boolean) {
-  return useQuery({
+  return useQuery(cancelImpactQuery(eventId, enabled));
+}
+
+/** useCancelImpact's options, apart so a test can open and close the card on a real cache. */
+export function cancelImpactQuery(eventId: string | undefined, enabled: boolean) {
+  return {
     queryKey: manageKeys.impact(eventId ?? ''),
     queryFn: () =>
       unwrap(
@@ -35,8 +40,12 @@ export function useCancelImpact(eventId: string | undefined, enabled: boolean) {
     enabled: !!eventId && enabled,
     // The numbers move as people join and leave; never show an old figure above the button.
     gcTime: 0,
+    // The card stays mounted while closed, so its cached figure outlives a close. Always stale,
+    // so every open fetches again; with the app's 30-second default a reopen fetched nothing and
+    // the card waited for data newer than the open forever.
+    staleTime: 0,
     retry: false,
-  });
+  };
 }
 
 /**
