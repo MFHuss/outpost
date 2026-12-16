@@ -28,7 +28,9 @@ import {
   type ExploreFilters,
   type When,
 } from '@/lib/explore-query';
+import { useAnnounce } from '@/lib/announce';
 import { useExplore, useTags } from '@/lib/queries';
+import { nextPageFailed, resultsLine, showsLoadError } from '@/lib/query-state';
 import { colors, fontSize, fonts, handRadius, radius, space, tapTarget } from '@/lib/theme';
 
 const WHEN_LABEL: Record<When, () => string> = {
@@ -92,6 +94,8 @@ export default function Explore() {
   );
   const activeTag = (tags.data ?? []).find((tag) => tag.slug === filters.tag);
   const items = page.data?.pages.flatMap((p) => p.items) ?? [];
+  const results = resultsLine(items.length, page.hasNextPage);
+  useAnnounce(nextPageFailed(page) ? t('common.moreFailed') : null);
   const filtered = isFiltered(filters);
   const update = (change: Partial<ExploreFilters>) => {
     // Once the tag is changed here, forget the ?tag= that brought it, so tapping the
@@ -212,7 +216,7 @@ export default function Explore() {
         {filtered && !page.isPending && (
           <View style={styles.resultsHead}>
             <Text variant="smallStrong" tone="muted">
-              {t('explore.results', { count: items.length })}
+              {t(results.key, { count: results.count })}
             </Text>
             <Button
               tone="quiet"
@@ -227,18 +231,23 @@ export default function Explore() {
         )}
         {page.isPending ? (
           <CardSkeletons />
-        ) : page.isError ? (
+        ) : showsLoadError(page) ? (
           <ErrorState onRetry={() => void page.refetch()} />
         ) : items.length === 0 ? (
           <EmptyCard message={filtered ? t('explore.empty') : t('explore.emptyCity')} />
         ) : (
           <EventList events={items} />
         )}
-        {page.hasNextPage && (
+        {page.hasNextPage && !showsLoadError(page) && (
           <View style={styles.more}>
+            {nextPageFailed(page) && (
+              <Text variant="small" tone="muted">
+                {t('common.moreFailed')}
+              </Text>
+            )}
             <Button
               tone="secondary"
-              label={t('explore.more')}
+              label={nextPageFailed(page) ? t('common.retry') : t('explore.more')}
               loading={page.isFetchingNextPage}
               onPress={() => void page.fetchNextPage()}
             />
@@ -311,7 +320,7 @@ const styles = StyleSheet.create({
   chips: { gap: space[2], paddingHorizontal: space[5], paddingVertical: space[1] },
   nearMe: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   resultsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  more: { alignItems: 'center' },
+  more: { alignItems: 'center', gap: space[2] },
   people: {
     gap: space[3],
     padding: space[5],
