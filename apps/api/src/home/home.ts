@@ -183,18 +183,24 @@ export class HomeService {
       _count: { _all: true },
     });
     const count = new Map(rows.map((r) => [r.eventId, r._count._all]));
-    const events = await this.prisma.event.findMany({
+    const starts = await this.prisma.event.findMany({
       where: { id: { in: rows.map((r) => r.eventId) } },
-      include: summaryInclude,
+      select: { id: true, startsAt: true },
     });
     // Most commits first; ties by start time, then id, so the order is stable.
-    events.sort(
+    starts.sort(
       (a, b) =>
         count.get(b.id)! - count.get(a.id)! ||
         a.startsAt.getTime() - b.startsAt.getTime() ||
         (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     );
-    return this.events.summaries(events.slice(0, 8), user);
+    const top = starts.slice(0, 8).map((e) => e.id);
+    const events = await this.prisma.event.findMany({
+      where: { id: { in: top } },
+      include: summaryInclude,
+    });
+    events.sort((a, b) => top.indexOf(a.id) - top.indexOf(b.id));
+    return this.events.summaries(events, user);
   }
 
   /**

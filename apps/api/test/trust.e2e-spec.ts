@@ -842,6 +842,7 @@ describe('Trust fixes (e2e)', () => {
       .set(guest.auth)
       .send({})
       .expect(200);
+    const other = await event(host.auth);
     const spy = vi.spyOn(prisma, '$transaction');
     try {
       await act(mod, await report(reporter, 'event', e.id), 'remove_content').expect(200);
@@ -849,7 +850,6 @@ describe('Trust fixes (e2e)', () => {
       // Prisma's own 5 seconds would never fit a big series.
       expect((removal![1] as { timeout: number }).timeout).toBeGreaterThan(5_000);
       spy.mockClear();
-      const other = await event(host.auth);
       await request(server())
         .post(`/v1/events/${other.id}/cancel`)
         .set(host.auth)
@@ -926,8 +926,9 @@ describe('Trust fixes (e2e)', () => {
         reporterId: reporter.id,
         targetType: 'user' as const,
         targetId: host.id,
-        reason: 'spam' as const,
-        priority: 2,
+        // Same priority as the new report, filed earlier: the old order fills the list with them.
+        reason: 'hate' as const,
+        priority: 0,
         status: 'actioned' as const,
         createdAt: new Date('2020-01-01'),
         resolvedAt: new Date('2020-01-02'),

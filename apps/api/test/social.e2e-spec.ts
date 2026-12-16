@@ -941,9 +941,6 @@ describe('M4 social and safety (e2e)', () => {
     const viewer = await person('Popular Viewer');
     const filler = await person('Popular Filler');
     const fine = await event(otherHost.auth, { title: 'Quiet but fine' });
-    await prisma.participation.create({
-      data: { eventId: fine.id, userId: filler.id, status: 'going', committedAt: new Date() },
-    });
     // Eight events from the blocked host, each with more commits than any other.
     const top = await prisma.participation.groupBy({
       by: ['eventId'],
@@ -977,10 +974,15 @@ describe('M4 social and safety (e2e)', () => {
           committedAt: new Date(),
         })),
       });
-    // The fine event is as busy, so only the blocked host's eight can push it out.
+    // The fine event leads everything else, but each of the blocked host's eight has
+    // one more commit, so without the filter they take the whole top 8.
     await crowd(fine.id);
     for (let i = 0; i < 8; i++) {
-      await crowd((await event(blockedHost.auth, { title: `Blocked host popular ${i}` })).id);
+      const id = (await event(blockedHost.auth, { title: `Blocked host popular ${i}` })).id;
+      await crowd(id);
+      await prisma.participation.create({
+        data: { eventId: id, userId: filler.id, status: 'going', committedAt: new Date() },
+      });
     }
     await request(server())
       .post(`/v1/people/${blockedHost.username}/block`)

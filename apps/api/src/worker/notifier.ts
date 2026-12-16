@@ -411,7 +411,7 @@ export class Notifier {
     // send the address, and a stale message must not contradict the current state.
     if (!p || p.status !== (approved ? 'going' : 'declined')) return;
     const event = await this.loadEvent(p.eventId);
-    if (!event) return;
+    if (!event || event.removedAt) return;
     await this.notify({
       userId: p.userId,
       kind: approved ? 'request_approved' : 'request_declined',
