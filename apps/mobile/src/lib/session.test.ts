@@ -9,6 +9,7 @@ vi.mock('expo-secure-store', () => ({
   deleteItemAsync: vi.fn(async (k: string) => void store.delete(k)),
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
 }));
+vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 vi.mock('expo-auth-session', () => ({
   refreshAsync: vi.fn(async () => {
     throw new Error('invalid_grant');

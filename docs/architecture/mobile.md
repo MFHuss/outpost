@@ -163,7 +163,7 @@ Ticket SOC-APP-22 (mobile review MOB-5, MOB-10, MOB-11, MOB-13), as of 2026-12-1
 
 **Logging.** App code may not call `console` (ESLint `no-restricted-properties` on `src`, outside tests). `logWarning` and `logError` in `src/lib/log.ts` write the full error in development and, in a release build, the fixed message plus a short code: the error's `code` when it is a short identifier, else its class name. Messages are fixed strings; anything variable goes in the error argument.
 
-**Keychain.** Every `expo-secure-store` call goes through `src/lib/secure-store.ts` with `keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so on iOS the session and push token stay out of encrypted backups and device migration; people sign in again on a new iPhone. In `expo-secure-store` 57.0.4's iOS source (`SecureStoreModule.swift`) the accessibility is set only when an item is added and is not part of the lookup, and a write over an existing item updates the value only. So reads find items written with the old default, and `writeSecure` deletes before it adds, which moves an older item to the new setting the next time it is saved. Android ignores the option.
+**Keychain.** Every `expo-secure-store` call goes through `src/lib/secure-store.ts` with `keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so on iOS the session and push token stay out of encrypted backups and device migration; people sign in again on a new iPhone. In `expo-secure-store` 57.0.4's iOS source (`SecureStoreModule.swift`) the accessibility is set only when an item is added and is not part of the lookup, and a write over an existing item updates the value only. So reads find items written with the old default. On iOS, `writeSecure` therefore deletes before it adds, which moves an older item to the new setting the next time it is saved. It skips the write when the stored value is unchanged, and if the add fails after the delete it puts the old value back, so a failed write during a token refresh cannot lose the refresh token. Android ignores the option, so there it writes in place.
 
 **Android manifest, from `expo prebuild` (2026-12-16, Expo SDK 57, run on Windows in a scratch copy; the generated folders are not committed).**
 
@@ -174,10 +174,13 @@ Ticket SOC-APP-22 (mobile review MOB-5, MOB-10, MOB-11, MOB-13), as of 2026-12-1
 | `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` | `expo-location` plugin and library | kept (Near me, foreground only; no background location) |
 | `VIBRATE` | template, `expo-haptics` | kept (join button haptics) |
 | `READ_CALENDAR`, `WRITE_CALENDAR` | `expo-calendar` plugin | blocked: "Add to calendar" calls `createEventInCalendarAsync`, which on Android launches `Intent.ACTION_INSERT` (`CreateEventContract.kt`) and needs no permission |
-| `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` (max SDK 32) | template, `expo-file-system` | blocked |
-| `READ_MEDIA_IMAGES`, `DETECT_SCREEN_CAPTURE` | `expo-screen-capture` (screenshot listener) | blocked: the app only sets `FLAG_SECURE`, which needs no permission |
-| `SYSTEM_ALERT_WINDOW` | template main manifest (the dev menu overlay) | blocked in main; the template's debug manifest still adds it for development builds |
-| `RECEIVE_BOOT_COMPLETED` | `expo-notifications` library manifest | blocked: it restores scheduled local notifications after a reboot, and the app schedules none |
+| `DETECT_SCREEN_CAPTURE` (API 34 and up) | `expo-screen-capture` library manifest | **kept**: the module calls `Activity.registerScreenCaptureCallback` in `OnCreate` and on every return to the foreground on API 34 and up, with no catch (`ScreenCaptureModule.kt`), even though the app only uses `FLAG_SECURE`. That call needs this install-time permission, so blocking it would very likely crash the app at launch on Android 14 and later (the exact exception UNVERIFIED) |
+| `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` (max SDK 32) | template, `expo-file-system`, `expo-screen-capture` | blocked: `expo-file-system` only creates app-private folders at startup (inside a catch), and the screenshot listener below API 34 checks for the permission before it registers (`ScreenShotEventEmitter.kt`), so it stays off |
+| `READ_MEDIA_IMAGES` (API 33) | `expo-screen-capture` | blocked, for the same reason |
+| `SYSTEM_ALERT_WINDOW` | template main manifest (the dev menu overlay) | blocked in main: React Native uses it only in `devsupport/DebugOverlayController.kt`. The template's debug manifest still adds it for development builds |
+| `RECEIVE_BOOT_COMPLETED` | `expo-notifications` library manifest | blocked: it restores scheduled local notifications after a reboot, and the app schedules none. Without it, the library's boot receiver is never called; nothing calls it at startup |
+
+Each blocked permission was checked against the installed modules' Android source (2026-12-16) for any use at startup; `expo-calendar` has no `OnCreate` and uses no calendar permission for the insert form.
 
 `android.permissions` in `app.config.ts` only adds entries, so the allow-list is enforced through `android.blockedPermissions` (a `tools:node="remove"` entry that applies when Gradle merges the library manifests). `src/lib/app-config.test.ts` keeps the two lists apart.
 
