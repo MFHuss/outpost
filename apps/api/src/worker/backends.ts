@@ -6,7 +6,7 @@ export interface WorkerBackends {
   schedule: 'eventbridge' | 'noop';
 }
 
-/** The queues every deployed worker needs; vendors and payments arrive with their milestones. */
+/** The queues every deployed worker needs (vendors since ADR 0049); payments arrives with its milestone. */
 const REQUIRED_QUEUES = [
   'SQS_QUEUE_URL_IDENTITY',
   'SQS_QUEUE_URL_NOTIFICATIONS',
