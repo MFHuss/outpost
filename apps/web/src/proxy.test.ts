@@ -112,6 +112,23 @@ describe('sessions', () => {
     }
   });
 
+  it('lets a server action post through when the session ended, instead of a redirect', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+    const post = (headers: Record<string, string>) =>
+      proxy(
+        new NextRequest(new URL('/create', APP), {
+          method: 'POST',
+          headers: { ...headers, cookie: `__Host-op_id=${fakeJwt(-10)}; __Host-op_rt=revoked` },
+        }),
+      );
+    const action = await post({ 'next-action': 'abc' });
+    expect(action.status).toBe(200);
+    // The dead session is cleared, so the action's own call to the API is refused.
+    expect(setCookies(action).find((c) => c.startsWith('__Host-op_rt=;'))).toMatch(/Max-Age=0/i);
+    // A page request still goes to the welcome page.
+    expect((await post({})).status).toBe(303);
+  });
+
   it('redirects but keeps the refresh token when Cognito is unreachable', async () => {
     vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
     const response = await proxy(

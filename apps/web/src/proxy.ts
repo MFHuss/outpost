@@ -142,7 +142,11 @@ export async function proxy(request: NextRequest) {
   // Not refreshed, but the token we have still works for this request.
   if (remaining > 0 && !refreshRefused) return admit(idToken, carryOn);
 
-  if (!signedInArea) {
+  // A server action posted from a page that loaded while the session was still good. A redirect
+  // here would crash the client (it gets HTML for `/`) and the person would lose what they typed.
+  // Carry on as a visitor instead: the action gets a 401 from the API and shows it in the form.
+  const actionPost = request.method === 'POST' && request.headers.has('next-action');
+  if (!signedInArea || actionPost) {
     // Carry on as a visitor. A refused refresh token ends the session here too.
     if (!refreshRefused) return carryOn();
     const dead = expiredSessionCookies(appUrl);

@@ -8,9 +8,10 @@ import {
   useTransition,
   type TransitionStartFunction,
 } from 'react';
-import { Form, TextArea, TextField, Label, FieldError } from 'react-aria-components';
+import { TextArea, TextField, Label, FieldError } from 'react-aria-components';
 import { CalendarPlus, CheckCircle } from '@phosphor-icons/react';
 import { t, tDynamic } from '@outpost/i18n';
+import { ActionForm } from '@/components/action-form';
 import { Button } from '@/components/button';
 import { buttonStyles } from '@/components/button-styles';
 import { FormError } from '@/components/fields';
@@ -204,7 +205,7 @@ export function JoinPanel(props: JoinPanelProps) {
   }
 
   return (
-    <Form action={action} className="flex flex-col gap-4">
+    <ActionForm action={action} state={state} className="flex flex-col gap-4">
       <FormError message={state.error && tDynamic(state.error)} />
       {props.mode === 'approval' && (
         <TextField name="note" maxLength={280} className="flex flex-col gap-1.5">
@@ -220,6 +221,6 @@ export function JoinPanel(props: JoinPanelProps) {
       <Button ref={focusTarget} type="submit" size="lg" block isDisabled={pending}>
         {props.mode === 'approval' ? t('event.sendRequest') : t('event.commit')}
       </Button>
-    </Form>
+    </ActionForm>
   );
 }

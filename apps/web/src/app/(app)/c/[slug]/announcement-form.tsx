@@ -1,10 +1,11 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState } from 'react';
-import { FieldError, Form, Label, Text, TextArea, TextField } from 'react-aria-components';
+import { FieldError, Label, Text, TextArea, TextField } from 'react-aria-components';
 import { t, tDynamic } from '@outpost/i18n';
 import { ANNOUNCEMENT_MAX } from '@outpost/validation';
 import { postAnnouncement, type Result } from '@/app/(app)/social-actions';
+import { ActionForm } from '@/components/action-form';
 import { Button } from '@/components/button';
 import { FormError } from '@/components/fields';
 
@@ -21,7 +22,12 @@ export function AnnouncementForm({ slug }: { slug: string }) {
 
   const fieldError = state.fieldErrors?.body;
   return (
-    <Form action={action} validationBehavior="aria" className="flex flex-col gap-3">
+    <ActionForm
+      action={action}
+      state={state}
+      validationBehavior="aria"
+      className="flex flex-col gap-3"
+    >
       <FormError message={state.error && tDynamic(state.error)} />
       <TextField
         name="body"
@@ -53,6 +59,6 @@ export function AnnouncementForm({ slug }: { slug: string }) {
       >
         {t('community.post')}
       </Button>
-    </Form>
+    </ActionForm>
   );
 }

@@ -19,6 +19,7 @@ import { useTearOff } from '@/components/spots-bar';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
 import {
+  afterEventLines,
   cancelledLines,
   chargedLine,
   chosenCard,
@@ -412,6 +413,22 @@ export function PaidPanel(props: PaidPanelProps) {
         >
           {t('pay.leaveWaitlist')}
         </Button>
+      </div>
+    );
+  }
+
+  // The event is over: nothing to join or cancel, but what happened to the money is still true.
+  const after = afterEventLines(mine, props.eventStatus);
+  if (after) {
+    return (
+      <div className="flex flex-col gap-1">
+        {after.charged && (
+          <p className="text-sm text-text">
+            {t('pay.state_captured_over', { amount: money(mine.amountCents ?? 0, price.currency) })}
+          </p>
+        )}
+        {after.notCharged && <p className="text-sm text-text">{t('pay.state_notCharged_over')}</p>}
+        {refundBlock}
       </div>
     );
   }
