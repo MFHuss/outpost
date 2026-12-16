@@ -76,6 +76,11 @@ export interface OutboxMessages {
   'notifications.invited': { inviteId: string };
   /** A community published an event: tell its members. */
   'notifications.community_event': { eventId: string };
+  /**
+   * The rest of a community event's members, after `after` in user id order
+   * (F006). `origin` is the first message's id, which keys every delivery.
+   */
+  'notifications.community_event_part': { eventId: string; origin: string; after: string };
   /** Someone asked to join a request-only community. */
   'notifications.community_requested': { communityId: string; userId: string };
   /** A community host let someone in. */
@@ -270,6 +275,7 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   }),
   'notifications.invited': z.object({ inviteId: id }),
   'notifications.community_event': z.object({ eventId: id }),
+  'notifications.community_event_part': z.object({ eventId: id, origin: id, after: id }),
   'notifications.community_requested': z.object({ communityId: id, userId: id }),
   'notifications.community_approved': z.object({ communityId: id, userId: id }),
   'notifications.report_filed': z.object({ reportId: id }),
