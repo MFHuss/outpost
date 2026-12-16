@@ -10,11 +10,16 @@ vi.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
 }));
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
-vi.mock('expo-auth-session', () => ({
-  refreshAsync: vi.fn(async () => {
-    throw new Error('invalid_grant');
-  }),
-}));
+// Shaped like expo-auth-session's TokenError: a CodedError whose code is the OAuth error.
+class TokenError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+const refreshAsync = vi.fn(async (): Promise<{ idToken?: string; refreshToken?: string }> => {
+  throw new TokenError('invalid_grant');
+});
+vi.mock('expo-auth-session', () => ({ refreshAsync, TokenError }));
 vi.mock('./config', () => ({
   config: {
     apiUrl: 'https://api.outpost.example',
@@ -22,8 +27,15 @@ vi.mock('./config', () => ({
   },
 }));
 
-const { clearSession, currentSession, getValidToken, onSessionCleared, saveSession } =
-  await import('./session');
+const {
+  clearSession,
+  currentSession,
+  getValidToken,
+  onSessionCleared,
+  RefreshUnavailable,
+  restoreSession,
+  saveSession,
+} = await import('./session');
 
 function jwt(expSecondsFromNow: number): string {
   const payload = { exp: Math.floor(Date.now() / 1000) + expSecondsFromNow };
@@ -60,6 +72,25 @@ describe('session cleared listeners', () => {
     expect(currentSession()).toBeNull();
   });
 
+  it('keeps the session when the refresh cannot reach Cognito (offline) and the token has expired', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
+    const cleared = vi.fn();
+    const off = onSessionCleared(cleared);
+    refreshAsync.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    off();
+    expect(cleared).not.toHaveBeenCalled();
+    expect(currentSession()?.refreshToken).toBe('r');
+    expect(store.get('outpost.refreshToken')).toBe('r');
+  });
+
+  it('keeps the session on a transient OAuth error such as temporarily_unavailable', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
+    refreshAsync.mockRejectedValueOnce(new TokenError('temporarily_unavailable'));
+    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    expect(currentSession()).not.toBeNull();
+  });
+
   it('stops running once unsubscribed, and a throwing listener does not stop the clear', async () => {
     const cleared = vi.fn();
     onSessionCleared(cleared)();
@@ -70,6 +101,40 @@ describe('session cleared listeners', () => {
     await expect(clearSession()).resolves.toBeUndefined();
     off();
     expect(cleared).not.toHaveBeenCalled();
+    expect(currentSession()).toBeNull();
+  });
+});
+
+describe('restoreSession', () => {
+  beforeEach(async () => {
+    store.clear();
+    await clearSession();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('stays signed in with only a refresh token stored, and renews the ID token', async () => {
+    store.set('outpost.refreshToken', 'r');
+    await restoreSession();
+    expect(currentSession()).not.toBeNull();
+    const fresh = jwt(3600);
+    refreshAsync.mockResolvedValueOnce({ idToken: fresh });
+    await expect(getValidToken()).resolves.toBe(fresh);
+    expect(store.get('outpost.idToken')).toBe(fresh);
+  });
+
+  it('keeps the refresh token while offline, and signs out once the refresh is refused', async () => {
+    store.set('outpost.refreshToken', 'r');
+    await restoreSession();
+    refreshAsync.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    expect(store.get('outpost.refreshToken')).toBe('r');
+    await expect(getValidToken()).resolves.toBeUndefined();
+    expect(currentSession()).toBeNull();
+    expect(store.size).toBe(0);
+  });
+
+  it('is signed out when nothing is stored', async () => {
+    await restoreSession();
     expect(currentSession()).toBeNull();
   });
 });

@@ -72,7 +72,12 @@ export async function restoreSession(): Promise<void> {
       readSecure(KEYS.refreshToken),
       readSecure(KEYS.localEmail),
     ]);
-    current = idToken ? { idToken, refreshToken, localEmail } : null;
+    // A missing ID token alone is not a sign-out: with a refresh token (or a local
+    // email) left, the first request renews it, and only a refusal signs out.
+    current =
+      idToken || refreshToken || localEmail
+        ? { idToken: idToken ?? '', refreshToken, localEmail }
+        : null;
   } catch (e) {
     logWarning('Could not read the stored session', e);
     current = null;
@@ -119,6 +124,8 @@ export async function fetchLocalToken(email: string): Promise<string> {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email }),
   });
+  if (res.status >= 400 && res.status < 500)
+    throw new RefreshRefused(`local-auth/token ${res.status}`);
   if (!res.ok) throw new Error(`local-auth/token returned ${res.status}`);
   const body = (await res.json()) as { idToken?: string };
   if (!body.idToken) throw new Error('local-auth/token returned no token');
@@ -150,10 +157,39 @@ async function refresh(session: Session): Promise<string | undefined> {
     logWarning('Token refresh failed', e);
     // Offline or a blip: keep using the old token while it still works.
     if (secondsUntilExpiry(session.idToken) > 0) return session.idToken;
-    await clearSession();
-    return undefined;
+    // Only a refusal ends the session. Offline, a 5xx or a throttle keeps the stored
+    // refresh token, and the request fails with a retryable error instead.
+    if (refreshRefused(e)) {
+      await clearSession();
+      return undefined;
+    }
+    throw new RefreshUnavailable();
   }
   return secondsUntilExpiry(session.idToken) > 0 ? session.idToken : undefined;
+}
+
+/** The token endpoint refused the refresh token (revoked, expired, wrong client). */
+export class RefreshRefused extends Error {}
+
+/** The refresh could not reach an answer (offline, 5xx): the session is kept. */
+export class RefreshUnavailable extends Error {
+  constructor() {
+    super('Could not renew the session; try again');
+  }
+}
+
+// OAuth error codes that mean "try later" rather than "this token is finished".
+const TRANSIENT_OAUTH_ERRORS = new Set(['server_error', 'temporarily_unavailable', 'slow_down']);
+
+/**
+ * expo-auth-session throws TokenError (a CodedError with the OAuth `error` as its
+ * code) when the token endpoint answers with an error body, e.g. invalid_grant.
+ * Anything else (a network TypeError, a body that is not JSON) is not a refusal.
+ */
+export function refreshRefused(e: unknown): boolean {
+  if (e instanceof RefreshRefused) return true;
+  if (!(e instanceof AuthSession.TokenError)) return false;
+  return !TRANSIENT_OAUTH_ERRORS.has(e.code);
 }
 
 /** The ID token for the next request, renewed first if it's about to expire. */
