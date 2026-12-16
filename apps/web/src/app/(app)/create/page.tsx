@@ -1,5 +1,6 @@
 import { t } from '@outpost/i18n';
 import { serverApi } from '@/lib/api';
+import { redirectIfSuspended } from '@/lib/suspended';
 import { paymentsSetup } from '@/lib/payments';
 import { createEvent } from './actions';
 import { EventForm } from './event-form';
@@ -16,11 +17,12 @@ export default async function CreatePage({
 }) {
   const { community } = await searchParams;
   const api = await serverApi();
-  const [{ data: tags }, { data: hosting }, payments] = await Promise.all([
+  const [{ data: tags }, { data: hosting, error: hostingError }, payments] = await Promise.all([
     api.GET('/v1/tags'),
     api.GET('/v1/communities/hosting'),
     paymentsSetup(api),
   ]);
+  redirectIfSuspended(hostingError);
   const communities = (hosting ?? []).map((c) => ({ id: c.id, name: c.name }));
   return (
     <div className="flex flex-col gap-6">

@@ -280,6 +280,14 @@ describe("the mobile app's sign-out page (E015)", () => {
     },
   );
 
+  it('shows the button, and changes nothing, for an address-bar prerender', async () => {
+    const response = await open({ 'sec-fetch-site': 'none', 'sec-purpose': 'prefetch;prerender' });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('<form method="post"');
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+
   it("signs out from that button, and only from this site's page", async () => {
     const { POST } = await import('./auth/app-sign-out/route');
     const press = (origin: string) =>
@@ -367,10 +375,30 @@ describe('a suspended account (E014)', () => {
     jar.values.set('__Host-op_id', fakeJwt(3600));
   });
 
-  it('is sent from onboarding (where every signed-in page leads) to its own page', async () => {
+  it('is sent from onboarding (where pages that read the account lead) to its own page', async () => {
     respond = suspended;
     const { default: Onboarding } = await import('./onboarding/page');
     expect(await redirectOf(() => Onboarding())).toBe('/suspended');
+  });
+
+  it.each([
+    ['plans', './(app)/plans/page', { searchParams: Promise.resolve({}) }],
+    ['notifications', './(app)/notifications/page', { searchParams: Promise.resolve({}) }],
+    ['create', './(app)/create/page', { searchParams: Promise.resolve({}) }],
+  ])(
+    'sends %s to its own page instead of showing an empty list',
+    async (_name, path, props) => {
+      respond = suspended;
+      const { default: Page } = await import(/* @vite-ignore */ path);
+      expect(await redirectOf(() => Page(props))).toBe('/suspended');
+    },
+    30_000,
+  );
+
+  it('leaves other API failures to the page', async () => {
+    const { redirectIfSuspended } = await import('@/lib/suspended');
+    expect(() => redirectIfSuspended({ code: 'rate_limited' })).not.toThrow();
+    expect(() => redirectIfSuspended(undefined)).not.toThrow();
   });
 
   it('sees that it is suspended and a way to sign out, not an error', async () => {

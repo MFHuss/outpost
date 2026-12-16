@@ -6,6 +6,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
+import { NewerWorkerNeeded } from '../worker/newer-worker.js';
 import { captureMode, isOver, PaymentEngine } from './engine.js';
 import {
   JOB_EARLY_MS,
@@ -150,10 +151,8 @@ export class PaymentsWorker {
       return;
     }
     const handler = this.jobHandlers.get(job.kind as PaymentJobKind);
-    if (!handler) {
-      this.logger.warn({ jobId, kind: job.kind }, 'No handler for payment job');
-      return;
-    }
+    // A kind added by a newer build (F005): left on the queue for a worker on it.
+    if (!handler) throw new NewerWorkerNeeded(`payment job kind ${job.kind}`);
     await handler({
       id: job.id,
       kind: job.kind as PaymentJobKind,
