@@ -21,7 +21,7 @@ import pino from 'pino';
 import request from 'supertest';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { Public } from '../auth/decorators.js';
-import { UserThrottlerGuard } from '../auth/throttle.js';
+import { RefusedTokenLimiter, UserThrottlerGuard } from '../auth/throttle.js';
 import { TOKEN_VERIFIER } from '../auth/token-verifier.js';
 import { IdentityService } from '../identity/identity.service.js';
 import { Roles, RolesGuard } from '../moderation/roles.guard.js';
@@ -347,6 +347,7 @@ describe('request logs end to end (SOC-APP-08, SOC-APP-09)', () => {
       controllers: [ProbeController],
       providers: [
         RolesGuard,
+        RefusedTokenLimiter,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: UserThrottlerGuard },
         {
