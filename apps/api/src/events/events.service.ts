@@ -464,6 +464,14 @@ export class EventsService {
       include: { ...summaryInclude, series: { select: { rrule: true } } },
     });
     if (!event) throw new NotFoundException({ code: 'event_not_found' });
+    // Removed by a moderator (ADR 0056): gone for everyone, its host included; staff
+    // still see it, as the evidence behind the report.
+    if (
+      event.removedAt &&
+      !(user && (await this.prisma.userRole.count({ where: { userId: user.id } })))
+    ) {
+      throw new NotFoundException({ code: 'event_not_found' });
+    }
 
     const own = user
       ? await this.prisma.participation.findUnique({
@@ -755,7 +763,8 @@ export class EventsService {
           ? { ...joined, endsAt: { gte: now }, status: { not: 'draft' } }
           : { OR: [mine, joined], endsAt: { lt: now }, status: { not: 'draft' } };
     const rows = await this.prisma.event.findMany({
-      where,
+      // A removed event's text is not shown again, to its host or its guests (ADR 0056).
+      where: { ...where, removedAt: null },
       include: summaryInclude,
       orderBy: { startsAt: tab === 'past' ? 'desc' : 'asc' },
       take: 100,
@@ -790,6 +799,11 @@ export class EventsService {
     const series = await this.prisma.eventSeries.findUnique({ where: { id: seriesId } });
     if (!series || series.hostUserId !== user.id) {
       throw new NotFoundException({ code: 'series_not_found' });
+    }
+    // A series that has ended (a moderator's removal ends it, ADR 0056) makes no
+    // new dates, so it does not claim to run again.
+    if (!paused && series.activeUntil && series.activeUntil <= new Date()) {
+      throw new ConflictException({ code: 'series_ended' });
     }
     await this.prisma.$transaction(async (tx) => {
       await tx.eventSeries.update({

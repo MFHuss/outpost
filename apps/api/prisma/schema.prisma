@@ -402,6 +402,9 @@ model Event {
   publishedAt         DateTime?       @map("published_at") @db.Timestamptz(6)
   cancelledAt         DateTime?       @map("cancelled_at") @db.Timestamptz(6)
   cancelReason        String?         @map("cancel_reason") @db.VarChar(500)
+  /// Set when a moderator removes the event (ADR 0056), whatever its status. Hidden from
+  /// everyone but staff; the text stays as the evidence. Cleared by a moderator's restore.
+  removedAt           DateTime?       @map("removed_at") @db.Timestamptz(6)
   /// The after-event group chat link a host or co-host attaches (ADR 0047). Shown only
   /// through canSeeChatLink (event-view.ts): the hosts, and people who attended once it
   /// ends. Cleared when the event is cancelled or removed, and when the host or the

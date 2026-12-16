@@ -22,6 +22,7 @@ const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
 const { Housekeeping } = await import('../src/worker/housekeeping.js');
 const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { subHash } = await import('../src/identity/removed-identity.js');
+const { SeriesMaterializer } = await import('../src/events/series-materializer.js');
 
 const DAY = 86_400_000;
 type Auth = Record<string, string>;
@@ -208,6 +209,90 @@ describe('Trust fixes (e2e)', () => {
       .expect(200, { status: 'not_yet' });
     await request(server()).get('/v1/me').set(auth).expect(401, { code: 'account_deleted' });
     expect(await prisma.user.count({ where: { email } })).toBe(0);
+  });
+
+  // B034, B035 (ADR 0056) ----------------------------------------------------------
+
+  it('B034: a removed event is gone for everyone but staff, ended events included', async () => {
+    const host = await person('Removed Host');
+    const reporter = await person('Removed Reporter');
+    const mod = await moderator('Removed Mod');
+    const upcoming = await event(host.auth);
+    const ended = await event(host.auth);
+    await prisma.event.update({
+      where: { id: ended.id },
+      data: {
+        status: 'completed',
+        startsAt: new Date(Date.now() - 2 * DAY),
+        endsAt: new Date(Date.now() - DAY),
+      },
+    });
+    const page = (slug: string) => request(server()).get(`/v1/events/by-slug/${slug}`);
+
+    for (const e of [upcoming, ended]) {
+      await act(mod, await report(reporter, 'event', e.id), 'remove_content').expect(200);
+      await page(e.slug).expect(404);
+      await page(e.slug).set(host.auth).expect(404);
+      await request(server()).get(`/v1/events/by-slug/${e.slug}/calendar.ics`).expect(404);
+      // Staff still see the evidence.
+      const { body } = await page(e.slug).set(mod.auth).expect(200);
+      expect(body.title).toBe(e.title);
+    }
+    const row = (id: string) => prisma.event.findUniqueOrThrow({ where: { id } });
+    expect((await row(upcoming.id)).status).toBe('cancelled_by_host');
+    expect((await row(ended.id)).status).toBe('completed');
+    const { body: past } = await request(server())
+      .get('/v1/me/plans?tab=past')
+      .set(host.auth)
+      .expect(200);
+    expect(past.map((e: { id: string }) => e.id)).not.toContain(ended.id);
+    const { body: queue } = await request(server())
+      .get('/v1/admin/reports?status=actioned')
+      .set(mod.auth)
+      .expect(200);
+    const listed = queue.items ?? queue;
+    expect(listed.find((r: { targetId: string }) => r.targetId === ended.id)?.target.status).toBe(
+      'removed',
+    );
+    expect(await prisma.moderationAction.count({ where: { targetId: ended.id } })).toBe(1);
+
+    // A restore shows it again.
+    const second = await person('Second Reporter');
+    await act(mod, await report(second, 'event', ended.id), 'restore').expect(200);
+    await page(ended.slug).expect(200);
+  });
+
+  it('B035: removing one date of a series removes every date and ends the series', async () => {
+    const host = await person('Series Host');
+    const reporter = await person('Series Reporter');
+    const mod = await moderator('Series Mod');
+    const first = await event(host.auth, { repeat: 'weekly' });
+    await relay();
+    const { seriesId } = await prisma.event.findUniqueOrThrow({ where: { id: first.id } });
+    const dates = await prisma.event.findMany({
+      where: { seriesId: seriesId! },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(dates.length).toBeGreaterThan(2);
+
+    await act(mod, await report(reporter, 'event', dates[1]!.id), 'remove_content').expect(200);
+
+    const after = await prisma.event.findMany({ where: { seriesId: seriesId! } });
+    expect(after).toHaveLength(dates.length);
+    for (const e of after) {
+      expect(e.removedAt).not.toBeNull();
+      expect(e.status).toBe('cancelled_by_host');
+    }
+    const series = await prisma.eventSeries.findUniqueOrThrow({ where: { id: seriesId! } });
+    expect(series.activeUntil).not.toBeNull();
+    expect((series.template as { coverMediaId?: string | null }).coverMediaId ?? null).toBeNull();
+    await request(server())
+      .post(`/v1/series/${seriesId}/resume`)
+      .set(host.auth)
+      .expect(409, { code: 'series_ended' });
+    // Even unpaused, the series makes no more dates.
+    await prisma.eventSeries.update({ where: { id: seriesId! }, data: { pausedAt: null } });
+    expect(await worker.get(SeriesMaterializer).materialize(seriesId!)).toBe(0);
   });
 
   it('B009: housekeeping forgets a removed sign-in once its tokens have expired', async () => {
