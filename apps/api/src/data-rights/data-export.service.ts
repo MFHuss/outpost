@@ -9,6 +9,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { t, type MessageKey } from '@outpost/i18n';
 import { ENV, type Env } from '../config/env.js';
 import { Prisma, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -28,6 +29,8 @@ import {
   type ExportView,
   type Unavailable,
 } from './export-state.js';
+import { notIncludedNotes } from './export-content.js';
+import { SECTIONS } from './export-html.js';
 
 export interface DataExportState {
   available: boolean;
@@ -37,6 +40,22 @@ export interface DataExportState {
   privateAddressCount: number;
   nextAllowedAt: string | null;
   export: ExportView | null;
+  /** What the file holds and leaves out, in the file's own words (the screen shows these). */
+  contents: { sections: string[]; notIncluded: string[] };
+}
+
+/**
+ * The file's section headings, for the screen. Private interests is only a pointer to
+ * Settings (it is listed under notIncluded), and notIncluded is shown on its own.
+ */
+const SCREEN_SECTIONS = SECTIONS.filter((s) => s !== 'privateInterests' && s !== 'notIncluded');
+
+export function exportContents(): DataExportState['contents'] {
+  return {
+    sections: SCREEN_SECTIONS.map((s) => t(`dataExport.sections.${s}` as MessageKey)),
+    // The address note is the person's own choice, made with the tick box on the screen.
+    notIncluded: notIncludedNotes(true),
+  };
 }
 
 /** Rows read to work out the state: enough for a day's requests and the newest copy. */
@@ -99,6 +118,7 @@ export class DataExportService {
       privateAddressCount,
       nextAllowedAt: nextAllowedAt(rows, now)?.toISOString() ?? null,
       export: exportState(rows[0], now),
+      contents: exportContents(),
     };
   }
 

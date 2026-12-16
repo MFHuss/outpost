@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { t } from '@outpost/i18n';
 import { loadEnv } from '../config/env.js';
+import { exportContents } from './data-export.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ACCOUNT_DELETION_COVERAGE } from '../identity/account.js';
 import { COMPANIES, companiesFor } from './companies.js';
@@ -8,6 +10,7 @@ import {
   capped,
   IN_CHUNK,
   inChunks,
+  notIncludedNotes,
   SECTION_ROW_LIMIT,
   SectionTooLarge,
 } from './export-content.js';
@@ -172,6 +175,20 @@ describe('export HTML', () => {
     expect(html).toContain(`content="default-src 'none'; style-src 'unsafe-inline'"`);
     expect(linkOrText('data:text/html,hi')).toBe('data:text/html,hi');
     expect(linkOrText('https://bad host')).not.toContain('<a');
+  });
+});
+
+describe('contents shown on the screen', () => {
+  it("uses the file's own section headings and not-included sentences", () => {
+    const shown = exportContents();
+    const fileNotes = notIncludedNotes(false);
+    // The same sentences as the file, less the address note, which the tick box decides.
+    expect(shown.notIncluded).toEqual(fileNotes.slice(0, -1));
+    expect(fileNotes.at(-1)).toBe(t('dataExport.notIncluded.addresses'));
+    expect(shown.sections).toContain(t('dataExport.sections.events'));
+    // Private interests is only a pointer in the file, so the screen doesn't list it as held.
+    expect(shown.sections).not.toContain(t('dataExport.sections.privateInterests'));
+    expect(shown.sections).not.toContain(t('dataExport.sections.notIncluded'));
   });
 });
 

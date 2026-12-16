@@ -7,7 +7,8 @@ import { escapeHtml } from '../notifications/email-templates.js';
  * own policy forbids loading anything. Only https: URLs become links.
  */
 
-const SECTIONS = [
+/** The file's sections, in order. The Your data screen lists them from here (data-export.service.ts). */
+export const SECTIONS = [
   'account',
   'profile',
   'settings',
