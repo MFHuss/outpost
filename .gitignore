@@ -72,3 +72,5 @@ apps/web/public/maplibre/
 next-env.d.ts
 .vale-out/
 apps/api/.mail/
+# The browser suite runs the API from apps/web (apps/web/e2e/stack.mjs).
+apps/web/.mail/
