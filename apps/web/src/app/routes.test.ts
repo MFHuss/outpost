@@ -276,6 +276,56 @@ describe('sign-in method conflict', () => {
   });
 });
 
+describe('a suspended account (E014)', () => {
+  const suspended = () =>
+    new Response(JSON.stringify({ code: 'account_suspended' }), {
+      status: 403,
+      headers: { 'content-type': 'application/json' },
+    });
+  const redirectOf = async (render: () => Promise<unknown>) => {
+    try {
+      await render();
+    } catch (e) {
+      const digest = (e as { digest?: string }).digest;
+      if (digest?.startsWith('NEXT_REDIRECT')) return digest.split(';')[2];
+      throw e;
+    }
+    return null;
+  };
+
+  beforeEach(() => {
+    jar.values.set('__Host-op_id', fakeJwt(3600));
+  });
+
+  it('is sent from onboarding (where every signed-in page leads) to its own page', async () => {
+    respond = suspended;
+    const { default: Onboarding } = await import('./onboarding/page');
+    expect(await redirectOf(() => Onboarding())).toBe('/suspended');
+  });
+
+  it('sees that it is suspended and a way to sign out, not an error', async () => {
+    respond = suspended;
+    const { default: Suspended } = await import('./suspended/page');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const html = renderToStaticMarkup(await Suspended());
+    const { t } = await import('@outpost/i18n');
+    expect(html).toContain(t('suspended.title'));
+    expect(html).toContain('href="/help/guidelines"');
+    expect(html).toMatch(/<form action="\/auth\/sign-out" method="post">/);
+  });
+
+  it('is never shown to an account that is not suspended, or to nobody', async () => {
+    respond = () =>
+      new Response(JSON.stringify({ status: 'active' }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    const { default: Suspended } = await import('./suspended/page');
+    expect(await redirectOf(() => Suspended())).toBe('/onboarding');
+    jar.values.clear();
+    expect(await redirectOf(() => Suspended())).toBe('/');
+  });
+});
+
 describe('who is looking at an event page (D008)', () => {
   const me = (body: object) => () =>
     new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });

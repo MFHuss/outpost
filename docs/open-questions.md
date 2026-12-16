@@ -95,6 +95,7 @@ Details in [compliance/](compliance/README.md) and the tickets in [compliance/ga
 
 From [mobile-review-2026-12.md](security/mobile-review-2026-12.md#10-owner-decisions-needed).
 - [x] OQ-14 (Fahad, 2026-12-11): a suspended person sees a plain screen saying the account is suspended, a link to the community guidelines, a sign-out button and an appeal contact. No specific reason is shown. The appeal contact is the support email, which isn't chosen yet ("Support contact" above), so until it exists the screen shows no address. Built by SOC-APP-21 (MOB-2).
+  - (2026-12-16, E014) The web has the same page at `/suspended`, which every signed-in web page reaches through `/onboarding`. It adds the privacy contact when `PRIVACY_CONTACT_EMAIL` is set. Open: the API refuses a suspended account everything, data download and account deletion included, so today the only way to either is that privacy contact. Should a suspended person be able to download or delete their data themselves?
 - [x] OQ-15 (Fahad, 2026-12-11): pushes for events with a sensitive-category tag show generic text on the lock screen; every other push shows full text. A setting for generic previews on every push comes later. The app does not pin certificates; recorded in [mobile.md](architecture/mobile.md#network-and-certificate-pinning). Built by SOC-APP-24 (MOB-7, MOB-14).
 
 ## From building M3 payments (2026-12-11)
