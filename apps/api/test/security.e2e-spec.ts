@@ -5,6 +5,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { v7 as uuidv7 } from 'uuid';
+import type { Tx } from '../src/prisma/prisma.service.js';
 
 process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
@@ -21,6 +22,7 @@ const { AppModule } = await import('../src/app.module.js');
 const { PrismaService } = await import('../src/prisma/prisma.service.js');
 const { WorkerModule } = await import('../src/worker/worker.module.js');
 const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
+const { Housekeeping } = await import('../src/worker/housekeeping.js');
 const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { MediaService } = await import('../src/media/media.js');
 const { MediaPurgeQueue } = await import('../src/media/purge.js');
@@ -525,6 +527,295 @@ describe('Security review fixes (e2e)', () => {
     release();
     await attaching;
     expect(await prisma.media.count({ where: { id: held } })).toBe(1);
+  });
+
+  // D016 review: staff takedowns, retries, lock order ------------------------------
+
+  /**
+   * Runs `body` in a transaction that stays open until `commit()` is called,
+   * standing in for another request caught half way.
+   */
+  function holdOpen(body: (tx: Tx) => Promise<void>) {
+    let commit!: () => void;
+    const gate = new Promise<void>((r) => (commit = r));
+    let ready!: () => void;
+    const started = new Promise<void>((r) => (ready = r));
+    const done = prisma.$transaction(
+      async (tx) => {
+        await body(tx);
+        ready();
+        await gate;
+      },
+      { timeout: 20_000 },
+    );
+    return { started, commit, done };
+  }
+
+  /**
+   * Waits until a statement like `pattern` is waiting for a lock. Gives up after
+   * about 3 s without failing: the test then fails on what it checks.
+   */
+  async function waitForLockWait(pattern: string) {
+    for (let i = 0; i < 60; i++) {
+      const [row] = await prisma.$queryRaw<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND query ILIKE ${pattern}`;
+      if (row!.n > 0) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
+  async function moderator(name: string) {
+    const mod = await person(name);
+    await prisma.userRole.create({ data: { userId: mod.id, role: 'moderator' } });
+    return mod;
+  }
+
+  /** Reports a target and has a moderator remove it, as staff do. */
+  async function staffRemove(targetType: 'event' | 'community', targetId: string) {
+    const reporter = await person('Photo Reporter');
+    const mod = await moderator('Photo Mod');
+    const { body: r } = await request(server())
+      .post('/v1/reports')
+      .set(reporter.auth)
+      .send({ targetType, targetId, reason: 'hate' })
+      .expect(201);
+    return () =>
+      request(server())
+        .post(`/v1/admin/reports/${r.id}/actions`)
+        .set(mod.auth)
+        .send({ action: 'remove_content', reason: 'Hateful imagery on the cover.' })
+        .expect(200);
+  }
+
+  async function community(host: Person, coverMediaId: string | null) {
+    const { body } = await request(server())
+      .post('/v1/communities')
+      .set(host.auth)
+      .send({
+        name: `Bowness Walkers ${randomUUID().slice(0, 6)}`,
+        description: 'Evening loops of Bowness Park.',
+        neighbourhood: 'Bowness',
+        tagIds: [tagIds['board-games']],
+        joinPolicy: 'open',
+        memberListVisibility: 'public',
+        coverMediaId,
+      })
+      .expect(201);
+    return body as { id: string; slug: string };
+  }
+
+  const mediaExists = async (id: string) => (await prisma.media.count({ where: { id } })) === 1;
+  const coverOf = async (eventId: string) =>
+    (await prisma.event.findUniqueOrThrow({ where: { id: eventId } })).coverMediaId;
+
+  it('D016: a photo staff removed with an event goes from the host’s other events and series too', async () => {
+    const host = await person('Shared Cover Host');
+    const cover = await approvedMedia(host.id, 'event_cover');
+    const reported = await event(host.auth, { coverMediaId: cover });
+    // The same photo on another upcoming event, a past one and a series.
+    const fine = await event(host.auth, { coverMediaId: cover });
+    const past = await event(host.auth, { coverMediaId: cover });
+    await endEvent(past.id);
+    const weekly = await event(host.auth, { repeat: 'weekly', coverMediaId: cover });
+    await relay();
+    const { seriesId } = await prisma.event.findUniqueOrThrow({ where: { id: weekly.id } });
+    expect(await prisma.event.count({ where: { seriesId: seriesId! } })).toBeGreaterThan(1);
+
+    await (await staffRemove('event', reported.id))();
+
+    expect(await mediaExists(cover)).toBe(false);
+    expect(await coverOf(fine.id)).toBeNull();
+    expect(await coverOf(past.id)).toBeNull();
+    expect(
+      await prisma.event.count({ where: { seriesId: seriesId!, coverMediaId: { not: null } } }),
+    ).toBe(0);
+    await relay();
+    expect(storage.deleted).toContain(cover);
+  });
+
+  it('D016: a community cover staff removed goes from the owner’s other communities too', async () => {
+    const owner = await person('Shared Community Cover');
+    const cover = await approvedMedia(owner.id, 'community_cover');
+    const reported = await community(owner, cover);
+    const other = await community(owner, cover);
+
+    await (await staffRemove('community', reported.id))();
+
+    expect(await mediaExists(cover)).toBe(false);
+    const after = await prisma.community.findUniqueOrThrow({ where: { id: other.id } });
+    expect(after.coverMediaId).toBeNull();
+    await relay();
+    expect(storage.deleted).toContain(cover);
+  });
+
+  it('D016: a staff removal waits for the same photo being attached at that moment, then takes it from there too', async () => {
+    const host = await person('Attach Race Host');
+    const cover = await approvedMedia(host.id, 'event_cover');
+    const reported = await event(host.auth, { coverMediaId: cover });
+    const other = await event(host.auth);
+    const remove = await staffRemove('event', reported.id);
+
+    // The host is putting the photo on their other event: checked, not yet saved.
+    const attach = holdOpen(async (tx) => {
+      await app.get(MediaService).assertAttachable(tx, host.id, cover, 'event_cover');
+      await tx.event.update({ where: { id: other.id }, data: { coverMediaId: cover } });
+    });
+    await attach.started;
+    // `then` sends the request now; supertest waits for it otherwise.
+    const removing = remove().then((r) => r);
+    await waitForLockWait('%FROM media WHERE id%FOR UPDATE%');
+    attach.commit();
+    await attach.done;
+    await removing;
+
+    expect(await mediaExists(cover)).toBe(false);
+    expect(await coverOf(other.id)).toBeNull();
+  });
+
+  it('D016: housekeeping purges a photo both its events dropped at the same moment', async () => {
+    const host = await person('Both Dropped');
+    const shared = await approvedMedia(host.id, 'event_cover');
+    const a = await event(host.auth, { coverMediaId: shared });
+    const b = await event(host.auth, { coverMediaId: shared });
+
+    // Event a's edit holds the photo while it checks, and sees b still using it.
+    const dropA = holdOpen(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM media WHERE id = ${shared}::uuid FOR UPDATE`;
+      await tx.event.update({ where: { id: a.id }, data: { coverMediaId: null } });
+    });
+    await dropA.started;
+    // Meanwhile b drops it too, and its purge skips the held row.
+    await request(server())
+      .patch(`/v1/events/${b.id}`)
+      .set(host.auth)
+      .send({ coverMediaId: null })
+      .expect(200);
+    dropA.commit();
+    await dropA.done;
+    expect(await mediaExists(shared)).toBe(true);
+
+    // Uploaded today: left alone, as an upload for a form not yet sent would be.
+    await worker.get(Housekeeping).run();
+    expect(await mediaExists(shared)).toBe(true);
+
+    // A day on, housekeeping finds nothing shows it and purges it.
+    await prisma.$executeRaw`UPDATE media SET created_at = now() - interval '25 hours' WHERE id = ${shared}::uuid`;
+    await worker.get(Housekeeping).run();
+    expect(await mediaExists(shared)).toBe(false);
+    await relay();
+    expect(storage.deleted).toContain(shared);
+  });
+
+  it('D016: housekeeping keeps an old photo that a past event, a series template or a profile still shows', async () => {
+    const host = await person('Old Photos Kept');
+    const pastCover = await approvedMedia(host.id, 'event_cover');
+    const past = await event(host.auth, { coverMediaId: pastCover });
+    await endEvent(past.id);
+    // A series whose dates all moved off the cover: the template still copies it.
+    const templateCover = await approvedMedia(host.id, 'event_cover');
+    const weekly = await event(host.auth, { repeat: 'weekly', coverMediaId: templateCover });
+    await relay();
+    const { seriesId } = await prisma.event.findUniqueOrThrow({ where: { id: weekly.id } });
+    await prisma.event.updateMany({
+      where: { seriesId: seriesId! },
+      data: { coverMediaId: null },
+    });
+    const avatar = await approvedMedia(host.id, 'avatar');
+    await request(server())
+      .patch('/v1/me/profile')
+      .set(host.auth)
+      .send({ avatarMediaId: avatar })
+      .expect(200);
+    const ids = [pastCover, templateCover, avatar];
+    await prisma.$executeRaw`UPDATE media SET created_at = now() - interval '3 days' WHERE id = ANY(${ids}::uuid[])`;
+
+    await worker.get(Housekeeping).run();
+    for (const id of ids) expect(await mediaExists(id)).toBe(true);
+  });
+
+  it('D016: deleting a draft purges its cover', async () => {
+    const host = await person('Draft Deleter');
+    const cover = await approvedMedia(host.id, 'event_cover');
+    const { body: draft } = await request(server())
+      .post('/v1/events')
+      .set(host.auth)
+      .send({
+        title: `Draft ${randomUUID().slice(0, 8)}`,
+        description: 'Coffee and a walk along the Bow.',
+        venueId,
+        startsAt: new Date(Date.now() + 3 * DAY).toISOString(),
+        durationMinutes: 120,
+        minSpots: 1,
+        maxSpots: 20,
+        visibility: 'open',
+        locationReveal: 'public',
+        tagIds: [tagIds['board-games']],
+        repeat: 'none',
+        coverMediaId: cover,
+      })
+      .expect(201);
+    await request(server())
+      .post(`/v1/events/${draft.id}/cancel`)
+      .set(host.auth)
+      .send({})
+      .expect(404);
+    expect(await prisma.event.count({ where: { id: draft.id } })).toBe(0);
+    expect(await mediaExists(cover)).toBe(false);
+  });
+
+  it('D016: a community edit purges the cover it actually replaced, not one read before another edit', async () => {
+    const owner = await person('Community Race');
+    const first = await approvedMedia(owner.id, 'community_cover');
+    const between = await approvedMedia(owner.id, 'community_cover');
+    const last = await approvedMedia(owner.id, 'community_cover');
+    const c = await community(owner, first);
+
+    // Another edit, not yet committed, moves the cover from `first` to `between`.
+    const earlier = holdOpen(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM communities WHERE id = ${c.id}::uuid FOR UPDATE`;
+      await tx.community.update({ where: { id: c.id }, data: { coverMediaId: between } });
+    });
+    await earlier.started;
+    const editing = request(server())
+      .patch(`/v1/communities/${c.slug}`)
+      .set(owner.auth)
+      .send({ coverMediaId: last })
+      .then((r) => r);
+    await waitForLockWait('%communities%');
+    earlier.commit();
+    await earlier.done;
+    expect((await editing).status).toBe(200);
+
+    // This edit replaced `between`, so that is the one it purges.
+    expect(await mediaExists(between)).toBe(false);
+    expect(await mediaExists(last)).toBe(true);
+  });
+
+  it('D016: a profile save takes the profile before the photo, as account deletion does', async () => {
+    const p = await person('Lock Order');
+    const avatar = await approvedMedia(p.id, 'avatar');
+
+    // Account deletion holds the profile row and is about to delete the person's photos.
+    const deletion = holdOpen(async (tx) => {
+      await tx.$queryRaw`SELECT user_id FROM profiles WHERE user_id = ${p.id}::uuid FOR UPDATE`;
+    });
+    await deletion.started;
+    const saving = request(server())
+      .patch('/v1/me/profile')
+      .set(p.auth)
+      .send({ avatarMediaId: avatar })
+      .then((r) => r);
+    await waitForLockWait('%profiles%');
+    // The waiting save must not be holding the photo: deletion could never get it.
+    const photoFree = await prisma
+      .$queryRaw`SELECT id FROM media WHERE id = ${avatar}::uuid FOR UPDATE NOWAIT`
+      .then(() => true)
+      .catch(() => false);
+    deletion.commit();
+    await deletion.done;
+    expect((await saving).status).toBe(200);
+    expect(photoFree).toBe(true);
   });
 
   // T07 (WRK-4, WRK-5, WRK-15) ---------------------------------------------------
