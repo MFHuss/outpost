@@ -135,9 +135,12 @@ describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
   });
 
   it('leave, rejoin, leave again, and a third join: still the fee once', async () => {
-    const { event, people } = await confirmed(['Cy', 'Dee'], 3);
+    const { event, people, hostP } = await confirmed(['Cy', 'Dee'], 2);
     const [cy] = people;
     await leaveAndRejoin(cy!, event.id);
+    // Eve waits for a spot: only a spot taken from the waitlist is a refill (C002).
+    const eve = await player('Eve');
+    await join(eve, event.id).expect(200, { status: 'waitlisted' });
 
     // Cancelling the second spot: what is at stake is the host's price alone.
     const { body: preview } = await api()
@@ -152,8 +155,7 @@ describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
       { status: 'awaiting_refill', amountCents: 0, feeCents: 0 },
     ]);
 
-    // Someone new takes the spot: Cy's second price comes back in full.
-    const eve = await player('Eve');
+    // Eve takes the spot she is offered: Cy's second price comes back in full.
     await join(eve, event.id).expect(200, { status: 'going', paymentState: 'captured' });
     await h.relay();
     row = await part(event.id, cy!.id);
@@ -162,7 +164,9 @@ describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
     ]);
     expect(await net(event.id, cy!.id)).toBe(FEE);
 
-    // A third join: the fee from the first payment is still kept, so the host's price alone.
+    // A third join, into a spot the host adds: the fee from the first payment is
+    // still kept, so the host's price alone.
+    await api().patch(`/v1/events/${event.id}`).set(hostP.auth).send({ maxSpots: 3 }).expect(200);
     expect(await mine(cy!, event.id)).toMatchObject({ joinPriceCents: PRICE });
     await join(cy!, event.id).expect(200, { status: 'going', paymentState: 'captured' });
     await h.relay();
@@ -237,7 +241,8 @@ describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
       .get(`/v1/events/${event.id}/payment/cancel-impact`)
       .set(hostP.auth)
       .expect(200);
-    expect(impact.refundCents).toBe(ALL_IN); // Ivy's; nothing for Hal's fee
+    // Ivy's, and Hal's first price waiting for a refill (C004); nothing for Hal's fee.
+    expect(impact.refundCents).toBe(ALL_IN + PRICE);
     await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
     await h.relay();
 

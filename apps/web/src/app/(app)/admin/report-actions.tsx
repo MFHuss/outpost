@@ -23,13 +23,10 @@ export function ReportActions({
   reportId,
   targetType,
   canRestore,
-  restoreOnly = false,
 }: {
   reportId: string;
   targetType: 'user' | 'event' | 'community' | 'announcement' | 'recap';
   canRestore: boolean;
-  /** Already acted on: the only thing left to do is undo it. */
-  restoreOnly?: boolean;
 }) {
   const [note, setNote] = useState('');
   const [message, setMessage] = useState<StaffMessage>();
@@ -97,34 +94,32 @@ export function ReportActions({
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {!restoreOnly && (
-            <>
-              <Button tone="secondary" isDisabled={pending} onPress={() => run('dismiss')}>
-                {t('admin.dismiss')}
-              </Button>
-              <Button tone="secondary" isDisabled={pending} onPress={() => run('warn')}>
-                {t('admin.warn')}
-              </Button>
-              {targetType !== 'user' && (
-                <Button
-                  ref={asked === 'remove_content' ? trigger : undefined}
-                  tone="secondary"
-                  isDisabled={pending}
-                  onPress={() => run('remove_content')}
-                >
-                  {t('admin.remove')}
-                </Button>
-              )}
+          <>
+            <Button tone="secondary" isDisabled={pending} onPress={() => run('dismiss')}>
+              {t('admin.dismiss')}
+            </Button>
+            <Button tone="secondary" isDisabled={pending} onPress={() => run('warn')}>
+              {t('admin.warn')}
+            </Button>
+            {targetType !== 'user' && (
               <Button
-                ref={asked === 'suspend' ? trigger : undefined}
+                ref={asked === 'remove_content' ? trigger : undefined}
                 tone="secondary"
                 isDisabled={pending}
-                onPress={() => run('suspend')}
+                onPress={() => run('remove_content')}
               >
-                {t('admin.suspend')}
+                {t('admin.remove')}
               </Button>
-            </>
-          )}
+            )}
+            <Button
+              ref={asked === 'suspend' ? trigger : undefined}
+              tone="secondary"
+              isDisabled={pending}
+              onPress={() => run('suspend')}
+            >
+              {t('admin.suspend')}
+            </Button>
+          </>
           {canRestore && (
             <Button tone="quiet" isDisabled={pending} onPress={() => run('restore')}>
               {t('admin.restore')}
