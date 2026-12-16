@@ -12,8 +12,46 @@ export const STAFF_SESSION_MAX_SECONDS = 12 * 60 * 60;
 /** Where a locked console sends people. Not itself locked, or it would loop. */
 export const STAFF_SIGN_IN_AGAIN_PATH = '/admin/sign-in-again';
 
+/** Moderators and admins, the people the console is for. */
+export function isStaff(roles: readonly string[]): boolean {
+  return roles.includes('admin') || roles.includes('moderator');
+}
+
+/** The tabs on /admin, apart from the first. The only places a fresh sign-in may return to. */
+const STAFF_TABS = ['people', 'tags'] as const;
+
+/**
+ * Where a fresh sign-in returns to: /admin, or one of its tabs. Anything else,
+ * including a missing value, gives /admin, so the target is never a free URL.
+ */
+export function staffReturnPath(tab: string | null | undefined): string {
+  return STAFF_TABS.find((id) => id === tab) ? `/admin?tab=${tab}` : '/admin';
+}
+
 /** The sign-in link that asks Cognito for a new sign-in and comes back to the console. */
-export const FRESH_SIGN_IN_HREF = '/auth/sign-in?fresh=1&next=/admin';
+export function freshSignInHref(tab?: string | null): string {
+  return `/auth/sign-in?fresh=1&next=${encodeURIComponent(staffReturnPath(tab))}`;
+}
+
+/** The sign-in-again page for a locked console, remembering the tab (from the allowlist) only. */
+export function signInAgainPath(tab?: string | null): string {
+  const back = staffReturnPath(tab);
+  return back === '/admin' ? STAFF_SIGN_IN_AGAIN_PATH : `${STAFF_SIGN_IN_AGAIN_PATH}?tab=${tab}`;
+}
+
+/**
+ * A request Next.js made ahead of time, which should not count as use. The
+ * router sends `next-router-prefetch` (and `next-router-segment-prefetch` for
+ * segment prefetches) in Next 16; browsers' own prefetches say so in
+ * `sec-purpose`/`purpose`. A full prefetch of a link sends none of these and
+ * cannot be told from a visit.
+ */
+export function isPrefetchRequest(headers: Headers): boolean {
+  if (headers.has('next-router-prefetch') || headers.has('next-router-segment-prefetch')) {
+    return true;
+  }
+  return /prefetch/i.test(`${headers.get('sec-purpose') ?? ''} ${headers.get('purpose') ?? ''}`);
+}
 
 export function staffSeenCookieName(appUrl: string): string {
   return `${isSecureUrl(appUrl) ? '__Host-' : ''}op_staff_seen`;

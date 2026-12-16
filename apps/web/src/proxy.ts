@@ -12,8 +12,9 @@ import {
 } from './lib/session';
 import { needsSession } from './lib/session-routes';
 import {
+  isPrefetchRequest,
   isStaffConsolePath,
-  STAFF_SIGN_IN_AGAIN_PATH,
+  signInAgainPath,
   staffConsoleOpen,
   staffSeenCookie,
 } from './lib/staff-session';
@@ -67,12 +68,18 @@ export async function proxy(request: NextRequest) {
     if (!staffConsole) return response();
     const lastSeen = request.cookies.get(names.staffSeen)?.value;
     if (!staffConsoleOpen({ idToken: token, lastSeen })) {
-      const locked = NextResponse.redirect(new URL(STAFF_SIGN_IN_AGAIN_PATH, request.url), 303);
+      // Only an allowed tab name is carried over, never the URL itself.
+      const tab =
+        request.nextUrl.pathname.replace(/\/$/, '') === '/admin'
+          ? request.nextUrl.searchParams.get('tab')
+          : null;
+      const locked = NextResponse.redirect(new URL(signInAgainPath(tab), request.url), 303);
       locked.cookies.set(expiredCookie(names.staffSeen, appUrl));
       return secured(locked);
     }
     const open = response();
-    open.cookies.set(staffSeenCookie(appUrl));
+    // Prefetches are not use: a tab left open must still go idle.
+    if (!isPrefetchRequest(request.headers)) open.cookies.set(staffSeenCookie(appUrl));
     return open;
   };
 

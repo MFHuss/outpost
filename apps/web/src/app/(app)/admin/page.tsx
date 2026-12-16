@@ -5,7 +5,8 @@ import { ActionButton } from '@/components/action-button';
 import { currentMe, serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { safeNextPath } from '@/lib/session';
-import { decideTagRequest } from '../social-actions';
+import { isStaff } from '@/lib/staff-session';
+import { decideTagRequest } from './actions';
 import { ReportActions } from './report-actions';
 import { UserLookup } from './user-lookup';
 import { PageTitle } from '@/components/board';
@@ -30,7 +31,7 @@ export default async function AdminPage({
 }) {
   const me = await currentMe();
   const isAdmin = me?.roles.includes('admin') ?? false;
-  if (!me || !(isAdmin || me.roles.includes('moderator'))) notFound();
+  if (!me || !isStaff(me.roles)) notFound();
 
   const requested = (await searchParams).tab;
   const tab: Tab = TABS.some((x) => x.id === requested) ? (requested as Tab) : 'reports';
