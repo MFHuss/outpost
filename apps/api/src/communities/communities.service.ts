@@ -452,7 +452,8 @@ export class CommunitiesService {
   /** Screen 3.6: "People in X also go to...", from co-membership, never private follows. */
   async related(slug: string, user?: User): Promise<CommunitySummaryDto[]> {
     const c = await this.prisma.community.findUnique({ where: { slug } });
-    if (!c) throw new NotFoundException({ code: 'community_not_found' });
+    // A removed community answers 404 here as on every other route (ADR 0056).
+    if (!c || c.status !== 'active') throw new NotFoundException({ code: 'community_not_found' });
     const rows = await this.prisma.$queryRaw<{ community_id: string; shared: bigint }[]>`
       SELECT other.community_id, COUNT(*) AS shared
       FROM community_members mine
@@ -557,11 +558,30 @@ export class CommunitiesService {
 
   // Hosts (6.4, 6.5) ------------------------------------------------------------
 
-  private async memberByUsername(communityId: string, username: string) {
+  /**
+   * A private follower the hosts' lists leave out (members()): an active member
+   * with private follow on. Hosts are listed publicly on the community page
+   * whatever they chose, so only a plain member is hidden, and never from themself.
+   */
+  private hiddenFrom(
+    m: { userId: string; status: string; role: string; privateFollow: boolean },
+    viewer: User,
+  ) {
+    return (
+      m.status === 'active' && m.privateFollow && m.role === 'member' && m.userId !== viewer.id
+    );
+  }
+
+  /**
+   * The member a host names, answering like no membership at all for a name
+   * nobody has, no row, or a private follower (F001): the answer must not tell a
+   * host who follows privately. A private follower can't be made a host either,
+   * until they turn private follow off themselves.
+   */
+  private async memberByUsername(communityId: string, username: string, viewer: User) {
     const profile = await this.prisma.profile.findUnique({ where: { username } });
-    if (!profile) throw new NotFoundException({ code: 'person_not_found' });
-    const m = await this.membership(communityId, profile.userId);
-    if (!m) throw new NotFoundException({ code: 'not_a_member' });
+    const m = profile && (await this.membership(communityId, profile.userId));
+    if (!m || this.hiddenFrom(m, viewer)) throw new NotFoundException({ code: 'not_a_member' });
     return m;
   }
 
@@ -579,8 +599,10 @@ export class CommunitiesService {
     // A request the host's lists leave out (members()) answers like no request at
     // all: no such name, a closed account, nothing asked, a suspended account or a
     // block either way. So the answer can't tell a block from the rest (D002).
+    // A private follower is left out too, so it can't be told from a stranger (F001).
     if (
       !m ||
+      this.hiddenFrom(m, user) ||
       (open && (m.user.status !== 'active' || (await this.graph.isBlocked(user.id, m.userId))))
     ) {
       throw new NotFoundException({ code: 'not_a_member' });
@@ -619,7 +641,7 @@ export class CommunitiesService {
   async setRole(user: User, slug: string, username: string, role: 'host' | 'member') {
     const { community, member } = await this.hostedCommunity(slug, user);
     if (member.role !== 'owner') throw new ForbiddenException({ code: 'owner_only' });
-    const m = await this.memberByUsername(community.id, username);
+    const m = await this.memberByUsername(community.id, username, user);
     if (m.role === 'owner' || m.status !== 'active')
       throw new ConflictException({ code: 'cannot_change_role' });
     await this.prisma.communityMember.update({
@@ -631,7 +653,7 @@ export class CommunitiesService {
 
   async remove(user: User, slug: string, username: string) {
     const { community, member } = await this.hostedCommunity(slug, user);
-    const m = await this.memberByUsername(community.id, username);
+    const m = await this.memberByUsername(community.id, username, user);
     if (m.role === 'owner' || (m.role === 'host' && member.role !== 'owner')) {
       throw new ForbiddenException({ code: 'cannot_remove' });
     }

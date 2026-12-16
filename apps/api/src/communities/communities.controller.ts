@@ -28,7 +28,7 @@ import {
   type CommunityUpdate,
 } from '@outpost/validation';
 import { z } from 'zod';
-import { CurrentUser, OptionalAuth, ViewerUser } from '../auth/decorators.js';
+import { CurrentUser, OptionalAuth, ProfileRequired, ViewerUser } from '../auth/decorators.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import type { User } from '../generated/prisma/client.js';
 import {
@@ -110,6 +110,7 @@ export class CommunitiesController {
 
   @LimitPerHour(10)
   @Post()
+  @ProfileRequired()
   @ApiBearerAuth()
   @ApiOkResponse({ type: CommunityDetailDto })
   create(
@@ -154,6 +155,7 @@ export class CommunitiesController {
 
   @LimitPerMinute(30)
   @Post(':slug/membership')
+  @ProfileRequired()
   @HttpCode(200)
   @ApiBearerAuth()
   @ApiOkResponse({ type: CommunityViewerDto })

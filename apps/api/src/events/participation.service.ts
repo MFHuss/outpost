@@ -284,8 +284,15 @@ export class ParticipationService {
       if (!(await this.isManager(tx, event, host.id))) {
         throw new ForbiddenException({ code: 'not_event_host' });
       }
-      const p = await tx.participation.findUnique({ where: { id: participationId } });
-      if (!p || p.eventId !== eventId) throw new NotFoundException({ code: 'request_not_found' });
+      const p = await tx.participation.findUnique({
+        where: { id: participationId },
+        include: { user: { select: { status: true } } },
+      });
+      // A suspended or closed account's request is left off the manage page and
+      // can't be decided: approving it would hold a spot nobody can use (F009).
+      if (!p || p.eventId !== eventId || p.user.status !== 'active') {
+        throw new NotFoundException({ code: 'request_not_found' });
+      }
       if (p.status !== 'requested')
         throw new ConflictException({ code: 'request_already_decided' });
 
