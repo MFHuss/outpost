@@ -69,6 +69,7 @@ jobs:
             modules/environment,
             modules/github-oidc,
             modules/map-tiles,
+            modules/s3-exports,
             modules/scheduler,
           ]
     steps:

@@ -255,6 +255,10 @@
       "noteLong": "Keep the note to 280 characters."
     },
     "api": {
+      "export_too_soon": "You can ask for one copy a day. Please try again later.",
+      "export_not_ready": "Your copy isn't ready yet.",
+      "export_expired": "That copy has been deleted. You can ask for a new one.",
+      "export_retention_unset": "Copies of your data aren't available yet.",
       "only_host_asks_venue": "Only the host can ask the venue.",
       "event_started": "This event has already started.",
       "too_late_to_ask": "It's too late to ask the venue through Outpost. Call them instead.",
@@ -519,6 +523,13 @@
       "subject": "A note from Outpost about your account",
       "body": "Something you posted or did broke our community guidelines. Please read them again. Another break can mean your account is suspended."
     },
+    "dataExportReady": {
+      "subject": "Your copy of your Outpost data is ready",
+      "body": "You asked for a copy of your data. It's ready to download until {{date}}. After that we delete it, and you can ask for a new one.",
+      "notYou": "If you didn't ask for this, delete the copy on that page and sign out of any device you don't recognise.",
+      "link": "Go to Your data"
+    },
+    "dataRightsFooter": "You're getting this because of a request about your data on Outpost.",
     "reportFiled": {
       "subject": "New report: {{reason}} ({{target}})",
       "body": "Someone reported a {{target}} for {{reason}}."
@@ -727,7 +738,9 @@
     "seriesNoChange": "Nothing to update yet. Change something above first.",
     "seriesTimeLabel": "Start time",
     "seriesSave": "Update upcoming dates",
-    "seriesSaved": "Upcoming dates updated."
+    "seriesSaved": "Upcoming dates updated.",
+    "seriesTimeKept_one": "{{dates}} kept its old time, because the new time was too close to its start.",
+    "seriesTimeKept_other": "{{dates}} kept their old time, because the new time was too close to their start."
   },
   "plans": {
     "title": "Plans",
@@ -772,7 +785,54 @@
     "paymentHostShortfall": "A card couldn't be charged for {{title}}, so that spot isn't part of your payout.",
     "paymentRefunded": "Your refund for {{title}} is on its way.",
     "waitlistOffer": "A spot opened at {{title}}. It's yours for 2 hours.",
-    "waitlistOfferExpired": "The spot at {{title}} went to the next person on the waitlist."
+    "waitlistOfferExpired": "The spot at {{title}} went to the next person on the waitlist.",
+    "dataExportReady": "Your copy of your data is ready to download."
+  },
+  "dataExport": {
+    "title": "Your Outpost data",
+    "made": "Made on {{date}}. Times are in UTC; events also give their own time zone.",
+    "someone": "Someone you can no longer see",
+    "privateInterests": "Your private interests aren't in this file. You can see and delete them in Settings, under Private interests.",
+    "notIncluded": {
+      "others": "Other people can keep private notes about who they've blocked, muted, reported or added to a crew. We don't say whether any of these mention you. Our team's notes on safety reports aren't included either.",
+      "privateInterests": "Your private interests aren't in this file. You can see and delete them in Settings, under Private interests.",
+      "limits": "This file doesn't list who invited you to an event, who sent you an invite or what became of it, what happened to a report you made, who helps host your events, or what our team did about your photos. This note is the same in every file, whether or not any of it applies to you.",
+      "lookups": "When our team looks up an account, we keep a record. Those lookups aren't listed here.",
+      "secrets": "Sign-in codes, device tokens, invite links and our payment company's internal numbers are left out because they could be misused.",
+      "addresses": "You chose to leave out the street addresses of your private events."
+    },
+    "companies": {
+      "none": "This is a test system. No outside company has your data.",
+      "aws": "Runs our servers, database, file storage and sign-in, so it holds everything in this file.",
+      "awsEmail": "Runs our servers, database, file storage and sign-in, and sends our emails, so it holds everything in this file.",
+      "vercel": "Hosts our website, so it sees the pages you open and your address on the internet.",
+      "stripe": "Handles card payments and payouts: your cards, payments, refunds and payout account.",
+      "phone": "If you turned on phone notifications or used them to sign in, these companies deliver them: your device and the notices we send."
+    },
+    "sections": {
+      "account": "Account",
+      "profile": "Profile",
+      "settings": "Settings",
+      "interests": "Interests",
+      "privateInterests": "Private interests",
+      "consents": "Consents",
+      "photos": "Photos",
+      "events": "Events",
+      "venuesAdded": "Places you added",
+      "communities": "Communities",
+      "announcements": "Announcements",
+      "people": "People",
+      "notifications": "Notifications",
+      "devices": "Devices",
+      "reportsFiled": "Reports you made",
+      "moderation": "Actions our team took",
+      "tagRequests": "Tags you suggested",
+      "payments": "Payments",
+      "payouts": "Payouts",
+      "accessHistory": "Who looked at what",
+      "companies": "Companies that hold your data",
+      "notIncluded": "What isn't in this file"
+    }
   },
   "you": {
     "title": "You",

@@ -36,6 +36,11 @@ db_auth = "master"
 # Self-hosted map tiles; then run scripts/maps/publish-calgary-tiles.sh.
 enable_map_tiles = false
 
+# Personal data export (ADR 0051). Left unset, the feature is off: no bucket,
+# and the API answers 503. Set it only once the owner has chosen how long a copy
+# is kept (docs/open-questions.md, OQ-5).
+# data_export_retention_hours = <hours>
+
 # alert_email = "alerts@example.com"
 
 # App email through SES (needs a verified identity). The worker refuses to start

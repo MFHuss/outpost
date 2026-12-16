@@ -15,7 +15,7 @@ import { MediaService } from '../media/media.js';
 import { SocialGraph } from '../social/graph.js';
 import { personSelect, toPerson, type PersonDto } from '../social/person.js';
 import { MediaUrls } from '../media/media.js';
-import { Prisma, type User } from '../generated/prisma/client.js';
+import { Prisma, type EventStatus, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidEvents } from '../payments/paid-events.js';
 import { settleTxOptions } from '../payments/settle-tx.js';
@@ -59,6 +59,8 @@ import { EventViews } from './event-views.js';
 
 /** An event must start at least this far ahead when it's published. */
 const MIN_LEAD_MS = 15 * 60_000;
+/** A staff evidence read is audited once per person and event in this window. */
+const EVIDENCE_READ_WINDOW_MS = 10 * 60_000;
 const EXPLORE_DEFAULT_DAYS = 60;
 const LIVE: Prisma.EventWhereInput['status'] = { in: ['open', 'confirmed'] };
 
@@ -334,6 +336,11 @@ export class EventsService {
     ) {
       throw new BadRequestException({ code: 'starts_too_soon' });
     }
+    const tagsBefore = input.tagIds
+      ? (await tx.eventTag.findMany({ where: { eventId: id }, select: { tagId: true } })).map(
+          (t) => t.tagId,
+        )
+      : [];
 
     await tx.event.update({
       where: { id },
@@ -372,7 +379,7 @@ export class EventsService {
 
     if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
     else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
-    if (input.tagIds?.length) await this.applyQuietCategories(tx, id, input.tagIds);
+    if (input.tagIds?.length) await this.applyQuietCategories(tx, id, input.tagIds, tagsBefore);
 
     if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
     if (event.status === 'draft') return chatLinkBefore;
@@ -407,14 +414,30 @@ export class EventsService {
    * A tag added after people joined applies their "always go quietly to events
    * focused on ..." settings too, as it would have when they joined (B059). Only
    * ever makes people quieter; nobody is made more visible by an edit.
+   *
+   * Only a category the edit brings to the event counts: the form sends every
+   * tag with each save, and someone who chose to be seen on an event that was
+   * already in that category keeps their choice (C011, OQ-25).
    */
-  private async applyQuietCategories(tx: Tx, eventId: string, tagIds: string[]) {
-    const categories = await tx.tag.findMany({
-      where: { id: { in: tagIds } },
-      select: { category: true },
-      distinct: ['category'],
-    });
-    for (const { category } of categories) {
+  private async applyQuietCategories(
+    tx: Tx,
+    eventId: string,
+    tagIds: string[],
+    tagsBefore: string[],
+  ) {
+    const categoriesOf = async (ids: string[]) =>
+      ids.length
+        ? (
+            await tx.tag.findMany({
+              where: { id: { in: ids } },
+              select: { category: true },
+              distinct: ['category'],
+            })
+          ).map((t) => t.category)
+        : [];
+    const before = new Set(await categoriesOf(tagsBefore));
+    const added = (await categoriesOf(tagIds)).filter((c) => !before.has(c));
+    for (const category of added) {
       await tx.participation.updateMany({
         where: {
           eventId,
@@ -575,21 +598,24 @@ export class EventsService {
       include: { ...summaryInclude, series: { select: { rrule: true } } },
     });
     if (!event) throw new NotFoundException({ code: 'event_not_found' });
+    // Moderators and admins (admins can do anything a moderator can).
+    let staffCheck: Promise<boolean> | undefined;
+    const staff = () =>
+      (staffCheck ??= user
+        ? this.prisma.userRole.count({ where: { userId: user.id } }).then((n) => n > 0)
+        : Promise.resolve(false));
     // Removed by a moderator (ADR 0056): gone for everyone, its host included; staff
     // still see it, as the evidence behind the report.
-    if (
-      event.removedAt &&
-      !(user && (await this.prisma.userRole.count({ where: { userId: user.id } })))
-    ) {
+    if (event.removedAt && !(await staff())) {
       throw new NotFoundException({ code: 'event_not_found' });
     }
 
-    const own = user
+    const ownRow = user
       ? await this.prisma.participation.findUnique({
           where: { eventId_userId: { eventId: id, userId: user.id } },
         })
       : null;
-    const viewer = viewerFor(event, user?.id, own);
+    let viewer = viewerFor(event, user?.id, ownRow);
     const manager = viewer.role === 'host';
 
     // One rule with the notifier (mayViewEvent). Payment history alone opens the
@@ -598,17 +624,36 @@ export class EventsService {
     const visible = await mayViewEvent(event, viewer, {
       blockedWithHost:
         !!user && !manager && (await this.graph.isBlocked(user.id, event.hostUserId)),
-      onList: isOnList(own),
-      paymentHistory: hasPaymentHistory(own),
+      onList: isOnList(ownRow),
+      paymentHistory: hasPaymentHistory(ownRow),
       hasInviteToken: !!invite && invite === event.inviteLinkToken,
       hasOpenInvite: async () => !!user && (await hasOpenInvite(this.prisma, id, user.id)),
     });
-    if (!visible) throw new NotFoundException({ code: 'event_not_found' });
-    const joinNeedsInvite = visible === 'payment_history';
+    // Staff read a reported or removed event as evidence (ADR 0056), even where
+    // the rule above shuts them out (an invite-only event, a host who blocked
+    // them). Read only, and built as for someone signed out: a place of their
+    // own on the list (kept across a block) shows nothing more here, so the
+    // address and the chat link stay hidden, and joining needs the link or an
+    // invite, as join() checks. Each such read is audited.
+    const evidence =
+      !visible && (await staff()) && (!!event.removedAt || (await this.isReported(id)));
+    if (!visible && !evidence) throw new NotFoundException({ code: 'event_not_found' });
+    const joinNeedsInvite = visible === 'payment_history' || evidence;
+    const own = evidence ? null : ownRow;
+    const reader = evidence ? undefined : user;
+    if (evidence) {
+      viewer = viewerFor(event, undefined, null);
+      await this.auditEvidenceRead(user!.id, id);
+    } else if (event.removedAt && !manager) {
+      // Only staff get past the removed check above, so a removed event that the
+      // rule would show anyway (a public one) is still a staff read and audited.
+      // Its own host, if staff, is reading their event, not evidence.
+      await this.auditEvidenceRead(user!.id, id);
+    }
 
     const [summary, going, pendingRequests] = await Promise.all([
-      this.views.summary(event, user),
-      this.views.going(event, user),
+      this.views.summary(event, reader),
+      this.views.going(event, reader),
       manager
         ? this.prisma.participation.count({ where: { eventId: id, status: 'requested' } })
         : 0,
@@ -655,8 +700,8 @@ export class EventsService {
           event,
           viewer,
           own,
-          user,
-          manager ? null : await this.chatLinkOwners(event, user),
+          reader,
+          manager ? null : await this.chatLinkOwners(event, reader),
         )
           ? event.chatLink
           : null,
@@ -671,6 +716,43 @@ export class EventsService {
   private async personById(userId: string): Promise<PersonDto | null> {
     const u = await this.prisma.user.findUnique({ where: { id: userId }, select: personSelect });
     return u ? toPerson(u.profile, this.urls) : null;
+  }
+
+  /**
+   * A staff read of an event they could open only as evidence (detailById): who
+   * and which event, nothing else. Once per person and event per window, so
+   * reloading the page does not fill the log.
+   */
+  private async auditEvidenceRead(actorId: string, eventId: string) {
+    const since = new Date(Date.now() - EVIDENCE_READ_WINDOW_MS);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`evidence:${actorId}:${eventId}`}, 0))`;
+      const recent = await tx.auditLogEntry.count({
+        where: {
+          actorId,
+          action: 'admin.event_evidence_read',
+          subjectType: 'event',
+          subjectId: eventId,
+          at: { gte: since },
+        },
+      });
+      if (recent) return;
+      await tx.auditLogEntry.create({
+        data: {
+          actorId,
+          action: 'admin.event_evidence_read',
+          subjectType: 'event',
+          subjectId: eventId,
+        },
+      });
+    });
+  }
+
+  /** Someone has reported this event, open or already ruled on (detailById, staff). */
+  private async isReported(eventId: string): Promise<boolean> {
+    return (
+      (await this.prisma.report.count({ where: { targetType: 'event', targetId: eventId } })) > 0
+    );
   }
 
   /**
@@ -1010,15 +1092,15 @@ export class EventsService {
       throw new NotFoundException({ code: 'series_not_found' });
     }
     await this.checkRefs(input);
-    await this.prisma.$transaction(
+    const startTimeKept = await this.prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${seriesId}::uuid FOR UPDATE`;
         const series = await tx.eventSeries.findUniqueOrThrow({ where: { id: seriesId } });
-        await this.applySeriesUpdate(tx, user, series, input);
+        return this.applySeriesUpdate(tx, user, series, input);
       },
       { timeout: 30_000 },
     );
-    return this.series(user, seriesId);
+    return { ...(await this.series(user, seriesId)), startTimeKept };
   }
 
   private async applySeriesUpdate(
@@ -1043,10 +1125,14 @@ export class EventsService {
     };
     if (next.minSpots > next.maxSpots) throw new BadRequestException({ code: 'min_over_max' });
 
+    // A draft first date is edited too: publishing rebuilds the template from it,
+    // so an edit that skipped it would be thrown away then (C012).
+    const editable: EventStatus[] = ['draft', 'open', 'confirmed'];
     const upcoming = await tx.event.findMany({
-      where: { seriesId, status: { in: ['open', 'confirmed'] }, startsAt: { gt: new Date() } },
+      where: { seriesId, status: { in: editable }, startsAt: { gt: new Date() } },
       orderBy: { startsAt: 'asc' },
     });
+    const startTimeKept: string[] = [];
     // Every date locked before any edit, by id (the one lock order, ADR 0049): each
     // edit then locks venue bookings, and locking dates one at a time between them
     // could deadlock with a venue answering on another date.
@@ -1058,12 +1144,24 @@ export class EventsService {
       // A date cancelled since the list was read is left alone rather than
       // failing the whole series edit.
       const status = locked.get(e.id);
-      if (!status || !['open', 'confirmed'].includes(status)) continue;
+      if (!status || !editable.includes(status as EventStatus)) continue;
       let startsAt: string | undefined;
       if (input.startTime) {
         const [h, m] = input.startTime.split(':').map(Number) as [number, number];
         const w = wallTimeIn(e.startsAt, e.timezone);
-        startsAt = zonedTimeToUtc({ ...w, hour: h, minute: m }, e.timezone).toISOString();
+        const moved = zonedTimeToUtc({ ...w, hour: h, minute: m }, e.timezone);
+        // A date the new time would put inside the lead time (today's, when the
+        // time moves earlier) keeps its time and takes the rest of the edit; it is
+        // reported back rather than failing every other date (C013).
+        if (
+          status !== 'draft' &&
+          moved.getTime() !== e.startsAt.getTime() &&
+          moved.getTime() < Date.now() + MIN_LEAD_MS
+        ) {
+          startTimeKept.push(e.id);
+        } else {
+          startsAt = moved.toISOString();
+        }
       }
       await this.applyUpdate(tx, user, e.id, {
         title: input.title,
@@ -1091,5 +1189,6 @@ export class EventsService {
         materializedUntil,
       },
     });
+    return startTimeKept;
   }
 }

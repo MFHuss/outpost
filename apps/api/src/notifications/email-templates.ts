@@ -20,6 +20,7 @@ export function formatWhen(startsAt: Date, timezone: string): string {
   });
 }
 
+/** Also used by the data export's HTML file (data-rights/export-html.ts). */
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
@@ -83,8 +84,10 @@ export function plainEmail(opts: {
   link?: { label: string; url: string };
   settingsUrl: string;
   attachments?: Email['attachments'];
+  /** Replaces the usual "because of your plans" line (a data request, say). */
+  footer?: string;
 }): Email {
-  const footer = t('email.footer', { settingsUrl: opts.settingsUrl });
+  const footer = opts.footer ?? t('email.footer', { settingsUrl: opts.settingsUrl });
   const text = [
     ...opts.paragraphs,
     '',

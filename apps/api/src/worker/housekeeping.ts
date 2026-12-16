@@ -1,5 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
+import { exportAudit } from '../data-rights/data-export.service.js';
+import { EXPORT_BUILD_STALE_MS, EXPORT_PURGE_RETRY_MS } from '../data-rights/export-state.js';
+import { EXPORT_STORAGE, type ExportStorage } from '../data-rights/export-storage.js';
 import { REMOVED_IDENTITY_RETENTION_DAYS } from '../identity/removed-identity.js';
 import { MEDIA_STORAGE, MediaStorage } from '../media/storage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -29,6 +32,7 @@ export class Housekeeping {
     private readonly prisma: PrismaService,
     @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage,
     private readonly logger: PinoLogger,
+    @Inject(EXPORT_STORAGE) private readonly exportStorage: ExportStorage,
     private readonly vendorSweeper: VendorSweeper,
   ) {
     logger.setContext(Housekeeping.name);
@@ -107,8 +111,11 @@ export class Housekeeping {
     }
     await this.vendorSweeper.run(now);
 
+    const exports = await this.sweepExports(now);
+
     this.logger.info(
       {
+        ...exports,
         outbox: outbox.count,
         failedPurged: failedPurged.count,
         failedOutbox,
@@ -122,5 +129,76 @@ export class Housekeeping {
       },
       'Housekeeping done',
     );
+  }
+
+  /**
+   * Data exports (ADR 0051): a ready copy past its expiry has its files deleted,
+   * then becomes `expired`; a build queued or running for over an hour has its
+   * files deleted, then becomes `failed`. Files first: if the delete fails the row
+   * stays as it is and the next run tries again, so no file outlives its row.
+   */
+  private async sweepExports(now: Date) {
+    const counts = { exportsExpired: 0, exportsFailed: 0, exportDeleteErrors: 0 };
+    const stale = new Date(now.getTime() - EXPORT_BUILD_STALE_MS);
+    const due = await this.prisma.dataExport.findMany({
+      where: {
+        OR: [
+          { status: 'ready', expiresAt: { lte: now } },
+          { status: { in: ['queued', 'building'] }, requestedAt: { lte: stale } },
+        ],
+      },
+      select: { id: true, userId: true, status: true },
+      orderBy: { id: 'asc' },
+      take: MEDIA_BATCH,
+    });
+    for (const row of due) {
+      try {
+        await this.exportStorage.delete(row.id);
+      } catch (error) {
+        counts.exportDeleteErrors += 1;
+        this.logger.warn({ err: error, exportId: row.id }, 'Could not delete export files');
+        continue;
+      }
+      if (row.status === 'ready') {
+        const { count } = await this.prisma.dataExport.updateMany({
+          where: { id: row.id, status: 'ready' },
+          data: { status: 'expired', endedAt: now },
+        });
+        counts.exportsExpired += count;
+        continue;
+      }
+      await this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.dataExport.updateMany({
+          where: { id: row.id, status: { in: ['queued', 'building'] } },
+          data: { status: 'failed', endedAt: now },
+        });
+        if (count)
+          await tx.auditLogEntry.create({ data: exportAudit('failed', row.userId, row.id) });
+        counts.exportsFailed += count;
+      });
+    }
+
+    // A purge message that ended in the dead-letter queue leaves files behind a row
+    // that is already `deleted` or `failed`. Deleting is idempotent, so try again
+    // for copies that ended recently. Nothing marks a purge as confirmed, and no
+    // personal data is kept to do so. Past the window, or once the account is gone
+    // (its rows go with it), the dead-letter alarm and the bucket's lifecycle rule
+    // are the backstops.
+    const since = new Date(now.getTime() - EXPORT_PURGE_RETRY_MS);
+    const ended = await this.prisma.dataExport.findMany({
+      where: { status: { in: ['deleted', 'failed'] }, endedAt: { gte: since } },
+      select: { id: true },
+      orderBy: { endedAt: 'desc' },
+      take: MEDIA_BATCH,
+    });
+    for (const row of ended) {
+      try {
+        await this.exportStorage.delete(row.id);
+      } catch (error) {
+        counts.exportDeleteErrors += 1;
+        this.logger.warn({ err: error, exportId: row.id }, 'Could not delete export files');
+      }
+    }
+    return counts;
   }
 }

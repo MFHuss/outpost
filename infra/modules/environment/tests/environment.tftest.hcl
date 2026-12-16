@@ -390,6 +390,118 @@ run "map_tiles_on" {
   }
 }
 
+# Personal data export (ADR 0051). Off until the owner chooses a retention:
+# no bucket, no env vars, no permissions.
+run "data_export_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(module.exports) == 0 && output.exports_bucket_name == null
+    error_message = "Data export must be off by default: no exports bucket."
+  }
+
+  assert {
+    condition     = !contains(keys(local.shared_config), "EXPORTS_BUCKET") && !contains(keys(local.shared_config), "DATA_EXPORT_RETENTION_HOURS")
+    error_message = "EXPORTS_BUCKET and DATA_EXPORT_RETENTION_HOURS must be unset while the feature is off."
+  }
+
+  assert {
+    condition = !anytrue([
+      for d in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      anytrue([for s in d.statement : startswith(s.sid, "DataExport")])
+    ])
+    error_message = "No task role may get export permissions while the feature is off."
+  }
+}
+
+run "data_export_on_gives_each_role_the_least_it_needs" {
+  command = apply
+
+  variables {
+    data_export_retention_hours = 48
+    data_export_screen_shipped  = true
+  }
+
+  assert {
+    condition     = local.shared_config["EXPORTS_BUCKET"] == module.exports[0].bucket_name && local.shared_config["DATA_EXPORT_RETENTION_HOURS"] == "48"
+    error_message = "EXPORTS_BUCKET and DATA_EXPORT_RETENTION_HOURS must reach the containers together."
+  }
+
+  # The API can only read copies (it presigns a short link) ...
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.api.statement :
+      toset(s.actions) == toset(["s3:GetObject"]) && toset(s.resources) == toset([module.exports[0].objects_arn])
+      if s.sid == "DataExportDownloads"
+    ]) && anytrue([for s in data.aws_iam_policy_document.api.statement : s.sid == "DataExportDownloads"])
+    error_message = "The API may only s3:GetObject on exports/*."
+  }
+
+  # ... and the worker can only write and delete them.
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.worker.statement :
+      toset(s.actions) == toset(["s3:PutObject", "s3:DeleteObject"]) && toset(s.resources) == toset([module.exports[0].objects_arn])
+      if s.sid == "DataExportFiles"
+    ]) && anytrue([for s in data.aws_iam_policy_document.worker.statement : s.sid == "DataExportFiles"])
+    error_message = "The worker may only s3:PutObject and s3:DeleteObject on exports/*."
+  }
+
+  # Nobody else's statement touches the bucket: no listing, no bucket-wide grant.
+  assert {
+    condition = !anytrue([
+      for d in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      anytrue([for s in d.statement : contains(s.resources, module.exports[0].bucket_arn) || contains(s.resources, "${module.exports[0].bucket_arn}/*")])
+    ])
+    error_message = "No task role may list or read the whole exports bucket."
+  }
+}
+
+# Switching off safely: pause first (no retention, so no new copies or downloads,
+# but the bucket stays so the app can still delete files), empty it, then remove it.
+run "data_export_paused_keeps_the_bucket_but_not_the_retention" {
+  command = apply
+
+  variables {
+    data_export_retention_hours = 48
+    data_export_paused          = true
+    data_export_screen_shipped  = true
+  }
+
+  assert {
+    condition     = local.shared_config["EXPORTS_BUCKET"] == module.exports[0].bucket_name && !contains(keys(local.shared_config), "DATA_EXPORT_RETENTION_HOURS")
+    error_message = "Paused must keep EXPORTS_BUCKET and drop DATA_EXPORT_RETENTION_HOURS."
+  }
+
+  assert {
+    condition     = anytrue([for s in data.aws_iam_policy_document.worker.statement : s.sid == "DataExportFiles"])
+    error_message = "While paused the worker must still be able to delete files."
+  }
+}
+
+run "data_export_rejects_a_bad_retention" {
+  command = plan
+
+  variables {
+    data_export_retention_hours = 0
+    data_export_screen_shipped  = true
+  }
+
+  expect_failures = [var.data_export_retention_hours]
+}
+
+# Not before people can use it: a retention is refused until the "Your data"
+# screen ships (the PR that ships it removes the guard and this run).
+run "data_export_cannot_be_switched_on_before_the_screen_ships" {
+  command = plan
+
+  variables {
+    data_export_retention_hours = 48
+  }
+
+  expect_failures = [var.data_export_retention_hours]
+}
+
 # HTTPS is mandatory outside dev (security review INF-2, INF-7).
 run "prod_requires_a_certificate" {
   command = plan

@@ -47,6 +47,36 @@ export async function checkA11y(page: Page, label: string) {
     .toEqual([]);
 }
 
+/**
+ * axe in light, then in dark (the app follows the system setting). The page is not
+ * reloaded, so a state only the client holds (an open sheet, an error) is checked as it is.
+ * `<label>-dark` is the allowlist label for the dark run.
+ */
+export async function checkA11yLightDark(page: Page, label: string) {
+  const canvas = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await settled(page);
+  const light = await canvas();
+  await checkA11y(page, label);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await settled(page);
+  // Proof the dark theme is on, so the second run is not light mode again.
+  expect(await canvas(), `dark canvas on ${label}`).not.toBe(light);
+  await checkA11y(page, `${label}-dark`);
+  await page.emulateMedia({ colorScheme: 'light' });
+}
+
+/** Waits until no animation or colour transition is running, so contrast is read at rest. */
+async function settled(page: Page) {
+  // Endless ones (a loading pulse) never finish, so only finite ones are waited for.
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
+  );
+}
+
 interface Fixtures {
   /** A fresh, onboarded person signed in on `page`. */
   me: Person;
