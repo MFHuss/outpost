@@ -13,11 +13,11 @@ export function singleLine(value: string): string {
 }
 
 /**
- * A name ending in a common top-level domain, with no scheme or path. The ending
- * must stand alone (not "co" in "co-op"). Groups: the name before it, the ending.
+ * A name ending in a common top-level domain, with no scheme or path. Groups: the
+ * name before it, the ending.
  */
 const BARE_DOMAIN =
-  /\b([a-z0-9-]+(?:\.[a-z0-9-]+)*)\.(com|net|org|ca|io|co|app|dev|info|biz|me|xyz|link|online|site|shop|store|page|club|live|top|ly|gl|us|uk)(?![\w-])/gi;
+  /\b([a-z0-9-]+(?:\.[a-z0-9-]+)*)\.(com|net|org|ca|io|co|app|dev|info|biz|me|xyz|link|online|site|shop|store|page|club|live|top|ly|gl|us|uk)\b/gi;
 
 /** Endings that are also plain English words, as in "snacks.Me later" (a missing space after a full stop). */
 const WORD_ENDINGS = new Set([
@@ -37,10 +37,10 @@ const WORD_ENDINGS = new Set([
 ]);
 
 /**
- * A bare domain, except one word then a capitalised English word ("snacks.Me"),
- * which is a sentence run together. A lowercase or all-capitals ending, a name
- * with a hyphen, digit or second dot, and endings that are not words ("Ca", "Com")
- * all still count.
+ * A bare domain, except one all-lowercase word then a capitalised English word
+ * ("snacks.Me"), which is a sentence run together. A lowercase or all-capitals
+ * ending, a capitalised name ("Outpost.Live"), a name with a hyphen, digit or
+ * second dot, and endings that are not words ("Ca", "Com") all still count.
  */
 function hasBareDomain(value: string): boolean {
   for (const m of value.matchAll(BARE_DOMAIN)) {
@@ -49,7 +49,7 @@ function hasBareDomain(value: string): boolean {
     const sentenceRunOn =
       /^[A-Z][a-z]+$/.test(ending) &&
       WORD_ENDINGS.has(ending.toLowerCase()) &&
-      /^[a-z]+$/i.test(host);
+      /^[a-z]+$/.test(host);
     if (!sentenceRunOn) return true;
   }
   return false;

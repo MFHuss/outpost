@@ -204,7 +204,7 @@ Details in [ADR 0049](adr/0049-venue-booking-requests.md) (Proposed). `VENUE_REQ
 - [ ] "Not us" pauses that vendor and tells staff; it opts nothing out, since the address may be right for another vendor. It closes that vendor's requests still waiting, and each host is told their request was closed and to contact the venue directly. The flagged booking ends whatever its state; other bookings the venue already agreed to stand. "Stop emails" is the choice that covers every vendor at the address. (Changed 2026-12-16 after review: "not us" used to opt the address out across vendors.)
 - [ ] Venue emails that carry no live link (cancelled, lapsed, and the receipts for a no and a withdrawal) still carry an already expired link in the footer, so "Not the right contact" and "stop emails" work from every email.
 - [ ] When staff change a venue's contact address, each open request goes again to the new address as a new revision, so links sent to the old address show "changed".
-- [ ] Rename emails are capped at 3 a day per date and per series (as before) and now 5 a day per host and venue (2026-12-16 follow-up, a default). A capped rename waits for the window to free and then sends the latest name.
+- [ ] Rename emails are capped at 3 a day per date and per series (as before) and now 5 a day per host and vendor, that is one contact address (2026-12-16 follow-up, a default). A capped rename waits for the window to free and then sends the latest name.
 - [ ] `linkFlag` ("stop emails" and "not us") hashes the contact address of every vendor to find the ones sharing it, which gets slower as vendors grow. A stored hash column on `vendors` would fix it; that needs a migration, so it waits (2026-12-16).
 
 ## Resolved
