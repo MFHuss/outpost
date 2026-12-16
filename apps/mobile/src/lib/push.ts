@@ -173,8 +173,13 @@ export async function unregisterThisDevice(settleMs = 3000): Promise<PushTokenRe
  * push service to drop this device's registration, so that when the API still holds
  * the token the next send gets DeviceNotRegistered and the worker deletes the row.
  * Whether Expo reports it that way is UNVERIFIED. The next sign-in registers again.
+ *
+ * Also forgets the stored token: it was taken for the session that has just ended, so
+ * `isRegistered()` must not report it for the next one (a failed or refused unregister
+ * used to leave it behind, and the next sign-in then never retried).
  */
 export async function stopDeviceSide(): Promise<void> {
+  await deleteSecure(TOKEN_KEY).catch(() => {});
   try {
     await Notifications.unregisterForNotificationsAsync();
   } catch (e) {
