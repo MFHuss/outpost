@@ -84,6 +84,18 @@ describe('eventState', () => {
     expect(cancelled.panel.kind).toBe('none');
   });
 
+  it('a called-off event with too few people has a banner for everyone, signed in or not', () => {
+    const e = event({ status: 'not_happening' });
+    for (const signedIn of [true, false]) {
+      const state = eventState(e, signedIn, before);
+      expect(state.banner).toBeTruthy();
+      expect(state.banner).not.toBe(
+        eventState(event({ status: 'cancelled_by_host' }), true, before).banner,
+      );
+      expect(state.panel.kind).toBe('none');
+    }
+  });
+
   it('counts people going quietly', () => {
     expect(eventState(event(), true, before).quietCount).toBe(5);
   });
