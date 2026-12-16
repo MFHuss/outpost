@@ -68,3 +68,41 @@ export class UserThrottlerGuard extends ThrottlerGuard {
  */
 export const LimitPerMinute = (limit: number) => Throttle({ default: { limit, ttl: 60_000 } });
 export const LimitPerHour = (limit: number) => Throttle({ default: { limit, ttl: 3_600_000 } });
+
+/**
+ * Refused tokens per client address per minute before AuthGuard answers 429
+ * instead of 401 (SOC-APP-25). A refusal happens in AuthGuard, before
+ * UserThrottlerGuard runs, so without this nothing limits how many bad tokens
+ * one address can send (each costs a signature check and a log line).
+ */
+export const REFUSED_TOKEN_LIMIT = { limit: 30, ttlMs: 60_000 } as const;
+
+/**
+ * Counts refused tokens per client address in the throttler's own storage.
+ * Only refusals are counted, and only after the token has been checked, so a
+ * valid token from an address that is over the limit still signs in: people
+ * behind one address (an office, a campus, a carrier NAT, the web server)
+ * are never locked out by someone else's bad tokens, they only get 429 for
+ * their own bad token until the minute passes. The address is `req.ip`, which
+ * honours `trust proxy` (see throttleTracker). In memory, so per API task.
+ */
+@Injectable()
+export class RefusedTokenLimiter {
+  constructor(@Inject(getStorageToken()) private readonly storage: ThrottlerStorage) {}
+
+  /**
+   * Records one refusal from this address. Returns null while under the
+   * limit, otherwise the seconds until the address may try again.
+   */
+  async refused(req: Pick<AuthedRequest, 'ip'>): Promise<number | null> {
+    const { limit, ttlMs } = REFUSED_TOKEN_LIMIT;
+    const record = await this.storage.increment(
+      `refused-token:ip:${req.ip ?? 'unknown'}`,
+      ttlMs,
+      limit,
+      ttlMs,
+      'refused-token',
+    );
+    return record.isBlocked ? Math.max(1, record.timeToBlockExpire) : null;
+  }
+}

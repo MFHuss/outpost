@@ -121,12 +121,14 @@ resource "aws_vpc_security_group_egress_rule" "app_postgres" {
 module "alb" {
   source = "../alb"
 
-  name                = local.name
-  vpc_id              = module.network.vpc_id
-  vpc_cidr_block      = module.network.vpc_cidr_block
-  public_subnet_ids   = module.network.public_subnet_ids
-  target_port         = var.api_port
-  health_check_path   = "/health/ready"
+  name              = local.name
+  vpc_id            = module.network.vpc_id
+  vpc_cidr_block    = module.network.vpc_cidr_block
+  public_subnet_ids = module.network.public_subnet_ids
+  target_port       = var.api_port
+  # Liveness only (ADR 0055): a database outage must not make ECS replace
+  # every task. Readiness (/health/ready) is for the deploy smoke test.
+  health_check_path   = "/health"
   certificate_arn     = var.certificate_arn
   domain_name         = var.api_domain_name
   deletion_protection = var.deletion_protection
