@@ -17,8 +17,17 @@ const PREFS: { key: string; label: MessageKey }[] = [
   { key: 'after_event', label: 'you.prefAfterEvent' },
 ];
 
-/** Screen 9.3. Each switch saves as it changes. */
-export function EmailPrefs({ prefs }: { prefs: Record<string, boolean> }) {
+/**
+ * Screen 9.3. Each switch saves as it changes. `prefs` is undefined when the
+ * settings could not be read: then no switch is shown at all, because showing
+ * them all on would invent choices the person may have turned off.
+ */
+export function EmailPrefs({ prefs }: { prefs: Record<string, boolean> | undefined }) {
+  if (!prefs) return <p className="text-sm text-text-muted">{t('you.prefsLoadFailed')}</p>;
+  return <PrefSwitches prefs={prefs} />;
+}
+
+function PrefSwitches({ prefs }: { prefs: Record<string, boolean> }) {
   const [optimistic, setOptimistic] = useOptimistic(prefs);
   const [, start] = useTransition();
   return (

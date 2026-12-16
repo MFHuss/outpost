@@ -80,7 +80,10 @@ export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
     calledOff,
     banner,
     panel,
-    quietCount: Math.max(event.going.count - event.going.named.length, 0),
+    // A list the API cut short leaves out "N more", quiet or not; only a whole list leaves out
+    // exactly the quiet ones (G019). An API from before `more` sends nothing, read as 0.
+    moreCount: event.going.more ?? 0,
+    quietCount: event.going.more ? 0 : Math.max(event.going.count - event.going.named.length, 0),
   };
 }
 

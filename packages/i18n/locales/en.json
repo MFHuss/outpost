@@ -134,6 +134,8 @@
     "goingCount_other": "{{count}} people are going",
     "goingQuietly_one": "{{count}} more going quietly",
     "goingQuietly_other": "{{count}} more going quietly",
+    "goingMore_one": "{{count}} more going",
+    "goingMore_other": "{{count}} more going",
     "noOneYet": "Nobody yet. Be the first.",
     "recurring": "Repeats every week",
     "recurringBiweekly": "Repeats every 2 weeks",
@@ -196,6 +198,9 @@
   },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
+    "pageFailedTitle": "This page didn't load",
+    "pageFailed": "We couldn't load this page. That's a problem on our side, not with the link.",
+    "tryAgain": "Try again",
     "timeout": "Outpost didn't answer in time. If you were saving something, it may have gone through, so check before you try again.",
     "form": {
       "checkFields": "Some details need a fix before this can be saved. Each one says what to change."
@@ -871,6 +876,8 @@
   },
   "create": {
     "title": "Create an event",
+    "finishSetUp": "Finish setting up",
+    "finishSetUpBody": "You started signing up. A couple of steps are left before you can host, then you'll come back here.",
     "editTitle": "Edit event",
     "basics": "The basics",
     "titleLabel": "Title",
@@ -1150,6 +1157,7 @@
     "prefSocial": "When someone saves me or we become friends",
     "prefCommunityEvents": "When a community I follow posts an event (phone only)",
     "prefAfterEvent": "After an event, to save people I met (phone only)",
+    "prefsLoadFailed": "We couldn't load your email choices. Nothing has changed. Reload the page to see them.",
     "people": "Your people",
     "crews": "Crews",
     "communities": "Your communities",

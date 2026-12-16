@@ -16,6 +16,18 @@ import {
   type SummaryEvent,
 } from './event-view.js';
 
+/** The going list names at most this many people. */
+export const GOING_NAMED_MAX = 30;
+
+/**
+ * How many people a going list cut short at GOING_NAMED_MAX leaves out, or 0 when it is not cut
+ * short. Everyone not named counts, quiet or not, and it is never split, so a long list says no
+ * more about who goes quietly than count minus named did (G019).
+ */
+export function goingMore(count: number, visible: number): number {
+  return visible > GOING_NAMED_MAX ? count - GOING_NAMED_MAX : 0;
+}
+
 /**
  * Builds event cards and attendee lists for a viewer: their own status, which
  * friends are going (social-model.md: "2 friends go to this"), and who they may
@@ -134,9 +146,11 @@ export class EventViews {
     );
     // Friends first, then everyone else in the order they joined.
     visible.sort((a, b) => Number(friends.has(b.userId)) - Number(friends.has(a.userId)));
+    const named = visible.slice(0, GOING_NAMED_MAX);
     return {
       count: rows.length,
-      named: visible.slice(0, 30).map((r) => toPerson(r.user.profile, this.urls)),
+      named: named.map((r) => toPerson(r.user.profile, this.urls)),
+      more: goingMore(rows.length, visible.length),
     };
   }
 
