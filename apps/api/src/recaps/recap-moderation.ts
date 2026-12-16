@@ -207,7 +207,9 @@ export class RecapModeration {
     const reported =
       r &&
       ((await this.prisma.report.count({ where: { targetType: 'recap', targetId: id } })) ||
-        (await this.prisma.recapTakedown.count({ where: { recapId: id, reportId: { not: null } } })));
+        (await this.prisma.recapTakedown.count({
+          where: { recapId: id, reportId: { not: null } },
+        })));
     if (!r || !reported || r.media.moderationStatus !== 'approved') {
       throw new NotFoundException({ code: 'recap_not_found' });
     }

@@ -322,7 +322,8 @@ export class RecapsService {
         where: { recapId_userId: { recapId, userId: user.id } },
       });
       if (asked) return { result: asked.result, emit: null };
-      if (!viewer || viewer === 'uploader') throw new NotFoundException({ code: 'recap_not_found' });
+      if (!viewer || viewer === 'uploader')
+        throw new NotFoundException({ code: 'recap_not_found' });
       const row = await this.lockRecap(tx, recapId);
       if (!row) throw new NotFoundException({ code: 'recap_not_found' });
       const record = (result: 'removed' | 'held' | 'reported', reportId: string | null = null) =>

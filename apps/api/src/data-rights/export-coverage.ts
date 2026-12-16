@@ -464,13 +464,7 @@ export const EXPORT_COVERAGE: {
         held_at: { withheld: "a moderator's review; the outcome is not shown" },
         reviewed_at: { withheld: "a moderator's review; the outcome is not shown" },
         removed_by_user_id: { withheld: 'which host or moderator; the reason is listed' },
-        ...into('recaps', [
-          'audience',
-          'removed_at',
-          'removed_reason',
-          'created_at',
-          'updated_at',
-        ]),
+        ...into('recaps', ['audience', 'removed_at', 'removed_reason', 'created_at', 'updated_at']),
       },
     },
     recap_takedowns: {

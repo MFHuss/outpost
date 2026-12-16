@@ -544,12 +544,8 @@ describe('event recaps (e2e)', () => {
     expect(
       (await act(mod, cover.id, { action: 'restore', recapId: other }).expect(409)).body.code,
     ).toBe('confirm_abuse_required');
-    await act(mod, cover.id, { action: 'restore', recapId: extra, confirmAbuse: true }).expect(
-      400,
-    );
-    await act(mod, cover.id, { action: 'restore', recapId: other, confirmAbuse: true }).expect(
-      200,
-    );
+    await act(mod, cover.id, { action: 'restore', recapId: extra, confirmAbuse: true }).expect(400);
+    await act(mod, cover.id, { action: 'restore', recapId: other, confirmAbuse: true }).expect(200);
     expect(await ids(host, e.id)).toContain(other);
 
     // Requests that need a moderator are capped per day (ten); a plain report still works.
@@ -656,8 +652,34 @@ describe('event recaps (e2e)', () => {
     const guest = await person('Gus');
     const jpeg = (w: number, h: number) =>
       new Uint8Array([
-        0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, h >> 8, h & 0xff, w >> 8, w & 0xff, 0x01, 0x01,
-        0x11, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9,
+        0xff,
+        0xd8,
+        0xff,
+        0xc0,
+        0x00,
+        0x0b,
+        0x08,
+        h >> 8,
+        h & 0xff,
+        w >> 8,
+        w & 0xff,
+        0x01,
+        0x01,
+        0x11,
+        0x00,
+        0xff,
+        0xda,
+        0x00,
+        0x08,
+        0x01,
+        0x01,
+        0x00,
+        0x00,
+        0x3f,
+        0x00,
+        0x00,
+        0xff,
+        0xd9,
       ]);
     const big = await upload(guest, 'pending');
     bucket.uploads.set(big, jpeg(12_000, 9_000));

@@ -13,6 +13,9 @@ Private S3 bucket for user media (event images, avatars):
 |---|---|---|---|
 | `uploads/<id>` | the browser, with a presigned URL from the API | API (size check), worker and Rekognition (moderation) | never |
 | `public/<id>.<ext>` | the worker, copying an approved upload | CloudFront | yes |
+| `recaps/<id>.<ext>` | the worker, writing an approved event recap photo (ADR 0050) | the API, through presigned GET links valid 15 minutes | never |
+
+`recaps/` is outside the origin path and outside the bucket policy's `public/*` grant, so CloudFront can't serve it (asserted in `tests/media.tftest.hcl`). The `recaps_objects_arn` output scopes the IAM grants. No lifecycle rule for old versions under `recaps/` yet: it waits on the retention decision (open-questions.md, OQ-5).
 
 CloudFront's origin path is `/public`, so `https://<cdn domain>/<id>.<ext>` maps to `public/<id>.<ext>`. The bucket policy also limits CloudFront to `public/*`, so an upload that has not passed moderation cannot be fetched through it even by guessing its key. The `public_base_url` output is the value the app reads as `MEDIA_PUBLIC_BASE_URL`.
 

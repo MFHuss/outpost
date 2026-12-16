@@ -35,7 +35,7 @@
 | **communities** | `communities`, `community_tags`, `community_members`, `community_announcements` |
 | **events** | `event_series`, `events`, `event_tags`, `event_cohosts`, `venues` |
 | **participation** | `participations`, `event_invites`, `eligibility_attestations`, `attendance_feedback` |
-| **recaps** | `recaps`, `recap_hidden_people`, `media` |
+| **recaps** | `recaps`, `recap_takedowns`, `media` |
 | **payments** | `payment_customers`, `payment_accounts`, `payments`, `refunds`, `transfers`, `disputes`, `ledger_transactions`, `ledger_entries`, `identity_verifications` |
 | **vendors** | `vendors`, `vendor_connections`, `vendor_slots`, `vendor_bookings` |
 | **notifications** | `notifications`, `push_tokens` |
@@ -259,9 +259,11 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 
 **`media`**: `id, owner_id, s3_key, mime, width, height, thumbhash, moderation_status (pending, approved, rejected), created_at`. Every upload (avatar, cover, recap) is checked before anyone else can see it.
 
-**`recaps`**: `id, event_id, uploader_id, media_id, caption, status (pending, visible, removed), removed_by, created_at`. The uploader must have attended.
+**`recaps`** (built 2026-12-16, [ADR 0050](../adr/0050-event-recap-photos.md)): `id, event_id, uploader_id, media_id (unique), audience (guests, community), held_at, reviewed_at, removed_at, removed_reason (uploader, host, person_in_photo, moderator), removed_by_user_id, created_at, updated_at`. The uploader must have been there (or be on the host team). The state is derived: checking or rejected from the media row, then held, removed or visible. No captions. Files live privately under `recaps/` in the media bucket. `events` gains `photos_allowed` (null is the default for the event) and `photos_blocked_at` (set when staff remove the event).
 
-**`recap_hidden_people`**: `recap_id, user_id`. Self-untag: that user is hidden from the recap and it no longer shows on their profile or friends' Home.
+**`recap_takedowns`** (replaces the planned `recap_hidden_people`; there is no untagging, a photo comes down instead): `recap_id, user_id (PK together), result (removed, held, reported), report_id, created_at`. Who asked for a photo to come down; restricted, no route returns it to anyone but staff (and the person, in their own data export). `result` is what the person was told, returned again on a repeat. `report_id` links an instant take-down to the one low-priority staff report that covers the person's instant take-downs on that event, so staff can review and restore them.
+
+Recaps are deleted, not anonymised: a deleted account's photos go with its media, and its take-down requests are deleted (the photos stay down).
 
 ### payments ([payments.md](payments.md), [ADR 0005](../adr/0005-payments-model.md))
 
@@ -305,7 +307,7 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 
 ### moderation
 
-**`reports`**: `id, reporter_id, target_type (user, event, community, recap, announcement), target_id, reason (harassment, hate, spam, fraud, safety, tag_misuse, other), details, priority (derived; hate and safety first), status (open, in_review, actioned, dismissed), assigned_to, resolved_at`.
+**`reports`**: `id, reporter_id, target_type (user, event, community, recap, announcement), target_id, reason (harassment, hate, spam, fraud, safety, tag_misuse, photo_consent, other), details, priority (derived; hate, safety and photo_consent first at 0; 3 for the report covering someone's instant recap take-downs, so it never crowds the queue), status (open, in_review, actioned, dismissed), assigned_to, resolved_at`.
 
 **`moderation_actions`**: `id, target_type, target_id, action (warn, remove_content, suspend, ban, restore), actor_id, reason, created_at`.
 
