@@ -118,7 +118,9 @@ test.describe('venue requests', () => {
       .fill('Try us for a weeknight in January.');
     await v.getByRole('button', { name: t('venueAnswer.no') }).click();
     await expect(v.getByRole('status')).toHaveText(t('venueAnswer.answered'));
-    await expect(v.getByRole('heading', { level: 1 })).toHaveText(/^You said no on /);
+    await expect(v.getByRole('heading', { level: 1 })).toHaveText(
+      /^This request was turned down on /,
+    );
     await ctx.close();
 
     await page.goto(manage(ev.slug));

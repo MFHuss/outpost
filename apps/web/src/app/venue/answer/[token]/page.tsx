@@ -9,7 +9,9 @@ import { groupSize } from '@/lib/venue-booking';
 import {
   doneMatches,
   doneMessageKey,
+  errorMatches,
   errorMessageKey,
+  isolate,
   pickDone,
   pickError,
   stateLine,
@@ -61,8 +63,13 @@ export default async function VenueAnswerPage({
 }) {
   const [{ token }, sp] = await Promise.all([params, searchParams]);
   const loaded = await load(token);
-  const error = pickError(sp.e);
+  const pickedError = pickError(sp.e);
   const picked = pickDone(sp.done);
+  // An error only where it can still apply to the link's state (see errorMatches).
+  const error =
+    loaded.kind === 'view' && pickedError && errorMatches(pickedError, loaded.view.state)
+      ? pickedError
+      : null;
   // An answer or withdrawal banner only when the link's state agrees: an old URL
   // from history must not say "we've told the host" over a request still open.
   const done =
@@ -113,6 +120,7 @@ function LinkPage({
   const r = view.request;
   const open = view.state === 'open' && r;
   const withdrawable = view.state === 'withdrawable' && view.canWithdraw;
+  const host = isolate(r?.hostName ?? '');
 
   return (
     <>
@@ -140,12 +148,12 @@ function LinkPage({
 
       <Paper className="flex flex-col gap-4 p-5">
         <p className="text-sm font-bold text-text-muted">
-          {t('venueAnswer.for', { venue: view.venueName })}
+          {t('venueAnswer.for', { venue: isolate(view.venueName) })}
         </p>
         <h1 className="font-heading text-2xl font-bold text-text">{t(line.key, line.vars)}</h1>
         {open && (
           <p className="text-base text-text">
-            {t('venueAnswer.intro', { host: r.hostName, venue: view.venueName })}
+            {t('venueAnswer.intro', { host, venue: isolate(view.venueName) })}
           </p>
         )}
 
@@ -153,7 +161,9 @@ function LinkPage({
           // minmax(0, 1fr) and wrap-anywhere: a long unbroken title or note wraps on a phone.
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-base [overflow-wrap:anywhere]">
             <dt className="font-semibold text-text-muted">{t('venueAnswer.event')}</dt>
-            <dd className="text-text">{r.title}</dd>
+            <dd className="text-text">
+              <bdi>{r.title}</bdi>
+            </dd>
             <dt className="font-semibold text-text-muted">{t('venueAnswer.when')}</dt>
             <dd className="text-text">
               {eventDay(r.startsAt, r.timezone)}, {eventTimes(r.startsAt, r.endsAt, r.timezone)}
@@ -172,22 +182,28 @@ function LinkPage({
               {t('venueAnswer.soFarValue', { people: String(r.peopleSoFar) })}
             </dd>
             <dt className="font-semibold text-text-muted">{t('venueAnswer.host')}</dt>
-            <dd className="text-text">{r.hostName}</dd>
+            <dd className="text-text">
+              <bdi>{r.hostName}</bdi>
+            </dd>
             {r.hostNote && (
               <>
                 <dt className="font-semibold text-text-muted">
-                  {t('venueAnswer.hostNote', { host: r.hostName })}
+                  {t('venueAnswer.hostNote', { host })}
                 </dt>
                 {/* Plain text: never made into links. */}
-                <dd className="text-text">{r.hostNote}</dd>
+                <dd className="text-text">
+                  <bdi>{r.hostNote}</bdi>
+                </dd>
               </>
             )}
             {r.hostEmail && (
               <>
                 <dt className="font-semibold text-text-muted">
-                  {t('venueAnswer.hostEmail', { host: r.hostName })}
+                  {t('venueAnswer.hostEmail', { host })}
                 </dt>
-                <dd className="break-all text-text">{r.hostEmail}</dd>
+                <dd className="break-all text-text">
+                  <bdi>{r.hostEmail}</bdi>
+                </dd>
               </>
             )}
           </dl>
@@ -223,9 +239,7 @@ function LinkPage({
                 </select>
               </div>
               <NoteField id="venue-note" label={t('venueAnswer.noteLabel')} />
-              <p className="text-sm text-text">
-                {t('venueAnswer.afterAnswer', { host: r.hostName })}
-              </p>
+              <p className="text-sm text-text">{t('venueAnswer.afterAnswer', { host })}</p>
               <div className="flex flex-col gap-2">
                 <button
                   type="submit"
@@ -269,8 +283,16 @@ function LinkPage({
             <legend className="mb-1 text-sm font-semibold text-text">
               {t('venueAnswer.wrongLegend')}
             </legend>
-            <FlagChoice value="not_us" label={t('venueAnswer.notUs')} />
-            <FlagChoice value="bad_request" label={t('venueAnswer.badRequest')} />
+            <FlagChoice
+              value="not_us"
+              label={t('venueAnswer.notUs')}
+              help={t('venueAnswer.notUsHelp')}
+            />
+            <FlagChoice
+              value="bad_request"
+              label={t('venueAnswer.badRequest')}
+              help={t('venueAnswer.badRequestHelp')}
+            />
             <FlagChoice
               value="stop_emails"
               label={t('venueAnswer.stopEmails')}
@@ -324,7 +346,13 @@ function FlagChoice({ value, label, help }: { value: string; label: string; help
         {label}
       </label>
       {help && (
-        <p id={`${id}-help`} className="ml-8 text-sm font-semibold text-text">
+        <p
+          id={`${id}-help`}
+          className={`ml-8 text-sm ${
+            // Stopping emails also stops news of a cancelled booking: a warning, not a note.
+            value === 'stop_emails' ? 'font-semibold text-text' : 'text-text-muted'
+          }`}
+        >
           {help}
         </p>
       )}

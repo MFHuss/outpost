@@ -99,57 +99,66 @@ describe('venueSection', () => {
   });
 
   it('shows nothing without a venue to ask', () => {
-    expect(venueSection(null, null).kind).toBe('hidden');
-    expect(venueSection(undefined, "Vern's Hall").kind).toBe('hidden');
+    expect(venueSection(null, null, true).kind).toBe('hidden');
+    expect(venueSection(undefined, "Vern's Hall", true).kind).toBe('hidden');
   });
 
   it('shows nothing with the setting off and nothing asked: no hint of the feature', () => {
-    expect(venueSection(vb({ cannotAskReason: 'venue_requests_off' }), "Vern's Hall").kind).toBe(
-      'hidden',
-    );
+    expect(
+      venueSection(vb({ cannotAskReason: 'venue_requests_off' }), "Vern's Hall", true).kind,
+    ).toBe('hidden');
   });
 
   it('keeps a request made before the setting went off, and lets the host withdraw it', () => {
     const mode = venueSection(
       vb({ cannotAskReason: 'venue_requests_off', latest: booking() }),
       "Vern's Hall",
+      true,
     );
     expect(mode).toMatchObject({ kind: 'shown', canAsk: false, canWithdraw: true, reason: null });
   });
 
   it('hides reasons that have no line of their own', () => {
     for (const reason of ['venue_not_available', 'event_not_open', 'event_started']) {
-      expect(venueSection(vb({ cannotAskReason: reason }), "Vern's Hall").kind).toBe('hidden');
+      expect(venueSection(vb({ cannotAskReason: reason }), "Vern's Hall", true).kind).toBe(
+        'hidden',
+      );
     }
   });
 
   it('says when it is too late to ask', () => {
-    const mode = venueSection(vb({ cannotAskReason: 'too_late_to_ask' }), "Vern's Hall");
+    const mode = venueSection(vb({ cannotAskReason: 'too_late_to_ask' }), "Vern's Hall", true);
     expect(mode.kind === 'shown' && mode.reason && say(mode.reason)).toBe(
       "It's too late to ask Vern's Hall through Outpost. Call them instead.",
     );
   });
 
   it('offers the ask form only when the API allows it', () => {
-    expect(venueSection(vb({ canAsk: true }), "Vern's Hall")).toMatchObject({
+    expect(venueSection(vb({ canAsk: true }), "Vern's Hall", true)).toMatchObject({
       kind: 'shown',
       canAsk: true,
       canWithdraw: false,
     });
   });
 
-  it('lets a co-host see the status but not ask or withdraw', () => {
-    const mode = venueSection(
-      vb({ cannotAskReason: 'only_host_asks_venue', latest: booking({ status: 'held' }) }),
-      "Vern's Hall",
-    );
-    expect(mode).toMatchObject({ kind: 'shown', canAsk: false, canWithdraw: false });
-    expect(mode.kind === 'shown' && mode.reason?.key).toBe('venueBooking.onlyHost');
+  it('lets a co-host see the status but not ask or withdraw, whatever the reason says', () => {
+    // With the setting off the API reports venue_requests_off before only_host_asks_venue,
+    // so who the viewer is decides, not the reason.
+    for (const cannotAskReason of ['only_host_asks_venue', 'venue_requests_off', null]) {
+      const mode = venueSection(
+        vb({ cannotAskReason, canAsk: true, latest: booking({ status: 'held' }) }),
+        "Vern's Hall",
+        false,
+      );
+      expect(mode).toMatchObject({ kind: 'shown', canAsk: false, canWithdraw: false });
+      expect(mode.kind === 'shown' && mode.reason?.key).toBe('venueBooking.onlyHost');
+    }
+    expect(venueSection(vb({ canAsk: true }), "Vern's Hall", false).kind).toBe('hidden');
   });
 
   it('offers withdraw only for an active request', () => {
     for (const status of ['declined', 'expired', 'cancelled', 'cancelled_by_venue'] as const) {
-      const mode = venueSection(vb({ latest: booking({ status }) }), "Vern's Hall");
+      const mode = venueSection(vb({ latest: booking({ status }) }), "Vern's Hall", true);
       expect(mode.kind === 'shown' && mode.canWithdraw).toBe(false);
     }
   });

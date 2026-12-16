@@ -95,18 +95,21 @@ export type SectionMode =
 export function venueSection(
   vb: ManageVenueBooking | null | undefined,
   venueName: string | null,
+  /** viewer.primaryHost: false for a co-host. Decided from who the viewer is, not from
+   *  cannotAskReason, which reports the feature setting first. */
+  primaryHost: boolean,
 ): SectionMode {
   if (!vb) return { kind: 'hidden' };
   const latest = vb.latest ?? null;
   const name = latest?.venueName ?? venueName ?? '';
-  const isCohost = vb.cannotAskReason === 'only_host_asks_venue';
+  const isCohost = !primaryHost;
   let reason: Line | null = null;
-  if (vb.cannotAskReason === 'too_late_to_ask' && name) {
+  if (isCohost) {
+    if (latest) reason = { key: 'venueBooking.onlyHost' };
+  } else if (vb.cannotAskReason === 'too_late_to_ask' && name) {
     reason = { key: 'venueBooking.tooLate', vars: { venue: name } };
-  } else if (isCohost && latest) {
-    reason = { key: 'venueBooking.onlyHost' };
   }
-  const canAsk = vb.canAsk && !!name;
+  const canAsk = !isCohost && vb.canAsk && !!name;
   if (!canAsk && !latest && !reason) return { kind: 'hidden' };
   return {
     kind: 'shown',

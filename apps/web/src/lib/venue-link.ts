@@ -1,10 +1,18 @@
 import type { Schemas } from '@outpost/api-client';
 import type { MessageKey } from '@outpost/i18n';
+import { singleLine } from '@outpost/validation';
 
 // The venue's answer page (ADR 0049). Pure, so each state and every query
 // value it accepts are tested on their own.
 
 export type VenueLinkView = Schemas['VenueLinkViewDto'];
+
+/**
+ * Text from others (a host's or venue's name) put inside one of our sentences, in
+ * a first-strong isolate, so direction marks in it can't reorder the rest of the
+ * line. The string form of `<bdi>`, for values that go through `t()`.
+ */
+export const isolate = (s: string) => `⁨${s}⁩`;
 
 /** Error codes the page may show from `?e=`. Anything else shows the generic line. */
 const ERRORS = [
@@ -49,8 +57,9 @@ export function errorMessageKey(code: VenueLinkError): MessageKey {
 }
 
 /**
- * Whether a `?done=` outcome fits what the API now says. Flags are always a real
- * 200 for the link holder and leave no mark on the view, so they always fit.
+ * Whether a `?done=` outcome fits what the API now says. A flag leaves no mark on
+ * the view (it has no flagged kinds), so a flag's banner is a neutral thanks that
+ * claims nothing happened: anyone can type `?done=stop_emails` into the address.
  */
 export function doneMatches(done: VenueLinkDone, state: VenueLinkView['state']): boolean {
   if (done === 'answered') return state === 'accepted' || state === 'declined';
@@ -65,7 +74,33 @@ export function doneMessageKey(done: VenueLinkDone): MessageKey {
     case 'withdrawn':
       return 'venueAnswer.withdrawn';
     default:
-      return `venueAnswer.done.${done}`;
+      return 'venueAnswer.flagThanks';
+  }
+}
+
+/**
+ * Whether a `?e=` error can still apply to the link as the API now reports it, so
+ * an old or hand-made URL doesn't show a refusal that no longer fits.
+ */
+export function errorMatches(error: VenueLinkError, state: VenueLinkView['state']): boolean {
+  switch (error) {
+    case 'request_changed':
+      return state === 'changed';
+    case 'already_answered':
+      return state === 'accepted' || state === 'declined';
+    case 'answer_too_late':
+      return state === 'expired';
+    case 'request_closed':
+    case 'event_started':
+      return state === 'closed' || state === 'withdrawn';
+    case 'note_has_link':
+    case 'note_too_long':
+      // Only next to a note field that is still there.
+      return state === 'open' || state === 'withdrawable';
+    case 'slow_down':
+    case 'generic':
+      // The "Something wrong?" form is on every valid page.
+      return true;
   }
 }
 
@@ -111,7 +146,9 @@ const KINDS = ['not_us', 'bad_request', 'stop_emails'] as const;
 
 export function readSubmit(form: FormData): VenueSubmit | null {
   const op = form.get('op');
-  const note = String(form.get('note') ?? '').trim() || undefined;
+  // Folded to one line first, as the API does, so a line break doesn't count twice
+  // (a textarea posts it as \r\n) and push a 280-character note over the limit.
+  const note = singleLine(String(form.get('note') ?? '')).trim() || undefined;
   if (op === 'answer') {
     const answer = form.get('answer');
     if (answer !== 'yes' && answer !== 'no') return null;

@@ -10,6 +10,7 @@ import {
   type Line,
   type ManageVenueBooking,
 } from '@/lib/venue-booking';
+import { isolate } from '@/lib/venue-link';
 import { AskVenue, VenueStatus, WithdrawVenue } from './venue-booking-controls';
 
 const say = (line: Line) => t(line.key, line.vars);
@@ -26,6 +27,7 @@ export function VenueBookingSection({
   venueName,
   timeZone,
   paidOpen,
+  primaryHost,
 }: {
   eventId: string;
   slug: string;
@@ -35,8 +37,10 @@ export function VenueBookingSection({
   timeZone: string;
   /** A paid event that hasn't reached go/no-go: it can go ahead without the venue. */
   paidOpen: boolean;
+  /** The event's own host (viewer.primaryHost); a co-host only sees the status. */
+  primaryHost: boolean;
 }) {
-  const mode = venueSection(venueBooking, venueName);
+  const mode = venueSection(venueBooking, venueName, primaryHost);
   if (mode.kind === 'hidden') return null;
   const { latest, canAsk, reason, canWithdraw } = mode;
   const reasonLine = latest ? declineReasonLine(latest) : null;
@@ -64,7 +68,9 @@ export function VenueBookingSection({
             <div className="flex flex-col gap-1">
               <p className="text-sm font-semibold text-text">{t('venueBooking.venueNote')}</p>
               {/* Plain text: links in it are never made clickable. */}
-              <p className="text-text">{latest.venueNote}</p>
+              <p className="text-text">
+                <bdi>{latest.venueNote}</bdi>
+              </p>
             </div>
           )}
         </div>
@@ -79,7 +85,7 @@ export function VenueBookingSection({
       {canAsk && (
         <>
           <p className="text-text">
-            {t('venueBooking.canAsk', { venue: latest?.venueName ?? venueName ?? '' })}
+            {t('venueBooking.canAsk', { venue: isolate(latest?.venueName ?? venueName ?? '') })}
           </p>
           <AskVenue eventId={eventId} slug={slug} />
         </>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useId, useState } from 'react';
+import { sameAddress } from '@/lib/vendor-contact';
 import { FieldError, Input, Label, Text, TextArea, TextField } from 'react-aria-components';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
@@ -188,7 +189,7 @@ export function EditVendorForm({ vendor }: { vendor: Vendor }) {
   const [contact, setContact] = useState(vendor.contactEmail ?? '');
   const [status, setStatus] = useState(vendor.status);
   const fe = state.fieldErrors;
-  const contactChanged = contact.trim() !== (vendor.contactEmail ?? '');
+  const contactChanged = !sameAddress(contact, vendor.contactEmail);
   const id = `vendor-${vendor.id}`;
   return (
     <ActionForm action={action} state={state} className="flex flex-col gap-4">
@@ -248,15 +249,23 @@ export function EditVendorForm({ vendor }: { vendor: Vendor }) {
         </select>
       </div>
       {status === 'suspended' && vendor.status !== 'suspended' && (
-        <label className="flex min-h-11 items-center gap-3 text-base text-text">
-          <input
-            type="checkbox"
-            name="confirmSuspend"
-            aria-invalid={fe?.confirmSuspend ? true : undefined}
-            className="size-5 accent-accent"
-          />
-          {t('adminVenues.suspendConfirm')}
-        </label>
+        <div className="flex flex-col gap-1">
+          <label className="flex min-h-11 items-center gap-3 text-base text-text">
+            <input
+              type="checkbox"
+              name="confirmSuspend"
+              aria-invalid={fe?.confirmSuspend ? true : undefined}
+              aria-describedby={fe?.confirmSuspend ? `${id}-suspend-error` : undefined}
+              className="size-5 accent-accent"
+            />
+            {t('adminVenues.suspendConfirm')}
+          </label>
+          {fe?.confirmSuspend && (
+            <p id={`${id}-suspend-error`} role="alert" className={err}>
+              {tDynamic(fe.confirmSuspend)}
+            </p>
+          )}
+        </div>
       )}
       <ActionFormError state={state} />
       <div className="flex flex-wrap items-center gap-2">

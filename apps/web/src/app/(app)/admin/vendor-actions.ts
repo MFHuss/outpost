@@ -5,6 +5,7 @@ import type { Schemas } from '@outpost/api-client';
 import { vendorCreateSchema, vendorUpdateSchema } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
 import { STAFF_LOCKED, staffConsoleIsOpen } from '@/lib/staff-guard';
+import { sameAddress } from '@/lib/vendor-contact';
 
 // The Venues tab (ADR 0049): staff add a venue's contact after checking it by a
 // route they found themselves. Each action checks the console is unlocked
@@ -35,7 +36,6 @@ function fieldErrors(issues: { path: PropertyKey[] }[]): VendorFormState {
 }
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
-
 export async function createVendor(
   _prev: VendorFormState,
   form: FormData,
@@ -72,7 +72,7 @@ export async function updateVendor(
     return { fieldErrors: { confirmSuspend: 'adminVenues.suspendNeedsConfirm' } };
   }
   const contact = text(form, 'contactEmail');
-  const contactChanged = contact !== (current.contactEmail ?? '');
+  const contactChanged = !sameAddress(contact, current.contactEmail);
   const parsed = vendorUpdateSchema.safeParse({
     name: text(form, 'name'),
     venueIds: form.getAll('venueId').map(String),

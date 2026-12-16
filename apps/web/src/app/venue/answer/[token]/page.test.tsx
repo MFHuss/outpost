@@ -148,9 +148,26 @@ describe('venue answer page', () => {
 
   it('shows only known outcomes from the query string', async () => {
     reply(view({ state: 'closed', request: null }));
-    expect(await html({ done: 'stop_emails' })).toContain(t('venueAnswer.done.stop_emails'));
+    // A flag leaves no mark on the view, so its banner is a thanks that claims nothing.
+    expect(await html({ done: 'stop_emails' })).toContain(t('venueAnswer.flagThanks'));
     const page = await html({ e: '<b>owned</b>', done: 'x' });
     expect(page).not.toContain('owned');
     expect(page).not.toContain('role="alert"');
+  });
+
+  it('shows a refusal only where it still fits the link', async () => {
+    reply(view());
+    expect(await html({ e: 'already_answered' })).not.toContain('role="alert"');
+    expect(await html({ e: 'note_has_link' })).toContain('role="alert"');
+    reply(view({ state: 'accepted', request: null, answeredAt: '2027-01-15T02:00:00.000Z' }));
+    expect(await html({ e: 'already_answered' })).toContain('role="alert"');
+    expect(await html({ e: 'note_has_link' })).not.toContain('role="alert"');
+  });
+
+  it('isolates the names and notes of others from the page text', async () => {
+    reply(view({ venueName: '‮Vern' }));
+    const page = await html();
+    expect(page).toContain('⁨‮Vern⁩');
+    expect(page).toContain('<bdi>We can bring our own games');
   });
 });

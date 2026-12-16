@@ -124,6 +124,7 @@ export default async function ManagePage({
         venueName={event.place && !event.placePrivate ? event.place.name : null}
         timeZone={event.timezone}
         paidOpen={!!event.price && event.status === 'open'}
+        primaryHost={summary.viewer.primaryHost}
       />
 
       {event.status !== 'cancelled_by_host' && event.status !== 'not_happening' && (

@@ -505,12 +505,12 @@
     "noteHelp": "One line, no links. The host sees it.",
     "yes": "Yes, we can host",
     "no": "No, we can't",
-    "accepted": "You said yes on {{when}}. We've emailed you a link to use if something changes.",
-    "declined": "You said no on {{when}}. You don't need to do anything else.",
+    "accepted": "You said yes on {{when}}. We'll email you a link to use if something changes.",
+    "declined": "This request was turned down on {{when}}. You don't need to do anything else.",
     "withdrawable": "You agreed to host this group.",
     "withdrawNoteLabel": "Note to the host (optional)",
     "withdraw": "We can't host after all",
-    "withdrawn": "You've told us you can't host. We've let the host know.",
+    "withdrawn": "You've told us you can't host. We'll let the host know.",
     "changed": "The host changed this event. Use the link in our newest email.",
     "expired": "The time to answer has passed.",
     "closed": "This request is closed. You don't need to do anything.",
@@ -519,16 +519,14 @@
     "wrongTitle": "Something wrong?",
     "wrongLegend": "Tell us what's wrong",
     "notUs": "We're not this venue",
+    "notUsHelp": "Our staff will check who should get these requests.",
     "badRequest": "This request isn't OK",
+    "badRequestHelp": "Our staff will look at this request and the host who sent it.",
     "stopEmails": "Stop all emails from Outpost",
     "stopWarning": "You also won't hear if a group you agreed to cancels.",
     "wrongSend": "Tell Outpost",
-    "done": {
-      "not_us": "Thanks for telling us. We won't send more requests for this venue to this address until staff have checked it.",
-      "bad_request": "Thanks for telling us. This host can't ask this venue again, and staff will look at it.",
-      "stop_emails": "Done. Outpost won't email this address again."
-    },
-    "answered": "Thanks. We've told the host.",
+    "flagThanks": "Thanks for telling us.",
+    "answered": "Thanks. We'll let the host know.",
     "noPayNoEmail": "Outpost doesn't pay you for this booking. Please sort out any cost with the host when they arrive or call."
   },
   "adminVenues": {
@@ -575,7 +573,8 @@
     "checked": "Checked: {{method}}, {{when}}",
     "contactChangeNote": "Changing the contact sends open requests again to the new address. Say how you checked it.",
     "needsPlace": "Pick at least one place.",
-    "suspendNeedsConfirm": "Tick the box to confirm the suspension."
+    "suspendNeedsConfirm": "Tick the box to confirm the suspension.",
+    "loadFailed": "We couldn't load the venues. Nothing has changed."
   },
   "email": {
     "footer": "You're getting this because of your plans on Outpost. Choose which emails you get: {{settingsUrl}}",

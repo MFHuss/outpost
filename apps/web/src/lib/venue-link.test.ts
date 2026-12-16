@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   doneMessageKey,
+  errorMatches,
   errorMessageKey,
+  isolate,
   pickDone,
   pickError,
   readSubmit,
@@ -60,7 +62,27 @@ describe('query values', () => {
   it('maps every code to a message', () => {
     expect(errorMessageKey('slow_down')).toBe('venueAnswer.slowDown');
     expect(errorMessageKey('answer_too_late')).toBe('errors.api.answer_too_late');
-    expect(doneMessageKey('not_us')).toBe('venueAnswer.done.not_us');
+    // The view can't show a flag acted, so its banner claims nothing.
+    expect(doneMessageKey('not_us')).toBe('venueAnswer.flagThanks');
+    expect(doneMessageKey('stop_emails')).toBe('venueAnswer.flagThanks');
+  });
+
+  it('shows an error only where it can still apply', () => {
+    expect(errorMatches('already_answered', 'accepted')).toBe(true);
+    expect(errorMatches('already_answered', 'open')).toBe(false);
+    expect(errorMatches('request_changed', 'changed')).toBe(true);
+    expect(errorMatches('request_changed', 'closed')).toBe(false);
+    expect(errorMatches('answer_too_late', 'expired')).toBe(true);
+    expect(errorMatches('answer_too_late', 'open')).toBe(false);
+    expect(errorMatches('note_has_link', 'open')).toBe(true);
+    expect(errorMatches('note_has_link', 'declined')).toBe(false);
+    expect(errorMatches('generic', 'closed')).toBe(true);
+  });
+});
+
+describe('isolate', () => {
+  it('wraps text from others in a first-strong isolate', () => {
+    expect(isolate('‮Vern')).toBe('⁨‮Vern⁩');
   });
 });
 
@@ -87,6 +109,14 @@ describe('readSubmit', () => {
     expect(readSubmit(form({ op: 'flag', kind: 'delete_host' }))).toBeNull();
     expect(readSubmit(form({ op: 'staff_answer' }))).toBeNull();
     expect(readSubmit(form({}))).toBeNull();
+  });
+
+  it('folds a note to one line before it is measured', () => {
+    // 279 characters and a line break as a textarea posts it: 281 raw, 280 folded.
+    const note = `${'a'.repeat(139)}\r\n${'b'.repeat(140)}`;
+    const read = readSubmit(form({ op: 'withdraw', note }));
+    expect(read).toEqual({ op: 'withdraw', note: `${'a'.repeat(139)} ${'b'.repeat(140)}` });
+    expect(read && 'note' in read && read.note?.length).toBe(280);
   });
 
   it('reads a withdrawal and a flag', () => {

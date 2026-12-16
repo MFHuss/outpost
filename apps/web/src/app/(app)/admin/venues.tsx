@@ -10,10 +10,17 @@ import { AddVendorForm, EditVendorForm } from './venue-forms';
  */
 export async function VenuesTab({ q, cursor }: { q?: string; cursor?: string }) {
   const api = await serverApi();
-  const { data } = await api.GET('/v1/admin/vendors', {
-    params: { query: { ...(q && { q }), ...(cursor && { cursor }) } },
-  });
+  const data = await api
+    .GET('/v1/admin/vendors', {
+      params: { query: { ...(q && { q }), ...(cursor && { cursor }) } },
+    })
+    .then((r) => r.data ?? null)
+    .catch(() => null);
   const items = data?.items ?? [];
+  // A failed load is not "no venues": say so, with a way to try again.
+  const here = `/admin?tab=venues${q ? `&q=${encodeURIComponent(q)}` : ''}${
+    cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
+  }`;
   return (
     <section className="flex flex-col gap-4">
       <p className="text-sm text-text-muted">{t('adminVenues.intro')}</p>
@@ -39,7 +46,17 @@ export async function VenuesTab({ q, cursor }: { q?: string; cursor?: string }) 
         </button>
       </form>
 
-      {items.length === 0 ? (
+      {!data ? (
+        <div role="alert" className="flex flex-col gap-2">
+          <p className="font-semibold text-danger">{t('adminVenues.loadFailed')}</p>
+          <Link
+            href={here}
+            className="self-start font-semibold text-accent-pressed underline-offset-4 hover:underline"
+          >
+            {t('common.retry')}
+          </Link>
+        </div>
+      ) : items.length === 0 ? (
         <p className="text-text-muted">{q ? t('adminVenues.noMatch') : t('adminVenues.empty')}</p>
       ) : (
         <ul className="flex flex-col gap-3">

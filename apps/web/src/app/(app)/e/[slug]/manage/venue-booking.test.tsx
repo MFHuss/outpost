@@ -30,7 +30,11 @@ const booking = (over: Partial<VenueBooking> = {}): VenueBooking => ({
   ...over,
 });
 
-const html = (venueBooking: ManageVenueBooking | null | undefined, paidOpen = false) =>
+const html = (
+  venueBooking: ManageVenueBooking | null | undefined,
+  paidOpen = false,
+  primaryHost = true,
+) =>
   renderToStaticMarkup(
     <VenueBookingSection
       eventId="e1"
@@ -39,6 +43,7 @@ const html = (venueBooking: ManageVenueBooking | null | undefined, paidOpen = fa
       venueName="Vern's Hall"
       timeZone="America/Edmonton"
       paidOpen={paidOpen}
+      primaryHost={primaryHost}
     />,
   ).replace(/&#x27;/g, "'");
 
@@ -51,7 +56,7 @@ describe('VenueBookingSection', () => {
   it('offers to ask when the API allows it, and claims nothing was sent', () => {
     const page = html({ canAsk: true, cannotAskReason: null, latest: null });
     expect(page).toContain(t('venueBooking.title'));
-    expect(page).toContain(t('venueBooking.canAsk', { venue: "Vern's Hall" }));
+    expect(page).toContain(t('venueBooking.canAsk', { venue: "⁨Vern's Hall⁩" }));
     expect(page).toContain(t('venueBooking.ask'));
     expect(page).not.toContain(t('venueBooking.withdraw'));
   });
@@ -104,15 +109,17 @@ describe('VenueBookingSection', () => {
     expect(page).not.toContain('<a ');
   });
 
-  it('shows a co-host the status and who can ask, with no controls', () => {
-    const page = html({
-      canAsk: false,
-      cannotAskReason: 'only_host_asks_venue',
-      latest: booking({ status: 'held' }),
-    });
-    expect(page).toContain(t('venueBooking.onlyHost'));
-    expect(page).not.toContain(t('venueBooking.withdraw'));
-    expect(page).not.toContain(t('venueBooking.ask'));
+  it('shows a co-host the status and who can ask, with no controls, even with the setting off', () => {
+    for (const cannotAskReason of ['only_host_asks_venue', 'venue_requests_off']) {
+      const page = html(
+        { canAsk: false, cannotAskReason, latest: booking({ status: 'held' }) },
+        false,
+        false,
+      );
+      expect(page).toContain(t('venueBooking.onlyHost'));
+      expect(page).not.toContain(t('venueBooking.withdraw'));
+      expect(page).not.toContain(t('venueBooking.ask'));
+    }
   });
 
   it('says when it is too late to ask', () => {
