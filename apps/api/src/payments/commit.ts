@@ -11,7 +11,7 @@ import { openSpots } from '../events/event-view.js';
 import type { PaymentState, User } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
-import { isOver, PaymentEngine } from './engine.js';
+import { fromWaitlist, isOver, PaymentEngine } from './engine.js';
 import { keptServiceFees, Refunds } from './refunds.js';
 import { holdWindowOpen } from './timeline.js';
 import { Waitlist } from './waitlist.js';
@@ -144,12 +144,33 @@ export class PaidCommit {
     }
     const amountCents = await this.joinPrice(tx, event, existing?.id);
 
-    // Offers still open hold a spot each; the person holding one may take it.
-    const offer = this.waitlist.hasOffer(existing);
-    const held = await this.waitlist.openOffers(tx, event.id, existing?.id);
-    const toWaitlist = !offer && openSpots(event.committed_count, event.max_spots, held) === 0;
-    // Before anything is written: a refusal here leaves the person as they were.
+    // What the card showed (`spots.open`): every offer not yet ended holds its
+    // spot (`holdsOffer`), run out or not, and the person holding one may take
+    // it. Checked before anything is written or ended, so a refusal leaves the
+    // event as it was and the card still agrees with the next try.
+    const toWaitlistAsShown = async (mine: typeof existing) =>
+      !this.waitlist.hasOffer(mine) &&
+      openSpots(
+        event.committed_count,
+        event.max_spots,
+        await this.waitlist.openOffers(tx, event.id, existing?.id),
+      ) === 0;
+    let mine = existing;
+    let toWaitlist = await toWaitlistAsShown(mine);
     assertExpected(input, { waitlist: toWaitlist, amountCents });
+
+    // Anyone without an offer: offers that ran out end now and their spots go
+    // down the line in order, so a join never takes a spot someone on the
+    // waitlist is owed, whether or not the expiry job ran. Someone joining the
+    // waitlist is put on it first, so a spot that frees up reaches them in turn.
+    if (!toWaitlist && !this.waitlist.hasOffer(mine)) {
+      await this.waitlist.spotOpened(tx, event.id);
+      mine = existing && (await tx.participation.findUnique({ where: { id: existing.id } }));
+      toWaitlist = await toWaitlistAsShown(mine);
+      // The spot shown went to someone ahead of them in line: nothing is charged.
+      assertExpected(input, { waitlist: toWaitlist, amountCents });
+    }
+    const offer = this.waitlist.hasOffer(mine);
 
     if (toWaitlist) {
       if (existing?.status === 'waitlisted') {
@@ -167,6 +188,8 @@ export class PaidCommit {
           invitedByUserId: ctx.invitedByUserId,
         });
       }
+      // Offers that ran out end now; their spots go down the line, perhaps to this person.
+      await this.waitlist.spotOpened(tx, event.id);
       return { paid: true, status: 'waitlisted' };
     }
     if (offer) await this.waitlist.accepted(tx, existing!.id);
@@ -198,8 +221,10 @@ export class PaidCommit {
       },
     });
     if (!chargeNow && !holdNow) return { paid: true, status: 'going', paymentState: 'committed' };
+    // A charge for an offered spot refills a leaver's (`Refunds.refilled`).
     const payment = await this.engine.newPayment(tx, p, chargeNow ? 'automatic' : 'manual', {
       onSession: true,
+      fromWaitlist: offer,
     });
     return { paid: true, status: 'going', paymentState: 'hold_pending', placeNow: payment.id };
   }
@@ -312,7 +337,12 @@ export class PaidCommit {
         data: { paymentMethodId: card.id, paymentState: 'hold_pending' },
       });
       const mode = part.event.status === 'confirmed' ? 'automatic' : 'manual';
-      return (await this.engine.newPayment(tx, updated, mode, { onSession: true })).id;
+      // A new card for an offered spot still pays for that spot.
+      const failed = await this.engine.currentPayment(tx, part.id);
+      const offered = !!failed && fromWaitlist(failed);
+      return (
+        await this.engine.newPayment(tx, updated, mode, { onSession: true, fromWaitlist: offered })
+      ).id;
     });
     const payment = await this.engine.executeOnSession(paymentId);
     if (payment?.status === 'failed') {

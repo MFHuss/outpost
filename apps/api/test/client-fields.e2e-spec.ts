@@ -56,30 +56,78 @@ describe('API fields for clients (e2e)', () => {
       expect((await join(offered, event.id).expect(200)).body.status).toBe('going');
     });
 
-    it('counts an offer that ran out but was not ended the same on the card and in the join', async () => {
-      const { event, offered } = await withOpenOffer('Run Out');
-      const next = await player('Run Out Next');
-      expect((await join(next, event.id).expect(200)).body.status).toBe('waitlisted');
-      // The offer's time is up, but its expiry job has not run.
-      await h.prisma.participation.updateMany({
-        where: { eventId: event.id, userId: offered.id },
-        data: { offerExpiresAt: new Date(Date.now() - 60_000) },
-      });
-      const stranger = await player('Run Out Stranger');
-      const shown = async (who: Person) => (await detail(event.slug, who).expect(200)).body.spots;
-      expect(await shown(stranger)).toMatchObject({ open: 0 });
-      expect(await shown(next)).toMatchObject({ open: 0 });
-      expect(await shown(offered)).toMatchObject({ open: 1 });
-      expect((await detail(event.slug).expect(200)).body.spots).toMatchObject({ open: 0 });
-
-      // Each join, sent with what that person's card showed, is not refused.
+    describe('an offer that ran out but has not been ended', () => {
+      const shown = async (slug: string, who: Person) =>
+        (await detail(slug, who).expect(200)).body.spots.open as number;
+      // What each person's button sends: what their own card showed.
       const asShown = (open: number) => ({ expectWaitlist: open === 0, expectedAmountCents: 1650 });
-      const s = await join(stranger, event.id, asShown(0)).expect(200);
-      expect(s.body.status).toBe('waitlisted');
-      const n = await join(next, event.id, asShown(0)).expect(200);
-      expect(n.body.status).toBe('waitlisted');
-      const o = await join(offered, event.id, asShown(1)).expect(200);
-      expect(o.body.status).toBe('going');
+      const offerOf = async (eventId: string, userId: string) =>
+        (
+          await h.prisma.participation.findUniqueOrThrow({
+            where: { eventId_userId: { eventId, userId } },
+          })
+        ).offerExpiresAt;
+
+      /** The offer's time is up, but its expiry job has not run. `next` waits behind it. */
+      async function ranOut(name: string, withNext = true) {
+        const { event, offered } = await withOpenOffer(name);
+        const next = withNext ? await player(`${name} Next`) : null;
+        if (next) expect((await join(next, event.id).expect(200)).body.status).toBe('waitlisted');
+        await h.prisma.participation.updateMany({
+          where: { eventId: event.id, userId: offered.id },
+          data: { offerExpiresAt: new Date(Date.now() - 60_000) },
+        });
+        return { event, offered, next, stranger: await player(`${name} Stranger`) };
+      }
+
+      it('still holds the spot on every card: open for its holder only', async () => {
+        const { event, offered, next, stranger } = await ranOut('Run Out Cards');
+        expect(await shown(event.slug, offered)).toBe(1);
+        expect(await shown(event.slug, next!)).toBe(0);
+        expect(await shown(event.slug, stranger)).toBe(0);
+        expect((await detail(event.slug).expect(200)).body.spots.open).toBe(0);
+      });
+
+      it('its holder takes it with what their card showed', async () => {
+        const { event, offered } = await ranOut('Run Out Holder');
+        const r = await join(offered, event.id, asShown(await shown(event.slug, offered)));
+        expect(r.status).toBe(200);
+        expect(r.body.status).toBe('going');
+      });
+
+      it('a stranger joins the waitlist as shown, and the spot goes to the next in line', async () => {
+        const { event, offered, next, stranger } = await ranOut('Run Out Stranger');
+        const r = await join(stranger, event.id, asShown(await shown(event.slug, stranger)));
+        expect(r.status).toBe(200);
+        expect(r.body.status).toBe('waitlisted');
+        // The join ended the run-out offer and passed the spot down the line.
+        expect(await offerOf(event.id, next!.id)).not.toBeNull();
+        expect(await offerOf(event.id, stranger.id)).toBeNull();
+        expect(await shown(event.slug, next!)).toBe(1);
+        expect(await shown(event.slug, stranger)).toBe(0);
+        expect(await shown(event.slug, offered)).toBe(0);
+        const n = await join(next!, event.id, asShown(1)).expect(200);
+        expect(n.body.status).toBe('going');
+      });
+
+      it('the next in line, joining as shown, is not refused and gets the offer', async () => {
+        const { event, next } = await ranOut('Run Out Next');
+        const r = await join(next!, event.id, asShown(await shown(event.slug, next!)));
+        expect(r.status).toBe(200);
+        expect(r.body.status).toBe('waitlisted');
+        expect(await offerOf(event.id, next!.id)).not.toBeNull();
+        expect(await shown(event.slug, next!)).toBe(1);
+      });
+
+      it('with nobody else waiting, a stranger joins the waitlist as shown and is offered the spot', async () => {
+        const { event, stranger } = await ranOut('Run Out Alone', false);
+        expect(await shown(event.slug, stranger)).toBe(0);
+        const r = await join(stranger, event.id, asShown(0));
+        expect(r.status).toBe(200);
+        expect(r.body.status).toBe('waitlisted');
+        expect(await offerOf(event.id, stranger.id)).not.toBeNull();
+        expect(await shown(event.slug, stranger)).toBe(1);
+      });
     });
 
     it('free events have no offers', async () => {
