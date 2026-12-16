@@ -60,6 +60,11 @@ jobs:
   api-e2e:
     name: API end-to-end (Postgres)
     runs-on: ubuntu-latest
+    # TEMPORARY stall diagnostics (claude/venue-stall): removed before merge.
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3, 4, 5, 6]
     services:
       db:
         image: postgis/postgis:17-3.5
@@ -138,7 +143,21 @@ jobs:
       - name: Prisma schema matches the migrations
         working-directory: apps/api
         run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      # TEMPORARY stall diagnostics (claude/venue-stall): removed before merge.
+      - name: Stall diagnostics start
+        run: |
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET log_lock_waits = on" -c "ALTER SYSTEM SET deadlock_timeout = '100ms'" -c "ALTER SYSTEM SET log_min_duration_statement = 300" -c "ALTER SYSTEM SET log_checkpoints = on" -c "ALTER SYSTEM SET log_autovacuum_min_duration = 0" -c "ALTER SYSTEM SET log_connections = on" -c "SELECT pg_reload_conf()"
+          nohup vmstat -t 1 > "$RUNNER_TEMP/vmstat.txt" 2>&1 &
+          q="SELECT to_char(clock_timestamp(),'HH24:MI:SS.MS'), pid, state, coalesce(wait_event_type,'-'), coalesce(wait_event,'-'), round(extract(epoch FROM clock_timestamp()-state_change)*1000), left(regexp_replace(query, '\s+', ' ', 'g'), 100) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND state <> 'idle' AND backend_type = 'client backend' AND clock_timestamp() - state_change > interval '250 ms'"
+          nohup bash -c "while true; do psql \"$DATABASE_URL\" -AtF ' | ' -c \"$q\"; sleep 0.2; done" > "$RUNNER_TEMP/sampler.txt" 2>&1 &
+          date -u
       - run: pnpm --filter @outpost/api test:e2e
+      - name: Stall diagnostics output
+        if: always()
+        run: |
+          date -u
+          echo "--- sampler"; cat "$RUNNER_TEMP/sampler.txt"
+          echo "--- vmstat (first 120 s)"; head -125 "$RUNNER_TEMP/vmstat.txt"
       # Everything the app does must work as the DML-only role (ADR 0022).
       - name: End-to-end tests as the app database role
         env:

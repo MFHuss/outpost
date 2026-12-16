@@ -4,6 +4,7 @@
 // assertion about what a venue was told reads the emails themselves.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { v7 as uuidv7 } from 'uuid';
 import { vi } from 'vitest';
 import type { Email } from '../src/notifications/email.js';
@@ -94,6 +95,34 @@ describe('venue booking requests (e2e)', () => {
     cityId = (await h.prisma.city.findUniqueOrThrow({ where: { slug: 'calgary' } })).id;
   });
   afterAll(() => h.stop());
+
+  // TEMPORARY stall diagnostics (claude/venue-stall): removed before merge.
+  const diag = { loop: monitorEventLoopDelay({ resolution: 10 }), marks: [] as string[] };
+  diag.loop.enable();
+  let diagStart = 0;
+  beforeEach(() => {
+    diagStart = performance.now();
+    diag.marks.push(`${new Date().toISOString()} start ${expect.getState().currentTestName}`);
+  });
+  afterEach(() => {
+    diag.marks.push(
+      `${new Date().toISOString()} end ${Math.round(performance.now() - diagStart)}ms loopMax=${Math.round(diag.loop.max / 1e6)}ms`,
+    );
+    diag.loop.reset();
+  });
+  afterAll(() => {
+    const slow = logLines
+      .map((l) => {
+        try {
+          return JSON.parse(l) as { time?: number; responseTime?: number; req?: { method?: string; url?: string }; msg?: string };
+        } catch {
+          return null;
+        }
+      })
+      .filter((l) => l && (l.responseTime ?? 0) > 400)
+      .map((l) => `${new Date(l!.time ?? 0).toISOString()} ${l!.responseTime}ms ${l!.req?.method} ${l!.req?.url?.replace(/[A-Za-z0-9_-]{43}/g, '<t>')}`);
+    process.stderr.write(`\nSTALL-DIAG tests\n${diag.marks.join('\n')}\nSTALL-DIAG slow requests\n${slow.join('\n')}\nSTALL-DIAG end\n`);
+  });
 
   const { api } = h;
   const relay = () => h.relay();
