@@ -223,6 +223,18 @@ module "media" {
   force_destroy        = var.force_destroy
 }
 
+# Copies of people's data (ADR 0051). Off until the owner has chosen how long a
+# copy is kept (OQ-5): data_export_retention_hours is null by default, so there
+# is no bucket and the app answers 503 for every export route.
+module "exports" {
+  source = "../s3-exports"
+  count  = var.data_export_retention_hours != null ? 1 : 0
+
+  name            = local.name
+  retention_hours = var.data_export_retention_hours
+  force_destroy   = var.force_destroy
+}
+
 # Self-hosted map tiles (PMTiles on S3 + CloudFront). Off by default: the bucket
 # is empty until scripts/maps/publish-calgary-tiles.sh uploads a style and an
 # extract, and a style URL that returns 404 would break the Explore map instead
@@ -349,6 +361,11 @@ locals {
       MEDIA_PUBLIC_BASE_URL     = module.media.public_base_url
       MEDIA_CDN_DISTRIBUTION_ID = module.media.cdn_distribution_id
     } : {},
+    # Both or neither: the app treats a missing retention as "feature off".
+    var.data_export_retention_hours != null ? {
+      EXPORTS_BUCKET              = module.exports[0].bucket_name
+      DATA_EXPORT_RETENTION_HOURS = tostring(var.data_export_retention_hours)
+    } : {},
     var.app_url != null ? { APP_URL = var.app_url } : {},
     nonsensitive(var.email_from != null) ? { EMAIL_FROM = var.email_from } : {},
     nonsensitive(var.ops_email != null) ? { OPS_EMAIL = var.ops_email } : {},
@@ -388,6 +405,18 @@ data "aws_iam_policy_document" "api" {
     sid       = "MediaBucketList"
     actions   = ["s3:ListBucket"]
     resources = [module.media.bucket_arn]
+  }
+
+  # Data export downloads: the API only presigns a short GET link, so it can
+  # read copies and nothing else (no write, no delete, no listing). The worker
+  # builds and deletes them. Both exist only while the feature is on.
+  dynamic "statement" {
+    for_each = var.data_export_retention_hours != null ? [1] : []
+    content {
+      sid       = "DataExportDownloads"
+      actions   = ["s3:GetObject"]
+      resources = [module.exports[0].objects_arn]
+    }
   }
 
   # Private identity interests and private places. The encryption context
@@ -483,6 +512,17 @@ data "aws_iam_policy_document" "worker" {
     sid       = "MediaPublish"
     actions   = ["s3:PutObject", "s3:DeleteObject"]
     resources = [module.media.public_objects_arn]
+  }
+
+  # Data export files: write a copy, and delete it when it expires, is deleted
+  # or the account goes. No read: only the API hands copies out.
+  dynamic "statement" {
+    for_each = var.data_export_retention_hours != null ? [1] : []
+    content {
+      sid       = "DataExportFiles"
+      actions   = ["s3:PutObject", "s3:DeleteObject"]
+      resources = [module.exports[0].objects_arn]
+    }
   }
 
   dynamic "statement" {

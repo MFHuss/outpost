@@ -368,6 +368,17 @@ variable "enable_media_cdn" {
   default     = true
 }
 
+variable "data_export_retention_hours" {
+  description = "Turns on personal data export (ADR 0051) and sets how long a copy is kept before the app deletes it, in hours (1 to 720). null, the default, leaves the feature off: no exports bucket, no EXPORTS_BUCKET or DATA_EXPORT_RETENTION_HOURS, and the API answers 503. The owner decides the value (docs/open-questions.md, OQ-5); set it in no environment until they have."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.data_export_retention_hours == null || (try(var.data_export_retention_hours >= 1 && var.data_export_retention_hours <= 720 && floor(var.data_export_retention_hours) == var.data_export_retention_hours, false))
+    error_message = "data_export_retention_hours must be null (feature off) or a whole number from 1 to 720."
+  }
+}
+
 variable "enable_map_tiles" {
   description = "Create the S3 + CloudFront map tiles host and publish its style URL (output map_style_url, NEXT_PUBLIC_MAP_STYLE_URL). Turn it on, then run scripts/maps/publish-calgary-tiles.sh to fill the bucket."
   type        = bool

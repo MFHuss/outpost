@@ -95,6 +95,12 @@ variable "enable_map_tiles" {
   default     = false
 }
 
+variable "data_export_retention_hours" {
+  description = "Personal data export (ADR 0051): hours a copy is kept before the app deletes it. null leaves the feature off. The owner decides the value (docs/open-questions.md, OQ-5)."
+  type        = number
+  default     = null
+}
+
 variable "map_tiles_cors_origins" {
   description = "Web origins allowed to fetch map tiles. The default allows any origin."
   type        = list(string)
