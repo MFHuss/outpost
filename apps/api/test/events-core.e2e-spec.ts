@@ -1097,13 +1097,15 @@ describe('Events core (e2e)', () => {
     expect(await states(maya)).toEqual({ Amina: 'can_invite', Lee: 'going' });
     // The host sees everyone going, as on the manage page.
     expect((await states(host)).Amina).toBe('going');
-    // Sending to the quiet friend is skipped like a mute, with no invite made.
+    // Sending to the quiet friend reads like any invite, so the count tells no
+    // more than the list (F004); she is not told, being on the list already.
     const { body: sent } = await request(server())
       .post(`/v1/events/${e.id}/invites`)
       .set(maya.auth)
       .send({ usernames: [amina.username] })
       .expect(200);
-    expect(sent).toMatchObject({ sent: 0, skipped: 1 });
+    expect(sent).toMatchObject({ sent: 1, skipped: 0 });
+    expect((await states(maya)).Amina).toBe('invited');
 
     // A friend whose request is pending is not "going".
     const approval = await published(host.auth, { visibility: 'approval', guestsCanInvite: true });

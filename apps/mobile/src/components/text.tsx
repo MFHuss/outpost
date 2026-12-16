@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { StyleSheet, Text as RNText, type TextProps } from 'react-native';
 import { colors, fonts, fontSize } from '@/lib/theme';
 
@@ -31,7 +32,7 @@ export function Text({
   tone = 'default',
   style,
   ...props
-}: TextProps & { variant?: TextVariant; tone?: TextTone }) {
+}: TextProps & { variant?: TextVariant; tone?: TextTone; ref?: Ref<RNText> }) {
   const heading = variant === 'display' || variant === 'title' || variant === 'heading';
   return (
     <RNText

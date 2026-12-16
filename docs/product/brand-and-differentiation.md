@@ -56,14 +56,12 @@ The brand already points this way: a signpost logo and the line "Post up. Go out
 | "Verification required" | "This host asked for verified profiles. It takes about 2 minutes." |
 | "Join the hottest events in YYC" | "Find something to do this weekend" |
 
-## To update in existing assets (`private/reference/original/`)
+## Rules for any marketing or demo asset
 
-- **Landing page:**
-  - Switch the dark hero sections to light.
-  - Remove the invented testimonials and the "2,400+ waitlist" and "Zero no-shows" claims ("never fake a state").
-  - Change "Built in Canada" to "Made in Calgary".
-- **App demo:**
-  - Replace nightlife-coded examples with sports, outdoors and community ones.
-  - Remove the fee line added at checkout (the price must be all-in).
-  - Fix the min/confirm mismatch.
-- **Logo:** Concept C stays. The Concept B "Night" direction is retired.
+- Light hero sections, not dark.
+- No testimonials, waitlist counts or "zero no-shows" style claims that are not real ("never fake a state").
+- "Made in Calgary", not "Built in Canada".
+- Examples lean to sports, outdoors and community events, not nightlife.
+- Show the all-in price at checkout, with no separate fee line.
+- Keep the minimum and confirm thresholds consistent.
+- The logo direction is Concept C. The "Night" direction is retired.

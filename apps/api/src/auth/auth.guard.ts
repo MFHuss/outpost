@@ -17,6 +17,7 @@ import {
   ALLOW_PENDING_ONBOARDING,
   IS_PUBLIC,
   OPTIONAL_AUTH,
+  PROFILE_REQUIRED,
   type AuthedRequest,
 } from './decorators.js';
 import { RefusedTokenLimiter } from './throttle.js';
@@ -96,6 +97,14 @@ export class AuthGuard implements CanActivate {
 
     switch (user.status) {
       case 'active':
+        // The clients already send `onboarding_required` back to onboarding,
+        // which finishes with the profile (F002).
+        if (
+          this.reflector.getAllAndOverride<boolean>(PROFILE_REQUIRED, targets) &&
+          !(await this.identity.hasProfile(user.id))
+        ) {
+          throw new ForbiddenException({ code: 'onboarding_required' });
+        }
         return true;
       case 'pending_onboarding':
         if (this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_ONBOARDING, targets)) {

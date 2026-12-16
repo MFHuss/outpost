@@ -179,8 +179,8 @@ It moves no money. In one transaction it posts an `adjustment` (key `refund_sett
 - `payment_intent.canceled`
 - `payment_intent.requires_action`
 - `charge.refunded`, `charge.refund.updated`, `refund.updated`, `refund.failed` (UNVERIFIED which of them an account sends)
-- `charge.dispute.*`
 - `account.updated` (Connect)
-- `identity.verification_session.*`
 
-Each is signature-checked, written to the `webhook_inbox` table (unique on the event id), acknowledged with 200, and then processed by a worker.
+Not handled yet: `charge.dispute.*` (see the Disputes item in [open-questions.md](../open-questions.md)) and `identity.verification_session.*`. They are acknowledged and recorded in the inbox, but nothing acts on them.
+
+Each handled event is signature-checked, written to the `webhook_inbox` table (unique on the event id), acknowledged with 200, and then processed by a worker.

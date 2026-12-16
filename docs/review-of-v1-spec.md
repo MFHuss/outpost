@@ -1,6 +1,6 @@
 # Review of the v1 spec (April 2026)
 
-*Written 2026-09-29, covering `private/reference/original/outpost-technical-spec-v1.md` and the related assets.*
+*Written 2026-09-29, covering the v1 technical spec and the related assets.*
 
 | # | Issue in v1 | Status |
 |---|---|---|

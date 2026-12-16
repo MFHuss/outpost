@@ -7,6 +7,7 @@ import { safeNextPath } from '@/lib/session';
 import { staffConsoleIsOpen } from '@/lib/staff-guard';
 import { isStaff, signInAgainPath } from '@/lib/staff-session';
 import { TagDecision } from './tag-decision';
+import { CoverPhotos, StaffPhoto } from './recap-report';
 import { ReportActions } from './report-actions';
 import { UserLookup } from './user-lookup';
 import { VenuesTab } from './venues';
@@ -17,6 +18,7 @@ export const metadata = { title: t('admin.title') };
 const TABS = [
   { id: 'reports', label: t('admin.reports') },
   { id: 'actioned', label: t('admin.actioned') },
+  { id: 'dismissed', label: t('admin.dismissed') },
   { id: 'people', label: t('admin.users') },
   { id: 'tags', label: t('admin.tags') },
   { id: 'venues', label: t('adminVenues.tab'), adminOnly: true },
@@ -75,8 +77,9 @@ export default async function AdminPage({
         </ul>
       </nav>
 
-      {tab === 'reports' && <ReportsQueue />}
-      {tab === 'actioned' && <ReportsQueue actioned />}
+      {tab === 'reports' && <ReportsQueue status="open" />}
+      {tab === 'actioned' && <ReportsQueue status="actioned" />}
+      {tab === 'dismissed' && <ReportsQueue status="dismissed" />}
       {tab === 'people' && <UserLookup />}
       {tab === 'tags' && <TagRequests isAdmin={isAdmin} />}
       {tab === 'venues' && isAdmin && (
@@ -86,33 +89,42 @@ export default async function AdminPage({
   );
 }
 
-/** Taken offline by a moderator, so Restore can bring it back. */
-const RESTORABLE = ['suspended', 'removed'];
+/** Taken offline by a moderator, so Restore can bring it back. A recap photo can also be hidden. */
+const RESTORABLE = ['suspended', 'removed', 'held'];
+
+const EMPTY = {
+  open: 'admin.empty',
+  actioned: 'admin.noActioned',
+  dismissed: 'admin.noDismissed',
+} as const;
 
 /**
- * Open reports, or (actioned) the ones already acted on. Acting resolves every
+ * Open reports, or the ones already acted on or dismissed. Acting resolves every
  * open report on the target, so a wrong Remove leaves the open queue; the
  * actioned list is the way back to Restore.
  */
-async function ReportsQueue({ actioned = false }: { actioned?: boolean }) {
+async function ReportsQueue({ status }: { status: 'open' | 'actioned' | 'dismissed' }) {
   const api = await serverApi();
   const { data } = await api.GET('/v1/admin/reports', {
-    params: { query: actioned ? { status: 'actioned' } : {} },
+    params: { query: status === 'open' ? {} : { status } },
   });
   const reports = data ?? [];
 
   if (reports.length === 0) {
     return (
-      <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">
-        {actioned ? t('admin.noActioned') : t('admin.empty')}
-      </p>
+      <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">{t(EMPTY[status])}</p>
     );
   }
 
-  // The API already sorts by priority (hate and safety first), then oldest first.
+  // The API already sorts by priority (hate, safety and consent first), then oldest first.
   return (
     <div className="flex flex-col gap-4">
-      {actioned && <p className="text-sm text-text-muted">{t('admin.actionedHelp')}</p>}
+      {status === 'actioned' && (
+        <p className="text-sm text-text-muted">{t('admin.actionedHelp')}</p>
+      )}
+      {status === 'dismissed' && (
+        <p className="text-sm text-text-muted">{t('admin.dismissedHelp')}</p>
+      )}
       <ol className="flex flex-col gap-4">
         {reports.map((r) => (
           <li key={r.id} className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
@@ -165,10 +177,23 @@ async function ReportsQueue({ actioned = false }: { actioned?: boolean }) {
               })}
             </p>
 
+            {r.targetType === 'recap' && r.takenDown.length === 0 && (
+              <StaffPhoto recapId={r.targetId} hasPhoto={!!r.target.hasPhoto} />
+            )}
+            {r.takenDown.length > 0 && (
+              <CoverPhotos
+                reportId={r.id}
+                targetId={r.targetId}
+                photos={r.takenDown}
+                open={r.status === 'open' || r.status === 'in_review'}
+              />
+            )}
+
             <ReportActions
               reportId={r.id}
               targetType={r.targetType}
               canRestore={RESTORABLE.includes(r.target.status)}
+              cover={r.takenDown.length > 0}
             />
           </li>
         ))}
