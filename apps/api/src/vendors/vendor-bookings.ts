@@ -39,7 +39,7 @@ import {
 } from './booking-rules.js';
 import type { VenueNotice } from './connectors/types.js';
 import { requestText, shownTitle } from './request-text.js';
-import { VendorJobs } from './vendor-jobs.js';
+import { RENAME_DELAY_MS, VendorJobs } from './vendor-jobs.js';
 import { VendorLinks } from './vendor-links.js';
 
 const DAY = 24 * 3600_000;
@@ -544,7 +544,19 @@ export class VendorBookings {
         data: { eventTitle: effect.eventTitle, partyMin: effect.partyMin },
       });
       if (effect.renamed && (b.status === 'held' || b.status === 'confirmed')) {
-        await this.venueNotice(tx, after, 'renamed');
+        // One delayed job per booking: later renames ride on it, so a host flipping
+        // between names sends at most one email per delay (and the daily cap).
+        const pending = await tx.scheduledJob.findUnique({
+          where: { scheduleName: `vendor_rename-${b.id}` },
+        });
+        if (pending?.status !== 'scheduled') {
+          await this.jobs.schedule(
+            tx,
+            'vendor_rename',
+            after,
+            new Date(now.getTime() + RENAME_DELAY_MS),
+          );
+        }
       }
       return;
     }

@@ -82,6 +82,7 @@ CREATE TABLE "vendor_bookings" (
     "ask_at" TIMESTAMPTZ(6) NOT NULL,
     "respond_by" TIMESTAMPTZ(6) NOT NULL,
     "sent_at" TIMESTAMPTZ(6),
+    "told_title_hash" CHAR(64),
     "send_failed_at" TIMESTAMPTZ(6),
     "answered_at" TIMESTAMPTZ(6),
     "answered_via" "vendor_answered_via",

@@ -9,14 +9,27 @@ import type { Tx } from '../prisma/prisma.service.js';
  * `<kind>-<bookingId>`: at most 58 characters, under EventBridge's 64 (UNVERIFIED).
  */
 export type VendorJobKind =
-  'vendor_send_request' | 'vendor_request_nudge' | 'vendor_request_expire' | 'vendor_count';
+  | 'vendor_send_request'
+  | 'vendor_request_nudge'
+  | 'vendor_request_expire'
+  | 'vendor_count'
+  | 'vendor_rename';
 
 export const VENDOR_JOB_KINDS: readonly VendorJobKind[] = [
   'vendor_send_request',
   'vendor_request_nudge',
   'vendor_request_expire',
   'vendor_count',
+  'vendor_rename',
 ];
+
+/**
+ * A rename waits this long before the venue hears of it, so a run of edits makes
+ * one email with the latest name (and nothing when it ends where it started).
+ */
+export const RENAME_DELAY_MS = 15 * 60_000;
+/** Rename emails per booking, and per vendor and series, in any 24 hours. */
+export const RENAMES_PER_DAY = 3;
 
 export interface VendorJobPayload {
   bookingId: string;

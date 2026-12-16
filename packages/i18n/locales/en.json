@@ -388,6 +388,7 @@
     "footer": "You got this because Outpost has this address as the contact for {{venue}}. Nobody reads replies to this address.",
     "footerLink": "Not the right contact, or don't want these emails? Tell us here: {{url}}",
     "withdrawLink": "If you can't host after all, tell us here: {{url}}",
+    "withdrawLinkDay": "If you can't host on {{day}} after all, tell us here: {{url}}",
     "receiptYesSubject": "You said yes for {{day}}",
     "receiptYesHeld": "Thanks. We've told {{host}}. The event still needs enough people to go ahead. We'll email you by {{goNoGo}} either way.",
     "receiptYesConfirmed": "Thanks. We've told {{host}}.",

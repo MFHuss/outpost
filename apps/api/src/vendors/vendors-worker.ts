@@ -13,10 +13,12 @@ import { Notifier } from '../worker/notifier.js';
 import { goNoGoFor, nudgeAt, stillSendable } from './booking-rules.js';
 import { connectorFor } from './connectors/registry.js';
 import type { BookingRef, VenueNotice } from './connectors/types.js';
-import { dayShort, longWhen, requestText } from './request-text.js';
+import { dayShort, longWhen, requestText, shownTitle } from './request-text.js';
 import { VendorBookings } from './vendor-bookings.js';
 import { venueEmail } from './vendor-email.js';
-import { isVendorJob, VendorJobs, type VendorJobPayload } from './vendor-jobs.js';
+import { isVendorJob, RENAMES_PER_DAY, VendorJobs, type VendorJobPayload } from './vendor-jobs.js';
+
+const DAY_MS = 24 * 3600_000;
 import { hashToken, VendorLinks } from './vendor-links.js';
 
 type Handlers = {
@@ -55,6 +57,11 @@ const NOTICE_FITS: Record<
 function renameKind(title: string): string {
   const short = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
   return `rn:${short(currentMessageId() ?? title)}:${short(title)}`;
+}
+
+/** sha256 of the name as a venue email shows it ("an event" for a link-like one). */
+function titleHash(title: string): string {
+  return createHash('sha256').update(shownTitle(title)).digest('hex');
 }
 
 /**
@@ -133,6 +140,8 @@ export class VendorsWorker {
         return this.sendNotice(ref, 'reminder');
       case 'vendor_count':
         return this.sendNotice(ref, 'count');
+      case 'vendor_rename':
+        return this.run(ref, (c, b) => c.notify!(b, 'renamed'));
       case 'vendor_request_expire':
         return this.expire(bookingId);
     }
@@ -253,7 +262,7 @@ export class VendorsWorker {
       }
       const after = await tx.vendorBooking.update({
         where: { id: b.id },
-        data: { sentAt: now, sendFailedAt: null },
+        data: { sentAt: now, sendFailedAt: null, toldTitleHash: titleHash(prepared.b.eventTitle) },
       });
       const nudge = nudgeAt(now, b.respondBy);
       if (nudge) await this.jobs.schedule(tx, 'vendor_request_nudge', after, nudge);
@@ -268,6 +277,7 @@ export class VendorsWorker {
 
   /** One notice per booking, revision and kind; nothing to an opted-out address. */
   async sendNotice(ref: BookingRef, notice: VenueNotice, now = new Date()) {
+    if (notice === 'renamed') return this.sendRename(ref, now);
     const prepared = await this.prisma.$transaction(async (tx: Tx) => {
       const b = await tx.vendorBooking.findUnique({
         where: { id: ref.bookingId },
@@ -277,20 +287,11 @@ export class VendorsWorker {
         },
       });
       if (!b || b.revision !== ref.revision || !NOTICE_FITS[notice](b)) return null;
-      const kind = notice === 'renamed' ? renameKind(b.eventTitle) : notice;
+      const kind: string = notice;
       const sent = await tx.vendorEmail.findUnique({
         where: { bookingId_revision_kind: { bookingId: b.id, revision: b.revision, kind } },
       });
       if (sent || !(await this.bookings.contactUsable(tx, b.vendor))) return null;
-      if (notice === 'renamed') {
-        // Two renames queued together: the first message sends the newest title,
-        // the second has nothing new to say.
-        const last = await tx.vendorEmail.findFirst({
-          where: { bookingId: b.id, revision: b.revision, kind: { startsWith: 'rn:' } },
-          orderBy: { sentAt: 'desc' },
-        });
-        if (last && last.kind.split(':')[2] === kind.split(':')[2]) return null;
-      }
       if (notice === 'reminder' && (!b.sentAt || !stillSendable(b.respondBy, now))) return null;
       // A cancel only goes to a venue that was ever sent a link.
       if (
@@ -371,10 +372,6 @@ export class VendorsWorker {
           subject = t('venueEmail.countSubject', { count });
           paragraphs = [t('venueEmail.count', { count }), ...withdraw];
           break;
-        case 'renamed':
-          subject = t('venueEmail.renamedSubject', { day });
-          paragraphs = [t('venueEmail.renamed', { title: b.eventTitle }), ...withdraw];
-          break;
         case 'cancelled': {
           // Never the title or a reason; the time the venue was last told.
           subject = t('venueEmail.cancelledSubject', { day });
@@ -412,6 +409,122 @@ export class VendorsWorker {
     await this.email.send(prepared.email);
     await this.prisma.vendorEmail.createMany({
       data: [{ bookingId: ref.bookingId, revision: ref.revision, kind: prepared.kind }],
+      skipDuplicates: true,
+    });
+  }
+
+  /**
+   * A rename job is due: the venue hears the latest name, only if it differs from
+   * the one it was last sent, and at most RENAMES_PER_DAY times a day per booking
+   * and per vendor and series. Dates of one series at the same venue that need
+   * the same news share one email, with a cancel link for each date.
+   *
+   * The name is marked as told before the send (a compare-and-set on each row), so
+   * two jobs at once send it once; a failed send puts the old mark back for the
+   * retry. A worker lost between the two leaves that rename unsent: the venue's
+   * page always shows the current name.
+   */
+  private async sendRename(ref: BookingRef, now: Date) {
+    const prepared = await this.prisma.$transaction(async (tx: Tx) => {
+      const b = await tx.vendorBooking.findUnique({
+        where: { id: ref.bookingId },
+        include: { vendor: true, event: true },
+      });
+      if (!b || b.revision !== ref.revision || !NOTICE_FITS.renamed(b)) return null;
+      const hash = titleHash(b.eventTitle);
+      if (b.toldTitleHash === hash) return null;
+      if (!(await this.bookings.contactUsable(tx, b.vendor))) return null;
+
+      const seriesId = b.event.seriesId;
+      const candidates = seriesId
+        ? await tx.vendorBooking.findMany({
+            where: {
+              vendorId: b.vendorId,
+              status: { in: ['held', 'confirmed'] },
+              startsAt: { gt: now },
+              event: { seriesId },
+            },
+            include: { vendor: true, event: true },
+          })
+        : [b];
+      const recent = await tx.vendorEmail.findMany({
+        where: {
+          bookingId: { in: [...new Set([b.id, ...candidates.map((c) => c.id)])] },
+          kind: { startsWith: 'rn:' },
+          sentAt: { gt: new Date(now.getTime() - DAY_MS) },
+        },
+        select: { bookingId: true, sentAt: true },
+      });
+      // One email writes a row per date it covers, all with the same time.
+      const emails = new Set(recent.map((r) => r.sentAt.getTime())).size;
+      const forThis = recent.filter((r) => r.bookingId === b.id).length;
+      if (emails >= RENAMES_PER_DAY || forThis >= RENAMES_PER_DAY) return null;
+
+      const group = [b, ...candidates.filter((o) => o.id !== b.id)]
+        .filter((o) => titleHash(o.eventTitle) === hash && o.toldTitleHash !== hash)
+        .sort((x, y) => (x.id < y.id ? -1 : 1));
+      const taken: typeof group = [];
+      for (const o of group) {
+        const { count } = await tx.vendorBooking.updateMany({
+          where: {
+            id: o.id,
+            status: { in: ['held', 'confirmed'] },
+            OR: [{ toldTitleHash: null }, { toldTitleHash: { not: hash } }],
+          },
+          data: { toldTitleHash: hash },
+        });
+        if (count) taken.push(o);
+      }
+      if (!taken.some((o) => o.id === b.id)) return null;
+      taken.sort((x, y) => x.startsAt.getTime() - y.startsAt.getTime());
+
+      const tz = b.event.timezone;
+      const sentTo = b.vendor.contactEmail!;
+      const lines: string[] = [];
+      let footer = '';
+      for (const o of taken) {
+        const token = await this.links.mint(tx, o, 'withdraw', o.startsAt, sentTo);
+        const url = this.url(`/venue/answer/${token}`);
+        if (o.id === b.id) footer = url;
+        lines.push(
+          taken.length === 1
+            ? t('venueEmail.withdrawLink', { url })
+            : t('venueEmail.withdrawLinkDay', { day: dayShort(o.startsAt, tz), url }),
+        );
+      }
+      return {
+        rows: taken.map((o) => ({ id: o.id, revision: o.revision, before: o.toldTitleHash })),
+        hash,
+        kind: renameKind(b.eventTitle),
+        email: venueEmail({
+          to: sentTo,
+          subject: t('venueEmail.renamedSubject', {
+            day: taken.map((o) => dayShort(o.startsAt, tz)).join(', '),
+          }),
+          paragraphs: [t('venueEmail.renamed', { title: shownTitle(b.eventTitle) }), ...lines],
+          venueName: b.vendor.name,
+          footerUrl: footer,
+        }),
+      };
+    });
+    if (!prepared) return;
+    try {
+      await this.email.send(prepared.email);
+    } catch (error) {
+      for (const r of prepared.rows) {
+        await this.prisma.vendorBooking.updateMany({
+          where: { id: r.id, toldTitleHash: prepared.hash },
+          data: { toldTitleHash: r.before },
+        });
+      }
+      throw error;
+    }
+    await this.prisma.vendorEmail.createMany({
+      data: prepared.rows.map((r) => ({
+        bookingId: r.id,
+        revision: r.revision,
+        kind: prepared.kind,
+      })),
       skipDuplicates: true,
     });
   }

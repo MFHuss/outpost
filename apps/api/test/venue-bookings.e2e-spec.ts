@@ -182,6 +182,19 @@ describe('venue booking requests (e2e)', () => {
     await h.runJob('vendor_send_request', bookingId);
   }
 
+  /** The rename wait (15 minutes) is over: runs the job if one is waiting. */
+  async function renameDue(bookingId: string) {
+    const scheduleName = `vendor_rename-${bookingId}`;
+    const job = await h.prisma.scheduledJob.findUnique({ where: { scheduleName } });
+    if (job?.status !== 'scheduled') return;
+    await h.prisma.scheduledJob.update({
+      where: { scheduleName },
+      data: { runAt: new Date(Date.now() - 60_000) },
+    });
+    await h.runJob('vendor_rename', bookingId);
+    await relay();
+  }
+
   it('asks; opening the link changes nothing; yes confirms; nothing leaks a guest or the host address', async () => {
     const v = await place();
     const host = await h.person('Priya');
@@ -419,6 +432,7 @@ describe('venue booking requests (e2e)', () => {
       eventTitle: 'Board games and chili night',
     });
     await relay();
+    await renameDue((await bookingOf(e.id)).id);
     expect(to(v.contact).at(-1)!.subject).toMatch(/^New name for the event on /);
 
     await patch({ maxSpots: 10 });
@@ -794,36 +808,137 @@ describe('venue booking requests (e2e)', () => {
     ).toEqual([]);
   });
 
-  it('every rename reaches the venue, once each', async () => {
+  it('renames: a run of edits makes one email with the latest name, and at most three a day', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const cohost = await h.person('Raj');
+    const e = await freeEvent(host, v.venueId);
+    await h.prisma.eventCohost.create({ data: { eventId: e.id, userId: cohost.id } });
+    const token = await asked(host, e.id, v.contact);
+    await link('answer', { token, answer: 'yes' }).expect(200);
+    await relay();
+    const b = await bookingOf(e.id);
+    const renames = () => to(v.contact).filter((m) => m.subject.startsWith('New name for'));
+    const rename = async (who: Person, title: string) => {
+      await api().patch(`/v1/events/${e.id}`).set(who.auth).send({ title }).expect(200);
+      await relay();
+    };
+
+    // Host and co-host flip between two names: nothing goes out until the wait ends.
+    for (let i = 0; i < 10; i++) {
+      await rename(i % 2 ? cohost : host, i % 2 ? 'Board games and chili' : 'Chili cook-off');
+    }
+    expect(renames()).toEqual([]);
+    // It ended on the name the venue already has: nothing to say.
+    await renameDue(b.id);
+    expect(renames()).toEqual([]);
+
+    await rename(host, 'Board games at the hall');
+    await rename(cohost, 'Chili cook-off and games');
+    await renameDue(b.id);
+    expect(renames().length).toBe(1);
+    expect(renames()[0]!.text).toContain('Chili cook-off and games');
+
+    // The job, handled again under the same message, sends nothing new.
+    const vendors = await h.worker.resolve(VendorsWorker);
+    await rename(host, 'Sunday board games');
+    const messageId = randomUUID();
+    for (let i = 0; i < 2; i++) {
+      await withMessage(messageId, () =>
+        vendors.sendNotice({ bookingId: b.id, revision: b.revision }, 'renamed'),
+      );
+    }
+    expect(renames().length).toBe(2);
+
+    // Three a day at most, however many names follow.
+    for (const title of ['Games night', 'Chili and games', 'Board games, again']) {
+      await rename(host, title);
+      await renameDue(b.id);
+    }
+    expect(renames().length).toBe(3);
+    // The page still shows the current name.
+    const { body } = await link('view', { token }).expect(200);
+    expect(body.request.title).toBe('Board games, again');
+  });
+
+  it('a series rename sends one email for its dates at the venue, with a cancel link for each', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const first = await freeEvent(host, v.venueId, { repeat: 'weekly' });
+    await relay();
+    const dates = await h.prisma.event.findMany({
+      where: { seriesId: first.seriesId!, startsAt: { gt: new Date() } },
+      orderBy: { startsAt: 'asc' },
+      take: 2,
+    });
+    for (const d of dates) {
+      const token = await asked(host, d.id, v.contact);
+      await link('answer', { token, answer: 'yes' }).expect(200);
+      await relay();
+    }
+    const renames = () => to(v.contact).filter((m) => m.subject.startsWith('New name for'));
+    const renameSeries = async (title: string) => {
+      await api().patch(`/v1/series/${first.seriesId}`).set(host.auth).send({ title }).expect(200);
+      await relay();
+      for (const d of dates) await renameDue((await bookingOf(d.id)).id);
+    };
+
+    await renameSeries('Board games at the hall');
+    expect(renames().length).toBe(1);
+    const mail = renames()[0]!;
+    expect(mail.subject).toContain(', ');
+    expect(
+      [...mail.text.matchAll(/\/venue\/answer\/[A-Za-z0-9_-]{43}/g)].length,
+    ).toBeGreaterThanOrEqual(2);
+    for (const d of dates) {
+      expect((await bookingOf(d.id)).eventTitle).toBe('Board games at the hall');
+    }
+    // Capped per vendor and series as well.
+    for (const title of ['Games night', 'Chili and games', 'Board games, again']) {
+      await renameSeries(title);
+    }
+    expect(renames().length).toBe(3);
+  });
+
+  it('times and head counts edited back and forth: edits in the wait make one email, and revisions run out', async () => {
     const v = await place();
     const host = await h.person('Priya');
     const e = await freeEvent(host, v.venueId);
     const token = await asked(host, e.id, v.contact);
     await link('answer', { token, answer: 'yes' }).expect(200);
     await relay();
-    const renames = () => to(v.contact).filter((m) => m.subject.startsWith('New name for'));
-    const rename = async (title: string) => {
-      await api().patch(`/v1/events/${e.id}`).set(host.auth).send({ title }).expect(200);
+    const before = to(v.contact).length;
+    const start = new Date(
+      (await h.prisma.event.findUniqueOrThrow({ where: { id: e.id } })).startsAt,
+    );
+    const later = new Date(start.getTime() + 3600_000);
+    const patch = (body: Record<string, unknown>) =>
+      api().patch(`/v1/events/${e.id}`).set(host.auth).send(body);
+    const flip = async (i: number) => {
+      await patch({ startsAt: (i % 2 ? start : later).toISOString() }).expect(200);
+      await patch({ maxSpots: i % 2 ? 12 : 16 });
       await relay();
     };
-    await rename('Board games at the hall');
-    await rename('Chili cook-off and games');
-    expect(renames().map((m) => m.text.includes('Chili cook-off'))).toEqual([false, true]);
-    // Back to an earlier name: the venue last heard the other one.
-    await rename('Board games at the hall');
-    expect(renames().length).toBe(3);
-    // A redelivered message sends nothing new.
+
+    // Six flips inside one wait: one email.
+    for (let i = 0; i < 6; i++) await flip(i);
     const b = await bookingOf(e.id);
-    const vendors = await h.worker.resolve(VendorsWorker);
-    const messageId = randomUUID();
-    await rename('Sunday board games');
-    await withMessage(messageId, () =>
-      vendors.sendNotice({ bookingId: b.id, revision: b.revision }, 'renamed'),
-    );
-    await withMessage(messageId, () =>
-      vendors.sendNotice({ bookingId: b.id, revision: b.revision }, 'renamed'),
-    );
-    expect(renames().length).toBe(4);
+    await sendReask(b.id);
+    expect(to(v.contact).length - before).toBe(1);
+
+    // Keep going, letting each wait end: the revisions run out and it ends.
+    for (let i = 0; i < 10; i++) {
+      await flip(i);
+      const now = await bookingOf(e.id);
+      const job = await h.prisma.scheduledJob.findUnique({
+        where: { scheduleName: `vendor_send_request-${now.id}` },
+      });
+      if (job?.status === 'scheduled') await sendReask(now.id);
+      await relay();
+    }
+    expect((await bookingOf(e.id)).endedReason).toBe('changed_too_late');
+    // At most one email per revision, plus the closing one.
+    expect(to(v.contact).length - before).toBeLessThanOrEqual(5);
   });
 
   it('the same flag from the same link tells staff once', async () => {

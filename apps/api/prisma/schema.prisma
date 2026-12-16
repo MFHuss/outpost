@@ -409,6 +409,9 @@ model VendorBooking {
   askAt          DateTime             @map("ask_at") @db.Timestamptz(6)
   respondBy      DateTime             @map("respond_by") @db.Timestamptz(6)
   sentAt         DateTime?            @map("sent_at") @db.Timestamptz(6)
+  /// sha256 of the event name as the venue was last sent it, so a rename back to
+  /// it, or a run of renames that ends where it started, sends nothing.
+  toldTitleHash  String?              @map("told_title_hash") @db.Char(64)
   sendFailedAt   DateTime?            @map("send_failed_at") @db.Timestamptz(6)
   answeredAt     DateTime?            @map("answered_at") @db.Timestamptz(6)
   answeredVia    VendorAnsweredVia?   @map("answered_via")
