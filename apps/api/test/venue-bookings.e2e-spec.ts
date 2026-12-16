@@ -936,6 +936,7 @@ describe('venue booking requests (e2e)', () => {
       const e = await freeEvent(host, venueId);
       const token = await asked(host, e.id, contact);
       await link('answer', { token, answer: 'yes' }).expect(200);
+      await relay();
       return { e, token };
     };
     const muted = [
