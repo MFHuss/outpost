@@ -26,6 +26,8 @@ const { IDENTITY_ADMIN } = await import('../src/worker/identity-admin.js');
 const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { IMAGE_MODERATOR } = await import('../src/media/moderation.js');
 const { PUSH_SENDER } = await import('../src/notifications/push.js');
+const { EMAIL_SENDER } = await import('../src/notifications/email.js');
+const { JobRunner } = await import('../src/worker/jobs-runtime.js');
 const { Notifier } = await import('../src/worker/notifier.js');
 const { PaymentNotices } = await import('../src/payments/notices.js');
 const { PAYMENT_NOTICES } = await import('../src/outbox/messages.js');
@@ -33,7 +35,7 @@ import type { Envelope, OutboxMessages, OutboxMessageType } from '../src/outbox/
 
 const DAY = 86_400_000;
 type Auth = Record<string, string>;
-type Person = { auth: Auth; username: string; id: string; sub: string };
+type Person = { auth: Auth; username: string; id: string; sub: string; email: string };
 
 /** Records what the worker asks of Cognito. Local usernames are the sub. */
 class RecordingIdentityAdmin {
@@ -73,6 +75,19 @@ class RecordingPush {
   }
 }
 
+/** Remembers the emails sent; an address in `failOnce` throws on its next send. */
+class RecordingEmail {
+  sent: { to: string; subject: string; text: string }[] = [];
+  failOnce = new Set<string>();
+  async send(email: { to: string; subject: string; text?: string; html?: string }) {
+    if (this.failOnce.delete(email.to)) throw new Error('email service unavailable');
+    this.sent.push({ to: email.to, subject: email.subject, text: email.text ?? email.html ?? '' });
+  }
+  to(address: string) {
+    return this.sent.filter((e) => e.to === address);
+  }
+}
+
 /** Approves everything and remembers the bytes it was shown, by media id. */
 class RecordingModerator {
   checked = new Map<string, Uint8Array>();
@@ -93,6 +108,7 @@ describe('Worker correctness (e2e)', () => {
   const bucket = new FakeBucket();
   const moderator = new RecordingModerator();
   const pushes = new RecordingPush();
+  const emails = new RecordingEmail();
   const server = () => app.getHttpServer();
 
   async function relay() {
@@ -123,7 +139,7 @@ describe('Worker correctness (e2e)', () => {
       .expect(200);
     const me = await request(server()).get('/v1/me').set(auth);
     const user = await prisma.user.findUniqueOrThrow({ where: { id: me.body.id } });
-    return { auth, username, id: user.id, sub: user.cognitoSub };
+    return { auth, username, id: user.id, sub: user.cognitoSub, email: user.email };
   }
 
   async function event(host: Auth, overrides: Record<string, unknown> = {}) {
@@ -183,6 +199,8 @@ describe('Worker correctness (e2e)', () => {
       .useValue(moderator)
       .overrideProvider(PUSH_SENDER)
       .useValue(pushes)
+      .overrideProvider(EMAIL_SENDER)
+      .useValue(emails)
       .compile();
     await worker.init();
     prisma = app.get(PrismaService);
@@ -260,6 +278,125 @@ describe('Worker correctness (e2e)', () => {
     await dispatcher.dispatch(cancelled);
     expect(await notices(a.id, 'event_cancelled')).toBe(1);
     expect(await notices(b.id, 'event_cancelled')).toBe(1);
+  });
+
+  async function join(ev: { id: string }, who: Person) {
+    await request(server())
+      .post(`/v1/events/${ev.id}/participation`)
+      .set(who.auth)
+      .send({})
+      .expect(200);
+  }
+
+  const pushesTo = (userId: string) => pushes.sent.filter((s) => s.userId === userId).length;
+
+  it('B001: a guest the host blocked is sent nothing about the event, nor its place', async () => {
+    const host = await person('Blocking Host');
+    const guest = await person('Blocked Guest');
+    const other = await person('Other Guest');
+    const ev = await event(host.auth);
+    await join(ev, guest);
+    await join(ev, other);
+    await relay();
+    await request(server())
+      .post(`/v1/people/${guest.username}/block`)
+      .set(host.auth)
+      .expect((r) => expect(r.status).toBeLessThan(300));
+    const before = { pushes: pushesTo(guest.id), emails: emails.to(guest.email).length };
+
+    await dispatcher.dispatch(
+      envelope('notifications.event_changed', { eventId: ev.id, changed: ['venue'] }),
+    );
+    await dispatcher.dispatch(envelope('notifications.reminder', { eventId: ev.id, when: '24h' }));
+    const invite = await prisma.eventInvite.create({
+      data: { eventId: ev.id, fromUserId: other.id, toUserId: guest.id },
+    });
+    await dispatcher.dispatch(envelope('notifications.invited', { inviteId: invite.id }));
+
+    for (const kind of ['event_changed', 'reminder', 'invited']) {
+      expect(await notices(guest.id, kind)).toBe(0);
+    }
+    expect(pushesTo(guest.id)).toBe(before.pushes);
+    expect(emails.to(guest.email)).toHaveLength(before.emails);
+    // Everyone else still hears, with the place.
+    expect(await notices(other.id, 'reminder')).toBe(1);
+    expect(emails.to(other.email).at(-1)!.text).toContain('4 Test Rd NE');
+  });
+
+  it('B066: an invite from a mutual friend to the event of someone who blocked you sends nothing', async () => {
+    const hana = await person('Hana');
+    const ben = await person('Ben');
+    const cleo = await person('Cleo');
+    const ev = await event(hana.auth);
+    await join(ev, cleo);
+    await relay();
+    await request(server())
+      .post(`/v1/people/${ben.username}/block`)
+      .set(hana.auth)
+      .expect((r) => expect(r.status).toBeLessThan(300));
+    const invite = await prisma.eventInvite.create({
+      data: { eventId: ev.id, fromUserId: cleo.id, toUserId: ben.id },
+    });
+    await dispatcher.dispatch(envelope('notifications.invited', { inviteId: invite.id }));
+    expect(await notices(ben.id, 'invited')).toBe(0);
+    expect(pushesTo(ben.id)).toBe(0);
+    expect(emails.to(ben.email)).toHaveLength(0);
+  });
+
+  it('B031: a reminder job queues its notice with the job, so a failed send is retried', async () => {
+    const host = await person('Reminder Host');
+    const ev = await event(host.auth);
+    const job = await prisma.scheduledJob.findFirstOrThrow({
+      where: { eventId: ev.id, kind: 'reminder_24h' },
+    });
+    expect(await worker.get(JobRunner).run(job.id, job.runAt)).toBe('done');
+    const queued = await prisma.outboxMessage.findMany({
+      where: { messageType: 'notifications.reminder', aggregateId: ev.id },
+    });
+    expect(queued.map((m) => m.payload)).toEqual([{ eventId: ev.id, when: '24h' }]);
+  });
+
+  it('B080: one failed email reaches everyone else, and the retry sends only what is missing', async () => {
+    const host = await person('Fan-out Host');
+    const guests = [await person('First'), await person('Second'), await person('Third')];
+    const ev = await event(host.auth);
+    for (const g of guests) await join(ev, g);
+    await relay();
+    const before = guests.map((g) => pushesTo(g.id));
+    const sentBefore = guests.map((g) => emails.to(g.email).length);
+    emails.failOnce.add(guests[1]!.email);
+
+    const reminder = envelope('notifications.reminder', { eventId: ev.id, when: '2h' });
+    await expect(dispatcher.dispatch(reminder)).rejects.toThrow('email service unavailable');
+    // The person after the failure was reached anyway.
+    const sentAfterFirst = guests.map((g) => emails.to(g.email).length);
+    expect(sentAfterFirst).toEqual([sentBefore[0]! + 1, sentBefore[1], sentBefore[2]! + 1]);
+
+    await dispatcher.dispatch(reminder);
+    for (const [i, g] of guests.entries()) {
+      expect(await notices(g.id, 'reminder')).toBe(1);
+      expect(pushesTo(g.id) - before[i]!).toBe(1);
+    }
+    const sentAfterRetry = guests.map((g) => emails.to(g.email).length);
+    expect(sentAfterRetry).toEqual([sentAfterFirst[0], sentAfterFirst[1]! + 1, sentAfterFirst[2]]);
+  });
+
+  it('B134: a retry after the email failed sends it, and the other friend is still told', async () => {
+    const saver = await person('Saver');
+    const saved = await person('Saved');
+    emails.failOnce.add(saved.email);
+    const msg = envelope('notifications.person_saved', {
+      saverId: saver.id,
+      savedId: saved.id,
+      friends: true,
+    });
+    await expect(dispatcher.dispatch(msg)).rejects.toThrow('email service unavailable');
+    expect(await notices(saver.id, 'new_friend')).toBe(1);
+
+    await dispatcher.dispatch(msg);
+    expect(await notices(saved.id, 'new_friend')).toBe(1);
+    expect(await notices(saver.id, 'new_friend')).toBe(1);
+    expect(emails.to(saved.email)).toHaveLength(1);
   });
 
   it('WRK-3: an approval that was since cancelled sends nothing', async () => {
@@ -370,6 +507,28 @@ describe('Worker correctness (e2e)', () => {
     expect(await prisma.outboxMessage.findUnique({ where: { id: old.id } })).toBeNull();
     expect(await prisma.outboxMessage.findUnique({ where: { id: recent.id } })).not.toBeNull();
     await prisma.outboxMessage.delete({ where: { id: recent.id } });
+  });
+
+  it('B136: processed webhook rows are purged after 90 days; unprocessed ones are kept', async () => {
+    const make = (daysAgo: number, processed: boolean) =>
+      prisma.webhookInbox.create({
+        data: {
+          provider: 'stripe',
+          externalEventId: `evt_${randomUUID()}`,
+          eventType: 'payment_intent.succeeded',
+          payload: { id: 'evt' },
+          receivedAt: new Date(Date.now() - daysAgo * DAY),
+          processedAt: processed ? new Date(Date.now() - daysAgo * DAY) : null,
+        },
+      });
+    const old = await make(91, true);
+    const recent = await make(10, true);
+    const stuck = await make(91, false);
+    await worker.get(Housekeeping).run();
+    expect(await prisma.webhookInbox.findUnique({ where: { id: old.id } })).toBeNull();
+    expect(await prisma.webhookInbox.findUnique({ where: { id: recent.id } })).not.toBeNull();
+    expect(await prisma.webhookInbox.findUnique({ where: { id: stuck.id } })).not.toBeNull();
+    await prisma.webhookInbox.deleteMany({ where: { id: { in: [recent.id, stuck.id] } } });
   });
 
   // WRK-8: media pipeline ------------------------------------------------------------

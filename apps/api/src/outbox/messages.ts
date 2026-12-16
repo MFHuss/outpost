@@ -21,6 +21,13 @@ export interface OutboxMessages {
   'notifications.event_cancelled': { eventId: string };
   /** Time or place changed after people joined. */
   'notifications.event_changed': { eventId: string; changed: ('time' | 'venue')[] };
+  /**
+   * A reminder job ran: tell everyone going. Queued in the job's transaction so a
+   * failed send is retried, per recipient, rather than lost (B031).
+   */
+  'notifications.reminder': { eventId: string; when: '24h' | '2h' };
+  /** The event-complete job ran: "Would you go again?" to everyone who attended. */
+  'notifications.after_event': { eventId: string };
 
   /** Create, move or delete the EventBridge schedule for a scheduled_jobs row. */
   'platform.schedule_sync': { jobId: string };
@@ -118,6 +125,8 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
     eventId: id,
     changed: z.array(z.enum(['time', 'venue'])),
   }),
+  'notifications.reminder': z.object({ eventId: id, when: z.enum(['24h', '2h']) }),
+  'notifications.after_event': z.object({ eventId: id }),
   'platform.schedule_sync': z.object({ jobId: id }),
   'platform.job_due': z.object({ jobId: id }),
   'platform.series_materialize': z.object({ seriesId: id }),

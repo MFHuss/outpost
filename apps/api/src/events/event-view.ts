@@ -41,7 +41,7 @@ export function isManager(
 }
 
 export function viewerFor(
-  event: SummaryEvent,
+  event: { hostUserId: string; cohosts: { userId: string }[] },
   userId: string | undefined,
   participationStatus: string | undefined,
 ): ViewerDto {
@@ -50,6 +50,25 @@ export function viewerFor(
     ? (participationStatus as ViewerParticipationStatus)
     : null;
   return { role: status ? 'participant' : 'none', participationStatus: status };
+}
+
+/**
+ * Whether this viewer may see the event at all; anyone else gets a 404, so the
+ * page never confirms that a hidden event exists. Drafts are for the hosts; a
+ * block either way with the host hides it, as their profile is hidden (T03,
+ * API-3; OQ-3, stricter reading); invite-link events need the token or a place
+ * on the list. The event page and every notice about an event use this rule.
+ */
+export function mayViewEvent(
+  event: { status: string; visibility: string },
+  viewer: ViewerDto,
+  access: { blockedWithHost: boolean; onList: boolean; hasInviteToken: boolean },
+): boolean {
+  if (viewer.role === 'host') return true;
+  if (event.status === 'draft') return false;
+  if (access.blockedWithHost) return false;
+  if (event.visibility === 'invite_link' && !access.onList && !access.hasInviteToken) return false;
+  return true;
 }
 
 /** The place is shown when it's public, to the hosts, and to people who are in. */
