@@ -15,7 +15,7 @@ import { dayShort, longWhen, requestText } from './request-text.js';
 import { VendorBookings } from './vendor-bookings.js';
 import { venueEmail } from './vendor-email.js';
 import { isVendorJob, VendorJobs, type VendorJobPayload } from './vendor-jobs.js';
-import { VendorLinks } from './vendor-links.js';
+import { hashToken, VendorLinks } from './vendor-links.js';
 
 type Handlers = {
   [
@@ -187,6 +187,7 @@ export class VendorsWorker {
       const page = this.url(`/venue/answer/${token}`);
       return {
         b,
+        token,
         email: venueEmail({
           to: b.vendor.contactEmail!,
           subject: text.subject,
@@ -220,8 +221,23 @@ export class VendorsWorker {
       if (!head) return;
       await tx.$queryRaw`SELECT id FROM events WHERE id = ${head.eventId}::uuid FOR UPDATE`;
       const b = await this.bookings.lockBooking(tx, ref.bookingId);
-      // Moved on meanwhile: only the email row is written.
-      if (!b || b.status !== 'requested' || b.revision !== ref.revision || b.sentAt) return;
+      // Moved on meanwhile: only the email row is written. A re-ask before the first
+      // send keeps the revision, so the ask time and the link tell it apart: the
+      // link just sent is revoked and the re-ask's own send must still go out.
+      const sentLink = await tx.vendorBookingLink.findUnique({
+        where: { tokenHash: hashToken(prepared.token) },
+      });
+      if (
+        !b ||
+        b.status !== 'requested' ||
+        b.revision !== ref.revision ||
+        b.sentAt ||
+        b.askAt.getTime() !== prepared.b.askAt.getTime() ||
+        !sentLink ||
+        sentLink.revokedAt
+      ) {
+        return;
+      }
       const after = await tx.vendorBooking.update({
         where: { id: b.id },
         data: { sentAt: now, sendFailedAt: null },

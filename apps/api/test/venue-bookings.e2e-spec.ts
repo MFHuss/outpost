@@ -59,6 +59,8 @@ describe('venue booking requests (e2e)', () => {
   const contacts: string[] = [];
   /** Sends to these addresses fail, the way SES rejects a message. */
   const failFor = new Set<string>();
+  /** Runs once while the next email to that address is being sent. */
+  const duringSend = new Map<string, () => Promise<void>>();
   let staff: Person;
   let cityId: string;
 
@@ -67,6 +69,11 @@ describe('venue booking requests (e2e)', () => {
     const emails = h.worker.get(EMAIL_SENDER);
     emails.send = async (e: Email) => {
       if (failFor.has(e.to)) throw new Error(`Message rejected: ${e.to}`);
+      const during = duringSend.get(e.to);
+      if (during) {
+        duringSend.delete(e.to);
+        await during();
+      }
       sent.push(e as unknown as Sent);
     };
     staff = await h.person('Staff');
@@ -817,6 +824,32 @@ describe('venue booking requests (e2e)', () => {
     failFor.delete(v.contact);
     await relay();
     expect(to(v.contact).length).toBe(1);
+  });
+
+  it('an edit while the first request is being sent: the re-ask still goes out with a live link', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const e = await freeEvent(host, v.venueId);
+    duringSend.set(v.contact, async () => {
+      await api()
+        .patch(`/v1/events/${e.id}`)
+        .set(host.auth)
+        .send({ startsAt: new Date(Date.now() + 4 * DAY).toISOString() })
+        .expect(200);
+    });
+    await ask(host, e.id).expect(201);
+    await relay();
+    expect(to(v.contact).length).toBe(1);
+    const first = tokenIn(to(v.contact)[0]);
+    const b = await bookingOf(e.id);
+    expect(b).toMatchObject({ status: 'requested', revision: 1, sentAt: null });
+    expect((await link('view', { token: first }).expect(200)).body.state).toBe('changed');
+
+    await sendReask(b.id);
+    expect(to(v.contact).length).toBe(2);
+    const second = tokenIn(to(v.contact)[1]);
+    expect((await link('view', { token: second }).expect(200)).body.state).toBe('open');
+    expect((await bookingOf(e.id)).sentAt).not.toBeNull();
   });
 
   it('the hourly sweep sends a lost request once, never a delivered one, and ends late ones', async () => {
