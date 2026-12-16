@@ -69,13 +69,14 @@ export default function Manage() {
   const me = useMe();
 
   if (eventQuery.isPending) return <Shell body={<CardSkeletons count={3} />} />;
-  if (eventQuery.isError || !event) {
+  // Error screens only when nothing loaded: a failed background refetch keeps the page.
+  if (eventQuery.isLoadingError || !event) {
     return <Shell body={<ErrorState onRetry={() => void eventQuery.refetch()} />} />;
   }
   // Same as the web: anyone who isn't a host goes to the public page.
   if (!isHost) return <Redirect href={{ pathname: '/e/[slug]', params: { slug } }} />;
   if (manage.isPending || me.isPending) return <Shell body={<CardSkeletons count={3} />} />;
-  if (manage.isError || !manage.data || me.isError) {
+  if (manage.isLoadingError || !manage.data || me.isLoadingError) {
     return (
       <Shell
         body={

@@ -72,8 +72,9 @@ export default function EventPage() {
       </Screen>
     );
   }
-  if (query.isError) {
-    const missing = query.error instanceof ApiRequestError && query.error.status === 404;
+  const missing = query.error instanceof ApiRequestError && query.error.status === 404;
+  // A failed background refetch keeps the loaded event, unless it is gone.
+  if (query.isLoadingError || (query.isError && missing)) {
     return (
       <Screen edges={['bottom']}>
         {header}

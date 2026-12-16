@@ -82,8 +82,8 @@ export default function TabsLayout() {
   }, [active, router]);
 
   if (me.isPending || conflict) return <View style={styles.fill} />;
-  if (me.isError) {
-    const screen = meErrorScreen(errorCode(me.error));
+  const screen = me.isError ? meErrorScreen(errorCode(me.error), !!me.data) : 'keep';
+  if (screen !== 'keep') {
     if (screen === 'none') return <View style={styles.fill} />;
     if (screen === 'suspended') {
       return (
@@ -98,6 +98,7 @@ export default function TabsLayout() {
       </View>
     );
   }
+  if (!me.data) return <View style={styles.fill} />;
   if (me.data.status === 'pending_onboarding') return <Redirect href="/onboarding/age" />;
   if (!me.data.profile) return <Redirect href="/onboarding/profile" />;
 
