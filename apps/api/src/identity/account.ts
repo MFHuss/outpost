@@ -56,6 +56,7 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'user_sensitive_interests.user_id',
     'push_tokens.user_id',
     'payment_methods.user_id',
+    'data_exports.user_id',
   ],
   retained: {
     'events.host_user_id': 'Past hosted events stay for their guests, shown as "Former member".',
@@ -331,6 +332,24 @@ export class AccountService {
           homeCityId: null,
         },
       });
+      // Copies of their data go, files included (ADR 0051). After the user row update,
+      // so this path and a new export request both lock the user row first. A build
+      // still running finds its row gone when it finishes and deletes its own files.
+      const exports = await tx.dataExport.findMany({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+      if (exports.length) {
+        await tx.dataExport.deleteMany({ where: { userId: user.id } });
+        for (let i = 0; i < exports.length; i += 100) {
+          await this.outbox.add(
+            tx,
+            'platform.data_export_purge',
+            { type: 'user', id: user.id },
+            { exportIds: exports.slice(i, i + 100).map((e) => e.id) },
+          );
+        }
+      }
       await this.outbox.add(
         tx,
         'identity.user_deleted',

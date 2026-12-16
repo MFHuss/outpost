@@ -23,6 +23,7 @@ import { TaxonomyModule } from './taxonomy/taxonomy.js';
 import { VenuesModule } from './venues/venues.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { DataRightsModule } from './data-rights/data-export.controller.js';
 
 const env = loadEnv();
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
@@ -56,6 +57,7 @@ const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'producti
     HomeModule,
     ModerationModule,
     PaymentsModule,
+    DataRightsModule,
   ],
   controllers: [HealthController],
 })

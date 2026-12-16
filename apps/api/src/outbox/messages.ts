@@ -60,6 +60,13 @@ export interface OutboxMessages {
   /** Delete photos from the bucket and the CDN; their rows are already gone (T06). */
   'platform.media_purge': { media: { id: string; mime: string }[] };
 
+  /** Build the files of a data export (ADR 0051). Ids only, never content. */
+  'platform.data_export_build': { exportId: string };
+  /** Delete the files of data exports whose rows ended (deleted, replaced, failed). */
+  'platform.data_export_purge': { exportIds: string[] };
+  /** A data export is ready: tell its owner, with a link to the page, never to the file. */
+  'notifications.data_export_ready': { exportId: string };
+
   /** Someone saved a person; tell them, and say so if it made them friends. */
   'notifications.person_saved': { saverId: string; savedId: string; friends: boolean };
   /** A friend invited someone to an event. */
@@ -178,6 +185,9 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'platform.media_purge': z.object({
     media: z.array(z.object({ id, mime: z.string().min(1) })),
   }),
+  'platform.data_export_build': z.object({ exportId: id }),
+  'platform.data_export_purge': z.object({ exportIds: z.array(id).max(100) }),
+  'notifications.data_export_ready': z.object({ exportId: id }),
   'notifications.person_saved': z.object({
     saverId: id,
     savedId: id,
