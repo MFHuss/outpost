@@ -13,7 +13,7 @@ worker_desired_count = 0
 
 cors_origins          = ["http://localhost:3000"]
 cognito_callback_urls = ["http://localhost:3000/auth/callback"]
-cognito_logout_urls   = ["http://localhost:3000/"]
+cognito_logout_urls   = ["http://localhost:3000/", "outpost://auth/signed-out"]
 
 # Must be unique in the region. Needed for Google and Apple sign-in.
 # cognito_domain_prefix = "outpost-dev-<something-unique>"

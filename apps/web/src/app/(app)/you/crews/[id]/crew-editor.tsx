@@ -42,7 +42,8 @@ export function CrewEditor({ crew, friends }: { crew: Schemas['CrewDto']; friend
 
   const remove = () =>
     start(async () => {
-      await deleteCrew(crew.id);
+      const res = await deleteCrew(crew.id);
+      if (res.error) return setError(tDynamic(res.error));
       router.push('/you/crews');
     });
 

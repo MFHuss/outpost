@@ -245,6 +245,27 @@ describe('Security review fixes (e2e)', () => {
     await request(server()).get('/v1/me').set(other.auth).expect(200);
   });
 
+  it('SOC-APP-25: the 31st refused token from one address in a minute is a 429', async () => {
+    const valid = await person('Office');
+    const bad = { authorization: 'Bearer not-a-real-token' };
+    const from = (ip: string, auth: Auth) =>
+      request(server()).get('/v1/me').set('x-forwarded-for', ip).set(auth);
+    for (let i = 0; i < 30; i++) {
+      const res = await from('203.0.113.25', bad);
+      expect(res.status).toBe(401);
+      expect(res.body.code).toBe('invalid_token');
+    }
+    const limited = await from('203.0.113.25', bad);
+    expect(limited.status).toBe(429);
+    // Still says why, so the web app can send the person to sign in again.
+    expect(limited.body.code).toBe('invalid_token');
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+    // Someone else at the same address (an office, a campus) still gets in.
+    await from('203.0.113.25', valid.auth).expect(200);
+    // A bad token from another address is an ordinary 401.
+    expect((await from('198.51.100.25', bad)).status).toBe(401);
+  });
+
   // T02 (API-2) ------------------------------------------------------------------
 
   it('T02: hides quiet attendees from other guests, and lists nobody before the end', async () => {
@@ -1029,6 +1050,9 @@ describe('Security review fixes (e2e)', () => {
     (prisma as { $queryRaw: unknown }).$queryRaw = () => new Promise(() => {});
     try {
       await request(server()).get('/health/ready').expect(503);
+      // Liveness does not depend on the database (ADR 0055), so the load
+      // balancer keeps the task while the database is away.
+      await request(server()).get('/health').expect(200, { status: 'ok' });
     } finally {
       (prisma as { $queryRaw: unknown }).$queryRaw = original;
     }

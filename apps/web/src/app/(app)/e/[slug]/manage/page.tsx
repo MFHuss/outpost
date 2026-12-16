@@ -109,7 +109,7 @@ export default async function ManagePage({
 
       {live && (
         <section className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
-          <SpotsBar {...event.spots} mode="free" />
+          <SpotsBar {...event.spots} mode="free" waitlist={!!event.price} />
           <ShareButtons url={shareUrl} title={event.title} />
         </section>
       )}

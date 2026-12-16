@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
+import { buttonStyles } from '@/components/button-styles';
 import { serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { MarkAllRead } from './mark-all-read';
@@ -15,6 +16,8 @@ function text(n: Notification): string {
   const title = p.eventTitle ?? '';
   const name = p.personName ?? '';
   const community = p.communityName ?? '';
+  // A removed event is named by nothing but this (ADR 0056).
+  if (p.eventRemoved) return t('inbox.eventRemoved');
   switch (n.kind) {
     case 'join_request':
       return t('inbox.joinRequest', { name, title });
@@ -67,6 +70,7 @@ function text(n: Notification): string {
 
 function href(n: Notification): string {
   const p = n.payload;
+  if (p.eventRemoved) return '/help/guidelines';
   switch (n.kind) {
     case 'join_request':
     case 'payment_host_shortfall':
@@ -86,11 +90,20 @@ function href(n: Notification): string {
 }
 
 /** Screen 8.2. Chronological, no badges beyond "new". */
-export default async function NotificationsPage() {
+export default async function NotificationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ before?: string }>;
+}) {
+  const { before } = await searchParams;
   const api = await serverApi();
-  const { data } = await api.GET('/v1/notifications');
+  const [{ data }, count] = await Promise.all([
+    api.GET('/v1/notifications', { params: { query: before ? { before } : {} } }),
+    api.GET('/v1/notifications/unread-count'),
+  ]);
   const items = data?.items ?? [];
-  const unread = items.some((n) => !n.read);
+  // From the count, not the rows shown: unread ones can be on an older page.
+  const unread = (count.data?.count ?? 0) > 0 || items.some((n) => !n.read);
 
   return (
     <div className="flex flex-col gap-6">
@@ -124,6 +137,18 @@ export default async function NotificationsPage() {
             </li>
           ))}
         </ul>
+      )}
+      {data?.nextBefore && (
+        <Link
+          href={`/notifications?before=${encodeURIComponent(data.nextBefore)}`}
+          className={buttonStyles({
+            tone: 'secondary',
+            className:
+              'self-center focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info',
+          })}
+        >
+          {t('inbox.older')}
+        </Link>
       )}
     </div>
   );

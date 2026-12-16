@@ -286,11 +286,15 @@ jobs:
       # ---------------------------------------------------------------------
       - name: Point the migrate task at the new image
         working-directory: ${{ env.TF_DIR }}
+        # The apply prints its diff, which can carry values such as email
+        # addresses, and this log is public: stdout goes nowhere, errors stay
+        # on stderr.
         run: >-
           terraform apply -auto-approve -no-color
           -var-file=deploy.tfvars
           -var="image_tag=$GIT_SHA"
           -target=module.outpost.module.migrate.aws_ecs_task_definition.this
+          > /dev/null
 
       # Runs as the master user (the only task that does), applies the
       # migrations, then creates or updates the app's own database role
@@ -323,6 +327,9 @@ jobs:
       # subscriptions. Print only the action and address of each change.
       - name: terraform plan
         working-directory: ${{ env.TF_DIR }}
+        # bash (not the default sh) so pipefail applies: a failed terraform
+        # show or jq must fail the step, not print an empty list.
+        shell: bash
         run: |
           terraform plan -no-color -input=false -out=tfplan \
             -var-file=deploy.tfvars \
@@ -377,11 +384,13 @@ jobs:
             echo "::warning::api_desired_count is 0 in $ENVIRONMENT; skipping the smoke test. Set it in TFVARS to run the API."
             exit 0
           fi
+          # Readiness, so the deploy proves the new tasks reach the database
+          # (the load balancer itself checks liveness only, ADR 0055).
           curl --fail --silent --show-error --max-time 10 \
             --retry 10 --retry-delay 6 --retry-all-errors \
-            "$API_URL/health"
+            "$API_URL/health/ready"
           echo
-          echo "Smoke test passed: $API_URL/health" >> "$GITHUB_STEP_SUMMARY"
+          echo "Smoke test passed: $API_URL/health/ready" >> "$GITHUB_STEP_SUMMARY"
 
   restore-point-tag:
     name: restore point tag

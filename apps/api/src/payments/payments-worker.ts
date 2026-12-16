@@ -35,13 +35,15 @@ export const PEOPLE_PER_TX = 50;
 const BATCH_TX = { timeout: 30_000 };
 /** When the rest of the people are picked up if the worker died part way. */
 const RESUME_MS = 2 * 60_000;
+/** How long after the event its unfinished payments are looked at: late answers are in by then. */
+const AFTER_EVENT_MS = 15 * 60_000;
 
 interface LockedPaidEvent {
   id: string;
   status: string;
   min_spots: number;
   go_no_go_at: Date | null;
-  starts_at: Date;
+  ends_at: Date;
   all_in_price_cents: number;
 }
 
@@ -86,6 +88,13 @@ export class PaymentsWorker {
     this.jobHandlers.set('pay_place_retry', (j) =>
       this.engine.retryPlacement(j.payload.paymentId!),
     );
+    this.jobHandlers.set('pay_place_recheck', (j) =>
+      this.engine.recheckUnplaced(j.payload.paymentId!),
+    );
+    this.jobHandlers.set('pay_cancel_retry', (j) =>
+      this.engine.cancel(j.payload.paymentId!, j.payload.attempt),
+    );
+    this.jobHandlers.set('pay_after_event', (j) => this.afterEvent(j.eventId!));
     this.jobHandlers.set('pay_offer_expiry', (j) =>
       this.waitlist.offerExpired(j.payload.participationId!),
     );
@@ -148,7 +157,7 @@ export class PaymentsWorker {
 
   private async lockEvent(tx: Tx, eventId: string) {
     const [event] = await tx.$queryRaw<LockedPaidEvent[]>`
-      SELECT id, status, min_spots, go_no_go_at, starts_at, all_in_price_cents
+      SELECT id, status, min_spots, go_no_go_at, ends_at, all_in_price_cents
       FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
     return event;
   }
@@ -157,6 +166,8 @@ export class PaymentsWorker {
    * Books the job again before work that takes more than one transaction, in
    * the first of them, and `work` cancels it when it is through. A worker that
    * dies part way leaves the rest to it, whatever happens to its queue message.
+   * Booked however close the start is: a decided event must be finished even if
+   * it has begun meanwhile.
    */
   private async resumeLater(
     tx: Tx,
@@ -164,8 +175,7 @@ export class PaymentsWorker {
     event: LockedPaidEvent,
   ) {
     const at = new Date(Date.now() + RESUME_MS);
-    if (at < event.starts_at)
-      await this.jobs.schedule(tx, kind, event.id, at, { eventId: event.id });
+    await this.jobs.schedule(tx, kind, event.id, at, { eventId: event.id });
   }
 
   private finished(kind: 'pay_hold_window' | 'pay_go_no_go', eventId: string) {
@@ -249,6 +259,7 @@ export class PaymentsWorker {
           data: { status: 'confirmed', confirmedAt: new Date() },
         });
         await this.payouts.afterConfirmed(tx, eventId);
+        await this.bookAfterEvent(tx, event);
         return { outcome: 'confirmed', decidedNow: true } as const;
       }
       await tx.event.update({ where: { id: eventId }, data: { status: 'not_happening' } });
@@ -340,6 +351,58 @@ export class PaymentsWorker {
         return people.length === this.peoplePerTx;
       }, BATCH_TX);
     }
+  }
+
+  private bookAfterEvent(tx: Tx, event: LockedPaidEvent) {
+    const at = Math.max(Date.now(), event.ends_at.getTime()) + AFTER_EVENT_MS;
+    return this.jobs.schedule(tx, 'pay_after_event', event.id, new Date(at), {
+      eventId: event.id,
+    });
+  }
+
+  /**
+   * `pay_after_event`: the event is over, and nobody's payment may stay open
+   * because of it. Most are settled by now; this catches someone who was there
+   * (`attended`) while their payment had no answer, waited for a step, had
+   * failed, or was held with its capture lost. A held one is captured; the
+   * others are asked about or closed (`PaymentEngine.settleAttended`), and the
+   * host is told of any that did not pay. Running it again changes nothing.
+   */
+  async afterEvent(eventId: string) {
+    let after: string | undefined;
+    do {
+      after = await this.prisma.$transaction(async (tx) => {
+        const event = await this.lockEvent(tx, eventId);
+        // The event moved, or its completion is late: looked at again after it.
+        if (event?.status === 'confirmed') await this.bookAfterEvent(tx, event);
+        if (event?.status !== 'completed') return undefined;
+        const people = await tx.participation.findMany({
+          where: {
+            eventId,
+            status: 'attended',
+            paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
+            ...(after && { id: { gt: after } }),
+          },
+          include: { payments: { orderBy: { attempt: 'desc' }, take: 1 } },
+          orderBy: { id: 'asc' },
+          take: this.peoplePerTx,
+        });
+        for (const p of people) {
+          const pay = currentHold(p);
+          if (!pay) {
+            await this.engine.settleAttended(tx, p.id, p.payments[0]);
+            continue;
+          }
+          await this.outbox.add(
+            tx,
+            'payments.capture',
+            { type: 'payment', id: pay.id },
+            { paymentId: pay.id },
+          );
+        }
+        return people.length === this.peoplePerTx ? people.at(-1)!.id : undefined;
+      }, BATCH_TX);
+    } while (after);
   }
 
   /** The 24 hours to fix a card are up (screen 4.7). */

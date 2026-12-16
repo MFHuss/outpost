@@ -10,7 +10,12 @@ import type { Tx } from '../prisma/prisma.service.js';
  */
 export const REMOVED_IDENTITY_RETENTION_DAYS = 15;
 
-/** One-way: the record says "this sign-in is gone", not who it was. */
+/**
+ * An unsalted SHA-256 of the sign-in subject. It cannot be reversed, but it is a
+ * pseudonym, not anonymous: anyone who holds the subject (the identity provider,
+ * an old token, a backup of the users table) can hash it and link the record to
+ * the person. Kept for REMOVED_IDENTITY_RETENTION_DAYS, then deleted.
+ */
 export function subHash(sub: string): string {
   return createHash('sha256').update(sub).digest('hex');
 }

@@ -41,7 +41,7 @@ test.describe('free events', () => {
     ).toBeVisible();
   });
 
-  test('a full event offers the waitlist, not a spot', async ({ page, me }) => {
+  test('a full free event says so and offers no spot', async ({ page, me }) => {
     void me;
     const host = await A.person('Dana');
     const ev = await A.event(host, {
@@ -56,7 +56,8 @@ test.describe('free events', () => {
       page.getByRole('meter', { name: t('event.spots', { count: 1, max: 1 }) }),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: t('event.commit') })).toHaveCount(0);
-    // Free events have no waitlist yet: the button says so and is disabled.
-    await expect(page.getByRole('button', { name: t('event.full') })).toBeDisabled();
+    // Free events have no waitlist (B122): the disabled button says Full, not "join the waitlist".
+    await expect(page.getByRole('button', { name: t('event.fullFree') })).toBeDisabled();
+    await expect(page.getByRole('button', { name: t('event.full') })).toHaveCount(0);
   });
 });

@@ -4,11 +4,14 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { eventChatLinkSchema, joinEventSchema } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
+import { sessionRefused } from '@/lib/session-refused';
 import { parseSeriesForm, type SeriesInitial } from './series-form';
 
 export interface ActionState {
   error?: string;
   done?: boolean;
+  /** The chat link as the server stored it (setChatLink), which may differ from what was typed. */
+  chatLink?: string | null;
 }
 
 const refresh = (slug: string) => {
@@ -32,7 +35,7 @@ export async function joinEvent(
     params: { path: { id: ids.eventId } },
     body: parsed.data,
   });
-  if (response.status === 401) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
+  if (sessionRefused(response.status, error)) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
   if (error) return { error: errorKey(error) };
   refresh(ids.slug);
   return { done: true };
@@ -101,13 +104,14 @@ export async function setChatLink(
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'errors.generic' };
   const api = await serverApi();
-  const { error } = await api.PUT('/v1/events/{id}/chat-link', {
+  const { data, error } = await api.PUT('/v1/events/{id}/chat-link', {
     params: { path: { id: ids.eventId } },
     body: { chatLink: parsed.data.chatLink ?? null },
   });
   if (error) return { error: errorKey(error) };
   refresh(ids.slug);
-  return { done: true };
+  // The server may tidy the link (WhatsApp's query string is dropped), so show what it kept.
+  return { done: true, chatLink: data?.chatLink ?? null };
 }
 
 export async function rotateInviteLink(ids: { eventId: string; slug: string }): Promise<void> {

@@ -1,5 +1,8 @@
 # Database restore drill (ADR 0042): restores an environment's database to a
-# throwaway instance, checks it, times it, and deletes it. The report is the
+# throwaway instance, checks it, times it, and deletes it. The data check
+# (SOC-APP-10) runs `node dist/cli/restore-check.js` against the copy as a
+# one-off ECS task in the environment's migrate task definition, so the
+# report carries the schema version and row counts for the main tables. The report is the
 # evidence that backups restore (docs/compliance/policies/backup-and-restore.md).
 #
 # Inert until configured:
@@ -59,6 +62,8 @@ jobs:
       id-token: write
     env:
       ENVIRONMENT: ${{ needs.resolve.outputs.environment }}
+      # The copy's name, fixed per run and attempt so it can be found again.
+      DRILL_INSTANCE: outpost-${{ needs.resolve.outputs.environment }}-drill-run-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Check configuration
         id: config
@@ -82,11 +87,24 @@ jobs:
           role-session-name: restore-drill-${{ github.run_id }}
           mask-aws-account-id: true # logs of a public repository are public
           role-duration-seconds: 7200
-      - name: Restore, check and delete
+      # One step on purpose: the script deletes the copy on exit, so the data
+      # check has to run inside it, between the restore and the delete.
+      - name: Restore, check (instance and data) and delete
         if: steps.config.outputs.ready == 'true'
+        env:
+          DATA_CHECK: 'true'
+          # Must equal role-duration-seconds above: the script fits the restore
+          # wait, the data check and the delete inside it.
+          CREDENTIAL_SECONDS: '7200'
         run: |
           OUT_DIR=restore-drill-out bash scripts/compliance/restore-drill.sh "$ENVIRONMENT"
           cat restore-drill-out/restore-drill.md >> "$GITHUB_STEP_SUMMARY"
+      # Cancelling the job can kill the script before its own delete runs.
+      # This step runs even then and deletes exactly this run's copy (the name
+      # is fixed by DRILL_INSTANCE above). The script refuses any other name.
+      - name: Delete this run's copy if it is still there
+        if: always() && steps.config.outputs.ready == 'true'
+        run: bash scripts/compliance/restore-drill-cleanup.sh "$ENVIRONMENT" "$DRILL_INSTANCE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.config.outputs.ready == 'true'
         with:

@@ -5381,6 +5381,10 @@
           "guestsCanInvite": {
             "type": "boolean"
           },
+          "joinNeedsInvite": {
+            "type": "boolean",
+            "description": "True when this viewer may read an invite-only event (to see what happened to their payment) but may not join it again without the invite link or an invite. Clients hide the join controls then."
+          },
           "attendanceVisibility": {
             "type": "string",
             "enum": [
@@ -5448,6 +5452,7 @@
           "communityId",
           "coverMediaId",
           "guestsCanInvite",
+          "joinNeedsInvite",
           "attendanceVisibility",
           "chatLink",
           "repeat",
@@ -6150,6 +6155,9 @@
               "24h",
               "2h"
             ]
+          },
+          "eventRemoved": {
+            "type": "boolean"
           }
         }
       },

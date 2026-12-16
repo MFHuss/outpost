@@ -121,12 +121,14 @@ resource "aws_vpc_security_group_egress_rule" "app_postgres" {
 module "alb" {
   source = "../alb"
 
-  name                = local.name
-  vpc_id              = module.network.vpc_id
-  vpc_cidr_block      = module.network.vpc_cidr_block
-  public_subnet_ids   = module.network.public_subnet_ids
-  target_port         = var.api_port
-  health_check_path   = "/health/ready"
+  name              = local.name
+  vpc_id            = module.network.vpc_id
+  vpc_cidr_block    = module.network.vpc_cidr_block
+  public_subnet_ids = module.network.public_subnet_ids
+  target_port       = var.api_port
+  # Liveness only (ADR 0055): a database outage must not make ECS replace
+  # every task. Readiness (/health/ready) is for the deploy smoke test.
+  health_check_path   = "/health"
   certificate_arn     = var.certificate_arn
   domain_name         = var.api_domain_name
   deletion_protection = var.deletion_protection
@@ -187,7 +189,7 @@ resource "aws_sns_topic" "alerts" {
 }
 
 resource "aws_sns_topic_subscription" "alerts_email" {
-  count = var.alert_email == null ? 0 : 1
+  count = nonsensitive(var.alert_email != null) ? 1 : 0 # only whether it is set, never the address
 
   topic_arn = aws_sns_topic.alerts.arn
   protocol  = "email"
@@ -350,8 +352,8 @@ locals {
       MEDIA_CDN_DISTRIBUTION_ID = module.media.cdn_distribution_id
     } : {},
     var.app_url != null ? { APP_URL = var.app_url } : {},
-    var.email_from != null ? { EMAIL_FROM = var.email_from } : {},
-    var.ops_email != null ? { OPS_EMAIL = var.ops_email } : {},
+    nonsensitive(var.email_from != null) ? { EMAIL_FROM = var.email_from } : {},
+    nonsensitive(var.ops_email != null) ? { OPS_EMAIL = var.ops_email } : {},
     local.queue_url_env,
     local.queue_arn_env,
   )
@@ -530,7 +532,7 @@ data "aws_iam_policy_document" "worker" {
   # Transactional email ("You're in", reminders) and report alerts to
   # OPS_EMAIL, all from one verified sender.
   dynamic "statement" {
-    for_each = var.email_from != null ? [var.email_from] : []
+    for_each = nonsensitive(var.email_from != null) ? [var.email_from] : []
     content {
       sid       = "SendEmail"
       actions   = ["ses:SendEmail", "ses:SendRawEmail"]

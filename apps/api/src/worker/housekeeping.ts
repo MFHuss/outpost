@@ -7,6 +7,9 @@ import { VendorSweeper } from '../vendors/vendor-sweeper.js';
 import { MAX_ATTEMPTS } from './outbox-relay.js';
 
 const DAY = 86_400_000;
+/** Stale photos are read in pages of MEDIA_BATCH, at most MEDIA_PAGES a run. */
+const MEDIA_BATCH = 500;
+const MEDIA_PAGES = 20;
 
 /**
  * Retention from data-model.md ("Deletion and retention"): outbox and processed
@@ -16,6 +19,9 @@ const DAY = 86_400_000;
  * payloads such as Cognito usernames (security review WRK-14). Each run logs how
  * many failed rows there are (`failedOutbox`), for an alarm on the log.
  * Photos still `pending` after a day are rejected (security review WRK-8).
+ * Webhook rows never processed after 90 days are counted (`staleWebhooks`)
+ * like the failed outbox rows. How long processed webhook rows are kept is
+ * still open (open-questions.md), so none are deleted yet.
  */
 @Injectable()
 export class Housekeeping {
@@ -50,6 +56,12 @@ export class Housekeeping {
     if (failedOutbox) {
       this.logger.warn({ failedOutbox }, 'Outbox rows gave up and need a look');
     }
+    const staleWebhooks = await this.prisma.webhookInbox.count({
+      where: { receivedAt: { lt: ago(90) }, processedAt: null },
+    });
+    if (staleWebhooks) {
+      this.logger.warn({ staleWebhooks }, 'Webhooks never processed in 90 days need a look');
+    }
 
     // Photos the worker never finished checking (moderation kept failing):
     // rejected after a day, then swept with the others (WRK-8).
@@ -58,29 +70,41 @@ export class Housekeeping {
       data: { moderationStatus: 'rejected' },
     });
 
-    // Photos nobody finished uploading, and photos moderation turned down.
-    const stale = await this.prisma.media.findMany({
-      where: {
-        OR: [
-          { moderationStatus: 'awaiting_upload', createdAt: { lt: ago(1) } },
-          { moderationStatus: 'rejected', updatedAt: { lt: ago(30) } },
-        ],
-      },
-      take: 500,
-    });
-    for (const m of stale) {
-      try {
-        // A photo rejected after it was published (moderation stopped between the
-        // two, then gave up) has a public copy too; nothing else would delete it.
-        if (m.moderationStatus === 'rejected') await this.storage.deletePublic(m.id, m.mime);
-        await this.storage.discardUpload(m.id);
-      } catch (error) {
-        this.logger.warn({ err: error, mediaId: m.id }, 'Could not delete upload');
+    // Photos nobody finished uploading, and photos moderation turned down. In
+    // pages by id, carrying on past rows whose files could not be deleted, so a
+    // batch of rows that keep failing never hides the rows after them.
+    const media = { count: 0 };
+    let after: string | undefined;
+    for (let page = 0; page < MEDIA_PAGES; page++) {
+      const stale = await this.prisma.media.findMany({
+        where: {
+          OR: [
+            { moderationStatus: 'awaiting_upload', createdAt: { lt: ago(1) } },
+            { moderationStatus: 'rejected', updatedAt: { lt: ago(30) } },
+          ],
+          ...(after && { id: { gt: after } }),
+        },
+        orderBy: { id: 'asc' },
+        take: MEDIA_BATCH,
+      });
+      const swept: string[] = [];
+      for (const m of stale) {
+        try {
+          // A photo rejected after it was published (moderation stopped between the
+          // two, then gave up) has a public copy too; nothing else would delete it.
+          if (m.moderationStatus === 'rejected') await this.storage.deletePublic(m.id, m.mime);
+          await this.storage.discardUpload(m.id);
+          swept.push(m.id);
+        } catch (error) {
+          // The row stays, so the next run tries again: without it, nothing would
+          // know the files are there.
+          this.logger.warn({ err: error, mediaId: m.id }, 'Could not delete upload');
+        }
       }
+      media.count += (await this.prisma.media.deleteMany({ where: { id: { in: swept } } })).count;
+      if (stale.length < MEDIA_BATCH) break;
+      after = stale.at(-1)!.id;
     }
-    const media = await this.prisma.media.deleteMany({
-      where: { id: { in: stale.map((m) => m.id) } },
-    });
     await this.vendorSweeper.run(now);
 
     this.logger.info(
@@ -91,6 +115,7 @@ export class Housekeeping {
         processed: processed.count,
         deliveries: deliveries.count,
         notifications: notifications.count,
+        staleWebhooks,
         removedIdentities: removedIdentities.count,
         media: media.count,
         stuckMedia: stuck.count,

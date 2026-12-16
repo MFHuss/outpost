@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
 import {
   cancelView,
+  eventGone,
   goNoGoLine,
   impactLine,
   impactQueryFor,
@@ -170,5 +171,14 @@ describe('error codes from a link', () => {
     expect(safeErrorCode('payout_account_required')).toBe('payout_account_required');
     expect(safeErrorCode('x y')).toBeNull();
     expect(safeErrorCode(undefined)).toBeNull();
+  });
+});
+
+describe('eventGone', () => {
+  it('is true only for a 404', () => {
+    expect(eventGone({ status: 404 })).toBe(true);
+    expect(eventGone({ status: 500 })).toBe(false);
+    expect(eventGone(new Error('offline'))).toBe(false);
+    expect(eventGone(null)).toBe(false);
   });
 });

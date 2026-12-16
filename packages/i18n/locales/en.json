@@ -115,6 +115,7 @@
     "needed_other": "It happens if {{count}} more join",
     "happening": "It's happening",
     "full": "Full, join the waitlist",
+    "fullFree": "Full",
     "free": "Free",
     "chargeNotice": "You won't be charged unless it happens.",
     "commit": "Count me in",
@@ -193,6 +194,9 @@
   },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
+    "form": {
+      "checkFields": "Some details need a fix before this can be saved. Each one says what to change."
+    },
     "dateOfBirth": {
       "format": "Enter your full date of birth."
     },
@@ -419,6 +423,7 @@
   "email": {
     "footer": "You're getting this because of your plans on Outpost. Choose which emails you get: {{settingsUrl}}",
     "viewEvent": "See the event",
+    "viewPlans": "See your plans",
     "breachNotice": {
       "subject": "Something happened to your Outpost information",
       "greeting": "Hi {{name}},",
@@ -451,6 +456,14 @@
       "subject": "Cancelled: {{title}}",
       "body": "The host cancelled {{title}}.",
       "reason": "Their note: \"{{reason}}\""
+    },
+    "eventRemoved": {
+      "hostSubject": "Outpost removed your event",
+      "hostBody": "We removed your event on {{when}} because it broke our community guidelines. If it repeats, every date was removed. Dates still to come are cancelled, and the people who joined have been told.",
+      "guestSubject": "An event you joined was removed",
+      "guestBody": "Outpost removed an event you joined because it broke our community guidelines, so it won't go ahead. Your plans that are off: {{dates}}.",
+      "guestPastBody": "Outpost removed an event you joined on {{when}} because it broke our community guidelines. It had already taken place, so your plans don't change.",
+      "calendarSummary": "Cancelled: an event on Outpost"
     },
     "eventChanged": {
       "subject": "Changed: {{title}}",
@@ -721,10 +734,12 @@
   "inbox": {
     "title": "Notifications",
     "empty": "Nothing new. Updates about your plans show up here.",
+    "older": "Show older notifications",
     "joinRequest": "{{name}} asked to join {{title}}",
     "requestApproved": "You're in: {{title}}",
     "requestDeclined": "The host couldn't fit you in for {{title}}",
     "eventCancelled": "{{title}} was cancelled",
+    "eventRemoved": "Outpost removed an event you were part of for breaking the community guidelines",
     "eventChanged": "{{title}} has a new time or place",
     "reminder24h": "{{title}} is tomorrow",
     "reminder2h": "{{title}} starts in about 2 hours",
@@ -770,6 +785,7 @@
     "signOutAnyway": "Sign out anyway",
     "pushOn": "On for this phone.",
     "pushOff": "Off for this phone.",
+    "pushNotSetUp": "Allowed on this phone, but not set up yet, so notifications won't arrive here.",
     "pushOpenSettings": "Open phone settings",
     "pushTurnOn": "Turn on",
     "prefInvites": "When a friend invites me to an event",
@@ -1074,7 +1090,14 @@
     "reports": "Reports",
     "users": "People",
     "tags": "Tag requests",
+    "actioned": "Acted on",
     "empty": "No open reports.",
+    "noActioned": "No reports have been acted on yet.",
+    "actionedHelp": "Reports a moderator acted on. Restore puts removed or suspended content back.",
+    "confirmRemove": "Take this offline for everyone? You can restore it from Acted on.",
+    "confirmSuspend": "Suspend this person? They can't use Outpost until restored.",
+    "confirm": "Yes, go ahead",
+    "keep": "Cancel",
     "reportsOnTarget_one": "{{count}} report",
     "reportsOnTarget_other": "{{count}} reports",
     "reasonLabel": "Reason for the record",
@@ -1287,6 +1310,7 @@
     "setUpPayouts": "Set up payouts",
     "lockedAfterPublish": "The price, refund policy and go/no-go time can't change once it's published, and the minimum can't change once someone has joined.",
     "cancelImpact": "Refunded in full: {{refunded}} people, {{amount}} in all. Card holds released: {{released}}.",
+    "cancelImpact_one": "Refunded in full: 1 person, {{amount}}. Card holds released: {{released}}.",
     "cancelImpactNone": "Nobody has been charged yet. Any holds are released.",
     "methodsTitle": "Payment methods",
     "methodsHelp": "Cards are stored by Stripe. Outpost never sees the full number.",

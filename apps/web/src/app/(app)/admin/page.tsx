@@ -15,6 +15,7 @@ export const metadata = { title: t('admin.title') };
 
 const TABS = [
   { id: 'reports', label: t('admin.reports') },
+  { id: 'actioned', label: t('admin.actioned') },
   { id: 'people', label: t('admin.users') },
   { id: 'tags', label: t('admin.tags') },
 ] as const;
@@ -69,83 +70,102 @@ export default async function AdminPage({
       </nav>
 
       {tab === 'reports' && <ReportsQueue />}
+      {tab === 'actioned' && <ReportsQueue actioned />}
       {tab === 'people' && <UserLookup />}
       {tab === 'tags' && <TagRequests isAdmin={isAdmin} />}
     </div>
   );
 }
 
-async function ReportsQueue() {
+/** Taken offline by a moderator, so Restore can bring it back. */
+const RESTORABLE = ['suspended', 'removed'];
+
+/**
+ * Open reports, or (actioned) the ones already acted on. Acting resolves every
+ * open report on the target, so a wrong Remove leaves the open queue; the
+ * actioned list is the way back to Restore.
+ */
+async function ReportsQueue({ actioned = false }: { actioned?: boolean }) {
   const api = await serverApi();
-  const { data } = await api.GET('/v1/admin/reports');
+  const { data } = await api.GET('/v1/admin/reports', {
+    params: { query: actioned ? { status: 'actioned' } : {} },
+  });
   const reports = data ?? [];
 
   if (reports.length === 0) {
     return (
-      <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">{t('admin.empty')}</p>
+      <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">
+        {actioned ? t('admin.noActioned') : t('admin.empty')}
+      </p>
     );
   }
 
   // The API already sorts by priority (hate and safety first), then oldest first.
   return (
-    <ol className="flex flex-col gap-4">
-      {reports.map((r) => (
-        <li key={r.id} className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            {r.priority === 0 && (
-              <span className="rounded-sm bg-danger-surface px-2.5 py-0.5 font-bold text-danger">
-                {t('admin.highPriority')}
+    <div className="flex flex-col gap-4">
+      {actioned && <p className="text-sm text-text-muted">{t('admin.actionedHelp')}</p>}
+      <ol className="flex flex-col gap-4">
+        {reports.map((r) => (
+          <li key={r.id} className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              {r.priority === 0 && (
+                <span className="rounded-sm bg-danger-surface px-2.5 py-0.5 font-bold text-danger">
+                  {t('admin.highPriority')}
+                </span>
+              )}
+              <span className="font-semibold text-text">
+                {t(`report.${r.reason}` as MessageKey)}
               </span>
-            )}
-            <span className="font-semibold text-text">{t(`report.${r.reason}` as MessageKey)}</span>
-            <span className="text-text-muted">
-              {t('admin.reportsOnTarget', { count: r.reportsOnTarget })}
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-semibold tracking-wide text-text-muted uppercase">
-              {t(`admin.target.${r.targetType}` as MessageKey)}
-            </span>
-            {safeNextPath(r.target.link) ? (
-              <Link
-                href={safeNextPath(r.target.link)!}
-                className="text-lg font-bold text-text underline-offset-4 hover:underline"
-              >
-                {r.target.label}
-              </Link>
-            ) : (
-              <span className="text-lg font-bold text-text">
-                {r.target.label}{' '}
-                <span className="text-sm font-normal text-text-muted">({t('admin.gone')})</span>
+              <span className="text-text-muted">
+                {t('admin.reportsOnTarget', { count: r.reportsOnTarget })}
               </span>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+                {t(`admin.target.${r.targetType}` as MessageKey)}
+              </span>
+              {safeNextPath(r.target.link) ? (
+                <Link
+                  href={safeNextPath(r.target.link)!}
+                  className="text-lg font-bold text-text underline-offset-4 hover:underline"
+                >
+                  {r.target.label}
+                </Link>
+              ) : (
+                <span className="text-lg font-bold text-text">
+                  {r.target.label}{' '}
+                  <span className="text-sm font-normal text-text-muted">({t('admin.gone')})</span>
+                </span>
+              )}
+              <span className="text-sm text-text-muted">
+                {t('admin.targetStatus', { status: r.target.status })}
+              </span>
+            </div>
+
+            {r.details && (
+              <blockquote className="border-l-3 border-border pl-3 text-text whitespace-pre-line">
+                {r.details}
+              </blockquote>
             )}
-            <span className="text-sm text-text-muted">
-              {t('admin.targetStatus', { status: r.target.status })}
-            </span>
-          </div>
 
-          {r.details && (
-            <blockquote className="border-l-3 border-border pl-3 text-text whitespace-pre-line">
-              {r.details}
-            </blockquote>
-          )}
+            <p className="text-sm text-text-muted">
+              {t('admin.reportedBy', {
+                name: `${r.reporter.displayName} (@${r.reporter.username})`,
+                when: shortDateTime(r.createdAt),
+              })}
+            </p>
 
-          <p className="text-sm text-text-muted">
-            {t('admin.reportedBy', {
-              name: `${r.reporter.displayName} (@${r.reporter.username})`,
-              when: shortDateTime(r.createdAt),
-            })}
-          </p>
-
-          <ReportActions
-            reportId={r.id}
-            targetType={r.targetType}
-            canRestore={r.target.status === 'suspended'}
-          />
-        </li>
-      ))}
-    </ol>
+            <ReportActions
+              reportId={r.id}
+              targetType={r.targetType}
+              canRestore={RESTORABLE.includes(r.target.status)}
+              restoreOnly={actioned}
+            />
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Camera, Trash } from '@phosphor-icons/react';
 import { t } from '@outpost/i18n';
 import { Button } from './button';
@@ -56,13 +56,24 @@ export function PhotoUpload({
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // The photo this component last uploaded and still shows. A check that comes
+  // back after the person removed or replaced it must not put it back.
+  const current = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      current.current = null;
+    },
+    [],
+  );
 
   async function poll(mediaId: string) {
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 1500));
+      if (current.current !== mediaId) return;
       const res = await fetch(`/api/media/${mediaId}`);
-      if (!res.ok) return;
+      if (!res.ok || current.current !== mediaId) return;
       const m = (await res.json()) as { status: PhotoValue['status']; url: string | null };
+      if (current.current !== mediaId) return;
       if (m.status !== 'pending') {
         onChange({ mediaId, url: m.url, status: m.status });
         if (m.status === 'rejected') setError(t('photo.rejected'));
@@ -98,6 +109,7 @@ export function PhotoUpload({
       const done = await fetch(`/api/media/${mediaId}/complete`, { method: 'POST' });
       if (!done.ok) throw new Error('complete');
       const m = (await done.json()) as { status: PhotoValue['status']; url: string | null };
+      current.current = mediaId;
       onChange({ mediaId, url: m.url, status: m.status === 'approved' ? 'approved' : 'pending' });
       if (m.status !== 'approved') void poll(mediaId);
     } catch {
@@ -141,7 +153,14 @@ export function PhotoUpload({
             {busy ? t('photo.uploading') : value ? t('photo.change') : t('photo.add')}
           </Button>
           {value && (
-            <Button tone="quiet" className="self-start px-0" onPress={() => onChange(null)}>
+            <Button
+              tone="quiet"
+              className="self-start px-0"
+              onPress={() => {
+                current.current = null;
+                onChange(null);
+              }}
+            >
               <Trash aria-hidden className="size-4" />
               {t('photo.remove')}
             </Button>

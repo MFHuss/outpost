@@ -2,8 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { MessageKey } from '@outpost/i18n';
 import { buildIcs } from '../common/ics.js';
 import { ENV, type Env } from '../config/env.js';
-import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
-import { eventEmail, plainEmail } from '../notifications/email-templates.js';
+import { EMAIL_SENDER, type Email, type EmailSender } from '../notifications/email.js';
+import type { OutboxMessages } from '../outbox/messages.js';
+import { eventEmail, formatWhen, plainEmail } from '../notifications/email-templates.js';
 import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
 import { eventHasSensitiveTag, genericEventPush } from '../notifications/push-text.js';
 import { t } from '@outpost/i18n';
@@ -14,6 +15,16 @@ import {
 import type { VenueHostNotice } from '../outbox/messages.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PrivatePlaces } from '../events/private-place.js';
+import {
+  canSeeAddress,
+  canSeeLocation,
+  hasOpenInvite,
+  hasPaymentHistory,
+  isOnList,
+  mayViewEvent,
+  standingInvite,
+  viewerFor,
+} from '../events/event-view.js';
 import { currentMessageId } from './message-context.js';
 
 type Pref =
@@ -29,6 +40,7 @@ type Pref =
 
 const eventWithPlace = {
   venue: { select: { name: true, address: true } },
+  cohosts: { select: { userId: true } },
 } as const;
 
 type EventRow = NonNullable<Awaited<ReturnType<Notifier['loadEvent']>>>;
@@ -59,17 +71,11 @@ export class Notifier {
   }
 
   /**
-   * Whether this is the first time this message reaches this person this way.
-   * A message handled again after failing part way through would otherwise
-   * notify everyone before the failure a second time (security review WRK-3).
-   * The key is recorded before sending, so after a crash between the two a
-   * notice is skipped rather than repeated.
-   */
-  /**
-   * Sends one notice at most once per message (see firstDelivery). If sending
-   * fails (an email service error, say), the key is released so the retry
-   * sends it: a receipt such as "You're in" must not be lost. That recipient
-   * may then get the inbox item or push twice; everyone before them doesn't.
+   * Sends one step of a notice (the inbox row, the push or the email) at most
+   * once per message (see firstDelivery). If sending fails (an email service
+   * error, say), that step's key is released so the retry sends it: a receipt
+   * such as "You're in" must not be lost. Steps that already went out keep
+   * their keys, so the retry doesn't repeat the inbox row or the push.
    */
   private async once(userId: string, kind: string, send: () => Promise<void>): Promise<void> {
     if (!(await this.firstDelivery(userId, kind))) return;
@@ -84,6 +90,13 @@ export class Notifier {
     }
   }
 
+  /**
+   * Whether this is the first time this message reaches this person this way.
+   * A message handled again after failing part way through would otherwise
+   * notify everyone before the failure a second time (security review WRK-3).
+   * The key is recorded before sending, so after a crash between the two a
+   * notice is skipped rather than repeated.
+   */
   private async firstDelivery(userId: string, kind: string): Promise<boolean> {
     const messageId = currentMessageId();
     if (!messageId) return true;
@@ -92,6 +105,37 @@ export class Notifier {
       skipDuplicates: true,
     });
     return count === 1;
+  }
+
+  /** Whether this message already did this step for this person (an earlier, failed try). */
+  private async deliveredByThisMessage(userId: string, kind: string): Promise<boolean> {
+    const messageId = currentMessageId();
+    if (!messageId) return false;
+    const row = await this.prisma.notificationDelivery.findUnique({
+      where: { messageId_userId_kind: { messageId, userId, kind } },
+    });
+    return !!row;
+  }
+
+  /**
+   * Sends to each recipient in turn. One recipient's failure (a rejected
+   * address, a throttled email service) doesn't stop the others; the first
+   * error is thrown once everyone has been tried, so the queue retries the
+   * message and the delivery keys skip whoever was already reached.
+   */
+  private async each<T>(items: T[], send: (item: T) => Promise<void>): Promise<void> {
+    const failures: unknown[] = [];
+    for (const item of items) {
+      try {
+        await send(item);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) {
+      throw new AggregateError(failures, `${failures.length} recipients were not reached`);
+    }
   }
 
   private url(path: string) {
@@ -132,6 +176,63 @@ export class Notifier {
       where: { userId_mutedUserId: { userId, mutedUserId: fromUserId } },
     });
     return !!mute;
+  }
+
+  /**
+   * Whether this person may still see this event, and its place, by the event
+   * page's own rule (mayViewEvent, canSeeLocation, canSeeAddress) applied to
+   * their status now. Every notice about an event passes through here before
+   * anything is created or sent, whatever its kind: a block with the host made
+   * since they joined, an event made invite-only, or a spot given up all hold.
+   * Null means nothing goes out at all.
+   *
+   * One exception, `evenAcrossBlock` (cancellations): someone still going, or
+   * with a payment on the event (a commitment, a hold or a charge), is told
+   * across a block, since their plans or money depend on it. Paid spots survive
+   * a block (open-questions.md). They get `page: false`: no place, no calendar
+   * file and no link to the event page, which is a 404 for them.
+   *
+   * `inviteId` (the invited notice): that one invite must still stand, unanswered
+   * and from a sender who could still send it (standingInvite), on any event; on
+   * an invite-link event it is also what opens the event to them.
+   */
+  private async eventAccess(
+    event: EventRow,
+    userId: string,
+    opts: { evenAcrossBlock?: boolean; inviteId?: string } = {},
+  ): Promise<{ place: boolean; page: boolean } | null> {
+    const own = await this.prisma.participation.findUnique({
+      where: { eventId_userId: { eventId: event.id, userId } },
+      select: { status: true, paymentState: true },
+    });
+    const viewer = viewerFor(event, userId, own?.status);
+    const blockedWithHost =
+      viewer.role !== 'host' && (await this.blockedBetween(userId, event.hostUserId));
+    let inviteCheck: Promise<boolean> | undefined;
+    const inviteStands = () =>
+      (inviteCheck ??= standingInvite(this.prisma, event.id, userId, {
+        inviteId: opts.inviteId!,
+      }).then((i) => i !== null));
+    const visible = await mayViewEvent(event, viewer, {
+      blockedWithHost,
+      onList: isOnList(own),
+      paymentHistory: hasPaymentHistory(own),
+      // A notice never carries the invite-link token.
+      hasInviteToken: false,
+      hasOpenInvite: opts.inviteId
+        ? inviteStands
+        : () => hasOpenInvite(this.prisma, event.id, userId),
+    });
+    if (visible && opts.inviteId && !(await inviteStands())) return null;
+    if (visible) {
+      return {
+        place: event.venue ? canSeeLocation(event, viewer) : canSeeAddress(viewer),
+        page: true,
+      };
+    }
+    const committed = !!own && (own.status === 'going' || own.paymentState !== null);
+    if (opts.evenAcrossBlock && blockedWithHost && committed) return { place: false, page: false };
+    return null;
   }
 
   private async wants(userId: string, pref: Pref) {
@@ -179,6 +280,8 @@ export class Notifier {
     extra?: {
       personName?: string;
       personUsername?: string;
+      /** The user id of the person named, for account deletion (B109). */
+      personId?: string;
       when?: '24h' | '2h';
       communitySlug?: string;
       communityName?: string;
@@ -187,23 +290,37 @@ export class Notifier {
     pushOnly?: boolean;
     /** The person this is about, if any: nothing is sent across a block. */
     aboutUserId?: string;
+    /** Cancellations only: see eventAccess. */
+    evenAcrossBlock?: boolean;
+    /** The invited notice: see eventAccess. */
+    inviteId?: string;
   }) {
     const { event } = opts;
     const user = await this.activeRecipient(opts.userId);
     if (!user) return;
     if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
-    await this.once(opts.userId, opts.kind ?? opts.subjectKey, async () => {
-      if (opts.kind) {
-        await this.notifications.create(this.prisma, opts.userId, opts.kind, {
-          eventSlug: event.slug,
+    const access = await this.eventAccess(event, opts.userId, {
+      evenAcrossBlock: opts.evenAcrossBlock,
+      inviteId: opts.inviteId,
+    });
+    if (!access) return;
+    const key = opts.kind ?? opts.subjectKey;
+    const kind = opts.kind;
+    if (kind) {
+      await this.once(opts.userId, key, async () => {
+        await this.notifications.create(this.prisma, opts.userId, kind, {
+          // Without the page, the inbox item opens nothing.
+          ...(access.page && { eventSlug: event.slug }),
           eventTitle: event.title,
           startsAt: event.startsAt.toISOString(),
           ...opts.extra,
         });
-      }
-      if (!(await this.wants(opts.userId, opts.pref))) return;
-      const vars = { title: event.title, ...opts.bodyKeys[0]?.vars };
-      const path = `/e/${event.slug}`;
+      });
+    }
+    if (!(await this.wants(opts.userId, opts.pref))) return;
+    const vars = { title: event.title, ...opts.bodyKeys[0]?.vars };
+    const path = access.page ? `/e/${event.slug}` : '/plans';
+    await this.once(opts.userId, `${key}:push`, async () => {
       // A lock screen can be read by anyone: an event with a sensitive tag gets
       // generic text, with the same path so a tap still opens it (MOB-7).
       await this.push.send(
@@ -216,8 +333,26 @@ export class Notifier {
               path,
             },
       );
-      if (opts.pushOnly) return;
-      const place = await this.placeText(event, opts.withPlace);
+    });
+    if (opts.pushOnly) return;
+    await this.once(opts.userId, `${key}:email`, async () => {
+      if (!access.page) {
+        // The time, and a link to their plans: no place, no calendar file.
+        await this.email.send(
+          plainEmail({
+            to: user.email,
+            subject: t(opts.subjectKey, vars),
+            paragraphs: [
+              ...opts.bodyKeys.map(({ key: k, vars: v }) => t(k, { title: event.title, ...v })),
+              formatWhen(event.startsAt, event.timezone),
+            ],
+            link: { label: t('email.viewPlans'), url: this.url('/plans') },
+            settingsUrl: this.url('/you/settings'),
+          }),
+        );
+        return;
+      }
+      const place = await this.placeText(event, opts.withPlace && access.place);
       await this.email.send(
         eventEmail({
           to: user.email,
@@ -237,10 +372,6 @@ export class Notifier {
         }),
       );
     });
-  }
-
-  private placeVisibleTo(event: EventRow, status: string) {
-    return event.locationReveal === 'public' || status === 'going';
   }
 
   async participationRequested(participationId: string) {
@@ -265,8 +396,12 @@ export class Notifier {
           : []),
       ],
       withPlace: true,
-      // The username too, so account deletion can find this row (B109).
-      extra: { personName: name, personUsername: p.user.profile?.username ?? '' },
+      // The id too, so account deletion can find this row (B109).
+      extra: {
+        personName: name,
+        personUsername: p.user.profile?.username ?? '',
+        personId: p.userId,
+      },
       aboutUserId: p.userId,
     });
   }
@@ -310,11 +445,13 @@ export class Notifier {
   async eventCancelled(eventId: string) {
     const event = await this.loadEvent(eventId);
     if (!event) return;
+    // Everyone who was going or waiting (outbox/messages.ts). Paid waitlists are
+    // closed before this runs, so their rows are already 'cancelled' (B081).
     const people = await this.prisma.participation.findMany({
-      where: { eventId, status: { in: ['going', 'requested'] } },
+      where: { eventId, status: { in: ['going', 'requested', 'waitlisted'] } },
     });
-    for (const p of people) {
-      await this.notify({
+    await this.each(people, (p) =>
+      this.notify({
         userId: p.userId,
         kind: 'event_cancelled',
         pref: 'event_changes',
@@ -331,18 +468,82 @@ export class Notifier {
               ]
             : []),
         ],
-        withPlace: this.placeVisibleTo(event, p.status),
+        withPlace: true,
         attachIcs: p.status === 'going' ? 'cancel' : undefined,
+        // A paid spot can outlive a block; its holder must still hear (eventAccess).
+        evenAcrossBlock: true,
+      }),
+    );
+  }
+
+  /**
+   * A moderator removed the event, with every date of its series (ADR 0056). Its
+   * hosts and guests hear it once, in plain words: the date, not the title or a
+   * link, since the event is hidden from them now.
+   */
+  async eventRemoved(notice: OutboxMessages['notifications.event_removed']) {
+    // Everything comes from the message, fixed at removal: a restore since then
+    // leaves the cancelled dates cancelled, so the people are told regardless.
+    const when = (iso: string) => formatWhen(new Date(iso), notice.timezone);
+    const base = {
+      kind: 'event_cancelled' as const,
+      payload: { eventRemoved: true },
+      link: { path: '/help/guidelines', labelKey: 'email.viewGuidelines' as const },
+    };
+    // One notice per person, all their dates in it. Each person is tried on their
+    // own, and the delivery keys of notifyPlain make a retry skip whoever was
+    // already told, step by step.
+    const people = [
+      ...notice.hosts.map((userId) => ({ userId, host: true as const })),
+      ...notice.guests.map((g) => ({ ...g, host: false as const })),
+    ];
+    await this.each(people, (g) => {
+      if (g.host) {
+        return this.notifyPlain({
+          ...base,
+          userId: g.userId,
+          pref: 'always',
+          subjectKey: 'email.eventRemoved.hostSubject',
+          bodyKey: 'email.eventRemoved.hostBody',
+          vars: { when: when(notice.startsAt) },
+        });
+      }
+      const upcoming = g.upcoming.length > 0;
+      return this.notifyPlain({
+        ...base,
+        userId: g.userId,
+        pref: 'event_changes',
+        subjectKey: 'email.eventRemoved.guestSubject',
+        bodyKey: upcoming ? 'email.eventRemoved.guestBody' : 'email.eventRemoved.guestPastBody',
+        vars: upcoming
+          ? { dates: g.upcoming.map((d) => when(d.startsAt)).join('; ') }
+          : { when: when(g.lastPast ?? notice.startsAt) },
+        // A cancel for each calendar entry, matched by its UID, naming neither the
+        // event nor the place.
+        attachments: g.upcoming
+          .filter((d) => d.calendar)
+          .map((d) => ({
+            filename: 'cancelled.ics',
+            contentType: 'text/calendar; method=CANCEL',
+            content: buildIcs({
+              uid: `${d.eventId}@outpost`,
+              title: t('email.eventRemoved.calendarSummary'),
+              startsAt: new Date(d.startsAt),
+              endsAt: new Date(d.endsAt),
+              sequence: Math.floor(Date.now() / 1000),
+              cancelled: true,
+            }),
+          })),
       });
-    }
+    });
   }
 
   async eventChanged(eventId: string) {
     const event = await this.loadEvent(eventId);
     if (!event) return;
     const going = await this.prisma.participation.findMany({ where: { eventId, status: 'going' } });
-    for (const p of going) {
-      await this.notify({
+    await this.each(going, (p) =>
+      this.notify({
         userId: p.userId,
         kind: 'event_changed',
         pref: 'event_changes',
@@ -351,18 +552,20 @@ export class Notifier {
         bodyKeys: [{ key: 'email.eventChanged.body' }],
         withPlace: true,
         attachIcs: 'publish',
-      });
-    }
+      }),
+    );
   }
 
   async reminder(eventId: string, when: '24h' | '2h') {
     const event = await this.loadEvent(eventId);
     if (!event) return;
     if (!['open', 'confirmed'].includes(event.status)) return;
+    // A delayed or retried message must not say "starts in 2 hours" afterwards.
+    if (event.startsAt.getTime() <= Date.now()) return;
     const going = await this.prisma.participation.findMany({ where: { eventId, status: 'going' } });
     const key = when === '24h' ? 'reminder24h' : 'reminder2h';
-    for (const p of going) {
-      await this.notify({
+    await this.each(going, (p) =>
+      this.notify({
         userId: p.userId,
         kind: 'reminder',
         pref: 'reminders',
@@ -371,8 +574,8 @@ export class Notifier {
         bodyKeys: [{ key: `email.${key}.body` }],
         withPlace: true,
         extra: { when },
-      });
-    }
+      }),
+    );
   }
 
   /** Notifications about people or communities rather than one event. */
@@ -383,16 +586,19 @@ export class Notifier {
     payload: {
       personName?: string;
       personUsername?: string;
+      personId?: string;
       communitySlug?: string;
       communityName?: string;
       eventSlug?: string;
       eventTitle?: string;
+      eventRemoved?: boolean;
     };
     subjectKey: MessageKey;
     bodyKey: MessageKey;
     vars: Record<string, string>;
     link: { path: string; labelKey: MessageKey };
     email?: boolean;
+    attachments?: Email['attachments'];
     /** The person this is about, if any: nothing is sent across a block. */
     aboutUserId?: string;
   }) {
@@ -401,23 +607,28 @@ export class Notifier {
     if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
     await this.once(opts.userId, opts.kind, async () => {
       await this.notifications.create(this.prisma, opts.userId, opts.kind, opts.payload);
-      if (!(await this.wants(opts.userId, opts.pref))) return;
-      await this.push.send(opts.userId, {
+    });
+    if (!(await this.wants(opts.userId, opts.pref))) return;
+    await this.once(opts.userId, `${opts.kind}:push`, () =>
+      this.push.send(opts.userId, {
         title: t(opts.subjectKey, opts.vars),
         body: t(opts.bodyKey, opts.vars),
         path: opts.link.path,
-      });
-      if (opts.email === false) return;
-      await this.email.send(
+      }),
+    );
+    if (opts.email === false) return;
+    await this.once(opts.userId, `${opts.kind}:email`, () =>
+      this.email.send(
         plainEmail({
           to: user.email,
           subject: t(opts.subjectKey, opts.vars),
           paragraphs: [t(opts.bodyKey, opts.vars)],
           link: { label: t(opts.link.labelKey), url: this.url(opts.link.path) },
           settingsUrl: this.url('/you/settings'),
+          attachments: opts.attachments,
         }),
-      );
-    });
+      ),
+    );
   }
 
   private async personName(userId: string) {
@@ -438,35 +649,51 @@ export class Notifier {
     return n > 0;
   }
 
+  /**
+   * Told by an earlier message, not by an earlier try of this one: a retry
+   * after the email failed must still send it (B134).
+   */
+  private async toldBefore(userId: string, kind: NotificationKind, aboutUsername: string) {
+    if (!(await this.alreadyTold(userId, kind, aboutUsername))) return false;
+    return !(await this.deliveredByThisMessage(userId, kind));
+  }
+
   /** "Sam saved you" (a friend request), or "You and Sam are now friends". */
   async personSaved(saverId: string, savedId: string, friends: boolean) {
+    const kind = friends ? 'new_friend' : 'saved_you';
     const saver = await this.personName(saverId);
-    if (await this.alreadyTold(savedId, friends ? 'new_friend' : 'saved_you', saver.username)) {
-      return;
-    }
-    await this.notifyPlain({
-      userId: savedId,
-      kind: friends ? 'new_friend' : 'saved_you',
-      pref: 'social',
-      payload: { personName: saver.name, personUsername: saver.username },
-      subjectKey: friends ? 'email.newFriend.subject' : 'email.savedYou.subject',
-      bodyKey: friends ? 'email.newFriend.body' : 'email.savedYou.body',
-      vars: { name: saver.name },
-      link: { path: `/u/${saver.username}`, labelKey: 'email.viewProfile' },
-      aboutUserId: saverId,
-    });
-    if (
-      friends &&
-      (await this.activeRecipient(saverId)) &&
-      !(await this.blockedBetween(saverId, savedId)) &&
-      (await this.firstDelivery(saverId, 'new_friend'))
-    ) {
+    // The two people are told independently: a failure telling one (an email
+    // error, say) neither stops nor repeats telling the other.
+    await this.each([savedId, saverId], async (userId) => {
+      if (userId === savedId) {
+        if (await this.toldBefore(savedId, kind, saver.username)) return;
+        await this.notifyPlain({
+          userId: savedId,
+          kind,
+          pref: 'social',
+          payload: { personName: saver.name, personUsername: saver.username, personId: saverId },
+          subjectKey: friends ? 'email.newFriend.subject' : 'email.savedYou.subject',
+          bodyKey: friends ? 'email.newFriend.body' : 'email.savedYou.body',
+          vars: { name: saver.name },
+          link: { path: `/u/${saver.username}`, labelKey: 'email.viewProfile' },
+          aboutUserId: saverId,
+        });
+        return;
+      }
+      if (!friends) return;
       const saved = await this.personName(savedId);
-      await this.notifications.create(this.prisma, saverId, 'new_friend', {
-        personName: saved.name,
-        personUsername: saved.username,
+      if (await this.toldBefore(saverId, 'new_friend', saved.username)) return;
+      if (!(await this.activeRecipient(saverId)) || (await this.blockedBetween(saverId, savedId))) {
+        return;
+      }
+      await this.once(saverId, 'new_friend', async () => {
+        await this.notifications.create(this.prisma, saverId, 'new_friend', {
+          personName: saved.name,
+          personUsername: saved.username,
+          personId: savedId,
+        });
       });
-    }
+    });
   }
 
   async invited(inviteId: string) {
@@ -486,8 +713,13 @@ export class Notifier {
       subjectKey: 'email.invited.subject',
       bodyKeys: [{ key: 'email.invited.body', vars: { name: from.name } }],
       withPlace: event.locationReveal === 'public',
-      extra: { personName: from.name, personUsername: from.username },
+      extra: {
+        personName: from.name,
+        personUsername: from.username,
+        personId: invite.fromUserId,
+      },
       aboutUserId: invite.fromUserId,
+      inviteId: invite.id,
     });
   }
 
@@ -508,8 +740,8 @@ export class Notifier {
     const members = await this.prisma.communityMember.findMany({
       where: { communityId: community.id, status: 'active', userId: { not: event.hostUserId } },
     });
-    for (const m of members) {
-      await this.notify({
+    await this.each(members, (m) =>
+      this.notify({
         userId: m.userId,
         kind: 'community_event',
         pref: 'community_events',
@@ -521,8 +753,8 @@ export class Notifier {
         pushOnly: true,
         // Members who blocked the host, or whom the host blocked, don't hear about it.
         aboutUserId: event.hostUserId,
-      });
-    }
+      }),
+    );
   }
 
   async communityRequested(communityId: string, userId: string) {
@@ -532,14 +764,15 @@ export class Notifier {
     const hosts = await this.prisma.communityMember.findMany({
       where: { communityId, status: 'active', role: { in: ['owner', 'host'] } },
     });
-    for (const h of hosts) {
-      await this.notifyPlain({
+    await this.each(hosts, (h) =>
+      this.notifyPlain({
         userId: h.userId,
         kind: 'community_request',
         pref: 'join_requests',
         payload: {
           personName: who.name,
           personUsername: who.username,
+          personId: userId,
           communitySlug: community.slug,
           communityName: community.name,
         },
@@ -548,8 +781,8 @@ export class Notifier {
         vars: { name: who.name, community: community.name },
         link: { path: `/c/${community.slug}/members`, labelKey: 'email.viewCommunity' },
         aboutUserId: userId,
-      });
-    }
+      }),
+    );
   }
 
   async communityApproved(communityId: string, userId: string) {
@@ -574,8 +807,8 @@ export class Notifier {
     const attendees = await this.prisma.participation.findMany({
       where: { eventId, status: 'attended' },
     });
-    for (const a of attendees) {
-      await this.notify({
+    await this.each(attendees, (a) =>
+      this.notify({
         userId: a.userId,
         kind: 'after_event',
         pref: 'after_event',
@@ -584,8 +817,8 @@ export class Notifier {
         bodyKeys: [{ key: 'email.afterEvent.body' }],
         withPlace: false,
         pushOnly: true,
-      });
-    }
+      }),
+    );
   }
 
   async warning(userId: string) {

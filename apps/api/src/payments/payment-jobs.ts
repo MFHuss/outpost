@@ -16,6 +16,9 @@ export type PaymentJobKind =
   | 'pay_hold_fix'
   | 'pay_action_timeout'
   | 'pay_place_retry'
+  | 'pay_place_recheck'
+  | 'pay_cancel_retry'
+  | 'pay_after_event'
   | 'pay_offer_expiry'
   | 'pay_refill_settle'
   | 'pay_payout_early'
@@ -25,9 +28,15 @@ export type PaymentJobKind =
 
 export interface PaymentJobPayload {
   participationId?: string;
-  /** `pay_action_timeout`, `pay_place_retry`: the payment waiting for its step, or its answer. */
+  /**
+   * `pay_action_timeout`, `pay_place_retry`, `pay_place_recheck`, `pay_cancel_retry`:
+   * the payment waiting for its step, its answer, its second lookup or its cancel.
+   */
   paymentId?: string;
-  /** `pay_action_timeout`: which look this is, so each has its own key at the provider. */
+  /**
+   * `pay_action_timeout`, `pay_cancel_retry`: which look this is, so each has its
+   * own key at the provider.
+   */
   attempt?: number;
   /** Reconciliation window. */
   windowStart?: string;
@@ -77,6 +86,11 @@ export class PaymentJobs {
     return job;
   }
 
+  /** A job by name, whatever its state. */
+  find(tx: Tx, kind: PaymentJobKind, name: string) {
+    return tx.scheduledJob.findUnique({ where: { scheduleName: `${kind}-${name}` } });
+  }
+
   async cancel(tx: Tx, kind: PaymentJobKind, name: string) {
     const job = await tx.scheduledJob.findUnique({ where: { scheduleName: `${kind}-${name}` } });
     if (!job || job.status !== 'scheduled') return;
@@ -101,6 +115,7 @@ export class PaymentJobs {
     for (const kind of [
       'pay_hold_window',
       'pay_go_no_go',
+      'pay_after_event',
       'pay_refill_settle',
       'pay_payout_early',
     ] as const) {

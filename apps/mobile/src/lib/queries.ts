@@ -42,8 +42,8 @@ export function useTags() {
 }
 
 /** Explore is a page at a time with "Show more", never an endless scroll (vision.md). */
-export function useExplore(filters: ExploreFilters) {
-  const query = exploreQuery(filters);
+export function useExplore(filters: ExploreFilters, now: Date) {
+  const query = exploreQuery(filters, now);
   return useInfiniteQuery({
     queryKey: keys.explore(query),
     initialPageParam: undefined as string | undefined,
@@ -145,15 +145,27 @@ export function useSetEmailPref() {
   });
 }
 
+/**
+ * After anything that changes an event or someone's place at it (join, leave, a paid
+ * commit, a cancel, a publish): every list that shows events. Home and Plans are tabs
+ * that stay mounted, so they only change if invalidated here.
+ */
+export function refreshEventChanged(qc: ReturnType<typeof useQueryClient>, slug?: string) {
+  return Promise.all(
+    [
+      slug ? keys.event(slug) : ['event'],
+      keys.plans,
+      ['explore'],
+      socialKeys.home,
+      keys.unread,
+    ].map((queryKey) => qc.invalidateQueries({ queryKey })),
+  );
+}
+
 /** After joining or leaving: the event, plans and home all change. */
 export function useParticipation(eventId: string, slug: string) {
   const qc = useQueryClient();
-  const refresh = () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: keys.event(slug) }),
-      qc.invalidateQueries({ queryKey: keys.plans }),
-      qc.invalidateQueries({ queryKey: ['explore'] }),
-    ]);
+  const refresh = () => refreshEventChanged(qc, slug);
   const join = useMutation({
     mutationFn: (body: { note?: string; invite?: string }) =>
       unwrap(
@@ -204,6 +216,9 @@ export function refreshSocial(qc: ReturnType<typeof useQueryClient>) {
       ['at-event'],
       keys.plans,
       keys.me,
+      // A block hides that person's events and their place in who's going.
+      ['explore'],
+      ['event'],
     ].map((queryKey) => qc.invalidateQueries({ queryKey })),
   );
 }
@@ -275,8 +290,9 @@ export function useMyCommunities() {
   });
 }
 
-export function useCommunity(slug: string) {
+export function useCommunity(slug: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: socialKeys.community(slug),
     queryFn: () => unwrap(api.GET('/v1/communities/{slug}', { params: { path: { slug } } })),
     retry: (count, error) =>

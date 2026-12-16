@@ -1,9 +1,10 @@
 import * as Location from 'expo-location';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MagnifyingGlass, NavigationArrow } from 'phosphor-react-native';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,7 +20,9 @@ import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import {
   isFiltered,
+  nowOnResume,
   NO_FILTERS,
+  sameExploreQuery,
   roundCoordinate,
   WHEN_OPTIONS,
   type ExploreFilters,
@@ -37,6 +40,7 @@ const WHEN_LABEL: Record<When, () => string> = {
 
 /** Screens 3.1 to 3.4. A page at a time, soonest first; no endless feed. */
 export default function Explore() {
+  const router = useRouter();
   const params = useLocalSearchParams<{ tag?: string }>();
   const [filters, setFilters] = useState<ExploreFilters>({
     ...NO_FILTERS,
@@ -53,7 +57,32 @@ export default function Explore() {
     if (params.tag) setFilters((f) => ({ ...f, tag: params.tag ?? null }));
   }
 
-  const page = useExplore(filters);
+  // The moment the date range starts from, fixed while the filters stay the same, so
+  // "Show more" and other re-renders keep the same query (and its loaded pages). A new
+  // filter or a pull to refresh moves it on.
+  const [now, setNow] = useState(() => new Date());
+  const [nowFor, setNowFor] = useState(filters);
+  if (nowFor !== filters) {
+    setNowFor(filters);
+    setNow(new Date());
+  }
+
+  // Coming back to the foreground moves the range on if the query would differ (a new
+  // day under "Today"); otherwise the same moment stays, so "Show more" keeps its pages.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setNow((prev) => nowOnResume(prev));
+    });
+    return () => sub.remove();
+  }, []);
+
+  const page = useExplore(filters, now);
+  function refresh() {
+    const next = new Date();
+    // A new range is a new query, which loads by itself; the same range needs a refetch.
+    if (sameExploreQuery(filters, now, next)) void page.refetch();
+    else setNow(next);
+  }
   const tags = useTags();
   const clusters = (tags.data ?? []).filter(
     (tag) => tag.category === 'activity' && !tag.parentSlug,
@@ -64,7 +93,12 @@ export default function Explore() {
   const activeTag = (tags.data ?? []).find((tag) => tag.slug === filters.tag);
   const items = page.data?.pages.flatMap((p) => p.items) ?? [];
   const filtered = isFiltered(filters);
-  const update = (change: Partial<ExploreFilters>) => setFilters((f) => ({ ...f, ...change }));
+  const update = (change: Partial<ExploreFilters>) => {
+    // Once the tag is changed here, forget the ?tag= that brought it, so tapping the
+    // same tag on an event page again applies it again.
+    if ('tag' in change && params.tag) router.setParams({ tag: undefined });
+    setFilters((f) => ({ ...f, ...change }));
+  };
 
   /** Location is asked for only on this tap, and rounded to about 1 km. */
   async function toggleNearMe() {
@@ -97,7 +131,7 @@ export default function Explore() {
   }
 
   return (
-    <Screen edges={[]} refreshing={page.isRefetching} onRefresh={() => void page.refetch()}>
+    <Screen edges={[]} refreshing={page.isRefetching} onRefresh={refresh}>
       <Text variant="title">{activeTag?.label ?? t('explore.title')}</Text>
 
       <View style={styles.search} accessibilityRole="search">
@@ -185,6 +219,7 @@ export default function Explore() {
               label={t('explore.clear')}
               onPress={() => {
                 setDraft('');
+                if (params.tag) router.setParams({ tag: undefined });
                 setFilters(NO_FILTERS);
               }}
             />

@@ -123,7 +123,8 @@ export function JoinPanel(props: JoinPanelProps) {
   if (props.full) {
     return (
       <Button size="lg" isDisabled block>
-        {t('event.full')}
+        {/* Free events have no waitlist; only paid ones do. */}
+        {t('event.fullFree')}
       </Button>
     );
   }

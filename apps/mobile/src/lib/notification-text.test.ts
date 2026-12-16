@@ -36,6 +36,17 @@ describe('notificationText', () => {
       'Pottery night',
     );
   });
+
+  it('never names a removed event, whatever the kind (ADR 0056)', () => {
+    const removed = { eventSlug: undefined, eventTitle: undefined, eventRemoved: true };
+    for (const kind of ['event_cancelled', 'join_request', 'after_event'] as const) {
+      expect(notificationText(n(kind, removed))).not.toContain('Pottery');
+      expect(notificationText(n(kind, removed))).toBe(
+        notificationText(n('event_cancelled', removed)),
+      );
+      expect(notificationPath(n(kind, removed))).toBeNull();
+    }
+  });
 });
 
 describe('pathFromPushData', () => {

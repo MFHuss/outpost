@@ -48,6 +48,8 @@ class NotificationPayloadDto {
   @ApiPropertyOptional({ format: 'date-time' }) startsAt?: string;
   @ApiPropertyOptional() personName?: string;
   @ApiPropertyOptional({ enum: ['24h', '2h'] }) when?: '24h' | '2h';
+  /** The event was removed by Outpost (ADR 0056); the row has no title or link. */
+  @ApiPropertyOptional() eventRemoved?: boolean;
 }
 
 class NotificationDto {

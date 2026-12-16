@@ -54,9 +54,31 @@ export async function proxy(request: NextRequest) {
     return secured(NextResponse.next({ request: { headers } }));
   };
 
-  if (!needsSession(request.nextUrl.pathname)) return carryOn();
+  // A response that sets or clears session cookies must never be stored by a
+  // shared cache, or one person's tokens could be handed to another.
+  const noStore = (response: NextResponse) => {
+    response.headers.set('cache-control', 'private, no-store');
+    return response;
+  };
 
   const names = cookieNames(appUrl);
+  // Public pages and route handlers also keep a signed-in person's token fresh,
+  // or an event link opened after an hour shows them as a visitor (or a 404 for
+  // a link-only event they're going to). They never redirect. Visitors with no
+  // refresh token pass straight through, and so does /auth/*, which sets and
+  // clears the session itself (a refresh there could undo a sign-out).
+  const path = request.nextUrl.pathname;
+  const signedInArea = needsSession(path);
+  // The app-link file and the share image are public and cacheable; they never
+  // need a person's session, so they never refresh one.
+  const sessionFree =
+    path.startsWith('/auth/') ||
+    path.startsWith('/.well-known/') ||
+    /\/opengraph-image(-[^/]*)?\/?$/.test(path);
+  if (!signedInArea && (!request.cookies.has(names.refreshToken) || sessionFree)) {
+    return carryOn();
+  }
+
   const apiTokenUse = process.env.API_TOKEN_USE;
   const idToken = request.cookies.get(names.idToken)?.value;
   const remaining = idToken ? secondsUntilExpiry(idToken) : 0;
@@ -79,11 +101,14 @@ export async function proxy(request: NextRequest) {
           : null;
       const locked = NextResponse.redirect(new URL(signInAgainPath(tab), request.url), 303);
       locked.cookies.set(expiredCookie(names.staffSeen, appUrl));
-      return secured(locked);
+      return noStore(secured(locked));
     }
     const open = response();
     // Prefetches are not use: a tab left open must still go idle.
-    if (!isPrefetchRequest(request.headers)) open.cookies.set(staffSeenCookie(appUrl));
+    if (!isPrefetchRequest(request.headers)) {
+      open.cookies.set(staffSeenCookie(appUrl));
+      noStore(open);
+    }
     return open;
   };
 
@@ -105,15 +130,27 @@ export async function proxy(request: NextRequest) {
       // Kept even when the console is locked: the session itself is fine.
       const response = admit(tokens.id_token, carryOn);
       for (const cookie of fresh) response.cookies.set(cookie);
-      return response;
+      return noStore(response);
     } catch (error) {
-      // 4xx: the refresh token is expired or revoked. Anything else may pass.
-      refreshRefused = error instanceof TokenEndpointError && error.status < 500;
+      // 4xx: the refresh token is expired or revoked. A 429 is Cognito asking us
+      // to slow down, so it is treated like a server error: keep the session.
+      refreshRefused =
+        error instanceof TokenEndpointError && error.status < 500 && error.status !== 429;
     }
   }
 
   // Not refreshed, but the token we have still works for this request.
   if (remaining > 0 && !refreshRefused) return admit(idToken, carryOn);
+
+  if (!signedInArea) {
+    // Carry on as a visitor. A refused refresh token ends the session here too.
+    if (!refreshRefused) return carryOn();
+    const dead = expiredSessionCookies(appUrl);
+    for (const cookie of dead) request.cookies.delete(cookie.name);
+    const response = carryOn();
+    for (const cookie of dead) response.cookies.set(cookie);
+    return noStore(response);
+  }
 
   // The session is over. Clear it, or the welcome page would send them back here.
   const response = NextResponse.redirect(new URL('/', request.url), 303);
@@ -122,7 +159,7 @@ export async function proxy(request: NextRequest) {
     : // Keep the refresh token: Cognito may only have been unreachable.
       [names.idToken, names.accessToken].map((name) => expiredCookie(name, appUrl));
   for (const cookie of dead) response.cookies.set(cookie);
-  return secured(response);
+  return noStore(secured(response));
 }
 
 export const config = {

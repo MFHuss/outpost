@@ -157,15 +157,24 @@ export function GoQuietly({
   visibility: 'friends' | 'quiet' | 'public';
 }) {
   const [quiet, setQuiet] = useState(visibility === 'quiet');
+  const [error, setError] = useState<string>();
   const [, start] = useTransition();
+  // Turning it off goes back to what it was, not always to friends.
+  const loud = visibility === 'quiet' ? 'friends' : visibility;
   return (
     <div className="flex flex-col gap-1">
       <Switch
         isSelected={quiet}
         onChange={(on) =>
           start(async () => {
+            setError(undefined);
             setQuiet(on);
-            await setAttendanceVisibility(eventId, slug, on ? 'quiet' : 'friends');
+            const res = await setAttendanceVisibility(eventId, slug, on ? 'quiet' : loud);
+            if (res.error) {
+              // Never show a setting that wasn't saved.
+              setQuiet(!on);
+              setError(tDynamic(res.error));
+            }
           })
         }
         className="group flex min-h-11 cursor-pointer items-center justify-between gap-4 text-base text-text"
@@ -179,6 +188,11 @@ export function GoQuietly({
         </span>
       </Switch>
       <p className="text-sm text-text-muted">{t('event.goQuietlyHelp')}</p>
+      {error && (
+        <p role="alert" className="text-sm font-medium text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

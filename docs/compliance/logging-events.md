@@ -22,7 +22,7 @@ A security event has a top-level `event` field, so a CloudWatch metric filter ca
 | `authz.reauth_required` | warn | A staff member's sign-in is too old for the route: older than 12 hours for any staff route, or 10 minutes for a destructive one (`RolesGuard`, [ADR 0054](../adr/0054-staff-session-limits-and-recent-sign-in.md)) | `userId`, `route` |
 | `role.granted` | info | An operator grants a role with the `grant-role` command | `userId`, `role`, `via` |
 | `role.revoked` | info | An operator revokes a role with the `grant-role` command | `userId`, `role`, `via` |
-| `throttle.limited` | warn | The rate limiter refuses a request (429) | `userId` (when signed in), `route` |
+| `throttle.limited` | warn | The rate limiter refuses a request (429), including a refused token from an address that has sent more than 30 in a minute (SOC-APP-25; that request writes no `auth.token_invalid`) | `userId` (when signed in), `route`, `reason: refused_token` for the refused-token limit |
 | `account.deleted` | info | A person's deletion has committed | `userId` |
 | `event.chat_link_changed` | info | A host or co-host sets, changes or clears an event's group chat link (ADR 0047), on create, edit or `PUT /v1/events/:id/chat-link` | `userId`, `eventId`, `change` (`set`, `changed`, `cleared`), `linkType`, `linkHost`. Never the link: it is an invite |
 | `vendor.booking_answered` | info | A venue answers or withdraws through its emailed link ([ADR 0049](../adr/0049-venue-booking-requests.md)). Only an answer that changed the booking is logged | `vendorId`, `bookingId`, `via` (`link`), `change` (`withdrawn`, on a withdrawal) |

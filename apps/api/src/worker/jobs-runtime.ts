@@ -14,7 +14,6 @@ import type { JobKind } from '../platform/jobs.js';
 import { isPaymentJob } from '../payments/payment-jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isVendorJob } from '../vendors/vendor-jobs.js';
-import { Notifier } from './notifier.js';
 
 // ---------------------------------------------------------------------------
 // Running a due job
@@ -26,7 +25,6 @@ export class JobRunner {
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
-    private readonly notifier: Notifier,
   ) {}
 
   async run(jobId: string, now = new Date()): Promise<'done' | 'skipped'> {
@@ -78,22 +76,32 @@ export class JobRunner {
           }
         }
       }
+      // The notices are messages of their own, committed with the job: the
+      // notifications queue retries a failed send for whoever wasn't reached,
+      // and the delivery keys skip whoever was (B031, B080).
+      if (j.eventId && (j.kind === 'reminder_24h' || j.kind === 'reminder_2h')) {
+        await this.outbox.add(
+          tx,
+          'notifications.reminder',
+          { type: 'event', id: j.eventId },
+          { eventId: j.eventId, when: j.kind === 'reminder_24h' ? '24h' : '2h' },
+        );
+      }
+      if (j.eventId && j.kind === 'event_complete') {
+        await this.outbox.add(
+          tx,
+          'notifications.after_event',
+          { type: 'event', id: j.eventId },
+          { eventId: j.eventId },
+        );
+      }
       await tx.scheduledJob.update({
         where: { id: j.id },
         data: { status: 'done', attempts: { increment: 1 } },
       });
       return j;
     });
-    if (!job) return 'skipped';
-
-    // Emails go out after the commit. A crash here loses a reminder, never doubles a state change.
-    if (job.eventId && (job.kind === 'reminder_24h' || job.kind === 'reminder_2h')) {
-      await this.notifier.reminder(job.eventId, job.kind === 'reminder_24h' ? '24h' : '2h');
-    }
-    if (job.eventId && job.kind === 'event_complete') {
-      await this.notifier.afterEvent(job.eventId);
-    }
-    return 'done';
+    return job ? 'done' : 'skipped';
   }
 }
 

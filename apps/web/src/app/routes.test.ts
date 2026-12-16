@@ -77,6 +77,24 @@ describe('sign-in and callback', () => {
     expect(a.cookie).toMatchObject({ path: '/auth/callback', secure: true, httpOnly: true });
   });
 
+  it('remembers ?next, and forgets an old one when there is none', async () => {
+    const { GET } = await import('./auth/sign-in/route');
+    const withNext = GET(new NextRequest(`${APP}/auth/sign-in?next=/e/thursday-pickleball`));
+    expect(withNext.cookies.get('__Host-op_next')?.value).toBe('/e/thursday-pickleball');
+    const without = GET(new NextRequest(`${APP}/auth/sign-in`));
+    expect(without.cookies.get('__Host-op_next')).toMatchObject({ value: '', maxAge: 0 });
+  });
+
+  it('sends a set-up person to where they started, once', async () => {
+    const { GET } = await import('./auth/next/route');
+    jar.values.set('__Host-op_next', '/e/thursday-pickleball');
+    const first = await GET();
+    expect(first.headers.get('location')).toBe(`${APP}/e/thursday-pickleball`);
+    expect(first.cookies.get('__Host-op_next')).toMatchObject({ value: '', maxAge: 0 });
+    jar.values.clear();
+    expect((await GET()).headers.get('location')).toBe(`${APP}/home`);
+  });
+
   it('starts a session when the ID token carries our nonce', async () => {
     const { state, nonce, cookie } = await startSignIn();
     const idToken = signedIdToken({ nonce });
@@ -148,7 +166,50 @@ describe('sign-out', () => {
       ['__Host-op_at', 0, true],
       ['__Host-op_rt', 0, true],
       ['__Host-op_staff_seen', 0, true],
+      ['__Host-op_next', 0, true],
     ]);
+  });
+
+  it('forgets where the last person was headed', async () => {
+    const cleared = (await signOut(APP)).headers.getSetCookie().join('\n');
+    expect(cleared).toMatch(/__Host-op_next=;[^\n]*Max-Age=0/i);
+  });
+});
+
+describe('sign-in method conflict', () => {
+  const location = async () => {
+    const { GET } = await import('./auth/conflict/route');
+    try {
+      await GET();
+    } catch (e) {
+      // next/navigation's redirect() throws; the digest carries the target.
+      return String((e as { digest?: string }).digest).split(';')[2];
+    }
+    throw new Error('expected a redirect');
+  };
+
+  it('ends the unusable session before showing the reason', async () => {
+    jar.values.set('__Host-op_id', 'id');
+    jar.values.set('__Host-op_rt', 'rt');
+    respond = () =>
+      new Response(JSON.stringify({ code: 'email_in_use_other_method' }), {
+        status: 409,
+        headers: { 'content-type': 'application/json' },
+      });
+    expect(await location()).toBe('/?signIn=conflict');
+    expect(calls.map((c) => c.url)).toContain(`${AUTH}/oauth2/revoke`);
+    expect(jar.written.find((c) => c.name === '__Host-op_id')?.maxAge).toBe(0);
+  });
+
+  it('leaves a working session alone', async () => {
+    jar.values.set('__Host-op_rt', 'rt');
+    respond = () =>
+      new Response(JSON.stringify({ status: 'active' }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    expect(await location()).toBe('/onboarding');
+    expect(jar.written).toHaveLength(0);
+    expect(calls.map((c) => c.url)).not.toContain(`${AUTH}/oauth2/revoke`);
   });
 });
 

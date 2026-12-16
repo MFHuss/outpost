@@ -54,6 +54,8 @@ export class EventViews {
             userId: { in: [...friends] },
             status: { in: ['going', 'attended'] },
             attendanceVisibility: { in: ['friends', 'public'] },
+            // As in going(): suspended and deleted accounts are not named (API-13).
+            user: { status: 'active' },
           },
           include: { user: { select: personSelect } },
           orderBy: { committedAt: 'asc' },

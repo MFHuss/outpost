@@ -1,0 +1,48 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const get = vi.fn();
+vi.mock('@/lib/api', () => ({ serverApi: async () => ({ GET: get }) }));
+vi.mock('./mark-all-read', () => ({ MarkAllRead: () => <button>Mark all read</button> }));
+
+const { default: NotificationsPage } = await import('./page');
+
+const row = (id: string, read: boolean) => ({
+  id,
+  kind: 'new_friend',
+  read,
+  createdAt: '2027-01-14T02:00:00.000Z',
+  payload: { personName: 'Priya', personUsername: 'priya' },
+});
+
+function answer(page: { items: unknown[]; nextBefore?: string | null }, unread: number) {
+  get.mockImplementation(async (path: string) =>
+    path === '/v1/notifications/unread-count' ? { data: { count: unread } } : { data: page },
+  );
+}
+
+const html = async (before?: string) =>
+  renderToStaticMarkup(await NotificationsPage({ searchParams: Promise.resolve({ before }) }));
+
+beforeEach(() => get.mockReset());
+
+describe('NotificationsPage', () => {
+  it('links to older notifications and asks for them by cursor', async () => {
+    answer({ items: [row('n1', true)], nextBefore: 'c30' }, 0);
+    expect(await html()).toContain('href="/notifications?before=c30"');
+    await html('c30');
+    expect(get).toHaveBeenCalledWith('/v1/notifications', { params: { query: { before: 'c30' } } });
+  });
+
+  it('offers Mark all read when the unread ones are on an older page', async () => {
+    answer({ items: [row('n1', true)], nextBefore: 'c30' }, 2);
+    expect(await html()).toContain('Mark all read');
+  });
+
+  it('shows no older link on the last page', async () => {
+    answer({ items: [row('n1', true)], nextBefore: null }, 0);
+    const page = await html();
+    expect(page).not.toContain('before=');
+    expect(page).not.toContain('Mark all read');
+  });
+});

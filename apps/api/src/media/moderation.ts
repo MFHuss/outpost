@@ -126,7 +126,13 @@ export class MediaModeration {
 
   async moderate(mediaId: string): Promise<void> {
     const media = await this.prisma.media.findUnique({ where: { id: mediaId } });
-    if (!media || media.moderationStatus !== 'pending') return;
+    if (!media) return;
+    // A retry after the public copy of a rejected photo failed to go (below).
+    if (media.moderationStatus === 'rejected') {
+      await this.storage.deletePublic(media.id, media.mime);
+      return this.storage.discardUpload(media.id);
+    }
+    if (media.moderationStatus !== 'pending') return;
 
     const upload = await this.storage.readUpload(media.id);
     if (!upload) return this.reject(media.id, 'upload_missing');
@@ -164,6 +170,12 @@ export class MediaModeration {
       if (now?.moderationStatus !== 'approved') {
         await this.storage.deletePublic(media.id, media.mime);
       }
+    }
+    if (!verdict.approved) {
+      // An earlier run may have published it and failed before saving its verdict:
+      // a photo turned down now must not stay public (B135). If this fails, the
+      // retry finds the row rejected and tries again.
+      await this.storage.deletePublic(media.id, media.mime);
     }
     await this.storage.discardUpload(media.id);
   }

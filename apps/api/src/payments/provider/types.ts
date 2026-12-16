@@ -174,6 +174,16 @@ export interface PaymentProvider {
   // Holds, charges, capture and release ---------------------------------------
   createPayment(request: PaymentRequest, idempotencyKey: string): Promise<PaymentIntentResult>;
   retrievePayment(id: string): Promise<PaymentIntentResult>;
+  /**
+   * The payment made for one of our payment rows (`metadata.payment_id`), or
+   * null when no call for it reached the provider. Settles a row whose answer
+   * was lost without placing it again. `since` is when the row was written.
+   */
+  findPayment(
+    customerId: string,
+    paymentId: string,
+    since: Date,
+  ): Promise<PaymentIntentResult | null>;
   capturePayment(id: string, idempotencyKey: string): Promise<PaymentIntentResult>;
   cancelPayment(id: string, idempotencyKey: string): Promise<PaymentIntentResult>;
   refundPayment(

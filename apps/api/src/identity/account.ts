@@ -12,6 +12,7 @@ import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
+import { personRemovalTx } from '../payments/settle-tx.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -121,6 +122,7 @@ export class AccountService {
 
   async delete(user: User, identity: VerifiedIdentity): Promise<void> {
     const now = new Date();
+    const limits = await personRemovalTx(this.prisma, user.id);
     await this.prisma.$transaction(async (tx) => {
       // Every draft, and every live event that hasn't ended yet, in progress included (T07).
       const candidates = await tx.event.findMany({
@@ -302,12 +304,20 @@ export class AccountService {
       await tx.userSettings.deleteMany({ where: { userId: user.id } });
       await tx.notification.deleteMany({ where: { userId: user.id } });
       // Other people's inbox rows that name the person ("Sam saved you") go too:
-      // they would keep showing the name after the profile is gone (B109).
+      // they would keep showing the name after the profile is gone (B109). Rows
+      // carry the person's id since 2026-12-16, which survives a username change.
+      // Older rows, with no id, are matched by the current username: one written
+      // under a previous username stays. A row with an id is matched only by it,
+      // so it never goes because someone else later took that username.
       const profile = await tx.profile.findUnique({ where: { userId: user.id } });
+      await tx.notification.deleteMany({
+        where: { payload: { path: ['personId'], equals: user.id } },
+      });
       if (profile) {
-        await tx.notification.deleteMany({
-          where: { payload: { path: ['personUsername'], equals: profile.username } },
-        });
+        await tx.$executeRaw`
+          DELETE FROM notifications
+          WHERE payload->>'personUsername' = ${profile.username}
+            AND payload->>'personId' IS NULL`;
       }
       await tx.notificationDelivery.deleteMany({ where: { userId: user.id } });
       await tx.userRole.deleteMany({ where: { userId: user.id } });
@@ -337,7 +347,7 @@ export class AccountService {
       await tx.auditLogEntry.create({
         data: { actorId: user.id, action: 'user.deleted', subjectType: 'user', subjectId: user.id },
       });
-    });
+    }, limits);
     // After the commit: a rolled-back deletion must not be counted.
     this.securityEvents.emit(SECURITY_EVENTS.accountDeleted, { userId: user.id });
   }
