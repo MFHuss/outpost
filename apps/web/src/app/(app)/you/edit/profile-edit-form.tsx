@@ -1,11 +1,11 @@
 'use client';
 
 import { useActionState, useState } from 'react';
-import { FieldError, Form, Input, Label, Text, TextArea, TextField } from 'react-aria-components';
+import { FieldError, Input, Label, Text, TextArea, TextField } from 'react-aria-components';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
+import { ActionForm, ActionFormError } from '@/components/action-form';
 import { Button } from '@/components/button';
-import { FormError } from '@/components/fields';
 import { InterestsPicker, NeighbourhoodField, NewToCityField } from '@/components/profile-fields';
 import { saveProfile } from '../actions';
 
@@ -38,13 +38,17 @@ export function ProfileEditForm({
   };
 
   return (
-    <Form action={action} validationBehavior="aria" className="flex flex-col gap-6">
+    <ActionForm
+      action={action}
+      state={state}
+      validationBehavior="aria"
+      className="flex flex-col gap-6"
+    >
       <input type="hidden" name="neighbourhood" value={v.neighbourhood} />
       {v.newToCity && <input type="hidden" name="newToCity" value="on" />}
       {v.tagIds.map((id) => (
         <input key={id} type="hidden" name="tagIds" value={id} />
       ))}
-      <FormError message={state.error && tDynamic(state.error)} />
 
       <TextField
         name="displayName"
@@ -101,9 +105,10 @@ export function ProfileEditForm({
         <InterestsPicker tags={tags} selected={v.tagIds} onChange={(x) => set('tagIds', x)} />
       </section>
 
+      <ActionFormError state={state} />
       <Button type="submit" size="lg" isDisabled={pending} className="self-start">
         {t('you.save')}
       </Button>
-    </Form>
+    </ActionForm>
   );
 }

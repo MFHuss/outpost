@@ -6,7 +6,6 @@ import {
   DateInput,
   DateSegment,
   FieldError,
-  Form,
   Input,
   Label,
   NumberField,
@@ -27,7 +26,7 @@ import { t, tDynamic } from '@outpost/i18n';
 import { EVENT_TAGS_MAX } from '@outpost/validation';
 import { Button } from '@/components/button';
 import { ClientOnly } from '@/components/client-only';
-import { FormError } from '@/components/fields';
+import { ActionForm, ActionFormError } from '@/components/action-form';
 import { PhotoUpload, type PhotoValue } from '@/components/photo-upload';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
 import { money } from '@/lib/money';
@@ -372,7 +371,7 @@ export function EventForm({
     err('tagIds') ?? (v.tagIds.length > EVENT_TAGS_MAX ? t('errors.event.tooManyTags') : undefined);
 
   return (
-    <Form validationBehavior="aria" className="flex flex-col gap-6">
+    <ActionForm state={state} validationBehavior="aria" className="flex flex-col gap-6">
       {/* Controlled values reach the server actions through these. */}
       {v.tagIds.map((id) => (
         <input key={id} type="hidden" name="tagIds" value={id} />
@@ -405,10 +404,6 @@ export function EventForm({
           <input type="hidden" name="goNoGoHoursBefore" value={v.goNoGoHoursBefore} />
         </>
       )}
-
-      <FormError
-        message={(state.error && tDynamic(state.error)) || (initialError && tDynamic(initialError))}
-      />
 
       <Section title={t('create.basics')}>
         <TextField
@@ -449,7 +444,7 @@ export function EventForm({
         />
         {err('coverMediaId') && <p className={errorText}>{err('coverMediaId')}</p>}
 
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4" data-invalid={tagError ? true : undefined}>
           <p className={label}>{t('create.tagsLabel')}</p>
           <p className={`${help} -mt-3`}>{t('create.tagsHelp')}</p>
           <TagFields tags={tags} selected={v.tagIds} onChange={(ids) => set('tagIds', ids)} />
@@ -519,6 +514,7 @@ export function EventForm({
           <RadioGroup
             value={v.repeat}
             onChange={(x) => set('repeat', x as EventFormValues['repeat'])}
+            isInvalid={!!err('repeat')}
             className="flex flex-col gap-2"
           >
             <Label className={label}>{t('create.repeatLabel')}</Label>
@@ -532,6 +528,7 @@ export function EventForm({
                 {t('create.repeatHelp')}
               </Text>
             )}
+            <FieldError className={errorText}>{err('repeat')}</FieldError>
           </RadioGroup>
         )}
 
@@ -637,6 +634,7 @@ export function EventForm({
           value={v.visibility}
           onChange={(x) => setVisibility(x as EventFormValues['visibility'])}
           aria-label={t('create.whoCanJoin')}
+          isInvalid={!!err('visibility')}
           className="flex flex-col gap-2"
         >
           <Choice
@@ -654,6 +652,7 @@ export function EventForm({
             title={t('create.visibilityInvite')}
             body={t('create.visibilityInviteHelp')}
           />
+          <FieldError className={errorText}>{err('visibility')}</FieldError>
         </RadioGroup>
         <RadioGroup
           value={v.locationReveal}
@@ -694,6 +693,7 @@ export function EventForm({
               id="community"
               value={v.communityId}
               onChange={(e) => set('communityId', e.target.value)}
+              aria-invalid={err('communityId') ? true : undefined}
               className={`${box} min-h-12`}
             >
               <option value="">{t('event.noCommunity')}</option>
@@ -708,6 +708,7 @@ export function EventForm({
         )}
       </Section>
 
+      <ActionFormError state={state} fallback={initialError && tDynamic(initialError)} />
       <div className="flex flex-wrap gap-3">
         {mode === 'create' ? (
           <>
@@ -724,6 +725,6 @@ export function EventForm({
           </Button>
         )}
       </div>
-    </Form>
+    </ActionForm>
   );
 }

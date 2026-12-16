@@ -182,6 +182,9 @@
   },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
+    "form": {
+      "checkFields": "Some details need a fix before this can be saved. Each one says what to change."
+    },
     "dateOfBirth": {
       "format": "Enter your full date of birth."
     },

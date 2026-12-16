@@ -3,7 +3,6 @@
 import { useActionState, useState, useTransition } from 'react';
 import {
   FieldError,
-  Form,
   Input,
   Label,
   NumberField,
@@ -20,6 +19,7 @@ import {
   EVENT_TITLE_MAX,
   CHAT_LINK_MAX,
 } from '@outpost/validation';
+import { ActionForm, ActionFormError } from '@/components/action-form';
 import { Button } from '@/components/button';
 import { FormError } from '@/components/fields';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
@@ -124,7 +124,7 @@ export function ChatLinkForm({
   const [state, action, pending] = useActionState(setChatLink.bind(null, { eventId, slug }), {});
   const [value, setValue] = useState(current ?? '');
   return (
-    <Form action={action} className="flex flex-col gap-3">
+    <ActionForm action={action} state={state} className="flex flex-col gap-3">
       <TextField
         name="chatLink"
         type="url"
@@ -171,7 +171,7 @@ export function ChatLinkForm({
           </span>
         )}
       </div>
-    </Form>
+    </ActionForm>
   );
 }
 
@@ -227,10 +227,13 @@ export function SeriesEdit({
   const box =
     'min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none focus:border-info';
   return (
-    <Form action={action} className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card">
+    <ActionForm
+      action={action}
+      state={state}
+      className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card"
+    >
       <p className="text-lg font-bold text-text">{t('manage.seriesEdit')}</p>
       <p className="text-sm text-text-muted">{t('manage.seriesEditHelp')}</p>
-      <FormError message={state.error && tDynamic(state.error)} />
       {state.done && (
         <p role="status" className="text-sm font-semibold text-success">
           {t('manage.seriesSaved')}
@@ -335,10 +338,11 @@ export function SeriesEdit({
           <p className="text-sm font-medium text-danger">{t('errors.event.tooManyTags')}</p>
         )}
       </div>
+      <ActionFormError state={state} />
       <Button type="submit" tone="secondary" isDisabled={pending} className="self-start">
         {t('manage.seriesSave')}
       </Button>
-    </Form>
+    </ActionForm>
   );
 }
 
@@ -372,8 +376,9 @@ export function CancelEvent({
     );
   }
   return (
-    <Form
+    <ActionForm
       action={action}
+      state={state}
       className="flex flex-col gap-4 rounded-hand border-2 border-dashed border-danger bg-surface p-5 shadow-card"
     >
       <p className="text-lg font-bold text-text">{t('manage.cancelTitle', { title })}</p>
@@ -391,7 +396,6 @@ export function CancelEvent({
             : t('pay.cancelImpactNone')}
         </p>
       )}
-      <FormError message={state.error && tDynamic(state.error)} />
       {!isDraft && (
         <TextField name="reason" maxLength={500} className="flex flex-col gap-1.5">
           <Label className="text-sm font-semibold text-text">{t('manage.cancelReasonLabel')}</Label>
@@ -401,6 +405,7 @@ export function CancelEvent({
           />
         </TextField>
       )}
+      <ActionFormError state={state} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" isDisabled={pending} className="bg-danger data-[hovered]:bg-danger">
           {isDraft ? t('manage.deleteDraft') : t('manage.cancelConfirm')}
@@ -409,6 +414,6 @@ export function CancelEvent({
           {t('manage.cancelKeep')}
         </Button>
       </div>
-    </Form>
+    </ActionForm>
   );
 }
