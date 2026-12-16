@@ -465,6 +465,13 @@ export class SeriesDto {
   @ApiProperty({ enum: ['weekly', 'biweekly'] }) repeat!: 'weekly' | 'biweekly';
   @ApiProperty() paused!: boolean;
   @ApiProperty({ type: [EventSummaryDto] }) upcoming!: EventSummaryDto[];
+  @ApiPropertyOptional({
+    type: [String],
+    format: 'uuid',
+    description:
+      'After a series edit only: dates that kept their start time because the new time would start them too soon (in under 15 minutes, or already past). Every other change was applied to them.',
+  })
+  startTimeKept?: string[];
 }
 
 export class SeriesUpdateDto {

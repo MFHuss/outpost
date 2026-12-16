@@ -27,6 +27,7 @@ export type NotificationKind =
   | 'payment_refunded'
   | 'waitlist_offer'
   | 'waitlist_offer_expired'
+  | 'data_export_ready'
   // Venue requests (ADR 0049); opens /e/<slug>/manage
   | 'venue_booking'
   // Event recap photos (ADR 0050); inbox only, open /e/<slug>/photos
@@ -70,6 +71,20 @@ export interface StoredPayload extends NotificationPayload {
 
 const PAGE = 30;
 
+/**
+ * A stored payload as the inbox shows it: without the ids it is never sent with,
+ * and with a removed event's text replaced (ADR 0056). `removed` holds the slugs
+ * and ids of removed events. The data export uses the same view (ADR 0051).
+ */
+export function inboxPayload(
+  { personId: _p, eventId, ...p }: StoredPayload,
+  removed: Set<string>,
+): NotificationPayload {
+  return (p.eventSlug && removed.has(p.eventSlug)) || (eventId && removed.has(eventId))
+    ? { eventRemoved: true }
+    : p;
+}
+
 @Injectable()
 export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -107,15 +122,11 @@ export class NotificationsService {
       select: { slug: true, id: true },
     });
     const removed = new Set(gone.flatMap((e) => [e.slug, e.id]));
-    const shown = ({ personId: _p, eventId, ...p }: StoredPayload): NotificationPayload =>
-      (p.eventSlug && removed.has(p.eventSlug)) || (eventId && removed.has(eventId))
-        ? { eventRemoved: true }
-        : p;
     return {
       items: items.map((n, i) => ({
         id: n.id,
         kind: n.kind as NotificationKind,
-        payload: shown(payloads[i]!),
+        payload: inboxPayload(payloads[i]!, removed),
         read: n.readAt !== null,
         createdAt: n.createdAt.toISOString(),
       })),

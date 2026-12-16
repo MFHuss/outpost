@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import { CurrentIdentity, CurrentUser } from '../auth/decorators.js';
+import { EXPORT_PURGE_RETRY_MS } from '../data-rights/export-state.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import { lockEvents } from '../events/event-locks.js';
@@ -57,6 +58,7 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'user_sensitive_interests.user_id',
     'push_tokens.user_id',
     'payment_methods.user_id',
+    'data_exports.user_id',
     // Also: host_note on every booking for an event they hosted (ADR 0049).
     'vendor_muted_hosts.user_id',
     // Recap photos (ADR 0050): their own go with their media; a photo they took
@@ -354,6 +356,34 @@ export class AccountService {
           homeCityId: null,
         },
       });
+      // Copies of their data go, files included (ADR 0051). After the user row update,
+      // so this path and a new export request both lock the user row first. A build
+      // still running finds its row gone when it finishes and deletes its own files.
+      // Only copies that may still have files are purged: live ones, and ones that
+      // ended within EXPORT_PURGE_RETRY_MS. Older ones had their files deleted long
+      // ago, and once the feature is switched off a purge for them would only end in
+      // the dead-letter queue.
+      const exports = await tx.dataExport.findMany({
+        where: {
+          userId: user.id,
+          OR: [
+            { status: { in: ['queued', 'building', 'ready'] } },
+            { endedAt: { gte: new Date(now.getTime() - EXPORT_PURGE_RETRY_MS) } },
+          ],
+        },
+        select: { id: true },
+      });
+      await tx.dataExport.deleteMany({ where: { userId: user.id } });
+      if (exports.length) {
+        for (let i = 0; i < exports.length; i += 100) {
+          await this.outbox.add(
+            tx,
+            'platform.data_export_purge',
+            { type: 'user', id: user.id },
+            { exportIds: exports.slice(i, i + 100).map((e) => e.id) },
+          );
+        }
+      }
       await this.outbox.add(
         tx,
         'identity.user_deleted',

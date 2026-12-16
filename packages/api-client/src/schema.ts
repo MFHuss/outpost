@@ -1604,6 +1604,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/data-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DataExportController_state"];
+        put?: never;
+        post: operations["DataExportController_request"];
+        delete: operations["DataExportController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/data-export/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DataExportController_download"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/events/{id}/venue-booking/preview": {
         parameters: {
             query?: never;
@@ -1893,6 +1925,11 @@ export interface components {
             status: "awaiting_upload" | "pending" | "approved" | "rejected";
             /** @description Set once approved. */
             url: string | null;
+            /**
+             * @description Why a rejected photo was refused, when the person can fix it: too_many_pixels means over about 67 million pixels (a 50-megapixel photo fits). Null otherwise.
+             * @enum {string|null}
+             */
+            rejection: "too_many_pixels" | null;
         };
         SpotsDto: {
             /** @description Spots people hold (committed). */
@@ -2313,6 +2350,8 @@ export interface components {
             repeat: "weekly" | "biweekly";
             paused: boolean;
             upcoming: components["schemas"]["EventSummaryDto"][];
+            /** @description After a series edit only: dates that kept their start time because the new time would start them too soon (in under 15 minutes, or already past). Every other change was applied to them. */
+            startTimeKept?: string[];
         };
         SeriesUpdateDto: {
             title?: string;
@@ -2370,7 +2409,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired" | "venue_booking" | "recap_photos" | "recap_removed";
+            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired" | "data_export_ready" | "venue_booking" | "recap_photos" | "recap_removed";
             payload: components["schemas"]["NotificationPayloadDto"];
             read: boolean;
             /** Format: date-time */
@@ -2875,6 +2914,16 @@ export interface components {
             /** @description Recap photos only: the file exists, so "Show photo" can fetch it through GET /v1/admin/recaps/{id}/photo. */
             hasPhoto?: boolean;
         };
+        TakenDownDto: {
+            /** Format: uuid */
+            recapId: string;
+            /** @description The photo’s state now, as in the report target. */
+            status: string;
+            /** @description The file exists, so "Show photo" can fetch it. */
+            hasPhoto: boolean;
+            /** Format: date-time */
+            at: string;
+        };
         ReportItemDto: {
             /** Format: uuid */
             id: string;
@@ -2892,6 +2941,8 @@ export interface components {
             reporter: components["schemas"]["PersonDto"];
             /** Format: date-time */
             createdAt: string;
+            /** @description A report covering the reporter’s instant take-downs on one event (ADR 0050): every photo they took down there. Empty for other reports. */
+            takenDown: components["schemas"]["TakenDownDto"][];
         };
         ActionBody: {
             /** @enum {string} */
@@ -2900,6 +2951,11 @@ export interface components {
             reason: string;
             /** @description Restore of a recap photo someone in it asked to take down: confirms the request was abuse. Recorded in the audit log. */
             confirmAbuse?: boolean;
+            /**
+             * Format: uuid
+             * @description A report covering instant take-downs: the photo to act on, one of its `takenDown`. Defaults to the report target.
+             */
+            recapId?: string;
         };
         DoneDto: {
             done: boolean;
@@ -3065,6 +3121,50 @@ export interface components {
             status: "pending" | "paid" | "failed" | "reversed";
             /** Format: date-time */
             createdAt: string;
+        };
+        DataExportDto: {
+            /** @enum {string} */
+            status: "queued" | "building" | "ready" | "failed" | "expired";
+            includeAddresses: boolean;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            readyAt: string | null;
+            /** Format: date-time */
+            expiresAt: string | null;
+            jsonBytes: number | null;
+            htmlBytes: number | null;
+            /** @description Numbers for the screen (events, people, notifications), never content. */
+            counts: {
+                [key: string]: number;
+            } | null;
+        };
+        DataExportStateDto: {
+            available: boolean;
+            /**
+             * @description Why the feature is off: no exports bucket, or no retention chosen yet.
+             * @enum {string|null}
+             */
+            unavailableReason: "feature_unavailable" | "export_retention_unset" | null;
+            /** @description 0 when private places are not available; hides the tick box. */
+            privateAddressCount: number;
+            /** Format: date-time */
+            nextAllowedAt: string | null;
+            export: components["schemas"]["DataExportDto"] | null;
+        };
+        RequestExportBody: {
+            /** @description Include the street addresses of private events you host. */
+            includeAddresses?: boolean;
+        };
+        DownloadBody: {
+            /** @enum {string} */
+            format: "json" | "html";
+        };
+        DownloadLinkDto: {
+            /** @description Works for 60 seconds. Never logged or emailed. */
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         VenueBookingAskDto: {
             /** @description One line, no links. */
@@ -5790,6 +5890,127 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PayoutAccountDto"];
                 };
+            };
+        };
+    };
+    DataExportController_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportStateDto"];
+                };
+            };
+        };
+    };
+    DataExportController_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestExportBody"];
+            };
+        };
+        responses: {
+            /** @description One was already being made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportStateDto"];
+                };
+            };
+            /** @description A new copy is queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportStateDto"];
+                };
+            };
+            /** @description `export_too_soon` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `feature_unavailable` or `export_retention_unset` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DataExportController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `export_not_ready` while a copy is being made */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DataExportController_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadLinkDto"];
+                };
+            };
+            /** @description `export_not_ready` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `export_expired` */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

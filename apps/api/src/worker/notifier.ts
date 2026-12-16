@@ -8,6 +8,7 @@ import { eventEmail, formatWhen, plainEmail } from '../notifications/email-templ
 import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
 import { eventHasSensitiveTag, genericEventPush } from '../notifications/push-text.js';
 import { t } from '@outpost/i18n';
+import { formatInZone } from '@outpost/validation';
 import {
   NotificationsService,
   type NotificationKind,
@@ -323,8 +324,10 @@ export class Notifier {
     if (kind) {
       await this.once(opts.userId, key, async () => {
         const payload = {
-          // Without the page, the inbox item opens nothing.
+          // Without the page, the inbox item opens nothing. The id is always kept,
+          // so the title is hidden if staff remove the event (ADR 0056), slug or not.
           ...(access.page && { eventSlug: event.slug }),
+          eventId: event.id,
           eventTitle: event.title,
           startsAt: event.startsAt.toISOString(),
           ...opts.extra,
@@ -632,6 +635,10 @@ export class Notifier {
     attachments?: Email['attachments'];
     /** The person this is about, if any: nothing is sent across a block. */
     aboutUserId?: string;
+    /** More paragraphs for the email, after the body. */
+    extraKeys?: MessageKey[];
+    /** Replaces the email's usual footer. */
+    footerKey?: MessageKey;
   }) {
     const user = await this.activeRecipient(opts.userId);
     if (!user) return;
@@ -653,10 +660,14 @@ export class Notifier {
         plainEmail({
           to: user.email,
           subject: t(opts.subjectKey, opts.vars),
-          paragraphs: [t(opts.bodyKey, opts.vars)],
+          paragraphs: [
+            t(opts.bodyKey, opts.vars),
+            ...(opts.extraKeys ?? []).map((key) => t(key, opts.vars)),
+          ],
           link: { label: t(opts.link.labelKey), url: this.url(opts.link.path) },
           settingsUrl: this.url('/you/settings'),
           attachments: opts.attachments,
+          ...(opts.footerKey && { footer: t(opts.footerKey) }),
         }),
       ),
     );
@@ -941,6 +952,43 @@ export class Notifier {
       bodyKey: 'email.warning.body',
       vars: {},
       link: { path: '/help/guidelines', labelKey: 'email.viewGuidelines' },
+    });
+  }
+
+  /**
+   * A copy of someone's data is ready (ADR 0051). The email and the push link to the
+   * page, which needs sign-in; never to the file. Nothing for a copy that is no
+   * longer ready, or for an account that is no longer active.
+   */
+  async dataExportReady(exportId: string) {
+    const row = await this.prisma.dataExport.findUnique({
+      where: { id: exportId },
+      select: {
+        userId: true,
+        status: true,
+        expiresAt: true,
+        user: { select: { homeCity: { select: { timezone: true } } } },
+      },
+    });
+    if (!row || row.status !== 'ready' || !row.expiresAt) return;
+    const date = formatInZone(row.expiresAt, row.user.homeCity?.timezone ?? 'America/Edmonton', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+    await this.notifyPlain({
+      userId: row.userId,
+      kind: 'data_export_ready',
+      pref: 'always',
+      payload: {},
+      subjectKey: 'email.dataExportReady.subject',
+      bodyKey: 'email.dataExportReady.body',
+      extraKeys: ['email.dataExportReady.notYou'],
+      footerKey: 'email.dataRightsFooter',
+      vars: { date },
+      link: { path: '/you/settings/your-data', labelKey: 'email.dataExportReady.link' },
     });
   }
 

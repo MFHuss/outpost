@@ -74,6 +74,27 @@ const schema = z
     MEDIA_PUBLIC_BASE_URL: z.url().default('http://localhost:9000/outpost-media/public'),
     /** CloudFront distribution in front of public/, for removing deleted photos from its cache. */
     MEDIA_CDN_DISTRIBUTION_ID: optional,
+    /**
+     * Private bucket for copies of people's data (ADR 0051). Unset: data export is off
+     * and its routes say so (`feature_unavailable`).
+     */
+    EXPORTS_BUCKET: optional,
+    /**
+     * How long a copy of someone's data is kept before it is deleted, in hours. The
+     * owner decides it (open-questions.md, OQ-5), so there is no default: unset, data
+     * export is off and its routes answer `export_retention_unset`.
+     */
+    DATA_EXPORT_RETENTION_HOURS: z
+      .union([
+        z.literal(''),
+        z.coerce
+          .number()
+          .int()
+          .min(1)
+          .max(24 * 30),
+      ])
+      .optional()
+      .transform((v) => (v === '' ? undefined : v)),
     /** rekognition in AWS; none only on a developer machine. */
     MEDIA_MODERATION: z.enum(['rekognition', 'none']).default('rekognition'),
     /**

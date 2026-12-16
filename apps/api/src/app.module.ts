@@ -1,6 +1,7 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { RecapsCoreModule, RecapsModule } from './recaps/recaps.module.js';
-import { HttpAdapterHost } from '@nestjs/core';
+import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
+import { FeatureOffFilter } from './common/feature-off.filter.js';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module.js';
@@ -25,6 +26,7 @@ import { TaxonomyModule } from './taxonomy/taxonomy.js';
 import { VenuesModule } from './venues/venues.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { DataRightsModule } from './data-rights/data-export.controller.js';
 
 const env = loadEnv();
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
@@ -60,9 +62,12 @@ const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'producti
     RecapsModule,
     ModerationModule,
     PaymentsModule,
+    DataRightsModule,
     VendorsModule,
   ],
   controllers: [HealthController],
+  // A 503 that means "switched off" is logged as a warning, not an error.
+  providers: [{ provide: APP_FILTER, useClass: FeatureOffFilter }],
 })
 export class AppModule implements OnModuleInit {
   constructor(private readonly adapterHost: HttpAdapterHost) {}

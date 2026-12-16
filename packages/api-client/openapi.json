@@ -4278,6 +4278,141 @@
         ]
       }
     },
+    "/v1/me/data-export": {
+      "get": {
+        "operationId": "DataExportController_state",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "operationId": "DataExportController_request",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestExportBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One was already being made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A new copy is queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`export_too_soon`"
+          },
+          "503": {
+            "description": "`feature_unavailable` or `export_retention_unset`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      },
+      "delete": {
+        "operationId": "DataExportController_remove",
+        "parameters": [],
+        "responses": {
+          "409": {
+            "description": "`export_not_ready` while a copy is being made"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/data-export/download": {
+      "post": {
+        "operationId": "DataExportController_download",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadLinkDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`export_not_ready`"
+          },
+          "410": {
+            "description": "`export_expired`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/v1/events/{id}/venue-booking/preview": {
       "post": {
         "operationId": "VenueBookingController_preview",
@@ -5151,12 +5286,21 @@
             "type": "string",
             "nullable": true,
             "description": "Set once approved."
+          },
+          "rejection": {
+            "type": "string",
+            "enum": [
+              "too_many_pixels"
+            ],
+            "nullable": true,
+            "description": "Why a rejected photo was refused, when the person can fix it: too_many_pixels means over about 67 million pixels (a 50-megapixel photo fits). Null otherwise."
           }
         },
         "required": [
           "id",
           "status",
-          "url"
+          "url",
+          "rejection"
         ]
       },
       "SpotsDto": {
@@ -6497,6 +6641,14 @@
             "items": {
               "$ref": "#/components/schemas/EventSummaryDto"
             }
+          },
+          "startTimeKept": {
+            "description": "After a series edit only: dates that kept their start time because the new time would start them too soon (in under 15 minutes, or already past). Every other change was applied to them.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "required": [
@@ -6678,6 +6830,7 @@
               "payment_refunded",
               "waitlist_offer",
               "waitlist_offer_expired",
+              "data_export_ready",
               "venue_booking",
               "recap_photos",
               "recap_removed"
@@ -8395,6 +8548,33 @@
           "status"
         ]
       },
+      "TakenDownDto": {
+        "type": "object",
+        "properties": {
+          "recapId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "The photo’s state now, as in the report target."
+          },
+          "hasPhoto": {
+            "type": "boolean",
+            "description": "The file exists, so \"Show photo\" can fetch it."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "recapId",
+          "status",
+          "hasPhoto",
+          "at"
+        ]
+      },
       "ReportItemDto": {
         "type": "object",
         "properties": {
@@ -8451,6 +8631,13 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "takenDown": {
+            "description": "A report covering the reporter’s instant take-downs on one event (ADR 0050): every photo they took down there. Empty for other reports.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TakenDownDto"
+            }
           }
         },
         "required": [
@@ -8463,7 +8650,8 @@
           "status",
           "reportsOnTarget",
           "reporter",
-          "createdAt"
+          "createdAt",
+          "takenDown"
         ]
       },
       "ActionBody": {
@@ -8487,6 +8675,11 @@
           "confirmAbuse": {
             "type": "boolean",
             "description": "Restore of a recap photo someone in it asked to take down: confirms the request was abuse. Recorded in the audit log."
+          },
+          "recapId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A report covering instant take-downs: the photo to act on, one of its `takenDown`. Defaults to the report target."
           }
         },
         "required": [
@@ -9057,6 +9250,147 @@
           "currency",
           "status",
           "createdAt"
+        ]
+      },
+      "DataExportDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "building",
+              "ready",
+              "failed",
+              "expired"
+            ]
+          },
+          "includeAddresses": {
+            "type": "boolean"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readyAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "jsonBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "htmlBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "nullable": true,
+            "description": "Numbers for the screen (events, people, notifications), never content."
+          }
+        },
+        "required": [
+          "status",
+          "includeAddresses",
+          "requestedAt",
+          "readyAt",
+          "expiresAt",
+          "jsonBytes",
+          "htmlBytes",
+          "counts"
+        ]
+      },
+      "DataExportStateDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "unavailableReason": {
+            "type": "string",
+            "enum": [
+              "feature_unavailable",
+              "export_retention_unset"
+            ],
+            "nullable": true,
+            "description": "Why the feature is off: no exports bucket, or no retention chosen yet."
+          },
+          "privateAddressCount": {
+            "type": "number",
+            "description": "0 when private places are not available; hides the tick box."
+          },
+          "nextAllowedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "export": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DataExportDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "unavailableReason",
+          "privateAddressCount",
+          "nextAllowedAt",
+          "export"
+        ]
+      },
+      "RequestExportBody": {
+        "type": "object",
+        "properties": {
+          "includeAddresses": {
+            "type": "boolean",
+            "description": "Include the street addresses of private events you host."
+          }
+        }
+      },
+      "DownloadBody": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "json",
+              "html"
+            ]
+          }
+        },
+        "required": [
+          "format"
+        ]
+      },
+      "DownloadLinkDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Works for 60 seconds. Never logged or emailed."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
         ]
       },
       "VenueBookingAskDto": {

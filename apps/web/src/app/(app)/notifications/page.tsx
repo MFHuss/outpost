@@ -63,15 +63,22 @@ function text(n: Notification): string {
       return t('inbox.waitlistOffer', { title });
     case 'waitlist_offer_expired':
       return t('inbox.waitlistOfferExpired', { title });
+    case 'data_export_ready':
+      return t('inbox.dataExportReady');
     default:
       return title;
   }
 }
 
-function href(n: Notification): string {
+/** Null: the row opens nothing. */
+function href(n: Notification): string | null {
   const p = n.payload;
   if (p.eventRemoved) return '/help/guidelines';
   switch (n.kind) {
+    case 'data_export_ready':
+      // The "Your data" screen is not built yet, so there is nowhere real to go.
+      // Give this a link to /you/settings/your-data when that page ships.
+      return null;
     case 'join_request':
     case 'payment_host_shortfall':
       return `/e/${p.eventSlug}/manage`;
@@ -117,12 +124,10 @@ export default async function NotificationsPage({
         </p>
       ) : (
         <ul className="flex flex-col divide-y divide-border rounded-hand bg-surface shadow-card">
-          {items.map((n) => (
-            <li key={n.id}>
-              <Link
-                href={href(n)}
-                className="flex items-start gap-3 px-4 py-4 hover:bg-surface-muted focus-visible:outline-3 focus-visible:outline-info"
-              >
+          {items.map((n) => {
+            const to = href(n);
+            const body = (
+              <>
                 <span
                   aria-hidden
                   className={`mt-2 size-2.5 shrink-0 rounded-pill ${n.read ? 'bg-transparent' : 'bg-accent'}`}
@@ -135,9 +140,23 @@ export default async function NotificationsPage({
                   </span>
                   <span className="text-sm text-text-muted">{shortDateTime(n.createdAt)}</span>
                 </span>
-              </Link>
-            </li>
-          ))}
+              </>
+            );
+            return (
+              <li key={n.id}>
+                {to ? (
+                  <Link
+                    href={to}
+                    className="flex items-start gap-3 px-4 py-4 hover:bg-surface-muted focus-visible:outline-3 focus-visible:outline-info"
+                  >
+                    {body}
+                  </Link>
+                ) : (
+                  <div className="flex items-start gap-3 px-4 py-4">{body}</div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       {data?.nextBefore && (

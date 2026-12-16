@@ -117,6 +117,10 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 | `POST /v1/me/crews` | signed in (active account) |
 | `POST /v1/me/crews/:id/members` | signed in (active account) |
 | `POST /v1/me/delete-account` | signed in (active account) |
+| `GET /v1/me/data-export` | signed in (active account) |
+| `POST /v1/me/data-export` | signed in (active account) |
+| `POST /v1/me/data-export/download` | signed in (active account) |
+| `DELETE /v1/me/data-export` | signed in (active account) |
 | `POST /v1/me/payment-methods` | signed in (active account) |
 | `POST /v1/me/payment-methods/:id/default` | signed in (active account) |
 | `POST /v1/me/payment-methods/setup` | signed in (active account) |
