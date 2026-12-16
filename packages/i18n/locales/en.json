@@ -863,6 +863,8 @@
   },
   "create": {
     "title": "Create an event",
+    "finishSetUp": "Finish setting up",
+    "finishSetUpBody": "You started signing up. A couple of steps are left before you can host, then you'll come back here.",
     "editTitle": "Edit event",
     "basics": "The basics",
     "titleLabel": "Title",

@@ -10,6 +10,7 @@ import {
 } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
 import { endSession } from '@/lib/end-session';
+import { leaveIfSignedOut } from '@/lib/next-path';
 
 export interface Result {
   error?: string;
@@ -318,6 +319,8 @@ export async function followCommunity(slug: string, privateFollow: boolean): Pro
     params: { path: { slug } },
     body: { privateFollow },
   });
+  // Nothing typed to lose here: sign in again, or finish setting up, and come back (G007).
+  await leaveIfSignedOut(response.status, error, `/c/${slug}`);
   if (!response.ok) return fail(error);
   revalidatePath(`/c/${slug}`);
   return ok();

@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { createCommunity } from '@/app/(app)/social-actions';
-import { hasSession, serverApi } from '@/lib/api';
+import { serverApi, viewerKind } from '@/lib/api';
+import { FinishSetupFirst } from '../../finish-setup-first';
 import { CommunityForm } from '../community-form';
 import { PageTitle } from '@/components/board';
 
@@ -9,7 +10,16 @@ export const metadata = { title: t('community.new') };
 
 /** Screen 6.3. */
 export default async function NewCommunityPage() {
-  if (!(await hasSession())) redirect(`/auth/sign-in?next=${encodeURIComponent('/c/new')}`);
+  const viewer = await viewerKind();
+  if (viewer === 'visitor') redirect(`/auth/sign-in?next=${encodeURIComponent('/c/new')}`);
+  if (viewer === 'settingUp') {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageTitle>{t('community.new')}</PageTitle>
+        <FinishSetupFirst path="/c/new" />
+      </div>
+    );
+  }
   const api = await serverApi();
   const { data: tags } = await api.GET('/v1/tags');
   return (
