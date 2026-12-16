@@ -28,11 +28,19 @@ const CONTENT_TYPE: Record<ExportFormat, string> = {
   html: 'text/html; charset=utf-8',
 };
 
+/**
+ * Always an attachment, on the stored object and again on the signed link, so a file
+ * never opens inside the browser. `day` is yyyy-mm-dd.
+ */
+export function downloadDisposition(day: string, format: ExportFormat): string {
+  return `attachment; filename="outpost-data-${day}.${format}"`;
+}
+
 export interface ExportStorage {
   /** Writes both files. `day` (yyyy-mm-dd) names the downloaded file. */
   put(exportId: string, files: Record<ExportFormat, string>, day: string): Promise<void>;
-  /** A GET link valid for DOWNLOAD_LINK_SECONDS. */
-  presign(exportId: string, format: ExportFormat): Promise<string>;
+  /** A GET link valid for DOWNLOAD_LINK_SECONDS, naming the file as `put` did with `day`. */
+  presign(exportId: string, format: ExportFormat, day: string): Promise<string>;
   /** Removes both files; missing ones are fine. */
   delete(exportId: string): Promise<void>;
 }
@@ -63,16 +71,20 @@ export class S3ExportStorage implements ExportStorage {
           Body: files[format],
           ContentType: CONTENT_TYPE[format],
           CacheControl: 'private, no-store',
-          ContentDisposition: `attachment; filename="outpost-data-${day}.${format}"`,
+          ContentDisposition: downloadDisposition(day, format),
         }),
       );
     }
   }
 
-  presign(exportId: string, format: ExportFormat): Promise<string> {
+  presign(exportId: string, format: ExportFormat, day: string): Promise<string> {
     return getSignedUrl(
       this.client,
-      new GetObjectCommand({ Bucket: this.bucket, Key: exportKey(exportId, format) }),
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: exportKey(exportId, format),
+        ResponseContentDisposition: downloadDisposition(day, format),
+      }),
       { expiresIn: DOWNLOAD_LINK_SECONDS },
     );
   }

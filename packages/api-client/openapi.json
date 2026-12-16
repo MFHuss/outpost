@@ -9528,6 +9528,29 @@
           "counts"
         ]
       },
+      "DataExportContentsDto": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "description": "Headings of the file's sections, in order.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notIncluded": {
+            "description": "What the file leaves out, in the same sentences the file uses.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "sections",
+          "notIncluded"
+        ]
+      },
       "DataExportStateDto": {
         "type": "object",
         "properties": {
@@ -9560,6 +9583,9 @@
                 "$ref": "#/components/schemas/DataExportDto"
               }
             ]
+          },
+          "contents": {
+            "$ref": "#/components/schemas/DataExportContentsDto"
           }
         },
         "required": [
@@ -9567,7 +9593,8 @@
           "unavailableReason",
           "privateAddressCount",
           "nextAllowedAt",
-          "export"
+          "export",
+          "contents"
         ]
       },
       "RequestExportBody": {

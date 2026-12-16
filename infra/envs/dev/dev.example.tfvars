@@ -20,8 +20,9 @@ cors_origins = ["https://dev.example.com", "http://localhost:3000"]
 cognito_callback_urls = ["https://dev.example.com/auth/callback", "http://localhost:3000/auth/callback", "outpost://auth/callback"]
 cognito_logout_urls   = ["https://dev.example.com/", "http://localhost:3000/", "outpost://auth/signed-out"]
 
-# Must be unique in the region. Needed for Google and Apple sign-in.
-# cognito_domain_prefix = "outpost-dev-<something-unique>"
+# Always needed: web and mobile sign-in both go through the Cognito hosted
+# domain, and the web app's COGNITO_DOMAIN comes from it. Must be unique in the region.
+cognito_domain_prefix = "outpost-dev-<something-unique>"
 
 # After an SES identity is verified (enables email one-time codes):
 # cognito_ses_email = {
