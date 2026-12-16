@@ -61,6 +61,10 @@ function readForm(formData: FormData) {
 function fieldErrors(issues: { path: PropertyKey[]; message: string }[]) {
   return Object.fromEntries(
     issues.map((i) => {
+      // An unreadable price reaches the schema as NaN, whose message is not copy.
+      if (i.path[0] === 'priceCents' && !i.message.startsWith('errors.')) {
+        return ['priceCents', 'errors.event.priceUnreadable'];
+      }
       if (i.path[0] !== 'privatePlace') return [String(i.path[0]), i.message];
       // The area picker supplies the name and point; the address is typed.
       return [i.path[1] === 'address' ? 'privateAddress' : 'privateArea', i.message];

@@ -42,3 +42,8 @@ output "resource_id" {
   description = "Immutable DbiResourceId (db-XXXX), used in rds-db:connect ARNs."
   value       = aws_db_instance.this.resource_id
 }
+
+output "log_retention_days" {
+  description = "Retention in days of the exported Postgres log group, or null when it is not exported."
+  value       = try(aws_cloudwatch_log_group.postgresql[0].retention_in_days, null)
+}

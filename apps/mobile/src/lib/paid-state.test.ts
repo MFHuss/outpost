@@ -8,9 +8,11 @@ import {
   chosenCard,
   commitView,
   feePaidEarlier,
+  chargedLine,
   goingLine,
   joinAmountCents,
   historyLines,
+  goNoGoNote,
   paidKind,
   paidSpotsMode,
   previewState,
@@ -93,6 +95,18 @@ describe('paidKind', () => {
       paidKind({ eventStatus: 'not_happening', joinable: false, mine: mine({ status: 'going' }) }),
     ).toBe('notHappening');
   });
+
+  it('after a host cancel shows the money only, whatever the spot said before', () => {
+    for (const status of ['going', 'waitlisted', 'cancelled', 'none'] as const) {
+      expect(
+        paidKind({
+          eventStatus: 'cancelled_by_host',
+          joinable: false,
+          mine: mine({ status, paymentState: 'refund_pending', offerExpiresAt: null }),
+        }),
+      ).toBe('cancelled');
+    }
+  });
 });
 
 describe('money lines', () => {
@@ -113,6 +127,26 @@ describe('money lines', () => {
       'waiting',
     );
     expect(refundLines(mine({ refundedCents: 500 }))).toEqual({ refund: null, refunded: true });
+  });
+
+  it('on a host cancel a pending refund is always on its way', () => {
+    for (const paymentState of ['captured', 'held', 'released', 'refund_pending'] as const) {
+      for (const refundedCents of [0, 500]) {
+        const m = mine({ refundPendingCents: 500, refundedCents, paymentState });
+        expect(refundLines(m, 'cancelled_by_host').refund).toBe('pending');
+      }
+    }
+    const left = mine({ refundPendingCents: 500, paymentState: 'captured' });
+    expect(refundLines(left, 'confirmed').refund).toBe('waiting');
+    expect(refundLines(mine({ paymentState: 'captured' }), 'cancelled_by_host').refund).toBeNull();
+  });
+
+  it('stops saying it is happening once the event is over', () => {
+    for (const s of ['open', 'confirmed', 'not_happening', 'cancelled_by_host']) {
+      expect(chargedLine(s)).toBe('pay.state_captured');
+    }
+    expect(chargedLine('completed')).toBe('pay.state_captured_over');
+    expect(chargedLine('paid_out')).toBe('pay.state_captured_over');
   });
 
   it('reports history only for someone who gave the spot up', () => {
@@ -316,5 +350,15 @@ describe('webEventUrl', () => {
 
   it('gives no link for a local http origin', () => {
     expect(webEventUrl('http://localhost:3000', event)).toBeNull();
+  });
+});
+
+describe('goNoGoNote', () => {
+  const when = '2026-12-15T01:30:00Z';
+  it('keeps the decision time while the event is open, and only then', () => {
+    expect(goNoGoNote('open', { goNoGoAt: when }, 4)).toEqual({ min: 4, when });
+    expect(goNoGoNote('confirmed', { goNoGoAt: when }, 4)).toBeNull();
+    expect(goNoGoNote('cancelled_by_host', { goNoGoAt: when }, 4)).toBeNull();
+    expect(goNoGoNote('open', { goNoGoAt: null }, 4)).toBeNull();
   });
 });

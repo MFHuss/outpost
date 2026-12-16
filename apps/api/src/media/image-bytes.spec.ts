@@ -150,6 +150,37 @@ describe('stripMetadata', () => {
     expect(out).toEqual(png(['IDAT', [1, 2, 3]]));
   });
 
+  it('flattens an animated PNG to the still image moderation sees', () => {
+    // An APNG whose default image is not part of the animation: a browser plays
+    // only the fdAT frames. Without acTL, fcTL and fdAT every browser shows IDAT.
+    const input = png(
+      ['acTL', [0, 0, 0, 1, 0, 0, 0, 0]],
+      ['IDAT', [1, 2, 3]],
+      ['fcTL', Array(26).fill(0)],
+      ['fdAT', [0, 0, 0, 1, 9, 9, 9]],
+    );
+    expect(stripMetadata(input, 'image/png')).toEqual(png(['IDAT', [1, 2, 3]]));
+  });
+
+  it('keeps the PNG chunks that change how the image looks, and drops the rest', () => {
+    const keep: [string, number[]][] = [
+      ['sRGB', [0]],
+      ['gAMA', [0, 0, 0xb1, 0x8f]],
+      ['PLTE', [0, 0, 0]],
+      ['tRNS', [0]],
+      ['IDAT', [1, 2, 3]],
+    ];
+    const input = png(keep[0]!, ['caNv', ascii('Maya')], ...keep.slice(1), ['prVt', [1]]);
+    expect(stripMetadata(input, 'image/png')).toEqual(png(...keep));
+  });
+
+  it('refuses a PNG with a critical chunk no browser knows, or with no image data', () => {
+    expect(() => stripMetadata(png(['IDAT', [1]], ['ZZZZ', [1]]), 'image/png')).toThrow(
+      MalformedImage,
+    );
+    expect(() => stripMetadata(png(), 'image/png')).toThrow(MalformedImage);
+  });
+
   it('refuses files that do not parse', () => {
     const cut = jpeg(jfif, exif).subarray(0, 12);
     expect(() => stripMetadata(cut, 'image/jpeg')).toThrow(MalformedImage);

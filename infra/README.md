@@ -68,7 +68,7 @@ The three environment roots are thin: each calls `modules/environment` and diffe
     - domain in Route 53 and an ACM certificate: set `certificate_arn` and `api_domain_name` (the ALB then serves HTTPS and redirects HTTP). Staging and prod will not plan without both;
     - SES identity verified: set `cognito_ses_email` (turns on email one-time codes), `email_from` (app email from the worker) and `ops_email` (where the worker sends report alerts; it needs `email_from`);
     - Google OAuth client or Apple developer account: store the secret in Secrets Manager under `outpost/<env>/idp/...` and set `google_identity_provider` / `apple_identity_provider`, plus `cognito_domain_prefix`;
-    - WAF is on by default in staging and prod; `enable_waf = true` turns it on in dev.
+    - WAF is on by default in staging and prod; `enable_waf = true` turns it on in dev. Its per-IP rate rule blocks above `waf_rate_limit_per_5_minutes` (default 2000) requests per 5 minutes. The web app calls the API from its own server, so many visitors can share a few source addresses (how many Vercel uses is UNVERIFIED): raise the setting if real traffic is blocked. Exempting requests that carry a shared secret from the web server needs a web and API change and is not done yet.
 
 ## Settings to make by hand
 
@@ -162,6 +162,8 @@ An environment variable overrides a repository variable with the same name, so `
 | `AUTH_MODE` | `cognito` |
 | `COGNITO_DOMAIN` | the `cognito_hosted_domain` output (needs `cognito_domain_prefix`) |
 | `COGNITO_CLIENT_ID` | the `cognito_web_client_id` output |
+| `COGNITO_USER_POOL_ID` | the `cognito_user_pool_id` output (the web app refuses `AUTH_MODE=cognito` without it, so every request fails) |
+| `UPLOAD_ORIGIN`, `MEDIA_ORIGIN` | only outside ca-west-1: the default content security policy allows `*.s3.ca-west-1.amazonaws.com` only (see `.env.example`) |
 
 `APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. In dev without a certificate, `api_url` is plain HTTP.
 
@@ -220,7 +222,7 @@ With `desired_count = 0` the Fargate line drops to zero; the ALB, RDS and IPv4 c
 *Added 2026-12-11 ([ADR 0040](../docs/adr/0040-soc2-readiness-programme.md) to [0044](../docs/adr/0044-evidence-collection-and-repository-controls.md)). Control matrix: [docs/compliance/control-matrix.md](../docs/compliance/control-matrix.md).*
 
 - **Log retention and immutability** ([ADR 0042](../docs/adr/0042-log-retention-immutability-and-backups.md)). The CloudTrail bucket has Object Lock (GOVERNANCE, 365 days, `trail_object_lock_mode` in bootstrap). Outside dev, Terraform refuses log retention under 90 days, point-in-time recovery under 14 days, or deletion protection off. Staging and prod keep 35 days of backups. Bootstrap also blocks public S3 access account-wide, turns on EBS encryption by default, and alerts on changes to CloudTrail, GuardDuty, KMS keys, the S3 public access block and root sign-in.
-- **Alarms** ([ADR 0043](../docs/adr/0043-alarms-and-on-call-routing.md), `modules/environment/alarms.tf`; the target group checks `/health/ready`): load balancer and API 5xx, API p95 latency, no healthy API task, API and worker error logs, database CPU, storage and memory, plus the DLQ alarms. Thresholds are in the `alarms` variable.
+- **Alarms** ([ADR 0043](../docs/adr/0043-alarms-and-on-call-routing.md), `modules/environment/alarms.tf`; the target group checks `/health/ready`): load balancer and API 5xx, API p95 latency, no healthy API task, API and worker error logs, database CPU, storage and memory, payment failures a person must act on (reconciliation mismatch or failure, refused payouts, reversals and refunds; runbook in [docs/operations/payments-alarms.md](../docs/operations/payments-alarms.md)), plus the DLQ alarms. Thresholds are in the `alarms` variable.
 - **On-call paging:** store the paging tool's HTTPS integration URL as a secret named `outpost/<env>/oncall/<anything>` and set `oncall_endpoint_secret_arn` in that environment's `TFVARS` (and `security_oncall_endpoint_secret_arn` in bootstrap for the security topic). The CI roles may read that path.
 - **Restore drill** (`.github/workflows/restore-drill.yml`): set `AWS_RESTORE_DRILL_ROLE_ARN` (bootstrap output `github_restore_drill_role_arn`) on each GitHub environment, and the repository variable `RESTORE_DRILL_ENVIRONMENT` for the quarterly run. The role can only create and delete `outpost-<env>-drill-*` instances.
 - **Evidence** (`.github/workflows/evidence.yml`): set the repository variables `AWS_EVIDENCE_ROLE_ARN` (bootstrap output `github_evidence_role_arn`, read-only `SecurityAudit`), `EVIDENCE_AGE_RECIPIENT` (an age public key) and optionally `EVIDENCE_AWS_ENVIRONMENT`, and the secret `EVIDENCE_GITHUB_TOKEN` (fine-grained, read-only: Administration, Dependabot alerts, Environments).

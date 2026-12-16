@@ -9,7 +9,17 @@
     "promise": "Paid events only charge you if they happen.",
     "getStarted": "Get started",
     "signIn": "I already have an account",
-    "madeIn": "Made in Calgary"
+    "madeIn": "Made in Calgary",
+    "legalBeforeSignUp": "Before you sign up, you can read these:"
+  },
+  "legal": {
+    "label": "Legal",
+    "privacyTitle": "Privacy notice",
+    "termsTitle": "Terms of use",
+    "refundsTitle": "Refund policy",
+    "draftLabel": "Draft",
+    "draftBody": "This page isn't final. The text will be published here, with a date, once it's ready. Until then, nothing on this page applies.",
+    "privacyContact": "Questions about your information? Write to our privacy contact:"
   },
   "signIn": {
     "title": "Sign in or create an account",
@@ -146,6 +156,7 @@
     "edit": "Edit",
     "cancelled": "Cancelled by the host",
     "completed": "This one already happened",
+    "notHappening": "This one isn't happening. Not enough people joined.",
     "draft": "Draft, only you can see it",
     "started": "Already started",
     "inviteOnly": "Invite only",
@@ -222,6 +233,7 @@
       "privateArea": "Pick the neighbourhood or a nearby landmark.",
       "privateNoRepeat": "An event at a private address can't repeat.",
       "priceMin": "A paid spot costs at least $1.",
+      "priceUnreadable": "That is not a price. Type dollars, like 15 or 15.50.",
       "priceMax": "The most a spot can cost is $1,000.",
       "goNoGo": "Pick a decision time between 2 hours and 14 days before the start.",
       "paidNoRepeat": "Paid events can't repeat yet. Make one event at a time.",
@@ -239,11 +251,13 @@
       "noteLong": "Keep the note to 280 characters."
     },
     "api": {
+      "recent_sign_in_required": "Sign in again first. Staff tools need a sign-in from the last 12 hours, and suspending someone or removing something needs one from the last 10 minutes.",
       "event_full": "It's full. Try another date, or check back in case someone drops out.",
       "event_not_joinable": "This event isn't taking new people.",
       "request_declined": "The host couldn't fit you in this time.",
       "invite_required": "You need the invite link to join this one.",
       "starts_too_soon": "Pick a start at least 15 minutes from now.",
+      "series_ended": "This series has ended, so it can't start again.",
       "max_below_taken": "More people have joined than that. Pick a bigger number.",
       "event_not_editable": "This event can't be changed any more.",
       "already_published": "It's already published.",
@@ -327,6 +341,16 @@
   "email": {
     "footer": "You're getting this because of your plans on Outpost. Choose which emails you get: {{settingsUrl}}",
     "viewEvent": "See the event",
+    "breachNotice": {
+      "subject": "Something happened to your Outpost information",
+      "greeting": "Hi {{name}},",
+      "found": "On {{date}}, we found that {{what}}. This affected {{information}}, from {{period}}.",
+      "done": "Here is what we have done: {{actions}}",
+      "youCanDo": "Here is what you can do: {{steps}}",
+      "reported": "We have reported this to the Office of the Privacy Commissioner of Canada and the Office of the Information and Privacy Commissioner of Alberta. You have the right to complain to either office.",
+      "sorry": "We are sorry. If you have questions, reply to this email or write to {{contact}}.",
+      "signOff": "{{name}}, Privacy Officer, Outpost"
+    },
     "joined": {
       "subject": "You're in: {{title}}",
       "body": "You're going to {{title}}.",
@@ -415,6 +439,10 @@
         "subject": "It's happening: {{title}}",
         "body": "Enough people are in, so {{title}} is on. Your card was charged {{amount}}."
       },
+      "chargedAfter": {
+        "subject": "Your card was charged: {{title}}",
+        "body": "Your card was charged {{amount}} for {{title}}. The charge went through late, after the event."
+      },
       "notHappening": {
         "subject": "Not happening: {{title}}",
         "body": "Not enough people joined {{title}} this time. Nobody was charged, and the hold on your card is released."
@@ -426,6 +454,9 @@
       "hostShortfall": {
         "subject": "A payment didn't go through: {{title}}",
         "body": "{{name}}'s card couldn't be charged for {{title}}, so their spot was released. If anyone is on the waitlist, we'll offer it to them."
+      },
+      "hostShortfallAfter": {
+        "body": "{{name}}'s card couldn't be charged for {{title}}, and the event is already over. That spot isn't part of your payout."
       },
       "refunded": {
         "subject": "Refund on its way: {{title}}",
@@ -626,7 +657,7 @@
     "paymentSpotReleased": "Your spot at {{title}} was released. Nothing was charged.",
     "paymentHappening": "{{title}} is happening. Your card was charged.",
     "paymentNotHappening": "{{title}} isn't happening. Nobody was charged.",
-    "paymentHostShortfall": "A card couldn't be charged for {{title}}, so that spot was released.",
+    "paymentHostShortfall": "A card couldn't be charged for {{title}}, so that spot isn't part of your payout.",
     "paymentRefunded": "Your refund for {{title}} is on its way.",
     "waitlistOffer": "A spot opened at {{title}}. It's yours for 2 hours.",
     "waitlistOfferExpired": "The spot at {{title}} went to the next person on the waitlist."
@@ -986,6 +1017,12 @@
     "targetStatus": "Status: {{status}}",
     "noteHelp": "Needed to warn, remove or suspend. Kept in the audit log.",
     "noteRequired": "Write a short reason for the record.",
+    "signInAgain": {
+      "title": "Sign in again",
+      "body": "Moderation locks after 15 minutes without use, and 12 hours after you signed in. Sign in again to carry on.",
+      "action": "Sign in again",
+      "locked": "Moderation is locked. It locks after 15 minutes without use, and 12 hours after you sign in. Sign in again to carry on."
+    },
     "target": {
       "user": "Person",
       "event": "Event",
@@ -1133,6 +1170,7 @@
     "state_charge_pending": "Charging your card.",
     "state_held": "A hold of {{amount}} is on your card. Nothing is charged unless it happens.",
     "state_captured": "It's happening. You were charged {{amount}}.",
+    "state_captured_over": "You were charged {{amount}}. The event is over.",
     "state_released": "Your hold was released. Nothing was charged.",
     "state_capture_failed": "We couldn't charge your card when the event confirmed, so your spot was released. Nothing was charged.",
     "notHappening": "Not enough people this time. Nobody was charged.",
@@ -1147,7 +1185,7 @@
     "refundWaiting": "If someone takes your spot from the waitlist, you get money back.",
     "refunded": "Refunded {{amount}}. Banks usually take 5 to 10 business days to show it.",
     "cancelTitle": "Give up your spot?",
-    "cancelFree": "It's before the go/no-go time, so nothing is charged and any hold is released.",
+    "cancelFree": "Nothing is charged, and any hold on your card is released.",
     "cancelRefund": "You paid {{paid}}. You get {{refund}} back.",
     "cancelNoRefund": "You paid {{paid}}. The host's refund policy gives nothing back now.",
     "cancelRefill": "If someone on the waitlist takes your spot by {{when}}, you get {{refill}} back instead.",

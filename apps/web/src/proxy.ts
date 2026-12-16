@@ -11,6 +11,13 @@ import {
   tokenCookies,
 } from './lib/session';
 import { needsSession } from './lib/session-routes';
+import {
+  isPrefetchRequest,
+  isStaffConsolePath,
+  signInAgainPath,
+  staffConsoleOpen,
+  staffSeenCookie,
+} from './lib/staff-session';
 
 /** Refresh a minute early so a token never expires mid-request. */
 const REFRESH_MARGIN_SECONDS = 60;
@@ -54,7 +61,33 @@ export async function proxy(request: NextRequest) {
   const idToken = request.cookies.get(names.idToken)?.value;
   const remaining = idToken ? secondsUntilExpiry(idToken) : 0;
   const missingAccessToken = apiTokenUse === 'access' && !request.cookies.has(names.accessToken);
-  if (remaining > REFRESH_MARGIN_SECONDS && !missingAccessToken) return carryOn();
+  // The staff console also has an idle timeout (ADR 0054). Server actions post to
+  // the page's own path, so they are covered too.
+  const staffConsole = isStaffConsolePath(request.nextUrl.pathname);
+  const admit = (token: string | undefined, response: () => NextResponse) => {
+    if (!staffConsole) return response();
+    const lastSeen = request.cookies.get(names.staffSeen)?.value;
+    if (!staffConsoleOpen({ idToken: token, lastSeen })) {
+      // A locked action post goes on to the action, which refuses it itself and
+      // answers in a form the page can show. A redirect would crash the client.
+      // It gets no renewed cookie, and the action refuses it whatever the header says.
+      if (request.method === 'POST' && request.headers.has('next-action')) return response();
+      // Only an allowed tab name is carried over, never the URL itself.
+      const tab =
+        request.nextUrl.pathname.replace(/\/$/, '') === '/admin'
+          ? request.nextUrl.searchParams.get('tab')
+          : null;
+      const locked = NextResponse.redirect(new URL(signInAgainPath(tab), request.url), 303);
+      locked.cookies.set(expiredCookie(names.staffSeen, appUrl));
+      return secured(locked);
+    }
+    const open = response();
+    // Prefetches are not use: a tab left open must still go idle.
+    if (!isPrefetchRequest(request.headers)) open.cookies.set(staffSeenCookie(appUrl));
+    return open;
+  };
+
+  if (remaining > REFRESH_MARGIN_SECONDS && !missingAccessToken) return admit(idToken, carryOn);
 
   const refreshToken = request.cookies.get(names.refreshToken)?.value;
   const { COGNITO_DOMAIN, COGNITO_CLIENT_ID } = process.env;
@@ -69,7 +102,8 @@ export async function proxy(request: NextRequest) {
       const fresh = tokenCookies(tokens, appUrl, apiTokenUse);
       // Make the new tokens visible to this render as well as later requests.
       for (const cookie of fresh) request.cookies.set(cookie.name, cookie.value);
-      const response = carryOn();
+      // Kept even when the console is locked: the session itself is fine.
+      const response = admit(tokens.id_token, carryOn);
       for (const cookie of fresh) response.cookies.set(cookie);
       return response;
     } catch (error) {
@@ -79,7 +113,7 @@ export async function proxy(request: NextRequest) {
   }
 
   // Not refreshed, but the token we have still works for this request.
-  if (remaining > 0 && !refreshRefused) return carryOn();
+  if (remaining > 0 && !refreshRefused) return admit(idToken, carryOn);
 
   // The session is over. Clear it, or the welcome page would send them back here.
   const response = NextResponse.redirect(new URL('/', request.url), 303);

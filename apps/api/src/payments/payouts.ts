@@ -63,6 +63,13 @@ const IN_FLIGHT: TransferStatus[] = ['pending', 'sending'];
 export const TRANSFER_STALE_MS = 15 * 60_000;
 
 /**
+ * A `sending` row dropped because the provider had no record of it is asked
+ * about once more this long after (`failed_unseen_at`, ADR 0048): a list that
+ * lagged past the grace period has caught up by then.
+ */
+export const UNSEEN_RECHECK_MS = DAY_MS;
+
+/**
  * A final payout that finds the early transfer still in flight waits for the
  * sweeper to settle it (within about `TRANSFER_STALE_MS` plus one hourly
  * sweep), trying again every `FINAL_WAIT_MS`, at most `FINAL_WAITS` times.
@@ -669,19 +676,21 @@ export class Payouts {
       await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
       if (found) return this.recordSent(tx, transferId, found, { recoverIfCancelled: false });
       const asked = new Date(Date.now() - TRANSFER_STALE_MS);
-      const { count } = await tx.transfer.updateMany({
-        where: {
-          id: transferId,
-          OR: [
-            { status: 'pending' },
-            // Asked above, and claimed long enough ago that no call is still on its way.
-            ...(before.status === 'sending'
-              ? [{ status: 'sending' as const, updatedAt: { lt: asked } }]
-              : []),
-          ],
-        },
+      const never = await tx.transfer.updateMany({
+        where: { id: transferId, status: 'pending' },
         data: { status: 'failed' },
       });
+      // Asked above, and claimed long enough ago that no call is still on its
+      // way. The provider's list may still have lagged: marked, so the sweeper
+      // asks once more a day later (`recheckUnseen`).
+      const unseen =
+        before.status === 'sending'
+          ? await tx.transfer.updateMany({
+              where: { id: transferId, status: 'sending', updatedAt: { lt: asked } },
+              data: { status: 'failed', failedUnseenAt: new Date() },
+            })
+          : { count: 0 };
+      const count = never.count + unseen.count;
       const row = await tx.transfer.findUniqueOrThrow({ where: { id: transferId } });
       if (!count && row.status === 'sending') {
         this.logger.warn({ transferId, eventId }, 'payout_transfer_outcome_unknown');
@@ -856,10 +865,20 @@ export class Payouts {
           await this.recordSent(tx, t.id, found, { recoverIfCancelled: true });
           return true;
         }
+        // Not found, and no call can still be on its way. On an event that no
+        // longer stands it is dropped here, marked for the second lookup;
+        // through `pending`, `send` would drop it unmarked.
+        const event = await tx.event.findUniqueOrThrow({
+          where: { id: t.eventId },
+          select: { status: true },
+        });
         const { count } = await tx.transfer.updateMany({
           where: { id: t.id, status: 'sending', updatedAt: { lt: stale } },
-          data: { status: 'pending' },
+          data: PAYABLE.includes(event.status)
+            ? { status: 'pending' }
+            : { status: 'failed', failedUnseenAt: new Date() },
         });
+        if (count && !PAYABLE.includes(event.status)) return true;
         return count === 0;
       });
       if (!settled) await this.send(t.id);
@@ -867,6 +886,35 @@ export class Payouts {
       await this.send(t.id);
     }
     if (t.part === 'early') await this.bookStrandedFinal(t.eventId);
+  }
+
+  /**
+   * The second lookup for a `sending` row that was dropped because the
+   * provider had no record of it (ADR 0048): asked once, a day later
+   * (`UNSEEN_RECHECK_MS`). Found, the list had lagged and the transfer did
+   * land: it is recorded, and taken back if the event was cancelled. Not
+   * found, the mark is cleared, so the row is never asked about again.
+   */
+  async recheckUnseen(transferId: string) {
+    const provider = this.requireProvider();
+    const t = await this.prisma.transfer.findUnique({ where: { id: transferId } });
+    if (!t || t.status !== 'failed' || !t.failedUnseenAt) return;
+    const found = await provider.findTransfer(transferGroup(t.eventId), t.id);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM events WHERE id = ${t.eventId}::uuid FOR UPDATE`;
+      if (found) {
+        this.logger.error(
+          { transferId: t.id, eventId: t.eventId, providerTransferId: found.id },
+          'payout_transfer_found_late',
+        );
+        await this.recordSent(tx, t.id, found, { recoverIfCancelled: true });
+        return;
+      }
+      await tx.transfer.updateMany({
+        where: { id: t.id, status: 'failed' },
+        data: { failedUnseenAt: null },
+      });
+    });
   }
 
   /**
@@ -897,12 +945,13 @@ export class Payouts {
    * Transfers the queue lost track of (ADR 0048): `pending` or `sending` for
    * longer than a call can take, a reversal whose answer was never recorded,
    * or a paid transfer on a cancelled event that no reversal was decided for
-   * (its `recover_transfer` message went to the dead-letter queue). Oldest
-   * first, `limit` of each kind.
+   * (its `recover_transfer` message went to the dead-letter queue), and a
+   * `sending` row dropped as not found a day ago, for its second lookup.
+   * Oldest first, `limit` of each kind.
    */
   async stuck(limit: number, now = new Date()) {
     const stale = new Date(now.getTime() - TRANSFER_STALE_MS);
-    const [inFlight, reversing, unrecovered] = await Promise.all([
+    const [inFlight, reversing, unrecovered, unseen] = await Promise.all([
       this.prisma.transfer.findMany({
         where: { status: { in: IN_FLIGHT }, updatedAt: { lt: stale } },
         orderBy: { updatedAt: 'asc' },
@@ -925,10 +974,20 @@ export class Payouts {
         take: limit,
         select: { id: true },
       }),
+      this.prisma.transfer.findMany({
+        where: {
+          status: 'failed',
+          failedUnseenAt: { lt: new Date(now.getTime() - UNSEEN_RECHECK_MS) },
+        },
+        orderBy: { failedUnseenAt: 'asc' },
+        take: limit,
+        select: { id: true },
+      }),
     ]);
     return {
       inFlight: inFlight.map((t) => t.id),
       toRecover: [...reversing, ...unrecovered].map((t) => t.id),
+      unseen: unseen.map((t) => t.id),
     };
   }
 }

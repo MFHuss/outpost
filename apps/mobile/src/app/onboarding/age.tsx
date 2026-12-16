@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
+import { LegalLinks } from '@/components/legal-links';
 import { Notice } from '@/components/notice';
 import { OnboardingShell } from '@/components/onboarding-shell';
 import { Text } from '@/components/text';
@@ -136,6 +137,7 @@ export default function AgeStep() {
           </Text>
         ) : null}
       </View>
+      <LegalLinks />
     </OnboardingShell>
   );
 }

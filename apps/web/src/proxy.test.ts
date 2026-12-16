@@ -5,11 +5,17 @@ import { fakeJwt } from './test/tokens';
 
 const APP = 'https://outpost.example';
 
-function request(path: string, cookies: Record<string, string> = {}) {
+function request(
+  path: string,
+  cookies: Record<string, string> = {},
+  headers: Record<string, string> = {},
+) {
   const cookie = Object.entries(cookies)
     .map(([name, value]) => `${name}=${value}`)
     .join('; ');
-  return new NextRequest(new URL(path, APP), { headers: cookie ? { cookie } : {} });
+  return new NextRequest(new URL(path, APP), {
+    headers: { ...headers, ...(cookie ? { cookie } : {}) },
+  });
 }
 
 const setCookies = (response: Response) => response.headers.getSetCookie();
@@ -134,5 +140,134 @@ describe('sessions', () => {
     const response = await proxy(request('/explore', { '__Host-op_rt': 'rt' }));
     expect(response.status).toBe(200);
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+// SOC-APP-18 (ADR 0054): the staff console locks after 15 minutes without use.
+describe('staff console idle timeout', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+  const signedIn = (secondsAgo: number) => fakeJwt(3600, { auth_time: now() - secondsAgo });
+  const seenCookie = (response: Response) =>
+    setCookies(response).find((c) => c.startsWith('__Host-op_staff_seen='));
+
+  it('opens right after signing in and marks the console as used', async () => {
+    const response = await proxy(request('/admin', { '__Host-op_id': signedIn(60) }));
+    expect(response.status).toBe(200);
+    expect(seenCookie(response)).toMatch(/Max-Age=900.*/i);
+    expect(seenCookie(response)).toMatch(/HttpOnly/i);
+  });
+
+  it('stays open while it is used, however long ago the sign-in was', async () => {
+    const response = await proxy(
+      request('/admin', {
+        '__Host-op_id': signedIn(5 * 3600),
+        '__Host-op_staff_seen': String(now() - 600),
+      }),
+    );
+    expect(response.status).toBe(200);
+  });
+
+  it.each([
+    ['idle too long', { '__Host-op_staff_seen': String(now() - 16 * 60) }],
+    ['never used since an old sign-in', {}],
+    ['a malformed last-use value', { '__Host-op_staff_seen': 'later' }],
+  ])('locks when %s', async (_case, extra: Record<string, string>) => {
+    const response = await proxy(
+      request('/admin', { '__Host-op_id': signedIn(2 * 3600), ...extra }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(`${APP}/admin/sign-in-again`);
+    expect(seenCookie(response)).toMatch(/Max-Age=0/i);
+  });
+
+  it('locks after 12 hours from sign-in even while in use, as the API does', async () => {
+    const response = await proxy(
+      request('/admin', {
+        '__Host-op_id': signedIn(13 * 3600),
+        '__Host-op_staff_seen': String(now() - 60),
+      }),
+    );
+    expect(response.status).toBe(303);
+  });
+
+  it('locks for a token with no auth_time', async () => {
+    const response = await proxy(request('/admin', { '__Host-op_id': fakeJwt(3600) }));
+    expect(response.status).toBe(303);
+  });
+
+  it('leaves the sign-in-again page and the rest of the app alone', async () => {
+    const old = { '__Host-op_id': signedIn(2 * 3600) };
+    expect((await proxy(request('/admin/sign-in-again', old))).status).toBe(200);
+    const home = await proxy(request('/home', old));
+    expect(home.status).toBe(200);
+    expect(seenCookie(home)).toBeUndefined();
+  });
+
+  it.each([
+    ['a router prefetch', { 'next-router-prefetch': '1' }],
+    ['a segment prefetch', { 'next-router-segment-prefetch': '/_tree' }],
+    ['a browser prefetch', { 'sec-purpose': 'prefetch' }],
+  ])('does not renew the idle clock on %s', async (_case, headers: Record<string, string>) => {
+    const response = await proxy(
+      request(
+        '/admin',
+        { '__Host-op_id': signedIn(5 * 3600), '__Host-op_staff_seen': String(now() - 600) },
+        headers,
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(seenCookie(response)).toBeUndefined();
+  });
+
+  it('still renews on a visit that is not a prefetch', async () => {
+    const response = await proxy(
+      request(
+        '/admin',
+        { '__Host-op_id': signedIn(5 * 3600), '__Host-op_staff_seen': String(now() - 600) },
+        { rsc: '1' },
+      ),
+    );
+    expect(seenCookie(response)).toBeDefined();
+  });
+
+  it('remembers which tab was open, from a fixed list only', async () => {
+    const old = { '__Host-op_id': signedIn(2 * 3600) };
+    const where = async (path: string) => (await proxy(request(path, old))).headers.get('location');
+    expect(await where('/admin?tab=people')).toBe(`${APP}/admin/sign-in-again?tab=people`);
+    expect(await where('/admin?tab=tags')).toBe(`${APP}/admin/sign-in-again?tab=tags`);
+    for (const tab of ['https://evil.example', '//evil.example', 'reports', '../x', 'people%0d']) {
+      expect(await where(`/admin?tab=${encodeURIComponent(tab)}`)).toBe(
+        `${APP}/admin/sign-in-again`,
+      );
+    }
+    expect(await where('/admin/other?tab=people')).toBe(`${APP}/admin/sign-in-again`);
+  });
+
+  it('lets a locked action post through to the action, which refuses it', async () => {
+    const old = { '__Host-op_id': signedIn(2 * 3600) };
+    const post = (headers: Record<string, string>, method = 'POST') =>
+      proxy(
+        new NextRequest(new URL('/admin', APP), {
+          method,
+          headers: { ...headers, cookie: `__Host-op_id=${old['__Host-op_id']}` },
+        }),
+      );
+    const action = await post({ 'next-action': 'abc' });
+    expect(action.status).toBe(200);
+    // It does not count as use.
+    expect(seenCookie(action)).toBeUndefined();
+    // Without the header, or as a GET, the console stays locked.
+    expect((await post({})).status).toBe(303);
+    expect((await post({ 'next-action': 'abc' }, 'GET')).status).toBe(303);
+  });
+
+  it('checks the refreshed token when the proxy refreshes one', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ id_token: signedIn(3 * 3600) }));
+    const response = await proxy(
+      request('/admin', { '__Host-op_id': fakeJwt(10), '__Host-op_rt': 'rt' }),
+    );
+    expect(response.status).toBe(303);
+    // The session itself carries on with the new token.
+    expect(setCookies(response).join('\n')).toMatch(/__Host-op_id=ey/);
   });
 });

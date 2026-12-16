@@ -56,3 +56,54 @@ export function commitView(i: {
 export function stillFull(spots: { taken: number; max: number } | undefined): boolean {
   return !spots || spots.taken >= spots.max;
 }
+
+/**
+ * While the event is still open, a person who has committed is waiting to hear whether it
+ * happens, and that is when they find out whether they are charged: so the go/no-go time and
+ * the minimum stay on screen. Once the event is confirmed or over there is nothing to wait for.
+ */
+export function goNoGoNote(
+  eventStatus: string,
+  price: { goNoGoAt?: string | null },
+  minSpots: number,
+): { min: number; when: string } | null {
+  return eventStatus === 'open' && price.goNoGoAt ? { min: minSpots, when: price.goNoGoAt } : null;
+}
+
+/**
+ * The refund lines. "Waiting for someone to take your spot" is only said while the person's own
+ * refund is waiting on a refill: never once the host has cancelled, when everything is refunded
+ * in full and a refund pending is simply on its way.
+ */
+export function refundLines(
+  mine: Pick<Mine, 'refundPendingCents' | 'refundedCents' | 'paymentState'>,
+  eventStatus: string,
+): { refund: 'pending' | 'waiting' | null; refunded: boolean } {
+  const onItsWay =
+    eventStatus === 'cancelled_by_host' ||
+    (mine.refundedCents === 0 && mine.paymentState === 'refund_pending');
+  return {
+    refund: mine.refundPendingCents > 0 ? (onItsWay ? 'pending' : 'waiting') : null,
+    refunded: mine.refundedCents > 0,
+  };
+}
+
+/** On a cancelled event only the money is still true; null when there is none to say. */
+export function cancelledLines(
+  mine: Pick<Mine, 'refundPendingCents' | 'refundedCents' | 'paymentState'>,
+): { refund: 'pending' | null; refunded: boolean } | null {
+  const lines = refundLines(mine, 'cancelled_by_host');
+  return lines.refund || lines.refunded
+    ? { refund: lines.refund && 'pending', refunded: lines.refunded }
+    : null;
+}
+
+/**
+ * Which "you were charged" sentence a going person reads. Once the event is over, "It's
+ * happening" is stale: they were charged and it is done.
+ */
+export function chargedLine(eventStatus: string): 'pay.state_captured' | 'pay.state_captured_over' {
+  return eventStatus === 'completed' || eventStatus === 'paid_out'
+    ? 'pay.state_captured_over'
+    : 'pay.state_captured';
+}

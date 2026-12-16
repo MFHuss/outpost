@@ -172,28 +172,35 @@ export class PaidCommit {
   async afterCommit(result: PaidCommitResult): Promise<PaidJoinOutcome> {
     if (result.status === 'waitlisted') return { status: 'waitlisted' };
     if (!result.placeNow) return { status: 'going', paymentState: result.paymentState };
-    const payment = await this.engine.execute(result.placeNow, { offSession: false });
+    const payment = await this.engine.executeOnSession(result.placeNow);
     if (!payment) return { status: 'going', paymentState: result.paymentState };
     if (payment.status === 'failed') {
       // Checked again under the lock: a `failed` row can still become `captured`
       // (the provider's webhook reports the charge went through after all), and
-      // then the person keeps the spot they paid for. A failure webhook recorded
-      // first moves an on-session row to `hold_failed` with a short deadline and
-      // no notice (review of #51); this is the same decline, and the person is
-      // here, so the spot goes back now (review of #49).
-      const released = await this.prisma.$transaction(async (tx) => {
+      // then the person keeps the spot they paid for. Otherwise this is a
+      // decline, and the answer is 402 whoever gave the spot back:
+      // - still in "fix your card" (recording the failure, here or from a
+      //   webhook recorded first, left a short deadline, review of #51): the
+      //   person is here, so the spot goes back now (review of #49);
+      // - already released: recording the failure did it (the deadline would
+      //   have been too close to offer), in the same transaction, so no job
+      //   ran in between and no other notice was sent.
+      const declined = await this.prisma.$transaction(async (tx) => {
         const p = await this.engine.lockPayment(tx, payment.id);
-        const declined =
-          p.status === 'failed' &&
-          p.current &&
-          p.participation.status === 'going' &&
-          ['hold_pending', 'hold_failed'].includes(p.participation.paymentState ?? '');
-        if (!declined) return false;
+        if (p.status !== 'failed' || !p.current) return false;
+        const part = p.participation;
+        if (part.status === 'cancelled' && part.paymentState === 'released') return true;
+        if (
+          part.status !== 'going' ||
+          !['hold_pending', 'hold_failed'].includes(part.paymentState ?? '')
+        ) {
+          return false;
+        }
         await this.engine.release(tx, payment.participationId, { freeSpot: true });
         await this.engine.spotOpened(tx, payment.eventId);
         return true;
       });
-      if (!released) return this.outcome(payment.participationId);
+      if (!declined) return this.outcome(payment.participationId);
       throw new HttpException(
         { code: 'card_declined', reason: payment.failureCode ?? 'card_declined' },
         HttpStatus.PAYMENT_REQUIRED,
@@ -247,7 +254,7 @@ export class PaidCommit {
       const mode = part.event.status === 'confirmed' ? 'automatic' : 'manual';
       return (await this.engine.newPayment(tx, updated, mode, { onSession: true })).id;
     });
-    const payment = await this.engine.execute(paymentId, { offSession: false });
+    const payment = await this.engine.executeOnSession(paymentId);
     if (payment?.status === 'failed') {
       // Back to "fix your card", with the same deadline.
       await this.prisma.participation.updateMany({
@@ -265,10 +272,14 @@ export class PaidCommit {
   /**
    * Screen 4.9, in the leave transaction (event row locked). Before go/no-go
    * it's free: the hold (if any) is released and the spot offered on. After it,
-   * the refund policy applies.
+   * the refund policy applies, unless the payment took nothing and none of it is
+   * on its way (a declined card, an unfinished 3-D Secure step): that is free too.
    */
   async leave(tx: Tx, eventStatus: string, participationId: string) {
-    if (eventStatus === 'open') {
+    if (
+      eventStatus === 'open' ||
+      (eventStatus === 'confirmed' && (await this.refunds.leavesForFree(tx, participationId)))
+    ) {
       const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
       await this.engine.release(tx, participationId, { freeSpot: true });
       await this.engine.spotOpened(tx, part.eventId);
@@ -317,7 +328,16 @@ export class PaidCommit {
     if (!['open', 'confirmed'].includes(event.status)) {
       // The event is over or was cancelled: its own refunds and releases already
       // ran and stand (a `refunded` state must not become `released`). Only the
-      // spot goes.
+      // spot goes. Except just after "not enough people": the worker releases
+      // people in batches and may not have reached this one, so their hold is
+      // released here.
+      if (
+        event.status === 'not_happening' &&
+        ['committed', 'hold_pending', 'held', 'hold_failed'].includes(part.paymentState ?? '')
+      ) {
+        await this.engine.release(tx, part.id, { freeSpot: true });
+        return;
+      }
       await tx.participation.update({
         where: { id: part.id },
         data: { status: 'cancelled', cancelledAt: new Date() },

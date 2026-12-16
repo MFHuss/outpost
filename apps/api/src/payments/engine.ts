@@ -6,7 +6,7 @@ import type { PaymentNotice } from '../outbox/messages.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { capturePosting, Ledger, processingFeePosting } from './ledger.js';
-import { PaymentJobs } from './payment-jobs.js';
+import { JOB_EARLY_MS, PaymentJobs } from './payment-jobs.js';
 import {
   PAYMENT_PROVIDER,
   ProviderError,
@@ -30,6 +30,56 @@ export function captureMode(payment: Pick<Payment, 'idempotencyKey'>): 'manual' 
  * released, at most until go/no-go.
  */
 const ON_SESSION_FIX_MS = 5 * 60_000;
+
+/**
+ * A "fix your card" deadline closer than this is not offered: the spot goes
+ * straight away instead. Twice the time a job may run early, so the
+ * `pay_hold_fix` job cannot release the spot between recording an on-session
+ * failure and the request's own answer (unless the request stalls for a
+ * minute between its two transactions).
+ */
+const FIX_WINDOW_MIN_MS = 2 * JOB_EARLY_MS;
+
+/**
+ * How long an on-session payment waits for its 3-D Secure step before it counts
+ * as abandoned (`actionTimedOut`), never past the event's start. Nothing else
+ * would end it: no provider event arrives for a step that was never finished.
+ */
+export const ACTION_TIMEOUT_MS = 15 * 60_000;
+
+/**
+ * An on-session payment is placed by the request itself, so no queue message
+ * retries it when the call fails without an answer (a timeout, a 5xx, the API
+ * stopped). A `pay_place_retry` job does (`retryPlacement`): every
+ * `PLACE_RETRY_MS`, until the payment is `PLACE_GIVE_UP_MS` old. That is far
+ * inside the time the provider remembers an idempotency key (24 hours,
+ * UNVERIFIED), so a retry can never place a second hold or charge.
+ */
+export const PLACE_RETRY_MS = 2 * 60_000;
+export const PLACE_GIVE_UP_MS = 15 * 60_000;
+
+/**
+ * Whether a "fix your card" deadline can still be offered: far enough ahead
+ * (`FIX_WINDOW_MIN_MS`), on an open event (before go/no-go), or on a confirmed
+ * one for an on-session payment (a new card is a new charge, `fixCard`).
+ */
+function usableWindow(event: { status: string }, fixBy: Date, now: Date, onSession: boolean) {
+  const open = event.status === 'open' || (onSession && event.status === 'confirmed');
+  return open && fixBy.getTime() > now.getTime() + FIX_WINDOW_MIN_MS;
+}
+
+/**
+ * Whether a payment on a confirmed event has a spot behind it. When the event
+ * ends, the worker marks everyone still `going` as `attended` (JobRunner,
+ * `event_complete`), so a capture or charge that lands after that belongs to
+ * someone who was there: it is theirs to pay, not one to send back.
+ */
+function hasSpot(event: { status: string }, participation: { status: string }) {
+  return (
+    (['confirmed', 'completed'].includes(event.status) && participation.status === 'going') ||
+    (event.status === 'completed' && participation.status === 'attended')
+  );
+}
 
 /** The key prefix of a hold placed while the person is on the page (short notice, a new card). */
 const ON_SESSION_HOLD = 'hold_now:';
@@ -137,6 +187,7 @@ export class PaymentEngine {
     });
     const amountCents = participation.amountCents ?? 0;
     const id = uuidv7();
+    if (opts.onSession) await this.bookPlaceRetry(tx, id, new Date());
     return tx.payment.create({
       data: {
         id,
@@ -243,6 +294,72 @@ export class PaymentEngine {
   }
 
   /**
+   * `execute` while the person is on the page. An error without an answer is not
+   * theirs to deal with: the spot is taken and the payment may be on its way, so
+   * the request answers with the state as it stands (`hold_pending`) and
+   * `pay_place_retry`, booked with the payment, finishes it.
+   */
+  async executeOnSession(paymentId: string): Promise<Payment | null> {
+    try {
+      return await this.execute(paymentId, { offSession: false });
+    } catch (error) {
+      this.logger.warn({ err: error, paymentId }, 'payment_place_unanswered');
+      return this.prisma.payment.findUnique({ where: { id: paymentId } });
+    }
+  }
+
+  private bookPlaceRetry(tx: Tx, paymentId: string, now: Date, afterMs = PLACE_RETRY_MS) {
+    return this.jobs.schedule(tx, 'pay_place_retry', paymentId, new Date(now.getTime() + afterMs), {
+      payload: { paymentId },
+    });
+  }
+
+  /**
+   * `pay_place_retry`: an on-session payment with no recorded answer. It is
+   * placed again under the same key and with the same parameters (on-session
+   * included, which the key is bound to), so a call that did go through is only
+   * read back. The next try is booked before the call, in the transaction that
+   * checks the spot still waits for this payment: a worker that dies mid-call
+   * loses nothing, and `apply` cancels the job once there is an answer.
+   *
+   * When the tries run out (or the event has started) the spot is given back as
+   * for an abandoned 3-D Secure step. If a call went through after all, its
+   * webhook finds a cancelled row: a charge is recorded and refunded in full, a
+   * hold is cancelled (`apply`). A payment the provider knows about but is still
+   * processing is never given up here: its own event says how it ended.
+   */
+  async retryPlacement(paymentId: string): Promise<void> {
+    this.requireProvider();
+    const again = await this.prisma.$transaction(async (tx) => {
+      const p = await this.lockPayment(tx, paymentId);
+      const part = p.participation;
+      const waiting = part.status === 'going' && part.paymentState === 'hold_pending';
+      if (p.status !== 'pending' || !p.current || !waiting) return false;
+      const now = new Date();
+      const started = p.event.startsAt <= now;
+      const old = now.getTime() - p.createdAt.getTime() >= PLACE_GIVE_UP_MS;
+      if (!p.providerPaymentIntentId && (started || old)) {
+        this.logger.error(
+          { paymentId: p.id, participationId: part.id, eventId: p.eventId },
+          'payment_place_given_up',
+        );
+        await tx.payment.update({
+          where: { id: p.id },
+          data: { status: 'canceled', canceledAt: now },
+        });
+        await this.abandoned(tx, p, now);
+        return false;
+      }
+      if (!started) {
+        const processing = p.providerPaymentIntentId !== null;
+        await this.bookPlaceRetry(tx, p.id, now, processing ? ACTION_TIMEOUT_MS : undefined);
+      }
+      return true;
+    });
+    if (again) await this.executeOnSession(paymentId);
+  }
+
+  /**
    * Records what the provider says about a payment: from our own call, a webhook
    * or a refresh. Effects on the participation and the ledger happen only on a
    * real transition, so repeats change nothing.
@@ -263,10 +380,14 @@ export class PaymentEngine {
       };
 
       if (!next) {
-        // A hold that went through after we gave up on it (the spot was released
-        // while the call was in flight): cancel it at the provider.
+        // A hold that went through after we gave up on it: the spot was released
+        // while the call was in flight (`canceled`), or the intent was confirmed
+        // again from the client after it failed (`failed`; whether the provider
+        // allows that is UNVERIFIED). A `failed` row is final and its spot is
+        // gone or waits for a new card, so nothing will capture this hold:
+        // cancel it at the provider, as a late capture is refunded.
         if (
-          p.status === 'canceled' &&
+          (p.status === 'canceled' || p.status === 'failed') &&
           (result.status === 'requires_capture' || result.status === 'requires_action')
         ) {
           await this.outbox.add(
@@ -292,6 +413,12 @@ export class PaymentEngine {
       });
       const part = p.participation;
       const stillIn = part.status === 'going';
+      // Out of its 3-D Secure step, one way or another: the timeout has nothing to do.
+      if (p.status === 'requires_action') await this.jobs.cancel(tx, 'pay_action_timeout', p.id);
+      // Answered: nothing left to place again.
+      if (p.status === 'pending' && placedOnSession(p)) {
+        await this.jobs.cancel(tx, 'pay_place_retry', p.id);
+      }
 
       if (!p.current) {
         // An earlier attempt. It says nothing about the spot, which the current
@@ -335,7 +462,12 @@ export class PaymentEngine {
               where: { id: part.id },
               data: { paymentState: 'captured', holdFixBy: null },
             });
-            await this.notice(tx, part.id, 'happening');
+            // "It's happening" is no longer true of an event that is over.
+            await this.notice(
+              tx,
+              part.id,
+              part.status === 'attended' ? 'charged_after' : 'happening',
+            );
           }
           if (backed && captureMode(p) === 'automatic' && p.event.status === 'confirmed') {
             for (const hook of this.chargeHooks) await hook(tx, p.eventId);
@@ -346,25 +478,38 @@ export class PaymentEngine {
         case 'failed':
           if (!stillIn || part.paymentState !== 'hold_pending') break;
           if (opts.offSession !== false && !placedOnSession(p)) {
-            await this.holdFailed(tx, part.id, p.event.goNoGoAt ?? now, now);
+            await this.holdFailed(tx, p, now, { onSession: false });
             break;
           }
           // Placed on-session, from the request's own answer, a webhook recorded
           // before it, a 3-D Secure step that failed later, or a refresh. The
           // spot must come free even if the request never finishes (review of
-          // #51): "fix your card" with a short deadline (the deadline already
-          // set, for a new card), and no notice, since the person was on the
-          // page. A request still running sees `hold_failed` and gives the spot
-          // back at once with its 402 (short notice), or keeps the deadline (a
-          // new card).
-          await this.holdFailed(tx, part.id, p.event.goNoGoAt ?? now, now, {
+          // #51), and there is no notice, since the person was on the page:
+          // "fix your card" with a short deadline (the deadline already set,
+          // for a new card); a request still running sees
+          // `hold_failed` and gives the spot back at once with its 402 (short
+          // notice), or keeps the deadline (a new card). On a confirmed event
+          // the deadline counts from now (go/no-go has passed); `holdFailed`
+          // releases the spot here instead when no usable window is left.
+          await this.holdFailed(tx, p, now, {
             fixBy: part.holdFixBy ?? undefined,
             maxMs: ON_SESSION_FIX_MS,
-            notice: false,
+            onSession: true,
           });
           break;
 
         case 'canceled':
+          // Cancelled before it paid while the spot waited for it: a 3-D Secure
+          // step abandoned on the page (`actionTimedOut`). Nothing stands behind
+          // the spot any more.
+          if (
+            stillIn &&
+            part.paymentState === 'hold_pending' &&
+            (p.status === 'requires_action' || p.status === 'pending')
+          ) {
+            await this.abandoned(tx, p, now);
+            break;
+          }
           // A hold that lapsed before go/no-go: the person needs a new one.
           if (
             stillIn &&
@@ -373,16 +518,108 @@ export class PaymentEngine {
             p.event.goNoGoAt &&
             p.event.goNoGoAt > now
           ) {
-            await this.holdFailed(tx, part.id, p.event.goNoGoAt, now);
+            await this.holdFailed(tx, p, now, { onSession: false });
           }
           break;
 
         case 'requires_action':
+          // The person must finish 3-D Secure on the page. If they close it, no
+          // provider event ever arrives, and the spot would wait for a payment
+          // that never comes (on a confirmed event, until the event is over):
+          // the timeout gives it back.
+          if (stillIn && part.paymentState === 'hold_pending' && placedOnSession(p)) {
+            await this.bookActionTimeout(tx, p.id, p.event.startsAt, now);
+          }
+          break;
+
         case 'pending':
           break;
       }
       return updated;
     });
+  }
+
+  private bookActionTimeout(tx: Tx, paymentId: string, startsAt: Date, now: Date, attempt = 0) {
+    const at = Math.max(
+      now.getTime(),
+      Math.min(now.getTime() + ACTION_TIMEOUT_MS, startsAt.getTime()),
+    );
+    return this.jobs.schedule(tx, 'pay_action_timeout', paymentId, new Date(at), {
+      payload: { paymentId, attempt },
+    });
+  }
+
+  /**
+   * `pay_action_timeout`: an on-session payment still waits for its 3-D Secure
+   * step. The provider is asked first. Still waiting: it is cancelled there,
+   * and `apply` records the cancel and gives the spot back (`abandoned`). Paid
+   * or failed meanwhile: that outcome is recorded instead, so a person who
+   * finished the step keeps the spot. A success that lands after the spot went
+   * back is a capture with no spot behind it, refunded in full (`postCapture`).
+   * Every provider call here is made outside a transaction.
+   *
+   * Still processing, whether seen first or because the cancel was refused for
+   * it: the payment's own event will say how it ended, and the job looks again.
+   * That next look is booked before the provider is asked, so it also covers a
+   * call that fails or a worker that dies; `apply` cancels it once the step is
+   * over. None is booked after the event's start.
+   *
+   * The cancel has its own key, one per look: the provider replays a stored
+   * refusal under the same key, which would otherwise answer the next look, or
+   * the cancel of a hold once the spot is gone (`cancel`).
+   */
+  async actionTimedOut(paymentId: string, attempt = 0): Promise<void> {
+    const provider = this.requireProvider();
+    const intentId = await this.prisma.$transaction(async (tx) => {
+      const p = await this.lockPayment(tx, paymentId);
+      if (!p.providerPaymentIntentId || p.status !== 'requires_action') return null;
+      const now = new Date();
+      if (now < p.event.startsAt) {
+        await this.bookActionTimeout(tx, p.id, p.event.startsAt, now, attempt + 1);
+      }
+      return p.providerPaymentIntentId;
+    });
+    if (!intentId) return;
+    let seen = await provider.retrievePayment(intentId);
+    if (seen.status === 'requires_action') {
+      try {
+        seen = await provider.cancelPayment(intentId, `cancel_timeout:${paymentId}:${attempt}`);
+      } catch (error) {
+        // It moved on between the two calls (a charge that succeeded, or is
+        // being processed, cannot be cancelled): the provider's own state wins.
+        if (!(error instanceof ProviderError)) throw error;
+        seen = await provider.retrievePayment(intentId);
+      }
+    }
+    await this.apply(paymentId, seen);
+  }
+
+  /**
+   * The participation's current payment ended unpaid while the spot waited for
+   * it (`hold_pending`). A new card for a failed hold goes back to "fix your
+   * card" until the deadline already set. Otherwise the spot goes to the
+   * waitlist, with a notice, since the person left the page.
+   */
+  private async abandoned(tx: Tx, p: LockedPayment, now: Date) {
+    const part = p.participation;
+    const fixBy = part.holdFixBy;
+    if (fixBy && usableWindow(p.event, fixBy, now, true)) {
+      await this.holdFailed(tx, p, now, { fixBy, onSession: true });
+      return;
+    }
+    await this.releaseSpot(tx, part.id, p.eventId, 'hold_fix_expired');
+  }
+
+  /** The spot goes, and the waitlist is offered it. */
+  private async releaseSpot(
+    tx: Tx,
+    participationId: string,
+    eventId: string,
+    notice: PaymentNotice | null,
+  ) {
+    await this.release(tx, participationId, { freeSpot: true });
+    if (notice) await this.notice(tx, participationId, notice);
+    await this.spotOpened(tx, eventId);
   }
 
   /**
@@ -418,8 +655,7 @@ export class PaymentEngine {
     const part = p.participation;
     const expected =
       p.current &&
-      ['confirmed', 'completed'].includes(p.event.status) &&
-      part.status === 'going' &&
+      hasSpot(p.event, part) &&
       ['committed', 'hold_pending', 'held', 'hold_failed', 'captured'].includes(
         part.paymentState ?? '',
       );
@@ -441,23 +677,45 @@ export class PaymentEngine {
     return expected;
   }
 
-  /** Screen 4.7: the spot is kept until the deadline, then released. */
+  /**
+   * Screen 4.7: the spot is kept until the deadline, then released.
+   * - Before go/no-go the deadline is never past it (`holdFixDeadline`).
+   * - On a confirmed event go/no-go has passed, so an on-session failure (a
+   *   late joiner or a waitlist offer) counts its short deadline from now,
+   *   never past the start: a new card is a new charge (`fixCard`). Capping it
+   *   at go/no-go, as before, wrote a deadline already past.
+   * - A window that cannot be used (a deadline already past or about to be:
+   *   go/no-go or the start is due) is not offered: the spot goes now. So the
+   *   person is never shown "Update it by" a time they cannot meet, `fixCard`
+   *   never answers `fix_window_closed` for a state just written, and no job
+   *   releases the spot before a request still running gives its answer.
+   * Notices go only to someone who was not on the page: "fix your card" when
+   * the spot is kept, "spot released" when it goes.
+   */
   private async holdFailed(
     tx: Tx,
-    participationId: string,
-    goNoGo: Date,
+    p: LockedPayment,
     now: Date,
-    opts: { fixBy?: Date; maxMs?: number; notice?: boolean } = {},
+    opts: { fixBy?: Date; maxMs?: number; onSession: boolean },
   ) {
-    const holdFixBy = opts.fixBy ?? holdFixDeadline(goNoGo, now, opts.maxMs);
+    const part = p.participation;
+    const holdFixBy =
+      opts.fixBy ??
+      (p.event.status === 'open'
+        ? holdFixDeadline(p.event.goNoGoAt ?? now, now, opts.maxMs)
+        : holdFixDeadline(p.event.startsAt, now, opts.maxMs));
+    if (!usableWindow(p.event, holdFixBy, now, opts.onSession)) {
+      await this.releaseSpot(tx, part.id, p.eventId, opts.onSession ? null : 'hold_fix_expired');
+      return;
+    }
     await tx.participation.update({
-      where: { id: participationId },
+      where: { id: part.id },
       data: { paymentState: 'hold_failed', holdFixBy },
     });
-    await this.jobs.schedule(tx, 'pay_hold_fix', participationId, holdFixBy, {
-      payload: { participationId },
+    await this.jobs.schedule(tx, 'pay_hold_fix', part.id, holdFixBy, {
+      payload: { participationId: part.id },
     });
-    if (opts.notice !== false) await this.notice(tx, participationId, 'hold_failed');
+    if (!opts.onSession) await this.notice(tx, part.id, 'hold_failed');
   }
 
   /** Reads the PaymentIntent again (after 3-D Secure in the browser, or when a webhook is late). */
@@ -497,8 +755,7 @@ export class PaymentEngine {
       if (row.status !== 'held' || !row.providerPaymentIntentId) return null;
       const standing =
         row.current &&
-        ['confirmed', 'completed'].includes(row.event.status) &&
-        row.participation.status === 'going' &&
+        hasSpot(row.event, row.participation) &&
         row.participation.paymentState === 'held';
       if (!standing) {
         this.logger.warn(
@@ -532,7 +789,9 @@ export class PaymentEngine {
    * A capture that fails after the event is confirmed (an expired hold, a
    * reversed authorisation) does not undo the confirmation. The person's spot is
    * released and offered to the waitlist, and the host sees the shortfall
-   * (payments.md, proposed rule; recorded as an assumption).
+   * (payments.md, proposed rule; recorded as an assumption). Once the event is
+   * over there is no spot to give back: the person stays `attended`, and only
+   * the host is told.
    */
   private async captureFailed(paymentId: string, code: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -543,7 +802,16 @@ export class PaymentEngine {
         data: { status: 'failed', failureCode: code },
       });
       const part = p.participation;
-      if (!p.current || part.status !== 'going' || part.paymentState !== 'held') return;
+      if (!p.current || part.paymentState !== 'held') return;
+      if (part.status === 'attended') {
+        await tx.participation.update({
+          where: { id: part.id },
+          data: { paymentState: 'capture_failed' },
+        });
+        await this.notice(tx, part.id, 'capture_failed_host_after');
+        return;
+      }
+      if (part.status !== 'going') return;
       await tx.participation.update({
         where: { id: part.id },
         data: { status: 'cancelled', cancelledAt: new Date(), paymentState: 'capture_failed' },
@@ -569,16 +837,30 @@ export class PaymentEngine {
       }
       return;
     }
-    if (p.status === 'captured' || p.status === 'failed') return;
+    if (p.status === 'captured') return;
+    if (p.status === 'failed') {
+      // Only a hold placed after the row failed (confirmed again) is left to cancel.
+      const seen = await provider.retrievePayment(p.providerPaymentIntentId);
+      if (seen.status !== 'requires_capture' && seen.status !== 'requires_action') return;
+    }
     try {
       await this.apply(
         p.id,
         await provider.cancelPayment(p.providerPaymentIntentId, `cancel:${p.id}`),
       );
     } catch (error) {
-      // Already captured or already gone: the provider's own state wins.
       if (!(error instanceof ProviderError)) throw error;
-      await this.apply(p.id, await provider.retrievePayment(p.providerPaymentIntentId));
+      const seen = await provider.retrievePayment(p.providerPaymentIntentId);
+      if (seen.status === 'requires_capture' || seen.status === 'requires_action') {
+        // It can be cancelled now, so the refusal is an old one the provider
+        // replays (it was still processing when this key was first used).
+        // Asked again under a key for the state it is in.
+        const key = `cancel:${p.id}:${seen.status}`;
+        await this.apply(p.id, await provider.cancelPayment(p.providerPaymentIntentId, key));
+        return;
+      }
+      // Already captured or already gone: the provider's own state wins.
+      await this.apply(p.id, seen);
     }
   }
 
