@@ -46,6 +46,7 @@ const { VendorBookings } = await import('../src/vendors/vendor-bookings.js');
 const { VendorsWorker } = await import('../src/vendors/vendors-worker.js');
 const { VendorSweeper } = await import('../src/vendors/vendor-sweeper.js');
 const { withMessage } = await import('../src/worker/message-context.js');
+const { emailHash } = await import('../src/identity/email-hash.js');
 
 type Sent = { to: string; subject: string; text: string; html: string };
 const TOKEN = /\/venue\/answer\/([A-Za-z0-9_-]{43})/;
@@ -622,7 +623,7 @@ describe('venue booking requests (e2e)', () => {
     expect(notices.every((m) => !m.text.includes('Board games'))).toBe(true);
   });
 
-  it('"not us" closes every open request to that address and tells each host', async () => {
+  it('"not us" pauses that vendor and closes its open requests; another vendor at the address is untouched', async () => {
     const contact = `hello-${randomUUID()}@venue.example`;
     const v = await place("Vern's Hall", contact);
     // A second vendor that staff gave the same address.
@@ -640,21 +641,37 @@ describe('venue booking requests (e2e)', () => {
       tokens.push(tokenIn(sent.filter((m) => m.to.toLowerCase() === contact).at(-1)));
     }
     await link('flag', { token: tokens[0], kind: 'not_us' }).expect(200);
-    for (const e of events) {
+    for (const e of events.slice(0, 2)) {
       expect(await bookingOf(e.id)).toMatchObject({
         status: 'cancelled',
         endedReason: 'wrong_contact',
       });
     }
-    expect((await h.prisma.vendor.findUniqueOrThrow({ where: { id: v.vendorId } })).status).toBe(
-      'paused',
-    );
+    expect(await bookingOf(events[2]!.id)).toMatchObject({ status: 'requested' });
+    const vendorStatus = async (id: string) =>
+      (await h.prisma.vendor.findUniqueOrThrow({ where: { id } })).status;
+    expect(await vendorStatus(v.vendorId)).toBe('paused');
+    expect(await vendorStatus(w.vendorId)).toBe('active');
+    // Nothing is opted out: staff check the contact.
+    expect(
+      await h.prisma.vendorEmailOptOut.count({ where: { emailHash: emailHash(contact) } }),
+    ).toBe(0);
     const before = sent.filter((m) => m.to.toLowerCase() === contact).length;
     await relay();
     expect(sent.filter((m) => m.to.toLowerCase() === contact).length).toBe(before);
-    for (const p of hosts) {
+    for (const p of hosts.slice(0, 2)) {
       expect(to(await emailOf(p)).some((m) => m.text.includes('was closed'))).toBe(true);
     }
+    expect(to(await emailOf(hosts[2]!)).some((m) => m.text.includes('was closed'))).toBe(false);
+    // The staff email.
+    expect(
+      await h.prisma.outboxMessage.count({
+        where: {
+          messageType: 'notifications.venue_flagged',
+          aggregateId: (await bookingOf(events[0]!.id)).id,
+        },
+      }),
+    ).toBe(1);
   });
 
   it('a muted host and an opted-out address get the same neutral refusal; stop_emails works on an expired link', async () => {

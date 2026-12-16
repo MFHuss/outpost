@@ -699,11 +699,14 @@ export class VendorBookings {
 
   /**
    * The three "Something wrong?" choices. They work for as long as the link row
-   * exists, expired or revoked. `not_us` and `stop_emails` add the address to the
-   * opt-out list in the same transaction, so nothing queued here or later reaches
-   * it, and they end every other request still waiting at that address (under any
-   * vendor) so none hangs until its deadline: `not_us` closes them and tells each
-   * host, `stop_emails` declines them.
+   * exists, expired or revoked.
+   * - `stop_emails` adds the address to the opt-out list in the same transaction,
+   *   so nothing queued here or later reaches it, and declines every request still
+   *   waiting at that address, under any vendor that uses it.
+   * - `not_us` pauses that vendor and tells staff. The flagged booking and the
+   *   vendor's other open requests close, and each host is told. Nothing is opted
+   *   out: staff check the contact and fix it.
+   * - `bad_request` mutes the host for that venue and declines or withdraws.
    */
   async linkFlag(token: string, kind: 'not_us' | 'bad_request' | 'stop_emails', now = new Date()) {
     const link = await this.linkOrThrow(token);
@@ -715,16 +718,19 @@ export class VendorBookings {
     // `checkedAt` moves only when staff change the contact, so an older link went to
     // an earlier address: its flag must not act on the current, checked one.
     const stale = link.createdAt.getTime() < vendor.checkedAt.getTime();
-    const address = kind === 'bad_request' || stale ? null : vendor.contactEmail;
+    const address = kind === 'stop_emails' && !stale ? vendor.contactEmail : null;
 
     await this.prisma.$transaction(async (tx) => {
       // The opt-out is by address, so requests still waiting under any vendor with
       // this address would otherwise hang until they expire. They end here too.
+      // "Not us" closes only this vendor's own.
       const vendorIds = address
         ? (
             await tx.vendor.findMany({ where: { contactEmail: address }, select: { id: true } })
           ).map((v) => v.id)
-        : [];
+        : kind === 'not_us' && !stale
+          ? [vendor.id]
+          : [];
       const open = vendorIds.length
         ? await tx.vendorBooking.findMany({
             where: { vendorId: { in: vendorIds }, status: 'requested', id: { not: first.id } },
