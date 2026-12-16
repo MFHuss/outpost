@@ -60,6 +60,25 @@ const HOLDS_A_PLACE: ParticipationStatus[] = [
 /** On a date already over: they were there, or were meant to be. */
 const WENT: ParticipationStatus[] = ['going', 'attended', 'captured'];
 
+/** Postgres ended the transaction to break a deadlock (40P01), as Prisma reports it. */
+export function isDeadlock(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let e = error;
+  while (e && typeof e === 'object' && !seen.has(e)) {
+    seen.add(e);
+    const o = e as {
+      code?: unknown;
+      meta?: { code?: unknown };
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (o.code === '40P01' || o.code === 'P2034' || o.meta?.code === '40P01') return true;
+    if (typeof o.message === 'string' && o.message.includes('deadlock detected')) return true;
+    e = o.cause;
+  }
+  return false;
+}
+
 @Injectable()
 export class ModerationService {
   constructor(
@@ -329,6 +348,36 @@ export class ModerationService {
         : input.action === 'remove_content' && targetType === 'event'
           ? await this.removalTx(targetId)
           : undefined;
+    // Two removals at once whose events share a cover photo can each hold its
+    // own event and wait for the other's (the photo's row going nulls every
+    // cover pointing at it); Postgres ends one. A removal does nothing outside the database
+    // (payments are cancelled through the outbox), so it is run once more, and a
+    // second deadlock is a 409 to try again.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.actTx(actor, report, targetId, input, limits);
+        return { done: true };
+      } catch (error) {
+        if (input.action !== 'remove_content' || !isDeadlock(error)) throw error;
+        if (attempt >= 2) throw new ConflictException({ code: 'try_again' });
+      }
+    }
+  }
+
+  private async actTx(
+    actor: User,
+    report: { id: string; targetType: ReportTarget; targetId: string },
+    /** The report target, or the covered photo named by `recapId`. */
+    targetId: string,
+    input: {
+      action: ModerationActionKind;
+      reason: string;
+      confirmAbuse?: boolean;
+      recapId?: string;
+    },
+    limits: Awaited<ReturnType<ModerationService['removalTx']>> | undefined,
+  ) {
+    const { id: reportId, targetType } = report;
     const { confirmAbuse } = input;
     const logged = { action: input.action, reason: input.reason };
     await this.prisma.$transaction(async (tx) => {
@@ -435,7 +484,6 @@ export class ModerationService {
         },
       });
     }, limits);
-    return { done: true };
   }
 
   /**
@@ -458,23 +506,6 @@ export class ModerationService {
       },
     });
     return settleTxOptions(spots);
-  }
-
-  /**
-   * Removed content takes its cover photo with it, off the bucket and the CDN
-   * (T06, WRK-1), unless another event that is still on (a series shares one
-   * cover) uses the same photo.
-   */
-  private async purgeCover(tx: Tx, mediaId: string | null, except: { eventIds?: string[] }) {
-    if (!mediaId) return;
-    const inUse = await tx.event.count({
-      where: {
-        coverMediaId: mediaId,
-        id: { notIn: except.eventIds ?? [] },
-        status: { in: ['draft', 'open', 'confirmed'] },
-      },
-    });
-    if (!inUse) await this.mediaPurge.purge(tx, { id: mediaId });
   }
 
   /**
@@ -576,7 +607,10 @@ export class ModerationService {
       removedAt,
       actor.id,
     );
-    for (const cover of covers) await this.purgeCover(tx, cover, { eventIds: ids });
+    // Removed content takes its cover photo with it, off the bucket and the CDN
+    // (T06, WRK-1), from every page that shows it, the host's other events
+    // included: nothing says whether the photo was the problem (open-questions.md).
+    await this.mediaPurge.takeDown(tx, covers);
     return ids;
   }
 
@@ -665,7 +699,8 @@ export class ModerationService {
       return (await this.removeEvent(tx, id, actor)) ?? [];
     } else if (type === 'community') {
       const c = await tx.community.update({ where: { id }, data: { status: 'suspended' } });
-      await this.purgeCover(tx, c.coverMediaId, {});
+      // As for an event: the cover goes from the owner's other communities too.
+      await this.mediaPurge.takeDown(tx, [c.coverMediaId]);
     } else if (type === 'announcement') {
       await tx.communityAnnouncement.update({ where: { id }, data: { deletedAt: new Date() } });
     } else {

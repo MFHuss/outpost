@@ -152,7 +152,9 @@ export default async function EventPage({ params, searchParams }: Props) {
               </p>
               <h1
                 id="event-title"
-                className="text-3xl leading-tight font-bold break-words text-text sm:text-4xl"
+                // A long word next to the date tile (a neighbourhood name, say) is hyphenated at
+                // phone width rather than split anywhere.
+                className="text-3xl leading-tight font-bold break-words hyphens-auto text-text sm:text-4xl"
               >
                 {event.title}
               </h1>
@@ -317,6 +319,8 @@ export default async function EventPage({ params, searchParams }: Props) {
           ) : event.price ? (
             paid === 'unavailable' ? (
               <FormError message={t('errors.generic')} />
+            ) : paid === 'suspended' ? (
+              <p className="text-sm text-text-muted">{t('suspended.body')}</p>
             ) : paid ? (
               <PaidPanel
                 eventId={event.id}

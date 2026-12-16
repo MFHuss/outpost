@@ -29,7 +29,9 @@ export async function takeNextPath(): Promise<string> {
  */
 export async function goAndComeBack(to: '/auth/sign-in' | '/onboarding', path: string) {
   const back = safeNextPath(path);
-  if (back) (await cookies()).set(nextPathCookie(back, env().APP_URL));
+  // Onboarding means signed in already, so it gets the longer window (nextPathCookie).
+  const phase = to === '/onboarding' ? 'signed-in' : 'signing-in';
+  if (back) (await cookies()).set(nextPathCookie(back, env().APP_URL, phase));
   redirect(to);
 }
 

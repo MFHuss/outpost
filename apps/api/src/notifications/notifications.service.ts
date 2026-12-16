@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
+import type { VenueHostNotice } from '../outbox/messages.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 
 /** Inbox kinds (screen 8.2). The web app renders each from its payload. */
@@ -22,9 +23,12 @@ export type NotificationKind =
   | 'payment_hold_failed'
   | 'payment_spot_released'
   | 'payment_happening'
+  | 'payment_charged'
+  | 'payment_not_charged'
   | 'payment_not_happening'
   | 'payment_host_shortfall'
   | 'payment_refunded'
+  | 'payment_refund_returned'
   | 'waitlist_offer'
   | 'waitlist_offer_expired'
   | 'data_export_ready'
@@ -45,7 +49,7 @@ export interface NotificationPayload {
   when?: '24h' | '2h';
   /** venue_booking only. */
   venueName?: string;
-  venueNotice?: string;
+  venueNotice?: VenueHostNotice;
   /** recap_removed only: who took the photo down (host, person_in_photo, moderator), never a name. */
   reason?: string;
   /**
@@ -53,6 +57,8 @@ export interface NotificationPayload {
    * words and carries none of its text or its link.
    */
   eventRemoved?: boolean;
+  /** A payment notice sent while its payment is being checked (`PaymentNotices`). */
+  paymentChecking?: boolean;
 }
 
 /**

@@ -2401,15 +2401,23 @@ export interface components {
             personName?: string;
             /** @enum {string} */
             when?: "24h" | "2h";
+            /** @description venue_booking only. Plain text. */
+            venueName?: string;
+            /**
+             * @description venue_booking only.
+             * @enum {string}
+             */
+            venueNotice?: "yes" | "no" | "expired" | "not_sent" | "withdrawn" | "cannot_reask" | "closed_by_staff";
             eventRemoved?: boolean;
             /** @enum {string} */
             reason?: "host" | "person_in_photo" | "moderator";
+            paymentChecking?: boolean;
         };
         NotificationDto: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired" | "data_export_ready" | "venue_booking" | "recap_photos" | "recap_removed";
+            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_charged" | "payment_not_charged" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "payment_refund_returned" | "waitlist_offer" | "waitlist_offer_expired" | "data_export_ready" | "venue_booking" | "recap_photos" | "recap_removed";
             payload: components["schemas"]["NotificationPayloadDto"];
             read: boolean;
             /** Format: date-time */
@@ -3057,6 +3065,8 @@ export interface components {
             refundedCents: number;
             /** @description Refunds sent or waiting for a refill. */
             refundPendingCents: number;
+            /** @description The current payment was given up on with no record at the provider and is being checked again (pay_place_recheck): say nothing about money yet. */
+            paymentChecking: boolean;
             /** @description 3-D Secure still to finish. */
             action?: components["schemas"]["PaymentActionDto"];
         };
@@ -3206,6 +3216,11 @@ export interface components {
             /** @description Only when the host shared it. */
             hostEmail: string | null;
             paid: boolean;
+            /**
+             * Format: date-time
+             * @description When a paid event decides whether it goes ahead. Null when there is no such time.
+             */
+            goNoGoAt: string | null;
             /** Format: date-time */
             respondBy: string;
         };
@@ -3218,6 +3233,11 @@ export interface components {
             /** Format: date-time */
             answeredAt: string | null;
             canWithdraw: boolean;
+            /**
+             * @description How the request ended, as the venue may know it. said_no: the venue said no. flagged: the venue said this request is not OK, or that it is not this venue. emails_stopped: the address asked for no more email, which closed the request. withdrew: the venue said it can't host after all. no_answer: the time to answer passed. called_off: it ended on Outpost's side (never says how). Null while it is still going, or for an older link.
+             * @enum {string|null}
+             */
+            ended: "said_no" | "flagged" | "emails_stopped" | "withdrew" | "no_answer" | "called_off" | null;
         };
         VenueLinkAnswerDto: {
             token: string;

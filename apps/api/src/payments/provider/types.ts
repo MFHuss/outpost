@@ -192,6 +192,8 @@ export interface PaymentProvider {
     metadata: Record<string, string>,
     idempotencyKey: string,
   ): Promise<RefundResult>;
+  /** A refund as the provider has it now, whatever the webhooks said. */
+  retrieveRefund(id: string): Promise<RefundResult>;
 
   // Connect (screen 9.6) and payouts (ADR 0014) --------------------------------
   createConnectedAccount(ref: CustomerRef, idempotencyKey: string): Promise<ConnectedAccount>;

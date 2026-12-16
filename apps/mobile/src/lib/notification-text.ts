@@ -5,6 +5,9 @@ import { t } from '@outpost/i18n';
 
 type Notification = Schemas['NotificationDto'];
 
+/** Someone else's text inside one of our sentences, in a first-strong isolate. */
+const isolate = (s: string) => `⁨${s}⁩`;
+
 export function notificationText(n: Notification): string {
   const p = n.payload;
   const title = p.eventTitle ?? '';
@@ -43,12 +46,25 @@ export function notificationText(n: Notification): string {
       return t('inbox.warning');
     case 'payment_hold_failed':
       return t('inbox.paymentHoldFailed', { title });
+    // While the payment is being checked, nothing is said about money.
     case 'payment_spot_released':
-      return t('inbox.paymentSpotReleased', { title });
+      return p.paymentChecking
+        ? t('inbox.paymentSpotReleasedChecking', { title })
+        : t('inbox.paymentSpotReleased', { title });
     case 'payment_happening':
       return t('inbox.paymentHappening', { title });
+    case 'payment_charged':
+      return t('inbox.paymentCharged', { title });
+    case 'payment_not_charged':
+      return p.paymentChecking
+        ? t('inbox.paymentNotChargedChecking', { title })
+        : t('inbox.paymentNotCharged', { title });
+    case 'payment_refund_returned':
+      return t('inbox.paymentRefundReturned', { title });
     case 'payment_not_happening':
-      return t('inbox.paymentNotHappening', { title });
+      return p.paymentChecking
+        ? t('inbox.paymentNotHappeningChecking', { title })
+        : t('inbox.paymentNotHappening', { title });
     case 'payment_host_shortfall':
       return t('inbox.paymentHostShortfall', { title });
     case 'payment_refunded':
@@ -59,9 +75,15 @@ export function notificationText(n: Notification): string {
       return t('inbox.waitlistOfferExpired', { title });
     case 'data_export_ready':
       return t('inbox.dataExportReady');
+    case 'venue_booking':
+      // Names the venue and says what happened, as the web inbox does. Names are
+      // isolated: one saved before #103 can still hold direction marks.
+      return p.venueName && p.venueNotice
+        ? t(`venueNotice.${p.venueNotice}`, { venue: isolate(p.venueName), title: isolate(title) })
+        : t('venueNotice.subject', { title });
     default:
       // A kind added to the API after this build of the app shipped.
-      return title;
+      return title ? t('inbox.eventUpdate', { title }) : t('inbox.update');
   }
 }
 
@@ -88,6 +110,9 @@ export function notificationPath(n: Pick<Notification, 'kind' | 'payload'>): str
     case 'data_export_ready':
       // The "Your data" screen is not built yet, so there is nowhere real to go.
       return null;
+    case 'venue_booking':
+      // The venue section lives on the manage screen, as on the web.
+      return event && `${event}/manage`;
     default:
       return event;
   }

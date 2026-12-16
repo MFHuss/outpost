@@ -26,6 +26,8 @@ import {
   isActive,
   isPaidAndOpen,
   LIMITS,
+  hostEndedReason,
+  linkEnding,
   linkState,
   partySize,
   reaskPlan,
@@ -35,6 +37,7 @@ import {
   type BookingStatus,
   type EndedReason,
   type EventEnding,
+  type LinkEnding,
   type LinkState,
 } from './booking-rules.js';
 import type { VenueNotice } from './connectors/types.js';
@@ -47,11 +50,25 @@ const DAY = 24 * 3600_000;
 type DeclineReason = 'fully_booked' | 'too_big' | 'closed' | 'other';
 
 export type BookingChange =
-  | { kind: 'answer'; answer: Answer; reason?: DeclineReason; note?: string; via: 'link' }
+  | {
+      kind: 'answer';
+      answer: Answer;
+      reason?: DeclineReason;
+      note?: string;
+      via: 'link';
+      /** A no that came from "Something wrong?", not from the no button. */
+      flag?: 'bad_request' | 'stop_emails';
+    }
   | { kind: 'venue_withdraw'; note?: string }
   | { kind: 'go' }
   | { kind: 'end'; reason: EndedReason; tellVenue: boolean; hostNotice?: VenueHostNotice }
   | { kind: 'expire' };
+
+/** How a decline made by a flag is stored (see linkEnding). */
+const FLAG_ENDINGS = {
+  bad_request: 'venue_flagged',
+  stop_emails: 'venue_stopped_emails',
+} as const satisfies Record<string, EndedReason>;
 
 /** The one refusal a host sees for every reason a venue can't be asked (never says which). */
 export const notAvailable = () => new ConflictException({ code: 'venue_not_available' });
@@ -96,8 +113,10 @@ export interface VenueLinkView {
     hostNote: string | null;
     hostEmail: string | null;
     paid: boolean;
+    goNoGoAt: string | null;
     respondBy: string;
   } | null;
+  ended: LinkEnding | null;
 }
 
 /**
@@ -202,8 +221,17 @@ export class VendorBookings {
           answeredVia: change.via,
           declineReason: outcome.to === 'declined' ? (change.reason ?? null) : null,
           venueNote: change.note || null,
+          endedReason: outcome.to === 'declined' && change.flag ? FLAG_ENDINGS[change.flag] : null,
         });
-        await this.venueNotice(tx, after, outcome.to === 'declined' ? 'receipt_no' : 'receipt_yes');
+        // A no that came from a flag gets no "you said no" receipt: nobody pressed
+        // no, and the flag page has already said what happens.
+        if (!change.flag) {
+          await this.venueNotice(
+            tx,
+            after,
+            outcome.to === 'declined' ? 'receipt_no' : 'receipt_yes',
+          );
+        }
         await this.hostNotice(tx, b.id, outcome.to === 'declined' ? 'no' : 'yes');
         if (outcome.to === 'confirmed') await this.scheduleCount(tx, after, now);
         // Renamed since the venue was last told (request or reminder): it hears the
@@ -687,9 +715,11 @@ export class VendorBookings {
             hostNote: b.hostNote,
             hostEmail: b.shareHostEmail ? b.event.host.email : null,
             paid: !!goNoGoAt,
+            goNoGoAt: goNoGoAt?.toISOString() ?? null,
             respondBy: b.respondBy.toISOString(),
           }
         : null,
+      ended: linkEnding(state, b),
     };
   }
 
@@ -831,7 +861,12 @@ export class VendorBookings {
         // stand. A request since moved to a new address is left to it.
         for (const o of stale ? others : [b, ...others]) {
           if (o.status === 'requested' && now.getTime() < o.respondBy.getTime()) {
-            await this.apply(tx, o, { kind: 'answer', answer: 'no', via: 'link' }, now);
+            await this.apply(
+              tx,
+              o,
+              { kind: 'answer', answer: 'no', via: 'link', flag: 'stop_emails' },
+              now,
+            );
           }
         }
         return;
@@ -863,7 +898,12 @@ export class VendorBookings {
           skipDuplicates: true,
         });
         if (b.status === 'requested' && now.getTime() < b.respondBy.getTime()) {
-          await this.apply(tx, b, { kind: 'answer', answer: 'no', via: 'link' }, now);
+          await this.apply(
+            tx,
+            b,
+            { kind: 'answer', answer: 'no', via: 'link', flag: 'bad_request' },
+            now,
+          );
         } else if (b.status === 'held' || b.status === 'confirmed') {
           if (now.getTime() < b.startsAt.getTime()) {
             await this.apply(tx, b, { kind: 'venue_withdraw' }, now);
@@ -889,7 +929,7 @@ export class VendorBookings {
     return {
       id: b.id,
       status: b.status,
-      endedReason: b.endedReason,
+      endedReason: hostEndedReason(b),
       venueName: b.vendor.name,
       askedAt: b.askAt.toISOString(),
       sentAt: b.sentAt?.toISOString() ?? null,

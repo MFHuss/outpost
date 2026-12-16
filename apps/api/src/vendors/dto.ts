@@ -20,6 +20,14 @@ const LINK_STATES = [
   'expired',
   'closed',
 ] as const;
+const LINK_ENDINGS = [
+  'said_no',
+  'flagged',
+  'emails_stopped',
+  'withdrew',
+  'no_answer',
+  'called_off',
+] as const;
 const CHECK_METHODS = ['phone_callback', 'in_person', 'published_email'] as const;
 
 export class VenueBookingDto {
@@ -96,6 +104,14 @@ export class VenueLinkRequestDto {
   @ApiProperty({ type: String, nullable: true, description: 'Only when the host shared it.' })
   hostEmail!: string | null;
   @ApiProperty() paid!: boolean;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When a paid event decides whether it goes ahead. Null when there is no such time.',
+  })
+  goNoGoAt!: string | null;
   @ApiProperty({ format: 'date-time' }) respondBy!: string;
 }
 
@@ -110,6 +126,13 @@ export class VenueLinkViewDto {
   request!: VenueLinkRequestDto | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) answeredAt!: string | null;
   @ApiProperty() canWithdraw!: boolean;
+  @ApiProperty({
+    enum: LINK_ENDINGS,
+    nullable: true,
+    description:
+      "How the request ended, as the venue may know it. said_no: the venue said no. flagged: the venue said this request is not OK, or that it is not this venue. emails_stopped: the address asked for no more email, which closed the request. withdrew: the venue said it can't host after all. no_answer: the time to answer passed. called_off: it ended on Outpost's side (never says how). Null while it is still going, or for an older link.",
+  })
+  ended!: (typeof LINK_ENDINGS)[number] | null;
 }
 
 export class VenueLinkTokenDto {
