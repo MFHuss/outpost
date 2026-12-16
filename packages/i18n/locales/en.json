@@ -611,10 +611,12 @@
         "body": "The offer for {{title}} ran out, so we offered the spot to the next person on the waitlist."
       },
       "waitlistNotHappening": {
-        "body": "Not enough people joined {{title}} this time, so the waitlist is closed. You weren't charged."
+        "body": "Not enough people joined {{title}} this time, so the waitlist is closed. You weren't charged.",
+        "checking": "Not enough people joined {{title}} this time, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       },
       "waitlistEventCancelled": {
-        "body": "{{title}} was cancelled, so the waitlist is closed. You weren't charged."
+        "body": "{{title}} was cancelled, so the waitlist is closed. You weren't charged.",
+        "checking": "{{title}} was cancelled, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       }
     }
   },

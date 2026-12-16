@@ -7,7 +7,7 @@ import { PinoLogger } from 'nestjs-pino';
 import { v7 as uuidv7 } from 'uuid';
 import { DAY, PaymentsHarness, type Person } from './support/payments-harness.js';
 
-const { PaymentNotices } = await import('../src/payments/notices.js');
+const { PaymentNotices, money } = await import('../src/payments/notices.js');
 const { Refunds, LATE_REFUND_LOOKS } = await import('../src/payments/refunds.js');
 const { Ledger } = await import('../src/payments/ledger.js');
 const { settleRefundOutside } = await import('../src/payments/settle-refund.js');
@@ -162,7 +162,7 @@ describe('Payment messages (e2e)', () => {
   // Review of #88: a notice sent while its payment is being checked says so, at
   // once, and the answer follows once.
   describe('a payment being checked', () => {
-    type Sent = { notice: string; checking?: string; answers?: string };
+    type Sent = { notice: string; checking?: string[]; answers?: string[] };
     const sent = async (participationId: string) =>
       (
         await h.prisma.outboxMessage.findMany({
@@ -226,7 +226,7 @@ describe('Payment messages (e2e)', () => {
       it(`${notice}: says "still checking" at once, then "not charged" once the lookup finds nothing`, async () => {
         const { event, p, pay, row } = await givenUp(`Dee ${when}`, when, false);
         const first = (await sent(row.id)).filter((m) => m.notice === notice);
-        expect(first).toEqual([{ participationId: row.id, notice, checking: pay.id }]);
+        expect(first).toEqual([{ participationId: row.id, notice, checking: [pay.id] }]);
         const [mail] = (await mailTo(p)).slice(-1);
         expect(mail!.text).toContain("We're still checking whether");
         expect(mail!.text).not.toMatch(/weren't charged|Nothing was charged/);
@@ -239,7 +239,7 @@ describe('Payment messages (e2e)', () => {
 
         await runJob('pay_place_recheck', pay.id);
         await h.relay();
-        const answers = (await sent(row.id)).filter((m) => m.answers === pay.id);
+        const answers = (await sent(row.id)).filter((m) => m.answers?.includes(pay.id));
         expect(answers.map((m) => m.notice)).toEqual(['checked_not_charged']);
         expect((await mailTo(p)).at(-1)!.text).toContain("you weren't charged");
         expect((await panel(p, event.id)).paymentChecking).toBe(false);
@@ -253,7 +253,7 @@ describe('Payment messages (e2e)', () => {
         it(`${notice}: a charge found (${order} first) is answered "refunded" once`, async () => {
           const { pay, row } = await givenUp(`Eve ${when} ${order}`, when, true);
           expect((await sent(row.id)).find((m) => m.notice === notice)).toMatchObject({
-            checking: pay.id,
+            checking: [pay.id],
           });
           if (order === 'webhook') {
             await h.deliverWebhooks();
@@ -264,7 +264,7 @@ describe('Payment messages (e2e)', () => {
           }
           await h.deliverWebhooks();
           const all = await sent(row.id);
-          expect(all.filter((m) => m.answers === pay.id).map((m) => m.notice)).toEqual([
+          expect(all.filter((m) => m.answers?.includes(pay.id)).map((m) => m.notice)).toEqual([
             'checked_refunded',
           ]);
           expect(all.map((m) => m.notice)).not.toContain('checked_not_charged');
@@ -308,17 +308,24 @@ describe('Payment messages (e2e)', () => {
         const { event, a, pay, row } = await fixingCard(lost ? 'Fay Hold' : 'Fay', lost);
         await runJob('pay_go_no_go', event.id);
         expect((await sent(row.id)).find((m) => m.notice === 'not_happening')).toMatchObject({
-          checking: pay.id,
+          checking: [pay.id],
         });
         expect((await mailTo(a)).at(-1)!.text).not.toContain('Nobody was charged');
         await runJob('pay_place_recheck', pay.id);
         await h.deliverWebhooks();
-        const answers = (await sent(row.id)).filter((m) => m.answers === pay.id);
+        const answers = (await sent(row.id)).filter((m) => m.answers?.includes(pay.id));
         expect(answers.map((m) => m.notice)).toEqual(['checked_not_charged']);
       });
     }
 
-    it('a notice about a newer payment does not say "still checking" for an older one', async () => {
+    const pastDeadline = (participationId: string) =>
+      h.prisma.participation.update({
+        where: { id: participationId },
+        data: { holdFixBy: new Date(Date.now() - 1000) },
+      });
+
+    // Round 3, point 1.
+    it('an older attempt still being checked: a notice about a newer one says "still checking", then one answer', async () => {
       const { event, a, pay, row } = await fixingCard('Gus', false);
       // Another card, declined on the page: the newest payment has failed, for certain.
       const declined = await h.addCard(a, 'insufficient_funds');
@@ -329,19 +336,115 @@ describe('Payment messages (e2e)', () => {
         .send({ paymentMethodId: declined.id });
       expect((await latest(event.id, a)).id).not.toBe(pay.id);
       expect((await job('pay_place_recheck', pay.id))?.status).toBe('scheduled');
-      // The deadline passes.
-      await h.prisma.participation.update({
-        where: { id: row.id },
-        data: { holdFixBy: new Date(Date.now() - 1000) },
-      });
+      await pastDeadline(row.id);
       await runJob('pay_hold_fix', row.id);
       const released = (await sent(row.id)).filter((m) => m.notice === 'hold_fix_expired');
       expect(released).toHaveLength(1);
-      expect(released[0]!.checking).toBeUndefined();
-      expect((await panel(a, event.id)).paymentChecking).toBe(false);
-      // Nobody was left asking about the older one, so its answer is not sent.
+      expect(released[0]!.checking).toEqual([pay.id]);
+      expect((await mailTo(a)).at(-1)!.text).not.toContain("weren't charged");
+      expect((await panel(a, event.id)).paymentChecking).toBe(true);
       await runJob('pay_place_recheck', pay.id);
+      const answers = (await sent(row.id)).filter((m) => m.answers);
+      expect(answers.map((m) => m.notice)).toEqual(['checked_not_charged']);
+      expect((await panel(a, event.id)).paymentChecking).toBe(false);
+    });
+
+    it('two attempts being checked: one answer, once both have ended', async () => {
+      // The first new card's hold went through at the provider; the second's never did.
+      const { event, a, pay: first, row } = await fixingCard('Hob', true);
+      const card = await h.addCard(a, 'visa');
+      provider().failNext('createPayment', noAnswer());
+      await h
+        .api()
+        .post(`/v1/events/${event.id}/payment/fix`)
+        .set(a.auth)
+        .send({ paymentMethodId: card.id })
+        .expect(200);
+      const second = await latest(event.id, a);
+      expect(second.id).not.toBe(first.id);
+      await ageOut(second.id);
+      await lookup(() => runJob('pay_place_retry', second.id));
+      await pastDeadline(row.id);
+      await runJob('pay_hold_fix', row.id);
+      const released = (await sent(row.id)).find((m) => m.notice === 'hold_fix_expired');
+      expect(released!.checking!.sort()).toEqual([first.id, second.id].sort());
+      // The second ends first: the first is still being checked, so no answer yet.
+      await runJob('pay_place_recheck', second.id);
       expect((await sent(row.id)).filter((m) => m.answers)).toEqual([]);
+      await h.deliverWebhooks();
+      await runJob('pay_place_recheck', first.id);
+      await h.deliverWebhooks();
+      const answers = (await sent(row.id)).filter((m) => m.answers);
+      expect(answers.map((m) => m.notice)).toEqual(['checked_not_charged']);
+    });
+
+    // Round 3, point 2: the job runner marks the job done before the recheck books its next look.
+    it('a recheck that is running still counts; one that ended, or died a day ago, does not', async () => {
+      const { event, a, pay } = await fixingCard('Ivy', false);
+      const name = `pay_place_recheck-${pay.id}`;
+      await h.prisma.scheduledJob.update({
+        where: { scheduleName: name },
+        data: { status: 'done' },
+      });
+      expect((await panel(a, event.id)).paymentChecking).toBe(true);
+      await h.prisma
+        .$executeRaw`UPDATE scheduled_jobs SET updated_at = now() - interval '25 hours' WHERE schedule_name = ${name}`;
+      expect((await panel(a, event.id)).paymentChecking).toBe(false);
+      await h.prisma.scheduledJob.update({
+        where: { scheduleName: name },
+        data: { status: 'scheduled' },
+      });
+      expect((await panel(a, event.id)).paymentChecking).toBe(true);
+      await runJob('pay_place_recheck', pay.id);
+      expect((await job('pay_place_recheck', pay.id))?.status).toBe('cancelled');
+      expect((await panel(a, event.id)).paymentChecking).toBe(false);
+    });
+
+    // Round 3, point 3.
+    it('the waitlist closing says "still checking" too', async () => {
+      const { event, pay, row } = await givenUp('Jo', 'before', false);
+      await h.prisma.participation.update({
+        where: { id: row.id },
+        data: { status: 'waitlisted', waitlistPosition: 1 },
+      });
+      const waitlist = await h.worker.resolve(Waitlist);
+      await h.prisma.$transaction((tx) => waitlist.close(tx, event.id, 'waitlist_event_cancelled'));
+      expect(
+        (await sent(row.id)).find((m) => m.notice === 'waitlist_event_cancelled'),
+      ).toMatchObject({ checking: [pay.id] });
+    });
+
+    // Round 3: "charged and kept" is reachable.
+    it('a fix-card payment given up on, then reported as charged: kept, and "charged" is the only answer', async () => {
+      const { event, pay, row } = await fixingCard('Kit', false);
+      await h.prisma.event.update({ where: { id: event.id }, data: { status: 'confirmed' } });
+      await h.worker.get(PaymentEngine).apply(pay.id, {
+        id: `pi_late_${pay.id}`,
+        status: 'succeeded',
+        amountCents: pay.amountCents,
+        chargeId: `ch_late_${pay.id}`,
+      });
+      expect((await part(event.id, row.userId)).paymentState).toBe('captured');
+      const all = await sent(row.id);
+      expect(all.filter((m) => m.answers).map((m) => m.notice)).toEqual(['happening']);
+      expect(all.map((m) => m.notice)).not.toContain('checked_not_charged');
+      expect(all.map((m) => m.notice)).not.toContain('checked_refunded');
+    });
+
+    // Round 3: the amount in "we're refunding" is the checked payment's, not the newest charge's.
+    it('a checked charge refunded while a newer one is kept: the refund names the checked amount', async () => {
+      const { event, p, pay, row } = await givenUp('Lu', 'before', true);
+      await join(p, event.id).expect(200);
+      const kept = await latest(event.id, p);
+      expect(kept).toMatchObject({ status: 'captured' });
+      await h.prisma.payment.update({ where: { id: kept.id }, data: { amountCents: 9999 } });
+      await h.deliverWebhooks();
+      await h.deliverWebhooks();
+      const answers = (await sent(row.id)).filter((m) => m.answers?.includes(pay.id));
+      expect(answers.map((m) => m.notice)).toEqual(['checked_refunded']);
+      const text = (await mailTo(p)).map((m) => m.text).join('\n');
+      expect(text).toContain(money(pay.amountCents));
+      expect(text).not.toContain(money(9999));
     });
   });
 

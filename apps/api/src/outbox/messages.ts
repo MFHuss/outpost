@@ -102,14 +102,15 @@ export interface OutboxMessages {
   'payments.cancel': { paymentId: string };
   /** Tell people about money: holds, outcomes, failures (screens 4.6 and 4.7). */
   /**
-   * `checking`: the payment it is about is being checked, so the text says so
-   * instead of anything about money. `answers`: this is the answer for that payment.
+   * `checking`: the person's payments being checked, so the text says so
+   * instead of anything about money. `answers`: this is the answer for the
+   * notices that named those payments.
    */
   'notifications.payment': {
     participationId: string;
     notice: PaymentNotice;
-    checking?: string;
-    answers?: string;
+    checking?: string[];
+    answers?: string[];
     /** The refund a refund notice is about (`Refunds.lateSuccess`). */
     refundId?: string;
   };
@@ -164,9 +165,10 @@ export const PAYMENT_NOTICES = [
 export type PaymentNotice = (typeof PAYMENT_NOTICES)[number];
 
 /**
- * Guest notices whose text says whether money was taken. Sent while their
- * payment is being checked, they say we're still checking instead (`checking`
- * in the payload; `PaymentEngine.checkingPayments`).
+ * Guest notices whose text says whether money was taken. Sent while one of the
+ * person's payments is being checked, they say we're still checking instead
+ * (`checking` in the payload; `PaymentEngine.checkingPayments`). A test fails
+ * if a notice's text says nobody was charged and it is not listed here.
  */
 export const CHECKABLE_NOTICES: readonly PaymentNotice[] = [
   'hold_failed',
@@ -175,6 +177,8 @@ export const CHECKABLE_NOTICES: readonly PaymentNotice[] = [
   'declined_released',
   'not_happening',
   'capture_failed',
+  'waitlist_not_happening',
+  'waitlist_event_cancelled',
 ];
 
 export type OutboxMessageType = keyof OutboxMessages;
@@ -270,8 +274,8 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'notifications.payment': z.object({
     participationId: id,
     notice: z.enum(PAYMENT_NOTICES),
-    checking: id.optional(),
-    answers: id.optional(),
+    checking: z.array(id).min(1).max(50).optional(),
+    answers: z.array(id).min(1).max(50).optional(),
     refundId: id.optional(),
   }),
   'vendors.send_request': z.object({ bookingId: id, revision: z.number().int().min(1) }),

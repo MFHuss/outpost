@@ -90,7 +90,8 @@ const RECHECK_RETRY_MS = 3600_000;
 export const CANCEL_MAX_LOOKS = 30;
 
 /** The `checking` field of a payment notice's payload, when there is one. */
-const withChecking = (paymentId: string | undefined) => (paymentId ? { checking: paymentId } : {});
+const withChecking = (paymentIds: string[] | undefined) =>
+  paymentIds?.length ? { checking: paymentIds } : {};
 
 /** Intents that can still be cancelled: nothing was taken, or only held. */
 const CANCELLABLE: PaymentIntentResult['status'][] = ['requires_capture', 'requires_action'];
@@ -276,7 +277,7 @@ export class PaymentEngine {
   async notices(tx: Tx, participationIds: string[], notice: PaymentNotice) {
     const checking = CHECKABLE_NOTICES.includes(notice)
       ? await this.checkingPayments(tx, participationIds)
-      : new Map<string, string>();
+      : new Map<string, string[]>();
     await this.outbox.addMany(
       tx,
       'notifications.payment',
@@ -291,7 +292,7 @@ export class PaymentEngine {
     tx: Tx,
     participationId: string,
     notice: PaymentNotice,
-    opts: { answers?: string; refundId?: string } = {},
+    opts: { answers?: string[]; refundId?: string } = {},
   ) {
     const checking = CHECKABLE_NOTICES.includes(notice)
       ? (await this.checkingPayments(tx, [participationId])).get(participationId)
@@ -311,68 +312,76 @@ export class PaymentEngine {
   }
 
   /**
-   * For each participation whose current payment is being checked, that
-   * payment's id. Being checked: given up on because the provider had no record
-   * of it, and to be asked about again (`pay_place_recheck`, ADR 0048). Until
-   * that answers nobody knows whether it was charged, so a notice about it says
-   * we're still checking instead of anything about money, and carries the id:
-   * the answer goes once to whoever was left asking (`answerCheck`). Only the
-   * current payment counts; an older attempt is not what the notice is about.
+   * For each participation with payments being checked, their ids, any attempt.
+   * Being checked: given up on because the provider had no record of it, and to
+   * be asked about again (`pay_place_recheck`, ADR 0048). Until that answers
+   * nobody knows whether it was charged, so a notice says we're still checking
+   * instead of anything about money, and carries the ids: the answer goes once
+   * to whoever was left asking (`answerCheck`). The job is marked `done` when it
+   * is handed to the payments queue, before `recheckUnplaced` books the next
+   * look, so a `done` one counts too while its payment is still cancelled; a
+   * check that ended cancels its job, and one whose run died stops counting a
+   * day later (the queue's dead-letter alarm covers that run).
    */
-  async checkingPayments(tx: Tx, participationIds: string[]): Promise<Map<string, string>> {
-    const out = new Map<string, string>();
+  async checkingPayments(tx: Tx, participationIds: string[]): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
     if (!participationIds.length) return out;
-    const payments = await tx.payment.findMany({
-      where: { participationId: { in: participationIds } },
-      orderBy: { attempt: 'desc' },
-      select: { id: true, participationId: true, status: true },
+    const canceled = await tx.payment.findMany({
+      where: { participationId: { in: participationIds }, status: 'canceled' },
+      orderBy: { attempt: 'asc' },
+      select: { id: true, participationId: true },
     });
-    const current = new Map<string, (typeof payments)[number]>();
-    for (const p of payments)
-      if (!current.has(p.participationId)) current.set(p.participationId, p);
-    const canceled = [...current.values()].filter((p) => p.status === 'canceled');
     if (!canceled.length) return out;
     const open = await tx.scheduledJob.findMany({
       where: {
         scheduleName: { in: canceled.map((p) => `pay_place_recheck-${p.id}`) },
-        status: 'scheduled',
+        OR: [
+          { status: 'scheduled' },
+          { status: 'done', updatedAt: { gt: new Date(Date.now() - UNPLACED_RECHECK_MS) } },
+        ],
       },
       select: { scheduleName: true },
     });
     const names = new Set(open.map((j) => j.scheduleName));
     for (const p of canceled) {
-      if (names.has(`pay_place_recheck-${p.id}`)) out.set(p.participationId, p.id);
+      if (!names.has(`pay_place_recheck-${p.id}`)) continue;
+      out.set(p.participationId, [...(out.get(p.participationId) ?? []), p.id]);
     }
     return out;
   }
 
   /**
-   * The check of payment `paymentId` has its answer. The guest hears it once,
-   * and only if an earlier notice said we were still checking. Decided from the
-   * outbox under the event's lock, so a webhook that settles the payment first
-   * and the recheck that finds it later lead to the same single notice.
+   * A check has ended. The notices that said we were still checking, and not
+   * yet answered, are one open question about all the payments they named.
+   * Once none of those is being checked any more, it gets one answer, worked
+   * out from all of them, so two checks never answer twice or both ways:
+   * refunded if one was charged and refunded; nothing if one was charged and
+   * kept (its "charged" notice was the answer); otherwise not charged. Decided
+   * from the outbox under the event's lock, so a webhook that settles a payment
+   * first and the recheck that finds it later lead to the same single notice.
    */
-  private async answerCheck(
-    tx: Tx,
-    participationId: string,
-    paymentId: string,
-    answer: PaymentNotice,
-  ) {
+  private async answerCheck(tx: Tx, participationId: string) {
     const said = await tx.outboxMessage.findMany({
-      where: {
-        messageType: 'notifications.payment',
-        aggregateId: participationId,
-        OR: [
-          { payload: { path: ['checking'], equals: paymentId } },
-          { payload: { path: ['answers'], equals: paymentId } },
-        ],
-      },
+      where: { messageType: 'notifications.payment', aggregateId: participationId },
       select: { payload: true },
     });
-    const seen = said.map((m) => m.payload as { checking?: string; answers?: string });
-    if (!seen.some((m) => m.checking === paymentId)) return;
-    if (seen.some((m) => m.answers === paymentId)) return;
-    await this.notice(tx, participationId, answer, { answers: paymentId });
+    const seen = said.map((m) => m.payload as { checking?: string[]; answers?: string[] });
+    const answered = new Set(seen.flatMap((m) => m.answers ?? []));
+    const open = new Set(
+      seen.flatMap((m) => (m.checking?.some((id) => !answered.has(id)) ? m.checking : [])),
+    );
+    if (!open.size) return;
+    const still = (await this.checkingPayments(tx, [participationId])).get(participationId);
+    if (still?.some((id) => open.has(id))) return;
+    const payments = await tx.payment.findMany({
+      where: { id: { in: [...open] }, status: 'captured' },
+      select: { refunds: { select: { id: true } } },
+    });
+    const refunded = payments.some((p) => p.refunds.length > 0);
+    if (payments.length && !refunded) return;
+    await this.notice(tx, participationId, refunded ? 'checked_refunded' : 'checked_not_charged', {
+      answers: [...open],
+    });
   }
 
   /**
@@ -600,10 +609,8 @@ export class PaymentEngine {
     await this.prisma.$transaction(async (tx) => {
       const locked = await this.lockPayment(tx, paymentId);
       await this.jobs.cancel(tx, 'pay_place_recheck', paymentId);
-      // Still cancelled: nothing was taken. Anything else was settled by `apply`.
-      if (locked.status === 'canceled') {
-        await this.answerCheck(tx, locked.participationId, paymentId, 'checked_not_charged');
-      }
+      // Ended: still cancelled (nothing taken), or settled by `apply`.
+      await this.answerCheck(tx, locked.participationId);
     });
   }
 
@@ -723,9 +730,7 @@ export class PaymentEngine {
         if (next === 'captured') {
           await this.postCapture(tx, p, updated, now);
           // Found after we had given up on it: refunded, as no spot stands behind it.
-          if (p.status === 'canceled') {
-            await this.answerCheck(tx, p.participationId, p.id, 'checked_refunded');
-          }
+          if (p.status === 'canceled') await this.answerCheck(tx, p.participationId);
         }
         return updated;
       }
@@ -766,13 +771,12 @@ export class PaymentEngine {
             // "It's happening" is no longer true of an event that is over. For a
             // payment that was being checked, this is the answer: charged, kept.
             await this.notice(tx, part.id, over ? 'charged_after' : 'happening', {
-              answers: p.status === 'canceled' ? p.id : undefined,
+              answers: p.status === 'canceled' ? [p.id] : undefined,
             });
           }
-          // Found after we had given up on it, with no spot behind it: refunded.
-          if (!backed && p.status === 'canceled') {
-            await this.answerCheck(tx, part.id, p.id, 'checked_refunded');
-          }
+          // Found after we had given up on it: kept (above), or refunded with no
+          // spot behind it.
+          if (p.status === 'canceled') await this.answerCheck(tx, part.id);
           if (backed && captureMode(p) === 'automatic' && p.event.status === 'confirmed') {
             for (const hook of this.chargeHooks) await hook(tx, p);
           }

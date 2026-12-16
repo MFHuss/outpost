@@ -42,7 +42,7 @@ interface NoticeCopy {
   path: (slug: string) => string;
 }
 
-const COPY: Record<PaymentNotice, NoticeCopy> = {
+export const COPY: Record<PaymentNotice, NoticeCopy> = {
   // The answers for a payment that was being checked (`PaymentEngine.answerCheck`).
   checked_not_charged: {
     kind: 'payment_not_charged',
@@ -184,6 +184,7 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     kind: 'payment_not_happening',
     subject: 'email.payment.notHappening.subject',
     body: 'email.payment.waitlistNotHappening.body',
+    checking: 'email.payment.waitlistNotHappening.checking',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
@@ -191,6 +192,7 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     kind: 'event_cancelled',
     subject: 'email.eventCancelled.subject',
     body: 'email.payment.waitlistEventCancelled.body',
+    checking: 'email.payment.waitlistEventCancelled.checking',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
@@ -211,7 +213,11 @@ export class PaymentNotices {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  async send(participationId: string, notice: PaymentNotice, opts: { checking?: boolean } = {}) {
+  async send(
+    participationId: string,
+    notice: PaymentNotice,
+    opts: { checking?: boolean; answers?: string[] } = {},
+  ) {
     const base = COPY[notice];
     const checking = !!opts.checking && !!base.checking;
     const copy = checking
@@ -231,7 +237,14 @@ export class PaymentNotices {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (user?.status !== 'active') return;
 
-    const captured = part.payments.find((p) => p.status === 'captured');
+    // The answer to a check is about the payments checked: those found charged
+    // are the ones refunded in full. Otherwise the newest charge.
+    const answered = part.payments.filter(
+      (p) => opts.answers?.includes(p.id) && p.status === 'captured',
+    );
+    const captured = answered.length
+      ? { amountCents: answered.reduce((sum, p) => sum + p.amountCents, 0) }
+      : part.payments.find((p) => p.status === 'captured');
     const refunded = await this.prisma.refund.aggregate({
       where: { payment: { participationId }, status: 'succeeded' },
       _sum: { amountCents: true },
