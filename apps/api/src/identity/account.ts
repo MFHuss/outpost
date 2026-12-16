@@ -124,6 +124,10 @@ export class AccountService {
     const now = new Date();
     const limits = await personRemovalTx(this.prisma, user.id);
     await this.prisma.$transaction(async (tx) => {
+      // Their series first, in id order: removal, series edits and the materializer
+      // all take the series row before its events, so taking the events first here
+      // could deadlock with them. The rows are deleted further down.
+      await tx.$queryRaw`SELECT id FROM event_series WHERE host_user_id = ${user.id}::uuid ORDER BY id FOR UPDATE`;
       // Every draft, and every live event that hasn't ended yet, in progress included (T07).
       const candidates = await tx.event.findMany({
         where: {

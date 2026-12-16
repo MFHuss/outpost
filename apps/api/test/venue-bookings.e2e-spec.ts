@@ -660,6 +660,9 @@ describe('venue booking requests (e2e)', () => {
     const notice = to(hostEmail).slice(hostBefore);
     expect(notice.length).toBe(1);
     expect(notice[0]!.subject + notice[0]!.text).not.toContain('Board games');
+    // And no link to the manage page, which shows nothing for a removed event.
+    expect(notice[0]!.text).not.toContain('/manage');
+    expect(notice[0]!.html).not.toContain('/manage');
   });
 
   it('a suspended host and a deleted account end their requests', async () => {
@@ -898,6 +901,174 @@ describe('venue booking requests (e2e)', () => {
       await renameSeries(title);
     }
     expect(renames().length).toBe(3);
+  });
+
+  describe('rename follow-ups', () => {
+    const renames = (v: { contact: string }) =>
+      to(v.contact).filter((m) => m.subject.startsWith('New name for'));
+    const rename = async (host: Person, eventId: string, title: string) => {
+      await api().patch(`/v1/events/${eventId}`).set(host.auth).send({ title }).expect(200);
+      await relay();
+    };
+    async function yes(host: Person, v: { venueId: string; contact: string }, o = {}) {
+      const e = await freeEvent(host, v.venueId, o);
+      const token = await asked(host, e.id, v.contact);
+      await link('answer', { token, answer: 'yes' }).expect(200);
+      await relay();
+      return { e, b: await bookingOf(e.id), token };
+    }
+    const jobOf = (bookingId: string) =>
+      h.prisma.scheduledJob.findUnique({ where: { scheduleName: `vendor_rename-${bookingId}` } });
+
+    it('sends nothing once the date has started or staff removed the event', async () => {
+      const v = await place();
+      const host = await h.person('Priya');
+      const started = await yes(host, v, {
+        startsAt: new Date(Date.now() + 2 * DAY).toISOString(),
+      });
+      const removed = await yes(host, v, {
+        startsAt: new Date(Date.now() + 4 * DAY).toISOString(),
+      });
+      await rename(host, started.e.id, 'Chili cook-off');
+      await rename(host, removed.e.id, 'Chili cook-off');
+      expect((await jobOf(started.b.id))?.status).toBe('scheduled');
+      // The date starts, and staff then remove the other event: its title is blanked.
+      const past = new Date(Date.now() - 3600_000);
+      await h.prisma.vendorBooking.update({
+        where: { id: started.b.id },
+        data: { startsAt: past },
+      });
+      await h.prisma.vendorBooking.update({
+        where: { id: removed.b.id },
+        data: { eventTitle: '' },
+      });
+      await h.prisma.event.update({ where: { id: removed.e.id }, data: { removedAt: new Date() } });
+      await renameDue(started.b.id);
+      await renameDue(removed.b.id);
+      expect(renames(v)).toEqual([]);
+    });
+
+    it('when capped, runs again once the window frees, with one waiting job and the final name', async () => {
+      const v = await place();
+      const host = await h.person('Priya');
+      const { e, b } = await yes(host, v);
+      for (const title of ['Games night', 'Chili and games', 'Board games, again']) {
+        await rename(host, e.id, title);
+        await renameDue(b.id);
+      }
+      expect(renames(v).length).toBe(3);
+      await rename(host, e.id, 'Final name');
+      await renameDue(b.id);
+      expect(renames(v).length).toBe(3);
+      const waiting = await jobOf(b.id);
+      expect(waiting?.status).toBe('scheduled');
+      expect(waiting!.runAt.getTime()).toBeGreaterThan(Date.now() + 20 * 3600_000);
+      // One more edit rides on the waiting job.
+      await rename(host, e.id, 'Final name, really');
+      expect((await jobOf(b.id))?.runAt.getTime()).toBe(waiting!.runAt.getTime());
+      // A day later.
+      const old = new Date(Date.now() - 25 * 3600_000);
+      await h.prisma.vendorEmail.updateMany({
+        where: { bookingId: b.id, kind: { startsWith: 'rn:' } },
+        data: { sentAt: old },
+      });
+      await renameDue(b.id);
+      expect(renames(v).length).toBe(4);
+      expect(renames(v).at(-1)!.text).toContain('Final name, really');
+    });
+
+    it('a rename before the answer reaches the venue once after a yes, or not at all if a reminder carried it', async () => {
+      const v = await place();
+      const host = await h.person('Priya');
+      const vendors = await h.worker.resolve(VendorsWorker);
+      // No reminder: the receipt has no name, so the new name follows.
+      const a = await freeEvent(host, v.venueId);
+      const tokenA = await asked(host, a.id, v.contact);
+      await rename(host, a.id, 'Chili cook-off');
+      await link('answer', { token: tokenA, answer: 'yes' }).expect(200);
+      await relay();
+      const bA = await bookingOf(a.id);
+      await renameDue(bA.id);
+      await renameDue(bA.id);
+      expect(renames(v).length).toBe(1);
+      expect(renames(v)[0]!.text).toContain('Chili cook-off');
+      // A reminder in between already says the new name.
+      const c = await freeEvent(host, v.venueId, {
+        startsAt: new Date(Date.now() + 4 * DAY).toISOString(),
+      });
+      const tokenC = await asked(host, c.id, v.contact);
+      const bC = await bookingOf(c.id);
+      await rename(host, c.id, 'Sunday board games');
+      await vendors.sendNotice({ bookingId: bC.id, revision: bC.revision }, 'reminder');
+      expect(to(v.contact).at(-1)!.text).toContain('Sunday board games');
+      await link('answer', { token: tokenC, answer: 'yes' }).expect(200);
+      await relay();
+      await renameDue(bC.id);
+      expect(renames(v).length).toBe(1);
+    });
+
+    it('is capped per host and venue across their events', async () => {
+      const v = await place();
+      const host = await h.person('Priya');
+      const one = await yes(host, v, { startsAt: new Date(Date.now() + 2 * DAY).toISOString() });
+      const two = await yes(host, v, { startsAt: new Date(Date.now() + 4 * DAY).toISOString() });
+      const at = (mins: number) => new Date(Date.now() - mins * 60_000);
+      // Five rename emails to this venue in the day: three about one date, two about the other.
+      await h.prisma.vendorEmail.createMany({
+        data: [
+          ...[10, 20, 30].map((m) => ({
+            bookingId: one.b.id,
+            revision: one.b.revision,
+            kind: `rn:seed${m}:x`,
+            sentAt: at(m),
+          })),
+          ...[40, 50].map((m) => ({
+            bookingId: two.b.id,
+            revision: two.b.revision,
+            kind: `rn:seed${m}:x`,
+            sentAt: at(m),
+          })),
+        ],
+      });
+      await rename(host, two.e.id, 'Chili cook-off');
+      await renameDue(two.b.id);
+      expect(renames(v)).toEqual([]);
+      expect((await jobOf(two.b.id))?.status).toBe('scheduled');
+    });
+
+    it('an edit that commits while the rename job is being picked up is not missed', async () => {
+      const v = await place();
+      const host = await h.person('Priya');
+      const { e, b } = await yes(host, v);
+      await rename(host, e.id, 'Chili cook-off');
+      const name = `vendor_rename-${b.id}`;
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((r) => (locked = r));
+      // The runner has the job row locked and is about to mark it done.
+      const runner = h.prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM scheduled_jobs WHERE schedule_name = ${name} FOR UPDATE`;
+          locked();
+          await held;
+          await tx.scheduledJob.update({ where: { scheduleName: name }, data: { status: 'done' } });
+        },
+        { timeout: 20_000 },
+      );
+      await isLocked;
+      const edit = api()
+        .patch(`/v1/events/${e.id}`)
+        .set(host.auth)
+        .send({ title: 'Board games at the hall' })
+        .then((r) => r);
+      await new Promise((r) => setTimeout(r, 1500));
+      release();
+      await runner;
+      expect((await edit).status).toBe(200);
+      await relay();
+      expect((await jobOf(b.id))?.status).toBe('scheduled');
+    });
   });
 
   it('times and head counts edited back and forth: edits in the wait make one email, and revisions run out', async () => {

@@ -36,9 +36,9 @@ describe('ReportActions', () => {
     expect(moderate).toHaveBeenCalledWith('r1', 'remove_content', 'Spam listings');
   });
 
-  it('offers only Restore on a report already acted on', async () => {
-    render(<ReportActions reportId="r1" targetType="announcement" canRestore restoreOnly />);
-    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  it('offers Restore next to the stricter actions', async () => {
+    render(<ReportActions reportId="r1" targetType="announcement" canRestore />);
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
     await press('Restore');
     expect(moderate).toHaveBeenCalledWith('r1', 'restore', 'Restored with no note.');
   });
