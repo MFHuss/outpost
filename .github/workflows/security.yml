@@ -41,9 +41,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Blocking: findings of ERROR severity. Everything is written to the
       # JSON report for review. Paths left out and why: .semgrepignore.
-      # Rules switched off, each with its ticket (docs/compliance/gaps.md);
-      # remove the line when the ticket is done:
-      # - gcm-no-tag-length: the local-only field cipher (SOC-APP-11).
+      # Rules switched off, each with its ticket (docs/compliance/gaps.md),
+      # are listed here; remove the line when the ticket is done. None at
+      # present (gcm-no-tag-length came back on with SOC-APP-11).
       - name: Semgrep
         run: |
           pipx run "semgrep==$SEMGREP_VERSION" scan \
@@ -52,7 +52,6 @@ jobs:
             --config p/owasp-top-ten \
             --config p/github-actions \
             --config p/dockerfile \
-            --exclude-rule javascript.node-crypto.security.gcm-no-tag-length.gcm-no-tag-length \
             --json-output=semgrep.json \
             --severity ERROR \
             --error

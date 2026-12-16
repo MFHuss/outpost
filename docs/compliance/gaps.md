@@ -72,10 +72,11 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 - **Do:** a `node dist/cli/restore-check.js` command that connects to `DB_HOST`, verifies the schema version matches the latest migration, and prints row counts for the main tables (no row contents); run it from the drill workflow as a one-off ECS task with `DB_HOST` overridden to the drill instance (needs ECS run-task and the master secret for that role, added in `infra/modules/github-oidc/assurance-roles.tf`).
 - **Done when:** the drill report includes the counts. Rows: A1.3.
 
-### SOC-APP-11 (P3): Tag length in the local field cipher
+### SOC-APP-11 (P3, closed): Tag length in the local field cipher
 - **Why:** Semgrep `gcm-no-tag-length` on `LocalFieldCipher.decrypt` (`apps/api/src/privacy/field-cipher.ts`): a truncated ciphertext yields a short tag, which GCM accepts. Local development only (prod uses KMS), so low risk; the rule is excluded in `security.yml` until fixed.
 - **Do:** pass `{ authTagLength: 16 }` to `createDecipheriv` and reject input shorter than 28 bytes; add a test; remove the `--exclude-rule` line.
 - **Done when:** Semgrep passes with the rule on. Rows: CC6.8.
+- **Status (2026-12-16):** done. `LocalFieldCipher` pins `authTagLength: 16` on both the cipher and the decipher and refuses input shorter than the 12-byte IV plus the 16-byte tag; a test cuts a ciphertext short and flips a tag bit. The `--exclude-rule` line is gone from `security.yml`, so the blocking Semgrep job runs the rule again. **Closed 2026-12-16.**
 
 ### SOC-APP-12 (P2, closed): A readiness check that covers the database
 - **Why:** the load balancer checks `/health`, which does not touch the database, so a task that has lost its database connection stays in service.
