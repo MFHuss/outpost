@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { containsLink, singleLine } from './text.js';
+import { containsLink, singleLine, text } from './text.js';
 
 /** A short plain-text note to or from a venue: one line, 280 characters, no links. */
 const venueNote = z
@@ -44,7 +44,7 @@ export const vendorCreateSchema = z.object({
   venueIds: z.array(z.uuid()).min(1).max(20),
   contactEmail: z.email().max(254),
   checkMethod: z.enum(VENDOR_CHECK_METHODS),
-  checkNote: z.string().trim().min(1).max(500),
+  checkNote: text().trim().min(1).max(500),
 });
 export type VendorCreate = z.infer<typeof vendorCreateSchema>;
 
@@ -57,7 +57,7 @@ export const vendorUpdateSchema = z.object({
   venueIds: z.array(z.uuid()).max(20).optional(),
   contactEmail: z.email().max(254).nullable().optional(),
   checkMethod: z.enum(VENDOR_CHECK_METHODS).optional(),
-  checkNote: z.string().trim().min(1).max(500).optional(),
+  checkNote: text().trim().min(1).max(500).optional(),
   status: z.enum(['active', 'paused', 'suspended']).optional(),
 });
 export type VendorUpdate = z.infer<typeof vendorUpdateSchema>;
