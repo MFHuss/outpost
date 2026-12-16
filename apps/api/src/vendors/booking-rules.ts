@@ -40,13 +40,7 @@ export const LIMITS = {
 
 export const ACTIVE_STATUSES = ['requested', 'held', 'confirmed'] as const;
 export type BookingStatus =
-  | 'requested'
-  | 'held'
-  | 'confirmed'
-  | 'declined'
-  | 'expired'
-  | 'cancelled'
-  | 'cancelled_by_venue';
+  'requested' | 'held' | 'confirmed' | 'declined' | 'expired' | 'cancelled' | 'cancelled_by_venue';
 
 export function isActive(status: BookingStatus): boolean {
   return (ACTIVE_STATUSES as readonly string[]).includes(status);
@@ -69,7 +63,8 @@ export const ENDED_REASONS = [
 export type EndedReason = (typeof ENDED_REASONS)[number];
 
 /** Early endings of the event itself (all four close the booking, with no title in the email). */
-export type EventEnding = 'host_cancelled' | 'removed_by_staff' | 'host_suspended' | 'account_deleted';
+export type EventEnding =
+  'host_cancelled' | 'removed_by_staff' | 'host_suspended' | 'account_deleted';
 
 /**
  * When the venue must answer by. Null: too late to ask. `goNoGoAt` is passed only
@@ -130,7 +125,8 @@ export function answerOutcome(
   now: Date,
 ): AnswerOutcome {
   const agreed = booking.status === 'held' || booking.status === 'confirmed';
-  if (agreed) return answer === 'yes' ? { kind: 'same' } : { kind: 'refuse', code: 'already_answered' };
+  if (agreed)
+    return answer === 'yes' ? { kind: 'same' } : { kind: 'refuse', code: 'already_answered' };
   if (booking.status === 'declined') {
     return answer === 'no' ? { kind: 'same' } : { kind: 'refuse', code: 'already_answered' };
   }

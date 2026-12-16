@@ -20,27 +20,31 @@ import { isVendorJob, VendorJobs, type VendorJobPayload } from './vendor-jobs.js
 import { VendorLinks } from './vendor-links.js';
 
 type Handlers = {
-  [T in
-    | 'vendors.send_request'
-    | 'vendors.send_notice'
-    | 'vendors.job_due'
-    | 'notifications.venue_booking'
-    | 'notifications.venue_flagged']: (payload: OutboxMessages[T]) => Promise<unknown>;
+  [
+    T in
+      | 'vendors.send_request'
+      | 'vendors.send_notice'
+      | 'vendors.job_due'
+      | 'notifications.venue_booking'
+      | 'notifications.venue_flagged'
+  ]: (payload: OutboxMessages[T]) => Promise<unknown>;
 };
 
 /** Which booking states each venue notice may still go out in (re-checked right before sending). */
-const NOTICE_FITS: Record<VenueNotice, (b: { status: string; endedReason: string | null }) => boolean> =
-  {
-    reminder: (b) => b.status === 'requested',
-    go: (b) => b.status === 'confirmed',
-    count: (b) => b.status === 'confirmed',
-    renamed: (b) => b.status === 'held' || b.status === 'confirmed',
-    receipt_yes: (b) => b.status === 'held' || b.status === 'confirmed',
-    receipt_no: (b) => b.status === 'declined',
-    receipt_withdrawn: (b) => b.status === 'cancelled_by_venue',
-    cancelled: (b) => b.status === 'cancelled',
-    lapsed: (b) => b.status === 'cancelled' && b.endedReason === 'changed_too_late',
-  };
+const NOTICE_FITS: Record<
+  VenueNotice,
+  (b: { status: string; endedReason: string | null }) => boolean
+> = {
+  reminder: (b) => b.status === 'requested',
+  go: (b) => b.status === 'confirmed',
+  count: (b) => b.status === 'confirmed',
+  renamed: (b) => b.status === 'held' || b.status === 'confirmed',
+  receipt_yes: (b) => b.status === 'held' || b.status === 'confirmed',
+  receipt_no: (b) => b.status === 'declined',
+  receipt_withdrawn: (b) => b.status === 'cancelled_by_venue',
+  cancelled: (b) => b.status === 'cancelled',
+  lapsed: (b) => b.status === 'cancelled' && b.endedReason === 'changed_too_late',
+};
 
 /**
  * The worker side of venue requests: every `vendors.*` message and the two host
@@ -81,7 +85,10 @@ export class VendorsWorker {
     };
   }
 
-  private async run(ref: BookingRef, fn: (c: NonNullable<ReturnType<typeof connectorFor>>, b: BookingRef) => Promise<unknown>) {
+  private async run(
+    ref: BookingRef,
+    fn: (c: NonNullable<ReturnType<typeof connectorFor>>, b: BookingRef) => Promise<unknown>,
+  ) {
     const b = await this.prisma.vendorBooking.findUnique({ where: { id: ref.bookingId } });
     if (!b) return;
     const connector = connectorFor(b.connectorKey, {
@@ -89,7 +96,10 @@ export class VendorsWorker {
       sendNotice: (r, n) => this.sendNotice(r, n),
     });
     if (!connector) {
-      this.logger.error({ bookingId: b.id, connectorKey: b.connectorKey }, 'Unknown vendor connector');
+      this.logger.error(
+        { bookingId: b.id, connectorKey: b.connectorKey },
+        'Unknown vendor connector',
+      );
       return;
     }
     await fn(connector, { bookingId: ref.bookingId, revision: ref.revision });
@@ -247,13 +257,16 @@ export class VendorsWorker {
       if (sent || !(await this.bookings.contactUsable(tx, b.vendor))) return null;
       if (notice === 'reminder' && (!b.sentAt || !stillSendable(b.respondBy, now))) return null;
       // A cancel only goes to a venue that was ever sent a link.
-      if ((notice === 'cancelled' || notice === 'lapsed') && !(await this.links.everMinted(tx, b.id))) {
+      if (
+        (notice === 'cancelled' || notice === 'lapsed') &&
+        !(await this.links.everMinted(tx, b.id))
+      ) {
         return null;
       }
       const tz = b.event.timezone;
       const day = dayShort(b.startsAt, tz);
       const host = b.event.host.profile?.displayName ?? '';
-      const count = String(b.event.committedCount + 1 + b.event.cohosts.length);
+      const count = b.event.committedCount + 1 + b.event.cohosts.length;
       const goNoGo = b.event.goNoGoAt ? longWhen(b.event.goNoGoAt, tz) : '';
       let footerToken: string;
       let withdrawUrl: string | null = null;
@@ -283,7 +296,7 @@ export class VendorsWorker {
             timezone: tz,
             partyMin: b.partyMin,
             partyMax: b.partyMax,
-            peopleSoFar: Number(count),
+            peopleSoFar: count,
             hostNote: b.hostNote,
             hostEmail: b.shareHostEmail ? b.event.host.email : null,
             respondBy: b.respondBy,

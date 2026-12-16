@@ -9,10 +9,7 @@ import type { Tx } from '../prisma/prisma.service.js';
  * `<kind>-<bookingId>`: at most 58 characters, under EventBridge's 64 (UNVERIFIED).
  */
 export type VendorJobKind =
-  | 'vendor_send_request'
-  | 'vendor_request_nudge'
-  | 'vendor_request_expire'
-  | 'vendor_count';
+  'vendor_send_request' | 'vendor_request_nudge' | 'vendor_request_expire' | 'vendor_count';
 
 export const VENDOR_JOB_KINDS: readonly VendorJobKind[] = [
   'vendor_send_request',
@@ -59,7 +56,9 @@ export class VendorJobs {
   }
 
   async cancel(tx: Tx, kind: VendorJobKind, bookingId: string) {
-    const job = await tx.scheduledJob.findUnique({ where: { scheduleName: `${kind}-${bookingId}` } });
+    const job = await tx.scheduledJob.findUnique({
+      where: { scheduleName: `${kind}-${bookingId}` },
+    });
     if (!job || job.status !== 'scheduled') return;
     await tx.scheduledJob.update({ where: { id: job.id }, data: { status: 'cancelled' } });
     await this.outbox.add(

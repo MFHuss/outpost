@@ -442,7 +442,10 @@ export class VendorBookings {
   async hostWithdraw(user: User, eventId: string) {
     await this.prisma.$transaction(async (tx) => {
       await this.lockEvent(tx, eventId);
-      const event = await tx.event.findUnique({ where: { id: eventId }, include: { cohosts: true } });
+      const event = await tx.event.findUnique({
+        where: { id: eventId },
+        include: { cohosts: true },
+      });
       if (!event) throw new NotFoundException({ code: 'event_not_found' });
       if (event.hostUserId !== user.id) {
         throw new ForbiddenException({
@@ -719,7 +722,10 @@ export class VendorBookings {
           where: { vendorId: vendor.id, status: 'requested' },
           select: { id: true, eventId: true },
         });
-        await lockEvents(tx, open.map((o) => o.eventId));
+        await lockEvents(
+          tx,
+          open.map((o) => o.eventId),
+        );
         for (const o of [...open].sort((a, b) => a.id.localeCompare(b.id))) {
           const b = await this.lockBooking(tx, o.id);
           if (b?.status !== 'requested') continue;

@@ -48,7 +48,12 @@ export class JobRunner {
 
       // Venue-request jobs (ADR 0049) likewise go to the vendors queue.
       if (isVendorJob(j.kind)) {
-        await this.outbox.add(tx, 'vendors.job_due', { type: 'scheduled_job', id: j.id }, { jobId: j.id });
+        await this.outbox.add(
+          tx,
+          'vendors.job_due',
+          { type: 'scheduled_job', id: j.id },
+          { jobId: j.id },
+        );
       }
 
       if ((j.kind as JobKind) === 'event_complete' && j.eventId) {

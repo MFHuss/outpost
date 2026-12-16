@@ -122,9 +122,9 @@ describe('withdrawOutcome', () => {
       kind: 'refuse',
       code: 'request_closed',
     });
-    expect(withdrawOutcome({ status: 'cancelled_by_venue', startsAt: plus(HOUR) }, now)).toEqual(
-      { kind: 'same' },
-    );
+    expect(withdrawOutcome({ status: 'cancelled_by_venue', startsAt: plus(HOUR) }, now)).toEqual({
+      kind: 'same',
+    });
   });
 });
 
@@ -249,7 +249,12 @@ describe('reaskPlan', () => {
     expect(reaskPlan({ revision: 4, sentAt: now }, event, true, now)).toBeNull();
     expect(reaskPlan({ revision: 4, sentAt: null }, event, true, now)).not.toBeNull();
     expect(
-      reaskPlan({ revision: 1, sentAt: now }, { startsAt: plus(5 * HOUR), goNoGoAt: null }, true, now),
+      reaskPlan(
+        { revision: 1, sentAt: now },
+        { startsAt: plus(5 * HOUR), goNoGoAt: null },
+        true,
+        now,
+      ),
     ).toBeNull();
     expect(reaskPlan({ revision: 1, sentAt: now }, event, false, now)).toBeNull();
   });

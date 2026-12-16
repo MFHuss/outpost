@@ -41,7 +41,11 @@ export class VenueBookingDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) answeredAt!: string | null;
   @ApiProperty({ enum: DECLINE_REASONS, nullable: true })
   declineReason!: (typeof DECLINE_REASONS)[number] | null;
-  @ApiProperty({ type: String, nullable: true, description: 'Plain text. Never render links in it.' })
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Plain text. Never render links in it.',
+  })
   venueNote!: string | null;
   @ApiProperty({ description: 'Hosts included.' }) partyMin!: number;
   @ApiProperty({ description: 'Hosts included.' }) partyMax!: number;

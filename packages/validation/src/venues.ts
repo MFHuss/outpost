@@ -37,7 +37,10 @@ export type VenueLinkFlag = z.infer<typeof venueLinkFlagSchema>;
 export const VENDOR_CHECK_METHODS = ['phone_callback', 'in_person', 'published_email'] as const;
 
 export const vendorCreateSchema = z.object({
-  name: z.string().transform((v) => singleLine(v).trim()).pipe(z.string().min(1).max(120)),
+  name: z
+    .string()
+    .transform((v) => singleLine(v).trim())
+    .pipe(z.string().min(1).max(120)),
   venueIds: z.array(z.uuid()).min(1).max(20),
   contactEmail: z.email().max(254),
   checkMethod: z.enum(VENDOR_CHECK_METHODS),

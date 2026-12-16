@@ -60,9 +60,7 @@ export class VendorAdminService {
       };
     }>,
   ) {
-    const failures = v.bookings
-      .map((b) => b.sendFailedAt?.getTime() ?? 0)
-      .filter((n) => n > 0);
+    const failures = v.bookings.map((b) => b.sendFailedAt?.getTime() ?? 0).filter((n) => n > 0);
     const optedOut = v.contactEmail
       ? !!(await this.prisma.vendorEmailOptOut.findUnique({
           where: { emailHash: emailHash(v.contactEmail) },
@@ -143,7 +141,10 @@ export class VendorAdminService {
         where: { vendorId: id, status: { in: [...ACTIVE_STATUSES] } },
         select: { eventId: true },
       });
-      await lockEvents(tx, active.map((a) => a.eventId));
+      await lockEvents(
+        tx,
+        active.map((a) => a.eventId),
+      );
       await tx.$queryRaw`SELECT id FROM vendors WHERE id = ${id}::uuid FOR UPDATE`;
       const vendor = await tx.vendor.findUnique({ where: { id }, include: { venues: true } });
       if (!vendor) throw new NotFoundException({ code: 'vendor_not_found' });
@@ -250,7 +251,12 @@ export class VendorAdminService {
       await this.bookings.apply(
         tx,
         b,
-        { kind: 'end', reason: 'vendor_suspended', tellVenue: false, hostNotice: 'closed_by_staff' },
+        {
+          kind: 'end',
+          reason: 'vendor_suspended',
+          tellVenue: false,
+          hostNotice: 'closed_by_staff',
+        },
         now,
       );
     }

@@ -35,7 +35,13 @@ export class VendorLinks {
   ): Promise<string> {
     const { token, hash } = newToken();
     await tx.vendorBookingLink.create({
-      data: { bookingId: booking.id, revision: booking.revision, purpose, tokenHash: hash, expiresAt },
+      data: {
+        bookingId: booking.id,
+        revision: booking.revision,
+        purpose,
+        tokenHash: hash,
+        expiresAt,
+      },
     });
     return token;
   }
