@@ -30,6 +30,8 @@ export const SECURITY_EVENTS = {
   tokenInvalid: 'auth.token_invalid',
   /** A signed-in person was refused a staff-only route. */
   forbidden: 'authz.forbidden',
+  /** A staff member's sign-in was too old for the route; they must sign in again (ADR 0054). */
+  reauthRequired: 'authz.reauth_required',
   /** A staff role was granted (operator CLI). */
   roleGranted: 'role.granted',
   /** A staff role was revoked (operator CLI). */
@@ -50,6 +52,7 @@ export type SecurityEventName = (typeof SECURITY_EVENTS)[keyof typeof SECURITY_E
 export const SECURITY_EVENT_LEVEL: Record<SecurityEventName, 'info' | 'warn'> = {
   'auth.token_invalid': 'warn',
   'authz.forbidden': 'warn',
+  'authz.reauth_required': 'warn',
   'role.granted': 'info',
   'role.revoked': 'info',
   'throttle.limited': 'warn',

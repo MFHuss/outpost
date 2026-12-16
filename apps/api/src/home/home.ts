@@ -121,6 +121,8 @@ export class HomeService {
             where: {
               communityId: { in: communityIds },
               deletedAt: null,
+              // Not by someone in a block with the viewer (T03), as on the community page.
+              authorId: { notIn: [...blocked] },
               createdAt: { gte: new Date(now.getTime() - ANNOUNCEMENT_DAYS * 86_400_000) },
               community: { status: 'active' },
             },
