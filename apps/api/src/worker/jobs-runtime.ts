@@ -168,12 +168,20 @@ export class JobRunner {
           });
           return null;
         }
-        await this.outbox.add(
-          tx,
-          'notifications.reminder',
-          { type: 'event', id: j.eventId },
-          { eventId: j.eventId, when: j.kind === 'reminder_24h' ? '24h' : '2h' },
-        );
+        // A day-before reminder that waited so long (a late go/no-go, which can
+        // come up to an hour before the start) that "tomorrow" is no longer true
+        // is dropped; the 2-hour one still goes.
+        const tooLate =
+          j.kind === 'reminder_24h' &&
+          (await this.startsWithin(tx, j.eventId, now, DAY_BEFORE_MIN_MS));
+        if (!tooLate) {
+          await this.outbox.add(
+            tx,
+            'notifications.reminder',
+            { type: 'event', id: j.eventId },
+            { eventId: j.eventId, when: j.kind === 'reminder_24h' ? '24h' : '2h' },
+          );
+        }
       }
       if (j.eventId && j.kind === 'event_complete') {
         await this.outbox.add(
@@ -200,6 +208,11 @@ export class JobRunner {
    * trigger margin, or overdue. Once the event has started the reminder goes its
    * own way (Notifier.reminder sends nothing after the start).
    */
+  private async startsWithin(tx: Tx, eventId: string, now: Date, ms: number): Promise<boolean> {
+    const e = await tx.event.findUnique({ where: { id: eventId }, select: { startsAt: true } });
+    return !!e && e.startsAt.getTime() - now.getTime() < ms;
+  }
+
   private async awaitsGoNoGo(tx: Tx, eventId: string, now: Date): Promise<boolean> {
     const e = await tx.event.findUnique({
       where: { id: eventId },
@@ -217,6 +230,9 @@ export class JobRunner {
 
 /** How long a reminder waits before it looks at an undecided go/no-go again. */
 export const REMINDER_WAIT_MS = 60_000;
+
+/** A day-before reminder run closer to the start than this is dropped (G004). */
+export const DAY_BEFORE_MIN_MS = 12 * 3600_000;
 
 // ---------------------------------------------------------------------------
 // Keeping EventBridge Scheduler in step

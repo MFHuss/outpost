@@ -574,6 +574,30 @@ describe('Worker correctness (e2e)', () => {
     expect(await queued()).toBe(1);
   });
 
+  it('G004: a day-before reminder that waited until close to the start is dropped', async () => {
+    const host = await person('Late Decision Host');
+    const ev = await event(host.auth);
+    const job = await prisma.scheduledJob.findFirstOrThrow({
+      where: { eventId: ev.id, kind: 'reminder_24h' },
+    });
+    const { startsAt } = await prisma.event.update({
+      where: { id: ev.id },
+      data: { allInPriceCents: 2500, goNoGoAt: job.runAt },
+    });
+    const runner = worker.get(JobRunner);
+    expect(await runner.run(job.id, job.runAt)).toBe('skipped');
+    // The decision came an hour before the start (a provider outage).
+    await prisma.event.update({ where: { id: ev.id }, data: { status: 'confirmed' } });
+    const at = new Date(startsAt.getTime() - 3600_000);
+    await prisma.scheduledJob.update({ where: { id: job.id }, data: { runAt: at } });
+    expect(await runner.run(job.id, at)).toBe('done');
+    expect(
+      await prisma.outboxMessage.count({
+        where: { messageType: 'notifications.reminder', aggregateId: ev.id },
+      }),
+    ).toBe(0);
+  });
+
   it('B080: one failed email reaches everyone else, and the retry sends only what is missing', async () => {
     const host = await person('Fan-out Host');
     const guests = [await person('First'), await person('Second'), await person('Third')];

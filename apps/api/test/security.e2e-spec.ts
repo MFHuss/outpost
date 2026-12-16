@@ -1103,10 +1103,14 @@ describe('Security review fixes (e2e)', () => {
       ]),
     );
     const audit = await prisma.auditLogEntry.findMany({
-      where: { subjectType: 'user', subjectId: host.id, action: 'role.granted' },
+      where: {
+        subjectType: 'user',
+        subjectId: host.id,
+        action: { in: ['community.owner_assigned', 'role.granted'] },
+      },
     });
-    expect(audit).toHaveLength(1);
-    expect(audit[0]?.metadata).toMatchObject({ role: 'community_owner', communityId: shared.id });
+    expect(audit.map((a) => a.action)).toEqual(['community.owner_assigned']);
+    expect(audit[0]?.metadata).toMatchObject({ communityId: shared.id });
   });
 
   it('G011: deleting an account removes the under-18 waitlist entry under its email', async () => {

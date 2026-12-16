@@ -454,14 +454,14 @@ export class AccountService {
         where: { communityId_userId: { communityId, userId: next.userId } },
         data: { role: 'owner' },
       });
-      // The audit entry role changes use (cli/grant-role.ts), on the new owner. No
-      // actor: the change follows from a deletion, not from anyone's choice.
+      // On the new owner. Not `role.granted`, which means a staff role. No actor:
+      // the change follows from a deletion, not from anyone's choice.
       await tx.auditLogEntry.create({
         data: {
-          action: 'role.granted',
+          action: 'community.owner_assigned',
           subjectType: 'user',
           subjectId: next.userId,
-          metadata: { role: 'community_owner', communityId, via: 'account_deletion' },
+          metadata: { communityId, via: 'account_deletion' },
         },
       });
     }
