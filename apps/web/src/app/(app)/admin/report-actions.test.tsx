@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const moderate = vi.fn(async () => ({ done: true }));
-vi.mock('../social-actions', () => ({ moderate: (...a: unknown[]) => moderate(...(a as [])) }));
+vi.mock('./actions', () => ({ moderate: (...a: unknown[]) => moderate(...(a as [])) }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 
 const { ReportActions } = await import('./report-actions');
 

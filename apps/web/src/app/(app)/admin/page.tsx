@@ -1,11 +1,12 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { t, type MessageKey } from '@outpost/i18n';
-import { ActionButton } from '@/components/action-button';
 import { currentMe, serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { safeNextPath } from '@/lib/session';
-import { decideTagRequest } from '../social-actions';
+import { staffConsoleIsOpen } from '@/lib/staff-guard';
+import { isStaff, signInAgainPath } from '@/lib/staff-session';
+import { TagDecision } from './tag-decision';
 import { ReportActions } from './report-actions';
 import { UserLookup } from './user-lookup';
 import { PageTitle } from '@/components/board';
@@ -31,9 +32,11 @@ export default async function AdminPage({
 }) {
   const me = await currentMe();
   const isAdmin = me?.roles.includes('admin') ?? false;
-  if (!me || !(isAdmin || me.roles.includes('moderator'))) notFound();
+  if (!me || !isStaff(me.roles)) notFound();
 
   const requested = (await searchParams).tab;
+  // The proxy locks by path; ask again here so no console data is read while locked.
+  if (!(await staffConsoleIsOpen())) redirect(signInAgainPath(requested));
   const tab: Tab = TABS.some((x) => x.id === requested) ? (requested as Tab) : 'reports';
 
   return (
@@ -190,16 +193,7 @@ async function TagRequests({ isAdmin }: { isAdmin: boolean }) {
               {r.reason && (
                 <p className="text-sm text-text">{t('admin.tagReason', { reason: r.reason })}</p>
               )}
-              {isAdmin && (
-                <div className="flex flex-wrap gap-2">
-                  <ActionButton action={decideTagRequest} args={[r.id, true]} tone="secondary">
-                    {t('admin.approve')}
-                  </ActionButton>
-                  <ActionButton action={decideTagRequest} args={[r.id, false]} tone="quiet">
-                    {t('admin.decline')}
-                  </ActionButton>
-                </div>
-              )}
+              {isAdmin && <TagDecision id={r.id} />}
             </li>
           ))}
         </ul>

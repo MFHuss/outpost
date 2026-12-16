@@ -5,7 +5,7 @@ import { Label, Text, TextArea, TextField } from 'react-aria-components';
 import { t } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { useSwapFocus } from '@/components/swap-focus';
-import { moderate } from '../social-actions';
+import { moderate } from './actions';
 import { StaffMessageLine, type StaffMessage } from './staff-message';
 
 type Action = 'dismiss' | 'warn' | 'remove_content' | 'suspend' | 'restore';

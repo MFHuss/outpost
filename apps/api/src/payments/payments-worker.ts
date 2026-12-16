@@ -251,6 +251,7 @@ export class PaymentsWorker {
       }
       await tx.event.update({ where: { id: eventId }, data: { status: 'not_happening' } });
       await this.eventJobs?.cancelEventJobs(tx, eventId);
+      await this.waitlist.close(tx, eventId, 'waitlist_not_happening');
       return { outcome: 'not_happening', decidedNow: true } as const;
     }, BATCH_TX);
     if (!decision) return 'skipped';

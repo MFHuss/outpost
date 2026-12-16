@@ -61,9 +61,10 @@ export class PaymentWebhooks implements OnModuleInit {
     this.processor.on('setup_intent.succeeded', (e) => this.setupIntent(e));
     this.processor.on('charge.refunded', (e) => this.chargeRefunded(e));
     this.processor.on('account.updated', (e) => this.accountUpdated(e));
-    // Stripe's refund events (UNVERIFIED which of the two an account sends).
+    // Stripe's refund events (UNVERIFIED which of them an account sends).
     this.processor.on('charge.refund.updated', (e) => this.refundObject(e.object));
     this.processor.on('refund.updated', (e) => this.refundObject(e.object));
+    this.processor.on('refund.failed', (e) => this.refundObject(e.object));
   }
 
   private async paymentIntent(event: ProviderEvent) {
@@ -79,17 +80,13 @@ export class PaymentWebhooks implements OnModuleInit {
     await this.engine.apply(payment.id, intentFromWebhook(event.type, o));
   }
 
-  /** Connect: the host's payout account changed (onboarding finished, a new requirement). */
+  /**
+   * Connect: the host's payout account changed (onboarding finished, a new
+   * requirement). Only a signal: events are queued, retried and may arrive out of
+   * order, so the account is read from the provider, not from the event.
+   */
   private async accountUpdated(event: ProviderEvent) {
-    const o = event.object;
-    const requirements = (o.requirements ?? {}) as { currently_due?: string[] };
-    await this.payouts.sync(String(o.id), {
-      id: String(o.id),
-      detailsSubmitted: Boolean(o.details_submitted),
-      payoutsEnabled: Boolean(o.payouts_enabled),
-      chargesEnabled: Boolean(o.charges_enabled),
-      requirementsDue: requirements.currently_due ?? [],
-    });
+    await this.payouts.syncAccount(String(event.object.id));
   }
 
   /** A charge's refunds, if the event lists them (UNVERIFIED for newer API versions). */

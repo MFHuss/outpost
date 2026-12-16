@@ -14,6 +14,7 @@ import { Payouts } from './payouts.js';
 import { keptFeesBackOnHostCancel, Refunds } from './refunds.js';
 import { allInPriceCents } from './pricing.js';
 import { GO_NO_GO_DEFAULT_HOURS, goNoGoAt, HOUR_MS } from './timeline.js';
+import { Waitlist } from './waitlist.js';
 
 export interface PaidInput {
   priceCents?: number;
@@ -35,6 +36,7 @@ export class PaidEvents {
     private readonly jobs: PaymentJobs,
     private readonly refunds: Refunds,
     private readonly payouts: Payouts,
+    private readonly waitlist: Waitlist,
   ) {}
 
   /** Columns for a new event (or a draft being edited). Free events get zeros. */
@@ -71,7 +73,10 @@ export class PaidEvents {
   }
 
   /** Price, refund policy and timing are fixed once a paid event is published (ADR 0030). */
-  assertEditable(event: Event, input: PaidInput & { startsAt?: string; durationMinutes?: number }) {
+  assertEditable(
+    event: Event,
+    input: PaidInput & { startsAt?: string; durationMinutes?: number; minSpots?: number },
+  ) {
     if (event.status === 'draft') return;
     const paid = event.allInPriceCents > 0;
     const touchesTerms =
@@ -82,6 +87,17 @@ export class PaidEvents {
       throw new ConflictException({ code: 'paid_terms_locked' });
     }
     if (paid && input.startsAt) throw new ConflictException({ code: 'paid_terms_locked' });
+    // The minimum decides whether people are charged, so it is part of what they
+    // agreed to when they joined. Compared, because the edit form sends it back
+    // unchanged. The caller holds the event's lock, so nobody joins in between.
+    if (
+      paid &&
+      event.committedCount > 0 &&
+      input.minSpots !== undefined &&
+      input.minSpots !== event.minSpots
+    ) {
+      throw new ConflictException({ code: 'paid_terms_locked' });
+    }
     if (paid && input.visibility === 'approval') {
       throw new BadRequestException({ code: 'paid_no_approval' });
     }
@@ -96,6 +112,15 @@ export class PaidEvents {
     if (!event.goNoGoAt || event.goNoGoAt.getTime() <= Date.now() + 60_000) {
       throw new BadRequestException({ code: 'go_no_go_passed' });
     }
+  }
+
+  /**
+   * After an edit is written, in its transaction: more spots are offered to the
+   * waitlist, as any other spot that opens. `before` is the event as it was.
+   */
+  async onUpdated(tx: Tx, before: Event, maxSpots: number) {
+    if (before.allInPriceCents <= 0 || maxSpots <= before.maxSpots) return;
+    await this.waitlist.spotOpened(tx, before.id);
   }
 
   async onPublished(tx: Tx, event: Event) {
@@ -135,16 +160,7 @@ export class PaidEvents {
       },
     });
     for (const p of people) await this.engine.release(tx, p.id, { freeSpot: false });
-    const waiting = await tx.participation.findMany({
-      where: { eventId: event.id, status: 'waitlisted' },
-    });
-    for (const p of waiting) {
-      await this.jobs.cancel(tx, 'pay_offer_expiry', p.id);
-      await tx.participation.update({
-        where: { id: p.id },
-        data: { status: 'cancelled', cancelledAt: new Date(), offerExpiresAt: null },
-      });
-    }
+    await this.waitlist.close(tx, event.id, 'waitlist_event_cancelled');
   }
 
   /** Screen 5.11: who would be refunded, and how much, if the host cancels now. */
