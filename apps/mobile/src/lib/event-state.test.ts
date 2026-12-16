@@ -155,10 +155,13 @@ describe('spotsStatus', () => {
 
 describe('badgeFor and share links', () => {
   it('puts the most useful status on the card', () => {
-    expect(badgeFor(event({ viewer: { role: 'host' } }))?.label).toBe("You're hosting");
-    expect(badgeFor(event())).toBeNull();
+    expect(badgeFor(event({ viewer: { role: 'host' } }), before)?.label).toBe("You're hosting");
+    expect(badgeFor(event(), before)).toBeNull();
     expect(
-      badgeFor(event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }))?.tone,
+      badgeFor(
+        event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }),
+        before,
+      )?.tone,
     ).toBe('muted');
   });
 
@@ -226,9 +229,27 @@ describe('socialState', () => {
       status: 'completed',
       viewer: { role: 'participant', participationStatus: 'going' },
     });
-    expect(badgeFor(unpaid)).toBeNull();
+    expect(badgeFor(unpaid, now)?.label).toBe('Ended');
     const live = event({ viewer: { role: 'participant', participationStatus: 'going' } });
-    expect(badgeFor(live)?.label).toBe("You're in");
+    expect(badgeFor(live, now)?.label).toBe("You're in");
+    const went = event({
+      status: 'completed',
+      viewer: { role: 'participant', participationStatus: 'attended', wasThere: true },
+    });
+    expect(badgeFor(went, past)?.label).toBe('You went');
+  });
+
+  it('a called-off event or a waitlist place is labelled truthfully', () => {
+    const viewer = { role: 'participant', participationStatus: 'going' } as const;
+    expect(badgeFor(event({ status: 'not_happening', viewer }), now)?.label).toBe('Not happening');
+    expect(
+      badgeFor(event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }), now)
+        ?.label,
+    ).toBe("You're on the waitlist");
+    expect(
+      badgeFor(event({ viewer: { role: 'participant', participationStatus: 'waitlisted' } }), past)
+        ?.label,
+    ).toBe('Ended');
   });
 
   it('going quietly is for guests who are in, before it ends', () => {

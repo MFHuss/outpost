@@ -163,8 +163,13 @@ export function GoQuietly({
   const [quiet, setQuiet] = useState(visibility === 'quiet');
   const [error, setError] = useState<string>();
   const [, start] = useTransition();
-  // Turning it off goes back to what it was, not always to friends.
-  const loud = visibility === 'quiet' ? 'friends' : visibility;
+  // Turning it off goes back to what it was, not always to friends. Saving "quiet" refreshes the
+  // page with visibility 'quiet', so the value from before is kept here. The API does not say what
+  // it was before: after a reload while quiet, friends only is the safe fallback.
+  const [loud, setLoud] = useState<'friends' | 'public'>(
+    visibility === 'quiet' ? 'friends' : visibility,
+  );
+  if (visibility !== 'quiet' && visibility !== loud) setLoud(visibility);
   return (
     <div className="flex flex-col gap-1">
       <Switch
