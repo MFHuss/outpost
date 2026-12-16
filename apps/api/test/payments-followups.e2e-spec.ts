@@ -8,6 +8,7 @@ const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
 const { PaidCommit } = await import('../src/payments/commit.js');
 const { Ledger } = await import('../src/payments/ledger.js');
 const { settleRefundOutside } = await import('../src/payments/settle-refund.js');
+const { EMAIL_SENDER } = await import('../src/notifications/email.js');
 const { PAYMENT_PROVIDER, ProviderUnknownOutcome } =
   await import('../src/payments/provider/types.js');
 
@@ -351,6 +352,88 @@ describe('M3 payments: review follow-ups (e2e)', () => {
       expect(await still(p.id)).toBe(SPOTS);
       expect(await taken(ids)).toBe(SPOTS);
     }, 40_000);
+  });
+
+  // From the review of #69
+  it('rejoining on the waitlist keeps a refund that is on its way, to the end', async () => {
+    const { event, first } = await confirmed('Quinn', 0);
+    const next = await player('Quinn Next');
+    await join(next, event.id).expect(200, { status: 'waitlisted' });
+    await leave(first, event.id).expect(200);
+    // The free spot is on offer to the next person, so coming back means waiting.
+    await join(first, event.id).expect(200, { status: 'waitlisted' });
+    expect(await part(event.id, first.id)).toMatchObject({
+      status: 'waitlisted',
+      paymentState: 'refund_pending',
+    });
+    await h.relay();
+    const row = await part(event.id, first.id);
+    expect(row).toMatchObject({ status: 'waitlisted', paymentState: 'partially_refunded' });
+    expect(row.payments[0]!.refunds).toMatchObject([{ status: 'succeeded', amountCents: 1500 }]);
+    await expectBalanced(event.id);
+  });
+
+  describe('a notice about an event page that does not open for the person', () => {
+    /** Cancels a full event with two people waiting; what each was sent. */
+    async function cancelWith(
+      name: string,
+      change: (e: { id: string; hostId: string; a: Person }) => Promise<unknown>,
+    ) {
+      const hostP = await host(`${name} Host`);
+      const event = await paidEvent(hostP, 10 * DAY, { minSpots: 1, maxSpots: 1 });
+      await join(await player(`${name} In`), event.id).expect(200);
+      const a = await player(`${name} A`);
+      const b = await player(`${name} B`);
+      for (const p of [a, b]) await join(p, event.id).expect(200, { status: 'waitlisted' });
+      await change({ id: event.id, hostId: hostP.id, a });
+
+      const email = h.worker.get<{ send: (m: { to: string; text: string }) => Promise<void> }>(
+        EMAIL_SENDER,
+        { strict: false },
+      );
+      const texts = new Map<string, string>();
+      const send = email.send.bind(email);
+      email.send = async (m) => {
+        texts.set(m.to, m.text);
+        await send(m);
+      };
+      try {
+        await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+        await h.relay();
+      } finally {
+        delete (email as Partial<typeof email>).send;
+      }
+      const { slug } = await eventOf(event.id);
+      const sentTo = async (p: Person) => {
+        const user = await h.prisma.user.findUniqueOrThrow({ where: { id: p.id } });
+        const row = await h.prisma.notification.findFirstOrThrow({
+          where: { userId: p.id, kind: 'event_cancelled' },
+        });
+        const text = texts.get(user.email)!;
+        return {
+          inbox: (row.payload as { eventSlug?: string }).eventSlug === slug,
+          email: text.includes(`/e/${slug}`),
+          plans: text.includes('/plans'),
+        };
+      };
+      return { a: await sentTo(a), b: await sentTo(b) };
+    }
+    const page = { inbox: true, email: true, plans: false };
+    const plans = { inbox: false, email: false, plans: true };
+
+    it('invite-only, and they were only on the waitlist: links to their plans', async () => {
+      const sent = await cancelWith('Rae', ({ id }) =>
+        h.prisma.event.update({ where: { id }, data: { visibility: 'invite_link' } }),
+      );
+      expect(sent).toEqual({ a: plans, b: plans });
+    });
+
+    it('blocked by the host: links to their plans; everyone else gets the page', async () => {
+      const sent = await cancelWith('Sid', ({ hostId, a }) =>
+        h.prisma.block.create({ data: { blockerId: hostId, blockedId: a.id } }),
+      );
+      expect(sent).toEqual({ a: plans, b: page });
+    });
   });
 
   // Point 7

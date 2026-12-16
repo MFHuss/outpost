@@ -439,6 +439,11 @@ describe('M3 payments: recovery (e2e)', () => {
     it('go/no-go right before the start: the rest of the captures still follow', async () => {
       const { event, people } = await fullEvent(2, 4 * DAY);
       await h.moveEvent(event.id, new Date(Date.now() + 90_000), new Date());
+      // The booked job has fired: it is this very run. Only a new booking resumes it.
+      await h.prisma.scheduledJob.updateMany({
+        where: { scheduleName: `pay_go_no_go-${event.id}` },
+        data: { status: 'done' },
+      });
       await failOnNth('payments.capture', 4, async () => (await worker()).goNoGo(event.id));
       expect((await eventOf(event.id)).status).toBe('confirmed');
       expect((await job('pay_go_no_go', event.id))?.status).toBe('scheduled');

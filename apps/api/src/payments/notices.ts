@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { t, type MessageKey } from '@outpost/i18n';
 import { ENV, type Env } from '../config/env.js';
 import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
-import { eventEmail } from '../notifications/email-templates.js';
+import { eventEmail, plainEmail } from '../notifications/email-templates.js';
 import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
 import { eventHasSensitiveTag, genericEventPush } from '../notifications/push-text.js';
 import {
@@ -183,9 +183,11 @@ export class PaymentNotices {
           }).format(part.offerExpiresAt)
         : '',
     };
-    const url = new URL(copy.path(event.slug), this.env.APP_URL).toString();
+    const opens = copy.to === 'host' || (await this.mayOpenPage(part));
+    const path = opens ? copy.path(event.slug) : '/plans';
+    const url = new URL(path, this.env.APP_URL).toString();
     await this.notifications.create(this.prisma, userId, copy.kind, {
-      eventSlug: event.slug,
+      eventSlug: opens ? event.slug : undefined,
       eventTitle: event.title,
       startsAt: event.startsAt.toISOString(),
       personName: copy.to === 'host' ? vars.name : undefined,
@@ -195,21 +197,60 @@ export class PaymentNotices {
     // A lock screen can be read by anyone: an event with a sensitive tag gets generic
     // text, with the same path so a tap still opens it (MOB-7, OQ-15). The inbox row
     // and the email keep the full text.
-    const path = copy.path(event.slug);
     await this.push.send(
       userId,
       (await eventHasSensitiveTag(this.prisma, event.id))
         ? genericEventPush(path)
         : { title: t(copy.subject, vars), body: t(copy.body, vars), path },
     );
+    const settingsUrl = new URL('/you/settings', this.env.APP_URL).toString();
     await this.email.send(
-      eventEmail({
-        to: user.email,
-        subjectKey: copy.subject,
-        bodyKeys: [{ key: copy.body, vars }],
-        event: { title: event.title, startsAt: event.startsAt, timezone: event.timezone, url },
-        settingsUrl: new URL('/you/settings', this.env.APP_URL).toString(),
-      }),
+      opens
+        ? eventEmail({
+            to: user.email,
+            subjectKey: copy.subject,
+            bodyKeys: [{ key: copy.body, vars }],
+            event: { title: event.title, startsAt: event.startsAt, timezone: event.timezone, url },
+            settingsUrl,
+          })
+        : plainEmail({
+            to: user.email,
+            subject: t(copy.subject, vars),
+            paragraphs: [t(copy.body, vars)],
+            link: { label: t('email.viewPlans'), url },
+            settingsUrl,
+          }),
+    );
+  }
+
+  /**
+   * Whether the event's page opens for this attendee; if not, the notice links to
+   * their plans. The page answers 404 across a block with the host, and for an
+   * invite-only event to anyone not on its list and with no payment history
+   * there, such as someone who was only on the waitlist when it was called off.
+   * An invite they still hold would open it too; that is not looked up here, so
+   * they get the plans link, which always works.
+   */
+  private async mayOpenPage(part: {
+    userId: string;
+    status: string;
+    paymentState: string | null;
+    event: { hostUserId: string; visibility: string };
+  }) {
+    const { userId, event } = part;
+    const blocked = await this.prisma.block.count({
+      where: {
+        OR: [
+          { blockerId: event.hostUserId, blockedId: userId },
+          { blockerId: userId, blockedId: event.hostUserId },
+        ],
+      },
+    });
+    if (blocked) return false;
+    return (
+      event.visibility !== 'invite_link' ||
+      ['going', 'waitlisted', 'attended'].includes(part.status) ||
+      part.paymentState !== null
     );
   }
 }
