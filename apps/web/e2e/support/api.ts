@@ -67,10 +67,8 @@ export function uniqueEmail(prefix = 'e2e') {
 
 /** A signed-up account with no onboarding done. */
 export async function account(email = uniqueEmail()) {
-  const { idToken } = await api<{ idToken: string }>('/local-auth/token', {
-    method: 'POST',
-    body: { email },
-  });
+  // Through the stack's control port, not POST /local-auth/token: see `token` in stack.mjs.
+  const { idToken } = await control<{ idToken: string }>('token', { email });
   await api('/v1/me', { token: idToken });
   return { email, token: idToken };
 }

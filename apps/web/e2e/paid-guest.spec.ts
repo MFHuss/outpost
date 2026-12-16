@@ -60,7 +60,8 @@ test.describe('paid events, guest side', () => {
     await page.getByRole('button', { name: t('pay.addCard') }).click();
     await page.getByText(t('pay.testCard_visa'), { exact: true }).click();
     await page.getByRole('button', { name: t('pay.saveCard') }).click();
-    await expect(page.getByRole('button', { name: t('pay.saveCard') })).toHaveCount(0);
+    // The new card is chosen once the page has it (the list refreshes after the save).
+    await expect(page.getByRole('radio', { name: /4242/ })).toBeChecked();
     await commit.click();
     await expect(page.getByText(t('event.youreIn'))).toBeVisible();
     await eventually(page, async () => {
