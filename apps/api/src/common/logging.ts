@@ -332,13 +332,16 @@ export function serializeErr(err: unknown, depth = 0): unknown {
 
 /**
  * Request log level. 5xx is error; 4xx is the caller's mistake and is warn;
- * an unhandled error on a response that was not a 4xx is error.
+ * an unhandled error on a response that was not a 4xx is error. A 503 from a
+ * feature that is off on purpose (`FeatureOffFilter`) is warn, so it does not
+ * set off the error alarm.
  */
 export function requestLogLevel(
   _req: unknown,
-  res: { statusCode: number },
+  res: { statusCode: number; locals?: Record<string, unknown> },
   err?: Error,
 ): 'error' | 'warn' | 'info' {
+  if (res.statusCode === 503 && res.locals?.['featureOff'] === true) return 'warn';
   if (res.statusCode >= 500) return 'error';
   if (res.statusCode >= 400) return 'warn';
   if (err) return 'error';
