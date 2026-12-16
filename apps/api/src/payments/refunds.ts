@@ -522,21 +522,24 @@ export class Refunds {
         ) {
           await this.cameBack(tx, { ...refund, providerRefundId });
         }
-        // `failed` is final, so a late success changes nothing here. But the
-        // money did reach the person, and if staff also settled it by hand they
-        // were paid twice; otherwise a person following up the failure would
-        // pay it again. Only the nightly reconciliation would show it, so a
-        // person is told now.
-        if (refund.status === 'failed' && result.status === 'succeeded') {
-          this.logger.error(
-            {
-              refundId: refund.id,
-              paymentId: refund.paymentId,
-              amountCents: refund.amountCents,
-              settledByHand: await settled(),
-            },
-            'payment_refund_succeeded_after_failure',
-          );
+        // A failure is final, so a late success changes nothing here. But the
+        // money did reach the person: if staff settled the failure by hand
+        // (`succeeded` with a settled posting) they were paid twice, and if not
+        // (`failed`) a person following it up would pay it again. Only the
+        // nightly reconciliation would show it, so a person is told now.
+        if (result.status === 'succeeded' && refund.status !== 'pending') {
+          const byHand = refund.status === 'succeeded' && (await settled());
+          if (refund.status === 'failed' || byHand) {
+            this.logger.error(
+              {
+                refundId: refund.id,
+                paymentId: refund.paymentId,
+                amountCents: refund.amountCents,
+                settledByHand: byHand,
+              },
+              'payment_refund_succeeded_after_failure',
+            );
+          }
         }
         return;
       }

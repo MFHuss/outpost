@@ -53,8 +53,8 @@ function text(n: Notification): string {
       return t('inbox.paymentSpotReleased', { title });
     case 'payment_happening':
       return t('inbox.paymentHappening', { title });
-    case 'payment_charged_late':
-      return t('inbox.paymentChargedLate', { title });
+    case 'payment_charged':
+      return t('inbox.paymentCharged', { title });
     case 'payment_not_charged':
       return t('inbox.paymentNotCharged', { title });
     case 'payment_refund_returned':
@@ -70,7 +70,8 @@ function text(n: Notification): string {
     case 'waitlist_offer_expired':
       return t('inbox.waitlistOfferExpired', { title });
     default:
-      return title;
+      // A kind added to the API after this page was built.
+      return title ? t('inbox.eventUpdate', { title }) : t('inbox.update');
   }
 }
 

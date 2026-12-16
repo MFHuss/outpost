@@ -58,7 +58,7 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
   },
   // The event is over: "is happening" would not be true in the inbox either.
   charged_after: {
-    kind: 'payment_charged_late',
+    kind: 'payment_charged',
     subject: 'email.payment.chargedAfter.subject',
     body: 'email.payment.chargedAfter.body',
     to: 'attendee',
