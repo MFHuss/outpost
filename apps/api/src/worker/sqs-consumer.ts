@@ -63,10 +63,7 @@ export class SqsConsumer {
         // one waiting behind slow messages would be offered to another worker
         // while it is still to be handled here (C007).
         const pending = new Set(Messages);
-        const keep = setInterval(
-          () => void this.keepHidden(pending),
-          HEARTBEAT_SECONDS * 1000,
-        );
+        const keep = setInterval(() => void this.keepHidden(pending), HEARTBEAT_SECONDS * 1000);
         try {
           // In order: FIFO batches hold one group's messages in sequence.
           for (const [i, message] of Messages.entries()) {

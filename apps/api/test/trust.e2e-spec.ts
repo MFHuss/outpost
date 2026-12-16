@@ -338,7 +338,10 @@ describe('Trust fixes (e2e)', () => {
     const unreported = await event(host.auth, { visibility: 'invite_link' });
     await prisma.event.update({
       where: { id: e.id },
-      data: { chatLink: 'https://chat.whatsapp.com/BridgelandBoardGames', chatLinkSetByUserId: host.id },
+      data: {
+        chatLink: 'https://chat.whatsapp.com/BridgelandBoardGames',
+        chatLinkSetByUserId: host.id,
+      },
     });
     const page = (slug: string, who: Person) =>
       request(server()).get(`/v1/events/by-slug/${slug}`).set(who.auth);
@@ -360,9 +363,7 @@ describe('Trust fixes (e2e)', () => {
       .set(mod.auth)
       .send({});
     expect(join.status).toBeGreaterThanOrEqual(400);
-    expect(
-      await prisma.participation.count({ where: { eventId: e.id, userId: mod.id } }),
-    ).toBe(0);
+    expect(await prisma.participation.count({ where: { eventId: e.id, userId: mod.id } })).toBe(0);
 
     await act(mod, reportId, 'remove_content').expect(200);
     expect((await page(e.slug, mod).expect(200)).body.title).toBe(e.title);
