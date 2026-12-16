@@ -643,7 +643,9 @@
     "seriesNoChange": "Nothing to update yet. Change something above first.",
     "seriesTimeLabel": "Start time",
     "seriesSave": "Update upcoming dates",
-    "seriesSaved": "Upcoming dates updated."
+    "seriesSaved": "Upcoming dates updated.",
+    "seriesTimeKept_one": "{{dates}} kept its old time, because the new time was too close to its start.",
+    "seriesTimeKept_other": "{{dates}} kept their old time, because the new time was too close to their start."
   },
   "plans": {
     "title": "Plans",

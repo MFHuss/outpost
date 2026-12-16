@@ -5,13 +5,15 @@ import { redirect } from 'next/navigation';
 import { eventChatLinkSchema, joinEventSchema } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
 import { sessionRefused } from '@/lib/session-refused';
-import { parseSeriesForm, type SeriesInitial } from './series-form';
+import { keptTimeDates, parseSeriesForm, type SeriesInitial } from './series-form';
 
 export interface ActionState {
   error?: string;
   done?: boolean;
   /** The chat link as the server stored it (setChatLink), which may differ from what was typed. */
   chatLink?: string | null;
+  /** A series edit: dates that kept their old time (keptTimeDates). */
+  keptTime?: string[];
 }
 
 const refresh = (slug: string) => {
@@ -141,11 +143,12 @@ export async function updateSeries(
   if (!parsed.ok) return { error: parsed.error };
   if (parsed.empty) return { error: 'manage.seriesNoChange' };
   const api = await serverApi();
-  const { error, response } = await api.PATCH('/v1/series/{id}', {
+  const { data, error, response } = await api.PATCH('/v1/series/{id}', {
     params: { path: { id: ids.seriesId } },
     body: parsed.body,
   });
-  if (!response.ok) return { error: errorKey(error) };
+  if (!response.ok || !data) return { error: errorKey(error) };
   refresh(ids.slug);
-  return { done: true };
+  const keptTime = keptTimeDates(data);
+  return keptTime.length ? { done: true, keptTime } : { done: true };
 }
