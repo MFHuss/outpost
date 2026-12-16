@@ -131,6 +131,13 @@ run "plans_with_defaults" {
     condition     = length(module.queues.queue_urls) == 5
     error_message = "Expected five queues (identity, notifications, platform, vendors, payments)."
   }
+
+  # ADR 0049: venue requests stay off in every deployed environment until a
+  # later, deliberate change turns them on. Every env root uses this module.
+  assert {
+    condition     = local.shared_config["VENUE_REQUESTS"] == "off"
+    error_message = "VENUE_REQUESTS must be \"off\" in deployed environments (ADR 0049)."
+  }
 }
 
 run "plans_with_all_options" {

@@ -18,11 +18,14 @@ import { MediaUrls } from '../media/media.js';
 import { Prisma, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidEvents } from '../payments/paid-events.js';
+import { settleTxOptions } from '../payments/settle-tx.js';
+import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { TaxonomyService } from '../taxonomy/taxonomy.js';
 import { VenuesService } from '../venues/venues.js';
 import { hostsCommunity } from './community-host.js';
+import { lockEvents } from './event-locks.js';
 import { PrivatePlaces } from './private-place.js';
 import type {
   EventDetailDto,
@@ -142,6 +145,7 @@ export class EventsService {
     private readonly privatePlaces: PrivatePlaces,
     private readonly graph: SocialGraph,
     private readonly paid: PaidEvents,
+    private readonly vendorBookings: VendorBookings,
     // Global in the API; the worker builds EventsService without it, and only API
     // routes change a chat link, so the audit line is written there.
     @Optional() private readonly securityEvents?: SecurityEvents,
@@ -369,6 +373,7 @@ export class EventsService {
     if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
     if (event.status === 'draft') return chatLinkBefore;
     await this.paid.onUpdated(tx, event, maxSpots);
+    await this.vendorBookings.onEventChanged(tx, event);
     const changed: ('time' | 'venue')[] = [];
     if (
       startsAt.getTime() !== event.startsAt.getTime() ||
@@ -475,6 +480,16 @@ export class EventsService {
 
   /** Free events can be cancelled any time before they start. Paid cancellation (5.11) is M3. */
   async cancel(user: User, id: string, reason?: string): Promise<EventDetailDto> {
+    // Every place is given up in this one transaction, so a very large event needs
+    // more than Prisma's 5 seconds, as a suspension does.
+    const spots = await this.prisma.participation.count({
+      where: {
+        eventId: id,
+        status: {
+          in: ['going', 'requested', 'waitlisted', 'committed', 'hold_pending', 'held', 'captured'],
+        },
+      },
+    });
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM events WHERE id = ${id}::uuid FOR UPDATE`;
       const event = await this.managedEvent(tx, id, user);
@@ -486,6 +501,7 @@ export class EventsService {
         throw new ConflictException({ code: 'event_not_cancellable' });
       }
       await this.paid.onCancelled(tx, event);
+      await this.vendorBookings.onEventEnded(tx, event.id, 'host_cancelled');
       await tx.event.update({
         where: { id },
         data: {
@@ -505,7 +521,7 @@ export class EventsService {
         { type: 'event', id },
         { eventId: id },
       );
-    });
+    }, settleTxOptions(spots));
     const still = await this.prisma.event.findUnique({ where: { id } });
     if (!still) throw new NotFoundException({ code: 'draft_deleted' });
     return this.detailById(id, user);
@@ -640,6 +656,7 @@ export class EventsService {
         )
           ? event.chatLink
           : null,
+      venueConfirmed: await this.vendorBookings.venueConfirmed(id, !!place && !event.privatePlace),
     };
   }
 
@@ -765,6 +782,7 @@ export class EventsService {
           invitedBy: p.invitedByUserId ? (inviters.get(p.invitedByUserId) ?? null) : null,
         })),
       lockedFields: [],
+      venueBooking: await this.vendorBookings.manageView(id, user),
     };
   }
 
@@ -997,12 +1015,18 @@ export class EventsService {
       where: { seriesId, status: { in: ['open', 'confirmed'] }, startsAt: { gt: new Date() } },
       orderBy: { startsAt: 'asc' },
     });
+    // Every date locked before any edit, by id (the one lock order, ADR 0049): each
+    // edit then locks venue bookings, and locking dates one at a time between them
+    // could deadlock with a venue answering on another date.
+    const locked = await lockEvents(
+      tx,
+      upcoming.map((e) => e.id),
+    );
     for (const e of upcoming) {
-      // Locked here before the edit; a date cancelled since the list was read
-      // is left alone rather than failing the whole series edit.
-      const [locked] = await tx.$queryRaw<{ status: string }[]>`
-        SELECT status FROM events WHERE id = ${e.id}::uuid FOR UPDATE`;
-      if (!locked || !['open', 'confirmed'].includes(locked.status)) continue;
+      // A date cancelled since the list was read is left alone rather than
+      // failing the whole series edit.
+      const status = locked.get(e.id);
+      if (!status || !['open', 'confirmed'].includes(status)) continue;
       let startsAt: string | undefined;
       if (input.startTime) {
         const [h, m] = input.startTime.split(':').map(Number) as [number, number];

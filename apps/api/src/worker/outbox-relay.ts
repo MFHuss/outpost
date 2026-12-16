@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
+import { scrubEmails } from '../common/logging.js';
 import type { Envelope, OutboxMessageType } from '../outbox/messages.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PUBLISHER, type Publisher } from './publisher.js';
@@ -126,7 +127,8 @@ export class OutboxRelay {
           where: { id: row.id },
           data: {
             attempts: { increment: 1 },
-            lastError: String(error).slice(0, 1000),
+            // Operators read this; a rejected send names the recipient (ADR 0049).
+            lastError: scrubEmails(String(error)).slice(0, 1000),
             lockedUntil: new Date(Date.now() + wait * 1000),
           },
         });

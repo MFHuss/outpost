@@ -286,6 +286,17 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 | `vendor_slots` | `id, vendor_id, venue_id, starts_at, ends_at, min_party, max_party, price_cents, status (open, held, booked, expired)`. Group slots venues post. |
 | `vendor_bookings` | `id, event_id unique, vendor_id, connector_key, external_ref, status (requested, held, confirmed, declined, cancelled, mismatch), confirm_token_hash, last_reconciled_at` |
 
+**As built for venue booking requests (2026-12-16, [ADR 0049](../adr/0049-venue-booking-requests.md), manual connector only).** The plan above stays the target; this is what exists:
+
+| Table | Columns / notes |
+|---|---|
+| `vendors` | `id, name, status (active, paused, suspended), contact_email, check_method, check_note, checked_at, checked_by_user_id`. Staff check the contact before it is used. |
+| `vendor_bookings` | One active booking per event (partial unique index). `status (requested, held, confirmed, declined, expired, cancelled, cancelled_by_venue), revision (at most 4), ask_at, respond_by, sent_at, event_title, host_note, party_min, party_max, starts_at, ends_at, ended_reason, flagged_at, told_title_hash`. A copy of what the venue was asked; `told_title_hash` is the name the venue was last sent, so a rename back to it sends nothing. |
+| `vendor_booking_links` | `booking_id, revision, purpose (answer, withdraw), token_hash (sha256, never the token), contact_hash (emailHash of the address the email went to), flagged_kinds, expires_at, used_at, revoked_at`. A "Something wrong?" choice acts on `contact_hash`, not the current contact, and once per link and kind. |
+| `vendor_emails` | `booking_id, revision, kind`, unique together: one notice per revision and kind. A rename can repeat within a revision, so its kind is `rn:<message hash>:<title hash>`; these rows also count renames against the daily cap. |
+| `vendor_email_opt_outs` | `email_hash`. Only "stop emails" adds to it. |
+| `vendor_muted_hosts` | `vendor_id, user_id`. Added by "bad request". |
+
 ### notifications
 
 **`notifications`**: `id, user_id, kind, payload (jsonb), read_at, created_at`. This is the in-app inbox. Push, email and SMS sends go through the outbox.

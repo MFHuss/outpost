@@ -107,6 +107,11 @@ const schema = z
      * APP_ENV=local; `none` turns paid events off, and is the default.
      */
     PAYMENTS_PROVIDER: z.enum(['stripe', 'fake', 'none']).default('none'),
+    /**
+     * Asking venues to hold the space (ADR 0049). Unset: `on` when APP_ENV=local,
+     * else `off`. Off refuses new requests only; existing ones still finish.
+     */
+    VENUE_REQUESTS: z.enum(['on', 'off']).optional(),
     /** Secret API key (sk_test_... in test mode). Never logged. */
     STRIPE_SECRET_KEY: optional,
     /** Signing secret of the webhook endpoint (whsec_...). */
@@ -217,9 +222,10 @@ const schema = z
   });
 
 /** `databaseUrl` is undefined when DB_AUTH=iam: there is no URL to build without a password. */
-export type Env = Omit<z.infer<typeof schema>, 'APP_URL'> & {
+export type Env = Omit<z.infer<typeof schema>, 'APP_URL' | 'VENUE_REQUESTS'> & {
   APP_URL: string;
   databaseUrl: string | undefined;
+  VENUE_REQUESTS: 'on' | 'off';
 };
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
@@ -228,8 +234,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     const issues = parsed.error.issues.map((i) => `  ${i.path.join('.') || 'env'}: ${i.message}`);
     throw new Error(`Invalid environment:\n${issues.join('\n')}`);
   }
-  // Only APP_ENV=local gets here without APP_URL (see the refinement above).
-  const env = { ...parsed.data, APP_URL: parsed.data.APP_URL ?? LOCAL_APP_URL };
+  const env = {
+    ...parsed.data,
+    // Only APP_ENV=local gets here without APP_URL (see the refinement above).
+    APP_URL: parsed.data.APP_URL ?? LOCAL_APP_URL,
+    VENUE_REQUESTS: parsed.data.VENUE_REQUESTS ?? (parsed.data.APP_ENV === 'local' ? 'on' : 'off'),
+  } as const;
   if (env.DB_AUTH === 'iam') return { ...env, databaseUrl: undefined };
   const databaseUrl =
     env.DATABASE_URL ??
