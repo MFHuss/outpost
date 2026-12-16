@@ -159,7 +159,7 @@ Details in [product/messaging-platform-integrations.md](product/messaging-platfo
 
 ## From venue booking requests (2026-12-16)
 Details in [ADR 0049](adr/0049-venue-booking-requests.md) (Proposed). `VENUE_REQUESTS` stays off outside local until counsel reviews emailing venues that never signed up (OQ-20). Defaults taken, to confirm:
-- [ ] "Not us" puts the address on the opt-out list, pauses the vendor, and closes every request still waiting at that address, under any vendor that uses it. Each host is told their request was closed and to contact the venue directly. The flagged booking ends whatever its state; other bookings the venue already agreed to stand.
+- [ ] "Not us" pauses that vendor and tells staff; it opts nothing out, since the address may be right for another vendor. It closes that vendor's requests still waiting, and each host is told their request was closed and to contact the venue directly. The flagged booking ends whatever its state; other bookings the venue already agreed to stand. "Stop emails" is the choice that covers every vendor at the address. (Changed 2026-12-16 after review: "not us" used to opt the address out across vendors.)
 - [ ] Venue emails that carry no live link (cancelled, lapsed, and the receipts for a no and a withdrawal) still carry an already expired link in the footer, so "Not the right contact" and "stop emails" work from every email.
 - [ ] When staff change a venue's contact address, each open request goes again to the new address as a new revision, so links sent to the old address show "changed".
 
