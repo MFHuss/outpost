@@ -30,10 +30,11 @@ module "outpost" {
   api_desired_count    = var.api_desired_count
   worker_desired_count = var.worker_desired_count
 
-  cors_origins    = var.cors_origins
-  certificate_arn = var.certificate_arn
-  api_domain_name = var.api_domain_name
-  enable_waf      = var.enable_waf
+  cors_origins                 = var.cors_origins
+  certificate_arn              = var.certificate_arn
+  api_domain_name              = var.api_domain_name
+  enable_waf                   = var.enable_waf
+  waf_rate_limit_per_5_minutes = var.waf_rate_limit_per_5_minutes
 
   db_auth                = var.db_auth
   enable_map_tiles       = var.enable_map_tiles

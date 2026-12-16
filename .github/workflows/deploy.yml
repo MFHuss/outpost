@@ -318,12 +318,16 @@ jobs:
       # ---------------------------------------------------------------------
       # Roll out
       # ---------------------------------------------------------------------
+      # Logs of a public repository are public, and a full plan prints values
+      # such as email addresses in container environments and SNS
+      # subscriptions. Print only the action and address of each change.
       - name: terraform plan
         working-directory: ${{ env.TF_DIR }}
-        run: >-
-          terraform plan -no-color -out=tfplan
-          -var-file=deploy.tfvars
-          -var="image_tag=$GIT_SHA"
+        run: |
+          terraform plan -no-color -input=false -out=tfplan \
+            -var-file=deploy.tfvars \
+            -var="image_tag=$GIT_SHA" > /dev/null
+          terraform show -json tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"] and .change.actions != ["read"]) | "\(.change.actions | join("+")) \(.address)"' | sort
 
       - name: terraform apply
         working-directory: ${{ env.TF_DIR }}

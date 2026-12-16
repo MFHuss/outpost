@@ -392,7 +392,7 @@ run "prod_requires_a_certificate" {
     cognito_callback_urls = ["https://example.com/auth/callback"]
   }
 
-  expect_failures = [var.certificate_arn, var.api_domain_name]
+  expect_failures = [var.certificate_arn, var.api_domain_name, var.app_url]
 }
 
 run "prod_rejects_plain_http_urls" {
@@ -411,6 +411,23 @@ run "prod_rejects_plain_http_urls" {
   expect_failures = [var.app_url, var.cors_origins, var.cognito_callback_urls, var.cognito_logout_urls]
 }
 
+# B032: without app_url the API falls back to http://localhost:3000 for every
+# link it sends, and nothing at start-up notices.
+run "prod_requires_app_url" {
+  command = plan
+
+  variables {
+    environment           = "prod"
+    certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
+    api_domain_name       = "api.example.com"
+    cors_origins          = ["https://example.com"]
+    cognito_callback_urls = ["https://example.com/auth/callback"]
+    cognito_logout_urls   = ["https://example.com/"]
+  }
+
+  expect_failures = [var.app_url]
+}
+
 run "prod_with_https" {
   command = apply
 
@@ -418,6 +435,7 @@ run "prod_with_https" {
     environment           = "prod"
     certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
     api_domain_name       = "api.example.com"
+    app_url               = "https://example.com"
     cors_origins          = ["https://example.com"]
     cognito_callback_urls = ["https://example.com/auth/callback", "outpost://auth/callback"]
     cognito_logout_urls   = ["https://example.com/"]
@@ -434,6 +452,35 @@ run "prod_with_https" {
   }
 }
 
+# B094: the Postgres log group must get the environment's retention, not the
+# rds module's 30 day default.
+run "log_retention_reaches_the_database_log_group" {
+  command = plan
+
+  variables {
+    log_retention_days = 90
+  }
+
+  assert {
+    condition     = module.rds.log_retention_days == 90
+    error_message = "The Postgres log group must use the environment's log_retention_days."
+  }
+}
+
+# B093: without s3:ListBucket, S3 returns 403 (not 404) for a missing upload.
+# Both task roles need it, and the workload boundary must allow it too.
+run "task_roles_can_list_the_media_bucket" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for d in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      anytrue([for st in d.statement : contains(st.actions, "s3:ListBucket") && length(st.condition) == 0])
+    ])
+    error_message = "The API and worker roles need s3:ListBucket on the media bucket, with no s3:prefix condition."
+  }
+}
+
 # Backups, log retention and deletion protection have floors outside dev
 # (ADR 0042).
 run "prod_rejects_weak_retention" {
@@ -443,6 +490,7 @@ run "prod_rejects_weak_retention" {
     environment              = "prod"
     certificate_arn          = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
     api_domain_name          = "api.example.com"
+    app_url                  = "https://example.com"
     cors_origins             = ["https://example.com"]
     cognito_callback_urls    = ["https://example.com/auth/callback"]
     cognito_logout_urls      = ["https://example.com/"]
@@ -452,6 +500,22 @@ run "prod_rejects_weak_retention" {
   }
 
   expect_failures = [var.db_backup_retention_days, var.log_retention_days, var.deletion_protection]
+}
+
+# B091: the per-IP rate limit is a setting, because the web app calls the API
+# from its own server addresses.
+run "waf_rate_limit_is_configurable" {
+  command = plan
+
+  variables {
+    enable_waf                   = true
+    waf_rate_limit_per_5_minutes = 20000
+  }
+
+  assert {
+    condition     = module.waf[0].rate_limit_per_5_minutes == 20000
+    error_message = "The WAF rate rule must use waf_rate_limit_per_5_minutes."
+  }
 }
 
 # Service alarms (ADR 0043).
@@ -495,5 +559,50 @@ run "alarms_page_on_call" {
   assert {
     condition     = length(aws_sns_topic_subscription.alerts_oncall) == 1 && aws_sns_topic_subscription.alerts_oncall[0].protocol == "https"
     error_message = "The on-call endpoint should be subscribed over HTTPS."
+  }
+}
+
+# Payment failures a person must act on (ADR 0032, docs/operations/payments-alarms.md).
+run "payment_alarms_are_wired" {
+  command = plan
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.payments) == 10 && length(aws_cloudwatch_log_metric_filter.payments) == 20
+    error_message = "Expected ten payment alarms, each fed by a filter on the API and the worker log groups."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_metric_filter.payments["reconciliation-mismatch-worker"].pattern == "{ ($.level >= 50) && ($.msg = \"payments_reconciliation_mismatch\") }"
+    error_message = "The reconciliation filter should match the exact error-level message."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, f in aws_cloudwatch_log_metric_filter.payments :
+      f.metric_transformation[0].name == aws_cloudwatch_metric_alarm.payments[local.payment_alarm_filters[k].alarm].metric_name
+    ])
+    error_message = "Every payment filter should publish to the metric its alarm reads."
+  }
+
+  assert {
+    condition = alltrue([
+      for a in aws_cloudwatch_metric_alarm.payments :
+      a.threshold == 0 && a.comparison_operator == "GreaterThanThreshold" && contains(a.alarm_actions, aws_sns_topic.alerts.arn) && contains(a.ok_actions, aws_sns_topic.alerts.arn)
+    ])
+    error_message = "A single payment failure line should alarm, on the alerts topic, with its OK."
+  }
+
+  # The filters match fixed strings in the app. If one is renamed or removed
+  # there, its alarm would never fire again, so fail here instead.
+  assert {
+    condition = alltrue([
+      for a in local.payment_alarms :
+      anytrue([
+        for f in fileset("${path.module}/../../../apps/api/src/payments", "*.ts") :
+        strcontains(file("${path.module}/../../../apps/api/src/payments/${f}"), "'${a.message}'")
+        if !endswith(f, ".spec.ts")
+      ])
+    ])
+    error_message = "A payment alarm matches a log message that no longer appears in apps/api/src/payments."
   }
 }
