@@ -371,6 +371,34 @@ describe('Trust fixes (e2e)', () => {
     await page(e.slug, stranger).expect(404);
   });
 
+  it('C005: staff holding a place, blocked by the host, read the evidence as if signed out, audited once', async () => {
+    const host = await person('Hidden Venue Host');
+    const reporter = await person('Hidden Venue Reporter');
+    const mod = await moderator('Hidden Venue Mod');
+    const e = await event(host.auth, { locationReveal: 'after_approval' });
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(mod.auth)
+      .send({})
+      .expect((r) => expect(r.status).toBeLessThan(300));
+    // Straight in the table: the place survives the block, as a paid spot would.
+    await prisma.block.create({ data: { blockerId: host.id, blockedId: mod.id } });
+    await report(reporter, 'event', e.id);
+    const page = () => request(server()).get(`/v1/events/by-slug/${e.slug}`).set(mod.auth);
+    for (let i = 0; i < 2; i++) {
+      const { body } = await page().expect(200);
+      expect(body.place).toBeNull();
+      expect(body.attendanceVisibility).toBeNull();
+      expect(body.joinNeedsInvite).toBe(true);
+    }
+    const reads = await prisma.auditLogEntry.findMany({
+      where: { action: 'admin.event_evidence_read', subjectId: e.id },
+    });
+    expect(reads).toEqual([
+      expect.objectContaining({ actorId: mod.id, subjectType: 'event', metadata: {} }),
+    ]);
+  });
+
   it('C010: a cancellation told across a block loses its title when the event is removed', async () => {
     const host = await person('Blocking Host');
     const guest = await person('Blocked Guest');

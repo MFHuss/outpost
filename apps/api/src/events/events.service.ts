@@ -53,6 +53,8 @@ import { EventViews } from './event-views.js';
 
 /** An event must start at least this far ahead when it's published. */
 const MIN_LEAD_MS = 15 * 60_000;
+/** A staff evidence read is audited once per person and event in this window. */
+const EVIDENCE_READ_WINDOW_MS = 10 * 60_000;
 const EXPLORE_DEFAULT_DAYS = 60;
 const LIVE: Prisma.EventWhereInput['status'] = { in: ['open', 'confirmed'] };
 
@@ -588,12 +590,12 @@ export class EventsService {
       throw new NotFoundException({ code: 'event_not_found' });
     }
 
-    const own = user
+    const ownRow = user
       ? await this.prisma.participation.findUnique({
           where: { eventId_userId: { eventId: id, userId: user.id } },
         })
       : null;
-    const viewer = viewerFor(event, user?.id, own);
+    let viewer = viewerFor(event, user?.id, ownRow);
     const manager = viewer.role === 'host';
 
     // One rule with the notifier (mayViewEvent). Payment history alone opens the
@@ -602,24 +604,31 @@ export class EventsService {
     const visible = await mayViewEvent(event, viewer, {
       blockedWithHost:
         !!user && !manager && (await this.graph.isBlocked(user.id, event.hostUserId)),
-      onList: isOnList(own),
-      paymentHistory: hasPaymentHistory(own),
+      onList: isOnList(ownRow),
+      paymentHistory: hasPaymentHistory(ownRow),
       hasInviteToken: !!invite && invite === event.inviteLinkToken,
       hasOpenInvite: async () => !!user && (await hasOpenInvite(this.prisma, id, user.id)),
     });
     // Staff read a reported or removed event as evidence (ADR 0056), even where
     // the rule above shuts them out (an invite-only event, a host who blocked
-    // them). Read only: it gives them no place on the list, so the address and
-    // the chat link stay as hidden as for anyone else, and joining needs the
-    // link or an invite, as join() checks.
+    // them). Read only, and built as for someone signed out: a place of their
+    // own on the list (kept across a block) shows nothing more here, so the
+    // address and the chat link stay hidden, and joining needs the link or an
+    // invite, as join() checks. Each such read is audited.
     const evidence =
       !visible && (await staff()) && (!!event.removedAt || (await this.isReported(id)));
     if (!visible && !evidence) throw new NotFoundException({ code: 'event_not_found' });
     const joinNeedsInvite = visible === 'payment_history' || evidence;
+    const own = evidence ? null : ownRow;
+    const reader = evidence ? undefined : user;
+    if (evidence) {
+      viewer = viewerFor(event, undefined, null);
+      await this.auditEvidenceRead(user!.id, id);
+    }
 
     const [summary, going, pendingRequests] = await Promise.all([
-      this.views.summary(event, user),
-      this.views.going(event, user),
+      this.views.summary(event, reader),
+      this.views.going(event, reader),
       manager
         ? this.prisma.participation.count({ where: { eventId: id, status: 'requested' } })
         : 0,
@@ -666,12 +675,42 @@ export class EventsService {
           event,
           viewer,
           own,
-          user,
-          manager ? null : await this.chatLinkOwners(event, user),
+          reader,
+          manager ? null : await this.chatLinkOwners(event, reader),
         )
           ? event.chatLink
           : null,
     };
+  }
+
+  /**
+   * A staff read of an event they could open only as evidence (detailById): who
+   * and which event, nothing else. Once per person and event per window, so
+   * reloading the page does not fill the log.
+   */
+  private async auditEvidenceRead(actorId: string, eventId: string) {
+    const since = new Date(Date.now() - EVIDENCE_READ_WINDOW_MS);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`evidence:${actorId}:${eventId}`}, 0))`;
+      const recent = await tx.auditLogEntry.count({
+        where: {
+          actorId,
+          action: 'admin.event_evidence_read',
+          subjectType: 'event',
+          subjectId: eventId,
+          at: { gte: since },
+        },
+      });
+      if (recent) return;
+      await tx.auditLogEntry.create({
+        data: {
+          actorId,
+          action: 'admin.event_evidence_read',
+          subjectType: 'event',
+          subjectId: eventId,
+        },
+      });
+    });
   }
 
   /** Someone has reported this event, open or already ruled on (detailById, staff). */
