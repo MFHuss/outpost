@@ -3117,7 +3117,7 @@ export interface components {
             refundedCents: number;
             /** @description Refunds sent or waiting for a refill. */
             refundPendingCents: number;
-            /** @description The current payment was given up on with no record at the provider and is being checked again (pay_place_recheck): say nothing about money yet. */
+            /** @description A payment was given up on with no record at the provider and is being checked again (pay_place_recheck), or a hold with no answer is still being placed again (pay_hold_retry): say nothing about money yet. */
             paymentChecking: boolean;
             /** @description 3-D Secure still to finish. */
             action?: components["schemas"]["PaymentActionDto"];

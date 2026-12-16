@@ -151,6 +151,8 @@ export type VenueFlagKind = (typeof VENUE_FLAG_KINDS)[number];
 export const PAYMENT_NOTICES = [
   'hold_failed',
   'hold_fix_expired',
+  // The spot went at go/no-go because the provider never answered (D003).
+  'hold_unplaced',
   'happening',
   'charged_after',
   'not_charged_after',
@@ -181,6 +183,7 @@ export type PaymentNotice = (typeof PAYMENT_NOTICES)[number];
 export const CHECKABLE_NOTICES: readonly PaymentNotice[] = [
   'hold_failed',
   'hold_fix_expired',
+  'hold_unplaced',
   'not_charged_after',
   'declined_released',
   'not_happening',

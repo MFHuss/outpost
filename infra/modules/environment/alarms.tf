@@ -247,6 +247,14 @@ locals {
       message     = "payment_captured_without_spot"
       description = "A payment was captured for someone who no longer holds a spot."
     }
+    hold-retry-given-up = {
+      message     = "payment_hold_retry_given_up"
+      description = "A hold the provider never answered was tried for 12 hours; the person loses the spot at go/no-go."
+    }
+    refund-retry-given-up = {
+      message     = "payment_refund_retry_given_up"
+      description = "A refund the provider never answered was tried for 12 hours and is still pending."
+    }
     transfer-refused = {
       message     = "payout_transfer_refused"
       description = "The provider refused a payout transfer to a host."
