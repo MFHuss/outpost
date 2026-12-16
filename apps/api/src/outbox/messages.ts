@@ -38,6 +38,8 @@ export interface OutboxMessages {
       upcoming: { eventId: string; startsAt: string; endsAt: string; calendar: boolean }[];
       /** The latest date already over that they went to, if any. */
       lastPast: string | null;
+      /** The latest date still to come that was already cancelled before the removal. */
+      lastCancelled?: string | null;
     }[];
   };
   /** Time or place changed after people joined. */
@@ -191,6 +193,7 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
           }),
         ),
         lastPast: z.iso.datetime().nullable(),
+        lastCancelled: z.iso.datetime().nullable().optional(),
       }),
     ),
   }),

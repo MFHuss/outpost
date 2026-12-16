@@ -201,6 +201,10 @@ Defaults taken in PR #59 without a decision; each can be changed later.
 - [ ] Community "Regulars" (3+ attended) now skips quiet attendances. Attendances with the default `friends` visibility still count towards a list strangers can see when the member list is public. Proposed default: keep counting them, since being a regular is a community badge rather than a plan; confirm.
 - [ ] The community member list shows the 200 oldest members with no paging, so a host cannot reach newer members to remove them or make them hosts (B116). Needs a cursor on `GET /v1/communities/:slug/members` and "Show more" on web and mobile.
 
+## From the trust and social reviews (2026-12-16)
+- [ ] Someone who invites friends could guess a block between a friend and one host from repeated "skipped" counts on the invite result: the same friend skipped for one host's events but not another's. Accepted default: the count stays, because telling the inviter nothing would make a failed invite look like a bug. Revisit if blocks become a safety concern for people who are being harassed.
+- [ ] A decline is not sent when the event was later made invite-only by link. Accepted default: no decline notice in that case. Revisit with the invite flow.
+
 ## From venue booking requests (2026-12-16)
 Details in [ADR 0049](adr/0049-venue-booking-requests.md) (Proposed). `VENUE_REQUESTS` stays off outside local until counsel reviews emailing venues that never signed up (OQ-20). Defaults taken, to confirm:
 - [ ] "Not us" pauses that vendor and tells staff; it opts nothing out, since the address may be right for another vendor. It closes that vendor's requests still waiting, and each host is told their request was closed and to contact the venue directly. The flagged booking ends whatever its state; other bookings the venue already agreed to stand. "Stop emails" is the choice that covers every vendor at the address. (Changed 2026-12-16 after review: "not us" used to opt the address out across vendors.)
