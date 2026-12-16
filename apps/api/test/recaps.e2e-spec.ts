@@ -534,6 +534,12 @@ describe('event recaps (e2e)', () => {
     expect(cover.status).toBe('open');
     expect(cover.takedowns.map((t) => t.recapId).sort()).toEqual([...removed].sort());
     const mod = await staff();
+    // The queue shows 100, most urgent first: clear other tests' open reports so
+    // this low-priority one is in view.
+    await prisma.report.updateMany({
+      where: { status: 'open', reporterId: { not: subject.id } },
+      data: { status: 'dismissed' },
+    });
     const queue = await request(server()).get('/v1/admin/reports').set(mod.auth).expect(200);
     const item = queue.body.find((r: { id: string }) => r.id === cover.id);
     expect(item.takenDown.map((t: { recapId: string }) => t.recapId).sort()).toEqual(
@@ -547,6 +553,10 @@ describe('event recaps (e2e)', () => {
     await act(mod, cover.id, { action: 'restore', recapId: extra, confirmAbuse: true }).expect(400);
     await act(mod, cover.id, { action: 'restore', recapId: other, confirmAbuse: true }).expect(200);
     expect(await ids(host, e.id)).toContain(other);
+    // The cover report stays open for the other photos it lists.
+    expect((await prisma.report.findUniqueOrThrow({ where: { id: cover.id } })).status).toBe(
+      'open',
+    );
 
     // Requests that need a moderator are capped per day (ten); a plain report still works.
     const refused = await take(extra).expect(409);
@@ -563,6 +573,38 @@ describe('event recaps (e2e)', () => {
     // A repeat answers what the person was told, not where the photo stands now.
     await act(mod, (await openReport(held)).id, { action: 'dismiss' }).expect(200);
     expect((await take(held).expect(200)).body.result).toBe('held');
+  });
+
+  it('counts a take-down still in flight before deciding the next one', async () => {
+    const host = await person('Maya');
+    const a = await person('Ana');
+    const subject = await person('Sam');
+    const e = await pastEvent(host);
+    for (const p of [a, subject]) await went(e.id, p);
+    const photos: string[] = [];
+    for (let i = 0; i < 10; i++) photos.push((await posted(a, e.id)).id);
+    const last = (await posted(host, e.id)).id;
+    for (const id of photos.slice(0, 9)) {
+      await prisma.recapTakedown.create({
+        data: { recapId: id, userId: subject.id, result: 'removed' },
+      });
+    }
+    const me = await prisma.user.findUniqueOrThrow({ where: { id: subject.id } });
+    let next: Promise<{ result: string }> | undefined;
+    // The tenth request, still running: it holds the person's lock and its row
+    // isn't committed yet. The eleventh must wait for it, then count it.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`recap-takedown:${subject.id}`}, 0))`;
+        await tx.recapTakedown.create({
+          data: { recapId: photos[9]!, userId: subject.id, result: 'removed' },
+        });
+        next = app.get(RecapsService).takeMeOut(me, last);
+        await new Promise((r) => setTimeout(r, 500));
+      },
+      { timeout: 20_000 },
+    );
+    expect((await next!).result).toBe('held');
   });
 
   it('audits a host who asks to be taken out, and tells the uploader a host removed it', async () => {

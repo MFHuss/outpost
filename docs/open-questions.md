@@ -253,6 +253,8 @@ Details in [ADR 0050](adr/0050-event-recap-photos.md) (Proposed). The API and wo
 - [ ] People whose payment never went through are not listed as having gone, and get no photo access.
 - [ ] People in photos who have no account have no way to ask yet: it needs a support address, which should exist before real events use this.
 - [ ] A recap photo uploaded but never added to an event is deleted after a day, like an abandoned upload.
+- [ ] **The data export lists a person's recap photos (event, audience, dates, removal reason) and their own take-down requests, but not the image files** (2026-12-16 default). The export is two documents (`data.json`, `data.html`) with links, and a recap photo has no lasting address: a signed link would expire long before the copy is read. The person sees their photos in the app (`GET /v1/me/recaps`). Putting the files in would need an archive format and worker read access to `recaps/`.
+- [ ] The pixel limit is checked only when the frame size can be read; a photo whose size can't be read (for example a JPEG that gives its height later in the file) is not refused for its size (2026-12-16 default).
 
 ## From the visitor address behind the web server (B091, 2026-12-16)
 Details in [ADR 0058](adr/0058-visitor-address-behind-the-web-server.md) (Proposed). Nothing changes until `VISITOR_ADDRESS_SECRET` is set on both sides.

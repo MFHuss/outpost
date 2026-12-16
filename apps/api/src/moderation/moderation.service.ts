@@ -403,7 +403,12 @@ export class ModerationService {
       // other dates of a series a removal took down with it.
       await tx.report.updateMany({
         where: {
-          OR: [{ targetType, targetId: { in: [targetId, ...alsoTaken] } }, { id: reportId }],
+          // A photo covered by a report on instant take-downs (`recapId`): only its
+          // own reports close; the cover report stays open for the others, and
+          // staff close it with a plain action on it.
+          ...(targetId === report.targetId
+            ? { OR: [{ targetType, targetId: { in: [targetId, ...alsoTaken] } }, { id: reportId }] }
+            : { targetType, targetId }),
           status: { in: ['open', 'in_review'] },
         },
         data: {

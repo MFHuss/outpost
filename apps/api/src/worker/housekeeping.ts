@@ -14,6 +14,8 @@ const DAY = 86_400_000;
 /** Stale photos are read in pages of MEDIA_BATCH, at most MEDIA_PAGES a run. */
 const MEDIA_BATCH = 500;
 const MEDIA_PAGES = 20;
+/** One stale upload: its lock, its files and its row. */
+const MEDIA_SWEEP_TX = { maxWait: 10_000, timeout: 60_000 };
 
 /**
  * Retention from data-model.md ("Deletion and retention"): outbox and processed
@@ -113,7 +115,9 @@ export class Housekeeping {
             if (still.purpose === 'recap') await this.storage.deletePrivate(still.id, still.mime);
             await this.storage.discardUpload(still.id);
             return (await tx.media.deleteMany({ where: { id: still.id } })).count;
-          });
+            // Room for the storage calls: a timeout after the files went would keep
+            // a row with nothing behind it.
+          }, MEDIA_SWEEP_TX);
         } catch (error) {
           // The row stays, so the next run tries again: without it, nothing would
           // know the files are there.
