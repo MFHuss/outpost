@@ -24,6 +24,18 @@ export function captureMode(payment: Pick<Payment, 'idempotencyKey'>): 'manual' 
   return payment.idempotencyKey.startsWith('charge:') ? 'automatic' : 'manual';
 }
 
+/** The key prefix of a charge for a spot taken through a waitlist offer (a new card for it too). */
+const WAITLIST_CHARGE = 'charge:waitlist:';
+
+/**
+ * Whether this charge pays for a spot taken through a waitlist offer, read from
+ * the row's key. Only such a charge refills someone else's spot (payments.md,
+ * refund policy: "if the spot is refilled from the waitlist").
+ */
+export function fromWaitlist(payment: Pick<Payment, 'idempotencyKey'>): boolean {
+  return payment.idempotencyKey.startsWith(WAITLIST_CHARGE);
+}
+
 /**
  * How long a spot whose on-session payment failed outside the request (a 3-D
  * Secure step that failed later, say) waits for another card before it is
@@ -180,12 +192,13 @@ export function placedOnSession(payment: Pick<Payment, 'idempotencyKey'>): boole
  */
 type EventHook = (tx: Tx, eventId: string) => Promise<void>;
 type LockedPayment = Awaited<ReturnType<PaymentEngine['lockPayment']>>;
+type ChargeHook = (tx: Tx, payment: LockedPayment) => Promise<void>;
 type UnbackedCaptureHook = (tx: Tx, payment: LockedPayment) => Promise<void>;
 
 @Injectable()
 export class PaymentEngine {
   private readonly spotHooks: EventHook[] = [];
-  private readonly chargeHooks: EventHook[] = [];
+  private readonly chargeHooks: ChargeHook[] = [];
   private readonly unbackedCaptureHooks: UnbackedCaptureHook[] = [];
 
   constructor(
@@ -204,8 +217,8 @@ export class PaymentEngine {
     this.spotHooks.push(hook);
   }
 
-  /** Refunds register here: someone paid for a spot on a confirmed event (a refill). */
-  onCharged(hook: EventHook) {
+  /** Refunds register here: someone paid for a spot on a confirmed event (perhaps a refill). */
+  onCharged(hook: ChargeHook) {
     this.chargeHooks.push(hook);
   }
 
@@ -242,7 +255,7 @@ export class PaymentEngine {
     tx: Tx,
     participation: { id: string; eventId: string; amountCents: number | null },
     mode: 'manual' | 'automatic',
-    opts: { onSession?: boolean } = {},
+    opts: { onSession?: boolean; fromWaitlist?: boolean } = {},
   ) {
     const attempts = await tx.payment.count({ where: { participationId: participation.id } });
     const { priceCents } = await tx.event.findUniqueOrThrow({
@@ -260,7 +273,7 @@ export class PaymentEngine {
         attempt: attempts + 1,
         idempotencyKey:
           mode === 'automatic'
-            ? `charge:${id}`
+            ? `${opts.fromWaitlist ? WAITLIST_CHARGE : 'charge:'}${id}`
             : `${opts.onSession ? ON_SESSION_HOLD : 'hold:'}${id}`,
         amountCents,
         serviceFeeCents: Math.min(amountCents, Math.max(0, amountCents - priceCents)),
@@ -723,7 +736,7 @@ export class PaymentEngine {
             await this.notice(tx, part.id, over ? 'charged_after' : 'happening');
           }
           if (backed && captureMode(p) === 'automatic' && p.event.status === 'confirmed') {
-            for (const hook of this.chargeHooks) await hook(tx, p.eventId);
+            for (const hook of this.chargeHooks) await hook(tx, p);
           }
           break;
         }

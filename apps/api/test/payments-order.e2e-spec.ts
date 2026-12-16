@@ -38,8 +38,10 @@ describe('M3 payments: late charges in an unusual order (e2e)', () => {
   it("the webhook lands before our own call's answer: recorded once, refills once", async () => {
     const { event, people } = await confirmed(['Kai', 'Lia'], { refundPolicy: 'none' });
     const [kai] = people;
-    await leave(kai!, event.id).expect(200);
+    // Lev waits for a spot, so taking Kai's is a refill (payments.md, refund policy).
     const late = await player('Lev');
+    await join(late, event.id).expect(200, { status: 'waitlisted' });
+    await leave(kai!, event.id).expect(200);
     const createPayment = h.fake.createPayment.bind(h.fake);
     h.fake.createPayment = async (...args: Parameters<typeof createPayment>) => {
       h.fake.createPayment = createPayment;
@@ -63,6 +65,77 @@ describe('M3 payments: late charges in an unusual order (e2e)', () => {
     expect(txs.filter((t) => t.kind === 'capture')).toHaveLength(3);
     expect(txs.filter((t) => t.kind === 'refund')).toHaveLength(1);
     expect(await payable(event.id)).toBe(-3000);
+  });
+
+  /**
+   * Hal left and rejoined with a card that needs 3-D Secure, so his charge is
+   * on its way while he holds the spot. Then Kim leaves and Wyn takes her spot
+   * from the waitlist (review of #93). Here, not in payments-refunds: a capture
+   * the webhook records first posts no processing fee, which that file's
+   * reconciliation test would report.
+   */
+  async function rejoinOnItsWayThenRefill(names: [string, string, string, string]) {
+    const { event, people } = await confirmed(names.slice(0, 3), { refundPolicy: 'none' });
+    const [hal, kim] = people;
+    await leave(hal!, event.id).expect(200);
+    const card = await h.addCard(hal!, 'authentication_required');
+    await join(hal!, event.id, { paymentMethodId: card.id }).expect(200);
+    const rejoin = (await part(event.id, hal!.id)).payments[1]!;
+    expect(rejoin.status).toBe('requires_action');
+
+    const wyn = await player(names[3]);
+    await join(wyn, event.id).expect(200, { status: 'waitlisted' });
+    await leave(kim!, event.id).expect(200);
+    await join(wyn, event.id).expect(200, { status: 'going', paymentState: 'captured' });
+    await h.relay();
+    // Wyn filled Kim's spot, not Hal's: Hal holds his again.
+    expect((await part(event.id, kim!.id)).payments[0]!.refunds).toMatchObject([
+      { status: 'succeeded', amountCents: 1500 },
+    ]);
+    expect((await part(event.id, hal!.id)).payments[0]!.refunds).toMatchObject([
+      { status: 'awaiting_refill', amountCents: 0 },
+    ]);
+    return { event, hal: hal!, rejoin };
+  }
+
+  /** Each refund once, and a ledger that balances. */
+  async function expectSettledOnce(eventId: string, payableCents: number, refunds: number) {
+    expect(await payable(eventId)).toBe(payableCents);
+    const txs = await ledgerFor(eventId);
+    for (const t of txs) expect(t.entries.reduce((s, e) => s + e.amountCents, 0)).toBe(0);
+    expect(txs.filter((t) => t.kind === 'refund')).toHaveLength(refunds);
+  }
+
+  it('a waitlist charge skips a leaver who holds a spot again; their own charge refills theirs', async () => {
+    const { event, hal, rejoin } = await rejoinOnItsWayThenRefill(['Hal', 'Kim', 'Xia', 'Wyn']);
+    h.fake.completeAction(rejoin.providerPaymentIntentId!);
+    await h.deliverWebhooks();
+    await h.relay();
+    const row = await part(event.id, hal.id);
+    expect(row.payments.map((p) => p.status)).toEqual(['captured', 'captured']);
+    expect(row.payments[0]!.refunds).toMatchObject([{ status: 'succeeded', amountCents: 1500 }]);
+    // Five captures of the host's price, two refunds of it.
+    await expectSettledOnce(event.id, -4500, 2);
+  });
+
+  it('a rejoin charge that never lands: the refund waits for a refill again', async () => {
+    const { event, hal, rejoin } = await rejoinOnItsWayThenRefill(['Ivo', 'Jen', 'Yan', 'Zoe']);
+    const next = await player('Uri');
+    await join(next, event.id).expect(200, { status: 'waitlisted' });
+    // Ivo never finishes the step: his spot goes to Uri.
+    await runJob('pay_action_timeout', rejoin.id);
+    expect(await part(event.id, hal.id)).toMatchObject({ status: 'cancelled' });
+    expect((await part(event.id, hal.id)).payments[0]!.refunds).toMatchObject([
+      { status: 'awaiting_refill' },
+    ]);
+    await join(next, event.id).expect(200, { status: 'going', paymentState: 'captured' });
+    await h.relay();
+    expect((await part(event.id, hal.id)).payments[0]!.refunds).toMatchObject([
+      { status: 'succeeded', amountCents: 1500 },
+    ]);
+    // Nothing left waiting at 48 hours, and nobody paid back twice.
+    await runJob('pay_refill_settle', event.id);
+    await expectSettledOnce(event.id, -4500, 2);
   });
 
   it('a charge first answered as declined that went through after all keeps the spot', async () => {
