@@ -317,6 +317,7 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 | `webhook_inbox` | `id, provider (stripe, square, ...), external_event_id, payload, received_at, processed_at, error`. Unique on `(provider, external_event_id)`. |
 | `scheduled_jobs` | `id, event_id, kind (hold_window, go_no_go, reminder_24h, reminder_2h, recap_prompt, early_payout, payout, series_materialize), schedule_name, run_at, status`. Mirrors EventBridge schedules so they can be updated or cancelled when a host edits times. |
 | `audit_log` | `id, actor_id, action, subject_type, subject_id, metadata, at`. Records sensitive reads, admin actions and money movements. Append-only. |
+| `data_exports` | `id, user_id, status (queued, building, ready, failed, expired, deleted), include_addresses, requested_at, ready_at, expires_at, ended_at, json_bytes, html_bytes, counts (numbers only, never content), downloads` ([ADR 0051](../adr/0051-data-export.md)). One row per request for a copy of someone's data; the files themselves are in the private exports bucket under `exports/<id>/`. A partial unique index (`data_exports_one_active_per_user`) allows one `queued` or `building` row per person. Account deletion deletes the rows explicitly (not through the foreign key's cascade) and, in the same transaction, queues the files for deletion for copies that may still have some: queued, building or ready, or ended within the last 7 days. |
 
 ## State machines
 
@@ -401,6 +402,8 @@ This is the single source for both state machines; [payments.md](payments.md) re
   - the profile, sensitive interests, saves, friendships, crews, push tokens and media are purged;
   - participations and recaps are anonymized (user shown as "Former member");
   - **financial records** (payments, ledger, refunds, transfers) are kept with a pseudonymous reference for the legally required period. That's about 6 years for CRA records (UNVERIFIED; confirm with the accountant).
+- **Data export and venue requests:** a host's own venue requests (their note, the venue's answer) are in their data export under `events.vendorRequests`. `vendor_muted_hosts` rows are removed on account deletion, and the export leaves out that table, `vendor_booking_links`, `vendor_emails` and the venue contact (`apps/api/src/data-rights/export-coverage.ts`).
+- **Data export copies** are deleted by the app when their retention ends (`DATA_EXPORT_RETENTION_HOURS`, set by the owner, OQ-5), when the person deletes them, and on account deletion. The bucket's lifecycle rule is a backstop one day later. A copy whose deletion message is lost after the account is gone has no row left to retry from; the dead-letter alarm and the lifecycle rule cover that case ([operations/data-export.md](../operations/data-export.md)).
 - **Sensitive interests** are hard-deleted immediately on removal or when consent is withdrawn.
 - **Webhook inbox and outbox** rows older than 90 days are purged. Outbox rows that gave up after 20 attempts (about two hours of retries with backoff, as of 2026-12-16) are purged after 30 days (security review WRK-14). The **audit log** is kept for 2 years (to confirm).
 

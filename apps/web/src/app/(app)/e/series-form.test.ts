@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { parseSeriesForm, readSeriesForm, type SeriesInitial } from './series-form';
+import { keptTimeDates, parseSeriesForm, readSeriesForm, type SeriesInitial } from './series-form';
+
+describe('keptTimeDates (C013)', () => {
+  const date = (id: string, startsAtLocal: string) =>
+    ({ id, startsAtLocal, timezone: 'America/Edmonton' }) as never;
+  const upcoming = [
+    date('d1', '2026-12-17T18:30:00-07:00'),
+    date('d2', '2026-12-24T18:30:00-07:00'),
+  ];
+
+  it('names the dates that kept their time, in the event time zone', () => {
+    const kept = keptTimeDates({ upcoming, startTimeKept: ['d1'] });
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatch(/Thursday, December 17/);
+    expect(kept[0]).toMatch(/6:30/);
+  });
+
+  it('is empty when every date moved', () => {
+    expect(keptTimeDates({ upcoming, startTimeKept: [] })).toEqual([]);
+    expect(keptTimeDates({ upcoming })).toEqual([]);
+  });
+});
 
 const VENUE_A = '11111111-1111-4111-8111-111111111111';
 const VENUE_B = '22222222-2222-4222-8222-222222222222';

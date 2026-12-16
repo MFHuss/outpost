@@ -97,6 +97,18 @@ variable "enable_map_tiles" {
   default     = false
 }
 
+variable "data_export_retention_hours" {
+  description = "Personal data export (ADR 0051): hours a copy is kept before the app deletes it. null leaves the feature off. The owner decides the value (docs/open-questions.md, OQ-5)."
+  type        = number
+  default     = null
+}
+
+variable "data_export_paused" {
+  description = "First step of switching data export off safely: keeps the bucket, drops the retention (docs/operations/data-export.md)."
+  type        = bool
+  default     = false
+}
+
 variable "map_tiles_cors_origins" {
   description = "Web origins allowed to fetch map tiles. The default allows any origin."
   type        = list(string)
@@ -149,4 +161,15 @@ variable "oncall_endpoint_secret_arn" {
   description = "Secrets Manager secret (outpost/<env>/oncall/...) holding an HTTPS URL that pages the on-call person (ADR 0043). null for email only."
   type        = string
   default     = null
+}
+
+variable "visitor_address_secret" {
+  description = "VISITOR_ADDRESS_SECRET (ADR 0058), in three steps: off (no secret; limits count the web server's addresses), created (the empty secret exists, no task reads it; put the value in it and in Vercel), on (the API reads it). Never set on before the value exists: a task does not start while a secret it references is empty. To stop using it, go back to created, not off."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "created", "on"], var.visitor_address_secret)
+    error_message = "visitor_address_secret must be off, created or on."
+  }
 }

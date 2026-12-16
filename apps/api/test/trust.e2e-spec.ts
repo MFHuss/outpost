@@ -34,6 +34,7 @@ const mailTo = (to: string) => mailbox.filter((m) => m.to === to);
 const bounceOnce = new Set<string>();
 const { Dispatcher } = await import('../src/worker/dispatcher.js');
 const { PaymentNotices } = await import('../src/payments/notices.js');
+const { Notifier } = await import('../src/worker/notifier.js');
 
 const DAY = 86_400_000;
 type Auth = Record<string, string>;
@@ -327,6 +328,122 @@ describe('Trust fixes (e2e)', () => {
       .set(guest.auth)
       .expect(200);
     expect(profile.relationship.metAt).toBeNull();
+  });
+
+  it('C005: staff read a reported invite-only event, removed or not, without becoming a guest', async () => {
+    const host = await person('Invite Host');
+    const reporter = await person('Invite Reporter');
+    const stranger = await person('Invite Stranger');
+    const mod = await moderator('Invite Mod');
+    const e = await event(host.auth, { visibility: 'invite_link' });
+    const unreported = await event(host.auth, { visibility: 'invite_link' });
+    await prisma.event.update({
+      where: { id: e.id },
+      data: {
+        chatLink: 'https://chat.whatsapp.com/BridgelandBoardGames',
+        chatLinkSetByUserId: host.id,
+      },
+    });
+    const page = (slug: string, who: Person) =>
+      request(server()).get(`/v1/events/by-slug/${slug}`).set(who.auth);
+
+    // Without a report, an invite-only event stays closed to staff as to anyone.
+    await page(unreported.slug, mod).expect(404);
+    await page(e.slug, mod).expect(404);
+    const reportId = await report(reporter, 'event', e.id);
+    const { body } = await page(e.slug, mod).expect(200);
+    expect(body.description).toBe('Board games at the hall in Bridgeland.');
+    expect(body.chatLink).toBeNull();
+    expect(body.joinNeedsInvite).toBe(true);
+    expect(body.attendanceVisibility).toBeNull();
+    await page(e.slug, stranger).expect(404);
+    await page(unreported.slug, mod).expect(404);
+    // Reading is all it gives: no place on the list.
+    const join = await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(mod.auth)
+      .send({});
+    expect(join.status).toBeGreaterThanOrEqual(400);
+    expect(await prisma.participation.count({ where: { eventId: e.id, userId: mod.id } })).toBe(0);
+
+    await act(mod, reportId, 'remove_content').expect(200);
+    expect((await page(e.slug, mod).expect(200)).body.title).toBe(e.title);
+    await page(e.slug, host).expect(404);
+    await page(e.slug, stranger).expect(404);
+  });
+
+  it('C005: staff holding a place, blocked by the host, read the evidence as if signed out, audited once', async () => {
+    const host = await person('Hidden Venue Host');
+    const reporter = await person('Hidden Venue Reporter');
+    const mod = await moderator('Hidden Venue Mod');
+    const e = await event(host.auth, { locationReveal: 'after_approval' });
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(mod.auth)
+      .send({})
+      .expect((r) => expect(r.status).toBeLessThan(300));
+    // Straight in the table: the place survives the block, as a paid spot would.
+    await prisma.block.create({ data: { blockerId: host.id, blockedId: mod.id } });
+    await report(reporter, 'event', e.id);
+    const page = () => request(server()).get(`/v1/events/by-slug/${e.slug}`).set(mod.auth);
+    for (let i = 0; i < 2; i++) {
+      const { body } = await page().expect(200);
+      expect(body.place).toBeNull();
+      expect(body.attendanceVisibility).toBeNull();
+      expect(body.joinNeedsInvite).toBe(true);
+    }
+    const reads = await prisma.auditLogEntry.findMany({
+      where: { action: 'admin.event_evidence_read', subjectId: e.id },
+    });
+    expect(reads).toEqual([
+      expect.objectContaining({ actorId: mod.id, subjectType: 'event', metadata: {} }),
+    ]);
+  });
+
+  it('C005: staff opening a removed public event is audited; its host, also staff, is not', async () => {
+    const host = await person('Public Host');
+    const reporter = await person('Public Reporter');
+    const mod = await moderator('Public Mod');
+    const e = await event(host.auth);
+    await act(mod, await report(reporter, 'event', e.id), 'remove_content').expect(200);
+    await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(mod.auth).expect(200);
+    const reads = (subjectId: string) =>
+      prisma.auditLogEntry.findMany({
+        where: { action: 'admin.event_evidence_read', subjectId },
+      });
+    expect(await reads(e.id)).toEqual([expect.objectContaining({ actorId: mod.id })]);
+
+    // Straight in the table: a moderator's own event, removed.
+    const staffHost = await moderator('Staff Host');
+    const own = await event(staffHost.auth);
+    await prisma.event.update({ where: { id: own.id }, data: { removedAt: new Date() } });
+    await request(server()).get(`/v1/events/by-slug/${own.slug}`).set(staffHost.auth).expect(200);
+    expect(await reads(own.id)).toEqual([]);
+  });
+
+  it('C010: a cancellation told across a block loses its title when the event is removed', async () => {
+    const host = await person('Blocking Host');
+    const guest = await person('Blocked Guest');
+    const e = await event(host.auth);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(guest.auth)
+      .send({})
+      .expect((r) => expect(r.status).toBeLessThan(300));
+    // Straight in the table: the block keeps the guest's place, as a paid spot would.
+    await prisma.block.create({ data: { blockerId: host.id, blockedId: guest.id } });
+    await prisma.event.update({ where: { id: e.id }, data: { status: 'cancelled_by_host' } });
+    await worker.get(Notifier).eventCancelled(e.id);
+    const inbox = async () =>
+      JSON.stringify(
+        (await request(server()).get('/v1/notifications').set(guest.auth).expect(200)).body.items,
+      );
+    expect(await inbox()).toContain(e.title);
+    expect(await inbox()).not.toContain(e.slug);
+
+    await prisma.event.update({ where: { id: e.id }, data: { removedAt: new Date() } });
+    expect(await inbox()).not.toContain(e.title);
+    expect(await inbox()).toContain('"eventRemoved":true');
   });
 
   it('B035: removing one date of a series removes every date and ends the series', async () => {

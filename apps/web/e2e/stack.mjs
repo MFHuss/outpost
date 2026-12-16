@@ -33,6 +33,7 @@ const { JobPoller, JobRunner } = await load('worker/jobs-runtime.js');
 const { OutboxRelay } = await load('worker/outbox-relay.js');
 const { PrismaService } = await load('prisma/prisma.service.js');
 const { PAYMENT_PROVIDER } = await load('payments/provider/types.js');
+const { LocalAuthController } = await load('auth/local-auth.controller.js');
 
 const env = loadEnv();
 const app = await NestFactory.create(AppModule, { rawBody: true, logger: ['error', 'warn'] });
@@ -49,6 +50,7 @@ relay.start();
 worker.get(JobPoller).start(0, 2_000);
 
 const fake = app.get(PAYMENT_PROVIDER);
+const localAuth = app.get(LocalAuthController);
 
 /** Delivers the fake provider's pending events to the webhook endpoint. Returns how many. */
 async function pumpOnce() {
@@ -129,6 +131,14 @@ const actions = {
   async drain() {
     await drain();
     return {};
+  },
+  /**
+   * { email } A local sign-in token, from the same code as POST /local-auth/token. Set-up
+   * calls come here so they don't use up the API's per-IP limit for signed-out requests
+   * (120 a minute), which the browser's own sign-ins through the web server share.
+   */
+  async token({ email }) {
+    return localAuth.token({ email });
   },
 };
 

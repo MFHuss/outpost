@@ -31,6 +31,19 @@ const schema = z
      * the client IP: 1 for the ALB. 0 when nothing sits in front.
      */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
+    /**
+     * Shared with the web server, which signs each visitor's address with it
+     * (ADR 0058). Unset or empty: the header is ignored and limits count the
+     * source address, as before. Trimmed, so a pasted newline does not change
+     * it. Never logged.
+     */
+    VISITOR_ADDRESS_SECRET: z
+      .string()
+      .optional()
+      .transform((v) => v?.trim() || undefined)
+      .refine((v) => v === undefined || v.length >= 32, {
+        message: 'VISITOR_ADDRESS_SECRET must be at least 32 characters (or empty)',
+      }),
 
     CORS_ORIGINS: z
       .string()
@@ -74,6 +87,27 @@ const schema = z
     MEDIA_PUBLIC_BASE_URL: z.url().default('http://localhost:9000/outpost-media/public'),
     /** CloudFront distribution in front of public/, for removing deleted photos from its cache. */
     MEDIA_CDN_DISTRIBUTION_ID: optional,
+    /**
+     * Private bucket for copies of people's data (ADR 0051). Unset: data export is off
+     * and its routes say so (`feature_unavailable`).
+     */
+    EXPORTS_BUCKET: optional,
+    /**
+     * How long a copy of someone's data is kept before it is deleted, in hours. The
+     * owner decides it (open-questions.md, OQ-5), so there is no default: unset, data
+     * export is off and its routes answer `export_retention_unset`.
+     */
+    DATA_EXPORT_RETENTION_HOURS: z
+      .union([
+        z.literal(''),
+        z.coerce
+          .number()
+          .int()
+          .min(1)
+          .max(24 * 30),
+      ])
+      .optional()
+      .transform((v) => (v === '' ? undefined : v)),
     /** rekognition in AWS; none only on a developer machine. */
     MEDIA_MODERATION: z.enum(['rekognition', 'none']).default('rekognition'),
     /**
