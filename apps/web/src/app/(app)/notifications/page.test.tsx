@@ -59,6 +59,17 @@ describe('NotificationsPage', () => {
     expect(page.match(/<span class="sr-only">New: <\/span>/g)).toHaveLength(1);
   });
 
+  it('lets a host block the person behind a request from the inbox, and only there (D002)', async () => {
+    answer(
+      {
+        items: [{ ...row('n1', false), kind: 'join_request' }, row('n2', true)],
+      },
+      1,
+    );
+    const page = await html();
+    expect(page.match(/Block Priya/g)).toHaveLength(1);
+  });
+
   it('shows no older link on the last page', async () => {
     answer({ items: [row('n1', true)], nextBefore: null }, 0);
     const page = await html();

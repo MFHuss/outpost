@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
+import { setBlocked } from '@/app/(app)/social-actions';
+import { ActionButton } from '@/components/action-button';
 import { buttonStyles } from '@/components/button-styles';
 import { serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
@@ -165,6 +167,13 @@ export default async function NotificationsPage({
                 </span>
               </>
             );
+            // A request can come from someone whose profile the host can't open
+            // (they blocked the host): blocking them back works from here (D002).
+            const requester =
+              (n.kind === 'join_request' || n.kind === 'community_request') &&
+              !n.payload.eventRemoved
+                ? n.payload.personUsername
+                : undefined;
             return (
               <li key={n.id}>
                 {to ? (
@@ -176,6 +185,21 @@ export default async function NotificationsPage({
                   </Link>
                 ) : (
                   <div className="flex items-start gap-3 px-4 py-4">{body}</div>
+                )}
+                {requester && (
+                  <div className="px-4 pb-3 pl-9">
+                    <ActionButton
+                      action={setBlocked}
+                      args={[requester, true]}
+                      tone="quiet"
+                      confirm={t('people.blockConfirm', { name: n.payload.personName ?? '' })}
+                      confirmLabel={t('people.block')}
+                      cancelLabel={t('common.cancel')}
+                      doneText={t('people.blocked', { name: n.payload.personName ?? '' })}
+                    >
+                      {t('people.blockPerson', { name: n.payload.personName ?? '' })}
+                    </ActionButton>
+                  </div>
                 )}
               </li>
             );

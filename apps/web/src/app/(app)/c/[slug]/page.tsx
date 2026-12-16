@@ -193,6 +193,7 @@ export default async function CommunityPage({ params }: Props) {
               joinPolicy={c.joinPolicy}
               role={role === 'member' || role === 'pending' ? role : 'none'}
               privateFollow={c.viewer.privateFollow}
+              askAgainFrom={c.viewer.askAgainFrom}
             />
           )}
         </div>

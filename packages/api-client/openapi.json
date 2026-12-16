@@ -1754,6 +1754,34 @@
         ]
       }
     },
+    "/v1/me/blocks/{id}": {
+      "delete": {
+        "operationId": "PeopleController_unblockById",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "people"
+        ]
+      }
+    },
     "/v1/people/{username}/mute-invites": {
       "post": {
         "operationId": "PeopleController_mute",
@@ -6819,9 +6847,17 @@
             }
           },
           "blocked": {
+            "description": "People blocked whose profile the viewer can open.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PersonDto"
+            }
+          },
+          "blockedUnavailable": {
+            "description": "Other blocked accounts (suspended, or not available to the viewer), as ids for DELETE /v1/me/blocks/{id}. Shown without a name, the same whatever the reason.",
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "mutedInviters": {
@@ -6833,6 +6869,7 @@
           "metAt",
           "savedMe",
           "blocked",
+          "blockedUnavailable",
           "mutedInviters"
         ]
       },
@@ -7046,6 +7083,11 @@
           },
           "privateFollow": {
             "type": "boolean"
+          },
+          "askAgainFrom": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A host declined the request: the viewer can ask again from then."
           }
         },
         "required": [
@@ -7444,13 +7486,21 @@
             "items": {
               "$ref": "#/components/schemas/PersonDto"
             }
+          },
+          "declined": {
+            "description": "Hosts only: requests declined in the last 30 days, which a host can still approve.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonDto"
+            }
           }
         },
         "required": [
           "visible",
           "count",
           "members",
-          "pending"
+          "pending",
+          "declined"
         ]
       },
       "FollowBody": {

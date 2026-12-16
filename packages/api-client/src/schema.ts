@@ -660,6 +660,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/blocks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["PeopleController_unblockById"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/{username}/mute-invites": {
         parameters: {
             query?: never;
@@ -2378,7 +2394,10 @@ export interface components {
             metAt: components["schemas"]["MetAtPersonDto"][];
             /** @description Saved the viewer; save them back to be friends. */
             savedMe: components["schemas"]["PersonDto"][];
+            /** @description People blocked whose profile the viewer can open. */
             blocked: components["schemas"]["PersonDto"][];
+            /** @description Other blocked accounts (suspended, or not available to the viewer), as ids for DELETE /v1/me/blocks/{id}. Shown without a name, the same whatever the reason. */
+            blockedUnavailable: string[];
             mutedInviters: number;
         };
         CrewDto: {
@@ -2443,6 +2462,11 @@ export interface components {
             /** @enum {string} */
             role: "owner" | "host" | "member" | "pending" | "none";
             privateFollow: boolean;
+            /**
+             * Format: date-time
+             * @description A host declined the request: the viewer can ask again from then.
+             */
+            askAgainFrom?: string;
         };
         CommunitySummaryDto: {
             /** Format: uuid */
@@ -2551,6 +2575,8 @@ export interface components {
             members: components["schemas"]["MemberDto"][];
             /** @description Hosts only. */
             pending: components["schemas"]["PersonDto"][];
+            /** @description Hosts only: requests declined in the last 30 days, which a host can still approve. */
+            declined: components["schemas"]["PersonDto"][];
         };
         FollowBody: {
             /** @description Hide this membership from everyone else. */
@@ -4035,6 +4061,25 @@ export interface operations {
             header?: never;
             path: {
                 username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PeopleController_unblockById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
             };
             cookie?: never;
         };
