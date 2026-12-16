@@ -35,6 +35,16 @@ class DataExportDto {
   counts!: Record<string, number> | null;
 }
 
+class DataExportContentsDto {
+  @ApiProperty({ type: [String], description: "Headings of the file's sections, in order." })
+  sections!: string[];
+  @ApiProperty({
+    type: [String],
+    description: 'What the file leaves out, in the same sentences the file uses.',
+  })
+  notIncluded!: string[];
+}
+
 class DataExportStateDto implements DataExportState {
   @ApiProperty() available!: boolean;
   @ApiProperty({
@@ -48,6 +58,7 @@ class DataExportStateDto implements DataExportState {
   privateAddressCount!: number;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) nextAllowedAt!: string | null;
   @ApiProperty({ type: DataExportDto, nullable: true }) export!: DataExportDto | null;
+  @ApiProperty({ type: DataExportContentsDto }) contents!: DataExportContentsDto;
 }
 
 class RequestExportBody {

@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { t } from '@outpost/i18n';
 import { loadEnv } from '../config/env.js';
+import { exportContents } from './data-export.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ACCOUNT_DELETION_COVERAGE } from '../identity/account.js';
 import { COMPANIES, companiesFor } from './companies.js';
@@ -8,12 +10,13 @@ import {
   capped,
   IN_CHUNK,
   inChunks,
+  notIncludedNotes,
   SECTION_ROW_LIMIT,
   SectionTooLarge,
 } from './export-content.js';
 import { coverageProblems, EXPORT_COVERAGE } from './export-coverage.js';
 import { linkOrText, renderExportHtml } from './export-html.js';
-import { UnconfiguredExportStorage } from './export-storage.js';
+import { S3ExportStorage, UnconfiguredExportStorage } from './export-storage.js';
 import {
   EXPORT_COOLDOWN_MS,
   exportAvailability,
@@ -172,6 +175,43 @@ describe('export HTML', () => {
     expect(html).toContain(`content="default-src 'none'; style-src 'unsafe-inline'"`);
     expect(linkOrText('data:text/html,hi')).toBe('data:text/html,hi');
     expect(linkOrText('https://bad host')).not.toContain('<a');
+  });
+});
+
+describe('contents shown on the screen', () => {
+  it("uses the file's own section headings and not-included sentences", () => {
+    const shown = exportContents();
+    const fileNotes = notIncludedNotes(false);
+    // The same sentences as the file, less the address note, which the tick box decides.
+    expect(shown.notIncluded).toEqual(fileNotes.slice(0, -1));
+    expect(fileNotes.at(-1)).toBe(t('dataExport.notIncluded.addresses'));
+    expect(shown.sections).toContain(t('dataExport.sections.events'));
+    // Private interests is only a pointer in the file, so the screen doesn't list it as held.
+    expect(shown.sections).not.toContain(t('dataExport.sections.privateInterests'));
+    expect(shown.sections).not.toContain(t('dataExport.sections.notIncluded'));
+  });
+
+  it('lists the address note exactly when the copy on screen left addresses out', () => {
+    expect(exportContents(false).notIncluded).toEqual(notIncludedNotes(false));
+    expect(exportContents(true).notIncluded).toEqual(notIncludedNotes(true));
+    expect(exportContents(false).notIncluded).toContain(t('dataExport.notIncluded.addresses'));
+    expect(exportContents(true).notIncluded).not.toContain(t('dataExport.notIncluded.addresses'));
+  });
+});
+
+describe('download link', () => {
+  it('asks for an attachment on the signed link itself', async () => {
+    process.env.AWS_ACCESS_KEY_ID = 'test';
+    process.env.AWS_SECRET_ACCESS_KEY = 'test';
+    const storage = new S3ExportStorage('exports-test', {
+      AWS_REGION: 'ca-central-1',
+      S3_ENDPOINT: undefined,
+    });
+    const url = new URL(await storage.presign('abc', 'json', '2026-12-17'));
+    expect(url.searchParams.get('response-content-disposition')).toBe(
+      'attachment; filename="outpost-data-2026-12-17.json"',
+    );
+    expect(url.searchParams.get('X-Amz-Expires')).toBe('60');
   });
 });
 

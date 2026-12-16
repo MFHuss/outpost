@@ -9,6 +9,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { t, type MessageKey } from '@outpost/i18n';
 import { ENV, type Env } from '../config/env.js';
 import { Prisma, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -28,6 +29,8 @@ import {
   type ExportView,
   type Unavailable,
 } from './export-state.js';
+import { notIncludedNotes } from './export-content.js';
+import { SECTIONS } from './export-html.js';
 
 export interface DataExportState {
   available: boolean;
@@ -37,6 +40,25 @@ export interface DataExportState {
   privateAddressCount: number;
   nextAllowedAt: string | null;
   export: ExportView | null;
+  /** What the file holds and leaves out, in the file's own words (the screen shows these). */
+  contents: { sections: string[]; notIncluded: string[] };
+}
+
+/**
+ * The file's section headings, for the screen. Private interests is only a pointer to
+ * Settings (it is listed under notIncluded), and notIncluded is shown on its own.
+ */
+const SCREEN_SECTIONS = SECTIONS.filter((s) => s !== 'privateInterests' && s !== 'notIncluded');
+
+/**
+ * `includeAddresses` is what the newest copy was asked with; with no copy yet it is true,
+ * because the address note is the person's own choice, made with the tick box on the screen.
+ */
+export function exportContents(includeAddresses = true): DataExportState['contents'] {
+  return {
+    sections: SCREEN_SECTIONS.map((s) => t(`dataExport.sections.${s}` as MessageKey)),
+    notIncluded: notIncludedNotes(includeAddresses),
+  };
 }
 
 /** Rows read to work out the state: enough for a day's requests and the newest copy. */
@@ -93,12 +115,15 @@ export class DataExportService {
     const privateAddressCount = this.env.FIELD_ENCRYPTION
       ? await this.prisma.eventPrivatePlace.count({ where: { event: { hostUserId: user.id } } })
       : 0;
+    const shown = exportState(rows[0], now);
     return {
       available: a.available,
       unavailableReason: a.available ? null : a.code,
       privateAddressCount,
       nextAllowedAt: nextAllowedAt(rows, now)?.toISOString() ?? null,
-      export: exportState(rows[0], now),
+      export: shown,
+      // The list matches the copy on screen: the address note shows when it left them out.
+      contents: exportContents(shown?.includeAddresses ?? true),
     };
   }
 
@@ -213,7 +238,11 @@ export class DataExportService {
       return count;
     });
     if (!counted) throw new GoneException({ code: 'export_expired' });
-    const url = await this.storage.presign(row.id, format);
+    const url = await this.storage.presign(
+      row.id,
+      format,
+      (row.readyAt ?? row.requestedAt).toISOString().slice(0, 10),
+    );
     return { url, expiresAt: new Date(Date.now() + DOWNLOAD_LINK_SECONDS * 1000).toISOString() };
   }
 
