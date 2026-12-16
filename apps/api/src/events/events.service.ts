@@ -841,11 +841,22 @@ export class EventsService {
         some: { userId: user.id, status: { in: ['going', 'requested', 'attended'] } },
       },
     };
+    // Waitlisted people see the event under Going, to check on or leave the
+    // waitlist (screen-inventory 8.1); it never counts as a past plan (B088).
+    const upcomingJoined: Prisma.EventWhereInput = {
+      participations: {
+        some: {
+          userId: user.id,
+          status: { in: ['going', 'requested', 'waitlisted', 'attended'] },
+        },
+      },
+    };
     const where: Prisma.EventWhereInput =
       tab === 'hosting'
-        ? { ...mine, endsAt: { gte: now } }
+        ? // A draft whose date has passed stays here, so it can be moved or deleted (B089).
+          { AND: [mine, { OR: [{ endsAt: { gte: now } }, { status: 'draft' }] }] }
         : tab === 'going'
-          ? { ...joined, endsAt: { gte: now }, status: { not: 'draft' } }
+          ? { ...upcomingJoined, endsAt: { gte: now }, status: { not: 'draft' } }
           : { OR: [mine, joined], endsAt: { lt: now }, status: { not: 'draft' } };
     const rows = await this.prisma.event.findMany({
       where,

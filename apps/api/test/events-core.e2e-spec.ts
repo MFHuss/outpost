@@ -339,6 +339,30 @@ describe('Events core (e2e)', () => {
     expect(await card()).toEqual([]);
   });
 
+  it('lists waitlisted plans under Going and past-dated drafts under Hosting', async () => {
+    const host = await person('Priya');
+    const guest = await person('Ben');
+    const e = await published(host.auth);
+    await prisma.participation.create({
+      data: { eventId: e.id, userId: guest.id, status: 'waitlisted', waitlistPosition: 1 },
+    });
+    const ids = async (who: Person, tab: string) =>
+      (
+        await request(server()).get('/v1/me/plans').query({ tab }).set(who.auth).expect(200)
+      ).body.map((s: { id: string }) => s.id);
+    expect(await ids(guest, 'going')).toContain(e.id);
+    expect(await ids(guest, 'past')).not.toContain(e.id);
+
+    const d = await draft(host.auth);
+    const past = new Date(Date.now() - 2 * DAY);
+    await prisma.event.update({
+      where: { id: d.id },
+      data: { startsAt: past, endsAt: new Date(past.getTime() + 3600_000) },
+    });
+    expect(await ids(host, 'hosting')).toContain(d.id);
+    expect(await ids(host, 'past')).not.toContain(d.id);
+  });
+
   // -------------------------------------------------------------------------
   // Which participation changes each event status allows
   // -------------------------------------------------------------------------
