@@ -60,12 +60,13 @@ describe('requestText (ADR 0049)', () => {
   });
 
   it('never uses an em dash', () => {
+    const emDash = String.fromCharCode(0x2014);
     for (const r of [
       requestText(facts),
       requestText({ ...facts, revision: 3, reminder: true, hostEmail: 'p@example.com' }),
       requestText({ ...facts, goNoGoAt: new Date('2027-01-15T02:00:00Z') }),
     ]) {
-      expect(all(r)).not.toContain('—');
+      expect(all(r)).not.toContain(emDash);
     }
   });
 
