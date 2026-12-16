@@ -445,6 +445,37 @@ describe('Events core (e2e)', () => {
     expect(personal.every((d) => d.communityId === null)).toBe(true);
   });
 
+  it('makes new dates again for a series whose upcoming dates were all cancelled, unless its host is suspended (D005)', async () => {
+    const host = await person('Ines');
+    const first = await published(host.auth, { repeat: 'weekly', title: 'Nose Hill walk' });
+    await relay();
+    const seriesId = first.seriesId!;
+    const live = () =>
+      prisma.event.findMany({
+        where: { seriesId, status: { in: ['open', 'confirmed'] } },
+        select: { id: true },
+      });
+    const dates = await live();
+    expect(dates.length).toBeGreaterThanOrEqual(4);
+    // The host cancels every date instead of pausing (a summer break).
+    for (const d of dates) {
+      await request(server()).post(`/v1/events/${d.id}/cancel`).set(host.auth).send({}).expect(200);
+    }
+    await relay();
+    expect(await live()).toEqual([]);
+
+    // Three weeks on, with no completion to ask for more dates, the sweep does.
+    const later = new Date(Date.now() + 21 * DAY);
+    const materializer = await worker.resolve(SeriesMaterializer);
+    await prisma.user.update({ where: { id: host.id }, data: { status: 'suspended' } });
+    await materializer.sweep(later);
+    expect(await live()).toEqual([]);
+    // Restored: the next sweep brings the series back.
+    await prisma.user.update({ where: { id: host.id }, data: { status: 'active' } });
+    await materializer.sweep(later);
+    expect((await live()).length).toBeGreaterThan(0);
+  });
+
   it('changes no date of a series when one date refuses the edit', async () => {
     const host = await person('Omar');
     const first = await published(host.auth, {
@@ -686,6 +717,28 @@ describe('Events core (e2e)', () => {
     });
     expect(await ids(host, 'hosting')).toContain(d.id);
     expect(await ids(host, 'past')).not.toContain(d.id);
+
+    // Co-hosted events are under Hosting, and once over under Past, as are events
+    // the person went to; another person's events are not (D023 reads ids first).
+    const cohost = await person('Tomas');
+    const other = await published((await person('Lena')).auth);
+    await prisma.eventCohost.create({ data: { eventId: e.id, userId: cohost.id } });
+    expect(await ids(cohost, 'hosting')).toEqual([e.id]);
+    await prisma.participation.update({
+      where: { eventId_userId: { eventId: e.id, userId: guest.id } },
+      data: { status: 'going', waitlistPosition: null },
+    });
+    const ended = new Date(Date.now() - DAY);
+    for (const id of [e.id, other.id]) {
+      await prisma.event.update({
+        where: { id },
+        data: { startsAt: new Date(ended.getTime() - 3600_000), endsAt: ended },
+      });
+    }
+    expect(await ids(cohost, 'hosting')).toEqual([]);
+    expect(await ids(cohost, 'past')).toEqual([e.id]);
+    expect(await ids(guest, 'past')).toEqual([e.id]);
+    expect(await ids(host, 'past')).toEqual([e.id]);
   });
 
   // -------------------------------------------------------------------------
@@ -889,6 +942,26 @@ describe('Events core (e2e)', () => {
     const { body } = await request(server()).get('/v1/explore').query({ q: tag }).expect(200);
     const card = body.items.find((i: { id: string }) => i.id === hidden.id);
     expect(card).toMatchObject({ placeName: null, location: null });
+  });
+
+  it('leaves an event starting exactly at the end of an explore range to the next range (D024)', async () => {
+    const host = await person('Mei');
+    const tag = randomUUID().slice(0, 8);
+    const e = await published(host.auth, { title: `Midnight skate ${tag}` });
+    const startsAt = (await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).startsAt;
+    const found = async (to: Date) => {
+      const { body } = await request(server())
+        .get('/v1/explore')
+        .query({
+          q: tag,
+          from: new Date(startsAt.getTime() - DAY).toISOString(),
+          to: to.toISOString(),
+        })
+        .expect(200);
+      return (body.items as { id: string }[]).map((i) => i.id);
+    };
+    expect(await found(startsAt)).not.toContain(e.id);
+    expect(await found(new Date(startsAt.getTime() + 1))).toContain(e.id);
   });
 
   // -------------------------------------------------------------------------

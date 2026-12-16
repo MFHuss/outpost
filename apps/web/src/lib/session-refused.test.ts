@@ -14,4 +14,9 @@ describe('sessionRefused (SOC-APP-25)', () => {
     expect(sessionRefused(403, { code: 'account_suspended' })).toBe(false);
     expect(sessionRefused(500, undefined)).toBe(false);
   });
+
+  it('keeps the person signed in when the API could not check the token (D014)', () => {
+    expect(sessionRefused(503, { code: 'auth_unavailable' })).toBe(false);
+    expect(sessionRefused(429, { code: 'auth_unavailable' })).toBe(false);
+  });
 });

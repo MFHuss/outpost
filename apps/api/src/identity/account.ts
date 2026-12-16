@@ -326,9 +326,8 @@ export class AccountService {
       // under a previous username stays. A row with an id is matched only by it,
       // so it never goes because someone else later took that username.
       const profile = await tx.profile.findUnique({ where: { userId: user.id } });
-      await tx.notification.deleteMany({
-        where: { payload: { path: ['personId'], equals: user.id } },
-      });
+      // Written as ->> to match the expression indexes (migration 20261217110000, D022).
+      await tx.$executeRaw`DELETE FROM notifications WHERE payload->>'personId' = ${user.id}`;
       if (profile) {
         await tx.$executeRaw`
           DELETE FROM notifications

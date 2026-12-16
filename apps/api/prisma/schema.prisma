@@ -137,6 +137,8 @@ model Profile {
   user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   avatarMedia Media? @relation(fields: [avatarMediaId], references: [id], onDelete: SetNull)
 
+  // Deleting a photo sets this to null (D022).
+  @@index([avatarMediaId])
   @@map("profiles")
 }
 
@@ -651,6 +653,8 @@ model Event {
   @@index([seriesId, startsAt])
   @@index([communityId, startsAt])
   @@index([chatLinkSetByUserId])
+  // Deleting a photo sets this to null (D022).
+  @@index([coverMediaId])
   @@map("events")
 }
 
@@ -692,6 +696,8 @@ model EventCohost {
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@id([eventId, userId])
+  // Plans, Hosting and Past (D023).
+  @@index([userId])
   @@map("event_cohosts")
 }
 
@@ -759,6 +765,9 @@ model Participation {
   @@unique([eventId, userId])
   @@index([userId, status])
   @@index([eventId, status])
+  // Both are cleared when an account or a saved card goes (D022).
+  @@index([invitedByUserId])
+  @@index([paymentMethodId])
   @@map("participations")
 }
 
@@ -1154,6 +1163,8 @@ model Community {
   events        Event[]
 
   @@index([cityId, status])
+  // Deleting a photo sets this to null (D022).
+  @@index([coverMediaId])
   @@map("communities")
 }
 

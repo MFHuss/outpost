@@ -4,6 +4,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { exportAudit } from '../data-rights/data-export.service.js';
 import { EXPORT_BUILD_STALE_MS, EXPORT_PURGE_RETRY_MS } from '../data-rights/export-state.js';
 import { EXPORT_STORAGE, type ExportStorage } from '../data-rights/export-storage.js';
+import { SeriesMaterializer } from '../events/series-materializer.js';
 import { REMOVED_IDENTITY_RETENTION_DAYS } from '../identity/removed-identity.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { MEDIA_STORAGE, MediaStorage } from '../media/storage.js';
@@ -37,6 +38,7 @@ export class Housekeeping {
     @Inject(EXPORT_STORAGE) private readonly exportStorage: ExportStorage,
     private readonly vendorSweeper: VendorSweeper,
     private readonly mediaPurge: MediaPurgeQueue,
+    private readonly seriesMaterializer: SeriesMaterializer,
   ) {
     logger.setContext(Housekeeping.name);
   }
@@ -135,6 +137,12 @@ export class Housekeeping {
 
     const exports = await this.sweepExports(now);
 
+    // Repeating events that fell behind get their next dates (D005).
+    const series = await this.seriesMaterializer.sweep(now);
+    if (series.failed.length) {
+      this.logger.warn({ seriesIds: series.failed }, 'Could not make new dates for a series');
+    }
+
     this.logger.info(
       {
         ...exports,
@@ -148,6 +156,8 @@ export class Housekeeping {
         removedIdentities: removedIdentities.count,
         media: media.count,
         stuckMedia: stuck.count,
+        seriesBehind: series.series,
+        seriesDates: series.created,
       },
       'Housekeeping done',
     );
