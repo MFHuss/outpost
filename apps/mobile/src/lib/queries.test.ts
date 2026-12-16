@@ -1,0 +1,58 @@
+import { QueryClient } from '@tanstack/react-query';
+import { describe, expect, it, vi } from 'vitest';
+
+// The cache invalidation rules only; the API client and session are not needed.
+vi.mock('./api', () => ({ api: {}, unwrap: vi.fn(), ApiRequestError: class extends Error {} }));
+vi.mock('./session', () => ({ useSessionStatus: () => 'signedIn' }));
+vi.mock('./config', () => ({ config: { stripePublishableKey: null } }));
+
+const { keys, refreshEventChanged, refreshSocial, socialKeys } = await import('./queries');
+const { payKeys, refreshPaidEvent } = await import('./payments');
+
+function seeded(queryKeys: readonly (readonly unknown[])[]) {
+  const qc = new QueryClient();
+  for (const key of queryKeys) qc.setQueryData(key, {});
+  return qc;
+}
+
+const invalidated = (qc: QueryClient, key: readonly unknown[]) =>
+  qc.getQueryState(key)?.isInvalidated ?? false;
+
+describe('refreshEventChanged', () => {
+  it('reaches Home as well as the event, plans and explore (join, leave, cancel, publish)', async () => {
+    const all = [
+      keys.event('run-club'),
+      keys.plansTab('going'),
+      ['explore', { tag: 'running' }],
+      socialKeys.home,
+    ];
+    const qc = seeded(all);
+    await refreshEventChanged(qc, 'run-club');
+    for (const key of all) expect(invalidated(qc, key)).toBe(true);
+  });
+});
+
+describe('refreshPaidEvent', () => {
+  it('reloads the payment panel too, for a pull to refresh on a paid event page', async () => {
+    const all = [
+      keys.event('bow-river-swim'),
+      payKeys.mine('e1'),
+      payKeys.preview('e1'),
+      payKeys.cards,
+      socialKeys.home,
+    ];
+    const qc = seeded([...all, payKeys.mine('other')]);
+    await refreshPaidEvent(qc, 'e1', 'bow-river-swim');
+    for (const key of all) expect(invalidated(qc, key)).toBe(true);
+    expect(invalidated(qc, payKeys.mine('other'))).toBe(false);
+  });
+});
+
+describe('refreshSocial', () => {
+  it('reaches Explore and event pages, so a block hides that person there', async () => {
+    const qc = seeded([['explore', {}], keys.event('run-club')]);
+    await refreshSocial(qc);
+    expect(invalidated(qc, ['explore', {}])).toBe(true);
+    expect(invalidated(qc, keys.event('run-club'))).toBe(true);
+  });
+});

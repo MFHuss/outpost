@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowsClockwise,
@@ -30,6 +31,7 @@ import { config } from '@/lib/config';
 import { eventShareUrl, eventState, socialState } from '@/lib/event-state';
 import { dateBlock, eventDay, eventTimes } from '@/lib/format';
 import { paidSpotsMode } from '@/lib/paid-state';
+import { refreshPaidEvent } from '@/lib/payments';
 import { useEvent } from '@/lib/queries';
 import { useSessionStatus } from '@/lib/session';
 import { colors, handRadius, radius, shadows, space, tapTarget } from '@/lib/theme';
@@ -44,6 +46,7 @@ export default function EventPage() {
   const { slug, invite } = useLocalSearchParams<{ slug: string; invite?: string }>();
   const signedIn = useSessionStatus() === 'signedIn';
   const query = useEvent(slug, invite);
+  const qc = useQueryClient();
 
   const header = (
     <Stack.Screen
@@ -98,7 +101,8 @@ export default function EventPage() {
     <Screen
       edges={['bottom']}
       refreshing={query.isRefetching}
-      onRefresh={() => void query.refetch()}
+      // The payment panel (spot, hold, waitlist offer) has its own queries.
+      onRefresh={() => void Promise.all([query.refetch(), refreshPaidEvent(qc, event.id, slug)])}
     >
       {header}
       {s.banner && (

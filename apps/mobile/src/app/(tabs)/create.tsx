@@ -33,7 +33,7 @@ import {
 } from '@/lib/create-event';
 import { money } from '@/lib/money';
 import { usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
-import { keys, useTags } from '@/lib/queries';
+import { refreshEventChanged, useTags } from '@/lib/queries';
 import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 
 type Venue = Schemas['VenueDto'];
@@ -101,7 +101,7 @@ export default function Create() {
           publishError = (e instanceof ApiRequestError && e.code) || 'unknown';
         }
       }
-      await qc.invalidateQueries({ queryKey: keys.plans });
+      await refreshEventChanged(qc);
       setDraft(emptyDraft());
       setDayValue(null);
       setTimeValue(null);

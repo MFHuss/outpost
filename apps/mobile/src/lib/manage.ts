@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from './api';
 import { payKeys } from './payments';
-import { keys } from './queries';
+import { refreshEventChanged } from './queries';
 import { useSessionStatus } from './session';
 
 export const manageKeys = {
@@ -51,12 +51,9 @@ export function useCancelEvent(eventId: string, slug: string) {
       ),
     onSuccess: () =>
       Promise.all([
-        qc.invalidateQueries({ queryKey: keys.event(slug) }),
+        refreshEventChanged(qc, slug),
         qc.invalidateQueries({ queryKey: manageKeys.manage(eventId) }),
-        qc.invalidateQueries({ queryKey: keys.plans }),
-        qc.invalidateQueries({ queryKey: ['explore'] }),
         qc.invalidateQueries({ queryKey: payKeys.payouts }),
-        qc.invalidateQueries({ queryKey: keys.unread }),
       ]),
   });
 }
