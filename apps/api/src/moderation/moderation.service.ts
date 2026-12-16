@@ -15,6 +15,7 @@ import type {
 } from '../generated/prisma/client.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
 import { lockEvents } from '../events/event-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
@@ -42,6 +43,7 @@ export class ModerationService {
     private readonly urls: MediaUrls,
     private readonly mediaPurge: MediaPurgeQueue,
     private readonly paid: PaidEvents,
+    private readonly paidCommit: PaidCommit,
   ) {}
 
   private async targetExists(type: ReportTarget, id: string) {
@@ -392,6 +394,19 @@ export class ModerationService {
     // group (ADR 0047). A plain read here; the rows are locked below.
     const chatLinked = chatLinksOf(userId);
     const linked = await tx.event.findMany({ where: chatLinked, select: { id: true } });
+    // Their own paid spots and waitlist places on events that haven't started.
+    const paidSpots = {
+      userId,
+      OR: [
+        { status: 'going' as const, paymentState: { not: null } },
+        { status: 'waitlisted' as const },
+      ],
+      event: { startsAt: { gt: new Date() } },
+    };
+    const spots = await tx.participation.findMany({
+      where: paidSpots,
+      select: { eventId: true },
+    });
     // Events first, by id, then the user row: the order account deletion takes,
     // so the two cannot deadlock. Nothing above locks an event. Read again under the
     // lock: an event the worker completed in between is not cancelled (its early
@@ -399,6 +414,7 @@ export class ModerationService {
     const locked = await lockEvents(tx, [
       ...candidates.map((c) => c.id),
       ...linked.map((c) => c.id),
+      ...spots.map((s) => s.eventId),
     ]);
     // Lifting the suspension does not bring a link back. A link set after the read
     // above is not cleared, but attendees never see it: its setter is not active.
@@ -438,6 +454,14 @@ export class ModerationService {
         { eventId: e.id },
       );
     }
+    // Read again under the locks. Nobody who can't open the app keeps a spot that
+    // counts towards the minimum, or is charged for it.
+    const leaving = await tx.participation.findMany({
+      where: { ...paidSpots, eventId: { in: [...locked.keys()] } },
+      orderBy: { eventId: 'asc' },
+      select: { id: true },
+    });
+    for (const p of leaving) await this.paidCommit.leaveOnSuspension(tx, p.id);
     void reason;
   }
 
