@@ -6971,6 +6971,9 @@
           },
           "paymentChecking": {
             "type": "boolean"
+          },
+          "paymentHoldCancelled": {
+            "type": "boolean"
           }
         }
       },

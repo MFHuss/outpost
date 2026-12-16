@@ -304,7 +304,7 @@ describe('Payment messages (e2e)', () => {
     }
 
     for (const lost of [false, true]) {
-      it(`not_happening: "still checking", then "not charged" (${lost ? 'a hold found and cancelled' : 'nothing found'})`, async () => {
+      it(`not_happening: "still checking", then ${lost ? '"being cancelled" (a hold found)' : '"not charged" (nothing found)'}`, async () => {
         const { event, a, pay, row } = await fixingCard(lost ? 'Fay Hold' : 'Fay', lost);
         await runJob('pay_go_no_go', event.id);
         expect((await sent(row.id)).find((m) => m.notice === 'not_happening')).toMatchObject({
@@ -314,7 +314,11 @@ describe('Payment messages (e2e)', () => {
         await runJob('pay_place_recheck', pay.id);
         await h.deliverWebhooks();
         const answers = (await sent(row.id)).filter((m) => m.answers?.includes(pay.id));
-        expect(answers.map((m) => m.notice)).toEqual(['checked_not_charged']);
+        // A hold that landed is being cancelled: "it didn't go through" is not
+        // true of it (review of #106, point 3).
+        expect(answers.map((m) => m.notice)).toEqual([
+          lost ? 'checked_hold_cancelled' : 'checked_not_charged',
+        ]);
       });
     }
 
@@ -375,7 +379,8 @@ describe('Payment messages (e2e)', () => {
       await runJob('pay_place_recheck', first.id);
       await h.deliverWebhooks();
       const answers = (await sent(row.id)).filter((m) => m.answers);
-      expect(answers.map((m) => m.notice)).toEqual(['checked_not_charged']);
+      // The first one's hold had landed, and is being cancelled.
+      expect(answers.map((m) => m.notice)).toEqual(['checked_hold_cancelled']);
     });
 
     // Round 3, point 2: the job runner marks the job done before the recheck books its next look.
@@ -761,7 +766,7 @@ describe('Payment messages (e2e)', () => {
           status: 'succeeded',
           amountCents: refund.amountCents,
         });
-      return { refund, refunds, row, late };
+      return { refund, refunds, row, late, a };
     }
 
     it('an old "succeeded" delivered after the bank returned it: no alarm, no notice', async () => {
@@ -771,7 +776,7 @@ describe('Payment messages (e2e)', () => {
     });
 
     it('one the provider confirms: an alarm, and the guest is told it was refunded, once', async () => {
-      const { row, late } = await failedRefund('Pia', false);
+      const { row, late, refund, a } = await failedRefund('Pia', false);
       expect(await errorsDuring(late)).toContain('payment_refund_succeeded_after_failure');
       expect(await notices(row.id)).toEqual([
         'happening',
@@ -781,6 +786,15 @@ describe('Payment messages (e2e)', () => {
       ]);
       await late();
       expect(await notices(row.id)).toHaveLength(4);
+      // The correction names the refund it is about, though its row still says
+      // failed (E005: it said "We refunded $0.00").
+      await h.relay();
+      const said = (await mailTo(a!))
+        .filter((m) => m.subject.startsWith('Refund on its way'))
+        .map((m) => m.text);
+      expect(said).toHaveLength(2);
+      expect(said[1]).toContain(`We refunded ${money(refund.amountCents)} for`);
+      expect(said[1]).not.toContain(money(0));
     });
 
     it('two late messages at once: "Refunded" is sent once', async () => {
