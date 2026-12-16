@@ -285,6 +285,29 @@ export class VendorBookings {
   }
 
   /** Every check that needs no counting. Throws the neutral refusal. */
+  /**
+   * For a re-ask to a new contact: the checks `ask` made against the old one that
+   * depend on the address or the host. The host may be muted for this vendor, and
+   * the new contact may be the host's or a co-host's own address.
+   */
+  async hostMayAskAgain(tx: Tx, b: BookingWithVendor): Promise<boolean> {
+    const event = await tx.event.findUniqueOrThrow({
+      where: { id: b.eventId },
+      select: { hostUserId: true, cohosts: { select: { userId: true } } },
+    });
+    try {
+      await this.assertVendorAskable(
+        tx,
+        { ...b.vendor, status: 'active' },
+        [event.hostUserId, ...event.cohosts.map((c) => c.userId)],
+        event.hostUserId,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private async assertVendorAskable(
     client: Tx | PrismaService,
     vendor: Vendor | null | undefined,

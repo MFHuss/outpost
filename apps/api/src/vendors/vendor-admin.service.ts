@@ -224,7 +224,9 @@ export class VendorAdminService {
       }
       const event = await tx.event.findUniqueOrThrow({ where: { id: b.eventId } });
       const respondBy = answerBy(now, event.startsAt, goNoGoFor(event));
-      if (!respondBy || !(await this.bookings.contactUsable(tx, b.vendor))) {
+      // The new address gets the same checks the first ask had: usable, not opted
+      // out, the host not muted for this vendor, not the host's own address.
+      if (!respondBy || !(await this.bookings.hostMayAskAgain(tx, b))) {
         await this.bookings.apply(
           tx,
           b,

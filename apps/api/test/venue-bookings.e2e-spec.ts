@@ -702,6 +702,45 @@ describe('venue booking requests (e2e)', () => {
     expect(after.request).toBeNull();
   });
 
+  it('a contact change does not re-ask for a muted host or to a co-host address', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const cohost = await h.person('Raj');
+    const [e1, e2] = [await freeEvent(host, v.venueId), await freeEvent(host, v.venueId)];
+    const t1 = await asked(host, e1!.id, v.contact);
+    await asked(host, e2!.id, v.contact);
+    // The venue reports one request: the host is muted for this vendor.
+    await link('flag', { token: t1, kind: 'bad_request' }).expect(200);
+    await relay();
+    expect(await bookingOf(e2!.id)).toMatchObject({ status: 'requested' });
+
+    const other = await h.person('Mei');
+    const e3 = await freeEvent(other, v.venueId);
+    await asked(other, e3.id, v.contact);
+    await h.prisma.eventCohost.create({ data: { eventId: e3.id, userId: cohost.id } });
+    await relay();
+    const before = sent.length;
+
+    // Staff set the contact to the co-host's own address.
+    const cohostEmail = await emailOf(cohost);
+    contacts.push(cohostEmail);
+    await api()
+      .patch(`/v1/admin/vendors/${v.vendorId}`)
+      .set(staff.auth)
+      .send({ contactEmail: cohostEmail, checkMethod: 'in_person', checkNote: 'Front desk.' })
+      .expect(200);
+    for (const e of [e2!, e3]) {
+      expect(await bookingOf(e.id)).toMatchObject({
+        status: 'cancelled',
+        endedReason: 'wrong_contact',
+      });
+    }
+    await relay();
+    expect(
+      sent.slice(before).filter((m) => m.to === cohostEmail && /host/i.test(m.subject)),
+    ).toEqual([]);
+  });
+
   it('the same flag from the same link tells staff once', async () => {
     const v = await place();
     const host = await h.person('Priya');
