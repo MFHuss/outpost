@@ -1,9 +1,11 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 
 export default defineConfig({
+  // e2e/ is the Playwright suite (playwright.config.ts), not unit tests.
+  test: { exclude: [...configDefaults.exclude, 'e2e/**'] },
   resolve: {
     alias: {
       '@': path('./src'),
