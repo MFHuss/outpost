@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { LegalLinks } from './legal-links';
 import { t } from '@outpost/i18n';
 import { serverApi } from '@/lib/api';
 import { LinkButton } from './link-button';
@@ -73,12 +74,15 @@ export async function AppShell({
         <footer
           className={`mx-auto w-full max-w-3xl px-4 text-sm md:px-8 md:pb-12 ${signedIn ? 'pb-28' : 'pb-8'}`}
         >
-          <Link
-            href="/help"
-            className="font-bold text-text-muted underline-offset-4 hover:underline"
-          >
-            {t('help.title')}
-          </Link>
+          <div className="flex flex-col gap-2">
+            <Link
+              href="/help"
+              className="self-start font-bold text-text-muted underline-offset-4 hover:underline"
+            >
+              {t('help.title')}
+            </Link>
+            <LegalLinks />
+          </div>
         </footer>
 
         {signedIn && (

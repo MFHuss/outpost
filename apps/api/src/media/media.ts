@@ -135,12 +135,20 @@ export class MediaService {
       throw new BadRequestException({ code: 'upload_too_big' });
     }
     const updated = await this.prisma.$transaction(async (tx) => {
-      const m = await tx.media.update({
-        where: { id },
+      // Two calls at once queue one check (B095).
+      const { count } = await tx.media.updateMany({
+        where: { id, moderationStatus: 'awaiting_upload' },
         data: { moderationStatus: 'pending', byteSize: size },
       });
-      await this.outbox.add(tx, 'platform.media_moderate', { type: 'media', id }, { mediaId: id });
-      return m;
+      if (count === 1) {
+        await this.outbox.add(
+          tx,
+          'platform.media_moderate',
+          { type: 'media', id },
+          { mediaId: id },
+        );
+      }
+      return tx.media.findUniqueOrThrow({ where: { id } });
     });
     return this.urls.dto(updated);
   }

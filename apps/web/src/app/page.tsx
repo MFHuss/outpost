@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { FormError } from '@/components/fields';
+import { LegalLinks } from '@/components/legal-links';
 import { LinkButton } from '@/components/link-button';
 import { Wordmark } from '@/components/wordmark';
 import { hasSession } from '@/lib/api';
@@ -49,6 +50,11 @@ export default async function WelcomePage({
         <LinkButton href="/auth/sign-in" tone="secondary" size="lg" prefetch={false}>
           {t('welcome.signIn')}
         </LinkButton>
+      </div>
+
+      <div className="mt-6 flex max-w-sm flex-col gap-1 text-sm text-text-muted">
+        <p>{t('welcome.legalBeforeSignUp')}</p>
+        <LegalLinks />
       </div>
 
       <footer className="mt-auto pt-16 text-sm text-text-muted">{t('welcome.madeIn')}</footer>
