@@ -258,10 +258,26 @@ export function PaidPanel({
       preview={preview}
       busy={busy}
       error={error}
-      onConfirm={() => run(() => actions.giveUp.mutateAsync())}
+      onConfirm={async (shown) => {
+        // The figures on the sheet go with the leave; the API refuses it if leaving now does
+        // something else, and the sheet shows what it does now.
+        let changed = false;
+        await run(async () => {
+          const res = await actions.giveUp.mutateAsync(shown);
+          changed = 'leaveChanged' in res;
+          return {};
+        });
+        return changed;
+      }}
     />
   );
   const refunds = <RefundLines mine={mine} eventStatus={event.status} />;
+  // Passing an offer or leaving the waitlist: nothing is charged or given back, so no figures.
+  const leaveWaitlist = () =>
+    void run(async () => {
+      await actions.giveUp.mutateAsync(undefined);
+      return {};
+    });
 
   switch (kind) {
     case 'cancelled':
@@ -384,12 +400,7 @@ export function PaidPanel({
               />
             </>
           )}
-          <Button
-            tone="quiet"
-            label={t('pay.passOffer')}
-            disabled={busy}
-            onPress={() => void run(() => actions.giveUp.mutateAsync())}
-          />
+          <Button tone="quiet" label={t('pay.passOffer')} disabled={busy} onPress={leaveWaitlist} />
         </View>
       );
     case 'waitlisted':
@@ -406,7 +417,7 @@ export function PaidPanel({
             tone="quiet"
             label={t('pay.leaveWaitlist')}
             disabled={busy}
-            onPress={() => void run(() => actions.giveUp.mutateAsync())}
+            onPress={leaveWaitlist}
           />
         </View>
       );
@@ -510,8 +521,11 @@ function GiveUp({
   >;
   busy: boolean;
   error: string | null;
-  onConfirm: () => void;
+  /** Gives the spot up with the figures shown; true when the API said they had changed. */
+  onConfirm: (shown: Schemas['CancelPreviewDto']) => Promise<boolean>;
 }) {
+  // The API refused the leave because the figures changed: the new ones are on screen now.
+  const [changed, setChanged] = useState(false);
   // Opening the sheet fetches the preview again, so the refund shown is not an old one. The
   // confirm button waits for data stamped after the open: a fetch cancelled by a newer one
   // resolves early with no error, so only the data's own timestamp says it is fresh.
@@ -527,6 +541,7 @@ function GiveUp({
   // Opening, and trying again after a failure, both ask for the preview again.
   function open() {
     setOpenedAt(Date.now());
+    setChanged(false);
     void preview.refetch();
   }
   if (openedAt === null) return <Button tone="quiet" label={t('event.leave')} onPress={open} />;
@@ -564,14 +579,21 @@ function GiveUp({
           )}
         </>
       )}
+      {changed && (
+        <Text variant="smallStrong" accessibilityRole="alert">
+          {t('pay.leaveChanged')}
+        </Text>
+      )}
       <Notice tone="danger" message={error} />
       <View style={styles.row}>
         <Button
           tone="secondary"
           label={t('pay.cancelYes')}
           loading={busy}
-          disabled={loading || failed}
-          onPress={onConfirm}
+          disabled={loading || failed || !data}
+          onPress={() => {
+            if (data) void onConfirm(data).then(setChanged);
+          }}
         />
         <Button tone="quiet" label={t('pay.keepSpot')} onPress={() => setOpenedAt(null)} />
       </View>

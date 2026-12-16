@@ -240,6 +240,48 @@ export function changedNotice(
   return { key: 'pay.amountChanged', amountCents: now.amountCents };
 }
 
+/** What the leave sheet showed (the cancel preview's figures), sent with "Give up my spot". */
+export type ShownLeave = Pick<Preview, 'paidCents' | 'refundCents' | 'ifRefilledCents'>;
+
+/** The leave request's query: all three figures, so the API checks every one (as the web). */
+export function expectedLeave(shown: ShownLeave) {
+  return {
+    expectedPaidCents: shown.paidCents,
+    expectedRefundCents: shown.refundCents,
+    expectedIfRefilledCents: shown.ifRefilledCents,
+  };
+}
+
+/** The API's 409 `leave_changed`: nothing changed, and this is what leaving does now. */
+export function leaveChanged(error: unknown): Schemas['LeaveChangedDto'] | null {
+  const e = error as Partial<Schemas['LeaveChangedDto']> | undefined;
+  return e?.code === 'leave_changed' &&
+    typeof e.paidCents === 'number' &&
+    typeof e.refundCents === 'number' &&
+    typeof e.ifRefilledCents === 'number' &&
+    typeof e.waitsForRefill === 'boolean'
+    ? {
+        code: 'leave_changed',
+        paidCents: e.paidCents,
+        refundCents: e.refundCents,
+        ifRefilledCents: e.ifRefilledCents,
+        waitsForRefill: e.waitsForRefill,
+        waitEndsAt: e.waitEndsAt ?? null,
+      }
+    : null;
+}
+
+/** The API's 409 `cancel_changed` on the host's cancel: the refunds cancelling gives now. */
+export function cancelChanged(error: unknown): Schemas['CancelImpactDto'] | null {
+  const e = error as Partial<Schemas['CancelChangedDto']> | undefined;
+  return e?.code === 'cancel_changed' &&
+    typeof e.refunded === 'number' &&
+    typeof e.refundCents === 'number' &&
+    typeof e.released === 'number'
+    ? { refunded: e.refunded, refundCents: e.refundCents, released: e.released }
+    : null;
+}
+
 /**
  * Is the refund preview on screen one fetched after the leave sheet opened? A fetch cancelled
  * by a newer one resolves early with no error, so "the promise resolved" is not enough: only

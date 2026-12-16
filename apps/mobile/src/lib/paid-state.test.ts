@@ -20,9 +20,53 @@ import {
   refundLines,
   changedNotice,
   joinChanged,
+  cancelChanged,
+  expectedLeave,
+  leaveChanged,
   stripeKey,
   webEventUrl,
 } from './paid-state';
+
+describe('the leave sheet and the host cancel send what they showed (D001, as the web)', () => {
+  it('sends all three leave figures from the preview on screen', () => {
+    const shown = {
+      paidCents: 0,
+      refundCents: 0,
+      ifRefilledCents: 0,
+      waitsForRefill: false,
+      waitEndsAt: null,
+    };
+    expect(expectedLeave(shown)).toEqual({
+      expectedPaidCents: 0,
+      expectedRefundCents: 0,
+      expectedIfRefilledCents: 0,
+    });
+  });
+
+  it('reads leave_changed as the new sheet, and nothing else', () => {
+    const now = {
+      paidCents: 1650,
+      refundCents: 0,
+      ifRefilledCents: 1500,
+      waitsForRefill: true,
+      waitEndsAt: '2026-12-17T02:00:00.000Z',
+    };
+    expect(leaveChanged({ code: 'leave_changed', ...now })).toEqual({
+      code: 'leave_changed',
+      ...now,
+    });
+    expect(leaveChanged({ code: 'payment_in_progress' })).toBeNull();
+    expect(leaveChanged({ code: 'leave_changed', paidCents: 1650 })).toBeNull();
+    expect(leaveChanged(undefined)).toBeNull();
+  });
+
+  it('reads cancel_changed as the new impact, and nothing else', () => {
+    const impact = { refunded: 20, refundCents: 33_000, released: 0 };
+    expect(cancelChanged({ code: 'cancel_changed', ...impact })).toEqual(impact);
+    expect(cancelChanged({ code: 'cancel_changed', refunded: 20 })).toBeNull();
+    expect(cancelChanged({ code: 'join_changed', waitlist: false, amountCents: 1 })).toBeNull();
+  });
+});
 
 type Mine = Schemas['MyPaymentDto'];
 
