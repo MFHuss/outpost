@@ -1058,13 +1058,19 @@ export class Notifier {
         venueName: b.vendor.name,
         venueNotice: notice,
       });
-      if (!(await this.wants(host.id, 'event_changes'))) return;
+    });
+    if (!(await this.wants(host.id, 'event_changes'))) return;
+    // Each step has its own key, as in notify(): an email that fails is sent
+    // again on the retry without repeating the inbox item or the push.
+    await this.once(host.id, 'venue_booking:push', async () => {
       await this.push.send(
         host.id,
         removed || (await eventHasSensitiveTag(this.prisma, event.id))
           ? genericEventPush(path)
           : { title: t('venueNotice.subject', vars), body: t(`venueNotice.${notice}`, vars), path },
       );
+    });
+    await this.once(host.id, 'venue_booking:email', async () => {
       await this.email.send(
         removed
           ? plainEmail({

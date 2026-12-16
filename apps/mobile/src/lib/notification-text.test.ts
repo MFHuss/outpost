@@ -76,10 +76,10 @@ describe('notificationText', () => {
     expect(notificationText(n('venue_booking'))).toBe('About the venue for Pottery night');
   });
 
-  it('words a data copy that is ready, and opens nothing until the Your data screen exists', () => {
+  it('words a data copy that is ready, and opens the Your data screen', () => {
     const copy = n('data_export_ready', { eventSlug: undefined, eventTitle: undefined });
     expect(notificationText(copy)).not.toBe('');
-    expect(notificationPath(copy)).toBeNull();
+    expect(notificationPath(copy)).toBe('/your-data');
   });
 
   it('never names a removed event, whatever the kind (ADR 0056)', () => {
@@ -151,13 +151,14 @@ describe('push paths from the worker', () => {
 
   it('maps the web paths that differ, and drops web-only pages', () => {
     expect(pathFromPushData({ path: '/you/settings' })).toBe('/settings');
+    // The ready push's path (worker/notifier.ts dataExportReady).
+    expect(pathFromPushData({ path: '/you/settings/your-data' })).toBe('/your-data');
     expect(pathFromPushData({ path: '/you/people' })).toBe('/people');
     expect(pathFromPushData({ path: '/e/pottery-night/manage' })).toBe('/e/pottery-night/manage');
     // Payment and cancellation pushes for a page the person can't open send /plans.
     expect(pathFromPushData({ path: '/plans' })).toBe('/plans');
     expect(pathFromPushData({ path: '/plans?tab=past' })).toBe('/plans?tab=past');
     // Web-only pages open nothing rather than a "not found" screen.
-    expect(pathFromPushData({ path: '/you/settings/your-data' })).toBeNull();
     expect(pathFromPushData({ path: '/help/guidelines' })).toBeNull();
     expect(pathFromPushData({ path: '/admin' })).toBeNull();
   });

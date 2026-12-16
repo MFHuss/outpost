@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { t, type MessageKey } from '@outpost/i18n';
@@ -10,6 +10,7 @@ import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { ToggleRow } from '@/components/toggle-row';
 import { sessionRevocation, signOut, signOutWithPushCheck } from '@/lib/auth';
+import { useDataExport } from '@/lib/data-export-api';
 import type { Revocation } from '@/lib/oidc';
 import {
   isRegistered,
@@ -37,9 +38,9 @@ const PREFS: { key: string; label: MessageKey }[] = [
 /** Screens 9.2 privacy, 9.3 notifications, 9.7 blocked and muted, 9.8 account. Account deletion arrives with the retention work. */
 export default function Settings() {
   const qc = useQueryClient();
-  const router = useRouter();
   const me = useMe();
   const settings = useSettings();
+  const dataExport = useDataExport();
   const setPref = useSetEmailPref();
   const [push, setPush] = useState<PermissionState | null>(null);
   const [registered, setRegistered] = useState(false);
@@ -146,6 +147,19 @@ export default function Settings() {
           </Text>
           {me.data?.email}
         </Text>
+        {/* Screen 9.10. Hidden while copies are switched off (OQ-5), so it promises nothing. */}
+        {dataExport.data?.available && (
+          <View style={styles.linkRow}>
+            <Text variant="small" tone="muted">
+              {t('yourData.linkHelp')}
+            </Text>
+            <Button
+              tone="secondary"
+              label={t('yourData.title')}
+              onPress={() => router.push('/your-data')}
+            />
+          </View>
+        )}
         {pushFailed && (
           <Text variant="small" tone="danger" accessibilityRole="alert">
             {t('you.signOutPushFailed')}
@@ -194,4 +208,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     ...shadows.card,
   },
+  linkRow: { gap: space[2] },
 });
