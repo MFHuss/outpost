@@ -60,6 +60,15 @@ export function useSessionStatus(): SessionStatus {
   return useSyncExternalStore(subscribe, () => status);
 }
 
+/**
+ * True when the person has just signed in (signed out before), as opposed to a session
+ * restored at start-up (loading before). Only a real sign-in resets navigation, so a
+ * link opened from cold while signed in still lands on its own screen.
+ */
+export function justSignedIn(previous: SessionStatus, next: SessionStatus): boolean {
+  return previous === 'signedOut' && next === 'signedIn';
+}
+
 export function hasSession(): boolean {
   return current !== null;
 }

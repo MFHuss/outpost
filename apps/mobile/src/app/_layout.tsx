@@ -5,7 +5,7 @@ import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { t } from '@outpost/i18n';
 import { BuildProblemScreen } from '@/components/build-problem-screen';
@@ -13,7 +13,13 @@ import { config } from '@/lib/config';
 import { fontAssets } from '@/lib/fonts';
 import { pathFromPushData } from '@/lib/notification-text';
 import { registerIfPermitted, stopDeviceSide } from '@/lib/push';
-import { onSessionCleared, restoreSession, useSessionStatus } from '@/lib/session';
+import {
+  justSignedIn,
+  onSessionCleared,
+  restoreSession,
+  useSessionStatus,
+  type SessionStatus,
+} from '@/lib/session';
 import { colors, fonts } from '@/lib/theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -42,6 +48,24 @@ function useNotificationTaps(enabled: boolean) {
   }, [enabled, last, router]);
 }
 
+/**
+ * After a sign-in, start again from Home. The tabs layout is the one place that sends
+ * people to onboarding and opens a link saved before sign-in (an event page), and it
+ * never mounts when sign-in was opened on top of an event link: the stack keeps the
+ * event route and only drops the sign-in screens.
+ */
+function useHomeAfterSignIn(status: SessionStatus) {
+  const router = useRouter();
+  const previous = useRef(status);
+  useEffect(() => {
+    const was = previous.current;
+    previous.current = status;
+    if (!justSignedIn(was, status) || config.problem) return;
+    if (router.canDismiss()) router.dismissAll();
+    router.replace('/');
+  }, [status, router]);
+}
+
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(fontAssets);
   const status = useSessionStatus();
@@ -58,6 +82,7 @@ export default function RootLayout() {
     if (signedIn && !config.problem) void registerIfPermitted().catch(() => {});
   }, [signedIn]);
   useNotificationTaps(ready && signedIn);
+  useHomeAfterSignIn(status);
 
   if (!ready) return null;
   // A release build without Cognito or https never reaches sign-in or the API (MOB-5).

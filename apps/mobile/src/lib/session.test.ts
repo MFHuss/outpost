@@ -31,6 +31,7 @@ const {
   clearSession,
   currentSession,
   getValidToken,
+  justSignedIn,
   onSessionCleared,
   RefreshUnavailable,
   restoreSession,
@@ -102,6 +103,15 @@ describe('session cleared listeners', () => {
     off();
     expect(cleared).not.toHaveBeenCalled();
     expect(currentSession()).toBeNull();
+  });
+});
+
+describe('justSignedIn', () => {
+  it('is true only for a sign-in, not for a session restored at start-up', () => {
+    expect(justSignedIn('signedOut', 'signedIn')).toBe(true);
+    expect(justSignedIn('loading', 'signedIn')).toBe(false);
+    expect(justSignedIn('signedIn', 'signedIn')).toBe(false);
+    expect(justSignedIn('signedIn', 'signedOut')).toBe(false);
   });
 });
 
