@@ -22,12 +22,19 @@ function run(exception: ServiceUnavailableException) {
 }
 
 describe('FeatureOffFilter', () => {
-  it.each(['feature_unavailable', 'export_retention_unset', 'payments_off'])(
-    'answers %s as before but logs it as a warning',
+  it('answers export_retention_unset as before but logs it as a warning', () => {
+    const code = 'export_retention_unset';
+    const { sent, level } = run(new ServiceUnavailableException({ code }));
+    expect(sent).toEqual({ status: 503, body: { code } });
+    expect(level).toBe('warn');
+  });
+
+  it.each(['feature_unavailable', 'payments_off'])(
+    'keeps %s at error: a deploy that lost its setting is an outage',
     (code) => {
       const { sent, level } = run(new ServiceUnavailableException({ code }));
       expect(sent).toEqual({ status: 503, body: { code } });
-      expect(level).toBe('warn');
+      expect(level).toBe('error');
     },
   );
 

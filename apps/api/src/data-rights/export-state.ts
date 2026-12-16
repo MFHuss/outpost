@@ -6,6 +6,12 @@ export const EXPORT_COOLDOWN_MS = 24 * 3_600_000;
 export const EXPORT_REQUESTS_PER_DAY = 3;
 /** A copy still queued or building after this long has failed. */
 export const EXPORT_BUILD_STALE_MS = 3_600_000;
+/**
+ * How long after a copy ended its files may still need deleting: housekeeping deletes
+ * them again for this long, and account deletion purges ended copies this recent. The
+ * runbook waits this long between deleting the files and removing the bucket setting.
+ */
+export const EXPORT_PURGE_RETRY_MS = 7 * 24 * 3_600_000;
 
 export type StoredStatus = 'queued' | 'building' | 'ready' | 'failed' | 'expired' | 'deleted';
 export type ShownStatus = 'queued' | 'building' | 'ready' | 'failed' | 'expired';
@@ -99,11 +105,14 @@ export type Unavailable = 'feature_unavailable' | 'export_retention_unset';
 /**
  * Whether data export can run here. It needs the private bucket, and a retention
  * the owner has chosen (OQ-5): there is no default for how long a copy is kept.
+ * Retention is checked first, so switched off on purpose (no retention, with or
+ * without a bucket) is `export_retention_unset`, logged at warn. A bucket missing
+ * while a retention is set means a deploy lost it: `feature_unavailable`, an error.
  */
 export function exportAvailability(
   env: Pick<Env, 'EXPORTS_BUCKET' | 'DATA_EXPORT_RETENTION_HOURS'>,
 ): { available: true; retentionHours: number } | { available: false; code: Unavailable } {
-  if (!env.EXPORTS_BUCKET) return { available: false, code: 'feature_unavailable' };
   if (!env.DATA_EXPORT_RETENTION_HOURS) return { available: false, code: 'export_retention_unset' };
+  if (!env.EXPORTS_BUCKET) return { available: false, code: 'feature_unavailable' };
   return { available: true, retentionHours: env.DATA_EXPORT_RETENTION_HOURS };
 }

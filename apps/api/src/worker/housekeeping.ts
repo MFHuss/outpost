@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import { exportAudit } from '../data-rights/data-export.service.js';
-import { EXPORT_BUILD_STALE_MS } from '../data-rights/export-state.js';
+import { EXPORT_BUILD_STALE_MS, EXPORT_PURGE_RETRY_MS } from '../data-rights/export-state.js';
 import { EXPORT_STORAGE, type ExportStorage } from '../data-rights/export-storage.js';
 import { REMOVED_IDENTITY_RETENTION_DAYS } from '../identity/removed-identity.js';
 import { MEDIA_STORAGE, MediaStorage } from '../media/storage.js';
@@ -12,8 +12,6 @@ import { MAX_ATTEMPTS } from './outbox-relay.js';
 const DAY = 86_400_000;
 /** Stale photos are read in pages of MEDIA_BATCH, at most MEDIA_PAGES a run. */
 const MEDIA_BATCH = 500;
-/** How long after a data export ended its files are deleted again each run, in case a purge was lost. */
-const EXPORT_PURGE_RETRY_MS = 7 * 24 * 3_600_000;
 const MEDIA_PAGES = 20;
 
 /**

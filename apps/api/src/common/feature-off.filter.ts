@@ -12,14 +12,12 @@ export const FEATURE_OFF_LOCAL = 'featureOff';
 
 /**
  * The 503 codes that mean "this feature is switched off" (configuration, not a
- * failure). Any other 503 is a real fault and stays an error in the logs. Keep
- * this list small and explicit.
+ * failure). Any other 503 is a real fault and stays an error in the logs. Only
+ * the data export's own code is here: `payments_off` and the cipher's
+ * `feature_unavailable` also mean a deploy lost a setting a live feature needs,
+ * which must raise the alarm.
  */
-export const FEATURE_OFF_CODES: readonly string[] = [
-  'feature_unavailable',
-  'export_retention_unset',
-  'payments_off',
-];
+export const FEATURE_OFF_CODES: readonly string[] = ['export_retention_unset'];
 
 export function isFeatureOff(exception: ServiceUnavailableException): boolean {
   const body = exception.getResponse();

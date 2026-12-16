@@ -1016,6 +1016,48 @@ describe('Data export (e2e)', () => {
     storage.files.delete(old.id);
   });
 
+  it('account deletion purges only copies that may still have files', async () => {
+    const p = await person('Old Copies');
+    const longAgo = new Date(Date.now() - 30 * 86_400_000);
+    const recent = await prisma.dataExport.create({
+      data: { userId: p.id, status: 'failed', endedAt: new Date() },
+    });
+    const live = await prisma.dataExport.create({ data: { userId: p.id, status: 'queued' } });
+    await prisma.dataExport.create({
+      data: { userId: p.id, status: 'expired', endedAt: longAgo },
+    });
+    await prisma.dataExport.create({
+      data: { userId: p.id, status: 'deleted', endedAt: longAgo },
+    });
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(p.auth)
+      .send({ confirm: true })
+      .expect(204);
+    expect(await prisma.dataExport.count({ where: { userId: p.id } })).toBe(0);
+    const purges = await prisma.outboxMessage.findMany({
+      where: { aggregateId: p.id, messageType: 'platform.data_export_purge' },
+    });
+    const ids = purges.flatMap((m) => (m.payload as { exportIds: string[] }).exportIds);
+    expect(ids.sort()).toEqual([recent.id, live.id].sort());
+
+    // Nothing left that may have files: no purge at all, so no dead letter once the
+    // bucket setting is gone.
+    const q = await person('Only Old Copies');
+    await prisma.dataExport.create({ data: { userId: q.id, status: 'expired', endedAt: longAgo } });
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(q.auth)
+      .send({ confirm: true })
+      .expect(204);
+    expect(await prisma.dataExport.count({ where: { userId: q.id } })).toBe(0);
+    expect(
+      await prisma.outboxMessage.count({
+        where: { aggregateId: q.id, messageType: 'platform.data_export_purge' },
+      }),
+    ).toBe(0);
+  });
+
   it.each([
     ['no bucket', { EXPORTS_BUCKET: undefined }, 'feature_unavailable'],
     ['no retention chosen', { DATA_EXPORT_RETENTION_HOURS: undefined }, 'export_retention_unset'],

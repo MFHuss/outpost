@@ -1,8 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { loadEnv } from '../config/env.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { ACCOUNT_DELETION_COVERAGE } from '../identity/account.js';
 import { COMPANIES, companiesFor } from './companies.js';
-import { capped, SECTION_ROW_LIMIT, SectionTooLarge } from './export-content.js';
+import { isTxTimeout } from './export-builder.js';
+import {
+  capped,
+  IN_CHUNK,
+  inChunks,
+  SECTION_ROW_LIMIT,
+  SectionTooLarge,
+} from './export-content.js';
 import { coverageProblems, EXPORT_COVERAGE } from './export-coverage.js';
 import { linkOrText, renderExportHtml } from './export-html.js';
 import { UnconfiguredExportStorage } from './export-storage.js';
@@ -66,6 +74,42 @@ describe('nextAllowedAt', () => {
   });
 });
 
+describe('inChunks', () => {
+  it('reads a list longer than one chunk in pieces, each id once, and joins every result', async () => {
+    const ids = Array.from({ length: 2 * IN_CHUNK + 1 }, (_, i) => `id-${i}`);
+    const sizes: number[] = [];
+    const rows = await inChunks([...ids, ids[0]!, ids[IN_CHUNK]!], async (chunk) => {
+      sizes.push(chunk.length);
+      return chunk.map((id) => ({ id }));
+    });
+    expect(sizes).toEqual([IN_CHUNK, IN_CHUNK, 1]);
+    expect(rows.map((r) => r.id)).toEqual(ids);
+    expect(await inChunks([], async () => [1])).toEqual([]);
+  });
+});
+
+describe('isTxTimeout', () => {
+  // Prisma 7.10 messages for its two P2028 time limits (runtime/client.js).
+  const p2028 = (message: string) =>
+    new Prisma.PrismaClientKnownRequestError(`Transaction API error: ${message}`, {
+      code: 'P2028',
+      clientVersion: '7.10.1',
+    });
+  it('gives up on a read that ran past its time limit', () => {
+    expect(
+      isTxTimeout(
+        p2028(
+          'A query cannot be executed on an expired transaction. The timeout for this transaction was 30000 ms, however 30012 ms passed since the start of the transaction.',
+        ),
+      ),
+    ).toBe(true);
+  });
+  it('retries when a transaction could not start in time (a short database stall)', () => {
+    expect(isTxTimeout(p2028('Unable to start a transaction in the given time.'))).toBe(false);
+    expect(isTxTimeout(new Error('expired transaction'))).toBe(false);
+  });
+});
+
 describe('exportAvailability', () => {
   it('is off without a bucket, and off without a retention chosen by the owner', () => {
     expect(
@@ -76,6 +120,13 @@ describe('exportAvailability', () => {
     });
     expect(
       exportAvailability({ EXPORTS_BUCKET: 'b', DATA_EXPORT_RETENTION_HOURS: undefined }),
+    ).toEqual({
+      available: false,
+      code: 'export_retention_unset',
+    });
+    // Switched off on purpose (both settings gone): the export's own code, logged at warn.
+    expect(
+      exportAvailability({ EXPORTS_BUCKET: undefined, DATA_EXPORT_RETENTION_HOURS: undefined }),
     ).toEqual({
       available: false,
       code: 'export_retention_unset',

@@ -19,9 +19,22 @@ import { EXPORT_STORAGE, type ExportStorage } from './export-storage.js';
 export const BUILD_GIVE_UP_MS = 45_000;
 const READ_TIMEOUT_MS = 30_000;
 
-/** The read transaction passed its time limit (Prisma P2028). Retrying would take as long. */
+/**
+ * The read transaction ran past its time limit. Retrying would take as long, so the
+ * build fails. Prisma uses P2028 for every transaction-manager error, including
+ * "Unable to start a transaction in the given time." (maxWait: the pool or the
+ * database was briefly stuck), which must be retried. In Prisma 7.10.1 only the
+ * ran-too-long case says "expired transaction" (`runtime/client.js`); there is no
+ * separate code or field. UNVERIFIED for other Prisma versions: the message text
+ * is not a documented contract, so recheck it when upgrading Prisma. If it changes,
+ * this returns false and a build that ran too long is retried until it goes stale.
+ */
 export function isTxTimeout(error: unknown): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028';
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2028' &&
+    error.message.includes('expired transaction')
+  );
 }
 
 export class BuildTimedOut extends Error {
