@@ -45,6 +45,7 @@ const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
 const { VendorBookings } = await import('../src/vendors/vendor-bookings.js');
 const { VendorsWorker } = await import('../src/vendors/vendors-worker.js');
 const { VendorSweeper } = await import('../src/vendors/vendor-sweeper.js');
+const { withMessage } = await import('../src/worker/message-context.js');
 
 type Sent = { to: string; subject: string; text: string; html: string };
 const TOKEN = /\/venue\/answer\/([A-Za-z0-9_-]{43})/;
@@ -1065,6 +1066,38 @@ describe('venue booking requests (e2e)', () => {
     await vendorsWorker.sendNotice({ bookingId: b.id, revision: b.revision }, 'go');
     await relay();
     expect(goes().length).toBe(1);
+  });
+
+  it('a host notice goes once per message and follows the host settings', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const hostEmail = await emailOf(host);
+    const e = await freeEvent(host, v.venueId);
+    const token = await asked(host, e.id, v.contact);
+    await link('answer', { token, answer: 'no' }).expect(200);
+    await relay();
+    const b = await bookingOf(e.id);
+    const vendors = await h.worker.resolve(VendorsWorker);
+    const told = () => to(hostEmail).filter((m) => m.text.includes("can't host")).length;
+    expect(told()).toBe(1);
+    // The same message handled again, as after a run that failed past the send.
+    const messageId = randomUUID();
+    await withMessage(messageId, () => vendors.hostNotice(b.id, 'no'));
+    await withMessage(messageId, () => vendors.hostNotice(b.id, 'no'));
+    expect(told()).toBe(2);
+    // Event changes off: the inbox gets the item, email does not.
+    const prefs = { event_changes: false };
+    await h.prisma.userSettings.upsert({
+      where: { userId: host.id },
+      create: { userId: host.id, notificationPrefs: prefs },
+      update: { notificationPrefs: prefs },
+    });
+    const inbox = () =>
+      h.prisma.notification.count({ where: { userId: host.id, kind: 'venue_booking' } });
+    const before = await inbox();
+    await withMessage(randomUUID(), () => vendors.hostNotice(b.id, 'no'));
+    expect(told()).toBe(2);
+    expect(await inbox()).toBe(before + 1);
   });
 
   // -------------------------------------------------------------------------

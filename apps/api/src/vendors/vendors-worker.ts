@@ -3,13 +3,11 @@ import { t } from '@outpost/i18n';
 import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
 import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
-import { eventEmail, plainEmail } from '../notifications/email-templates.js';
-import { NotificationsService } from '../notifications/notifications.service.js';
-import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
-import { eventHasSensitiveTag, genericEventPush } from '../notifications/push-text.js';
+import { plainEmail } from '../notifications/email-templates.js';
 import type { OutboxMessages, VenueFlagKind, VenueHostNotice } from '../outbox/messages.js';
 import { JOB_EARLY_MS } from '../payments/payment-jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import { Notifier } from '../worker/notifier.js';
 import { goNoGoFor, nudgeAt, stillSendable } from './booking-rules.js';
 import { connectorFor } from './connectors/registry.js';
 import type { BookingRef, VenueNotice } from './connectors/types.js';
@@ -58,9 +56,8 @@ export class VendorsWorker {
     private readonly bookings: VendorBookings,
     private readonly links: VendorLinks,
     private readonly jobs: VendorJobs,
-    private readonly notifications: NotificationsService,
+    private readonly notifier: Notifier,
     @Inject(EMAIL_SENDER) private readonly email: EmailSender,
-    @Inject(PUSH_SENDER) private readonly push: PushSender,
     @Inject(ENV) private readonly env: Env,
     private readonly logger: PinoLogger,
   ) {
@@ -378,43 +375,9 @@ export class VendorsWorker {
     });
   }
 
-  /** The host's inbox item, push and email. Nothing to anyone no longer active. */
-  async hostNotice(bookingId: string, notice: VenueHostNotice) {
-    const b = await this.prisma.vendorBooking.findUnique({
-      where: { id: bookingId },
-      include: { vendor: true, event: { include: { host: true } } },
-    });
-    if (!b || b.event.host.status !== 'active') return;
-    const event = b.event;
-    const vars = { venue: b.vendor.name, title: event.title };
-    const path = `/e/${event.slug}/manage`;
-    await this.notifications.create(this.prisma, event.hostUserId, 'venue_booking', {
-      eventSlug: event.slug,
-      eventTitle: event.title,
-      startsAt: event.startsAt.toISOString(),
-      venueName: b.vendor.name,
-      venueNotice: notice,
-    });
-    await this.push.send(
-      event.hostUserId,
-      (await eventHasSensitiveTag(this.prisma, event.id))
-        ? genericEventPush(path)
-        : { title: t('venueNotice.subject', vars), body: t(`venueNotice.${notice}`, vars), path },
-    );
-    await this.email.send(
-      eventEmail({
-        to: event.host.email,
-        subjectKey: 'venueNotice.subject',
-        bodyKeys: [{ key: `venueNotice.${notice}`, vars }],
-        event: {
-          title: event.title,
-          startsAt: event.startsAt,
-          timezone: event.timezone,
-          url: this.url(path),
-        },
-        settingsUrl: this.url('/you/settings'),
-      }),
-    );
+  /** The host's inbox item, push and email, through the notifier (once per message, settings respected). */
+  hostNotice(bookingId: string, notice: VenueHostNotice) {
+    return this.notifier.venueBooking(bookingId, notice);
   }
 
   /** Staff are told about a flag (OPS_EMAIL, when set). Ids only, never the address. */

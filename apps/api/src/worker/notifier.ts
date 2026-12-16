@@ -11,6 +11,7 @@ import {
   NotificationsService,
   type NotificationKind,
 } from '../notifications/notifications.service.js';
+import type { VenueHostNotice } from '../outbox/messages.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PrivatePlaces } from '../events/private-place.js';
 import { currentMessageId } from './message-context.js';
@@ -619,5 +620,53 @@ export class Notifier {
         settingsUrl: this.url('/admin'),
       }),
     );
+  }
+
+  /**
+   * A venue's answer, or the end of a request, to the event's host (ADR 0049).
+   * Once per message, and email and push follow the host's event-change setting.
+   * Opens the manage page, where the venue section is.
+   */
+  async venueBooking(bookingId: string, notice: VenueHostNotice) {
+    const b = await this.prisma.vendorBooking.findUnique({
+      where: { id: bookingId },
+      include: { vendor: true, event: true },
+    });
+    if (!b) return;
+    const { event } = b;
+    const host = await this.activeRecipient(event.hostUserId);
+    if (!host) return;
+    const vars = { venue: b.vendor.name, title: event.title };
+    const path = `/e/${event.slug}/manage`;
+    await this.once(host.id, 'venue_booking', async () => {
+      await this.notifications.create(this.prisma, host.id, 'venue_booking', {
+        eventSlug: event.slug,
+        eventTitle: event.title,
+        startsAt: event.startsAt.toISOString(),
+        venueName: b.vendor.name,
+        venueNotice: notice,
+      });
+      if (!(await this.wants(host.id, 'event_changes'))) return;
+      await this.push.send(
+        host.id,
+        (await eventHasSensitiveTag(this.prisma, event.id))
+          ? genericEventPush(path)
+          : { title: t('venueNotice.subject', vars), body: t(`venueNotice.${notice}`, vars), path },
+      );
+      await this.email.send(
+        eventEmail({
+          to: host.email,
+          subjectKey: 'venueNotice.subject',
+          bodyKeys: [{ key: `venueNotice.${notice}`, vars }],
+          event: {
+            title: event.title,
+            startsAt: event.startsAt,
+            timezone: event.timezone,
+            url: this.url(path),
+          },
+          settingsUrl: this.url('/you/settings'),
+        }),
+      );
+    });
   }
 }
