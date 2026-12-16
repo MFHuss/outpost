@@ -192,14 +192,17 @@ export function resultShown(done: ActionDone | null, shownId: string | undefined
   return done !== null && done.id !== shownId;
 }
 
-/** Delete (your own) or remove (the host team); nothing for anyone else. */
-export function removeConfirm(r: Pick<Recap, 'mine' | 'canRemove'>): {
+/**
+ * Delete (your own) or remove (the host team); nothing for anyone else. Nothing
+ * on a photo you already deleted: the API still says `canRemove` there.
+ */
+export function removeConfirm(r: Pick<Recap, 'mine' | 'canRemove' | 'removedReason'>): {
   label: MessageKey;
   question: MessageKey;
   yes: MessageKey;
   done: MessageKey;
 } | null {
-  if (!r.canRemove) return null;
+  if (!r.canRemove || r.removedReason === 'uploader') return null;
   return r.mine
     ? {
         label: 'recap.delete',

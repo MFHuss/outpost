@@ -53,8 +53,9 @@ describe('stateLine', () => {
     expect(say(stateLine({ state: 'removed', removedReason: 'moderator' }))).toBe(
       'Outpost removed this photo after a review.',
     );
-    expect(say(stateLine({ state: 'removed', removedReason: 'uploader' }))).toMatch(
-      /^You deleted this photo/,
+    // Not "until they finish a review": the API also says `uploader` when no review waits.
+    expect(say(stateLine({ state: 'removed', removedReason: 'uploader' }))).toBe(
+      'You deleted this photo.',
     );
     expect(stateLine({ state: 'removed', removedReason: null })).toBeNull();
   });
@@ -205,11 +206,18 @@ describe('emptyLine', () => {
 
 describe('removeConfirm', () => {
   it('lets the uploader delete and the host team remove', () => {
-    expect(removeConfirm({ mine: true, canRemove: true })?.question).toBe('recap.deleteConfirm');
-    expect(removeConfirm({ mine: false, canRemove: true })?.question).toBe(
+    const up = { removedReason: null };
+    expect(removeConfirm({ ...up, mine: true, canRemove: true })?.question).toBe(
+      'recap.deleteConfirm',
+    );
+    expect(removeConfirm({ ...up, mine: false, canRemove: true })?.question).toBe(
       'recap.hostRemoveConfirm',
     );
-    expect(removeConfirm({ mine: false, canRemove: false })).toBeNull();
+    expect(removeConfirm({ ...up, mine: false, canRemove: false })).toBeNull();
+  });
+
+  it('offers no Delete on a photo you already deleted, though the API keeps canRemove', () => {
+    expect(removeConfirm({ mine: true, canRemove: true, removedReason: 'uploader' })).toBeNull();
   });
 
   it('never promises a deletion is permanent', () => {
