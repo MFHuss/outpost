@@ -3209,6 +3209,12 @@ export interface components {
                 [key: string]: number;
             } | null;
         };
+        DataExportContentsDto: {
+            /** @description Headings of the file's sections, in order. */
+            sections: string[];
+            /** @description What the file leaves out, in the same sentences the file uses. */
+            notIncluded: string[];
+        };
         DataExportStateDto: {
             available: boolean;
             /**
@@ -3221,6 +3227,7 @@ export interface components {
             /** Format: date-time */
             nextAllowedAt: string | null;
             export: components["schemas"]["DataExportDto"] | null;
+            contents: components["schemas"]["DataExportContentsDto"];
         };
         RequestExportBody: {
             /** @description Include the street addresses of private events you host. */

@@ -23,7 +23,20 @@ export function cookieNames(appUrl: string) {
     nextPath: `${prefix}op_next`,
     /** Last use of the staff console, for its idle timeout (ADR 0054). */
     staffSeen: `${prefix}op_staff_seen`,
+    /**
+     * The last sign-in was refused as "email used with another method" (E013): the welcome
+     * page says so, and the next sign-in asks Cognito for a new login. Cleared by a finished
+     * sign-in, so a cancelled one keeps it, like mobile's logoutOwed.
+     */
+    conflict: `${prefix}op_conflict`,
   };
+}
+
+/** How long the sign-in method conflict is remembered: one more sign-in attempt. */
+const CONFLICT_SECONDS = 10 * 60;
+
+export function conflictCookie(appUrl: string): SessionCookie {
+  return sessionCookie(cookieNames(appUrl).conflict, '1', CONFLICT_SECONDS, appUrl);
 }
 
 /** The sign-in state cookie is only ever sent here. */

@@ -58,7 +58,7 @@ The three environment roots are thin: each calls `modules/environment` and diffe
    - Repository variables: `AWS_PLAN_ROLE_ARN`, `TF_STATE_BUCKET`, `AWS_REGION` (from the dev account's bootstrap outputs; only dev has a plan role). The plan job in `.github/workflows/terraform.yml` stays skipped until `AWS_PLAN_ROLE_ARN` is set.
    - Environments `dev`, `staging`, `prod`, each limited to `main`, with required reviewers on staging and prod, and `AWS_APPLY_ROLE_ARN` set on each.
    - Secret scanning and push protection on ([ADR 0015](../docs/adr/0015-public-repository.md)).
-6. **Apply dev** (desired counts stay 0, so no image is needed yet). See [envs/dev/README.md](envs/dev/README.md).
+6. **Apply dev** (desired counts stay 0, so no image is needed yet). See [envs/dev/README.md](envs/dev/README.md). Set `cognito_domain_prefix` in `TFVARS` for every environment: web and mobile sign-in both go through the Cognito hosted domain, and the web app's `COGNITO_DOMAIN` comes from it. It is not only for Google and Apple.
 7. **Fill in the app secrets** listed in the `app_secret_names` output. `envs/staging` and `envs/prod` declare `EXPO_ACCESS_TOKEN` (push notifications, for the api and the worker) because the API refuses to start there without it (mobile review MOB-9). Terraform creates that secret empty: **put the value in Secrets Manager by hand** (console, or `aws secretsmanager put-secret-value --secret-id outpost/<env>/app/expo-access-token --secret-string <token>`) before the first task starts, or the task will not start. The token comes from the Expo account's access tokens page (exact steps UNVERIFIED against Expo's docs). Other secrets are added to `app_secrets` when their milestone needs them; a task will not start while a secret it references has no value.
    - Optional, `VISITOR_ADDRESS_SECRET` ([ADR 0058](../docs/adr/0058-visitor-address-behind-the-web-server.md)), so the API's limits count each web visitor instead of Vercel's addresses. Three applies of `visitor_address_secret` in `TFVARS`: `created` (Terraform makes the empty secret, no task reads it), then put a random value of at least 32 characters in it (`openssl rand -base64 48`) and the same value in Vercel's `VISITOR_ADDRESS_SECRET`, with `VISITOR_ADDRESS_ENV` set to that environment's name, then `on` (the API reads it). Never `on` before the value is there: a task does not start while a secret it references is empty. **To turn it off, go back to `created`, not `off`:** `off` deletes the secret, and its recovery window (up to 30 days) blocks creating it again. A change to a Vercel variable applies only to a new deployment, so redeploy the web app after setting or changing it. Dev and staging are both Vercel previews and share one Preview variable set unless custom environments are available (UNVERIFIED), so only the environment named in that set can use it from the web. Before turning it on in prod, check on staging that a request with a made-up `x-real-ip` is logged with the real address as `clientIp` (UNVERIFIED that Vercel overwrites it). A wrong secret, environment or clock shows as an `Ignored the x-outpost-visitor header (...)` warning in the API log.
 8. **Push the first image, run migrations and scale up** with the deploy workflow (see [Deploying](#deploying)), or by hand:
@@ -66,10 +66,11 @@ The three environment roots are thin: each calls `modules/environment` and diffe
    - set `image_tag` and apply, then run the command in the `migrate_run_task_command` output;
    - set `api_desired_count = 1`, apply, then check `<api_url>/health`;
    - once an SES identity is verified, replace the `email_from` placeholder with that sender, then set `worker_desired_count = 1` and apply. The worker refuses to start without a real `EMAIL_FROM`, so Terraform refuses a worker count above 0 while `email_from` is unset or still on `example.invalid`.
+   - **Take SES out of the sandbox** in each account and region before real people or venues are emailed: request production access for SES in the console (Account dashboard) and wait for AWS to approve it. A new SES account starts in the sandbox, where it accepts mail only for verified addresses (UNVERIFIED against AWS's docs and the console). Until then the worker can send only to addresses you have verified yourself, so test with your own. Mail to anyone else is rejected, the worker retries it and it ends in the notifications dead-letter queue, which raises the DLQ alarm. The same limit applies to Cognito email codes once `cognito_ses_email` is set. Do this before the first non-test use, because approval is not instant (how long is UNVERIFIED).
 9. **Later, as accounts and domains appear:**
     - domain in Route 53 and an ACM certificate: set `certificate_arn` and `api_domain_name` (the ALB then serves HTTPS and redirects HTTP). Staging and prod will not plan without both;
     - SES identity verified: set `cognito_ses_email` (turns on email one-time codes), `email_from` (app email from the worker; required before the worker runs, see step 8) and `ops_email` (where the worker sends report alerts; it needs `email_from`);
-    - Google OAuth client or Apple developer account: store the secret in Secrets Manager under `outpost/<env>/idp/...` and set `google_identity_provider` / `apple_identity_provider`, plus `cognito_domain_prefix`;
+    - Google OAuth client or Apple developer account: store the secret in Secrets Manager under `outpost/<env>/idp/...` and set `google_identity_provider` / `apple_identity_provider` (these also need `cognito_domain_prefix`, which every environment needs anyway, see step 6);
     - WAF is on by default in staging and prod; `enable_waf = true` turns it on in dev. Its per-IP rate rule blocks above `waf_rate_limit_per_5_minutes` (default 2000) requests per 5 minutes. The web app calls the API from its own server, so many visitors can share a few source addresses (how many Vercel uses is UNVERIFIED): raise the setting if real traffic is blocked. Exempting requests that carry a shared secret from the web server needs a web and API change and is not done yet.
 
 ## Settings to make by hand
@@ -123,7 +124,7 @@ Terraform and the workflows cannot set these. Tick them off when the accounts ex
 4. **Migrations before rollout:** a targeted `terraform apply` updates only the migrate task definition to the new image (`-target=module.outpost.module.migrate.aws_ecs_task_definition.this`), then [`scripts/deploy/run-one-off-task.sh`](../scripts/deploy/run-one-off-task.sh) runs it with `aws ecs run-task`, waits for it to stop, and fails the deploy if the container exit code is not 0. The same script then runs `node dist/seed.js` (reference data only, never `--dev`) as a command override on the same task definition. The seed needs only the database settings, which is all the migrate task definition carries (`DB_HOST`, `DB_PORT`, `DB_NAME` and the injected `DB_USER` / `DB_PASSWORD`). Because the old release is still serving while the migration runs, **migrations must be backwards compatible** (expand first, contract in a later release).
 5. **Rollout:** `terraform plan` then `terraform apply` with `-var image_tag=<sha>` in `infra/envs/<env>`, so the task definitions in state match what runs. It then waits for both services with `aws ecs wait services-stable` and checks that each service's primary deployment runs the new tag (the deployment circuit breaker rolls a failed release back, and a rolled-back service also reports stable). The load balancer checks only liveness (`/health`, [ADR 0055](../docs/adr/0055-shallow-liveness-check-for-the-load-balancer.md)); a release that cannot reach the database still counts as failed here, because every API and worker process runs `SELECT 1` at start-up and exits before it listens when that fails, so its tasks never become healthy.
 6. **Smoke test:** `curl <api_url>/health/ready` (readiness, which needs the database) with retries. Skipped with a warning while `api_desired_count` is 0.
-7. **Web:** the Vercel CLI (`vercel pull`, `vercel build`, `vercel deploy --prebuilt`). `prod` deploys to Vercel's production target with `--prod`; `dev` and `staging` create preview deployments.
+7. **Web:** the Vercel CLI (`vercel pull`, `vercel build`, `vercel deploy --prebuilt`). `prod` deploys to Vercel's production target with `--prod`; `dev` and `staging` create preview deployments and then run `vercel alias set` to point the environment's web host at that preview, because the preview address is different on every deploy and sign-in and emailed links use `APP_URL`. The host comes from the repository variable `WEB_DOMAIN_DEV` or `WEB_DOMAIN_STAGING`; the job fails before building if it is unset.
 
 Task logs stay in CloudWatch (the script prints the log group and stream). Set `PRINT_TASK_LOGS=true` in the step to copy them into the Actions log, which is public for this repository.
 
@@ -141,6 +142,7 @@ Names only; values come from the bootstrap and environment outputs and are never
 | `VERCEL_ORG_ID` | variable | repository | Vercel team (org) ID |
 | `VERCEL_PROJECT_ID` | variable | repository | Vercel project ID of the web app |
 | `VERCEL_TOKEN` | secret | repository | Vercel access token scoped to that team |
+| `WEB_DOMAIN_DEV`, `WEB_DOMAIN_STAGING` | variable | repository | the host of that environment's `app_url`, no scheme (for example `dev.example.com`). Required for the web job in that environment. Not used for prod |
 
 An environment variable overrides a repository variable with the same name, so `TF_STATE_BUCKET` and `AWS_REGION` can start at repository level (they are already there for the plan job in `terraform.yml`) and move to the environments when staging and prod get their own accounts.
 
@@ -164,7 +166,7 @@ An environment variable overrides a repository variable with the same name, so `
 | `API_URL` | the environment's `api_url` output (server side only) |
 | `APP_URL` | the web app's public origin |
 | `AUTH_MODE` | `cognito` |
-| `COGNITO_DOMAIN` | the `cognito_hosted_domain` output (needs `cognito_domain_prefix`) |
+| `COGNITO_DOMAIN` | the `cognito_hosted_domain` output (null without `cognito_domain_prefix`, and the web app then refuses to start) |
 | `COGNITO_CLIENT_ID` | the `cognito_web_client_id` output |
 | `COGNITO_USER_POOL_ID` | the `cognito_user_pool_id` output (the web app refuses `AUTH_MODE=cognito` without it, so every request fails) |
 | `VISITOR_ADDRESS_SECRET` | optional, sensitive: the value in the API's `outpost/<env>/app/visitor-address-secret` secret (step 7 and [ADR 0058](../docs/adr/0058-visitor-address-behind-the-web-server.md)); one per Vercel variable set (Production, Preview) |
@@ -173,14 +175,21 @@ An environment variable overrides a repository variable with the same name, so `
 
 `APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. The mobile app signs in through the same app client, so `cognito_callback_urls` also lists `outpost://auth/callback` and `cognito_logout_urls` lists `outpost://auth/signed-out` (whether Cognito accepts a custom scheme is UNVERIFIED). In dev without a certificate, `api_url` is plain HTTP.
 
+**Domain for dev and staging (hands-on, nothing here has been checked against Vercel: all UNVERIFIED).** A Vercel preview gets a new address on every deploy, so the workflow aliases it to the environment's host.
+1. Own a domain and add the dev and staging hosts (for example `dev.example.com`) to the Vercel project, with the DNS records Vercel asks for.
+2. Set the repository variable `WEB_DOMAIN_DEV` or `WEB_DOMAIN_STAGING` to that host, and make `app_url`, `cors_origins`, `cognito_callback_urls` and `cognito_logout_urls` in `TFVARS` and the Vercel Preview `APP_URL` use the same host.
+3. Deployment Protection: Vercel may put a Vercel sign-in in front of preview deployments by default. Turn it off for the project's previews, or set it so the aliased host is public, or visitors and the Cognito redirect meet a Vercel login instead of the app. Check this in the project's settings.
+4. Dev and staging share one Preview variable set unless custom environments are available. Two aliases on one set means both web apps use the same `APP_URL`, `API_URL` and Cognito values, so until custom environments exist only one of them can be deployed correctly.
+5. Check the first deploy: the step summary shows the alias, and sign-in on that host comes back to it.
+
 ### First deploy of an environment
 
 1. Bootstrap the account and set the GitHub settings above ([First-time setup](#first-time-setup-once-the-aws-account-exists), steps 1 to 5).
 2. Apply the environment once by hand with desired counts 0 (for example [envs/dev/README.md](envs/dev/README.md)). The workflow reads its outputs, so it cannot create an environment from nothing.
 3. Fill in any secrets in `app_secret_names`.
 4. Run the workflow by hand for that environment with desired counts still 0: it pushes the image, runs migrations and the seed, and applies. The smoke test is skipped.
-5. Set `api_desired_count = 1` and `worker_desired_count = 1` in `TFVARS` and run it again. The smoke test now runs.
-6. Create the Vercel project and its variables, set `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` and `VERCEL_TOKEN`, and run it again to deploy the web app.
+5. Request SES production access now if it is not done yet (setup step 8). Set `api_desired_count = 1` and `worker_desired_count = 1` in `TFVARS` and run it again. The smoke test now runs.
+6. Create the Vercel project and its variables, set `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` and `VERCEL_TOKEN` (and `WEB_DOMAIN_DEV` or `WEB_DOMAIN_STAGING` for dev and staging, see the domain steps above), and run it again to deploy the web app.
 7. For dev, set `AUTO_DEPLOY_ENVIRONMENT = dev` so every green `main` deploys.
 
 ### Rolling back

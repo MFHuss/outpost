@@ -9,7 +9,11 @@ export interface CalendarEvent {
   location?: string;
   description?: string;
   url?: string;
-  /** Bump when the event changes, so calendars replace the old copy. */
+  /**
+   * Bump when the event changes, so calendars replace the old copy. A
+   * cancellation is written one higher than the version it was made from, so a
+   * late PUBLISH of that same or an older version never wins over it (E004).
+   */
   sequence?: number;
   cancelled?: boolean;
 }
@@ -55,7 +59,7 @@ export function buildIcs(event: CalendarEvent, now = new Date()): string {
     `METHOD:${event.cancelled ? 'CANCEL' : 'PUBLISH'}`,
     'BEGIN:VEVENT',
     `UID:${event.uid}`,
-    `SEQUENCE:${event.sequence ?? 0}`,
+    `SEQUENCE:${(event.sequence ?? 0) + (event.cancelled ? 1 : 0)}`,
     `DTSTAMP:${utc(now)}`,
     `DTSTART:${utc(event.startsAt)}`,
     `DTEND:${utc(event.endsAt)}`,

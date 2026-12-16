@@ -2,7 +2,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { authorizeUrl, createPkce, type IdentityProvider } from '@/lib/cognito';
 import { env } from '@/lib/env';
 import { isSameOrigin } from '@/lib/same-origin';
-import { nextPathCookie, oauthCookieName, oauthStateCookie, safeNextPath } from '@/lib/session';
+import {
+  cookieNames,
+  nextPathCookie,
+  oauthCookieName,
+  oauthStateCookie,
+  safeNextPath,
+} from '@/lib/session';
 
 const PROVIDERS: Record<string, IdentityProvider> = { google: 'Google', apple: 'SignInWithApple' };
 
@@ -17,7 +23,16 @@ const PROVIDERS: Record<string, IdentityProvider> = { google: 'Google', apple: '
  */
 export function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
-  return start(params.get('next'), params.get('with'), params.get('fresh') === '1', 307);
+  const fresh = params.get('fresh') === '1' || afterConflict(request);
+  return start(params.get('next'), params.get('with'), fresh, 307);
+}
+
+/**
+ * The last sign-in hit the "email used with another method" refusal (E013): ask Cognito for a
+ * new login, so the person can choose the other method even if its /logout did not finish.
+ */
+function afterConflict(request: NextRequest): boolean {
+  return request.cookies.has(cookieNames(env().APP_URL).conflict);
 }
 
 /**
@@ -27,13 +42,14 @@ export function GET(request: NextRequest) {
  * starts a plain sign-in, like the GET, rather than a dead end, but saves no page.
  */
 export async function POST(request: NextRequest) {
-  if (!isSameOrigin(request.headers, env().APP_URL)) return start(null, null, false, 303);
+  const fresh = afterConflict(request);
+  if (!isSameOrigin(request.headers, env().APP_URL)) return start(null, null, fresh, 303);
   const form = await request.formData().catch(() => null);
   const field = (name: string) => {
     const value = form?.get(name);
     return typeof value === 'string' ? value : null;
   };
-  return start(field('next'), field('with'), false, 303);
+  return start(field('next'), field('with'), fresh, 303);
 }
 
 function start(rawNext: string | null, rawWith: string | null, fresh: boolean, status: 303 | 307) {
