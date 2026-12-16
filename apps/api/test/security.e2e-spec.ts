@@ -388,6 +388,8 @@ describe('Security review fixes (e2e)', () => {
       'city_id',
       'home_city_id',
       'venue_id',
+      'vendor_id',
+      'booking_id',
       'community_id',
       'crew_id',
       'consent_id',
