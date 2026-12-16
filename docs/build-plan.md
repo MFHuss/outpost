@@ -144,7 +144,7 @@ Each milestone ends with a published write-up, so the reasoning and the results 
 | M5 | Load test (k6): scripts for Explore, the event page, Home and the join capacity race in [load-tests/](../load-tests/README.md), with a manual `load-test` workflow. Results are recorded there, with the machine that produced them |
 | Connector spike | Case study: constraints, failure modes, reconciliation results |
 | Manual phase | Two or three short customer stories: what the host did before, what broke, what changed |
-| After M3 | Payment write-up with failure-injection tests (duplicate webhook, worker killed mid-capture, expired hold) and the reconciliation report |
+| After M3 | Payment write-up with failure-injection tests (duplicate webhook, worker killed mid-capture, expired hold) and the reconciliation report. **Drafted 2026-12-16:** [write-ups/payments.md](write-ups/payments.md), against the fake provider and stripe-mock only; a reconciliation report from real Stripe data waits for the account |
 
 ## In parallel
 

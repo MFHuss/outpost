@@ -8,6 +8,7 @@ api_desired_count    = 0
 worker_desired_count = 0
 
 # Required here (no localhost defaults outside dev).
+app_url               = "https://example.com"
 cors_origins          = ["https://example.com"]
 cognito_callback_urls = ["https://example.com/auth/callback"]
 cognito_logout_urls   = ["https://example.com/"]
