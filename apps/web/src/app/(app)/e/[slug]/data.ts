@@ -47,6 +47,8 @@ export async function getPaidState(eventId: string) {
     api.GET('/v1/me/payment-methods'),
     cardProvider(api),
   ]);
-  if (!mine || !provider) return null;
+  // Null only when payments are off. Anything else that failed is not "not available yet".
+  if (!provider) return null;
+  if (!mine) return 'unavailable' as const;
   return { mine, cards: cards ?? [], provider };
 }

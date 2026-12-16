@@ -6,7 +6,8 @@ import type { Schemas } from '@outpost/api-client';
 import { errorKey, serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
 import type { JoinChanged, ShownJoin } from '@/lib/paid-state';
-import { sessionRefused } from '@/lib/session-refused';
+import { leaveIfSignedOut } from '@/lib/next-path';
+import { eventReturnPath } from '@/lib/session';
 
 export interface CardResult {
   error?: string;
@@ -96,7 +97,8 @@ export async function commitPaid(
       expectedAmountCents: shown.amountCents,
     },
   });
-  if (sessionRefused(response.status, error)) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
+  // Back to this event afterwards, invite token included, or an invite-only event is a 404.
+  await leaveIfSignedOut(response.status, error, eventReturnPath(ids.slug, ids.invite));
   revalidatePath(`/e/${ids.slug}`);
   const changed = joinChanged(error);
   if (changed) return { changed };

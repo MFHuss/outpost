@@ -1,14 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { authorizeUrl, createPkce, type IdentityProvider } from '@/lib/cognito';
 import { env } from '@/lib/env';
-import {
-  cookieNames,
-  expiredCookie,
-  nextPathCookie,
-  oauthCookieName,
-  oauthStateCookie,
-  safeNextPath,
-} from '@/lib/session';
+import { rejectCrossOrigin } from '@/lib/route-guard';
+import { nextPathCookie, oauthCookieName, oauthStateCookie, safeNextPath } from '@/lib/session';
 
 const PROVIDERS: Record<string, IdentityProvider> = { google: 'Google', apple: 'SignInWithApple' };
 
@@ -16,23 +10,46 @@ const PROVIDERS: Record<string, IdentityProvider> = { google: 'Google', apple: '
  * Screen 1.2 entry point. `?with=google|apple` skips straight to that provider;
  * `?next=/e/...` brings the person back there once they're signed up.
  * `?fresh=1` asks for a new sign-in, for the staff console (ADR 0054).
+ *
+ * No `next` keeps the one already saved: the proxy saves the page someone was sent away from,
+ * and a failed or cancelled sign-in lands on the welcome page, whose buttons carry none.
+ * Signing out on purpose is what forgets it (signedOutCookies).
  */
 export function GET(request: NextRequest) {
+  const params = request.nextUrl.searchParams;
+  return start(params.get('next'), params.get('with'), params.get('fresh') === '1', 307);
+}
+
+/**
+ * The Sign in buttons post the way back in the form body, so a path with an invite token in it
+ * never sits in a URL (request logs, history). From this site only.
+ */
+export async function POST(request: NextRequest) {
+  const refused = rejectCrossOrigin(request);
+  if (refused) return refused;
+  const form = await request.formData().catch(() => null);
+  const field = (name: string) => {
+    const value = form?.get(name);
+    return typeof value === 'string' ? value : null;
+  };
+  return start(field('next'), field('with'), false, 303);
+}
+
+function start(rawNext: string | null, rawWith: string | null, fresh: boolean, status: 303 | 307) {
   const { AUTH_MODE, APP_URL, COGNITO_DOMAIN, COGNITO_CLIENT_ID } = env();
-  const next = safeNextPath(request.nextUrl.searchParams.get('next'));
+  const next = safeNextPath(rawNext);
   const remember = (response: NextResponse) => {
-    // No `next`: forget one left from an earlier sign-in, or it would win over Home.
-    response.cookies.set(
-      next ? nextPathCookie(next, APP_URL) : expiredCookie(cookieNames(APP_URL).nextPath, APP_URL),
-    );
+    if (next) response.cookies.set(nextPathCookie(next, APP_URL));
+    // Other sites learn nothing of the page this started from (an invite link, say).
+    response.headers.set('referrer-policy', 'no-referrer');
     return response;
   };
   if (AUTH_MODE === 'local') {
-    return remember(NextResponse.redirect(new URL('/auth/local', APP_URL)));
+    return remember(NextResponse.redirect(new URL('/auth/local', APP_URL), status));
   }
 
   const { verifier, challenge, state, nonce } = createPkce();
-  const provider = PROVIDERS[request.nextUrl.searchParams.get('with') ?? ''];
+  const provider = PROVIDERS[rawWith ?? ''];
   const response = NextResponse.redirect(
     authorizeUrl({
       domain: COGNITO_DOMAIN!,
@@ -42,8 +59,9 @@ export function GET(request: NextRequest) {
       nonce,
       challenge,
       provider,
-      freshSignIn: request.nextUrl.searchParams.get('fresh') === '1',
+      freshSignIn: fresh,
     }),
+    status,
   );
   const cookieName = oauthCookieName(state, APP_URL)!;
   const saved = JSON.stringify({ state, verifier, nonce });

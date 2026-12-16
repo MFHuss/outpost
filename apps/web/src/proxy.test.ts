@@ -80,6 +80,20 @@ describe('sessions', () => {
     expect(response.headers.get('location')).toBe(`${APP}/`);
   });
 
+  it('remembers where they were going, in the cookie and not the URL', async () => {
+    const response = await proxy(request('/you/settings/payouts?return=1'));
+    expect(response.headers.get('location')).toBe(`${APP}/`);
+    expect(setCookies(response).join('\n')).toMatch(
+      /__Host-op_next=%2Fyou%2Fsettings%2Fpayouts%3Freturn%3D1;[^\n]*HttpOnly/i,
+    );
+  });
+
+  it('does not take a prefetch as somewhere to go back to', async () => {
+    const response = await proxy(request('/you', {}, { 'next-router-prefetch': '1' }));
+    expect(response.status).toBe(303);
+    expect(setCookies(response).join('\n')).not.toMatch(/op_next/);
+  });
+
   it('ignores the old cookie names', async () => {
     const response = await proxy(request('/home', { op_id: fakeJwt(3600) }));
     expect(response.status).toBe(303);
