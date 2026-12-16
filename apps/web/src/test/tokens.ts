@@ -6,8 +6,8 @@ import { idTokenVerifier } from '../lib/id-token';
 const part = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-export function fakeJwt(expiresInSeconds: number): string {
-  return `${part({ alg: 'none' })}.${part({ exp: nowSeconds() + expiresInSeconds })}.sig`;
+export function fakeJwt(expiresInSeconds: number, claims: Record<string, unknown> = {}): string {
+  return `${part({ alg: 'none' })}.${part({ exp: nowSeconds() + expiresInSeconds, ...claims })}.sig`;
 }
 
 export const POOL_ID = 'ca-west-1_TestPool1';

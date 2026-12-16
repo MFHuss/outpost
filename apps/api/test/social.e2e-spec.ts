@@ -25,6 +25,8 @@ const { JobPoller } = await import('../src/worker/jobs-runtime.js');
 
 const DAY = 86_400_000;
 type Auth = Record<string, string>;
+const friendRow = (a: string, b: string) =>
+  a < b ? { userLowId: a, userHighId: b } : { userLowId: b, userHighId: a };
 
 describe('M4 social and safety (e2e)', () => {
   let app: INestApplication;
@@ -209,6 +211,32 @@ describe('M4 social and safety (e2e)', () => {
     expect(home.body.newHere).toBe(false);
   });
 
+  it('two people saving each other at once become friends', async () => {
+    for (let round = 0; round < 4; round++) {
+      const a = await person('Ana');
+      const b = await person('Ben');
+      await Promise.all([
+        request(server()).post(`/v1/people/${b.username}/save`).set(a.auth).send({}).expect(200),
+        request(server()).post(`/v1/people/${a.username}/save`).set(b.auth).send({}).expect(200),
+      ]);
+      expect(await prisma.friendship.count({ where: friendRow(a.id, b.id) })).toBe(1);
+    }
+    // A pair that was missed before the fix heals on the next save.
+    const a = await person('Ana');
+    const b = await person('Ben');
+    await prisma.personSave.createMany({
+      data: [
+        { saverId: a.id, savedId: b.id },
+        { saverId: b.id, savedId: a.id },
+      ],
+    });
+    await request(server())
+      .post(`/v1/people/${b.username}/save`)
+      .set(a.auth)
+      .send({})
+      .expect(200, { saved: true, friends: true });
+  });
+
   it('quiet categories make faith events quiet by default', async () => {
     const amina = await person('Amina');
     const host = await person('Host');
@@ -225,6 +253,41 @@ describe('M4 social and safety (e2e)', () => {
       .expect(200);
     const detail = await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(amina.auth);
     expect(detail.body.attendanceVisibility).toBe('quiet');
+  });
+
+  it('turning on a second quiet category keeps the first one on', async () => {
+    // Both apps send only the switch that changed.
+    const amina = await person('Amina');
+    const host = await person('Host');
+    for (const body of [
+      { quietByTagCategory: { faith: true } },
+      { quietByTagCategory: { identity: true } },
+      { defaultAttendanceVisibility: 'public' },
+    ]) {
+      await request(server()).patch('/v1/me/privacy').set(amina.auth).send(body).expect(200);
+    }
+    const privacy = await request(server()).get('/v1/me/privacy').set(amina.auth).expect(200);
+    expect(privacy.body).toEqual({
+      defaultAttendanceVisibility: 'public',
+      quietByTagCategory: { faith: true, identity: true },
+    });
+    const e = await event(host.auth, { tagIds: [tagIds.muslim] });
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(amina.auth)
+      .send({})
+      .expect(200);
+    const detail = await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(amina.auth);
+    expect(detail.body.attendanceVisibility).toBe('quiet');
+
+    await request(server())
+      .patch('/v1/me/privacy')
+      .set(amina.auth)
+      .send({ quietByTagCategory: { faith: false } })
+      .expect(200, {
+        defaultAttendanceVisibility: 'public',
+        quietByTagCategory: { faith: false, identity: true },
+      });
   });
 
   it('the first reads of the settings row, made together, all succeed', async () => {
@@ -254,6 +317,63 @@ describe('M4 social and safety (e2e)', () => {
     expect(people.body.blocked.map((p: { username: string }) => p.username)).toEqual([b.username]);
     await request(server()).get(`/v1/people/${a.username}`).set(b.auth).expect(404);
     await request(server()).post(`/v1/people/${a.username}/save`).set(b.auth).send({}).expect(404);
+  });
+
+  it("a block ends a free spot at the other's upcoming event, in either direction", async () => {
+    const host = await person('Hana');
+    const guest = await person('Gus');
+    const harasser = await person('Hal');
+    const other = await person('Olu');
+    const e = await event(host.auth);
+    for (const p of [guest, harasser, other]) {
+      await request(server())
+        .post(`/v1/events/${e.id}/participation`)
+        .set(p.auth)
+        .send({})
+        .expect(200);
+    }
+    const before = (await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).committedCount;
+    // The guest blocks the host; the host blocks a guest.
+    await request(server()).post(`/v1/people/${host.username}/block`).set(guest.auth).expect(200);
+    await request(server())
+      .post(`/v1/people/${harasser.username}/block`)
+      .set(host.auth)
+      .expect(200);
+    const rows = await prisma.participation.findMany({ where: { eventId: e.id } });
+    const status = Object.fromEntries(rows.map((r) => [r.userId, r.status]));
+    expect(status).toEqual({
+      [guest.id]: 'cancelled',
+      [harasser.id]: 'cancelled',
+      [other.id]: 'going',
+    });
+    const row = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
+    expect(row.committedCount).toBe(before - 2);
+  });
+
+  it("a friend's profile leaves out plans hosted by someone in a block with the viewer", async () => {
+    const hana = await person('Hana');
+    const ben = await person('Ben');
+    const cleo = await person('Cleo');
+    await befriend(ben, cleo);
+    const e = await event(hana.auth);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(cleo.auth)
+      .send({})
+      .expect(200);
+    const plans = async (viewer: { auth: Auth }) =>
+      (
+        await request(server()).get(`/v1/people/${cleo.username}`).set(viewer.auth).expect(200)
+      ).body.plans.map((p: { id: string }) => p.id);
+    expect(await plans(ben)).toContain(e.id);
+
+    // Either direction hides it.
+    await request(server()).post(`/v1/people/${ben.username}/block`).set(hana.auth).expect(200);
+    expect(await plans(ben)).not.toContain(e.id);
+    await request(server()).delete(`/v1/people/${ben.username}/block`).set(hana.auth).expect(200);
+    await request(server()).post(`/v1/people/${hana.username}/block`).set(ben.auth).expect(200);
+    expect(await plans(ben)).not.toContain(e.id);
+    expect(await plans(cleo)).toContain(e.id);
   });
 
   it('lets friends invite friends, records who invited whom, and caps the day', async () => {
@@ -399,6 +519,99 @@ describe('M4 social and safety (e2e)', () => {
       .expect(403);
   });
 
+  it('community pages: quiet regulars, blocked authors, and a co-host saving an edit', async () => {
+    const owner = await person('Owner');
+    const cohost = await person('Cohost');
+    const yusuf = await person('Yusuf');
+    const ria = await person('Ria');
+    const pat = await person('Pat');
+    const cover = uuidv7();
+    await prisma.media.create({
+      data: {
+        id: cover,
+        ownerId: owner.id,
+        purpose: 'community_cover',
+        mime: 'image/jpeg',
+        byteSize: 1000,
+        s3Key: `uploads/${cover}`,
+        moderationStatus: 'approved',
+      },
+    });
+    const { body: c } = await request(server())
+      .post('/v1/communities')
+      .set(owner.auth)
+      .send({
+        name: 'Inglewood Faith and Food',
+        description: 'Shared meals after Friday prayers.',
+        tagIds: [tagIds.muslim],
+        joinPolicy: 'open',
+        memberListVisibility: 'public',
+        coverMediaId: cover,
+      })
+      .expect(201);
+    for (const p of [cohost, yusuf, ria, pat]) {
+      await request(server())
+        .post(`/v1/communities/${c.slug}/membership`)
+        .set(p.auth)
+        .send({})
+        .expect(200);
+    }
+    await request(server())
+      .patch(`/v1/communities/${c.slug}/members/${cohost.username}`)
+      .set(owner.auth)
+      .send({ role: 'host' })
+      .expect(200);
+
+    // A co-host can save an edit that keeps the owner's cover.
+    await request(server())
+      .patch(`/v1/communities/${c.slug}`)
+      .set(cohost.auth)
+      .send({ description: 'Shared meals after Friday prayers, all welcome.', coverMediaId: cover })
+      .expect(200);
+
+    // Three attended events: Yusuf went quietly each time, so he is never named.
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const e = await event(owner.auth, { communityId: c.id, title: `Friday supper ${i}` });
+      ids.push(e.id);
+      for (const p of [yusuf, ria]) {
+        await request(server())
+          .post(`/v1/events/${e.id}/participation`)
+          .set(p.auth)
+          .send({})
+          .expect(200);
+      }
+    }
+    await prisma.participation.updateMany({
+      where: { eventId: { in: ids }, userId: { in: [yusuf.id, ria.id] } },
+      data: { status: 'attended' },
+    });
+    await prisma.participation.updateMany({
+      where: { eventId: { in: ids }, userId: yusuf.id },
+      data: { attendanceVisibility: 'quiet' },
+    });
+    const anon = await request(server()).get(`/v1/communities/${c.slug}`).expect(200);
+    const regulars = anon.body.regulars.map((p: { username: string }) => p.username);
+    expect(regulars).toContain(ria.username);
+    expect(regulars).not.toContain(yusuf.username);
+
+    // A block hides the author's posts on the community page and on Home.
+    await request(server())
+      .post(`/v1/communities/${c.slug}/announcements`)
+      .set(cohost.auth)
+      .send({ body: 'Supper moves to the Inglewood hall this week.' })
+      .expect(201);
+    const announced = async (viewer: { auth: Auth }) => [
+      ...(await request(server()).get(`/v1/communities/${c.slug}`).set(viewer.auth)).body
+        .announcements,
+      ...(await request(server()).get('/v1/home').set(viewer.auth)).body.announcements,
+    ];
+    expect(await announced(pat)).toHaveLength(2);
+    await request(server()).post(`/v1/people/${cohost.username}/block`).set(pat.auth).expect(200);
+    expect(await announced(pat)).toEqual([]);
+    expect(await announced(ria)).toHaveLength(2);
+  });
+
   it('handles request-only communities', async () => {
     const owner = await person('Owner');
     const asker = await person('Asker');
@@ -504,6 +717,84 @@ describe('M4 social and safety (e2e)', () => {
       .set(a.auth)
       .send({ wouldGoAgain: true })
       .expect(200);
+  });
+
+  it('saving someone as met says nothing about who is going, or who went quietly', async () => {
+    const host = await person('Host');
+    const a = await person('Ari');
+    const quiet = await person('Quinn');
+    const loud = await person('Lou');
+    const absent = await person('Abe');
+    const e = await event(host.auth);
+    for (const p of [a, quiet, loud]) {
+      await request(server())
+        .post(`/v1/events/${e.id}/participation`)
+        .set(p.auth)
+        .send({})
+        .expect(200);
+    }
+    await request(server())
+      .patch(`/v1/events/${e.id}/participation`)
+      .set(quiet.auth)
+      .send({ attendanceVisibility: 'quiet' })
+      .expect(200);
+    const save = (from: { auth: Auth }, to: { username: string }) =>
+      request(server())
+        .post(`/v1/people/${to.username}/save`)
+        .set(from.auth)
+        .send({ metAtEventId: e.id });
+
+    // Before the end, going or not gets the same answer.
+    for (const to of [loud, quiet, absent]) {
+      expect((await save(a, to)).body).toMatchObject({ code: 'not_at_same_event' });
+    }
+    await prisma.event.update({
+      where: { id: e.id },
+      data: {
+        endsAt: new Date(Date.now() - 60_000),
+        startsAt: new Date(Date.now() - 3 * 3600_000),
+      },
+    });
+    // After it, someone who went quietly is "not there" to other guests, as on the list.
+    expect((await save(a, quiet)).body).toMatchObject({ code: 'not_at_same_event' });
+    expect((await save(a, absent)).body).toMatchObject({ code: 'not_at_same_event' });
+    await save(a, loud).expect(200);
+    // The host saw everyone at the door.
+    await save(host, quiet).expect(200);
+  });
+
+  it('a called-off event lists nobody to its guests and takes no feedback', async () => {
+    const host = await person('Host');
+    const a = await person('Ari');
+    const b = await person('Bo');
+    const e = await event(host.auth);
+    for (const p of [a, b]) {
+      await request(server())
+        .post(`/v1/events/${e.id}/participation`)
+        .set(p.auth)
+        .send({})
+        .expect(200);
+    }
+    await request(server()).post(`/v1/events/${e.id}/cancel`).set(host.auth).send({}).expect(200);
+    await prisma.event.update({
+      where: { id: e.id },
+      data: {
+        endsAt: new Date(Date.now() - 60_000),
+        startsAt: new Date(Date.now() - 3 * 3600_000),
+      },
+    });
+    const people = await request(server()).get(`/v1/events/${e.id}/people`).set(a.auth).expect(200);
+    expect(people.body).toMatchObject({ ended: false, people: [] });
+    await request(server())
+      .post(`/v1/people/${b.username}/save`)
+      .set(a.auth)
+      .send({ metAtEventId: e.id })
+      .expect(400);
+    await request(server())
+      .put(`/v1/events/${e.id}/feedback`)
+      .set(a.auth)
+      .send({ wouldGoAgain: true })
+      .expect(409);
   });
 
   it('files reports, puts hate and safety first, and lets a moderator act', async () => {

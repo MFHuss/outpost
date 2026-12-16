@@ -29,6 +29,12 @@ export function authorizeUrl(opts: {
   nonce: string;
   challenge: string;
   provider?: IdentityProvider;
+  /**
+   * Ask for a new sign-in even when Cognito still has a session cookie, so the
+   * new token's `auth_time` is now (ADR 0054). Cognito's support for OIDC
+   * `prompt=login` on managed login is UNVERIFIED.
+   */
+  freshSignIn?: boolean;
 }): string {
   const url = new URL('/oauth2/authorize', opts.domain);
   url.search = new URLSearchParams({
@@ -41,6 +47,7 @@ export function authorizeUrl(opts: {
     code_challenge: opts.challenge,
     code_challenge_method: 'S256',
     ...(opts.provider && { identity_provider: opts.provider }),
+    ...(opts.freshSignIn && { prompt: 'login' }),
   }).toString();
   return url.toString();
 }
