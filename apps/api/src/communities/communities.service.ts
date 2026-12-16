@@ -575,7 +575,7 @@ export class CommunitiesService {
       throw new NotFoundException({ code: 'not_a_member' });
     }
     // A host can still let in someone they declined (D006); a decline needs a request.
-    if (!(m.status === 'pending' || (approve && m.status === 'declined'))) {
+    if (!open || (!approve && m.status === 'declined')) {
       throw new ConflictException({ code: 'request_already_decided' });
     }
     await this.prisma.$transaction(async (tx) => {
