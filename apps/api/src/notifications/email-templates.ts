@@ -95,3 +95,70 @@ ${opts.paragraphs.map((p) => `<p style="font-size:16px;line-height:1.5;margin:0 
 </div></body></html>`;
   return { to: opts.to, subject: opts.subject, text, html };
 }
+
+/**
+ * The facts a breach notice states. Every one comes from the breach record for
+ * the incident; the template supplies none of its own, and refuses a blank.
+ */
+export interface BreachNoticeFacts {
+  to: string;
+  /** The first name the person goes by. */
+  name: string;
+  /** When the breach was found, written out (for example "December 3, 2026"). */
+  discoveredOn: string;
+  /** What happened, in one or two plain sentences. */
+  whatHappened: string;
+  /** What information about this person was affected. */
+  informationAffected: string;
+  /** The date or period it covers. */
+  period: string;
+  /** What Outpost has done: containment and fixes. */
+  actionsTaken: string;
+  /** Specific steps the person can take. */
+  stepsForYou: string;
+  /** The privacy contact address (SOC-ORG-08). */
+  privacyContact: string;
+  /** The Privacy Officer who signs it. */
+  signedBy: string;
+  /**
+   * Only true once the reports to both commissioners have actually been made:
+   * the notice then says so. Never assumed.
+   */
+  reportedToCommissioners: boolean;
+}
+
+/**
+ * The notice to people affected by a breach (SOC-APP-19), worded as in
+ * docs/compliance/runbooks/breach-notification.md#notice-to-affected-people.
+ * Nothing sends it: it is prepared for the breach runbook, and the wording is
+ * awaiting a privacy lawyer's review with the runbook (OQ-12).
+ */
+export function breachNoticeEmail(facts: BreachNoticeFacts): Email {
+  const blank = (Object.keys(facts) as (keyof BreachNoticeFacts)[]).filter(
+    (k) => typeof facts[k] === 'string' && !(facts[k] as string).trim(),
+  );
+  if (blank.length) throw new Error(`Breach notice is missing: ${blank.join(', ')}`);
+  const sentence = (s: string) => s.trim().replace(/\.$/, '');
+  const paragraphs = [
+    t('email.breachNotice.greeting', { name: facts.name.trim() }),
+    t('email.breachNotice.found', {
+      date: facts.discoveredOn.trim(),
+      what: sentence(facts.whatHappened),
+      information: facts.informationAffected.trim(),
+      period: facts.period.trim(),
+    }),
+    t('email.breachNotice.done', { actions: facts.actionsTaken.trim() }),
+    t('email.breachNotice.youCanDo', { steps: facts.stepsForYou.trim() }),
+    ...(facts.reportedToCommissioners ? [t('email.breachNotice.reported')] : []),
+    t('email.breachNotice.sorry', { contact: facts.privacyContact.trim() }),
+    t('email.breachNotice.signOff', { name: facts.signedBy.trim() }),
+  ];
+  const subject = t('email.breachNotice.subject');
+  const text = paragraphs.join('\n\n');
+  const html = `<!doctype html><html><body style="margin:0;background:#FFF8F4;font-family:Helvetica,Arial,sans-serif;color:#2D1608">
+<div style="max-width:520px;margin:0 auto;padding:32px 20px">
+<p style="font-weight:700;font-size:18px;margin:0 0 24px">Outpost</p>
+${paragraphs.map((p) => `<p style="font-size:16px;line-height:1.5;margin:0 0 12px">${escapeHtml(p)}</p>`).join('\n')}
+</div></body></html>`;
+  return { to: facts.to, subject, text, html };
+}

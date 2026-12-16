@@ -18,6 +18,8 @@ const schema = z
       .regex(/^[\w-]+_[0-9a-zA-Z]+$/)
       .optional(),
     API_TOKEN_USE: z.enum(['id', 'access']).default('id'),
+    // Shown on the privacy page and in settings only when set (SOC-APP-19).
+    PRIVACY_CONTACT_EMAIL: z.email().optional(),
   })
   .refine(
     (e) =>
@@ -48,5 +50,6 @@ export function parseEnv(source: Record<string, string | undefined>): WebEnv {
     COGNITO_CLIENT_ID: source.COGNITO_CLIENT_ID || undefined,
     COGNITO_USER_POOL_ID: source.COGNITO_USER_POOL_ID || undefined,
     API_TOKEN_USE: source.API_TOKEN_USE || undefined,
+    PRIVACY_CONTACT_EMAIL: source.PRIVACY_CONTACT_EMAIL?.trim() || undefined,
   });
 }

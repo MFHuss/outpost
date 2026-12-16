@@ -42,7 +42,12 @@ describe('session cookies', () => {
 
   it('expires cookies in a way the browser accepts for __Host- names', () => {
     const cleared = expiredSessionCookies(HTTPS);
-    expect(cleared.map((c) => c.name)).toEqual(['__Host-op_id', '__Host-op_at', '__Host-op_rt']);
+    expect(cleared.map((c) => c.name)).toEqual([
+      '__Host-op_id',
+      '__Host-op_at',
+      '__Host-op_rt',
+      '__Host-op_staff_seen',
+    ]);
     for (const c of cleared) {
       expect(c).toMatchObject({ value: '', maxAge: 0, secure: true, path: '/' });
     }
@@ -116,6 +121,23 @@ describe('Cognito OAuth', () => {
       code_challenge: a.challenge,
       identity_provider: 'Google',
     });
+    expect(url.searchParams.has('prompt')).toBe(false);
+  });
+
+  it('asks for a new sign-in when the staff console needs one (ADR 0054)', () => {
+    const a = createPkce();
+    const url = new URL(
+      authorizeUrl({
+        domain: 'https://auth.example.com',
+        clientId: 'client123',
+        redirectUri: 'https://app.example.com/auth/callback',
+        state: a.state,
+        nonce: a.nonce,
+        challenge: a.challenge,
+        freshSignIn: true,
+      }),
+    );
+    expect(url.searchParams.get('prompt')).toBe('login');
   });
 
   it('builds the logout URL', () => {
