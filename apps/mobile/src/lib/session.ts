@@ -110,7 +110,28 @@ export async function saveSession(session: Session): Promise<void> {
   emit('signedIn');
 }
 
-export async function clearSession(): Promise<void> {
+// Set when a Cognito session ended without the managed login's /logout page having been
+// opened. That page holds a cookie in the phone's browser; until /logout has really opened,
+// the next person to tap Sign in would be signed straight into the last person's account.
+// Kept in the keystore so it survives an app restart.
+const LOGOUT_OWED_KEY = 'outpost.logoutOwed';
+
+/** True when the managed login's /logout page is still to be opened before the next sign-in. */
+export async function logoutOwed(): Promise<boolean> {
+  return !!(await readSecure(LOGOUT_OWED_KEY).catch(() => null));
+}
+
+export async function logoutDone(): Promise<void> {
+  await deleteSecure(LOGOUT_OWED_KEY).catch(() => {});
+}
+
+/**
+ * Ends the session. A Cognito session leaves a logout owed unless the caller has just
+ * opened /logout (`loggedOut`); local-mode sessions have no managed login.
+ */
+export async function clearSession(options: { loggedOut?: boolean } = {}): Promise<void> {
+  const owe =
+    !options.loggedOut && current !== null && !current.localEmail && !!config.cognito.domain;
   current = null;
   refreshing = null;
   epoch += 1;
@@ -122,6 +143,8 @@ export async function clearSession(): Promise<void> {
     }
   });
   await Promise.all(Object.values(KEYS).map((k) => deleteSecure(k))).catch(() => {});
+  if (owe) await writeSecure(LOGOUT_OWED_KEY, '1').catch(() => {});
+  else if (options.loggedOut) await logoutDone();
   emit('signedOut');
 }
 
@@ -169,9 +192,14 @@ async function refresh(session: Session): Promise<string | undefined> {
         { clientId: config.cognito.clientId, refreshToken: session.refreshToken },
         cognitoDiscovery(config.cognito.domain),
       );
-      // An answer without an ID token cannot renew anything: treat it as a refusal, so an
-      // expired session ends rather than showing the retry screen for good.
-      if (!tokens.idToken) throw new RefreshRefused('Refresh returned no ID token');
+      // expo-auth-session never checks the HTTP status, so a 5xx or 429 with a JSON body
+      // and no `error` key arrives here as a token answer. Only an answer that looks like
+      // a real one (an access token but no ID token) is a refusal, so an expired session
+      // ends rather than showing the retry screen for good; anything else may be a blip.
+      if (!tokens.idToken) {
+        if (tokens.accessToken) throw new RefreshRefused('Refresh returned no ID token');
+        throw new Error('Refresh answer was not a token answer');
+      }
       // Cognito returns a new refresh token only when rotation is on.
       await saveSession({
         ...session,

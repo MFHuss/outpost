@@ -16,9 +16,11 @@ class TokenError extends Error {
     super(code);
   }
 }
-const refreshAsync = vi.fn(async (): Promise<{ idToken?: string; refreshToken?: string }> => {
-  throw new TokenError('invalid_grant');
-});
+const refreshAsync = vi.fn(
+  async (): Promise<{ idToken?: string; accessToken?: string; refreshToken?: string }> => {
+    throw new TokenError('invalid_grant');
+  },
+);
 vi.mock('expo-auth-session', () => ({ refreshAsync, TokenError }));
 vi.mock('./config', () => ({
   config: {
@@ -32,6 +34,7 @@ const {
   currentSession,
   getValidToken,
   justSignedIn,
+  logoutOwed,
   onSessionCleared,
   RefreshUnavailable,
   restoreSession,
@@ -55,13 +58,14 @@ describe('session cleared listeners', () => {
 
   it('runs on clearSession and wipes the stored tokens', async () => {
     await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
-    expect(store.size).toBeGreaterThan(0);
+    expect(store.get('outpost.idToken')).toBeTruthy();
     const cleared = vi.fn();
     const off = onSessionCleared(cleared);
     await clearSession();
     off();
     expect(cleared).toHaveBeenCalledTimes(1);
-    expect(store.size).toBe(0);
+    expect(store.has('outpost.idToken')).toBe(false);
+    expect(store.has('outpost.refreshToken')).toBe(false);
     expect(currentSession()).toBeNull();
   });
 
@@ -142,7 +146,8 @@ describe('restoreSession', () => {
     expect(store.get('outpost.refreshToken')).toBe('r');
     await expect(getValidToken()).resolves.toBeUndefined();
     expect(currentSession()).toBeNull();
-    expect(store.size).toBe(0);
+    expect(store.has('outpost.idToken')).toBe(false);
+    expect(store.has('outpost.refreshToken')).toBe(false);
   });
 
   it('is signed out when nothing is stored', async () => {
@@ -158,11 +163,18 @@ describe('refresh answers and session marks', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
-  it('ends an expired session when the refresh answer has no ID token, instead of retrying for good', async () => {
+  it('ends an expired session when the answer is a token answer with no ID token, instead of retrying for good', async () => {
     await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
-    refreshAsync.mockResolvedValueOnce({});
+    refreshAsync.mockResolvedValueOnce({ accessToken: 'a' });
     await expect(getValidToken()).resolves.toBeUndefined();
     expect(currentSession()).toBeNull();
+  });
+
+  it('keeps the session when an expired token gets an answer that is no token answer (a 5xx or 429 body)', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
+    refreshAsync.mockResolvedValueOnce({});
+    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    expect(currentSession()).not.toBeNull();
   });
 
   it('tells work that began under a session once that session has ended', async () => {
@@ -175,5 +187,34 @@ describe('refresh answers and session marks', () => {
     await clearSession();
     await saveSession({ idToken: jwt(3600), refreshToken: 'x', localEmail: null });
     expect(sessionStillCurrent(mark)).toBe(false);
+  });
+});
+
+describe('logout owed to the managed login', () => {
+  beforeEach(async () => {
+    store.clear();
+    await clearSession({ loggedOut: true });
+  });
+
+  it('is owed after a Cognito session ends any way but a completed /logout, and survives a restart', async () => {
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    await clearSession();
+    expect(await logoutOwed()).toBe(true);
+    expect(store.get('outpost.logoutOwed')).toBe('1');
+  });
+
+  it('is cleared once /logout really opened', async () => {
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    await clearSession();
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    await clearSession({ loggedOut: true });
+    expect(await logoutOwed()).toBe(false);
+  });
+
+  it('is not owed for a local-mode session, or when nobody was signed in', async () => {
+    await saveSession({ idToken: jwt(3600), refreshToken: null, localEmail: 'a@b.c' });
+    await clearSession();
+    await clearSession();
+    expect(await logoutOwed()).toBe(false);
   });
 });

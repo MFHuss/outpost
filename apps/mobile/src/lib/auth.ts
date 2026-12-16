@@ -23,7 +23,14 @@ import {
   type Revocation,
 } from './oidc';
 import { unregisterThisDevice } from './push';
-import { clearSession, currentSession, fetchLocalToken, saveSession } from './session';
+import {
+  clearSession,
+  currentSession,
+  fetchLocalToken,
+  logoutDone,
+  logoutOwed,
+  saveSession,
+} from './session';
 
 export type SignInResult = { ok: true } | { ok: false; reason: 'cancelled' | 'failed' };
 
@@ -50,6 +57,12 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
   if (!domain || !clientId) {
     logWarning('EXPO_PUBLIC_COGNITO_DOMAIN and EXPO_PUBLIC_COGNITO_CLIENT_ID must be set');
     return { ok: false, reason: 'failed' };
+  }
+  // The last person's managed-login cookie must be gone first, or this sign-in would land
+  // in their account. If /logout cannot be opened now, sign-in waits (cancelled).
+  if (await logoutOwed()) {
+    if (!(await openLogout(domain, clientId))) return { ok: false, reason: 'cancelled' };
+    await logoutDone();
   }
   const discovery = cognitoDiscovery(domain);
   const redirectUri = cognitoRedirectUri();
@@ -101,6 +114,19 @@ export async function signInCognito(provider?: IdentityProvider): Promise<SignIn
   }
 }
 
+/**
+ * Opens the managed login's /logout page so its cookie is dropped. True only when the
+ * browser returned through the sign-out redirect, which is the page really having opened.
+ * That `success` is what Android's Custom Tabs return for it is UNVERIFIED.
+ */
+export async function openLogout(domain: string, clientId: string): Promise<boolean> {
+  const result = await WebBrowser.openAuthSessionAsync(
+    logoutUrl(domain, clientId),
+    SIGN_OUT_URI,
+  ).catch(() => null);
+  return result?.type === 'success';
+}
+
 /** Screen 9.8. Stops this phone's pushes, revokes the refresh token, clears local state. */
 export async function signOut(
   queryClient: QueryClient,
@@ -112,15 +138,15 @@ export async function signOut(
   const revoke = options.revoke !== undefined ? options.revoke : sessionRevocation();
   // A refused unregister (a suspended account) must never stop the sign-out.
   if (!options.skipPush) await unregisterThisDevice().catch(() => {});
+  let loggedOut = false;
   if (revoke) {
     await revokeRefreshToken(revoke);
-    // End the managed login's browser session too, or the next sign-in skips the login page.
-    await WebBrowser.openAuthSessionAsync(
-      logoutUrl(revoke.domain, revoke.clientId),
-      SIGN_OUT_URI,
-    ).catch(() => {});
+    // End the managed login's browser session too, or the next sign-in skips the login
+    // page. If the page did not really open (cancelled, failed, offline), the logout stays
+    // owed and is retried before the next sign-in.
+    loggedOut = await openLogout(revoke.domain, revoke.clientId);
   }
-  await clearSession();
+  await clearSession({ loggedOut });
   queryClient.clear();
 }
 

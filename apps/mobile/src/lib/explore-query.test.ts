@@ -61,16 +61,19 @@ describe('explore filters', () => {
 });
 
 describe('nowOnResume', () => {
-  const start = new Date('2026-12-15T05:00:00Z');
-  const nextMorning = new Date('2026-12-16T14:00:00Z');
-  const today = { ...NO_FILTERS, when: 'today' as const };
+  // Calgary is on UTC-6 (ADR 0035): 05:00Z on the 16th is 23:00 on the 15th.
+  const evening = new Date('2026-12-16T05:00:00Z');
 
-  it('moves a date range on after the app was away, so "Today" is today again', () => {
-    expect(nowOnResume(today, start, nextMorning)).toBe(nextMorning);
+  it('moves on once the local day has changed, so "Today" is today again', () => {
+    const morning = new Date('2026-12-16T14:00:00Z');
+    expect(nowOnResume(evening, morning)).toBe(morning);
+    const justAfterMidnight = new Date('2026-12-16T06:01:00Z');
+    expect(nowOnResume(new Date('2026-12-16T05:59:00Z'), justAfterMidnight)).toBe(
+      justAfterMidnight,
+    );
   });
 
-  it('keeps the same moment when the query would not change, so Show more stays put', () => {
-    expect(nowOnResume(NO_FILTERS, start, nextMorning)).toBe(start);
-    expect(nowOnResume(today, start, new Date(start.getTime() + 1_000))).toBe(start);
+  it('keeps the same moment within the local day, however long the app was away', () => {
+    expect(nowOnResume(evening, new Date('2026-12-16T05:59:00Z'))).toBe(evening);
   });
 });

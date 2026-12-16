@@ -70,9 +70,11 @@ export function sameExploreQuery(f: ExploreFilters, a: Date, b: Date): boolean {
 
 /**
  * The moment the date range starts from when the app comes back to the foreground: the
- * current time if that makes a different query (a new day or minute under "Today"),
- * otherwise the same `now`, so loaded pages and "Show more" are kept.
+ * current time once the local day (in the city's time zone) has changed, so "Today" is
+ * today again; otherwise the same `now`, so the pages loaded with "Show more" are kept.
  */
-export function nowOnResume(f: ExploreFilters, now: Date, current = new Date()): Date {
-  return sameExploreQuery(f, now, current) ? now : current;
+export function nowOnResume(now: Date, current = new Date(), tz = CITY_TIME_ZONE): Date {
+  return startOfLocalDay(now, tz).getTime() === startOfLocalDay(current, tz).getTime()
+    ? now
+    : current;
 }

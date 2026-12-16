@@ -47,8 +47,38 @@ export async function permissionState(): Promise<PermissionState> {
   return status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
 }
 
-/** Gets the Expo push token and sends it to the API. Assumes permission is granted. */
+// Registrations under way, and the session that is being signed out. While that session is
+// the current one, no new registration starts (see unregisterThisDevice).
+const running = new Set<Promise<unknown>>();
+let stoppedFor: number | null = null;
+
+/** Gets the Expo push token and sends it to the API, unless a sign-out has begun. */
 async function register(): Promise<PushSetup> {
+  if (stoppedFor !== null && sessionMark() === stoppedFor) {
+    return { status: 'skipped', reason: 'Signing out.' };
+  }
+  const attempt = doRegister();
+  running.add(attempt);
+  try {
+    return await attempt;
+  } finally {
+    running.delete(attempt);
+  }
+}
+
+/** Waits for registrations under way, but never longer than `limitMs`. */
+async function settleRegistrations(limitMs: number): Promise<void> {
+  if (running.size === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limitMs);
+  });
+  await Promise.race([Promise.allSettled([...running]), limit]);
+  clearTimeout(timer);
+}
+
+/** Gets the Expo push token and sends it to the API. Assumes permission is granted. */
+async function doRegister(): Promise<PushSetup> {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') {
     return { status: 'skipped', reason: 'Push is only set up for iOS and Android.' };
   }
@@ -120,7 +150,12 @@ export async function registerIfNotYet(): Promise<void> {
  * the caller carries on with the Cognito revoke and the local clear. The notifier sends
  * nothing to a non-active user, which covers the API side.
  */
-export async function unregisterThisDevice(): Promise<PushTokenResult> {
+export async function unregisterThisDevice(settleMs = 3000): Promise<PushTokenResult> {
+  // No new registration starts for this session from here on, and one already under way
+  // gets a short time to land first, so it cannot arrive after the unregister. Offline,
+  // the limit keeps it from holding the sign-out up.
+  stoppedFor = sessionMark();
+  await settleRegistrations(settleMs);
   const token = await readSecure(TOKEN_KEY).catch(() => null);
   if (!token) return 'ok';
   const result = await unregisterWithRetry(() => unregisterPushToken(token), {
@@ -128,6 +163,8 @@ export async function unregisterThisDevice(): Promise<PushTokenResult> {
     delayMs: 500,
   });
   if (tokenRemoved(result)) await deleteSecure(TOKEN_KEY).catch(() => {});
+  // A failed unregister stops the sign-out (a retry is offered), so registering resumes.
+  if (result === 'failed') stoppedFor = null;
   return result;
 }
 

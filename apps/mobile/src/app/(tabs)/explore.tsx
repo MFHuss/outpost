@@ -71,10 +71,10 @@ export default function Explore() {
   // day under "Today"); otherwise the same moment stays, so "Show more" keeps its pages.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setNow((prev) => nowOnResume(filters, prev));
+      if (state === 'active') setNow((prev) => nowOnResume(prev));
     });
     return () => sub.remove();
-  }, [filters]);
+  }, []);
 
   const page = useExplore(filters, now);
   function refresh() {
