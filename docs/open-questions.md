@@ -136,7 +136,7 @@ Built while Fahad is travelling, so each open item below was built on the propos
 - [ ] **Defaults taken while fixing the charge side (2026-12-16),** each described in [payments.md](architecture/payments.md#key-rules):
   - an on-session payment with no answer is tried for 15 minutes, then the spot goes back;
   - leaving a confirmed event is free while the payment has failed or waits for 3-D Secure; it stays refused while a charge or capture is in flight;
-  - when a capture fails after the event is over, the person is not told, only the host. They are not counted as having gone (OQ-21, decided 2026-12-16).
+  - when a capture fails after the event is over, the host and the person are both told (the person was not told at first; changed by the payment messages work, 2026-12-16). They are not counted as having gone (OQ-21, decided 2026-12-16).
 - [ ] **Defaults taken while fixing refunds, payouts and the waitlist (2026-12-16),** each described in [payments.md](architecture/payments.md):
   - the host can't change the minimum once anyone has joined a paid event. The alternative is to allow lowering or raising it and ask everyone to agree again;
   - someone who is suspended gives up their paid spots as if they had left, so after go/no-go the refund policy decides what they get back. The alternative is a full refund;
@@ -147,13 +147,15 @@ Built while Fahad is travelling, so each open item below was built on the propos
   - a failed refund settled by the host is owed back to them in full, Outpost's fee included, with their next payout. A host with no later paid event needs a transfer by hand;
   - the attendee gets no notice when staff settle their refund outside the app.
 - [ ] **Payments follow-ups still to build (2026-12-16):**
-  - a refund that comes back leaves the guest with a "Refunded" email and no line in their panel;
-  - a decline found by a retry tells nobody once the person has left the page;
-  - the inbox line for a late charge says the event "is happening" after it ended;
-  - an expired waitlist offer says the spot went to the next person even when nobody was waiting;
-  - a retried money notice repeats its inbox row, push and email;
-  - rejoining a paid event does not apply the "go quietly" choice (needs `stricterVisibility` from #69);
-  - no alarm watches `payment_refund_returned` or `payout_withheld_for_refunds`.
+  - (built 2026-12-16, payment messages) a refund that fails or comes back now sends "Your refund didn't go through" (inbox kind `payment_refund_returned`), with no date; the guest's payment panel line is unchanged;
+  - (built) a decline found by a retry tells the person: "fix your card" if a window is left, otherwise "your spot was released";
+  - (built) a late charge uses the inbox kind `payment_charged`; a payment that never went through by the end of the event tells the guest as well as the host (`not_charged_after`). This replaces the default above that only the host is told. A payment given up because the provider had no record of it is asked about again a day later; meanwhile notices go out at once, saying "we're still checking whether your payment went through" instead of anything about money, the payment panel says the same, and one answer follows when the check ends ([payments.md](architecture/payments.md#key-rules), "A payment being checked"). Default: the answer is its own notice ("You weren't charged" or "Your payment is being refunded"), sent only to someone an earlier notice left asking;
+  - (built) an offer that runs out with nobody else offered the spot says only that the offer ran out;
+  - (built) payment notices use the notifier's delivery keys, so a retry repeats no inbox row, push or email;
+  - (built) rejoining a paid event, or its waitlist, writes the stricter attendance visibility;
+  - (built) alarms on `payment_refund_returned`, `payout_withheld_for_refunds`, `payment_cancel_given_up` (`pay_cancel_retry` now stops after 30 looks), `payment_refund_succeeded_after_failure` and `payment_refund_late_unchecked` (a late refund success the provider would not confirm after 5 tries an hour apart) ([payments-alarms.md](operations/payments-alarms.md)). Not applied anywhere. Still to add: an alarm for a payment check (`pay_place_recheck`) still open more than a day after it was due, which today keeps looking every hour;
+  - a hold still uncaptured when the event is `paid_out` is never closed: `hasSpot` has no `paid_out` case, so its capture is skipped and it stays `held`, with the host not told. Proposal: in `capture()`, on a `paid_out` event, cancel the hold, mark the spot `capture_failed` and send `not_charged_after` and `capture_failed_host_after`, charging nobody, since the payout did not count it;
+  - `payments-holds.e2e-spec.ts`, "gives the spot back on a decline whose webhook was recorded first", failed once in CI and passed on a rerun. Not reproduced locally (2026-12-16, one full run of the file passed); the cause is not found yet. Lead from review: if the webhook delivered inside the test's wrapper fails, that error replaces the decline and the join answers 200. The test now fails with that error named instead.
 - [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): that a stored refusal is replayed under its idempotency key, that a payment may be placed again after the person left the page, that a customer's payment list shows one made a moment ago, that a refund returned by the bank arrives as `refund.failed` with a `refund_failure` balance line, whether cancelling a PaymentIntent that is `processing` is refused, how long idempotency keys are kept, Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)
@@ -246,6 +248,10 @@ Details in [ADR 0058](adr/0058-visitor-address-behind-the-web-server.md) (Propos
 - [ ] Check on staging, before setting the secret in prod, that Vercel overwrites a client-sent `x-real-ip` (UNVERIFIED): send a request with a made-up value and confirm `clientIp` in the API log is the real address.
 - [ ] Defaults taken: 5 minutes of clock skew either way; IPv6 counted per /64 (an office or campus on one /64 shares a limit); the HMAC binds the environment (`APP_ENV`, `VISITOR_ADDRESS_ENV` on the web), method and path with query (not the body or the user); no nonce store, so a captured value can be replayed on the same route of the same environment for up to 5 minutes; a secret shorter than 32 characters (after trimming) stops the web app and the API from starting, an empty one does not; a refused header is logged as one warning per reason per minute per API task, with the reason only.
 - [ ] Dev and staging are both Vercel previews and share one Preview variable set unless custom environments are available (UNVERIFIED), so only one of them can have the web-side secret at a time.
+
+## From the web first hour follow-ups (2026-12-16, after #104)
+- [ ] OQ-31: **How long the web remembers the page to come back to after signing in** (`op_next`). Default: while nobody is signed in, 10 minutes, the same as one sign-in attempt (the sign-in state cookie lasts 10 minutes, so a sign-in that takes longer fails anyway, email code included). When sign-in succeeds the page is saved again for an hour, so onboarding can take its time. Signing out still forgets it. Before this it was an hour from the start, so on a shared computer the next person could inherit an invite-only event page from someone who gave up on signing in; now that window is at most 10 minutes. A session that ends on its own keeps the page for 10 minutes too, so someone who leaves the welcome page open longer than that lands on Home after signing in.
+- [ ] A Sign in form post that carries neither `Origin` nor `Sec-Fetch-Site` (or comes from another site) now starts a plain sign-in, like the Sign in link, but saves no page to come back to. Every other form post keeps the strict check (403).
 
 ## Resolved
 - 2026-12-11: **Fahad accepted the links-first messaging integrations** ([ADR 0047](adr/0047-links-first-messaging-integrations.md), [proposal](product/messaging-platform-integrations.md)): phase 1 gets built; the event chat link shows after the event to attendees only; WhatsApp messaging from Outpost waits for the SMS decision; no Discord connector is planned. OQ-20 (legal review) stays open.

@@ -49,12 +49,25 @@ function text(n: Notification): string {
       return t('inbox.warning');
     case 'payment_hold_failed':
       return t('inbox.paymentHoldFailed', { title });
+    // While the payment is being checked, nothing is said about money.
     case 'payment_spot_released':
-      return t('inbox.paymentSpotReleased', { title });
+      return p.paymentChecking
+        ? t('inbox.paymentSpotReleasedChecking', { title })
+        : t('inbox.paymentSpotReleased', { title });
     case 'payment_happening':
       return t('inbox.paymentHappening', { title });
+    case 'payment_charged':
+      return t('inbox.paymentCharged', { title });
+    case 'payment_not_charged':
+      return p.paymentChecking
+        ? t('inbox.paymentNotChargedChecking', { title })
+        : t('inbox.paymentNotCharged', { title });
+    case 'payment_refund_returned':
+      return t('inbox.paymentRefundReturned', { title });
     case 'payment_not_happening':
-      return t('inbox.paymentNotHappening', { title });
+      return p.paymentChecking
+        ? t('inbox.paymentNotHappeningChecking', { title })
+        : t('inbox.paymentNotHappening', { title });
     case 'payment_host_shortfall':
       return t('inbox.paymentHostShortfall', { title });
     case 'payment_refunded':
@@ -69,7 +82,8 @@ function text(n: Notification): string {
     case 'data_export_ready':
       return t('inbox.dataExportReady');
     default:
-      return title;
+      // A kind added to the API after this page was built.
+      return title ? t('inbox.eventUpdate', { title }) : t('inbox.update');
   }
 }
 

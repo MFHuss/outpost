@@ -257,15 +257,26 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
       const event = await paidEvent(await host(), 3 * DAY);
       const a = await player('Hedy', 'declined');
       const createPayment = h.fake.createPayment.bind(h.fake);
+      // A failure here would replace the decline, and the join would answer 200
+      // (an error with no answer): kept apart and reported as itself instead.
+      let webhookError: unknown;
       h.fake.createPayment = async (...args: Parameters<typeof createPayment>) => {
         h.fake.createPayment = createPayment;
         try {
           return await createPayment(...args);
         } finally {
-          await h.deliverWebhooks();
+          await h.deliverWebhooks().catch((error: unknown) => {
+            webhookError = error;
+          });
         }
       };
-      const res = await join(a, event.id).expect(402);
+      const res = await join(a, event.id);
+      if (webhookError) {
+        throw new Error(
+          `The decline's webhook, delivered inside createPayment, failed, so the join could not see the decline: ${String(webhookError)}`,
+        );
+      }
+      expect(res.status).toBe(402);
       expect(res.body).toMatchObject({ code: 'card_declined' });
       expect(await part(event.id, a.id)).toMatchObject({
         status: 'cancelled',

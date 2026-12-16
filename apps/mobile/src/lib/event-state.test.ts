@@ -149,7 +149,15 @@ describe('spotsStatus', () => {
       'It happens if 2 more join',
     );
     expect(spotsStatus({ taken: 8, min: 8, max: 10 }, 'threshold').happening).toBe(true);
-    expect(spotsStatus({ taken: 10, min: 8, max: 10 }).status).toBe('Full, join the waitlist');
+  });
+
+  it('only events with a waitlist offer one when full (free events have none)', () => {
+    const fullSpots = { taken: 10, min: 8, max: 10 };
+    expect(spotsStatus(fullSpots).status).toBe('Full');
+    expect(spotsStatus(fullSpots, 'free', false, false).status).toBe('Full');
+    expect(spotsStatus(fullSpots, 'threshold').status).toBe('Full, join the waitlist');
+    // A paid event past its minimum is shown in free mode but still has a waitlist.
+    expect(spotsStatus(fullSpots, 'free', false, true).status).toBe('Full, join the waitlist');
   });
 });
 
