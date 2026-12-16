@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { t } from '@outpost/i18n';
 import { ActionButton } from '@/components/action-button';
 import { Button } from '@/components/button';
+import { useKeepFocusInList } from '@/components/swap-focus';
 import {
   CardForm,
   CardLine,
@@ -21,10 +22,14 @@ export function PaymentMethods({
   provider: CardProvider;
 }) {
   const [adding, setAdding] = useState(false);
+  // Remove takes its own row away; keep focus in the list.
+  const list = useKeepFocusInList<HTMLDivElement>(cards);
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={list} className="flex flex-col gap-4">
       {cards.length === 0 ? (
-        <p className="text-sm text-text-muted">{t('pay.methodsEmpty')}</p>
+        <p data-list-empty tabIndex={-1} className="text-sm text-text-muted outline-none">
+          {t('pay.methodsEmpty')}
+        </p>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {cards.map((card) => (

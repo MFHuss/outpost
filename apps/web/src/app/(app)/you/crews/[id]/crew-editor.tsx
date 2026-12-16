@@ -6,7 +6,7 @@ import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { Avatar } from '@/components/person-chip';
-import { useSwapFocus } from '@/components/swap-focus';
+import { useKeepFocusInList, useSwapFocus } from '@/components/swap-focus';
 import { deleteCrew, setCrewMember } from '../../../social-actions';
 import { SectionHeading } from '@/components/board';
 
@@ -34,6 +34,9 @@ export function CrewEditor({ crew, friends }: { crew: Schemas['CrewDto']; friend
 
   const inCrew = new Set(crew.members.map((m) => m.username));
   const addable = friends.filter((f) => !inCrew.has(f.username));
+  // Remove and Add take their own row away; keep focus in the list they left.
+  const membersList = useKeepFocusInList(crew.members);
+  const addList = useKeepFocusInList(addable.map((f) => f.username).join());
 
   const change = (username: string, add: boolean) =>
     start(async () => {
@@ -60,10 +63,17 @@ export function CrewEditor({ crew, friends }: { crew: Schemas['CrewDto']; friend
         </p>
       )}
 
-      <section className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card">
-        <SectionHeading>{t('crews.inCrew')}</SectionHeading>
+      <section
+        ref={membersList}
+        tabIndex={-1}
+        aria-labelledby="crew-members"
+        className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card outline-none"
+      >
+        <SectionHeading id="crew-members">{t('crews.inCrew')}</SectionHeading>
         {crew.members.length === 0 ? (
-          <p className="text-text-muted">{t('crews.noMembers')}</p>
+          <p data-list-empty tabIndex={-1} className="text-text-muted outline-none">
+            {t('crews.noMembers')}
+          </p>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {crew.members.map((m) => (
@@ -82,12 +92,19 @@ export function CrewEditor({ crew, friends }: { crew: Schemas['CrewDto']; friend
         )}
       </section>
 
-      <section className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card">
-        <SectionHeading>{t('crews.add')}</SectionHeading>
+      <section
+        ref={addList}
+        tabIndex={-1}
+        aria-labelledby="crew-add"
+        className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card outline-none"
+      >
+        <SectionHeading id="crew-add">{t('crews.add')}</SectionHeading>
         {friends.length === 0 ? (
           <p className="text-text-muted">{t('crews.noFriends')}</p>
         ) : addable.length === 0 ? (
-          <p className="text-text-muted">{t('crews.allIn')}</p>
+          <p data-list-empty tabIndex={-1} className="text-text-muted outline-none">
+            {t('crews.allIn')}
+          </p>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {addable.map((f) => (
