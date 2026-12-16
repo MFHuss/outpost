@@ -23,6 +23,10 @@ describe('Android permissions', () => {
       expect(blocked).toContain(`android.permission.${p}`);
   });
 
+  it('keeps the permission expo-screen-capture needs at launch on Android 14 and later', () => {
+    expect(ANDROID_PERMISSIONS).toContain('android.permission.DETECT_SCREEN_CAPTURE');
+  });
+
   it('asks for no background location', () => {
     expect(ANDROID_PERMISSIONS.join(' ')).not.toMatch(/BACKGROUND_LOCATION/);
   });
