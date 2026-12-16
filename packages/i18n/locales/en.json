@@ -134,6 +134,8 @@
     "goingCount_other": "{{count}} people are going",
     "goingQuietly_one": "{{count}} more going quietly",
     "goingQuietly_other": "{{count}} more going quietly",
+    "goingMore_one": "{{count}} more going",
+    "goingMore_other": "{{count}} more going",
     "noOneYet": "Nobody yet. Be the first.",
     "recurring": "Repeats every week",
     "recurringBiweekly": "Repeats every 2 weeks",

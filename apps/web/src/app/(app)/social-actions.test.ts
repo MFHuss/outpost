@@ -12,9 +12,8 @@ vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
 const nextPath = vi.hoisted(() => ({ leaveIfSignedOut: vi.fn(), goAndComeBack: vi.fn() }));
 vi.mock('@/lib/next-path', () => nextPath);
 
-const { clearOpenToPlans, deleteCrew, deletePrivateInterests, followCommunity } = await import(
-  './social-actions'
-);
+const { clearOpenToPlans, deleteCrew, deletePrivateInterests, followCommunity } =
+  await import('./social-actions');
 const { finishSetupThenReturn } = await import('./finish-setup');
 
 beforeEach(() => {

@@ -12,7 +12,9 @@ function publicNames(dir: string, found = new Set<string>()) {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) publicNames(path, found);
     else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) {
-      for (const m of readFileSync(path, 'utf8').matchAll(/process\.env\.(NEXT_PUBLIC_[A-Z0-9_]+)/g))
+      for (const m of readFileSync(path, 'utf8').matchAll(
+        /process\.env\.(NEXT_PUBLIC_[A-Z0-9_]+)/g,
+      ))
         found.add(m[1]!);
     }
   }
