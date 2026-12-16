@@ -1,0 +1,157 @@
+// The API, the worker (outbox relay and scheduled-job poller) and a webhook pump
+// in ONE process, for the browser suite. Playwright starts it (playwright.config.ts).
+//
+// Why one process: the fake payment provider keeps its state in memory
+// (apps/api/src/payments/provider/fake.ts), so a separate worker process would
+// not know the API's customers, cards or holds. The API e2e harness does the
+// same. The fake never POSTs its own webhooks, so the pump delivers them, signed.
+//
+// A control server on PORT+1 (127.0.0.1 only) does what the product has no
+// route for: moving an event in time and running its scheduled jobs now.
+// Each call drains the outbox and the webhooks before it answers, so a test
+// can look at the page straight after, without sleeping.
+//
+// Needs the API built (pnpm turbo run build --filter=@outpost/api...) and the
+// env in playwright.config.ts.
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import path from 'node:path';
+
+const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../api/dist');
+const load = (p) => import(pathToFileURL(path.join(dist, p)).href);
+// Nest lives in apps/api's node_modules, not in this app's.
+const { NestFactory } = await import(
+  pathToFileURL(createRequire(path.join(dist, 'main.js')).resolve('@nestjs/core')).href
+);
+
+await load('load-env.js');
+const { AppModule } = await load('app.module.js');
+const { loadEnv } = await load('config/env.js');
+const { WorkerModule } = await load('worker/worker.module.js');
+const { JobPoller, JobRunner } = await load('worker/jobs-runtime.js');
+const { OutboxRelay } = await load('worker/outbox-relay.js');
+const { PrismaService } = await load('prisma/prisma.service.js');
+const { PAYMENT_PROVIDER } = await load('payments/provider/types.js');
+
+const env = loadEnv();
+const app = await NestFactory.create(AppModule, { rawBody: true, logger: ['error', 'warn'] });
+app.enableCors({ origin: env.CORS_ORIGINS });
+await app.listen(env.PORT);
+
+const worker = await NestFactory.createApplicationContext(WorkerModule, {
+  logger: ['error', 'warn'],
+});
+const relay = worker.get(OutboxRelay);
+const runner = worker.get(JobRunner);
+const prisma = worker.get(PrismaService);
+relay.start();
+worker.get(JobPoller).start(0, 2_000);
+
+const fake = app.get(PAYMENT_PROVIDER);
+
+/** Delivers the fake provider's pending events to the webhook endpoint. Returns how many. */
+async function pumpOnce() {
+  const events = fake.takeEvents();
+  for (const event of events) {
+    const { body, signature } = fake.sign(event);
+    const res = await fetch(`http://localhost:${env.PORT}/v1/payments/webhook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'stripe-signature': signature },
+      body,
+    });
+    if (!res.ok) console.error('webhook', event.type, res.status);
+  }
+  return events.length;
+}
+
+const pump = setInterval(() => pumpOnce().catch((e) => console.error('pump', e.message)), 1_000);
+
+/** Relays the outbox and delivers webhooks until two quiet rounds in a row. */
+async function drain() {
+  let quiet = 0;
+  for (let i = 0; i < 60 && quiet < 2; i++) {
+    let moved = 0;
+    for (let j = 0; j < 20; j++) {
+      const n = await relay.relayBatch();
+      moved += n;
+      if (n === 0) break;
+    }
+    moved += await pumpOnce();
+    // Payment handlers run on the in-process queue after the relay hands them over.
+    await new Promise((r) => setTimeout(r, 150));
+    quiet = moved === 0 ? quiet + 1 : 0;
+  }
+}
+
+const hours = (h) => new Date(Date.now() + h * 3600e3);
+
+const actions = {
+  /** { eventId, startsInHours, goNoGoInHours? } Hours from now; negative is the past. */
+  async 'move-event'({ eventId, startsInHours, goNoGoInHours }) {
+    await prisma.event.update({
+      where: { id: eventId },
+      data: {
+        startsAt: hours(startsInHours),
+        endsAt: hours(startsInHours + 2),
+        ...(goNoGoInHours !== undefined && { goNoGoAt: hours(goNoGoInHours) }),
+      },
+    });
+    return {};
+  },
+  /** { kind, match } Runs scheduled jobs of a kind whose name contains `match` (an event or participation id). */
+  async 'run-jobs'({ kind, match }) {
+    const jobs = await prisma.scheduledJob.findMany({
+      where: { kind, status: 'scheduled', scheduleName: { contains: match } },
+    });
+    const now = new Date();
+    for (const job of jobs) {
+      await prisma.scheduledJob.update({ where: { id: job.id }, data: { runAt: now } });
+      await runner.run(job.id, now);
+    }
+    await drain();
+    return { ran: jobs.map((j) => j.scheduleName) };
+  },
+  /** { eventId, email } The participation id, for jobs named after it. */
+  async participation({ eventId, email }) {
+    const p = await prisma.participation.findFirstOrThrow({
+      where: { eventId, user: { email } },
+      select: { id: true },
+    });
+    return p;
+  },
+  async drain() {
+    await drain();
+    return {};
+  },
+};
+
+const ctl = createServer(async (req, res) => {
+  const name = new URL(req.url, 'http://x').pathname.slice(1);
+  const action = req.method === 'POST' && actions[name];
+  if (!action) {
+    res.statusCode = 404;
+    return res.end();
+  }
+  try {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const out = await action(raw ? JSON.parse(raw) : {});
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(out));
+  } catch (e) {
+    res.statusCode = 500;
+    res.end(String(e?.message ?? e));
+  }
+}).listen(env.PORT + 1, '127.0.0.1');
+
+console.log(`stack ready: api on :${env.PORT}, control on :${env.PORT + 1}`);
+const stop = async () => {
+  clearInterval(pump);
+  ctl.close();
+  await worker.close();
+  await app.close();
+  process.exit(0);
+};
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);

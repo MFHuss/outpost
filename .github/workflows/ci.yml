@@ -145,6 +145,53 @@ jobs:
           DATABASE_URL: postgresql://outpost_app:outpost_app@localhost:5432/outpost
         run: pnpm --filter @outpost/api test:e2e
 
+  # The web app in a real browser against the real API, worker and Postgres,
+  # with the fake payment provider (apps/web/e2e/README.md, ADR 0053).
+  web-e2e:
+    name: Web end-to-end (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      db:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_USER: outpost
+          POSTGRES_PASSWORD: outpost
+          POSTGRES_DB: outpost
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U outpost"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://outpost:outpost@localhost:5432/outpost
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Playwright's Chromium (in the background while the build runs)
+        run: (pnpm --filter @outpost/web exec playwright install --with-deps chromium > /tmp/pw-install.log 2>&1; echo $? > /tmp/pw-install.exit) &
+      - run: pnpm turbo run build --filter=@outpost/api... --filter=@outpost/web...
+      - run: pnpm --filter @outpost/api db:deploy
+      - run: pnpm --filter @outpost/api db:seed --dev
+      - name: Wait for the browser install
+        run: |
+          while [ ! -f /tmp/pw-install.exit ]; do sleep 2; done
+          tail -5 /tmp/pw-install.log
+          exit "$(cat /tmp/pw-install.exit)"
+      - run: pnpm --filter @outpost/web e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 14
+
   vale:
     name: Prose lint (Vale)
     runs-on: ubuntu-latest

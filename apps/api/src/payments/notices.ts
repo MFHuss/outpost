@@ -189,6 +189,8 @@ export class PaymentNotices {
       eventTitle: event.title,
       startsAt: event.startsAt.toISOString(),
       personName: copy.to === 'host' ? vars.name : undefined,
+      // So account deletion can find the row that names this guest (B109).
+      personUsername: copy.to === 'host' ? (part.user.profile?.username ?? '') : undefined,
     });
     // A lock screen can be read by anyone: an event with a sensitive tag gets generic
     // text, with the same path so a tap still opens it (MOB-7, OQ-15). The inbox row
