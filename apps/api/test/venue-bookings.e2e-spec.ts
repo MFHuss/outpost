@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { v7 as uuidv7 } from 'uuid';
 import { vi } from 'vitest';
+import { wallTimeIn } from '@outpost/validation';
 import type { Email } from '../src/notifications/email.js';
 import type { Person } from './support/payments-harness.js';
 
@@ -594,6 +595,55 @@ describe('venue booking requests (e2e)', () => {
       });
     }
     await relay();
+  });
+
+  it('C013: a series time change a date keeps its old time for asks its venue nothing about time', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const first = await freeEvent(host, v.venueId, { repeat: 'weekly' });
+    await relay();
+    const dates = await h.prisma.event.findMany({
+      where: { seriesId: first.seriesId!, startsAt: { gt: new Date() } },
+      orderBy: { startsAt: 'asc' },
+      take: 2,
+    });
+    const tokens: string[] = [];
+    for (const d of dates) tokens.push(await asked(host, d.id, v.contact));
+    for (const token of tokens) await link('answer', { token, answer: 'yes' }).expect(200);
+    await relay();
+    // The first date starts in about 20 minutes, its booking agreed for that time.
+    const tz = dates[0]!.timezone;
+    let soon = new Date(Math.floor((Date.now() + 20 * 60_000) / 60_000) * 60_000);
+    let back = 10;
+    const w = wallTimeIn(soon, tz);
+    if (w.hour * 60 + w.minute < back) {
+      soon = new Date(soon.getTime() + 10 * 60_000);
+      back = 20;
+    }
+    const length = dates[0]!.endsAt.getTime() - dates[0]!.startsAt.getTime();
+    const times = { startsAt: soon, endsAt: new Date(soon.getTime() + length) };
+    await h.prisma.event.update({ where: { id: dates[0]!.id }, data: times });
+    await h.prisma.vendorBooking.updateMany({ where: { eventId: dates[0]!.id }, data: times });
+    const kept = await bookingOf(dates[0]!.id);
+    const moved = await bookingOf(dates[1]!.id);
+    const target = wallTimeIn(new Date(soon.getTime() - back * 60_000), tz);
+    const startTime = `${String(target.hour).padStart(2, '0')}:${String(target.minute).padStart(2, '0')}`;
+
+    const { body } = await api()
+      .patch(`/v1/series/${first.seriesId}`)
+      .set(host.auth)
+      .send({ startTime })
+      .expect(200);
+    expect(body.startTimeKept).toEqual([dates[0]!.id]);
+    // The date that kept its time: its venue booking stands as agreed.
+    expect(await bookingOf(dates[0]!.id)).toMatchObject({
+      status: kept.status,
+      revision: kept.revision,
+      startsAt: soon,
+    });
+    // A date that moved is asked again about its new time.
+    const after = await bookingOf(dates[1]!.id);
+    expect(after.startsAt).not.toEqual(moved.startsAt);
   });
 
   it('removing a series later leaves a date that already happened as booked', async () => {

@@ -24,7 +24,11 @@ const fields = {
     .nullable()
     .optional()
     .transform((v) => v || null),
-  tagIds: z.array(z.uuid()).max(6, 'errors.community.tooManyTags'),
+  // A repeated id is dropped, not stored twice (C022).
+  tagIds: z
+    .array(z.uuid())
+    .overwrite((ids) => [...new Set(ids)])
+    .max(6, 'errors.community.tooManyTags'),
   joinPolicy: z.enum(['open', 'request']),
   memberListVisibility: z.enum(['public', 'members', 'hidden']),
   chatLink,

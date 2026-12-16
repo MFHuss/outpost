@@ -7,6 +7,8 @@ export const INTERESTS_MAX = 30;
 
 /** Screens 1.6 and 9.1. Neighbourhood is picked from the list or left empty. */
 export const profileUpdateSchema = z.object({
+  // Cleaned as onboarding cleans it (profileSetupSchema): names go into other
+  // people's push banners and inbox rows (C021).
   displayName: z
     .string()
     .overwrite(singleLine)
