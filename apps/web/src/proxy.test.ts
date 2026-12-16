@@ -53,6 +53,17 @@ describe('security headers', () => {
     expect(nonceOf(second.headers.get('content-security-policy'))).not.toBe(nonce);
   });
 
+  it("lets only the mobile app's sign-out page post on to the app's scheme", async () => {
+    const formAction = async (path: string) =>
+      /form-action ([^;]*)/.exec(
+        (await proxy(request(path))).headers.get('content-security-policy') ?? '',
+      )?.[1];
+    expect(await formAction('/auth/app-sign-out')).toContain('outpost:');
+    for (const path of ['/', '/auth/sign-out', '/auth/app-sign-out/x', '/you'])
+      expect(await formAction(path)).not.toContain('outpost:');
+    expect(await formAction('/')).toContain('https://auth.outpost.example');
+  });
+
   it('sends no HSTS over http', async () => {
     vi.stubEnv('APP_URL', 'http://localhost:3000');
     const response = await proxy(request('/explore'));
