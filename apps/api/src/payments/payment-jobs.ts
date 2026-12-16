@@ -24,13 +24,16 @@ export type PaymentJobKind =
   | 'pay_payout_early'
   | 'pay_payout_final'
   | 'pay_reconcile'
-  | 'pay_transfer_sweep';
+  | 'pay_transfer_sweep'
+  | 'pay_hold_retry'
+  | 'pay_refund_retry';
 
 export interface PaymentJobPayload {
   participationId?: string;
   /**
-   * `pay_action_timeout`, `pay_place_retry`, `pay_place_recheck`, `pay_cancel_retry`:
-   * the payment waiting for its step, its answer, its second lookup or its cancel.
+   * `pay_action_timeout`, `pay_place_retry`, `pay_place_recheck`, `pay_cancel_retry`,
+   * `pay_hold_retry`: the payment waiting for its step, its answer, its second
+   * lookup or its cancel.
    */
   paymentId?: string;
   /**
@@ -43,6 +46,13 @@ export interface PaymentJobPayload {
   windowEnd?: string;
   /** `pay_payout_final`: times it was booked again because the early transfer was in flight. */
   earlyWaits?: number;
+  /** `pay_refund_retry`: the refund to send again. */
+  refundId?: string;
+  /**
+   * `pay_refund_retry`: when the refund was first sent, which ends the tries
+   * (`REFUND_RETRY_END_MS`). Missing, the tries start again from now.
+   */
+  retrySince?: string;
 }
 
 /**

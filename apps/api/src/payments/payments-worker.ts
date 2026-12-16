@@ -38,12 +38,20 @@ const BATCH_TX = { timeout: 30_000 };
 const RESUME_MS = 2 * 60_000;
 /** How long after the event its unfinished payments are looked at: late answers are in by then. */
 const AFTER_EVENT_MS = 15 * 60_000;
+/**
+ * Go/no-go while holds are still being tried because the provider did not
+ * answer (D003): it looks again this much later, but never decides closer to
+ * the start than `GO_NO_GO_LATEST_MS`.
+ */
+export const GO_NO_GO_WAIT_MS = 15 * 60_000;
+export const GO_NO_GO_LATEST_MS = 3600_000;
 
 interface LockedPaidEvent {
   id: string;
   status: string;
   min_spots: number;
   go_no_go_at: Date | null;
+  starts_at: Date;
   ends_at: Date;
   all_in_price_cents: number;
 }
@@ -51,6 +59,14 @@ interface LockedPaidEvent {
 /** The hold go/no-go counts and captures: the person's current payment (the latest attempt), still held. */
 function currentHold(p: Participation & { payments: Payment[] }) {
   return p.paymentState === 'held' && p.payments[0]?.status === 'held' ? p.payments[0] : null;
+}
+
+/**
+ * A payment the provider never answered: no call reached it, or every answer
+ * was lost (an outage). Nothing says the person's card is at fault.
+ */
+function unanswered(p: Payment | undefined) {
+  return p?.status === 'pending' && !p.providerPaymentIntentId;
 }
 
 /**
@@ -89,6 +105,10 @@ export class PaymentsWorker {
     );
     this.jobHandlers.set('pay_place_retry', (j) =>
       this.engine.retryPlacement(j.payload.paymentId!),
+    );
+    this.jobHandlers.set('pay_hold_retry', (j) => this.engine.retryHold(j.payload.paymentId!));
+    this.jobHandlers.set('pay_refund_retry', (j) =>
+      this.refunds.retry(j.payload.refundId!, j.payload.retrySince),
     );
     this.jobHandlers.set('pay_place_recheck', (j) =>
       this.engine.recheckUnplaced(j.payload.paymentId!),
@@ -159,7 +179,7 @@ export class PaymentsWorker {
 
   private async lockEvent(tx: Tx, eventId: string) {
     const [event] = await tx.$queryRaw<LockedPaidEvent[]>`
-      SELECT id, status, min_spots, go_no_go_at, ends_at, all_in_price_cents
+      SELECT id, status, min_spots, go_no_go_at, starts_at, ends_at, all_in_price_cents
       FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
     return event;
   }
@@ -215,6 +235,8 @@ export class PaymentsWorker {
             { type: 'payment', id: payment.id },
             { paymentId: payment.id },
           );
+          // Tries it again if the provider is down for longer than the queue retries.
+          await this.engine.bookHoldRetry(tx, payment);
         }
         return waiting.length;
       }, BATCH_TX);
@@ -249,6 +271,7 @@ export class PaymentsWorker {
         return { outcome: event.status, decidedNow: false } as const;
       }
       if (event.status !== 'open') return null;
+      if (await this.waitForHolds(tx, event)) return null;
       const people = await tx.participation.findMany({
         where: { eventId, status: 'going', paymentState: { in: ['held', 'captured'] } },
         include: { payments: { orderBy: { attempt: 'desc' }, take: 1 } },
@@ -288,6 +311,28 @@ export class PaymentsWorker {
   }
 
   /**
+   * Holds still being tried because the provider did not answer
+   * (`pay_hold_retry`, D003). Deciding now would count those people as having
+   * no working card, and could call off an event whose cards were all fine, so
+   * go/no-go is booked again `GO_NO_GO_WAIT_MS` later instead. The tries end on
+   * their own (`HOLD_RETRY_END_MS`), and so does the wait, which never runs
+   * closer to the start than `GO_NO_GO_LATEST_MS`. Whoever is still untried
+   * then has no hold and loses the spot, told the problem was ours
+   * (`hold_unplaced`); the default is in open-questions.md.
+   */
+  private async waitForHolds(tx: Tx, event: LockedPaidEvent): Promise<boolean> {
+    const trying = await tx.scheduledJob.count({
+      where: { eventId: event.id, kind: 'pay_hold_retry', status: 'scheduled' },
+    });
+    if (!trying) return false;
+    const next = Date.now() + GO_NO_GO_WAIT_MS;
+    if (next > event.starts_at.getTime() - GO_NO_GO_LATEST_MS) return false;
+    this.logger.warn({ eventId: event.id, holdsBeingTried: trying }, 'payment_go_no_go_waiting');
+    await this.jobs.schedule(tx, 'pay_go_no_go', event.id, new Date(next), { eventId: event.id });
+    return true;
+  }
+
+  /**
    * After "it's happening": captures every hold, and frees the spot of anyone
    * who had none by go/no-go. Each batch checks the event again under its lock:
    * if the host cancelled in between, `onCancelled` dealt with everyone. A hold
@@ -323,8 +368,10 @@ export class PaymentsWorker {
             );
           } else if (!p.payments[0] || captureMode(p.payments[0]) === 'manual') {
             // No working card by go/no-go: the spot goes (screen 4.7, expired).
+            // A hold the provider never answered says nothing about the card.
             await this.engine.release(tx, p.id, { freeSpot: true });
-            await this.engine.notice(tx, p.id, 'hold_fix_expired');
+            const notice = unanswered(p.payments[0]) ? 'hold_unplaced' : 'hold_fix_expired';
+            await this.engine.notice(tx, p.id, notice);
             await this.engine.spotOpened(tx, eventId);
           }
         }

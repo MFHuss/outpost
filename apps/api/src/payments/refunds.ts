@@ -181,6 +181,18 @@ export async function hostCancelRefunds(tx: Tx | PrismaService, eventId: string)
 export const settledKey = (refundId: string) => `refund_settled:${refundId}`;
 
 /**
+ * A refund goes out as one queue message, tried five times in about five
+ * minutes and then dead-lettered; a provider outage longer than that would
+ * leave it `pending` for good (bug hunt three, D003). `pay_refund_retry` sends
+ * it again under the same key every `REFUND_RETRY_MS`, the first time after the
+ * queue has given up, for `REFUND_RETRY_END_MS` after it was first sent. That
+ * is well inside the time the provider remembers a key (24 hours, UNVERIFIED),
+ * so a try can only read back a refund already made, never make a second one.
+ */
+export const REFUND_RETRY_MS = 15 * 60_000;
+export const REFUND_RETRY_END_MS = 12 * 3600_000;
+
+/**
  * Refunds (screens 4.9 and 5.11; payments.md, refund policy). A refund row is
  * written in the caller's transaction and sent by the worker with the row's
  * own idempotency key; the ledger posting and the person's payment state
@@ -334,13 +346,61 @@ export class Refunds {
     return refund;
   }
 
-  private send(tx: Tx, refund: Refund) {
-    return this.outbox.add(
+  /**
+   * Queues the refund, and books `pay_refund_retry` in case the provider is
+   * down for longer than the queue retries the message (`REFUND_RETRY_MS`).
+   */
+  private async send(tx: Tx, refund: Refund) {
+    await this.outbox.add(
       tx,
       'payments.refund',
       { type: 'refund', id: refund.id },
       { refundId: refund.id },
     );
+    await this.bookRetry(tx, refund.id, new Date());
+  }
+
+  private bookRetry(tx: Tx, refundId: string, since: Date) {
+    return this.jobs.schedule(
+      tx,
+      'pay_refund_retry',
+      refundId,
+      new Date(Date.now() + REFUND_RETRY_MS),
+      { payload: { refundId, retrySince: since.toISOString() } },
+    );
+  }
+
+  /**
+   * `pay_refund_retry`: a refund the provider has not answered, sent again
+   * under the same key while it is `REFUND_RETRY_END_MS` or less since it was
+   * first sent. The next try is booked before the call, so a worker that dies
+   * mid-call loses nothing; once the refund has an answer (`apply`, from the
+   * call or a webhook) the next try finds nothing to do. When the tries run out
+   * the refund stays `pending` and a person is told (`payment_refund_retry_given_up`,
+   * payments-alarms.md).
+   */
+  async retry(refundId: string, retrySince?: string) {
+    if (!this.provider) return;
+    const send = await this.prisma.$transaction(async (tx) => {
+      const refund = await tx.refund.findUnique({ where: { id: refundId } });
+      if (!refund || refund.status !== 'pending' || refund.providerRefundId) return false;
+      const since = retrySince ? new Date(retrySince) : new Date();
+      if (Date.now() - since.getTime() >= REFUND_RETRY_END_MS) {
+        this.logger.error(
+          { refundId, paymentId: refund.paymentId, amountCents: refund.amountCents },
+          'payment_refund_retry_given_up',
+        );
+        return false;
+      }
+      await this.bookRetry(tx, refundId, since);
+      return true;
+    });
+    if (!send) return;
+    try {
+      await this.execute(refundId);
+    } catch (error) {
+      this.logger.warn({ err: error, refundId }, 'payment_refund_unanswered');
+    }
   }
 
   /**

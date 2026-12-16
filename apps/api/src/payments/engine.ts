@@ -71,6 +71,21 @@ export const PLACE_RETRY_MS = 2 * 60_000;
 export const PLACE_GIVE_UP_MS = 15 * 60_000;
 
 /**
+ * A hold the hold window places off-session goes out as one queue message,
+ * which is tried five times in about five minutes and then dead-lettered. A
+ * provider outage longer than that would leave it untried until go/no-go
+ * (bug hunt three, D003). `pay_hold_retry`, booked with the message, places it
+ * again under the same key and with the same parameters every `HOLD_RETRY_MS`,
+ * the first time after the queue has given up, until the payment is
+ * `HOLD_RETRY_END_MS` old. That end keeps every try well inside the time the
+ * provider remembers a key (24 hours, UNVERIFIED), so a try can only ever read
+ * back a hold already placed, never place a second one. Go/no-go waits for
+ * these tries (`PaymentsWorker.goNoGo`).
+ */
+export const HOLD_RETRY_MS = 15 * 60_000;
+export const HOLD_RETRY_END_MS = 12 * 3600_000;
+
+/**
  * A payment cancelled here because the provider had no record of it is asked
  * about once more this long after (`recheckUnplaced`), as ADR 0048 does for
  * transfers: a call still on its way, or a list that lagged, has caught up by then.
@@ -411,6 +426,57 @@ export class PaymentEngine {
   }
 
   /**
+   * Books `pay_hold_retry` for an off-session hold, in the transaction that
+   * queues its `payments.place_hold` (see `HOLD_RETRY_MS`). The job carries the
+   * event, so go/no-go can see which holds are still being tried.
+   */
+  bookHoldRetry(tx: Tx, payment: { id: string; eventId: string }, now = new Date()) {
+    return this.jobs.schedule(
+      tx,
+      'pay_hold_retry',
+      payment.id,
+      new Date(now.getTime() + HOLD_RETRY_MS),
+      { eventId: payment.eventId, payload: { paymentId: payment.id } },
+    );
+  }
+
+  /**
+   * `pay_hold_retry`: an off-session hold with no answer from the provider. It
+   * is placed again under the same key, off-session as before, while the spot
+   * still waits for it on an open event. The next try is booked before the
+   * call, so a worker that dies mid-call loses nothing, and `apply` cancels it
+   * once there is an answer. A decline is an answer like any other ("fix your
+   * card"); no answer at all is never told to the person as one.
+   *
+   * At `HOLD_RETRY_END_MS` nothing is placed any more: the failure is logged
+   * for a person (`payment_hold_retry_given_up`, payments-alarms.md) and the
+   * spot waits for go/no-go, which tells the person the problem was ours.
+   */
+  async retryHold(paymentId: string): Promise<void> {
+    this.requireProvider();
+    const place = await this.prisma.$transaction(async (tx) => {
+      const p = await this.lockPayment(tx, paymentId);
+      if (p.status !== 'pending' || !awaits(p) || p.event.status !== 'open') return false;
+      const now = new Date();
+      if (now.getTime() - p.createdAt.getTime() >= HOLD_RETRY_END_MS) {
+        this.logger.error(
+          { paymentId: p.id, participationId: p.participationId, eventId: p.eventId },
+          'payment_hold_retry_given_up',
+        );
+        return false;
+      }
+      await this.bookHoldRetry(tx, p, now);
+      return true;
+    });
+    if (!place) return;
+    try {
+      await this.execute(paymentId, { offSession: true });
+    } catch (error) {
+      this.logger.warn({ err: error, paymentId }, 'payment_hold_unanswered');
+    }
+  }
+
+  /**
    * The end of `retryPlacement`. The provider is asked for a payment made for
    * this row:
    * - found: that is the answer, recorded like any other. Someone whose charge
@@ -590,6 +656,9 @@ export class PaymentEngine {
       // Answered: nothing left to place again.
       if (p.status === 'pending' && placedOnSession(p)) {
         await this.jobs.cancel(tx, 'pay_place_retry', p.id);
+      }
+      if (p.status === 'pending' && !placedOnSession(p)) {
+        await this.jobs.cancel(tx, 'pay_hold_retry', p.id);
       }
 
       if (!p.current) {
