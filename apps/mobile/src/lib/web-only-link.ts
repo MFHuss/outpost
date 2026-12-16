@@ -26,7 +26,7 @@ export function webOnlyLink(incoming: string, webOrigin: string): WebOnlyLink | 
   }
   const match = WEB_ONLY.exec(url.pathname);
   if (!match) return null;
-  // Only ever hand an https page to the browser; a custom-scheme link goes to the web origin.
-  const base = url.protocol === 'https:' ? url.origin : webOrigin;
-  return { webUrl: `${base}${url.pathname}${url.search}`, appPath: `/e/${match[1]}` };
+  // Always Outpost's own web origin, whatever host the link named: another app must not be
+  // able to open a foreign page over the event page.
+  return { webUrl: `${webOrigin}${url.pathname}${url.search}`, appPath: `/e/${match[1]}` };
 }

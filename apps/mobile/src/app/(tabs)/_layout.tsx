@@ -8,15 +8,17 @@ import {
   UserCircle,
   type IconProps,
 } from 'phosphor-react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, type ComponentType } from 'react';
 import { AppState, StyleSheet, View, type ColorValue } from 'react-native';
 import { t } from '@outpost/i18n';
 import { BellButton } from '@/components/bell-button';
+import { Button } from '@/components/button';
 import { ErrorState } from '@/components/states';
 import { SuspendedScreen } from '@/components/suspended-screen';
 import { Wordmark } from '@/components/wordmark';
 import { errorCode } from '@/lib/api';
-import { takePendingPath } from '@/lib/auth';
+import { signOutOffline, takePendingPath } from '@/lib/auth';
 import { meErrorScreen } from '@/lib/me-error';
 import { registerIfNotYet, registerIfPermitted } from '@/lib/push';
 import { useMe } from '@/lib/queries';
@@ -53,6 +55,7 @@ function BellHeaderRight() {
  */
 export default function TabsLayout() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const me = useMe();
   const active = me.data?.status === 'active' && !!me.data.profile;
   const conflict = errorCode(me.error) === 'email_in_use_other_method';
@@ -95,6 +98,11 @@ export default function TabsLayout() {
     return (
       <View style={[styles.fill, styles.center]}>
         <ErrorState onRetry={() => me.refetch()} />
+        <Button
+          tone="secondary"
+          label={t('home.signOut')}
+          onPress={() => void signOutOffline(queryClient)}
+        />
       </View>
     );
   }
@@ -151,7 +159,7 @@ export default function TabsLayout() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.canvas },
-  center: { justifyContent: 'center', padding: space[5] },
+  center: { justifyContent: 'center', padding: space[5], gap: space[4] },
   headerLeft: { paddingLeft: space[4] },
   headerRight: { paddingRight: space[2] },
 });

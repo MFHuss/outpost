@@ -33,7 +33,7 @@ import {
 } from '@/lib/create-event';
 import { money } from '@/lib/money';
 import { payKeys, usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
-import { refreshEventChanged, useTags } from '@/lib/queries';
+import { refreshEventChanged, useCommunity, useTags } from '@/lib/queries';
 import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 
 type Venue = Schemas['VenueDto'];
@@ -64,19 +64,30 @@ export default function Create() {
   // text) start empty too.
   const [formKey, setFormKey] = useState(0);
   // "Create event" on a community the person hosts opens this tab with that community.
-  const params = useLocalSearchParams<{ community?: string; communityName?: string }>();
-  const [community, setCommunity] = useState<{ id: string; name: string } | null>(null);
+  // The link carries only the community's slug; its id and name come from the API, so
+  // no link can put a name of its own on the chip.
+  const params = useLocalSearchParams<{ community?: string }>();
+  const [communitySlug, setCommunitySlug] = useState<string | null>(null);
   const [seenCommunity, setSeenCommunity] = useState<string | undefined>(undefined);
   if (params.community !== seenCommunity) {
     setSeenCommunity(params.community);
-    if (params.community) {
-      setCommunity({ id: params.community, name: params.communityName ?? '' });
-      setDraft((d) => ({ ...d, communityId: params.community ?? null }));
-    }
+    if (params.community) setCommunitySlug(params.community);
+  }
+  const communityQuery = useCommunity(communitySlug ?? '', !!communitySlug);
+  const community = communityQuery.data
+    ? { id: communityQuery.data.id, name: communityQuery.data.name }
+    : null;
+  const communityId = community?.id ?? null;
+  // Pick the community once it has loaded (once per community, so a later "no community"
+  // choice sticks).
+  const [pickedCommunity, setPickedCommunity] = useState<string | null>(null);
+  if (communityId && communityId !== pickedCommunity) {
+    setPickedCommunity(communityId);
+    setDraft((d) => ({ ...d, communityId }));
   }
   // Clear the parameter once taken, so the same community can be chosen again later.
   useEffect(() => {
-    if (params.community) router.setParams({ community: undefined, communityName: undefined });
+    if (params.community) router.setParams({ community: undefined });
   }, [params.community, router]);
   // The API decides whether the price section exists (as the web's create page does). The
   // draft is never saved while that is unknown, or a priced event could go out as free.
@@ -124,7 +135,8 @@ export default function Create() {
       setDayValue(null);
       setTimeValue(null);
       setVenue(null);
-      setCommunity(null);
+      setCommunitySlug(null);
+      setPickedCommunity(null);
       setFormKey((k) => k + 1);
       router.push({
         pathname: '/e/[slug]/manage',

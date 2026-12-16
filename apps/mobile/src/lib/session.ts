@@ -30,6 +30,8 @@ const KEYS = {
 } as const;
 
 let current: Session | null = null;
+/** Counts session ends, so slow work can tell the session it started under has gone. */
+let epoch = 0;
 let status: SessionStatus = 'loading';
 let refreshing: Promise<string | undefined> | null = null;
 const listeners = new Set<() => void>();
@@ -111,6 +113,7 @@ export async function saveSession(session: Session): Promise<void> {
 export async function clearSession(): Promise<void> {
   current = null;
   refreshing = null;
+  epoch += 1;
   clearedListeners.forEach((l) => {
     try {
       l();
@@ -120,6 +123,19 @@ export async function clearSession(): Promise<void> {
   });
   await Promise.all(Object.values(KEYS).map((k) => deleteSecure(k))).catch(() => {});
   emit('signedOut');
+}
+
+/**
+ * Marks the session as it is now. `sessionStillCurrent(mark)` is false once it has ended
+ * (or none existed), so work that began under it, such as a push registration, can stop
+ * before it touches the API or the keystore.
+ */
+export function sessionMark(): number | null {
+  return current ? epoch : null;
+}
+
+export function sessionStillCurrent(mark: number | null): boolean {
+  return mark !== null && current !== null && mark === epoch;
 }
 
 export function currentSession(): Session | null {
@@ -153,7 +169,9 @@ async function refresh(session: Session): Promise<string | undefined> {
         { clientId: config.cognito.clientId, refreshToken: session.refreshToken },
         cognitoDiscovery(config.cognito.domain),
       );
-      if (!tokens.idToken) throw new Error('Refresh returned no ID token');
+      // An answer without an ID token cannot renew anything: treat it as a refusal, so an
+      // expired session ends rather than showing the retry screen for good.
+      if (!tokens.idToken) throw new RefreshRefused('Refresh returned no ID token');
       // Cognito returns a new refresh token only when rotation is on.
       await saveSession({
         ...session,

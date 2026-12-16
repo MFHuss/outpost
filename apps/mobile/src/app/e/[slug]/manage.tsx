@@ -10,7 +10,7 @@ import { Card, SectionTitle } from '@/components/card';
 import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
-import { CardSkeletons, ErrorState } from '@/components/states';
+import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text, type TextTone } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { errorKey } from '@/lib/api';
@@ -20,6 +20,7 @@ import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
 import { refreshManaged, useCancelEvent, useCancelImpact, useManage } from '@/lib/manage';
 import {
   cancelView,
+  eventGone,
   impactQueryFor,
   goNoGoLine,
   isLive,
@@ -71,6 +72,10 @@ export default function Manage() {
   const qc = useQueryClient();
 
   if (eventQuery.isPending) return <Shell body={<CardSkeletons count={3} />} />;
+  // A refetch that finds the event gone drops it, as the event page does.
+  if (eventGone(eventQuery.error)) {
+    return <Shell body={<EmptyCard message={t('event.notFound')} />} />;
+  }
   // Error screens only when nothing loaded: a failed background refetch keeps the page.
   if (eventQuery.isLoadingError || !event) {
     return <Shell body={<ErrorState onRetry={() => void eventQuery.refetch()} />} />;

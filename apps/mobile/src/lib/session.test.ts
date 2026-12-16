@@ -36,6 +36,8 @@ const {
   RefreshUnavailable,
   restoreSession,
   saveSession,
+  sessionMark,
+  sessionStillCurrent,
 } = await import('./session');
 
 function jwt(expSecondsFromNow: number): string {
@@ -146,5 +148,32 @@ describe('restoreSession', () => {
   it('is signed out when nothing is stored', async () => {
     await restoreSession();
     expect(currentSession()).toBeNull();
+  });
+});
+
+describe('refresh answers and session marks', () => {
+  beforeEach(async () => {
+    store.clear();
+    await clearSession();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('ends an expired session when the refresh answer has no ID token, instead of retrying for good', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
+    refreshAsync.mockResolvedValueOnce({});
+    await expect(getValidToken()).resolves.toBeUndefined();
+    expect(currentSession()).toBeNull();
+  });
+
+  it('tells work that began under a session once that session has ended', async () => {
+    expect(sessionStillCurrent(sessionMark())).toBe(false);
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    const mark = sessionMark();
+    expect(sessionStillCurrent(mark)).toBe(true);
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r2', localEmail: null });
+    expect(sessionStillCurrent(mark)).toBe(true);
+    await clearSession();
+    await saveSession({ idToken: jwt(3600), refreshToken: 'x', localEmail: null });
+    expect(sessionStillCurrent(mark)).toBe(false);
   });
 });

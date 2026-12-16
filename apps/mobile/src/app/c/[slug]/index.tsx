@@ -185,7 +185,7 @@ function Community({
             onPress={() =>
               router.navigate({
                 pathname: '/create',
-                params: { community: c.id, communityName: c.name },
+                params: { community: c.slug },
               })
             }
           />

@@ -5,6 +5,7 @@ import {
   isFiltered,
   NO_FILTERS,
   roundCoordinate,
+  nowOnResume,
   sameExploreQuery,
 } from './explore-query';
 
@@ -56,5 +57,20 @@ describe('explore filters', () => {
     expect(sameExploreQuery(week, now, later)).toBe(false);
     expect(sameExploreQuery(week, now, new Date(now.getTime() + 1_000))).toBe(true);
     expect(sameExploreQuery(NO_FILTERS, now, later)).toBe(true);
+  });
+});
+
+describe('nowOnResume', () => {
+  const start = new Date('2026-12-15T05:00:00Z');
+  const nextMorning = new Date('2026-12-16T14:00:00Z');
+  const today = { ...NO_FILTERS, when: 'today' as const };
+
+  it('moves a date range on after the app was away, so "Today" is today again', () => {
+    expect(nowOnResume(today, start, nextMorning)).toBe(nextMorning);
+  });
+
+  it('keeps the same moment when the query would not change, so Show more stays put', () => {
+    expect(nowOnResume(NO_FILTERS, start, nextMorning)).toBe(start);
+    expect(nowOnResume(today, start, new Date(start.getTime() + 1_000))).toBe(start);
   });
 });

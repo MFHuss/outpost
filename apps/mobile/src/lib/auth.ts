@@ -125,6 +125,18 @@ export async function signOut(
 }
 
 /**
+ * Sign-out for the retry screen, which shows when the app cannot reach the API: clears
+ * this phone at once and tries the refresh-token revoke afterwards, without the browser
+ * step, so it works offline.
+ */
+export async function signOutOffline(queryClient: QueryClient): Promise<void> {
+  const revoke = sessionRevocation();
+  await clearSession();
+  queryClient.clear();
+  if (revoke) void revokeRefreshToken(revoke);
+}
+
+/**
  * Settings' sign-out (screen 9.8): unregisters push first so a network failure can be
  * offered as a retry while the session still exists. A refusal (a suspended account,
  * or a 401 that has already cleared the session) is not a failure to retry. `revoke` is
@@ -155,15 +167,4 @@ export async function revokeRefreshToken(revoke: Revocation): Promise<void> {
   ).catch((e: unknown) => logWarning('Revoking the refresh token failed', e));
 }
 
-/** Where to go after sign-in and onboarding, e.g. the event someone opened from a link. */
-let pendingPath: string | null = null;
-
-export function setPendingPath(path: string | null) {
-  pendingPath = path && path.startsWith('/') && !path.startsWith('//') ? path : null;
-}
-
-export function takePendingPath(): string | null {
-  const p = pendingPath;
-  pendingPath = null;
-  return p;
-}
+export { setPendingPath, takePendingPath } from './pending-path';

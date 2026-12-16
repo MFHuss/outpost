@@ -22,6 +22,12 @@ describe('webOnlyLink', () => {
     expect(webOnlyLink('outpost://auth/callback?code=x', WEB)).toBeNull();
   });
 
+  it('never opens a page on another host', () => {
+    expect(webOnlyLink('https://evil.example/e/bow-river-swim/edit?x=1', WEB)?.webUrl).toBe(
+      'https://outpost.example/e/bow-river-swim/edit?x=1',
+    );
+  });
+
   it('never hands a custom-scheme URL to the browser', () => {
     expect(webOnlyLink('outpost://e/bow-river-swim/edit', WEB)).toBeNull();
     expect(webOnlyLink('outpost:///e/bow-river-swim/edit', WEB)?.webUrl).toBe(

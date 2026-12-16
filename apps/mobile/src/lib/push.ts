@@ -13,6 +13,7 @@ import {
   type PushTokenResult,
 } from './push-unregister';
 import { deleteSecure, readSecure, writeSecure } from './secure-store';
+import { sessionMark, sessionStillCurrent } from './session';
 import { t } from '@outpost/i18n';
 
 export type PermissionState = 'granted' | 'denied' | 'undetermined';
@@ -58,6 +59,8 @@ async function register(): Promise<PushSetup> {
         'No EAS project ID (set EAS_PROJECT_ID after `eas init`), so there is no Expo push token.',
     };
   }
+  // Sign-out can finish while this runs; stop if the session it began under has ended.
+  const mark = sessionMark();
   let token: string;
   try {
     token = (await Notifications.getExpoPushTokenAsync({ projectId: config.easProjectId })).data;
@@ -65,6 +68,7 @@ async function register(): Promise<PushSetup> {
     // Expo Go on Android has no remote push since SDK 53; simulators may have none either.
     return { status: 'skipped', reason: 'Could not get a push token.', error: e };
   }
+  if (!sessionStillCurrent(mark)) return { status: 'skipped', reason: 'The session ended.' };
   const result = await registerPushToken(token, Platform.OS);
   if (result === 'unavailable') {
     return { status: 'skipped', reason: 'The API has no /v1/me/push-tokens endpoint yet.' };
@@ -72,6 +76,7 @@ async function register(): Promise<PushSetup> {
   if (!tokenRegistered(result)) {
     return { status: 'skipped', reason: `The API did not take the push token (${result}).` };
   }
+  if (!sessionStillCurrent(mark)) return { status: 'skipped', reason: 'The session ended.' };
   await writeSecure(TOKEN_KEY, token);
   return { status: 'registered' };
 }

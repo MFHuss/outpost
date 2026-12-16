@@ -1,9 +1,10 @@
 import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MagnifyingGlass, NavigationArrow } from 'phosphor-react-native';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,6 +20,7 @@ import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import {
   isFiltered,
+  nowOnResume,
   NO_FILTERS,
   sameExploreQuery,
   roundCoordinate,
@@ -64,6 +66,15 @@ export default function Explore() {
     setNowFor(filters);
     setNow(new Date());
   }
+
+  // Coming back to the foreground moves the range on if the query would differ (a new
+  // day under "Today"); otherwise the same moment stays, so "Show more" keeps its pages.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setNow((prev) => nowOnResume(filters, prev));
+    });
+    return () => sub.remove();
+  }, [filters]);
 
   const page = useExplore(filters, now);
   function refresh() {

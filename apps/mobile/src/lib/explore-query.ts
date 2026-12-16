@@ -67,3 +67,12 @@ export function exploreQuery(f: ExploreFilters, now = new Date()) {
 export function sameExploreQuery(f: ExploreFilters, a: Date, b: Date): boolean {
   return JSON.stringify(exploreQuery(f, a)) === JSON.stringify(exploreQuery(f, b));
 }
+
+/**
+ * The moment the date range starts from when the app comes back to the foreground: the
+ * current time if that makes a different query (a new day or minute under "Today"),
+ * otherwise the same `now`, so loaded pages and "Show more" are kept.
+ */
+export function nowOnResume(f: ExploreFilters, now: Date, current = new Date()): Date {
+  return sameExploreQuery(f, now, current) ? now : current;
+}

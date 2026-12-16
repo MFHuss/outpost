@@ -290,8 +290,9 @@ export function useMyCommunities() {
   });
 }
 
-export function useCommunity(slug: string) {
+export function useCommunity(slug: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: socialKeys.community(slug),
     queryFn: () => unwrap(api.GET('/v1/communities/{slug}', { params: { path: { slug } } })),
     retry: (count, error) =>

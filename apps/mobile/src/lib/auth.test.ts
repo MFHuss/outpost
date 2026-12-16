@@ -24,6 +24,7 @@ vi.mock('./session', () => ({
     session = null;
   }),
   saveSession: vi.fn(),
+  onSessionCleared: vi.fn(() => () => {}),
   fetchLocalToken: vi.fn(),
 }));
 

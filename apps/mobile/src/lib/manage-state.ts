@@ -192,3 +192,14 @@ export function webRowUrl(kind: WebRowKind, webUrl: string, slug: string): strin
 export function safeErrorCode(raw: string | undefined): string | null {
   return raw && /^[a-z0-9_]{1,64}$/.test(raw) ? raw : null;
 }
+
+/**
+ * True when a failed request was the API saying the event is gone (404). A refetch that
+ * answers this must drop the loaded event, as the event page does; any other failure
+ * keeps what was loaded. Reads `status` so it needs no native module.
+ */
+export function eventGone(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && (error as { status?: unknown }).status === 404
+  );
+}
