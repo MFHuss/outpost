@@ -13,6 +13,6 @@ import { SeriesMaterializer } from './series-materializer.js';
   imports: [TaxonomyModule, VenuesModule, PrivatePlacesModule],
   controllers: [EventsController, InvitesController],
   providers: [EventsService, EventViews, ParticipationService, SeriesMaterializer, InvitesService],
-  exports: [EventsService, EventViews, SeriesMaterializer],
+  exports: [EventsService, EventViews, ParticipationService, SeriesMaterializer],
 })
 export class EventsModule {}

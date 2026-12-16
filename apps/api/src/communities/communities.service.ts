@@ -160,7 +160,8 @@ export class CommunitiesService {
   async update(user: User, slug: string, input: CommunityUpdate): Promise<CommunityDetailDto> {
     const { community } = await this.hostedCommunity(slug, user);
     await this.checkTags(input.tagIds);
-    if (input.coverMediaId) {
+    // An unchanged cover is not checked again: a co-host may not own it (as for events).
+    if (input.coverMediaId && input.coverMediaId !== community.coverMediaId) {
       await this.media.assertAttachable(
         this.prisma,
         user.id,
@@ -247,12 +248,15 @@ export class CommunitiesService {
         upcoming.filter((e) => !blocked.has(e.hostUserId)),
         user,
       ),
-      announcements: announcements.map((a) => ({
-        id: a.id,
-        body: a.body,
-        author: toPerson(a.author.profile, this.urls),
-        createdAt: a.createdAt.toISOString(),
-      })),
+      // A block hides each from the other everywhere, including posts (T03).
+      announcements: announcements
+        .filter((a) => !blocked.has(a.authorId))
+        .map((a) => ({
+          id: a.id,
+          body: a.body,
+          author: toPerson(a.author.profile, this.urls),
+          createdAt: a.createdAt.toISOString(),
+        })),
       pendingRequests,
       status: c.status,
       coverMediaId: host ? c.coverMediaId : null,
@@ -263,7 +267,10 @@ export class CommunitiesService {
     return visibility === 'public' || (visibility === 'members' && member) || host;
   }
 
-  /** Members who attended 3+ of the community's events, excluding private follows. */
+  /**
+   * Members who attended 3+ of the community's events, excluding private follows.
+   * Only attendances that were not quiet count: going quietly means never named.
+   */
   private async regulars(communityId: string) {
     const rows = await this.prisma.$queryRaw<{ user_id: string; n: bigint }[]>`
       SELECT p.user_id, COUNT(*) AS n
@@ -271,6 +278,7 @@ export class CommunitiesService {
       JOIN events e ON e.id = p.event_id
       JOIN community_members m ON m.community_id = e.community_id AND m.user_id = p.user_id
       WHERE e.community_id = ${communityId}::uuid AND p.status = 'attended'
+        AND p.attendance_visibility <> 'quiet'
         AND m.status = 'active' AND m.private_follow = false
       GROUP BY p.user_id
       HAVING COUNT(*) >= ${REGULAR_THRESHOLD}

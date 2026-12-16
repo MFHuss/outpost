@@ -85,6 +85,7 @@ Details in [compliance/](compliance/README.md) and the tickets in [compliance/ga
 - [ ] OQ-11: Apply the repository rulesets (`scripts/github/apply-rulesets.sh`) and set the evidence variables, including the age recipient, before the repository goes public ([ADR 0044](adr/0044-evidence-collection-and-repository-controls.md)).
 - [ ] OQ-12: Have the breach notification runbook and data retention periods checked by a privacy lawyer; the PIPEDA and Alberta PIPA facts in it are UNVERIFIED.
 - [ ] OQ-13: Target date for a SOC 2 Type I, and whether to use a compliance platform then.
+- [ ] Staff session limits (SOC-APP-18, 2026-12-16, [ADR 0054](adr/0054-staff-session-limits-and-recent-sign-in.md), Proposed): defaults chosen are 15 minutes idle in the console, 10 minutes since sign-in for suspending or removing content, and a 12-hour cap on any staff call. Confirm the windows, and check on the dev user pool that ID tokens carry `auth_time`, that a refresh keeps it, and that managed login honours `prompt=login`.
 
 ## From the mobile security review (2026-12-11)
 
@@ -143,11 +144,15 @@ Details in [product/messaging-platform-integrations.md](product/messaging-platfo
 
 ## From the worker bug hunt (2026-12-16)
 Defaults taken in the worker fixes; each can be changed without a migration.
-- [ ] Every notice about an event now passes the event page's own rule (`mayViewEvent`, then `canSeeLocation` / `canSeeAddress`) for its recipient at delivery. So across a block with the host, nothing at all is sent, **including the cancellation notice**. Should a blocked guest still hear that the event was cancelled (without the place)? Default: no, as OQ-3 says a block stops notifications between the two.
+- [ ] Every notice about an event now passes the event page's own rule (`mayViewEvent`, then `canSeeLocation` / `canSeeAddress`) for its recipient at delivery, so across a block with the host, change notices, reminders, invites and the rest send nothing. **One exception:** someone who is going or holds a payment (hold, commitment or charge) still hears that the event was cancelled or is not happening, since their money or plans depend on it. That notice carries no place, no calendar file and no link to the event page they cannot open. Confirm this reading of OQ-3.
 - [ ] By the same rule, an invite from a guest to an **invite-link** event sends nothing, because the event page returns 404 to an invitee without the token or a place on the list. Should an invite grant access to an invite-link event (events area)?
-- [ ] A block leaves the blocked person's spot at the blocker's event as it is; they just hear nothing more about it. Should a block also cancel upcoming spots between the two, through the normal leave and refund path?
 - [ ] How long are processed `webhook_inbox` rows kept? Each holds the payment provider's whole event object, and nothing deletes them yet. Suggestion: 90 days after processing, as data-model.md's retention list already says (retention periods are the owner's call, OQ-5). Rows never processed after 90 days are counted in the housekeeping log (`staleWebhooks`).
 - [ ] Outbox rows that keep failing to publish are retried with backoff (2 s doubling to 10 minutes) and give up after 20 tries, about two hours. A command to reset given-up rows is not built.
+
+## From the social bug hunt (2026-12-16)
+- [ ] A block between a host and someone holding a spot at the host's upcoming event: free spots, requests and waitlist places now end through the normal leave (PR for B062). **Paid spots are left in place** until the payments flow decides what a block means for a hold or a charge (who pays when the host is the one blocking, and the go/no-go race). Until then the guest keeps a paid spot on an event page they cannot open. The worker tells them only that the event was cancelled or is not happening, without the place or a link, and nothing else about it (worker bug hunt, above).
+- [ ] Community "Regulars" (3+ attended) now skips quiet attendances. Attendances with the default `friends` visibility still count towards a list strangers can see when the member list is public. Proposed default: keep counting them, since being a regular is a community badge rather than a plan; confirm.
+- [ ] The community member list shows the 200 oldest members with no paging, so a host cannot reach newer members to remove them or make them hosts (B116). Needs a cursor on `GET /v1/communities/:slug/members` and "Show more" on web and mobile.
 
 ## Resolved
 - 2026-12-11: **Fahad accepted the links-first messaging integrations** ([ADR 0047](adr/0047-links-first-messaging-integrations.md), [proposal](product/messaging-platform-integrations.md)): phase 1 gets built; the event chat link shows after the event to attendees only; WhatsApp messaging from Outpost waits for the SMS decision; no Discord connector is planned. OQ-20 (legal review) stays open.
