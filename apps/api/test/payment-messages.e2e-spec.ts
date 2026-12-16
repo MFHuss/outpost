@@ -259,6 +259,48 @@ describe('Payment messages (e2e)', () => {
       expect(await overdue()).toBe(0);
     });
 
+    // Review of #106, point 9: the leave sheet says that while a payment is being
+    // checked, one that did go through is cancelled or refunded in full.
+    it('a charge that turns up after the person has left is refunded in full', async () => {
+      // Charged at the provider, given up on as not found, the spot released.
+      const { event, p, pay, row } = await givenUp('Odile', 'before', true);
+      expect(pay).toMatchObject({ status: 'pending' });
+      expect(await latest(event.id, p)).toMatchObject({ status: 'canceled' });
+      // Back in with a new payment, then gone again, while the first is still checked.
+      // (The first charge's webhooks are held back until it has left.)
+      await join(p, event.id).expect(200);
+      await h.relay();
+      const second = await latest(event.id, p);
+      expect(second.id).not.toBe(pay.id);
+      // The leave sheet says "if it did go through, it's cancelled or refunded in full".
+      const { body: sheet } = await h
+        .api()
+        .get(`/v1/events/${event.id}/payment/cancel-preview`)
+        .set(p.auth)
+        .expect(200);
+      expect(sheet).toMatchObject({ paymentChecking: true });
+      await leave(p, event.id).expect(200);
+      expect(await part(event.id, p.id)).toMatchObject({ status: 'cancelled' });
+
+      // The first charge turns up: the recheck finds it, and its webhooks arrive.
+      await runJob('pay_place_recheck', pay.id);
+      await h.deliverWebhooks();
+      await h.relay();
+      await h.deliverWebhooks();
+      const first = (await part(event.id, p.id)).payments.find((x) => x.id === pay.id)!;
+      expect(first.status).toBe('captured');
+      expect(h.fake.capturedFor('payment_id', pay.id)).toHaveLength(1);
+      expect(first.refunds).toMatchObject([
+        { status: 'succeeded', amountCents: first.amountCents },
+      ]);
+      expect(h.fake.paymentIntent(first.providerPaymentIntentId!).amountRefunded).toBe(
+        first.amountCents,
+      );
+      expect(
+        (await sent(row.id)).filter((m) => m.answers?.includes(pay.id)).map((m) => m.notice),
+      ).toEqual(['checked_refunded']);
+    });
+
     // Review of #106, point 6: an invalid request was read as a declined card.
     it('an invalid request is not a declined card: nobody is told to fix it, and a person is', async () => {
       const event = await paidEvent(await host('Kai Host'), 10 * DAY, {
