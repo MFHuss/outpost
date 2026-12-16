@@ -235,7 +235,7 @@ describe('apple-app-site-association', () => {
     expect((await fetchFile()).status).toBe(404);
   });
 
-  it('claims /e/* and nothing else, so /auth/callback stays on the web', async () => {
+  it('claims event pages and their manage screen only', async () => {
     process.env.APPLE_TEAM_ID = 'ABCDE12345';
     process.env.IOS_BUNDLE_ID = 'app.outpost.mobile';
     const response = await fetchFile();
@@ -248,11 +248,37 @@ describe('apple-app-site-association', () => {
           {
             appIDs: ['ABCDE12345.app.outpost.mobile'],
             appID: 'ABCDE12345.app.outpost.mobile',
-            paths: ['/e/*'],
-            components: [{ '/': '/e/*' }],
+            paths: ['/e/*/manage', 'NOT /e/*/*', '/e/*'],
+            components: [{ '/': '/e/*/manage' }, { '/': '/e/*/*', exclude: true }, { '/': '/e/*' }],
           },
         ],
       },
     });
+  });
+
+  it('opens the app for no path it has no screen for', async () => {
+    process.env.APPLE_TEAM_ID = 'ABCDE12345';
+    process.env.IOS_BUNDLE_ID = 'app.outpost.mobile';
+    const { components } = (await (await fetchFile()).json()).applinks.details[0] as {
+      components: { '/': string; exclude?: boolean }[];
+    };
+    // Apple's matching as documented: first match wins, `*` matches any characters.
+    const opensApp = (path: string) => {
+      const rule = components.find((c) =>
+        new RegExp(`^${c['/'].replace(/[.]/g, '\\.').replace(/\*/g, '.*')}$`).test(path),
+      );
+      return !!rule && !rule.exclude;
+    };
+    expect(opensApp('/e/pancakes-k3m9qa')).toBe(true);
+    expect(opensApp('/e/pancakes-k3m9qa/manage')).toBe(true);
+    for (const path of [
+      '/e/pancakes-k3m9qa/edit',
+      '/e/pancakes-k3m9qa/calendar.ics',
+      '/e/pancakes-k3m9qa/opengraph-image',
+      '/auth/callback',
+      '/explore',
+      '/',
+    ])
+      expect(opensApp(path)).toBe(false);
   });
 });

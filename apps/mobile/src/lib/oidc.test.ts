@@ -2,9 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { base64UrlFromBytes, idTokenProblem, revocationFor } from './oidc';
 
 // Mobile review MOB-6: the same nonce and revocation behaviour as the web.
-const NOW = Date.UTC(2026, 11, 16, 18, 0, 0);
-const nowSeconds = Math.floor(NOW / 1000);
-
 function jwt(payload: Record<string, unknown>): string {
   const b64 = btoa(JSON.stringify(payload))
     .replace(/\+/g, '-')
@@ -13,30 +10,32 @@ function jwt(payload: Record<string, unknown>): string {
   return `e30.${b64}.sig`;
 }
 
+const nowSeconds = Math.floor(Date.now() / 1000);
 const good = { nonce: 'n0nce', aud: 'client', token_use: 'id', exp: nowSeconds + 3600 };
 const expected = { nonce: 'n0nce', clientId: 'client' };
 
 describe('idTokenProblem', () => {
-  it('accepts a token for this client, with our nonce, not expired', () => {
-    expect(idTokenProblem(jwt(good), expected, NOW)).toBeNull();
+  it('accepts a token for this client, with our nonce', () => {
+    expect(idTokenProblem(jwt(good), expected)).toBeNull();
+  });
+
+  it('leaves expiry to the API, so a phone whose clock runs fast can still sign in', () => {
+    expect(idTokenProblem(jwt({ ...good, exp: nowSeconds - 7200 }), expected)).toBeNull();
   });
 
   it('refuses a missing, different or empty nonce', () => {
     const { nonce: _nonce, ...withoutNonce } = good;
-    expect(idTokenProblem(jwt(withoutNonce), expected, NOW)).toBe('nonce_mismatch');
-    expect(idTokenProblem(jwt({ ...good, nonce: 'other' }), expected, NOW)).toBe('nonce_mismatch');
-    expect(idTokenProblem(jwt({ ...good, nonce: '' }), { ...expected, nonce: '' }, NOW)).toBe(
+    expect(idTokenProblem(jwt(withoutNonce), expected)).toBe('nonce_mismatch');
+    expect(idTokenProblem(jwt({ ...good, nonce: 'other' }), expected)).toBe('nonce_mismatch');
+    expect(idTokenProblem(jwt({ ...good, nonce: '' }), { ...expected, nonce: '' })).toBe(
       'nonce_mismatch',
     );
   });
 
-  it('refuses another client, an access token, an expired or unreadable token', () => {
-    expect(idTokenProblem(jwt({ ...good, aud: 'other' }), expected, NOW)).toBe('wrong_audience');
-    expect(idTokenProblem(jwt({ ...good, token_use: 'access' }), expected, NOW)).toBe(
-      'wrong_token_use',
-    );
-    expect(idTokenProblem(jwt({ ...good, exp: nowSeconds }), expected, NOW)).toBe('expired');
-    expect(idTokenProblem('not-a-jwt', expected, NOW)).toBe('unreadable');
+  it('refuses another client, an access token or an unreadable token', () => {
+    expect(idTokenProblem(jwt({ ...good, aud: 'other' }), expected)).toBe('wrong_audience');
+    expect(idTokenProblem(jwt({ ...good, token_use: 'access' }), expected)).toBe('wrong_token_use');
+    expect(idTokenProblem('not-a-jwt', expected)).toBe('unreadable');
   });
 });
 

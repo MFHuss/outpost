@@ -15,7 +15,13 @@ import {
 } from './cognito';
 import { config } from './config';
 import { logWarning } from './log';
-import { base64UrlFromBytes, idTokenProblem, RANDOM_BYTES, revocationFor } from './oidc';
+import {
+  base64UrlFromBytes,
+  idTokenProblem,
+  RANDOM_BYTES,
+  revocationFor,
+  type Revocation,
+} from './oidc';
 import { unregisterThisDevice } from './push';
 import { clearSession, currentSession, fetchLocalToken, saveSession } from './session';
 
@@ -100,12 +106,16 @@ export async function signOut(
   queryClient: QueryClient,
   options: { skipPush?: boolean } = {},
 ): Promise<void> {
+  // Read the session first: a 401 during the push unregister clears it, and the refresh
+  // token must still be revoked and the managed login ended after that.
+  const revoke = sessionRevocation();
   // A refused unregister (a suspended account) must never stop the sign-out.
   if (!options.skipPush) await unregisterThisDevice().catch(() => {});
-  if (await revokeRefreshToken()) {
+  if (revoke) {
+    await revokeRefreshToken(revoke);
     // End the managed login's browser session too, or the next sign-in skips the login page.
     await WebBrowser.openAuthSessionAsync(
-      logoutUrl(config.cognito.domain, config.cognito.clientId),
+      logoutUrl(revoke.domain, revoke.clientId),
       SIGN_OUT_URI,
     ).catch(() => {});
   }
@@ -113,19 +123,20 @@ export async function signOut(
   queryClient.clear();
 }
 
+/** What to revoke for the current session, captured before anything can clear it. */
+export function sessionRevocation(): Revocation | null {
+  return revocationFor(currentSession(), config.cognito);
+}
+
 /**
- * Ends this session's refresh token at Cognito, so a copy of it stops working. Best
- * effort, like the web's: returns whether there was one to revoke, never throws. Runs
- * before the local clear on sign-out and on the under-18 path (MOB-6, WEB-3).
+ * Ends a refresh token at Cognito, so a copy of it stops working. Best effort, like the
+ * web's: never throws. Used on sign-out and on the under-18 path (MOB-6, WEB-3).
  */
-export async function revokeRefreshToken(): Promise<boolean> {
-  const revoke = revocationFor(currentSession(), config.cognito);
-  if (!revoke) return false;
+export async function revokeRefreshToken(revoke: Revocation): Promise<void> {
   await AuthSession.revokeAsync(
     { token: revoke.token, clientId: revoke.clientId },
     cognitoDiscovery(revoke.domain),
   ).catch((e: unknown) => logWarning('Revoking the refresh token failed', e));
-  return true;
 }
 
 /** Where to go after sign-in and onboarding, e.g. the event someone opened from a link. */
