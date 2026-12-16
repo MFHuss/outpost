@@ -4,8 +4,11 @@ import { MAX_UPLOAD_BYTES } from './recap-state';
 import {
   afterFailure,
   canRetry,
+  filePath,
   fitWithin,
   newItem,
+  PHOTO_COPY_FOLDERS,
+  photoCopiesToDelete,
   refusalKey,
   retry,
   runUpload,
@@ -96,8 +99,40 @@ describe('runUpload', () => {
     });
     const stale = afterFailure({ ...failed, step: 'put' }, { status: 0 }, TICKET_FRESH_MS + 1);
     expect(stale.step).toBe('ticket');
-    // Storage refusing the PUT (a 403 for an expired link) also starts again.
+    // Storage refusing the PUT (a 403 for an expired link) also starts again, once.
     expect(afterFailure({ ...failed, step: 'put' }, { status: 403 }, 1).step).toBe('ticket');
+  });
+
+  it('stops taking new tickets when storage keeps refusing a live link', async () => {
+    // Each retry used to take a new ticket until the API's open-uploads limit,
+    // then said "Tap to try again" for ever.
+    const refusing = fakeCalls({ put: { status: 403 } });
+    const once = await runUpload(newItem('u1', photo, 'guests'), refusing.calls, {
+      now: () => 0,
+    });
+    expect(once).toMatchObject({ status: 'failed', step: 'ticket', storageRefusals: 1 });
+    const twice = await runUpload(retry(once), refusing.calls, { now: () => 1_000 });
+    expect(twice).toMatchObject({ status: 'refused', refusal: 'storageRefused' });
+    expect(canRetry(twice)).toBe(false);
+    expect(refusing.sent.filter((s) => s === 'ticket')).toHaveLength(2);
+    expect(tDynamic(uploadLine(twice)!.key)).toBe(t('recap.uploadRefused'));
+  });
+
+  it('is final with its own message at the open-uploads limit', async () => {
+    const { calls } = fakeCalls({ ticket: { status: 429, code: 'too_many_open_uploads' } });
+    const done = await runUpload(newItem('u1', photo, 'guests'), calls, { now: () => 0 });
+    expect(done).toMatchObject({ status: 'refused', refusal: 'too_many_open_uploads' });
+    expect(tDynamic(uploadLine(done)!.key)).toBe(t('errors.api.too_many_open_uploads'));
+  });
+
+  it('says when the hourly limit holds a photo back, and lets it try again later', async () => {
+    const { calls } = fakeCalls({ ticket: { status: 429 } });
+    const done = await runUpload(newItem('u1', photo, 'guests'), calls, { now: () => 0 });
+    expect(done).toMatchObject({ status: 'failed', step: 'ticket', limited: true });
+    expect(canRetry(done)).toBe(true);
+    expect(uploadLine(done)?.key).toBe('recap.uploadLater');
+    // A later, different failure says the usual thing again.
+    expect(afterFailure(done, { status: 0 }, 1).limited).toBeUndefined();
   });
 
   it('retries a failed complete from the complete', async () => {
@@ -198,6 +233,41 @@ describe('uploadLine', () => {
     );
     expect(uploadLine({ status: 'done' })).toBeNull();
     expect(tDynamic(refusalKey(undefined))).toBe(t('photo.failed'));
+  });
+});
+
+describe('photoCopiesToDelete', () => {
+  const cache = 'file:///data/user/0/app/cache';
+  const inFolder = (name: string) => ({ uri: `${cache}/ImagePicker/${name}`, inCopyFolder: true });
+
+  it("deletes the picker's and resizer's copies that no upload needs", () => {
+    const found = [
+      inFolder('a.jpg'),
+      inFolder('b.heic'),
+      { uri: `${cache}/ImageManipulator/c.jpg`, inCopyFolder: true },
+    ];
+    expect(photoCopiesToDelete(found, [])).toEqual(found.map((f) => f.uri));
+  });
+
+  it('keeps every copy an upload in progress still needs', () => {
+    const found = [inFolder('a.jpg'), inFolder('my%20photo.jpg'), inFolder('b.jpg')];
+    // The same file, written with and without the prefix or percent-encoding.
+    const keep = ['/data/user/0/app/cache/ImagePicker/my photo.jpg', `${cache}/ImagePicker/b.jpg`];
+    expect(photoCopiesToDelete(found, keep)).toEqual([`${cache}/ImagePicker/a.jpg`]);
+  });
+
+  it('takes loose photos at the top of the cache folder, nothing else there', () => {
+    const found = [
+      { uri: `${cache}/ABC-123.jpg`, inCopyFolder: false },
+      { uri: `${cache}/IMG_0001.HEIC`, inCopyFolder: false },
+      { uri: `${cache}/http-cache.db`, inCopyFolder: false },
+    ];
+    expect(photoCopiesToDelete(found, [])).toEqual([found[0]!.uri, found[1]!.uri]);
+  });
+
+  it('names the folders the picker and the resizer write to', () => {
+    expect(PHOTO_COPY_FOLDERS).toEqual(['ImagePicker', 'ImageManipulator']);
+    expect(filePath('file:///a/b%20c.jpg')).toBe('/a/b c.jpg');
   });
 });
 

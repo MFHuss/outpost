@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
 import { useCommunityRecaps, useRecapGallery } from '@/lib/recap-api';
-import { PREVIEW_COUNT } from '@/lib/recap-state';
+import { emptyLine, PREVIEW_COUNT } from '@/lib/recap-state';
 import { space } from '@/lib/theme';
 import { Button } from './button';
 import { Card } from './card';
@@ -42,7 +42,7 @@ export function RecapCard({
   return (
     <Card title={t('recap.title')}>
       {items.length === 0 ? (
-        <Text tone="muted">{t('recap.empty')}</Text>
+        <Text tone="muted">{t(emptyLine(canAdd))}</Text>
       ) : (
         <RecapGrid>
           {items.map((r, i) => (

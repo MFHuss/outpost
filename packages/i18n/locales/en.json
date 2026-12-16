@@ -269,6 +269,7 @@
       "venue_already_asked_twice": "You've asked this venue twice about this event. Call them instead.",
       "note_has_link": "Take the link out of the note. Venues only get plain text.",
       "too_many_venue_requests": "You've sent a lot of venue requests. Try again tomorrow.",
+      "too_many_open_uploads": "Too many of your uploads didn't finish. Try again in a day or two.",
       "venue_requests_off": "Asking venues isn't switched on yet.",
       "no_venue_booking": "There's no venue request for this event.",
       "link_not_valid": "This link doesn't work. Check that you opened the whole link from our email.",
@@ -1262,7 +1263,11 @@
     "permissionDenied": "Outpost can't open your photos. You can allow it in your phone's settings.",
     "openSettings": "Open settings",
     "preparing": "Getting your photos ready",
-    "dismiss": "Take off the list"
+    "dismiss": "Take off the list",
+    "emptyNoAdd": "No photos yet.",
+    "uploadLater": "Too many uploads in the last hour. Tap to try again later.",
+    "uploadRefused": "Our storage wouldn't take this photo. Take it off the list and try again later.",
+    "yourPhotosHelp": "Every photo you've added to an event, and what happened to it."
   },
   "people": {
     "save": "Save",

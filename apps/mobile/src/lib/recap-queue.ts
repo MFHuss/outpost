@@ -1,9 +1,10 @@
 // Photos being added to an event, kept in memory while they upload, so leaving
 // the screen doesn't stop them. Everything here goes on sign-out: uploads in
-// flight are dropped, prepared copies are deleted, the image cache is emptied
-// and "Before you post" will show again, so the next person on the phone sees
-// nothing of the last one's photos.
-import { File, Paths } from 'expo-file-system';
+// flight are dropped, the picker's and resizer's copies are deleted, the image
+// cache is emptied and "Before you post" will show again, so the next person on
+// the phone sees nothing of the last one's photos. The same sweep of copies runs
+// at start-up, for a copy left behind when the app was closed mid-upload.
+import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useSyncExternalStore } from 'react';
@@ -12,6 +13,8 @@ import { INTRO_SEEN_KEY, PREPARE_LONGEST_SIDE, PREPARE_QUALITY } from './recap-s
 import {
   fitWithin,
   newItem,
+  PHOTO_COPY_FOLDERS,
+  photoCopiesToDelete,
   retry,
   runUpload,
   toStart,
@@ -56,6 +59,45 @@ function deleteCached(uri: string | undefined) {
   } catch {
     // Already gone, or the OS cleared the cache folder: nothing left to remove.
   }
+}
+
+/** Originals and prepared copies of photos being prepared right now. */
+const preparing = new Set<string>();
+
+/** Deletes picked photos the app won't use (more than the number left, say). */
+export function discardPicked(uris: string[]) {
+  uris.forEach(deleteCached);
+}
+
+/**
+ * Deletes every copy the picker and the resizer left in the cache folder, except
+ * the ones in `keep` (an upload in progress still needs them). Synchronous, so no
+ * upload can start or finish half way through it.
+ */
+function sweepPhotoCopies(keep: Iterable<string>) {
+  try {
+    const found: { uri: string; inCopyFolder: boolean }[] = [];
+    for (const entry of new Directory(Paths.cache).list()) {
+      if (entry instanceof File) found.push({ uri: entry.uri, inCopyFolder: false });
+    }
+    for (const name of PHOTO_COPY_FOLDERS) {
+      const folder = new Directory(Paths.cache, name);
+      if (!folder.exists) continue;
+      for (const entry of folder.list()) {
+        if (entry instanceof File) found.push({ uri: entry.uri, inCopyFolder: true });
+      }
+    }
+    photoCopiesToDelete(found, keep).forEach(deleteCached);
+  } catch (e) {
+    logWarning('Could not clear old photo copies', e);
+  }
+}
+
+/** What uploads in progress still need: every copy on a list or being prepared. */
+function inUse(): string[] {
+  const uris = [...preparing];
+  for (const items of queues.values()) items.forEach((i) => uris.push(i.uri));
+  return uris;
 }
 
 /**
@@ -110,7 +152,16 @@ export async function addPhotos(
   onUploaded: () => void,
 ) {
   const gen = generation;
-  for (const asset of assets) {
+  assets.forEach((a) => preparing.add(a.uri));
+  for (const [n, asset] of assets.entries()) {
+    if (gen !== generation) {
+      // Signed out while these waited: delete the picker's copies of the rest too.
+      assets.slice(n).forEach((a) => {
+        preparing.delete(a.uri);
+        deleteCached(a.uri);
+      });
+      return;
+    }
     const key = `u${++counter}`;
     let item: UploadItem;
     try {
@@ -123,10 +174,11 @@ export async function addPhotos(
         refusal: 'failed',
       };
     }
+    preparing.delete(asset.uri);
     deleteCached(asset.uri);
     if (gen !== generation) {
       deleteCached(item.uri);
-      return;
+      continue;
     }
     set(eventId, [...(queues.get(eventId) ?? []), item]);
     pump(eventId, calls, onUploaded);
@@ -163,10 +215,17 @@ export function useUploads(eventId: string): UploadItem[] {
   );
 }
 
+// Start-up: nothing is uploading yet, so any copy left from a closed app goes.
+sweepPhotoCopies(inUse());
+
 onSessionCleared(() => {
   generation++;
   for (const items of queues.values()) items.forEach((i) => deleteCached(i.uri));
   queues.clear();
+  preparing.clear();
+  // Nothing carries on after sign-out, so every copy goes, including the photo
+  // being prepared at this moment (its prepared copy is deleted when it finishes).
+  sweepPhotoCopies([]);
   emit();
   // Decoded photos are kept in memory only (cachePolicy "memory"); the disk cache is
   // cleared too in case anything ever wrote to it.

@@ -124,6 +124,14 @@ export function addPanelLine(p: AddPanel): Line | null {
   }
 }
 
+/**
+ * The line in an empty gallery: "add them here" only to someone who can add now,
+ * not after the 14 days or to a host who can't add.
+ */
+export function emptyLine(canAddNow: boolean): MessageKey {
+  return canAddNow ? 'recap.empty' : 'recap.emptyNoAdd';
+}
+
 /** The community choice is offered only when the API allows it and names the community. */
 export function audienceChoice(
   g: Pick<RecapGallery, 'communityAudienceAllowed' | 'communityName'>,
@@ -131,12 +139,19 @@ export function audienceChoice(
   return g.communityAudienceAllowed && g.communityName ? { name: g.communityName } : null;
 }
 
-/** What "I'm in this photo" asks, and the two buttons, for the API's `takeDown`. */
-export function takeDownConfirm(takeDown: Recap['takeDown']): {
+/**
+ * What "I'm in this photo" asks, and the two buttons, for the API's `takeDown`.
+ * Not offered on your own photo or to the host team (`canRemove`): they delete or
+ * remove instead, and the API would record a host's take-down as a removal by the
+ * host, so the confirmation would not be true for them. Same as the web.
+ */
+export function takeDownConfirm(r: Pick<Recap, 'takeDown' | 'mine' | 'canRemove'>): {
   question: MessageKey;
   yes: MessageKey;
   no: MessageKey;
 } | null {
+  if (r.mine || r.canRemove) return null;
+  const { takeDown } = r;
   if (takeDown === 'now') {
     return {
       question: 'recap.takeMeOutConfirm',
@@ -159,6 +174,22 @@ export function takeDownResultLine(result: 'removed' | 'held' | 'reported'): Mes
   if (result === 'removed') return 'recap.takeMeOutDone';
   if (result === 'held') return 'recap.takeMeOutReview';
   return 'recap.takeMeOutReported';
+}
+
+/** The viewer's last action: on which photo, where that photo was, and what to say. */
+export interface ActionDone {
+  id: string;
+  at: number;
+  message: string | null;
+}
+
+/**
+ * Whether the viewer shows an action's result on its own: when the photo it was
+ * on has left the list (taken down, removed, or hidden by a report) and another
+ * photo, or none, is in its place. A result is never shown under another photo.
+ */
+export function resultShown(done: ActionDone | null, shownId: string | undefined): boolean {
+  return done !== null && done.id !== shownId;
 }
 
 /** Delete (your own) or remove (the host team); nothing for anyone else. */

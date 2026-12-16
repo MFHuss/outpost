@@ -9,10 +9,12 @@ import {
   CHECK_POLL_FOR_MS,
   checkPoll,
   creditLine,
+  emptyLine,
   imageFailure,
   oldestChecking,
   REFETCH_GRACE_MS,
   removeConfirm,
+  resultShown,
   showsImage,
   stateLine,
   takeDownConfirm,
@@ -147,15 +149,24 @@ describe('audienceChoice', () => {
 
 describe('take-down', () => {
   it('asks a different question when a moderator kept the photo before', () => {
-    expect(takeDownConfirm('now')).toMatchObject({
+    const guest = { mine: false, canRemove: false };
+    expect(takeDownConfirm({ ...guest, takeDown: 'now' })).toMatchObject({
       question: 'recap.takeMeOutConfirm',
       yes: 'recap.takeMeOutYes',
     });
-    expect(takeDownConfirm('review')).toMatchObject({
+    expect(takeDownConfirm({ ...guest, takeDown: 'review' })).toMatchObject({
       question: 'recap.takeMeOutAskConfirm',
       yes: 'recap.takeMeOutAskYes',
     });
-    expect(takeDownConfirm(null)).toBeNull();
+    expect(takeDownConfirm({ ...guest, takeDown: null })).toBeNull();
+  });
+
+  it('is not offered to the host team or the uploader, who remove or delete instead', () => {
+    // The API would record a host's take-down as a removal by the host, so the
+    // "I'm in this photo" confirmation would not be true for them.
+    expect(takeDownConfirm({ mine: false, canRemove: true, takeDown: 'now' })).toBeNull();
+    expect(takeDownConfirm({ mine: false, canRemove: true, takeDown: 'review' })).toBeNull();
+    expect(takeDownConfirm({ mine: true, canRemove: true, takeDown: 'now' })).toBeNull();
   });
 
   it('says what really happened', () => {
@@ -166,6 +177,29 @@ describe('take-down', () => {
     expect(t(takeDownResultLine('reported'))).toBe(
       "Thanks. We'll take a look. The photo stays up until then.",
     );
+  });
+});
+
+describe('resultShown', () => {
+  const done = { id: 'r1', at: 2, message: "It's down." };
+
+  it('keeps the result under the photo it was on while that photo is still shown', () => {
+    expect(resultShown(done, 'r1')).toBe(false);
+    expect(resultShown(null, 'r2')).toBe(false);
+  });
+
+  it('shows the result on its own once the photo has left, never under the next one', () => {
+    expect(resultShown(done, 'r2')).toBe(true);
+    expect(resultShown(done, undefined)).toBe(true);
+    // A report that hid the photo: nothing to say, but still not the next photo.
+    expect(resultShown({ ...done, message: null }, 'r2')).toBe(true);
+  });
+});
+
+describe('emptyLine', () => {
+  it('asks for photos only from someone who can add them now', () => {
+    expect(emptyLine(true)).toBe('recap.empty');
+    expect(t(emptyLine(false))).toBe('No photos yet.');
   });
 });
 

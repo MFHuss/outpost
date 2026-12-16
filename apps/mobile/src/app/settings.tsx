@@ -130,7 +130,7 @@ export default function Settings() {
       <View style={styles.card}>
         <Text variant="heading">{t('recap.yourPhotos')}</Text>
         <Text variant="small" tone="muted">
-          {t('recap.yourPhotosEmpty')}
+          {t('recap.yourPhotosHelp')}
         </Text>
         <Button
           tone="secondary"

@@ -20,13 +20,21 @@ import { ApiRequestError, errorKey } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { logWarning } from '@/lib/log';
 import { refreshRecaps, uploadCalls, useRecapGallery } from '@/lib/recap-api';
-import { addPhotos, dismissUpload, retryUpload, useUploads } from '@/lib/recap-queue';
+import { usePrivateScreen } from '@/lib/private-screen';
+import {
+  addPhotos,
+  discardPicked,
+  dismissUpload,
+  retryUpload,
+  useUploads,
+} from '@/lib/recap-queue';
 import {
   addPanel,
   addPanelLine,
   audienceChoice,
   checkPoll,
   CLOCK_TICK_MS,
+  emptyLine,
   oldestChecking,
   INTRO_SEEN_KEY,
   PHOTO_REPORT_REASONS,
@@ -75,6 +83,8 @@ export default function EventPhotos() {
 
   const [viewing, setViewing] = useState<number | null>(null);
   const [askCheck, setAskCheck] = useState(false);
+  // Other people's photos: keep them out of the app switcher's picture.
+  usePrivateScreen(true, 'recap-gallery');
 
   const header = <Stack.Screen options={{ title: t('recap.title') }} />;
   if (!signedIn) {
@@ -156,7 +166,7 @@ export default function EventPhotos() {
 
       {items.length === 0 ? (
         g.open ? (
-          <Text tone="muted">{t('recap.empty')}</Text>
+          <Text tone="muted">{t(emptyLine(ended && panel.kind === 'open'))}</Text>
         ) : null
       ) : (
         <RecapGrid>
@@ -257,6 +267,9 @@ function AddPanel({
         quality: 1,
       });
       if (result.canceled) return;
+      // The picker has copied every chosen photo into the app's cache: delete the
+      // ones over the number left at once, not at the next sweep.
+      discardPicked(result.assets.slice(left).map((a) => a.uri));
       setPreparing(true);
       await addPhotos(
         eventId,

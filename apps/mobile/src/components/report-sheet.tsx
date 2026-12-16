@@ -13,7 +13,7 @@ import { TextField } from './text-field';
 
 /**
  * Reporting a photo, or an event from its photos, in the app (spec choice 14;
- * the rest of reporting stays on the web, ADR 0021). Reports are private: the
+ * ADR 0059; the rest of reporting stays on the web, ADR 0021). Reports are private: the
  * person reported never learns who sent it.
  */
 export function ReportSheet({
@@ -21,12 +21,15 @@ export function ReportSheet({
   target,
   reasons,
   initialReason,
+  onSent,
   onClose,
 }: {
   visible: boolean;
   target: { type: 'recap' | 'event'; id: string };
   reasons: readonly ReportReason[];
   initialReason?: ReportReason;
+  /** The report went in (a photo reported may then leave the gallery). */
+  onSent?: () => void;
   onClose: () => void;
 }) {
   const [reason, setReason] = useState<ReportReason | undefined>(initialReason);
@@ -89,12 +92,15 @@ export function ReportSheet({
                       setMissing(true);
                       return;
                     }
-                    send.mutate({
-                      targetType: target.type,
-                      targetId: target.id,
-                      reason,
-                      ...(details.trim() && { details: details.trim() }),
-                    });
+                    send.mutate(
+                      {
+                        targetType: target.type,
+                        targetId: target.id,
+                        reason,
+                        ...(details.trim() && { details: details.trim() }),
+                      },
+                      { onSuccess: () => onSent?.() },
+                    );
                   }}
                 />
                 <Button tone="quiet" label={t('report.cancel')} onPress={close} />

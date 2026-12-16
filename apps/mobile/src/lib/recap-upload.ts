@@ -32,8 +32,15 @@ export interface UploadItem {
   /** Kept in memory only, never logged: it can write to our storage for 10 minutes. */
   uploadUrl?: string;
   ticketAt?: number;
-  /** The API's error code, or `tooBig`, `tooLarge` or `rejected`, for a refused photo. */
+  /**
+   * The API's error code, or `tooBig`, `tooLarge`, `rejected` or `storageRefused`,
+   * for a refused photo.
+   */
   refusal?: string;
+  /** How many times storage refused a link that had not run out (see `afterFailure`). */
+  storageRefusals?: number;
+  /** A failed photo held back by the hourly upload limit: it says so instead of "Didn't upload". */
+  limited?: boolean;
 }
 
 /** The calls a run needs; the screen passes the real ones, tests pass fakes. */
@@ -84,17 +91,40 @@ const retryable = (e: CallError) => e.status === 0 || e.status === 429 || e.stat
  * again from the same step (or an earlier one, when that is what is missing);
  * the API's refusals (window closed, 10 added, 200 on the event, photos off) are
  * final and keep the API's code for the message.
+ *
+ * Tickets can't be closed through the API: each one counts as an open upload
+ * until housekeeping drops it a day later, and the API refuses new ones at 10
+ * open (`too_many_open_uploads`) or 30 an hour (a plain 429). So a link that has
+ * not run out is used again, storage refusing a live link gets one new ticket and
+ * then the photo is refused for good, and the open-uploads limit is final with
+ * its own message instead of "Tap to try again" for ever.
  */
 export function afterFailure(item: UploadItem, e: CallError, now: number): UploadItem {
-  const failed = (step: UploadStep): UploadItem => ({ ...item, step, status: 'failed' });
+  const failed = (step: UploadStep): UploadItem => ({
+    ...item,
+    step,
+    status: 'failed',
+    limited: undefined,
+  });
   const refused = (refusal: string): UploadItem => ({ ...item, status: 'refused', refusal });
   const ticketStale = item.ticketAt === undefined || now - item.ticketAt > TICKET_FRESH_MS;
   switch (item.step) {
     case 'ticket':
+      if (e.code === 'too_many_open_uploads') return refused(e.code);
+      if (e.status === 429) return { ...failed('ticket'), limited: true };
       return retryable(e) ? failed('ticket') : refused(e.code ?? 'failed');
-    case 'put':
-      // A storage refusal is most often a link that ran out: a new ticket fixes it.
-      return failed(ticketStale || !retryable(e) ? 'ticket' : 'put');
+    case 'put': {
+      // The link ran out: only a new ticket helps.
+      if (ticketStale) return failed('ticket');
+      // Network or storage trouble: the same link is still good for a few minutes.
+      if (retryable(e)) return failed('put');
+      // Storage refused a live link. One new ticket in case it was the link; a
+      // second refusal is final, so retries don't keep opening tickets.
+      const storageRefusals = (item.storageRefusals ?? 0) + 1;
+      return storageRefusals >= 2
+        ? { ...refused('storageRefused'), storageRefusals }
+        : { ...failed('ticket'), storageRefusals };
+    }
     case 'complete':
       if (e.code === 'upload_missing') return failed(ticketStale ? 'ticket' : 'put');
       if (e.code === 'media_not_found') return failed('ticket');
@@ -175,7 +205,7 @@ export async function runUpload(
 }
 
 /** The line under a photo in the upload list. */
-export function uploadLine(item: Pick<UploadItem, 'status' | 'refusal'>): {
+export function uploadLine(item: Pick<UploadItem, 'status' | 'refusal' | 'limited'>): {
   key: string;
   tone: 'muted' | 'danger';
 } | null {
@@ -184,7 +214,7 @@ export function uploadLine(item: Pick<UploadItem, 'status' | 'refusal'>): {
     case 'uploading':
       return { key: 'recap.uploading', tone: 'muted' };
     case 'failed':
-      return { key: 'recap.uploadFailed', tone: 'danger' };
+      return { key: item.limited ? 'recap.uploadLater' : 'recap.uploadFailed', tone: 'danger' };
     case 'refused':
       return { key: refusalKey(item.refusal), tone: 'danger' };
     default:
@@ -197,8 +227,46 @@ export function refusalKey(refusal: string | undefined): string {
   if (refusal === 'tooBig') return 'photo.tooBig';
   if (refusal === 'tooLarge') return 'recap.tooLarge';
   if (refusal === 'rejected') return 'recap.rejected';
+  if (refusal === 'storageRefused') return 'recap.uploadRefused';
   if (!refusal || refusal === 'failed') return 'photo.failed';
   return `errors.api.${refusal}`;
+}
+
+/**
+ * The folders inside the app's cache where `expo-image-picker` copies the photos
+ * you choose (byte for byte, metadata included) and `expo-image-manipulator`
+ * writes the prepared JPEGs. Names read from both packages' iOS and Android
+ * sources (SDK 57).
+ */
+export const PHOTO_COPY_FOLDERS = ['ImagePicker', 'ImageManipulator'] as const;
+
+const IMAGE_FILE = /\.(jpe?g|png|heic|heif|webp|gif|bmp|tiff?)$/i;
+
+/** A file path compared without its `file://` prefix or percent-encoding. */
+export function filePath(uri: string): string {
+  const path = uri.replace(/^file:\/\//, '');
+  try {
+    return decodeURI(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * Which files found in the cache to delete: everything in the picker's and
+ * resizer's folders, and loose image files at the top of the cache folder (the
+ * iOS picker writes there when the cache path already ends in "/"), except the
+ * ones in `keep`: photos still on an upload list or being prepared.
+ */
+export function photoCopiesToDelete(
+  found: { uri: string; inCopyFolder: boolean }[],
+  keep: Iterable<string>,
+): string[] {
+  const kept = new Set([...keep].map(filePath));
+  return found
+    .filter((f) => f.inCopyFolder || IMAGE_FILE.test(f.uri))
+    .filter((f) => !kept.has(filePath(f.uri)))
+    .map((f) => f.uri);
 }
 
 /** The size to resize to: the longest side at most `max`, never enlarged. */

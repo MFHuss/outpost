@@ -1,17 +1,20 @@
 import { CaretLeft, CaretRight, X } from 'phosphor-react-native';
-import { useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '@outpost/i18n';
+import { usePrivateScreen } from '@/lib/private-screen';
 import { deleteRecap, takeMeOut, useRecapAction } from '@/lib/recap-api';
 import {
   audienceLine,
   creditLine,
   PHOTO_REPORT_REASONS,
   removeConfirm,
+  resultShown,
   stateLine,
   takeDownConfirm,
   takeDownResultLine,
+  type ActionDone,
   type Recap,
 } from '@/lib/recap-state';
 import { colors, radius, space, tapTarget } from '@/lib/theme';
@@ -47,7 +50,8 @@ export function RecapViewer({
 }) {
   // What is being asked, for which photo: moving to another photo asks nothing.
   const [askingFor, setAskingFor] = useState<{ id: string; kind: Asking } | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  // The last action's result, with the photo it was on and where that photo was.
+  const [done, setDone] = useState<ActionDone | null>(null);
   const [reporting, setReporting] = useState(false);
   const takeDown = useRecapAction(takeMeOut);
   const remove = useRecapAction(deleteRecap);
@@ -55,6 +59,27 @@ export function RecapViewer({
   const open = index !== null && items.length > 0;
   const at = open ? Math.min(index, items.length - 1) : 0;
   const recap = open ? items[at] : undefined;
+  // Other people's photos: keep them out of the app switcher's picture.
+  usePrivateScreen(index !== null, 'recap-viewer');
+
+  // The photo acted on left the list (taken down, removed, or hidden by a report):
+  // show the result on its own, never under the photo that moved into its place.
+  // Not while the report sheet is open: it shows "sent" until it is closed.
+  const result = !reporting && resultShown(done, recap?.id);
+  const label = recap ? t('recap.viewer', { index: at + 1, count: items.length }) : null;
+  const lastLabel = useRef<string | null>(null);
+  useEffect(() => {
+    if (index === null) {
+      lastLabel.current = null;
+      return;
+    }
+    if (result || !label) return;
+    // "Photo n of m" changed: say so (the header isn't refocused on a change).
+    if (lastLabel.current !== null && lastLabel.current !== label) {
+      AccessibilityInfo.announceForAccessibility(label);
+    }
+    lastLabel.current = label;
+  }, [index, label, result]);
 
   const asking = recap && askingFor?.id === recap.id ? askingFor.kind : null;
   const setAsking = (kind: Asking) => setAskingFor(recap && kind ? { id: recap.id, kind } : null);
@@ -66,14 +91,25 @@ export function RecapViewer({
     setDone(null);
     onClose();
   };
+  const go = (i: number) => {
+    setDone(null);
+    onIndex(i);
+  };
+  const finished = (message: string | null) => recap && setDone({ id: recap.id, at, message });
 
-  // After a take-down or removal the photo may leave the list: keep the result on screen.
-  if (!recap) {
+  if (!recap || result) {
     return (
       <Modal visible={index !== null} animationType="fade" onRequestClose={close}>
         <SafeAreaView style={styles.safe}>
           <View style={styles.content}>
-            {done ? <Notice tone="success" message={done} /> : null}
+            {done?.message ? <Notice tone="success" message={done.message} /> : null}
+            {recap && done && (
+              <Button
+                tone="secondary"
+                label={t(at < done.at ? 'recap.previous' : 'recap.next')}
+                onPress={() => setDone(null)}
+              />
+            )}
             <Button label={t('recap.close')} onPress={close} />
           </View>
         </SafeAreaView>
@@ -81,7 +117,7 @@ export function RecapViewer({
     );
   }
 
-  const confirm = takeDownConfirm(recap.takeDown);
+  const confirm = takeDownConfirm(recap);
   const removal = removeConfirm(recap);
   const state = stateLine(recap);
   const credit = creditLine(recap);
@@ -110,14 +146,14 @@ export function RecapViewer({
           />
           {at > 0 && (
             <View style={[styles.side, styles.left]}>
-              <IconButton label={t('recap.previous')} onPress={() => onIndex(at - 1)}>
+              <IconButton label={t('recap.previous')} onPress={() => go(at - 1)}>
                 <CaretLeft size={24} color={colors.onInverse} />
               </IconButton>
             </View>
           )}
           {at < items.length - 1 && (
             <View style={[styles.side, styles.right]}>
-              <IconButton label={t('recap.next')} onPress={() => onIndex(at + 1)}>
+              <IconButton label={t('recap.next')} onPress={() => go(at + 1)}>
                 <CaretRight size={24} color={colors.onInverse} />
               </IconButton>
             </View>
@@ -132,7 +168,7 @@ export function RecapViewer({
               {t(audience.key, audience.values)}
             </Text>
           )}
-          {done ? <Notice tone="success" message={done} /> : null}
+          {done?.message ? <Notice tone="success" message={done.message} /> : null}
 
           {asking === 'takeDown' && confirm ? (
             <View style={styles.ask} accessibilityRole="alert">
@@ -146,7 +182,7 @@ export function RecapViewer({
                     takeDown.mutate(recap.id, {
                       onSuccess: (r) => {
                         setAsking(null);
-                        setDone(t(takeDownResultLine(r.result)));
+                        finished(t(takeDownResultLine(r.result)));
                       },
                     })
                   }
@@ -167,7 +203,7 @@ export function RecapViewer({
                     remove.mutate(recap.id, {
                       onSuccess: () => {
                         setAsking(null);
-                        setDone(t(removal.done));
+                        finished(t(removal.done));
                       },
                     })
                   }
@@ -212,6 +248,7 @@ export function RecapViewer({
           visible={reporting}
           target={{ type: 'recap', id: recap.id }}
           reasons={PHOTO_REPORT_REASONS}
+          onSent={() => finished(null)}
           onClose={() => setReporting(false)}
         />
       </SafeAreaView>
