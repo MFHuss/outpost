@@ -206,7 +206,13 @@ describe('money lines', () => {
       expect(over(s)).toMatchObject({ chargedCents: 1650, notCharged: false });
     }
     for (const s of ['capture_failed', 'hold_failed', 'released'] as const) {
-      expect(over(s)).toEqual({ chargedCents: null, notCharged: true });
+      expect(over(s)).toEqual({
+        chargedCents: null,
+        notCharged: true,
+        notChargedLine: 'pay.state_notCharged_over',
+      });
+      // Being checked again: "not charged" may not be true yet (same rule as the web).
+      expect(over(s, { paymentChecking: true })?.notChargedLine).toBe('pay.checking');
     }
     // Still open or never held: nothing true to say about a charge.
     for (const s of ['committed', 'hold_pending', 'held', null] as const) {
@@ -226,7 +232,7 @@ describe('money lines', () => {
         mine({ paymentState: 'refunded', amountCents: null, refundedCents: 1650 }),
         'completed',
       ),
-    ).toEqual({ chargedCents: null, notCharged: false });
+    ).toMatchObject({ chargedCents: null, notCharged: false });
   });
 
   it('says nothing after-the-event while it is on, or for a spot still in play', () => {

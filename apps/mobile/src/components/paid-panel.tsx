@@ -444,7 +444,7 @@ export function PaidPanel({
                 })}
               </Text>
             )}
-            {after.notCharged && <Text variant="small">{t('pay.state_notCharged_over')}</Text>}
+            {after.notCharged && <Text variant="small">{t(after.notChargedLine)}</Text>}
             {refunds}
           </View>
         );
