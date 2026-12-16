@@ -957,9 +957,11 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
     await join(await player('Vera First'), event.id).expect(200);
     await runJob('pay_hold_window', event.id);
     await runJob('pay_go_no_go', event.id);
-    const late = await player('Vera', 'authentication_required');
+    const late = await player('Vera');
+    // The charge goes through at the provider; the answer never reaches us.
+    h.fake.crashAfterNext('createPayment');
     const { body } = await join(late, event.id).expect(200);
-    expect(body).toMatchObject({ paymentState: 'hold_pending', action: expect.anything() });
+    expect(body).toMatchObject({ status: 'going', paymentState: 'hold_pending' });
 
     const preview = await api()
       .get(`/v1/events/${event.id}/payment/cancel-preview`)
@@ -970,10 +972,7 @@ describe('M3 payments: holds, go/no-go, capture (e2e)', () => {
     expect(left.body).toMatchObject({ code: 'payment_in_progress' });
 
     // Once the charge lands, the preview gives the policy's outcome.
-    await api()
-      .post(`/v1/payments/${body.action.paymentId}/fake/complete-action`)
-      .set(late.auth)
-      .expect(200);
+    await h.deliverWebhooks();
     const { body: after } = await api()
       .get(`/v1/events/${event.id}/payment/cancel-preview`)
       .set(late.auth)
