@@ -1104,6 +1104,39 @@ describe('Trust fixes (e2e)', () => {
     await act(mod, await report(other, 'event', c.id), 'warn').expect(200);
   });
 
+  it('after a suspend the content can still be removed; restoring it says the person stays suspended (E007, E019)', async () => {
+    const host = await person('Ladder Suspended Host');
+    const reporter = await person('Ladder Suspend Reporter');
+    const mod = await moderator('Ladder Suspend Mod');
+    const e = await event(host.auth);
+    const r = await report(reporter, 'event', e.id);
+    await act(mod, r, 'suspend').expect(200);
+    // The suspension leaves the event readable: Remove is still open, once.
+    await act(mod, r, 'remove_content').expect(200);
+    expect(
+      (await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).removedAt,
+    ).not.toBeNull();
+    await act(mod, r, 'remove_content').expect(409, { code: 'report_already_handled' });
+    await act(mod, r, 'suspend').expect(409, { code: 'report_already_handled' });
+
+    // Restore brings back the event only. The person stays suspended, and the log
+    // names them on both entries.
+    await act(mod, r, 'restore').expect(200);
+    expect((await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).removedAt).toBeNull();
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: host.id } })).status).toBe(
+      'suspended',
+    );
+    const log = await prisma.auditLogEntry.findMany({
+      where: { subjectType: 'event', subjectId: e.id, action: { startsWith: 'moderation.' } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    expect(log.map((l) => [l.action, l.metadata])).toEqual([
+      ['moderation.suspend', expect.objectContaining({ suspendedUserId: host.id })],
+      ['moderation.remove_content', expect.anything()],
+      ['moderation.restore', expect.objectContaining({ stillSuspendedUserId: host.id })],
+    ]);
+  });
+
   it('two moderators removing at once: one works, the other is refused, one notice goes out', async () => {
     const host = await person('Race Host');
     const reporter = await person('Race Reporter');
