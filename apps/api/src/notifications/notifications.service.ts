@@ -50,6 +50,8 @@ export interface NotificationPayload {
    * words and carries none of its text or its link.
    */
   eventRemoved?: boolean;
+  /** A payment notice sent while its payment is being checked (`PaymentNotices`). */
+  paymentChecking?: boolean;
 }
 
 /**

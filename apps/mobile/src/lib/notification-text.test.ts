@@ -55,6 +55,18 @@ describe('notificationText', () => {
     );
   });
 
+  it('says nothing about money while the payment is being checked', () => {
+    for (const kind of [
+      'payment_spot_released',
+      'payment_not_charged',
+      'payment_not_happening',
+    ] as const) {
+      const line = notificationText(n(kind, { paymentChecking: true }));
+      expect(line).toContain("We're still checking whether your payment went through.");
+      expect(line).not.toMatch(/charged/);
+    }
+  });
+
   it('never names a removed event, whatever the kind (ADR 0056)', () => {
     const removed = { eventSlug: undefined, eventTitle: undefined, eventRemoved: true };
     for (const kind of ['event_cancelled', 'join_request', 'after_event'] as const) {

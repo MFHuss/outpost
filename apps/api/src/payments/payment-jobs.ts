@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
-import type { PaymentNotice } from '../outbox/messages.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import type { Tx } from '../prisma/prisma.service.js';
 import { holdWindowOpensAt } from './timeline.js';
@@ -19,6 +18,7 @@ export type PaymentJobKind =
   | 'pay_place_retry'
   | 'pay_place_recheck'
   | 'pay_cancel_retry'
+  | 'pay_refund_check'
   | 'pay_after_event'
   | 'pay_offer_expiry'
   | 'pay_refill_settle'
@@ -44,18 +44,18 @@ export interface PaymentJobPayload {
    * `attempt`, which keeps every key unused, it starts again at each request.
    */
   looks?: number;
-  /**
-   * `pay_place_recheck`: notices that say nothing was charged, held back until
-   * the lookup has answered, and whose they are.
-   */
-  heldNotices?: PaymentNotice[];
+  /** `pay_refund_check`: the refund to read back again (`attempt` counts the tries). */
+  refundId?: string;
   /** Reconciliation window. */
   windowStart?: string;
   windowEnd?: string;
   /** `pay_payout_final`: times it was booked again because the early transfer was in flight. */
   earlyWaits?: number;
-  /** `pay_payout_final`: `payout_withheld_for_refunds` was already logged at error level. */
-  withheldLogged?: boolean;
+  /**
+   * `pay_payout_final`: the amount `payout_withheld_for_refunds` last logged at
+   * error level, so a retry logs it again only when it changed.
+   */
+  withheldCents?: number;
 }
 
 /**

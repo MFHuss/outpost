@@ -48,6 +48,12 @@ function nothingOnItsWay(payment: Pick<Payment, 'status'> | null, paymentState: 
 const GIVING_BACK = ['pending', 'succeeded', 'awaiting_refill'] as const;
 
 /**
+ * Tries at reading back a refund reported as succeeded after it failed
+ * (`Refunds.lateSuccess`), an hour apart, before a person is asked to look.
+ */
+export const LATE_REFUND_LOOKS = 5;
+
+/**
  * The service fee each earlier payment of a participation has kept: what it
  * charged as fee, less any fee refunded or on its way back. Someone who left a
  * confirmed event after go/no-go keeps paying the fee (the refund policy never
@@ -594,7 +600,9 @@ export class Refunds {
         // Rare for cards (an expired or closed account): a person follows up
         // (runbook), and the attendee is told it did not go through.
         this.logger.error({ refundId }, 'Refund failed');
-        await this.engine.notice(tx, refund.payment.participationId, 'refund_returned');
+        await this.engine.notice(tx, refund.payment.participationId, 'refund_returned', {
+          refundId: refund.id,
+        });
         return;
       }
       if (status !== 'succeeded') return;
@@ -608,52 +616,84 @@ export class Refunds {
         entries: refundPosting(refund.payment.eventId, refund.amountCents, refund.feeCents),
       });
       await recordRefundedState(tx, refund.payment);
-      await this.engine.notice(tx, refund.payment.participationId, 'refunded');
+      await this.engine.notice(tx, refund.payment.participationId, 'refunded', {
+        refundId: refund.id,
+      });
     });
-    if (late) await this.lateSuccess(late.refund, late.byHand);
+    if (late) await this.lateSuccess(late.refund.id);
   }
 
   /**
    * A refund recorded as failed that a message now calls succeeded. Messages
    * come late and out of order (an old "succeeded" delivered after the bank
-   * returned it), so the provider is asked first. Only a refund it calls
-   * succeeded now is handed to a person: if staff settled the failure by hand
-   * the attendee was paid twice, and if not a follow-up would pay them again.
-   * The attendee, told it did not go through, is told it did.
+   * returned it), so the provider is asked first, outside any transaction. If
+   * it does not answer, `pay_refund_check` asks again later, and after
+   * `LATE_REFUND_LOOKS` tries `payment_refund_late_unchecked` hands it to a
+   * person. Only a refund the provider calls succeeded now goes on, under the
+   * event's lock: `payment_refund_succeeded_after_failure` for a person (if
+   * staff settled the failure by hand the attendee was paid twice; if not, a
+   * follow-up would pay them again), and the attendee, told this refund did not
+   * go through, is told it did. Both once per refund: what was last said about
+   * this refund decides, so two late messages, or a "Refunded" for another
+   * refund, change nothing.
    */
-  private async lateSuccess(refund: Refund & { payment: Payment }, byHand: boolean) {
-    const context = {
-      refundId: refund.id,
-      paymentId: refund.paymentId,
-      amountCents: refund.amountCents,
-      settledByHand: byHand,
-    };
+  async lateSuccess(refundId: string, attempt = 0) {
+    const refund = await this.prisma.refund.findUniqueOrThrow({
+      where: { id: refundId },
+      include: { payment: true },
+    });
+    const context = { refundId, paymentId: refund.paymentId, amountCents: refund.amountCents };
     let now: RefundResult | null = null;
     try {
       if (this.provider && refund.providerRefundId) {
         now = await this.provider.retrieveRefund(refund.providerRefundId);
       }
     } catch (error) {
-      // Refused, not unanswered: nothing to go on. A timeout is thrown, and the
-      // webhook is delivered again.
-      if (!(error instanceof ProviderError)) throw error;
+      if (attempt + 1 >= LATE_REFUND_LOOKS) {
+        this.logger.error({ ...context, err: error, attempt }, 'payment_refund_late_unchecked');
+        return;
+      }
+      this.logger.warn({ ...context, err: error, attempt }, 'Late refund success not read yet');
+      await this.prisma.$transaction((tx) =>
+        this.jobs.schedule(tx, 'pay_refund_check', refundId, new Date(Date.now() + 3600_000), {
+          eventId: refund.payment.eventId,
+          payload: { refundId, attempt: attempt + 1 },
+        }),
+      );
+      return;
     }
     if (now?.status !== 'succeeded') {
       this.logger.warn({ ...context, status: now?.status }, 'Late refund success not confirmed');
       return;
     }
-    this.logger.error(context, 'payment_refund_succeeded_after_failure');
     const participationId = refund.payment.participationId;
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM events WHERE id = ${refund.payment.eventId}::uuid FOR UPDATE`;
+      const fresh = await tx.refund.findUniqueOrThrow({ where: { id: refundId } });
+      const byHand =
+        fresh.status === 'succeeded' &&
+        (await tx.ledgerTransaction.count({ where: { idempotencyKey: settledKey(refundId) } })) > 0;
+      if (fresh.status !== 'failed' && !byHand) return;
       const said = await tx.outboxMessage.findMany({
-        where: { messageType: 'notifications.payment', aggregateId: participationId },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        where: {
+          messageType: 'notifications.payment',
+          aggregateId: participationId,
+          payload: { path: ['refundId'], equals: refundId },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { payload: true },
       });
-      const last = said
-        .map((m) => (m.payload as { notice?: string }).notice)
-        .find((n) => n === 'refunded' || n === 'refund_returned');
-      // Told once: a repeat of this message finds "refunded" already said.
-      if (last === 'refund_returned') await this.engine.notice(tx, participationId, 'refunded');
+      const notices = said.map((m) => (m.payload as { notice: string }).notice);
+      const last = notices.at(-1);
+      // Already corrected ("Refunded" after "didn't go through"): a repeat of this message.
+      if (last === 'refunded' && notices.includes('refund_returned')) return;
+      this.logger.error(
+        { ...context, settledByHand: byHand },
+        'payment_refund_succeeded_after_failure',
+      );
+      if (last === 'refund_returned') {
+        await this.engine.notice(tx, participationId, 'refunded', { refundId });
+      }
     });
   }
 
@@ -690,6 +730,8 @@ export class Refunds {
       'payment_refund_returned',
     );
     // They were told "Refunded": that is no longer true.
-    await this.engine.notice(tx, refund.payment.participationId, 'refund_returned');
+    await this.engine.notice(tx, refund.payment.participationId, 'refund_returned', {
+      refundId: refund.id,
+    });
   }
 }

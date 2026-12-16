@@ -265,7 +265,12 @@ export function PaidPanel({
       // Only the refund: the event page already says the host cancelled.
       return <View style={styles.gap}>{refunds}</View>;
     case 'notHappening':
-      return <Status tone="wait">{t('pay.notHappening')}</Status>;
+      // While the payment is being checked, nothing is said about money yet.
+      return (
+        <Status tone="wait">
+          {t(mine.paymentChecking ? 'pay.notHappeningChecking' : 'pay.notHappening')}
+        </Status>
+      );
     case 'verify': {
       const action = mine.action!;
       return (
@@ -411,8 +416,9 @@ export function PaidPanel({
     case 'commit': {
       const h = historyLines(mine);
       const history =
-        h.released || h.captureFailed || h.refund || h.refunded ? (
+        h.checking || h.released || h.captureFailed || h.refund || h.refunded ? (
           <View style={styles.gap}>
+            {h.checking && <Text variant="small">{t('pay.checking')}</Text>}
             {h.released && <Text variant="small">{t('pay.state_released')}</Text>}
             {h.captureFailed && <Text variant="small">{t('pay.state_capture_failed')}</Text>}
             {refunds}

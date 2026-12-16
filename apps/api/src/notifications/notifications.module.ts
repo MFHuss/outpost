@@ -53,6 +53,12 @@ class NotificationPayloadDto {
   @ApiPropertyOptional({ enum: ['24h', '2h'] }) when?: '24h' | '2h';
   /** The event was removed by Outpost (ADR 0056); the row has no title or link. */
   @ApiPropertyOptional() eventRemoved?: boolean;
+  /**
+   * A payment notice sent while its payment is being checked: the apps say
+   * "we're still checking whether your payment went through" instead of
+   * anything about money.
+   */
+  @ApiPropertyOptional() paymentChecking?: boolean;
 }
 
 class NotificationDto {

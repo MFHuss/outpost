@@ -94,6 +94,9 @@ export class PaymentsWorker {
     this.jobHandlers.set('pay_cancel_retry', (j) =>
       this.engine.cancel(j.payload.paymentId!, j.payload.attempt),
     );
+    this.jobHandlers.set('pay_refund_check', (j) =>
+      this.refunds.lateSuccess(j.payload.refundId!, j.payload.attempt),
+    );
     this.jobHandlers.set('pay_after_event', (j) => this.afterEvent(j.eventId!));
     this.jobHandlers.set('pay_offer_expiry', (j) =>
       this.waitlist.offerExpired(j.payload.participationId!),
@@ -103,7 +106,7 @@ export class PaymentsWorker {
     this.jobHandlers.set('pay_payout_final', (j) =>
       this.payouts.final(j.eventId!, {
         earlyWaits: j.payload.earlyWaits,
-        withheldLogged: j.payload.withheldLogged,
+        withheldCents: j.payload.withheldCents,
       }),
     );
   }

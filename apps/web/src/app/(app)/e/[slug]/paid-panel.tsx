@@ -26,6 +26,7 @@ import {
   commitView,
   goNoGoNote,
   refundLines,
+  unpaidLine,
 } from '@/lib/paid-state';
 import {
   commitPaid,
@@ -252,7 +253,7 @@ export function PaidPanel(props: PaidPanelProps) {
 
   // After go/no-go said no (4.6).
   if (props.eventStatus === 'not_happening') {
-    return <Status tone="wait">{t('pay.notHappening')}</Status>;
+    return <Status tone="wait">{t(unpaidLine(mine, 'off')!)}</Status>;
   }
 
   const lines = refundLines(mine, props.eventStatus);
@@ -427,22 +428,18 @@ export function PaidPanel(props: PaidPanelProps) {
             {t('pay.state_captured_over', { amount: money(mine.amountCents ?? 0, price.currency) })}
           </p>
         )}
-        {after.notCharged && <p className="text-sm text-text">{t('pay.state_notCharged_over')}</p>}
+        {after.notCharged && <p className="text-sm text-text">{t(unpaidLine(mine, 'over')!)}</p>}
         {refundBlock}
       </div>
     );
   }
 
   // Not in, or gave the spot up: what happened to the money, then the commit sheet (4.2).
+  const unpaid = unpaidLine(mine, 'history');
   const history =
     mine.status === 'cancelled' && mine.paymentState ? (
       <div className="flex flex-col gap-1">
-        {mine.paymentState === 'released' && (
-          <p className="text-sm text-text">{t('pay.state_released')}</p>
-        )}
-        {mine.paymentState === 'capture_failed' && (
-          <p className="text-sm text-text">{t('pay.state_capture_failed')}</p>
-        )}
+        {unpaid && <p className="text-sm text-text">{t(unpaid)}</p>}
         {refundBlock}
       </div>
     ) : null;

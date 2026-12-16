@@ -120,9 +120,19 @@ Message `payment_refund_succeeded_after_failure`. A refund recorded as `failed` 
 3. If it is false and the dashboard confirms the refund, a follow-up for the earlier failure may still be open: close it, so the person is not paid a second time.
 4. Either way, the ledger does not show the provider's refund: record it with a second person, and expect the next reconciliation to report it until then.
 
+It is logged once per refund: a repeat of the same message, or two at once, finds the correction already sent (decided under the event's lock).
+
+## `refund-late-unchecked`
+
+Message `payment_refund_late_unchecked`. A refund recorded as `failed` was reported as succeeded, and the provider did not answer when the app tried to read it back, on any of `LATE_REFUND_LOOKS` (5) tries an hour apart (`pay_refund_check`). Nothing was changed and the attendee was not told. The line has `refundId`, `paymentId`, `amountCents` and the last error.
+
+1. Open the refund in the provider's dashboard (UNVERIFIED) and see whether it succeeded.
+2. If it did, work it as `refund-succeeded-after-failure` above, and tell the attendee by hand that the refund reached them.
+3. If it failed or was returned, nothing more is needed here: the earlier `refund-returned` or `refund-failed` follow-up stands.
+
 ## `payout-withheld`
 
-Message `payout_withheld_for_refunds`. A host's final payout left out money still owed to attendees as refunds (a refund that failed or came back, not yet settled). That money stays on the event's ledger account. The line has `eventId` and `withheldCents`. It is logged at error level (and alarms) on the first run only; a final payout booked again the next day because the host's account cannot take payouts logs the same message as a warning, so the alarm does not fire every day.
+Message `payout_withheld_for_refunds`. A host's final payout left out money still owed to attendees as refunds (a refund that failed or came back, not yet settled). That money stays on the event's ledger account. The line has `eventId` and `withheldCents`. It is logged at error level (and alarms) on the first run and whenever the amount withheld changes; a final payout booked again the next day (the host's account cannot take payouts) with the same amount logs the same message as a warning, so the alarm does not fire every day.
 
 1. Find the refunds on the event: `select r.id, r.status, r.amount_cents from refunds r join payments p on p.id = r.payment_id where p.event_id = '<eventId>' and r.status <> 'succeeded'`.
 2. Work each failed one as in `refund-returned` above; a pending one may still go through.

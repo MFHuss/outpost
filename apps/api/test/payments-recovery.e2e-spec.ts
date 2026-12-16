@@ -127,8 +127,8 @@ describe('M3 payments: recovery (e2e)', () => {
       expect(keyed('createPayment', pay.idempotencyKey)).toBe(calls);
       let row = await part(event.id, late.id);
       expect(row).toMatchObject({ status: 'cancelled', paymentState: 'released' });
-      // "You weren't charged" waits for the provider to be asked again: just as well.
-      expect(await notices(row.id)).not.toContain('hold_fix_expired');
+      // Told at once, but "still checking" rather than "you weren't charged": just as well.
+      expect(await notices(row.id)).toContain('hold_fix_expired');
       expect((await part(event.id, waiter.id)).offerExpiresAt).not.toBeNull();
       expect((await eventOf(event.id)).committedCount).toBe(1);
 
@@ -141,10 +141,11 @@ describe('M3 payments: recovery (e2e)', () => {
         refunds: [{ reason: 'no_spot', amountCents: 1650, status: 'succeeded' }],
       });
       expect(await payable(event.id)).toBe(-1500);
-      // The second lookup finds a charge now: the notice held back is dropped.
+      // The webhook answered it ("refunded"); the second lookup adds nothing.
+      expect(await notices(row.id)).toContain('checked_refunded');
       await runJob('pay_place_recheck', pay.id);
-      expect(await notices(row.id)).not.toContain('hold_fix_expired');
-      expect(await notices(row.id)).toContain('refunded');
+      expect(await notices(row.id)).not.toContain('checked_not_charged');
+      expect((await notices(row.id)).filter((n) => n === 'checked_refunded')).toHaveLength(1);
     });
 
     it('a new card for a failed hold goes back to "fix your card" until the deadline already set', async () => {

@@ -283,6 +283,10 @@ locals {
       message     = "payment_refund_succeeded_after_failure"
       description = "A refund recorded as failed later succeeded at the provider; it may have been paid twice."
     }
+    refund-late-unchecked = {
+      message     = "payment_refund_late_unchecked"
+      description = "A refund reported as succeeded after it failed could not be read back from the provider after every try."
+    }
     payout-withheld = {
       message     = "payout_withheld_for_refunds"
       description = "A final payout held back money for refunds that are still owed."

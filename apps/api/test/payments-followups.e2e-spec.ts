@@ -124,8 +124,8 @@ describe('M3 payments: review follow-ups (e2e)', () => {
       );
       const released = await part(event.id, p.id);
       expect(released).toMatchObject({ status: 'cancelled', paymentState: 'released' });
-      // "You weren't charged" waits for the second lookup.
-      expect(await notices(released.id)).not.toContain('hold_fix_expired');
+      // Told at once, without "you weren't charged": the second lookup answers that.
+      expect(await notices(released.id)).toContain('hold_fix_expired');
       const again = await job('pay_place_recheck', pay.id);
       expect(again!.runAt.getTime()).toBeGreaterThan(Date.now() + 23 * 3600_000);
 
@@ -144,9 +144,9 @@ describe('M3 payments: review follow-ups (e2e)', () => {
       expect(await kinds(event.id, 'refund')).toHaveLength(1);
       expect(await payable(event.id)).toBe(-1500);
       await expectBalanced(event.id);
-      // It found a charge: the guest hears it was refunded, never that it wasn't taken.
-      expect(await notices(released.id)).toContain('refunded');
-      expect(await notices(released.id)).not.toContain('hold_fix_expired');
+      // It found a charge: the guest hears it is refunded, never that it wasn't taken.
+      expect(await notices(released.id)).toContain('checked_refunded');
+      expect(await notices(released.id)).not.toContain('checked_not_charged');
     });
 
     it('someone leaves before the answer: a hold that was placed is cancelled without its webhook', async () => {
@@ -222,17 +222,22 @@ describe('M3 payments: review follow-ups (e2e)', () => {
       expect(row).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
       expect(row.payments[0]!.status).toBe('canceled');
       expect(h.fake.capturedFor('payment_id', pay.id)).toHaveLength(0);
-      // The host at once; the guest once the provider has been asked again.
-      expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
-      expect(await payable(event.id)).toBe(-1500);
-      await runJob('pay_place_recheck', pay.id);
+      // Both at once (the guest's says we're still checking), in no set order;
+      // the guest's answer once the provider has been asked again.
       expect((await notices(row.id)).sort()).toEqual([
         'capture_failed_host_after',
         'not_charged_after',
       ]);
+      expect(await payable(event.id)).toBe(-1500);
+      await runJob('pay_place_recheck', pay.id);
+      expect((await notices(row.id)).sort()).toEqual([
+        'capture_failed_host_after',
+        'checked_not_charged',
+        'not_charged_after',
+      ]);
       // Again: nobody is told twice.
       await runJob('pay_after_event', event.id);
-      expect(await notices(row.id)).toHaveLength(2);
+      expect(await notices(row.id)).toHaveLength(3);
     });
 
     it('the charge had gone through: recorded, and the host is owed it', async () => {

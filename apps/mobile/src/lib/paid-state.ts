@@ -132,12 +132,19 @@ export function chargedLine(eventStatus: string): 'pay.state_captured' | 'pay.st
     : 'pay.state_captured';
 }
 
-/** What happened to the money, for someone who gave their spot up. */
+/**
+ * What happened to the money, for someone who gave their spot up. While the payment is being
+ * checked (`paymentChecking`) nobody knows yet: "we're still checking" instead of "nothing was
+ * charged".
+ */
 export function historyLines(mine: Mine) {
   const cancelled = mine.status === 'cancelled' && !!mine.paymentState;
+  const unpaid =
+    cancelled && (mine.paymentState === 'released' || mine.paymentState === 'capture_failed');
   return {
-    released: cancelled && mine.paymentState === 'released',
-    captureFailed: cancelled && mine.paymentState === 'capture_failed',
+    checking: unpaid && mine.paymentChecking,
+    released: unpaid && !mine.paymentChecking && mine.paymentState === 'released',
+    captureFailed: unpaid && !mine.paymentChecking && mine.paymentState === 'capture_failed',
     ...(cancelled ? refundLines(mine) : { refund: null, refunded: false }),
   };
 }

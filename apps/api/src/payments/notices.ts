@@ -29,16 +29,40 @@ interface NoticeCopy {
   kind: NotificationKind;
   subject: MessageKey;
   body: MessageKey;
+  /**
+   * The body while the payment is being checked (`CHECKABLE_NOTICES`): the
+   * same facts about the event and the spot, and "we're still checking" in
+   * place of anything about money.
+   */
+  checking?: MessageKey;
+  /** The subject then, when the usual one says whether the payment went through. */
+  checkingSubject?: MessageKey;
   /** Who gets it: the attendee, or the event's host. */
   to: 'attendee' | 'host';
   path: (slug: string) => string;
 }
 
 const COPY: Record<PaymentNotice, NoticeCopy> = {
+  // The answers for a payment that was being checked (`PaymentEngine.answerCheck`).
+  checked_not_charged: {
+    kind: 'payment_not_charged',
+    subject: 'email.payment.checkedNotCharged.subject',
+    body: 'email.payment.checkedNotCharged.body',
+    to: 'attendee',
+    path: (s) => `/e/${s}`,
+  },
+  checked_refunded: {
+    kind: 'payment_refunded',
+    subject: 'email.payment.checkedRefunded.subject',
+    body: 'email.payment.checkedRefunded.body',
+    to: 'attendee',
+    path: (s) => `/e/${s}`,
+  },
   hold_failed: {
     kind: 'payment_hold_failed',
     subject: 'email.payment.holdFailed.subject',
     body: 'email.payment.holdFailed.body',
+    checking: 'email.payment.holdFailed.checking',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
@@ -46,6 +70,7 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     kind: 'payment_spot_released',
     subject: 'email.payment.spotReleased.subject',
     body: 'email.payment.spotReleased.body',
+    checking: 'email.payment.spotReleased.checking',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
@@ -70,6 +95,8 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     kind: 'payment_not_charged',
     subject: 'email.payment.notChargedAfter.subject',
     body: 'email.payment.notChargedAfter.body',
+    checking: 'email.payment.notChargedAfter.checking',
+    checkingSubject: 'email.payment.notChargedAfter.checkingSubject',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
@@ -79,6 +106,7 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     kind: 'payment_spot_released',
     subject: 'email.payment.declinedReleased.subject',
     body: 'email.payment.declinedReleased.body',
+    checking: 'email.payment.declinedReleased.checking',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
@@ -86,6 +114,7 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     kind: 'payment_not_happening',
     subject: 'email.payment.notHappening.subject',
     body: 'email.payment.notHappening.body',
+    checking: 'email.payment.notHappening.checking',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
@@ -93,6 +122,7 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     kind: 'payment_spot_released',
     subject: 'email.payment.captureFailed.subject',
     body: 'email.payment.captureFailed.body',
+    checking: 'email.payment.captureFailed.checking',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
@@ -181,8 +211,12 @@ export class PaymentNotices {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  async send(participationId: string, notice: PaymentNotice) {
-    const copy = COPY[notice];
+  async send(participationId: string, notice: PaymentNotice, opts: { checking?: boolean } = {}) {
+    const base = COPY[notice];
+    const checking = !!opts.checking && !!base.checking;
+    const copy = checking
+      ? { ...base, body: base.checking!, subject: base.checkingSubject ?? base.subject }
+      : base;
     const part = await this.prisma.participation.findUnique({
       where: { id: participationId },
       include: {
@@ -255,6 +289,8 @@ export class PaymentNotices {
               personId: copy.to === 'host' ? part.userId : undefined,
               // Stored only: hides the title if staff remove the event later.
               eventId: event.id,
+              // The apps say "we're still checking" instead of anything about money.
+              paymentChecking: checking || undefined,
             },
       );
     });
