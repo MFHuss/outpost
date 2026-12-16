@@ -388,15 +388,15 @@ export class ModerationService {
       seriesId
         ? (await tx.event.findMany({ where: { seriesId }, select: { id: true } })).map((e) => e.id)
         : [id];
-    // The row locks every payment result is recorded under, before reading a status:
-    // events first (by id), then the series row, the order publishing takes.
-    const locked = await lockEvents(tx, await siblings());
+    // The series row first, then the dates by id (the row locks every payment
+    // result is recorded under), before reading a status: the order the
+    // materializer and a host's series edit take, so a removal can't deadlock with
+    // either. With the series held, no new date can appear meanwhile.
     if (seriesId) {
       await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${seriesId}::uuid FOR UPDATE`;
-      // A date the worker created before the series lock was taken. Newer ids sort
-      // after the ones already locked, so the lock order still holds.
-      const late = (await siblings()).filter((e) => !locked.has(e));
-      for (const [k, v] of await lockEvents(tx, late)) locked.set(k, v);
+    }
+    const locked = await lockEvents(tx, await siblings());
+    if (seriesId) {
       const series = await tx.eventSeries.findUniqueOrThrow({ where: { id: seriesId } });
       const now = new Date();
       await tx.eventSeries.update({
