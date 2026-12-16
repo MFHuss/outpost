@@ -1,4 +1,4 @@
-import { accountQualifies, parseGrantRoleArgs } from './grant-role-args.js';
+import { accountQualifies, parseGrantRoleArgs, parseTrustHostArgs } from './grant-role-args.js';
 
 describe('grant-role arguments (B098)', () => {
   it('reads a grant and a revoke', () => {
@@ -21,5 +21,19 @@ describe('grant-role arguments (B098)', () => {
     expect(accountQualifies('suspended', false)).toBe(false);
     expect(accountQualifies('active', false)).toBe(true);
     expect(accountQualifies('deleted', true)).toBe(false);
+  });
+});
+
+describe('trust-host arguments (F011)', () => {
+  it('reads a grant and a revoke', () => {
+    expect(parseTrustHostArgs(['@maya'])).toEqual({ who: '@maya', revoke: false });
+    expect(parseTrustHostArgs(['@maya', '--revoke'])).toEqual({ who: '@maya', revoke: true });
+  });
+
+  it('refuses a mistyped flag or an extra argument instead of granting', () => {
+    expect(parseTrustHostArgs(['@maya', '--revok'])).toBeNull();
+    expect(parseTrustHostArgs(['@maya', 'revoke'])).toBeNull();
+    expect(parseTrustHostArgs(['@maya', '--revoke', 'extra'])).toBeNull();
+    expect(parseTrustHostArgs([])).toBeNull();
   });
 });

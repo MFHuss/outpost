@@ -3,29 +3,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Camera, Trash } from '@phosphor-icons/react';
 import { t } from '@outpost/i18n';
+import { MAX_BYTES, preparePhoto as prepare } from '@/lib/prepare-photo';
 import { Button } from './button';
 
 type Purpose = 'avatar' | 'event_cover' | 'community_cover';
-
-const MAX_EDGE = 1600;
-const MAX_BYTES = 8 * 1024 * 1024;
-
-/**
- * Re-encodes the photo in the browser: at most 1600 px on the long edge, JPEG.
- * That keeps uploads small and drops EXIF data, including GPS location.
- */
-async function prepare(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode'))), 'image/jpeg', 0.86),
-  );
-}
 
 export interface PhotoValue {
   mediaId: string;

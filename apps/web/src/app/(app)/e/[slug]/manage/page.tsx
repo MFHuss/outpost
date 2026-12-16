@@ -21,6 +21,7 @@ import {
   SeriesToggle,
 } from './controls';
 import { VenueBookingSection } from './venue-booking';
+import { PhotosSwitch } from './photos-switch';
 import { PageTitle, SectionHeading } from '@/components/board';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -127,6 +128,18 @@ export default async function ManagePage({
         <section className="flex flex-col gap-2">
           <SectionHeading>{t('chatLink.hostTitle')}</SectionHeading>
           <ChatLinkForm {...ids} current={event.chatLink} />
+        </section>
+      )}
+
+      {event.photos.available && typeof event.photos.allowed === 'boolean' && (
+        <section className="flex flex-col gap-2">
+          <SectionHeading>{t('recap.title')}</SectionHeading>
+          <PhotosSwitch
+            eventId={event.id}
+            slug={event.slug}
+            allowed={event.photos.allowed}
+            sensitive={event.tags.some((tag) => tag.isSensitive)}
+          />
         </section>
       )}
 

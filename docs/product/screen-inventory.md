@@ -1,6 +1,6 @@
 # Screen inventory
 
-*Last updated 2026-09-29. Status: **planning**. Supersedes the 7-screen April demo in `private/reference/original/`. The data behind each screen is in [data-model.md](../architecture/data-model.md). Build order uses the milestones in [build-plan.md](../build-plan.md).*
+*Last updated 2026-09-29. Status: **planning**. Supersedes the 7-screen April demo. The data behind each screen is in [data-model.md](../architecture/data-model.md). Build order uses the milestones in [build-plan.md](../build-plan.md).*
 
 **Legend:**
 - **Platform:** 📱 mobile app, 🌐 web, or both.
