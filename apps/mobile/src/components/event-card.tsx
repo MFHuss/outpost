@@ -87,7 +87,12 @@ export function EventCard({ event }: { event: Summary }) {
             ))}
           </View>
         )}
-        <SpotsBar spots={event.spots} mode={paidSpotsMode(event)} closed={!isJoinableNow(event)} />
+        <SpotsBar
+          spots={event.spots}
+          mode={paidSpotsMode(event)}
+          waitlist={!!event.price}
+          closed={!isJoinableNow(event)}
+        />
         {event.price && showsNoChargeNotice(event) && (
           <Text variant="caption" tone="muted">
             {t('event.chargeNotice')}
