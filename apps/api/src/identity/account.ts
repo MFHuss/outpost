@@ -294,6 +294,14 @@ export class AccountService {
       await tx.pushToken.deleteMany({ where: { userId: user.id } });
       await tx.userSettings.deleteMany({ where: { userId: user.id } });
       await tx.notification.deleteMany({ where: { userId: user.id } });
+      // Other people's inbox rows that name the person ("Sam saved you") go too:
+      // they would keep showing the name after the profile is gone (B109).
+      const profile = await tx.profile.findUnique({ where: { userId: user.id } });
+      if (profile) {
+        await tx.notification.deleteMany({
+          where: { payload: { path: ['personUsername'], equals: profile.username } },
+        });
+      }
       await tx.notificationDelivery.deleteMany({ where: { userId: user.id } });
       await tx.userRole.deleteMany({ where: { userId: user.id } });
       await tx.profile.deleteMany({ where: { userId: user.id } });

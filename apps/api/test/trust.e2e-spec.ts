@@ -353,6 +353,36 @@ describe('Trust fixes (e2e)', () => {
     expect(storage.discarded).toContain(id);
   });
 
+  // B109 ---------------------------------------------------------------------------
+
+  it("B109: deleting an account removes other people's inbox rows that name the person", async () => {
+    const sam = await person('Sam Leaving');
+    const lee = await person('Lee Staying');
+    const priya = await person('Priya Host');
+    const e = await event(priya.auth, { visibility: 'approval' });
+    await request(server())
+      .post(`/v1/people/${lee.username}/save`)
+      .set(sam.auth)
+      .send({})
+      .expect(200);
+    await request(server()).post(`/v1/events/${e.id}/participation`).set(sam.auth).send({});
+    await relay();
+    const naming = (p: Person) =>
+      prisma.notification.count({
+        where: { userId: p.id, payload: { path: ['personUsername'], equals: sam.username } },
+      });
+    expect(await naming(lee)).toBe(1);
+    expect(await naming(priya)).toBe(1);
+
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(sam.auth)
+      .send({ confirm: true })
+      .expect(204);
+    expect(await naming(lee)).toBe(0);
+    expect(await naming(priya)).toBe(0);
+  });
+
   // B111 ---------------------------------------------------------------------------
 
   it('B111: a lookup by email audits who was found, not the address', async () => {
