@@ -48,6 +48,16 @@ export function errorMessageKey(code: VenueLinkError): MessageKey {
   }
 }
 
+/**
+ * Whether a `?done=` outcome fits what the API now says. Flags are always a real
+ * 200 for the link holder and leave no mark on the view, so they always fit.
+ */
+export function doneMatches(done: VenueLinkDone, state: VenueLinkView['state']): boolean {
+  if (done === 'answered') return state === 'accepted' || state === 'declined';
+  if (done === 'withdrawn') return state === 'withdrawn';
+  return true;
+}
+
 export function doneMessageKey(done: VenueLinkDone): MessageKey {
   switch (done) {
     case 'answered':

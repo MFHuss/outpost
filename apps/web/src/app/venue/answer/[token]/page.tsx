@@ -7,6 +7,7 @@ import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
 import { publicApi, VENUE_TOKEN } from '@/lib/public-api';
 import { groupSize } from '@/lib/venue-booking';
 import {
+  doneMatches,
   doneMessageKey,
   errorMessageKey,
   pickDone,
@@ -61,7 +62,11 @@ export default async function VenueAnswerPage({
   const [{ token }, sp] = await Promise.all([params, searchParams]);
   const loaded = await load(token);
   const error = pickError(sp.e);
-  const done = pickDone(sp.done);
+  const picked = pickDone(sp.done);
+  // An answer or withdrawal banner only when the link's state agrees: an old URL
+  // from history must not say "we've told the host" over a request still open.
+  const done =
+    loaded.kind === 'view' && picked && doneMatches(picked, loaded.view.state) ? picked : null;
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-4 pt-6 pb-12">

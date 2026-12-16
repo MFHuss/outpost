@@ -15,12 +15,18 @@ const NOTE_MAX = 280;
  * The request's status line. When it changes after an action (asked, withdrawn),
  * the control that was pressed is gone, so focus moves here and it is read out.
  */
+/** Set when the host sends a request: the status line that then first appears takes focus. */
+let justSent = false;
+
 export function VenueStatus({ id, text }: { id: string; text: string }) {
   const ref = useRef<HTMLParagraphElement>(null);
-  const seen = useRef(id);
+  const seen = useRef<string | null>(null);
   useEffect(() => {
-    if (seen.current === id) return;
+    const first = seen.current === null;
+    const changed = !first && seen.current !== id;
     seen.current = id;
+    if (!changed && !(first && justSent)) return;
+    justSent = false;
     const active = document.activeElement;
     if (!active || active === document.body) ref.current?.focus();
   }, [id]);
@@ -150,7 +156,15 @@ export function AskVenue({ eventId, slug }: { eventId: string; slug: string }) {
       )}
       <ActionFormError state={state} />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" name="intent" value="send" isDisabled={pending || !preview || stale}>
+        <Button
+          type="submit"
+          name="intent"
+          value="send"
+          isDisabled={pending || !preview || stale}
+          onPress={() => {
+            justSent = true;
+          }}
+        >
           {t('venueBooking.send')}
         </Button>
         <Button tone="secondary" onPress={() => setOpen(false)}>

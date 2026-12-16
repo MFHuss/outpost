@@ -139,6 +139,13 @@ describe('venue answer page', () => {
     expect(await html()).toContain(t('venueAnswer.slowDown'));
   });
 
+  it('never says the answer went through over a request that is still open', async () => {
+    reply(view());
+    expect(await html({ done: 'answered' })).not.toContain('role="status"');
+    reply(view({ state: 'accepted', request: null, answeredAt: '2027-01-15T02:00:00.000Z' }));
+    expect(await html({ done: 'answered' })).toContain(t('venueAnswer.answered'));
+  });
+
   it('shows only known outcomes from the query string', async () => {
     reply(view({ state: 'closed', request: null }));
     expect(await html({ done: 'stop_emails' })).toContain(t('venueAnswer.done.stop_emails'));
