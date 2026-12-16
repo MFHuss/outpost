@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contentSecurityPolicy } from './csp';
+import { contentSecurityPolicy, showsPrivatePhotos } from './csp';
 import { parseEnv } from './env-schema';
 import { isEventSlug } from './filename';
 import { safeExternalHref } from './safe-href';
@@ -75,6 +75,62 @@ describe('Content-Security-Policy', () => {
     expect(custom['img-src']).toContain('https://media.outpost.example');
     expect(custom['img-src']).not.toContain('https://*.cloudfront.net');
     expect(custom['connect-src']).toEqual(["'self'", 'https://bucket.s3.amazonaws.com']);
+  });
+
+  it('allows private photo links only on pages that show them, from the bucket host (ADR 0050)', () => {
+    expect(deployed['img-src']).not.toContain('https://*.s3.ca-west-1.amazonaws.com');
+    const settings = {
+      nonce: 'abc',
+      appUrl: 'https://outpost.example',
+      uploadOrigins: 'https://outpost-prod-media.s3.ca-west-1.amazonaws.com',
+    };
+    const photos = directives(contentSecurityPolicy({ ...settings, privatePhotos: true }));
+    expect(photos['img-src']).toContain('https://outpost-prod-media.s3.ca-west-1.amazonaws.com');
+    expect(photos['img-src']).not.toContain('https://*.s3.ca-west-1.amazonaws.com');
+    const own = directives(
+      contentSecurityPolicy({
+        ...settings,
+        privatePhotos: true,
+        privateMediaOrigins:
+          'https://outpost-staging-media.s3.ca-west-1.amazonaws.com; script-src *',
+      }),
+    );
+    expect(own['img-src']).toContain('https://outpost-prod-media.s3.ca-west-1.amazonaws.com');
+    expect(own['script-src']).toEqual(["'self'", "'nonce-abc'", "'strict-dynamic'"]);
+    const staging = directives(
+      contentSecurityPolicy({
+        ...settings,
+        privatePhotos: true,
+        privateMediaOrigins: 'https://outpost-staging-media.s3.ca-west-1.amazonaws.com',
+      }),
+    );
+    expect(staging['img-src']).toContain(
+      'https://outpost-staging-media.s3.ca-west-1.amazonaws.com',
+    );
+    expect(staging['img-src']).not.toContain(
+      'https://outpost-prod-media.s3.ca-west-1.amazonaws.com',
+    );
+  });
+
+  it('knows which pages show private photos', () => {
+    for (const path of [
+      '/e/board-games-k3m9qa',
+      '/e/board-games-k3m9qa/photos',
+      '/c/yyc-climbers',
+      '/you/photos',
+      '/admin',
+    ]) {
+      expect(showsPrivatePhotos(path)).toBe(true);
+    }
+    for (const path of [
+      '/',
+      '/explore',
+      '/e/board-games-k3m9qa/manage',
+      '/c/yyc-climbers/members',
+      '/you',
+    ]) {
+      expect(showsPrivatePhotos(path)).toBe(false);
+    }
   });
 
   it('cannot be given extra directives through a setting', () => {

@@ -15,6 +15,27 @@ export interface CspSettings {
   mapStyleUrl?: string;
   /** Card forms load Stripe.js (set when NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is). */
   stripe?: boolean;
+  /**
+   * Where signed links to private recap photos point (ADR 0050): the media
+   * bucket's own S3 host, the same host uploads go to. Space or comma separated.
+   * Defaults to the upload origins.
+   */
+  privateMediaOrigins?: string;
+  /** This page can show private recap photos (see `showsPrivatePhotos`). */
+  privatePhotos?: boolean;
+}
+
+/**
+ * Pages that show recap photos, which load from signed private links. Only these
+ * get the bucket's host in img-src; every other page keeps the narrower policy.
+ */
+export function showsPrivatePhotos(path: string): boolean {
+  return (
+    /^\/e\/[^/]+(\/photos)?\/?$/.test(path) ||
+    /^\/c\/[^/]+\/?$/.test(path) ||
+    /^\/you\/photos\/?$/.test(path) ||
+    /^\/admin\/?$/.test(path)
+  );
 }
 
 // Stripe.js loads from js.stripe.com, draws its card field and 3-D Secure in
@@ -59,6 +80,11 @@ export function contentSecurityPolicy(settings: CspSettings): string {
   const secure = settings.appUrl?.startsWith('https://') ?? false;
   const media = origins(settings.mediaOrigins, secure ? DEPLOYED_MEDIA : LOCAL_STORAGE);
   const uploads = origins(settings.uploadOrigins, secure ? DEPLOYED_UPLOADS : LOCAL_STORAGE);
+  const privateMedia = settings.privatePhotos
+    ? settings.privateMediaOrigins?.trim()
+      ? origins(settings.privateMediaOrigins, uploads[0]!)
+      : uploads
+    : [];
   const map = origin(settings.mapStyleUrl);
   // Sign-out is a form POST that redirects to Cognito, and browsers apply
   // form-action to the redirect as well.
@@ -76,7 +102,7 @@ export function contentSecurityPolicy(settings: CspSettings): string {
     ],
     // Inline style attributes come from React Aria, MapLibre and the spots bar.
     'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', 'blob:', ...media, map],
+    'img-src': ["'self'", 'data:', 'blob:', ...media, ...privateMedia, map],
     'font-src': ["'self'"],
     'connect-src': ["'self'", ...uploads, map, settings.stripe && STRIPE.connect],
     'frame-src': ["'self'", ...(settings.stripe ? STRIPE.frame : [])],

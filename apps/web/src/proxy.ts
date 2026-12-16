@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { refreshTokens, TokenEndpointError } from './lib/cognito';
-import { contentSecurityPolicy, HSTS } from './lib/csp';
+import { contentSecurityPolicy, HSTS, showsPrivatePhotos } from './lib/csp';
 import {
   cookieNames,
   expiredCookie,
@@ -38,6 +38,8 @@ export async function proxy(request: NextRequest) {
     cognitoDomain: process.env.COGNITO_DOMAIN,
     mediaOrigins: process.env.MEDIA_ORIGIN,
     uploadOrigins: process.env.UPLOAD_ORIGIN,
+    privateMediaOrigins: process.env.PRIVATE_MEDIA_ORIGIN,
+    privatePhotos: showsPrivatePhotos(request.nextUrl.pathname),
     mapStyleUrl: process.env.NEXT_PUBLIC_MAP_STYLE_URL,
     stripe: !!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim(),
   });

@@ -22,7 +22,7 @@ import { ReportButton } from '@/components/report-button';
 import { ShareButtons } from '@/components/share-buttons';
 import { SignInButton } from '@/components/sign-in-button';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
-import { viewerKind } from '@/lib/api';
+import { serverApi, viewerKind } from '@/lib/api';
 import { env } from '@/lib/env';
 import { eventBannerKey, isCalledOff, isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes } from '@/lib/format';
@@ -33,6 +33,24 @@ import { getEvent, getInviteOptions, getPaidState, getPeopleAtEvent } from './da
 import { JoinPanel } from './join-panel';
 import { PaidPanel } from './paid-panel';
 import { AfterEvent, GoQuietly, InviteFriends } from './social';
+import { RecapPreview } from '@/components/recaps/recap-preview';
+
+/** The Photos section (ADR 0050), for people who were there and the hosts. */
+async function RecapSection({
+  eventId,
+  slug,
+  title,
+}: {
+  eventId: string;
+  slug: string;
+  title: string;
+}) {
+  const api = await serverApi();
+  const { data } = await api.GET('/v1/events/{id}/recaps', { params: { path: { id: eventId } } });
+  // The API decides on every read; a refusal here shows nothing rather than a guess.
+  if (!data) return null;
+  return <RecapPreview eventId={eventId} slug={slug} eventTitle={title} initial={data} />;
+}
 
 /** Set to a MapLibre style URL to show where a public event is on the Trailhead map. */
 const mapStyleUrl = () => process.env.NEXT_PUBLIC_MAP_STYLE_URL || undefined;
@@ -374,6 +392,10 @@ export default async function EventPage({ params, searchParams }: Props) {
       </TearOffProvider>
 
       {peopleAtEvent && <AfterEvent slug={event.slug} data={peopleAtEvent} />}
+
+      {signedIn && event.photos.canSee && (
+        <RecapSection eventId={event.id} slug={event.slug} title={event.title} />
+      )}
 
       {/* ADR 0047: the API returns the link only to the hosts and, after the event, to people who attended. */}
       {event.chatLink && (
