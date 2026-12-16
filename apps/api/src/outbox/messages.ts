@@ -71,12 +71,16 @@ export const PAYMENT_NOTICES = [
   'hold_failed',
   'hold_fix_expired',
   'happening',
+  'charged_after',
   'not_happening',
   'capture_failed',
   'capture_failed_host',
+  'capture_failed_host_after',
   'refunded',
   'waitlist_offer',
   'waitlist_offer_expired',
+  'waitlist_not_happening',
+  'waitlist_event_cancelled',
 ] as const;
 export type PaymentNotice = (typeof PAYMENT_NOTICES)[number];
 

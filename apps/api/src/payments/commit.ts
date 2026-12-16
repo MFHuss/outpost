@@ -172,7 +172,7 @@ export class PaidCommit {
   async afterCommit(result: PaidCommitResult): Promise<PaidJoinOutcome> {
     if (result.status === 'waitlisted') return { status: 'waitlisted' };
     if (!result.placeNow) return { status: 'going', paymentState: result.paymentState };
-    const payment = await this.engine.execute(result.placeNow, { offSession: false });
+    const payment = await this.engine.executeOnSession(result.placeNow);
     if (!payment) return { status: 'going', paymentState: result.paymentState };
     if (payment.status === 'failed') {
       // Checked again under the lock: a `failed` row can still become `captured`
@@ -254,7 +254,7 @@ export class PaidCommit {
       const mode = part.event.status === 'confirmed' ? 'automatic' : 'manual';
       return (await this.engine.newPayment(tx, updated, mode, { onSession: true })).id;
     });
-    const payment = await this.engine.execute(paymentId, { offSession: false });
+    const payment = await this.engine.executeOnSession(paymentId);
     if (payment?.status === 'failed') {
       // Back to "fix your card", with the same deadline.
       await this.prisma.participation.updateMany({
@@ -272,10 +272,14 @@ export class PaidCommit {
   /**
    * Screen 4.9, in the leave transaction (event row locked). Before go/no-go
    * it's free: the hold (if any) is released and the spot offered on. After it,
-   * the refund policy applies.
+   * the refund policy applies, unless the payment took nothing and none of it is
+   * on its way (a declined card, an unfinished 3-D Secure step): that is free too.
    */
   async leave(tx: Tx, eventStatus: string, participationId: string) {
-    if (eventStatus === 'open') {
+    if (
+      eventStatus === 'open' ||
+      (eventStatus === 'confirmed' && (await this.refunds.leavesForFree(tx, participationId)))
+    ) {
       const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
       await this.engine.release(tx, participationId, { freeSpot: true });
       await this.engine.spotOpened(tx, part.eventId);
@@ -287,6 +291,18 @@ export class PaidCommit {
 
   leaveWaitlist(tx: Tx, participationId: string) {
     return this.waitlist.leave(tx, participationId);
+  }
+
+  /**
+   * The person was suspended: their spots on paid events that haven't started go,
+   * exactly as if they had deleted their account (`leaveOnAccountDeletion`).
+   * Otherwise they would count towards the minimum and be charged for something
+   * they cannot open. The caller has locked the events and set the status, so a
+   * freed spot is not offered back to them.
+   */
+  async leaveOnSuspension(tx: Tx, participationId: string) {
+    this.logger.info({ participationId }, 'paid_spot_account_suspended');
+    await this.leaveOnAccountDeletion(tx, participationId);
   }
 
   /**
@@ -324,7 +340,16 @@ export class PaidCommit {
     if (!['open', 'confirmed'].includes(event.status)) {
       // The event is over or was cancelled: its own refunds and releases already
       // ran and stand (a `refunded` state must not become `released`). Only the
-      // spot goes.
+      // spot goes. Except just after "not enough people": the worker releases
+      // people in batches and may not have reached this one, so their hold is
+      // released here.
+      if (
+        event.status === 'not_happening' &&
+        ['committed', 'hold_pending', 'held', 'hold_failed'].includes(part.paymentState ?? '')
+      ) {
+        await this.engine.release(tx, part.id, { freeSpot: true });
+        return;
+      }
       await tx.participation.update({
         where: { id: part.id },
         data: { status: 'cancelled', cancelledAt: new Date() },

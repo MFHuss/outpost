@@ -94,6 +94,18 @@ export function refundPosting(
   ]);
 }
 
+/** A refund the bank returned: `refundPosting` the other way round. */
+export function refundReturnedPosting(
+  eventId: string,
+  amountCents: number,
+  serviceFeeCents: number,
+): Entry[] {
+  return refundPosting(eventId, amountCents, serviceFeeCents).map((e) => ({
+    ...e,
+    amountCents: -e.amountCents,
+  }));
+}
+
 /** A payout to the host's connected account (early or final). */
 export function transferPosting(eventId: string, amountCents: number): Entry[] {
   return balanced([

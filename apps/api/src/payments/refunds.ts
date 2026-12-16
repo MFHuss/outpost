@@ -4,7 +4,7 @@ import type { Payment, Refund } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { PaymentEngine } from './engine.js';
-import { Ledger, refundPosting } from './ledger.js';
+import { Ledger, refundPosting, refundReturnedPosting } from './ledger.js';
 import { PaymentJobs } from './payment-jobs.js';
 import {
   PAYMENT_PROVIDER,
@@ -24,6 +24,24 @@ type RefundReason = 'attendee_cancelled' | 'host_cancelled' | 'no_spot';
  */
 function serviceFeeOf(payment: Pick<Payment, 'amountCents' | 'serviceFeeCents'>) {
   return Math.min(payment.amountCents, payment.serviceFeeCents);
+}
+
+/**
+ * Whether someone can leave a confirmed event for free although their payment
+ * has not landed: it took nothing and none of it is on its way. Either it
+ * failed and the spot waits for another card, or it waits for a 3-D Secure step
+ * only they can finish. `pending` (no answer yet) and `held` (its capture is
+ * queued) are in flight, and leaving waits for them.
+ *
+ * A step finished at the very moment they leave is still safe: the charge finds
+ * no spot behind it and is refunded in full (`captureWithoutSpot`).
+ */
+function nothingOnItsWay(payment: Pick<Payment, 'status'> | null, paymentState: string | null) {
+  return (
+    (paymentState === 'hold_failed' &&
+      (!payment || ['failed', 'canceled'].includes(payment.status))) ||
+    (paymentState === 'hold_pending' && payment?.status === 'requires_action')
+  );
 }
 
 /** Refunds that have given, or will give, money back. */
@@ -174,7 +192,8 @@ export class Refunds {
     const latest = part.payments[0];
     if (
       part.event.status === 'confirmed' &&
-      (latest?.status !== 'captured' || part.paymentState !== 'captured')
+      (latest?.status !== 'captured' || part.paymentState !== 'captured') &&
+      !nothingOnItsWay(latest ?? null, part.paymentState)
     ) {
       // Confirmed, but the hold or charge hasn't landed yet: leaving is refused
       // until it has (`attendeeCancelled`), so the preview says the same rather
@@ -184,7 +203,8 @@ export class Refunds {
     }
     const payment = latest?.status === 'captured' ? latest : undefined;
     if (part.event.status === 'open' || !payment) {
-      // Before go/no-go: nothing was charged, and nothing will be.
+      // Before go/no-go, or a payment that took nothing (`leavesForFree`):
+      // nothing was charged, and nothing will be.
       return {
         paidCents: 0,
         refundCents: 0,
@@ -202,6 +222,12 @@ export class Refunds {
         startsAt: part.event.startsAt,
       }),
     };
+  }
+
+  /** In the leave transaction, on a confirmed event: see `nothingOnItsWay`. The preview says the same. */
+  async leavesForFree(tx: Tx, participationId: string): Promise<boolean> {
+    const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
+    return nothingOnItsWay(await this.engine.currentPayment(tx, part.id), part.paymentState);
   }
 
   private async newRefund(
@@ -453,6 +479,12 @@ export class Refunds {
         if (providerRefundId !== refund.providerRefundId) {
           await tx.refund.update({ where: { id: refund.id }, data: { providerRefundId } });
         }
+        if (
+          refund.status === 'succeeded' &&
+          (result.status === 'failed' || result.status === 'canceled')
+        ) {
+          await this.cameBack(tx, { ...refund, providerRefundId });
+        }
         return;
       }
       const status =
@@ -501,5 +533,39 @@ export class Refunds {
       }
       await this.engine.notice(tx, refund.payment.participationId, 'refunded');
     });
+  }
+
+  /**
+   * A refund the provider first reported as succeeded, then as failed: the bank
+   * turned it down (a closed or lost card), and the money is back on the
+   * platform's balance (from stripe-node's types, `failure_balance_transaction`;
+   * UNVERIFIED in test mode). The attendee has nothing, so the refund is owed
+   * again: the ledger posting is reversed, the person's state says so, and the
+   * error log hands it to a person, as for a refund refused at once. The same
+   * card would refuse again, so nothing is retried. `failed` is final, so a
+   * repeated event, or a late `succeeded`, changes nothing.
+   */
+  private async cameBack(tx: Tx, refund: Refund & { payment: Payment }) {
+    await tx.refund.update({ where: { id: refund.id }, data: { status: 'failed' } });
+    await this.ledger.post(tx, {
+      kind: 'adjustment',
+      eventId: refund.payment.eventId,
+      externalId: refund.providerRefundId ?? undefined,
+      idempotencyKey: `refund_failed:${refund.id}`,
+      occurredAt: new Date(),
+      memo: 'A refund the bank returned',
+      entries: refundReturnedPosting(refund.payment.eventId, refund.amountCents, refund.feeCents),
+    });
+    const current = await this.engine.currentPayment(tx, refund.payment.participationId);
+    if (current?.id === refund.paymentId) {
+      await tx.participation.update({
+        where: { id: refund.payment.participationId },
+        data: { paymentState: 'refund_pending' },
+      });
+    }
+    this.logger.error(
+      { refundId: refund.id, paymentId: refund.paymentId, amountCents: refund.amountCents },
+      'payment_refund_returned',
+    );
   }
 }
