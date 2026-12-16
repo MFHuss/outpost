@@ -215,7 +215,8 @@ describe('M3 payments: review follow-ups (e2e)', () => {
       await over(event.id, 'pay_place_retry', pay.id);
 
       const row = await part(event.id, p.id);
-      expect(row).toMatchObject({ status: 'attended', paymentState: 'capture_failed' });
+      // Never paid, so never counted as having gone (OQ-21).
+      expect(row).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
       expect(row.payments[0]!.status).toBe('canceled');
       expect(h.fake.capturedFor('payment_id', pay.id)).toHaveLength(0);
       expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
@@ -244,7 +245,7 @@ describe('M3 payments: review follow-ups (e2e)', () => {
       await over(event.id, 'pay_action_timeout', pay.id);
       expect(h.fake.paymentIntent(pay.providerPaymentIntentId!).status).toBe('canceled');
       const row = await part(event.id, p.id);
-      expect(row).toMatchObject({ status: 'attended', paymentState: 'capture_failed' });
+      expect(row).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
       expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
     });
 
@@ -258,9 +259,12 @@ describe('M3 payments: review follow-ups (e2e)', () => {
         data: { publishedAt: new Date() },
       });
       await runJob('event_complete', event.id);
-      expect(await part(event.id, p.id)).toMatchObject({ paymentState: 'held' });
+      expect(await part(event.id, p.id)).toMatchObject({ status: 'going', paymentState: 'held' });
       await runJob('pay_after_event', event.id);
-      expect(await part(event.id, p.id)).toMatchObject({ paymentState: 'captured' });
+      expect(await part(event.id, p.id)).toMatchObject({
+        status: 'attended',
+        paymentState: 'captured',
+      });
       expect(await payable(event.id)).toBe(-1500);
     });
   });

@@ -1,4 +1,121 @@
-import { stricterVisibility } from './event-view.js';
+import {
+  countsAsThere,
+  countsAsThereWhere,
+  stricterVisibility,
+  viewerFor,
+  wasThere,
+} from './event-view.js';
+
+// OQ-21: on a paid event a person counts as having gone only once their payment
+// is captured. Every status and payment state, free and paid, before and after
+// the end, and once the completion job has run.
+describe('wasThere and countsAsThere', () => {
+  const now = new Date('2026-12-16T20:00:00Z');
+  const STATUSES = [
+    'requested',
+    'approved',
+    'declined',
+    'waitlisted',
+    'going',
+    'attended',
+    'cancelled',
+    'no_show',
+  ];
+  const PAYMENT_STATES = [
+    null,
+    'committed',
+    'hold_pending',
+    'held',
+    'hold_failed',
+    'captured',
+    'capture_failed',
+    'released',
+    'refund_pending',
+    'refunded',
+    'partially_refunded',
+  ];
+  const EVENTS = {
+    before: { status: 'confirmed', endsAt: new Date(now.getTime() + 3600_000) },
+    endedNotCompleted: { status: 'confirmed', endsAt: new Date(now.getTime() - 60_000) },
+    completed: { status: 'completed', endsAt: new Date(now.getTime() - 3600_000) },
+    paidOut: { status: 'paid_out', endsAt: new Date(now.getTime() - 3600_000) },
+    calledOff: { status: 'cancelled_by_host', endsAt: new Date(now.getTime() - 3600_000) },
+  };
+
+  const cases = Object.entries(EVENTS).flatMap(([when, base]) =>
+    [0, 1650].flatMap((allInPriceCents) =>
+      STATUSES.flatMap((status) =>
+        PAYMENT_STATES.map((paymentState) => ({
+          when,
+          event: { ...base, allInPriceCents },
+          row: { status, paymentState },
+        })),
+      ),
+    ),
+  );
+
+  it.each(cases)('$when, $event.allInPriceCents cents, $row.status, $row.paymentState', (c) => {
+    const ended = ['endedNotCompleted', 'completed', 'paidOut'].includes(c.when);
+    const paid = c.event.allInPriceCents > 0;
+    const { status, paymentState } = c.row;
+    const inList = status === 'going' || status === 'attended';
+
+    const strict = paid
+      ? ended && inList && paymentState === 'captured'
+      : ended && status === 'attended';
+    expect(wasThere(c.event, c.row, now)).toBe(strict);
+
+    const lenient = inList && (!(paid && ended) || paymentState === 'captured');
+    expect(countsAsThere(c.event, c.row, now)).toBe(lenient);
+
+    // The query filter says the same as the predicate.
+    const where = countsAsThereWhere(c.event, now);
+    const matches =
+      where.status.in.includes(status as 'going' | 'attended') &&
+      (!('paymentState' in where) || where.paymentState === paymentState);
+    expect(matches).toBe(lenient);
+  });
+
+  it('nobody without a row was there', () => {
+    expect(wasThere(EVENTS.completed as never, null, now)).toBe(false);
+    expect(countsAsThere({ ...EVENTS.completed, allInPriceCents: 0 }, undefined, now)).toBe(false);
+  });
+
+  it('a refund after the event ends being there, on a paid event', () => {
+    const event = { ...EVENTS.completed, allInPriceCents: 1650 };
+    const refunded = { status: 'attended', paymentState: 'refunded' };
+    expect(wasThere(event, refunded, now)).toBe(false);
+    expect(countsAsThere(event, refunded, now)).toBe(false);
+    // Free events have no payment, so nothing changes for them.
+    const free = { ...EVENTS.completed, allInPriceCents: 0 };
+    expect(wasThere(free, { status: 'attended', paymentState: null }, now)).toBe(true);
+  });
+
+  it('viewerFor carries wasThere, and hosts go by their role', () => {
+    const event = {
+      ...EVENTS.completed,
+      allInPriceCents: 1650,
+      hostUserId: 'host',
+      cohosts: [{ userId: 'cohost' }],
+    };
+    const paid = { status: 'attended', paymentState: 'captured' };
+    const unpaid = { status: 'going', paymentState: 'capture_failed' };
+    expect(viewerFor(event, 'guest', paid, now)).toEqual({
+      role: 'participant',
+      participationStatus: 'attended',
+      wasThere: true,
+    });
+    expect(viewerFor(event, 'guest', unpaid, now)).toEqual({
+      role: 'participant',
+      participationStatus: 'going',
+      wasThere: false,
+    });
+    expect(viewerFor(event, 'cohost', paid, now).wasThere).toBe(false);
+    expect(viewerFor(event, 'host', paid, now).role).toBe('host');
+    // A bare status (the notifier) never claims a paid spot was there.
+    expect(viewerFor(event, 'guest', 'attended', now).wasThere).toBe(false);
+  });
+});
 
 describe('stricterVisibility', () => {
   it('takes the new value for a first join', () => {

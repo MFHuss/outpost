@@ -80,11 +80,26 @@ function usableWindow(event: { status: string }, fixBy: Date, now: Date, onSessi
   return open && fixBy.getTime() > now.getTime() + FIX_WINDOW_MIN_MS;
 }
 
+/** The completion job has run: the event is over (`paid_out` once the host is paid). */
+export function isOver(event: { status: string }) {
+  return event.status === 'completed' || event.status === 'paid_out';
+}
+
 /**
- * Whether a payment on a confirmed event has a spot behind it. When the event
- * ends, the worker marks everyone still `going` as `attended` (JobRunner,
- * `event_complete`), so a capture or charge that lands after that belongs to
- * someone who was there: it is theirs to pay, not one to send back.
+ * Whether the person was in when the event ended. The completion job marks
+ * people `attended` only once their payment is captured (OQ-21); someone whose
+ * payment was still open stays `going` on the finished event. Either way they
+ * were in, and there is no spot left to give back.
+ */
+export function inAtEnd(event: { status: string }, participation: { status: string }) {
+  return participation.status === 'attended' || (isOver(event) && participation.status === 'going');
+}
+
+/**
+ * Whether a payment on a confirmed event has a spot behind it. A capture or
+ * charge that lands after the event ended belongs to someone who was in then
+ * (`going`, or `attended` if an earlier capture already counted them): it is
+ * theirs to pay, not one to send back.
  */
 function hasSpot(event: { status: string }, participation: { status: string }) {
   return (
@@ -95,7 +110,7 @@ function hasSpot(event: { status: string }, participation: { status: string }) {
 
 /**
  * Whether a participation still waits for this payment's outcome. Someone who
- * was in when the event ended (`attended`) waits too: they may have paid.
+ * was in when the event ended (`inAtEnd`) waits too: they may have paid.
  */
 function awaits(p: {
   current: boolean;
@@ -555,7 +570,8 @@ export class PaymentEngine {
         },
       });
       const part = p.participation;
-      const stillIn = part.status === 'going';
+      // Holding a spot that can still be given back: not once the event is over.
+      const stillIn = part.status === 'going' && !isOver(p.event);
       // Out of its 3-D Secure step, one way or another: the timeout has nothing to do.
       if (p.status === 'requires_action') await this.jobs.cancel(tx, 'pay_action_timeout', p.id);
       // Answered: nothing left to place again.
@@ -601,16 +617,18 @@ export class PaymentEngine {
         case 'captured': {
           const backed = await this.postCapture(tx, p, updated, now);
           if (backed && part.paymentState !== 'captured') {
+            const over = inAtEnd(p.event, part);
             await tx.participation.update({
               where: { id: part.id },
-              data: { paymentState: 'captured', holdFixBy: null },
+              data: {
+                paymentState: 'captured',
+                holdFixBy: null,
+                // Paid after the event ended: now they count as having gone (OQ-21).
+                ...(over && part.status === 'going' && { status: 'attended' as const }),
+              },
             });
             // "It's happening" is no longer true of an event that is over.
-            await this.notice(
-              tx,
-              part.id,
-              part.status === 'attended' ? 'charged_after' : 'happening',
-            );
+            await this.notice(tx, part.id, over ? 'charged_after' : 'happening');
           }
           if (backed && captureMode(p) === 'automatic' && p.event.status === 'confirmed') {
             for (const hook of this.chargeHooks) await hook(tx, p.eventId);
@@ -751,7 +769,7 @@ export class PaymentEngine {
    */
   private async abandoned(tx: Tx, p: LockedPayment, now: Date) {
     const part = p.participation;
-    if (part.status === 'attended') {
+    if (inAtEnd(p.event, part)) {
       await this.attendedUnpaid(tx, part.id);
       return;
     }
@@ -943,8 +961,8 @@ export class PaymentEngine {
    * reversed authorisation) does not undo the confirmation. The person's spot is
    * released and offered to the waitlist, and the host sees the shortfall
    * (payments.md, proposed rule; recorded as an assumption). Once the event is
-   * over there is no spot to give back: the person stays `attended`, and only
-   * the host is told.
+   * over there is no spot to give back: the person keeps their status (`going`:
+   * not counted as having gone, OQ-21), and only the host is told.
    */
   private async captureFailed(paymentId: string, code: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -956,7 +974,7 @@ export class PaymentEngine {
       });
       const part = p.participation;
       if (!p.current || part.paymentState !== 'held') return;
-      if (part.status === 'attended') {
+      if (inAtEnd(p.event, part)) {
         await tx.participation.update({
           where: { id: part.id },
           data: { paymentState: 'capture_failed' },
@@ -1072,19 +1090,25 @@ export class PaymentEngine {
    * transaction: open payments are cancelled through the outbox.
    */
   async release(tx: Tx, participationId: string, opts: { freeSpot: boolean }) {
-    const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
+    const part = await tx.participation.findUniqueOrThrow({
+      where: { id: participationId },
+      include: { event: { select: { status: true } } },
+    });
     const now = new Date();
+    // Once the event is over there is no spot to free: someone still `going`
+    // then was in when it ended (`inAtEnd`), and stays so.
+    const freeSpot = opts.freeSpot && part.status === 'going' && !isOver(part.event);
     await tx.participation.update({
       where: { id: part.id },
       data: {
         paymentState: 'released',
         holdFixBy: null,
-        ...(opts.freeSpot && part.status === 'going' && { status: 'cancelled', cancelledAt: now }),
+        ...(freeSpot && { status: 'cancelled', cancelledAt: now }),
       },
     });
     // Nothing left to fix: the "fix your card" deadline goes with the spot.
     await this.jobs.cancel(tx, 'pay_hold_fix', part.id);
-    if (opts.freeSpot && part.status === 'going') {
+    if (freeSpot) {
       await tx.$executeRaw`UPDATE events SET committed_count = committed_count - 1 WHERE id = ${part.eventId}::uuid AND committed_count > 0`;
     }
     const open = await tx.payment.findMany({

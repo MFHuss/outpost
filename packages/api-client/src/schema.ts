@@ -1694,6 +1694,8 @@ export interface components {
             role: "host" | "participant" | "none";
             /** @enum {string|null} */
             participationStatus?: "requested" | "going" | "waitlisted" | "declined" | "cancelled" | "attended" | null;
+            /** @description The event has ended and the viewer was there: attended a free event, or held a spot on a paid one whose payment was captured (OQ-21). Opens the after-event panel. Always false for hosts, who go by role. */
+            wasThere: boolean;
         };
         EventSummaryDto: {
             /** Format: uuid */
