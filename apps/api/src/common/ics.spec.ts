@@ -46,6 +46,15 @@ describe('buildIcs', () => {
     const ics = buildIcs({ ...event, cancelled: true, sequence: 2 });
     expect(ics).toContain('METHOD:CANCEL');
     expect(ics).toContain('STATUS:CANCELLED');
-    expect(ics).toContain('SEQUENCE:2');
+    expect(ics).toContain('SEQUENCE:3');
+  });
+
+  it('ranks a cancellation above any file made from the same or an older version (E004)', () => {
+    // A late "time changed" or "You're in" file read before the cancel committed,
+    // even in the same second, must never put the event back in a calendar.
+    const seq = (s: string) => Number(/SEQUENCE:(\d+)/.exec(s)![1]);
+    const publish = buildIcs({ ...event, sequence: 1_800_000_000 });
+    const cancel = buildIcs({ ...event, cancelled: true, sequence: 1_800_000_000 });
+    expect(seq(cancel)).toBeGreaterThan(seq(publish));
   });
 });

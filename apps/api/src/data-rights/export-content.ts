@@ -554,6 +554,7 @@ export async function readExport(
         audience: true,
         removedAt: true,
         removedReason: true,
+        uploaderDeletedAt: true,
         createdAt: true,
         updatedAt: true,
         event: recapEvent,
@@ -928,6 +929,7 @@ export async function readExport(
       updatedAt: iso(r.updatedAt),
       removedAt: iso(r.removedAt),
       removedBecause: r.removedReason,
+      deletedByYouAt: iso(r.uploaderDeletedAt),
     })),
     recapTakedowns: recapTakedowns.map((t) => ({
       event: removedTitle(t.recap.event),
