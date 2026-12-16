@@ -155,22 +155,28 @@ export class ParticipationService {
         await this.visibilityFor(tx, user.id, eventId),
       );
       const invitedByUserId = invite?.fromUserId ?? null;
-      if (invite) {
+      const acceptInvite = async () => {
+        if (!invite) return;
         await tx.eventInvite.updateMany({
           where: { eventId, toUserId: user.id, status: 'sent' },
           data: { status: 'accepted' },
         });
-      }
+      };
       const now = new Date();
 
       // Paid events (M3): commit with a saved card; no charge unless it happens.
       if (event.all_in_price_cents > 0) {
-        return this.paid.commit(tx, event, user, input, {
+        const paid = await this.paid.commit(tx, event, user, input, {
           attendanceVisibility,
           invitedByUserId,
           takeSpot: () => this.takeSpot(tx, event),
         });
+        // A refused join (`join_changed`, thrown after the commit) keeps only the
+        // offers it passed on: the invite stays open for the next try.
+        if (paid.status !== 'changed') await acceptInvite();
+        return paid;
       }
+      await acceptInvite();
 
       if (event.visibility === 'approval') {
         const p = await tx.participation.upsert({
