@@ -102,6 +102,7 @@ CREATE TABLE "vendor_booking_links" (
     "revision" INTEGER NOT NULL,
     "purpose" "vendor_link_purpose" NOT NULL,
     "token_hash" CHAR(64) NOT NULL,
+    "contact_hash" CHAR(64) NOT NULL,
     "expires_at" TIMESTAMPTZ(6) NOT NULL,
     "used_at" TIMESTAMPTZ(6),
     "revoked_at" TIMESTAMPTZ(6),

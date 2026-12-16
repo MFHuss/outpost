@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
+import { emailHash } from '../identity/email-hash.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 
 /** 32 random bytes in base64url: always 43 characters from this alphabet. */
@@ -26,12 +27,17 @@ export type LinkPurpose = 'answer' | 'withdraw';
 export class VendorLinks {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Mints a link and returns the token, for the email only. Never log or store it. */
+  /**
+   * Mints a link for an email to `sentTo` and returns the token, for the email
+   * only. Never log or store it. The address is kept as its hash, so a flag from
+   * this email acts on the address it reached, whatever the contact is later.
+   */
   async mint(
     tx: Tx,
     booking: { id: string; revision: number },
     purpose: LinkPurpose,
     expiresAt: Date,
+    sentTo: string,
   ): Promise<string> {
     const { token, hash } = newToken();
     await tx.vendorBookingLink.create({
@@ -40,6 +46,7 @@ export class VendorLinks {
         revision: booking.revision,
         purpose,
         tokenHash: hash,
+        contactHash: emailHash(sentTo),
         expiresAt,
       },
     });

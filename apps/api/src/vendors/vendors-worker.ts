@@ -166,7 +166,7 @@ export class VendorsWorker {
         where: { id: b.eventId },
         include: { host: { include: { profile: true } }, cohosts: true },
       });
-      const token = await this.links.mint(tx, b, 'answer', b.respondBy);
+      const token = await this.links.mint(tx, b, 'answer', b.respondBy, b.vendor.contactEmail!);
       const hostName = event.host.profile?.displayName ?? '';
       const text = requestText({
         venueName: b.vendor.name,
@@ -283,14 +283,15 @@ export class VendorsWorker {
       const goNoGo = b.event.goNoGoAt ? longWhen(b.event.goNoGoAt, tz) : '';
       let footerToken: string;
       let withdrawUrl: string | null = null;
+      const sentTo = b.vendor.contactEmail!;
       if (notice === 'reminder') {
-        footerToken = await this.links.mint(tx, b, 'answer', b.respondBy);
+        footerToken = await this.links.mint(tx, b, 'answer', b.respondBy, sentTo);
       } else if (['receipt_yes', 'go', 'renamed', 'count'].includes(notice)) {
-        footerToken = await this.links.mint(tx, b, 'withdraw', b.startsAt);
+        footerToken = await this.links.mint(tx, b, 'withdraw', b.startsAt, sentTo);
         withdrawUrl = this.url(`/venue/answer/${footerToken}`);
       } else {
         // For the "Something wrong?" choices only: already expired.
-        footerToken = await this.links.mint(tx, b, 'withdraw', now);
+        footerToken = await this.links.mint(tx, b, 'withdraw', now, sentTo);
       }
       const page = this.url(`/venue/answer/${footerToken}`);
       const withdraw = withdrawUrl ? [t('venueEmail.withdrawLink', { url: withdrawUrl })] : [];

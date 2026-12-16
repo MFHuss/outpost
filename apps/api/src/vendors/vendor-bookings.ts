@@ -715,22 +715,23 @@ export class VendorBookings {
       include: { vendor: true, event: { select: { hostUserId: true } } },
     });
     const vendor = first.vendor;
-    // `checkedAt` moves only when staff change the contact, so an older link went to
-    // an earlier address: its flag must not act on the current, checked one.
-    const stale = link.createdAt.getTime() < vendor.checkedAt.getTime();
-    const address = kind === 'stop_emails' && !stale ? vendor.contactEmail : null;
+    /** Vendors whose contact is the address this link's email went to. */
+    const atLinkAddress = async (client: Tx) =>
+      (
+        await client.vendor.findMany({
+          where: { contactEmail: { not: null } },
+          select: { id: true, contactEmail: true },
+        })
+      )
+        .filter((v) => emailHash(v.contactEmail!) === link.contactHash)
+        .map((v) => v.id);
 
     await this.prisma.$transaction(async (tx) => {
-      // The opt-out is by address, so requests still waiting under any vendor with
-      // this address would otherwise hang until they expire. They end here too.
-      // "Not us" closes only this vendor's own.
-      const vendorIds = address
-        ? (
-            await tx.vendor.findMany({ where: { contactEmail: address }, select: { id: true } })
-          ).map((v) => v.id)
-        : kind === 'not_us' && !stale
-          ? [vendor.id]
-          : [];
+      // "Stop emails" opts out the address the email reached. Requests still waiting
+      // under any vendor with that address would otherwise hang until they expire,
+      // so they end here too. "Not us" closes only this vendor's own.
+      const vendorIds =
+        kind === 'stop_emails' ? await atLinkAddress(tx) : kind === 'not_us' ? [vendor.id] : [];
       const open = vendorIds.length
         ? await tx.vendorBooking.findMany({
             where: { vendorId: { in: vendorIds }, status: 'requested', id: { not: first.id } },
@@ -749,6 +750,31 @@ export class VendorBookings {
       }
       const b = locked.get(first.id);
       if (!b) throw new NotFoundException({ code: 'link_not_valid' });
+      // Read under the vendor lock: did staff change the contact since this email
+      // went out? Then the flag must not act on the current, checked address.
+      const current = await tx.vendor.findUniqueOrThrow({ where: { id: vendor.id } });
+      const stale = !current.contactEmail || emailHash(current.contactEmail) !== link.contactHash;
+      // Re-checked under the locks: something may have answered or ended them, or a
+      // contact may have moved, meanwhile.
+      const stillThere = new Set(kind === 'stop_emails' ? await atLinkAddress(tx) : vendorIds);
+      const others = [...locked.values()].filter(
+        (o) => o.id !== first.id && o.status === 'requested' && stillThere.has(o.vendorId),
+      );
+
+      if (kind === 'stop_emails') {
+        await tx.vendorEmailOptOut.createMany({
+          data: [{ emailHash: link.contactHash }],
+          skipDuplicates: true,
+        });
+        // Every request still waiting at this address is declined. Agreed bookings
+        // stand. A request since moved to a new address is left to it.
+        for (const o of stale ? others : [b, ...others]) {
+          if (o.status === 'requested' && now.getTime() < o.respondBy.getTime()) {
+            await this.apply(tx, o, { kind: 'answer', answer: 'no', via: 'link' }, now);
+          }
+        }
+        return;
+      }
       if (stale) {
         // Nothing changes at the current address; staff are told and decide.
         await tx.vendorBooking.update({ where: { id: b.id }, data: { flaggedAt: now } });
@@ -758,26 +784,6 @@ export class VendorBookings {
           { type: 'vendor_booking', id: b.id },
           { bookingId: b.id, kind },
         );
-        return;
-      }
-      // Re-checked under the lock: something may have answered or ended them meanwhile.
-      const others = [...locked.values()].filter(
-        (o) => o.id !== first.id && o.status === 'requested',
-      );
-      if (address) {
-        await tx.vendorEmailOptOut.createMany({
-          data: [{ emailHash: emailHash(address) }],
-          skipDuplicates: true,
-        });
-      }
-
-      if (kind === 'stop_emails') {
-        // Every request still waiting at this address is declined. Agreed bookings stand.
-        for (const o of [b, ...others]) {
-          if (o.status === 'requested' && now.getTime() < o.respondBy.getTime()) {
-            await this.apply(tx, o, { kind: 'answer', answer: 'no', via: 'link' }, now);
-          }
-        }
         return;
       }
 
