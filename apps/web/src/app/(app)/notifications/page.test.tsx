@@ -39,6 +39,12 @@ describe('NotificationsPage', () => {
     expect(await html()).toContain('Mark all read');
   });
 
+  it('marks unread rows in text, not only with the dot', async () => {
+    answer({ items: [row('n1', false), row('n2', true)] }, 1);
+    const page = await html();
+    expect(page.match(/<span class="sr-only">New: <\/span>/g)).toHaveLength(1);
+  });
+
   it('shows no older link on the last page', async () => {
     answer({ items: [row('n1', true)], nextBefore: null }, 0);
     const page = await html();

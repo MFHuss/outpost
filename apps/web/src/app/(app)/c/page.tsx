@@ -73,7 +73,11 @@ export default async function CommunitiesPage({
         </section>
       )}
 
-      <section className="flex flex-col gap-3" aria-live="polite">
+      <section className="flex flex-col gap-3">
+        {/* Only the count is announced when a search or filter changes, not the whole list. */}
+        <p role="status" className="sr-only">
+          {filtered ? t('community.results', { count: others.length }) : ''}
+        </p>
         {filtered && (
           <Link
             href="/c"
