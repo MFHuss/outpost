@@ -54,6 +54,13 @@ export async function proxy(request: NextRequest) {
     return secured(NextResponse.next({ request: { headers } }));
   };
 
+  // A response that sets or clears session cookies must never be stored by a
+  // shared cache, or one person's tokens could be handed to another.
+  const noStore = (response: NextResponse) => {
+    response.headers.set('cache-control', 'private, no-store');
+    return response;
+  };
+
   const names = cookieNames(appUrl);
   // Public pages and route handlers also keep a signed-in person's token fresh,
   // or an event link opened after an hour shows them as a visitor (or a 404 for
@@ -62,7 +69,13 @@ export async function proxy(request: NextRequest) {
   // clears the session itself (a refresh there could undo a sign-out).
   const path = request.nextUrl.pathname;
   const signedInArea = needsSession(path);
-  if (!signedInArea && (!request.cookies.has(names.refreshToken) || path.startsWith('/auth/'))) {
+  // The app-link file and the share image are public and cacheable; they never
+  // need a person's session, so they never refresh one.
+  const sessionFree =
+    path.startsWith('/auth/') ||
+    path.startsWith('/.well-known/') ||
+    /\/opengraph-image(-[^/]*)?\/?$/.test(path);
+  if (!signedInArea && (!request.cookies.has(names.refreshToken) || sessionFree)) {
     return carryOn();
   }
 
@@ -88,11 +101,14 @@ export async function proxy(request: NextRequest) {
           : null;
       const locked = NextResponse.redirect(new URL(signInAgainPath(tab), request.url), 303);
       locked.cookies.set(expiredCookie(names.staffSeen, appUrl));
-      return secured(locked);
+      return noStore(secured(locked));
     }
     const open = response();
     // Prefetches are not use: a tab left open must still go idle.
-    if (!isPrefetchRequest(request.headers)) open.cookies.set(staffSeenCookie(appUrl));
+    if (!isPrefetchRequest(request.headers)) {
+      open.cookies.set(staffSeenCookie(appUrl));
+      noStore(open);
+    }
     return open;
   };
 
@@ -114,10 +130,12 @@ export async function proxy(request: NextRequest) {
       // Kept even when the console is locked: the session itself is fine.
       const response = admit(tokens.id_token, carryOn);
       for (const cookie of fresh) response.cookies.set(cookie);
-      return response;
+      return noStore(response);
     } catch (error) {
-      // 4xx: the refresh token is expired or revoked. Anything else may pass.
-      refreshRefused = error instanceof TokenEndpointError && error.status < 500;
+      // 4xx: the refresh token is expired or revoked. A 429 is Cognito asking us
+      // to slow down, so it is treated like a server error: keep the session.
+      refreshRefused =
+        error instanceof TokenEndpointError && error.status < 500 && error.status !== 429;
     }
   }
 
@@ -131,7 +149,7 @@ export async function proxy(request: NextRequest) {
     for (const cookie of dead) request.cookies.delete(cookie.name);
     const response = carryOn();
     for (const cookie of dead) response.cookies.set(cookie);
-    return response;
+    return noStore(response);
   }
 
   // The session is over. Clear it, or the welcome page would send them back here.
@@ -141,7 +159,7 @@ export async function proxy(request: NextRequest) {
     : // Keep the refresh token: Cognito may only have been unreachable.
       [names.idToken, names.accessToken].map((name) => expiredCookie(name, appUrl));
   for (const cookie of dead) response.cookies.set(cookie);
-  return secured(response);
+  return noStore(secured(response));
 }
 
 export const config = {

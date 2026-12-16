@@ -34,6 +34,7 @@ import type {
 import {
   type ChatLinkOwners,
   canSeeAddress,
+  mayViewEvent,
   canSeeChatLink,
   chatLinkSetter,
   canSeeLocation,
@@ -570,26 +571,19 @@ export class EventsService {
     const viewer = viewerFor(event, user?.id, own?.status);
     const manager = viewer.role === 'host';
 
-    if (event.status === 'draft' && !manager)
-      throw new NotFoundException({ code: 'event_not_found' });
-    // A block either way hides the host's events from the other person, as their
-    // profile is hidden (T03, API-3; OQ-3, stricter reading).
-    if (user && !manager && (await this.graph.isBlocked(user.id, event.hostUserId))) {
-      throw new NotFoundException({ code: 'event_not_found' });
-    }
-    let joinNeedsInvite = false;
-    if (
-      event.visibility === 'invite_link' &&
-      !manager &&
-      !isOnList(own) &&
-      (!invite || invite !== event.inviteLinkToken) &&
-      !(user && (await hasOpenInvite(this.prisma, id, user.id)))
-    ) {
-      if (!hasPaymentHistory(own)) throw new NotFoundException({ code: 'event_not_found' });
-      // In only to read what happened to their money; joining again needs the
-      // link or an invite, as join() checks.
-      joinNeedsInvite = true;
-    }
+    // One rule with the notifier (mayViewEvent). Payment history alone opens the
+    // page only to read what happened to their money; joining again needs the
+    // link or an invite, as join() checks.
+    const visible = await mayViewEvent(event, viewer, {
+      blockedWithHost:
+        !!user && !manager && (await this.graph.isBlocked(user.id, event.hostUserId)),
+      onList: isOnList(own),
+      paymentHistory: hasPaymentHistory(own),
+      hasInviteToken: !!invite && invite === event.inviteLinkToken,
+      hasOpenInvite: async () => !!user && (await hasOpenInvite(this.prisma, id, user.id)),
+    });
+    if (!visible) throw new NotFoundException({ code: 'event_not_found' });
+    const joinNeedsInvite = visible === 'payment_history';
 
     const [summary, going, pendingRequests] = await Promise.all([
       this.views.summary(event, user),

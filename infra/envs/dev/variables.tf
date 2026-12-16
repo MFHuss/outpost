@@ -110,7 +110,7 @@ variable "enable_waf" {
 }
 
 variable "waf_rate_limit_per_5_minutes" {
-  description = "WAF per-IP request limit per 5 minutes. Raise it if the web app's own server addresses hit it."
+  description = "WAF per-IP request limit per 5 minutes. Raise it if the web app's own server addresses hit it. Must be at least 100."
   type        = number
   default     = 2000
 }

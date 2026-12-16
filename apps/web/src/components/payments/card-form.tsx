@@ -20,20 +20,23 @@ import { loadStripe, type StripeCardElement, type StripeJs } from './stripe-js';
 const role = tokens.role as Record<string, string>;
 
 /**
- * Stripe's card field colours, from the page's CSS variables so the text stays
- * readable in dark mode, with the light tokens as the fallback.
+ * The card field always sits on its own light surface with dark text, in both
+ * themes, using the light design tokens. Stripe's frame is out of reach of page
+ * CSS, and a browser may paint a white backing behind it, so light text on the
+ * dark theme's surface could be unreadable. UNVERIFIED: how Stripe's frame is
+ * backed in dark mode (see docs/open-questions.md); this reads either way.
  */
+export const cardSurface = role.surface!;
+
 export function cardStyle() {
-  const css = getComputedStyle(document.documentElement);
-  const read = (name: string) => css.getPropertyValue(`--color-${name}`).trim() || role[name]!;
   return {
     base: {
-      color: read('text'),
-      iconColor: read('text-muted'),
+      color: role.text!,
+      iconColor: role['text-muted']!,
       fontSize: '16px',
-      '::placeholder': { color: read('text-muted') },
+      '::placeholder': { color: role['text-muted']! },
     },
-    invalid: { color: read('danger'), iconColor: read('danger') },
+    invalid: { color: role.danger!, iconColor: role.danger! },
   };
 }
 
@@ -109,24 +112,18 @@ export function CardForm({
   useEffect(() => {
     if (!useStripe || !mountRef.current) return;
     let card: StripeCardElement | undefined;
-    let scheme: MediaQueryList | undefined;
-    const restyle = () => card?.update({ style: cardStyle() });
     let gone = false;
     loadStripe(provider.publishableKey!)
       .then((js) => {
         if (gone || !mountRef.current) return;
         card = js.elements().create('card', { hidePostalCode: false, style: cardStyle() });
         card.mount(mountRef.current);
-        // The card fields sit in Stripe's frame, which page CSS can't reach.
-        scheme = matchMedia('(prefers-color-scheme: dark)');
-        scheme.addEventListener('change', restyle);
         card.on('change', (e) => setError(e.error?.message));
         stripe.current = { js, card };
       })
       .catch(() => setError(t('errors.generic')));
     return () => {
       gone = true;
-      scheme?.removeEventListener('change', restyle);
       card?.destroy();
     };
   }, [useStripe, provider.publishableKey]);
@@ -160,7 +157,8 @@ export function CardForm({
           <span className="text-sm font-semibold text-text">{t('pay.cardDetails')}</span>
           <div
             ref={mountRef}
-            className="min-h-12 rounded-md border-2 border-border-strong bg-surface px-4 py-3.5"
+            style={{ backgroundColor: cardSurface, colorScheme: 'light' }}
+            className="min-h-12 rounded-md border-2 border-border-strong px-4 py-3.5"
           />
         </div>
       ) : (

@@ -14,6 +14,7 @@ describe('where a fresh sign-in returns to', () => {
   it('allows /admin and its tabs only', () => {
     expect(staffReturnPath('people')).toBe('/admin?tab=people');
     expect(staffReturnPath('tags')).toBe('/admin?tab=tags');
+    expect(staffReturnPath('actioned')).toBe('/admin?tab=actioned');
     for (const tab of [undefined, null, '', 'reports', 'https://evil.example', '//evil', '/x']) {
       expect(staffReturnPath(tab)).toBe('/admin');
     }

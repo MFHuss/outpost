@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useState, type ReactNode } from 'react';
+import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   DateField,
   DateInput,
@@ -95,6 +95,25 @@ const help = 'text-sm text-text-muted';
 const box =
   'w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[focus-within]:border-info data-[invalid]:border-danger';
 const errorText = 'text-sm font-medium text-danger';
+
+/**
+ * A message that came back in the address (a failed publish). It sits at the top,
+ * where the person lands, and takes focus so a screen reader reads it first.
+ */
+function CarriedError({ message }: { message: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <p
+      ref={ref}
+      role="alert"
+      tabIndex={-1}
+      className="rounded-md bg-danger-surface px-4 py-3 text-sm font-medium text-danger outline-none"
+    >
+      {message}
+    </p>
+  );
+}
 
 function durationLabel(m: number) {
   return m < 60
@@ -372,6 +391,7 @@ export function EventForm({
 
   return (
     <ActionForm state={state} validationBehavior="aria" className="flex flex-col gap-6">
+      {initialError && <CarriedError message={tDynamic(initialError)} />}
       {/* Controlled values reach the server actions through these. */}
       {v.tagIds.map((id) => (
         <input key={id} type="hidden" name="tagIds" value={id} />
@@ -708,7 +728,7 @@ export function EventForm({
         )}
       </Section>
 
-      <ActionFormError state={state} fallback={initialError && tDynamic(initialError)} />
+      <ActionFormError state={state} />
       <div className="flex flex-wrap gap-3">
         {mode === 'create' ? (
           <>

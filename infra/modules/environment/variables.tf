@@ -187,7 +187,7 @@ variable "enable_waf" {
 }
 
 variable "waf_rate_limit_per_5_minutes" {
-  description = "WAF per-IP request limit per 5 minutes. The web app calls the API from its server, so many visitors can share a few source addresses: raise this if the rule blocks real traffic (see the WAF section of infra/README.md). AWS accepts 10 to 2000000000."
+  description = "WAF per-IP request limit per 5 minutes. The web app calls the API from its server, so many visitors can share a few source addresses: raise this if the rule blocks real traffic (see the WAF section of infra/README.md). Must be at least 100; there is no upper limit here beyond what AWS accepts (UNVERIFIED: 2000000000)."
   type        = number
   default     = 2000
 
@@ -217,12 +217,14 @@ variable "email_from" {
   description = "Verified SES sender for app email (EMAIL_FROM), e.g. hello@example.com. null disables SES sending; the worker then logs emails instead."
   type        = string
   default     = null
+  sensitive   = true # a failed validation must not print the address into a public log
 }
 
 variable "ops_email" {
   description = "Where the worker sends operator alerts such as new reports (OPS_EMAIL). Sent through SES from email_from, so it needs email_from too. null leaves it unset."
   type        = string
   default     = null
+  sensitive   = true
 }
 
 variable "cors_origins" {
@@ -459,6 +461,7 @@ variable "alert_email" {
   description = "Email address subscribed to the alerts topic (needs confirming by email). null for none."
   type        = string
   default     = null
+  sensitive   = true
 }
 
 variable "oncall_endpoint_secret_arn" {
