@@ -251,6 +251,14 @@ locals {
       message     = "payment_hold_retry_given_up"
       description = "A hold the provider never answered was tried for 12 hours; the person loses the spot at go/no-go."
     }
+    request-invalid = {
+      message     = "payment_request_invalid"
+      description = "The provider refused to place a hold as an invalid request (our side, not the card); nobody was told to fix their card."
+    }
+    check-overdue = {
+      message     = "payment_check_overdue"
+      description = "A payment check is still open a day after its lookup was due; the person was told we're still checking."
+    }
     refund-retry-given-up = {
       message     = "payment_refund_retry_given_up"
       description = "A refund the provider never answered was tried for 12 hours and is still pending."
