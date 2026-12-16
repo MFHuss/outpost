@@ -4,6 +4,7 @@ import { EventBoard } from '@/components/event-summary-card';
 import { LinkButton } from '@/components/link-button';
 import { serverApi } from '@/lib/api';
 import { listOrThrow } from '@/lib/found-or-throw';
+import { redirectIfSuspended } from '@/lib/suspended';
 import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('plans.title') };
@@ -20,7 +21,8 @@ export default async function PlansPage({
   const { tab: raw } = await searchParams;
   const tab: Tab = TABS.find((x) => x === raw) ?? 'going';
   const api = await serverApi();
-  const { data } = await api.GET('/v1/me/plans', { params: { query: { tab } } });
+  const { data, error } = await api.GET('/v1/me/plans', { params: { query: { tab } } });
+  redirectIfSuspended(error);
   const events = listOrThrow(data, 'your plans');
   const empty =
     tab === 'going'

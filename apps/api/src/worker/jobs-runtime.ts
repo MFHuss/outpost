@@ -11,13 +11,54 @@ import { randomUUID } from 'node:crypto';
 import type { Envelope } from '../outbox/messages.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import type { JobKind } from '../platform/jobs.js';
-import { isPaymentJob } from '../payments/payment-jobs.js';
+import { isPaymentJob, type PaymentJobKind } from '../payments/payment-jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { isVendorJob } from '../vendors/vendor-jobs.js';
+import { isVendorJob, type VendorJobKind } from '../vendors/vendor-jobs.js';
+import { NewerWorkerNeeded } from './newer-worker.js';
 
 // ---------------------------------------------------------------------------
 // Running a due job
 // ---------------------------------------------------------------------------
+
+/**
+ * Every job kind this build runs. A Record, so a kind added to one of the types
+ * and not here fails to compile. During a rolling deploy an older worker may be
+ * handed a job of a kind added later (F005): it must leave the job for a newer
+ * worker, not mark it done.
+ */
+const KNOWN_JOB_KINDS: Record<JobKind | PaymentJobKind | VendorJobKind, true> = {
+  reminder_24h: true,
+  reminder_2h: true,
+  event_complete: true,
+  pay_hold_window: true,
+  pay_go_no_go: true,
+  pay_hold_fix: true,
+  pay_action_timeout: true,
+  pay_place_retry: true,
+  pay_place_recheck: true,
+  pay_cancel_retry: true,
+  pay_refund_check: true,
+  pay_after_event: true,
+  pay_offer_expiry: true,
+  pay_refill_settle: true,
+  pay_payout_early: true,
+  pay_payout_final: true,
+  pay_reconcile: true,
+  pay_transfer_sweep: true,
+  pay_hold_retry: true,
+  pay_refund_retry: true,
+  vendor_send_request: true,
+  vendor_request_nudge: true,
+  vendor_request_expire: true,
+  vendor_count: true,
+  vendor_rename: true,
+};
+
+export const JOB_KINDS = Object.keys(KNOWN_JOB_KINDS);
+
+export function isKnownJobKind(kind: string): boolean {
+  return Object.hasOwn(KNOWN_JOB_KINDS, kind);
+}
 
 /** Runs one scheduled_jobs row, at most once, whoever triggers it. */
 @Injectable()
@@ -49,6 +90,8 @@ export class JobRunner {
       const j = await tx.scheduledJob.findUnique({ where: { id: jobId } });
       // Cancelled, already run, or moved later since this trigger was set.
       if (!j || j.status !== 'scheduled' || j.runAt.getTime() > now.getTime() + 60_000) return null;
+      // Added by a newer build: rolled back, the row stays scheduled for it.
+      if (!isKnownJobKind(j.kind)) throw new NewerWorkerNeeded(`job kind ${j.kind}`);
 
       // Payment jobs (M3) are handled on the payments queue, outside this lock.
       if (isPaymentJob(j.kind)) {
@@ -264,7 +307,12 @@ export class JobPoller {
 
   async pollOnce(now = new Date()): Promise<number> {
     const due = await this.prisma.scheduledJob.findMany({
-      where: { status: 'scheduled', runAt: { lte: new Date(now.getTime() - this.graceMs) } },
+      where: {
+        status: 'scheduled',
+        runAt: { lte: new Date(now.getTime() - this.graceMs) },
+        // A kind added by a newer build waits for a worker on that build (F005).
+        kind: { in: JOB_KINDS },
+      },
       orderBy: { runAt: 'asc' },
       take: 50,
       select: { id: true },

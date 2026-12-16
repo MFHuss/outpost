@@ -8,6 +8,7 @@ import {
 import type { PinoLogger } from 'nestjs-pino';
 import { parseEnvelope } from '../outbox/messages.js';
 import { HEARTBEAT_SECONDS, type Dispatcher } from './dispatcher.js';
+import { NEWER_WORKER_DELAY_SECONDS, NewerWorkerNeeded } from './newer-worker.js';
 
 /**
  * The queues' visibility timeout (infra/modules/queues, visibility_timeout_seconds).
@@ -140,8 +141,11 @@ export class SqsConsumer {
    * A body that isn't a valid envelope, with a valid payload for its type, is
    * logged and deleted (security review WRK-11): it would fail the same way on
    * every delivery. The log line has the SQS id and the reason, not the body.
-   * A message of a type this build doesn't know is left on the queue instead:
-   * in a rolling deploy, a worker on the newer build handles it.
+   * A message of a type, or with a value, this build doesn't know is left on the
+   * queue instead, hidden for NEWER_WORKER_DELAY_SECONDS: in a rolling deploy, a
+   * worker on the newer build handles it. So is one whose handler throws
+   * NewerWorkerNeeded (a job kind added later). Each is a warning, not an error;
+   * if no worker ever knows it, the DLQ alarm fires after max_receive_count.
    */
   async handle(message: Message): Promise<void> {
     try {
@@ -150,10 +154,7 @@ export class SqsConsumer {
         // Its visibility is kept by the batch (loop), from the receive on.
         await this.dispatcher.dispatch(parsed.envelope);
       } else if (parsed.retry) {
-        this.logger.warn(
-          { messageId: message.MessageId, queueUrl: this.queueUrl, reason: parsed.reason },
-          'Left a message for a newer worker',
-        );
+        await this.leaveForNewerWorker(message, parsed.reason);
         return;
       } else {
         this.logger.error(
@@ -165,7 +166,23 @@ export class SqsConsumer {
         new DeleteMessageCommand({ QueueUrl: this.queueUrl, ReceiptHandle: message.ReceiptHandle }),
       );
     } catch (error) {
+      if (error instanceof NewerWorkerNeeded) {
+        await this.leaveForNewerWorker(message, error.message);
+        return;
+      }
       this.logger.error({ err: error, messageId: message.MessageId }, 'Message handler failed');
+    }
+  }
+
+  private async leaveForNewerWorker(message: Message, reason: string): Promise<void> {
+    this.logger.warn(
+      { messageId: message.MessageId, queueUrl: this.queueUrl, reason },
+      'Left a message for a newer worker',
+    );
+    try {
+      await this.setVisibility(message, NEWER_WORKER_DELAY_SECONDS);
+    } catch {
+      // It comes back when its visibility timeout runs out anyway.
     }
   }
 
