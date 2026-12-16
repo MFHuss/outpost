@@ -18,6 +18,8 @@ export const VISITOR_HEADER = 'x-outpost-visitor';
 const PURPOSE = 'outpost-visitor-v1';
 
 export interface VisitorClaim {
+  /** VISITOR_ADDRESS_ENV, the API's APP_ENV: a header made for dev is refused by staging. */
+  environment: string;
   method: string;
   /** Path and query exactly as sent. */
   path: string;
@@ -30,6 +32,7 @@ export interface VisitorClaim {
 export function visitorSignature(secret: string, claim: VisitorClaim): string {
   const message = [
     PURPOSE,
+    claim.environment,
     claim.method.toUpperCase(),
     claim.path,
     claim.address,
@@ -45,7 +48,10 @@ export function visitorSignature(secret: string, claim: VisitorClaim): string {
  * (`VERCEL=1`). Vercel sets that header to the connecting client's address and
  * overwrites a value the visitor sent (UNVERIFIED: from memory of Vercel's
  * request header docs, not checked on 2026-12-16; check on a preview before
- * setting the secret in prod, see ADR 0058). `X-Forwarded-For` is never read:
+ * setting the secret in prod, see ADR 0058). Not with Vercel's Enterprise
+ * "Trusted Proxy" or a proxy in front of Vercel, where it names the proxy's
+ * view instead. A local file from `vercel env pull` may carry `VERCEL=1`
+ * (UNVERIFIED), so keep the secret out of local files. `X-Forwarded-For` is never read:
  * a visitor can write it. Anywhere else (a laptop, `next start`, the browser
  * tests) nothing trustworthy says who the visitor is, so nothing is sent.
  */
@@ -59,17 +65,29 @@ export function platformVisitorAddress(
   return value;
 }
 
+export interface VisitorKey {
+  secret: string | undefined;
+  environment: string | undefined;
+}
+
 /** The header value for one call, or undefined when there is nothing to send. */
 export function visitorHeaderValue(
-  secret: string | undefined,
+  key: VisitorKey,
   address: string | undefined,
   request: { method: string; url: string },
   nowMs: number = Date.now(),
 ): string | undefined {
-  if (!secret || !address) return undefined;
+  const { secret, environment } = key;
+  if (!secret || !environment || !address) return undefined;
   const url = new URL(request.url);
   const timestamp = Math.floor(nowMs / 1000);
   const path = `${url.pathname}${url.search}`;
-  const sig = visitorSignature(secret, { method: request.method, path, address, timestamp });
+  const sig = visitorSignature(secret, {
+    environment,
+    method: request.method,
+    path,
+    address,
+    timestamp,
+  });
   return `v1;${address};${timestamp};${sig}`;
 }

@@ -16,7 +16,8 @@ process.env.LOCAL_AUTH_SECRET ??= 'e2e-secret-that-is-at-least-32-characters';
 process.env.DATABASE_URL ??= 'postgresql://outpost:outpost@localhost:5434/outpost';
 process.env.LOG_LEVEL = 'error';
 process.env.TRUST_PROXY_HOPS = '1';
-process.env.VISITOR_ADDRESS_SECRET = SECRET;
+// With a trailing newline, as a pasted value might have: trimmed on load.
+process.env.VISITOR_ADDRESS_SECRET = `${SECRET}\n`;
 
 const { AppModule } = await import('../src/app.module.js');
 const { VISITOR_HEADER, visitorSignature, configureClientAddress } =
@@ -37,12 +38,13 @@ describe('visitor address behind the web server (e2e, B091)', () => {
   afterAll(async () => {
     await app.close();
     delete process.env.VISITOR_ADDRESS_SECRET;
-    configureClientAddress(undefined);
+    configureClientAddress({ secret: undefined, environment: '' });
   });
 
   const signed = (visitor: string, secret = SECRET) => {
     const timestamp = Math.floor(Date.now() / 1000);
     const sig = visitorSignature(secret, {
+      environment: 'local',
       method: 'POST',
       path: PATH,
       address: visitor,

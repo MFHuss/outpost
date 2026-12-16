@@ -34,11 +34,16 @@ const schema = z
     /**
      * Shared with the web server, which signs each visitor's address with it
      * (ADR 0058). Unset or empty: the header is ignored and limits count the
-     * source address, as before. Never logged.
+     * source address, as before. Trimmed, so a pasted newline does not change
+     * it. Never logged.
      */
-    VISITOR_ADDRESS_SECRET: optional.refine((v) => v === undefined || v.length >= 32, {
-      message: 'VISITOR_ADDRESS_SECRET must be at least 32 characters (or empty)',
-    }),
+    VISITOR_ADDRESS_SECRET: z
+      .string()
+      .optional()
+      .transform((v) => v?.trim() || undefined)
+      .refine((v) => v === undefined || v.length >= 32, {
+        message: 'VISITOR_ADDRESS_SECRET must be at least 32 characters (or empty)',
+      }),
 
     CORS_ORIGINS: z
       .string()

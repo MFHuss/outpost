@@ -63,4 +63,13 @@ module "outpost" {
 
   alert_email                = var.alert_email
   oncall_endpoint_secret_arn = var.oncall_endpoint_secret_arn
+
+  # Optional (ADR 0058), as in staging and prod. Dev's web app is a Vercel
+  # preview, which shares its variables with staging's (infra/README.md).
+  app_secrets = var.visitor_address_secret == "off" ? {} : {
+    VISITOR_ADDRESS_SECRET = {
+      description = "Signs visitor addresses from the web server to the API (same value in Vercel)"
+      consumers   = var.visitor_address_secret == "on" ? ["api"] : []
+    }
+  }
 }

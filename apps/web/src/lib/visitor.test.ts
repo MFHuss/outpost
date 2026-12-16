@@ -20,12 +20,13 @@ describe('visitorSignature (ADR 0058)', () => {
   it('matches the API test vector', () => {
     expect(
       visitorSignature('0123456789abcdef0123456789abcdef', {
+        environment: 'staging',
         method: 'get',
         path: '/v1/events/by-slug/stampede-pancakes?invite=x',
         address: '203.0.113.7',
         timestamp: 1_797_422_400,
       }),
-    ).toBe('4C32bX9_wzavRCW6lvJOu-HgpUX-WjAD9TI5oFGT__c');
+    ).toBe('HOYW654chNie3Lh9kdfJkOnU-84oq5WrvV1127oVJnM');
   });
 });
 
@@ -58,12 +59,15 @@ describe('visitorHeaderValue', () => {
   const at = { method: 'GET', url: 'https://api.outpost.example/v1/events?near=calgary' };
   const NOW = Date.UTC(2026, 11, 16, 12, 0, 0);
 
-  it('signs the method, the path with its query, the address and the time', () => {
-    const value = visitorHeaderValue(SECRET, '203.0.113.7', at, NOW)!;
+  const key = { secret: SECRET, environment: 'prod' };
+
+  it('signs the environment, the method, the path with its query, the address and the time', () => {
+    const value = visitorHeaderValue(key, '203.0.113.7', at, NOW)!;
     const [version, address, stamp, sig] = value.split(';');
     expect([version, address, stamp]).toEqual(['v1', '203.0.113.7', String(NOW / 1000)]);
     expect(sig).toBe(
       visitorSignature(SECRET, {
+        environment: 'prod',
         method: 'GET',
         path: '/v1/events?near=calgary',
         address: '203.0.113.7',
@@ -73,9 +77,14 @@ describe('visitorHeaderValue', () => {
     expect(value).not.toContain(SECRET);
   });
 
-  it('is nothing without a secret or an address', () => {
-    expect(visitorHeaderValue(undefined, '203.0.113.7', at, NOW)).toBeUndefined();
-    expect(visitorHeaderValue(SECRET, undefined, at, NOW)).toBeUndefined();
+  it('is nothing without a secret, an environment or an address', () => {
+    expect(visitorHeaderValue({ ...key, secret: undefined }, '203.0.113.7', at, NOW)).toBe(
+      undefined,
+    );
+    expect(visitorHeaderValue({ ...key, environment: undefined }, '203.0.113.7', at, NOW)).toBe(
+      undefined,
+    );
+    expect(visitorHeaderValue(key, undefined, at, NOW)).toBeUndefined();
   });
 });
 
@@ -92,6 +101,7 @@ describe('serverApi and visitorHeaders', () => {
     vi.stubEnv('COGNITO_DOMAIN', 'https://auth.outpost.example');
     vi.stubEnv('COGNITO_CLIENT_ID', 'c');
     vi.stubEnv('COGNITO_USER_POOL_ID', 'ca-west-1_Pool1');
+    vi.stubEnv('VISITOR_ADDRESS_ENV', 'staging');
     vi.stubGlobal('fetch', async (input: Request) => {
       sent.push(input);
       return Response.json([]);
@@ -134,6 +144,29 @@ describe('serverApi and visitorHeaders', () => {
   it('refuses to start with a secret shorter than 32 characters', async () => {
     vi.stubEnv('VISITOR_ADDRESS_SECRET', 'short');
     await expect(call()).rejects.toThrow(/VISITOR_ADDRESS_SECRET must be at least 32/);
+  });
+
+  it('refuses to start with the secret but no VISITOR_ADDRESS_ENV', async () => {
+    vi.stubEnv('VISITOR_ADDRESS_SECRET', SECRET);
+    vi.stubEnv('VISITOR_ADDRESS_ENV', '');
+    await expect(call()).rejects.toThrow(/VISITOR_ADDRESS_ENV/);
+  });
+
+  it('trims a pasted newline from the secret and signs for the configured environment', async () => {
+    vi.stubEnv('VISITOR_ADDRESS_SECRET', `${SECRET}\n`);
+    vi.stubEnv('VISITOR_ADDRESS_ENV', 'staging\n');
+    vi.stubEnv('VERCEL', '1');
+    incoming.set('x-real-ip', '203.0.113.7');
+    const [, , stamp, sig] = (await call())!.split(';');
+    expect(sig).toBe(
+      visitorSignature(SECRET, {
+        environment: 'staging',
+        method: 'GET',
+        path: '/v1/me',
+        address: '203.0.113.7',
+        timestamp: Number(stamp),
+      }),
+    );
   });
 
   it('gives a direct fetch (the calendar file) the same header', async () => {

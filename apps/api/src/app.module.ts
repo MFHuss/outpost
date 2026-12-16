@@ -28,7 +28,7 @@ import { PaymentsModule } from './payments/payments.module.js';
 
 const env = loadEnv();
 // Who a request comes from, for limits and logs (ADR 0058). Set before any request.
-configureClientAddress(env.VISITOR_ADDRESS_SECRET);
+configureClientAddress({ secret: env.VISITOR_ADDRESS_SECRET, environment: env.APP_ENV });
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
 const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'production';
 

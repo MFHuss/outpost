@@ -150,7 +150,7 @@ variable "oncall_endpoint_secret_arn" {
 }
 
 variable "visitor_address_secret" {
-  description = "VISITOR_ADDRESS_SECRET (ADR 0058), in three steps: off (no secret; limits count the web server's addresses), created (the empty secret exists, no task reads it; put the value in it and in Vercel), on (the API reads it). Never set on before the value exists: a task does not start while a secret it references is empty."
+  description = "VISITOR_ADDRESS_SECRET (ADR 0058), in three steps: off (no secret; limits count the web server's addresses), created (the empty secret exists, no task reads it; put the value in it and in Vercel), on (the API reads it). Never set on before the value exists: a task does not start while a secret it references is empty. To stop using it, go back to created, not off."
   type        = string
   default     = "off"
 
