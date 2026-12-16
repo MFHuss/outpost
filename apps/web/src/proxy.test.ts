@@ -128,11 +128,62 @@ describe('sessions', () => {
     expect(response.status).toBe(303);
   });
 
-  it('never refreshes on public pages', async () => {
+  it('never refreshes on public pages for a visitor with no refresh token', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    const response = await proxy(request('/explore', { '__Host-op_rt': 'rt' }));
+    const response = await proxy(request('/explore', { '__Host-op_id': fakeJwt(-10) }));
     expect(response.status).toBe(200);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(['/auth/sign-out', '/auth/callback', '/auth/conflict'])(
+    'leaves %s to set and clear the session itself',
+    async (path) => {
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      await proxy(request(path, { '__Host-op_rt': 'rt' }));
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not refresh a fresh token on a public page', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const response = await proxy(
+      request('/e/pancakes-k3m9qa', { '__Host-op_id': fakeJwt(3600), '__Host-op_rt': 'rt' }),
+    );
+    expect(response.status).toBe(200);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(['/e/pancakes-k3m9qa', '/explore', '/c/bow-river-runners', '/api/venues'])(
+    'refreshes a signed-in person on %s, without redirecting',
+    async (path) => {
+      const fresh = fakeJwt(3600);
+      vi.stubGlobal('fetch', async () => Response.json({ id_token: fresh }));
+      // The ID token cookie expires with the token, so after an hour it is gone.
+      const response = await proxy(request(path, { '__Host-op_rt': 'rt' }));
+      expect(response.status).toBe(200);
+      expect(response.headers.get('x-middleware-request-cookie')).toContain(fresh);
+      expect(setCookies(response).join('\n')).toMatch(/__Host-op_id=.*Secure/i);
+    },
+  );
+
+  it('carries on as a visitor on a public page when Cognito refuses, and ends the session', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+    const response = await proxy(
+      request('/e/pancakes-k3m9qa', { '__Host-op_id': fakeJwt(-10), '__Host-op_rt': 'revoked' }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-middleware-request-cookie') ?? '').not.toContain('op_rt');
+    const cleared = setCookies(response);
+    expect(cleared.find((c) => c.startsWith('__Host-op_rt=;'))).toMatch(/Max-Age=0/i);
+  });
+
+  it('carries on and keeps the refresh token on a public page when Cognito is unreachable', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+    const response = await proxy(request('/explore', { '__Host-op_rt': 'rt' }));
+    expect(response.status).toBe(200);
+    expect(setCookies(response).join('\n')).not.toContain('__Host-op_rt');
   });
 });

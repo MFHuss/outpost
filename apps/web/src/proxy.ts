@@ -47,9 +47,18 @@ export async function proxy(request: NextRequest) {
     return secured(NextResponse.next({ request: { headers } }));
   };
 
-  if (!needsSession(request.nextUrl.pathname)) return carryOn();
-
   const names = cookieNames(appUrl);
+  // Public pages and route handlers also keep a signed-in person's token fresh,
+  // or an event link opened after an hour shows them as a visitor (or a 404 for
+  // a link-only event they're going to). They never redirect. Visitors with no
+  // refresh token pass straight through, and so does /auth/*, which sets and
+  // clears the session itself (a refresh there could undo a sign-out).
+  const path = request.nextUrl.pathname;
+  const signedInArea = needsSession(path);
+  if (!signedInArea && (!request.cookies.has(names.refreshToken) || path.startsWith('/auth/'))) {
+    return carryOn();
+  }
+
   const apiTokenUse = process.env.API_TOKEN_USE;
   const idToken = request.cookies.get(names.idToken)?.value;
   const remaining = idToken ? secondsUntilExpiry(idToken) : 0;
@@ -80,6 +89,16 @@ export async function proxy(request: NextRequest) {
 
   // Not refreshed, but the token we have still works for this request.
   if (remaining > 0 && !refreshRefused) return carryOn();
+
+  if (!signedInArea) {
+    // Carry on as a visitor. A refused refresh token ends the session here too.
+    if (!refreshRefused) return carryOn();
+    const dead = expiredSessionCookies(appUrl);
+    for (const cookie of dead) request.cookies.delete(cookie.name);
+    const response = carryOn();
+    for (const cookie of dead) response.cookies.set(cookie);
+    return response;
+  }
 
   // The session is over. Clear it, or the welcome page would send them back here.
   const response = NextResponse.redirect(new URL('/', request.url), 303);
