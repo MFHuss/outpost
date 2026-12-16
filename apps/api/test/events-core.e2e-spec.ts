@@ -22,6 +22,7 @@ const { AppModule } = await import('../src/app.module.js');
 const { PrismaService } = await import('../src/prisma/prisma.service.js');
 const { WorkerModule } = await import('../src/worker/worker.module.js');
 const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
+const { SeriesMaterializer } = await import('../src/events/series-materializer.js');
 
 const DAY = 86_400_000;
 type Auth = Record<string, string>;
@@ -120,6 +121,22 @@ describe('Events core (e2e)', () => {
     return id;
   }
 
+  async function community(owner: Auth, name: string) {
+    const { body } = await request(server())
+      .post('/v1/communities')
+      .set(owner)
+      .send({
+        name,
+        description: 'We meet most weeks.',
+        neighbourhood: 'Inglewood',
+        tagIds: [tagIds['board-games']],
+        joinPolicy: 'open',
+        memberListVisibility: 'members',
+      })
+      .expect(201);
+    return body as { id: string; slug: string };
+  }
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
@@ -172,5 +189,86 @@ describe('Events core (e2e)', () => {
       data: { status: 'dismissed' },
     });
     await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(jo.auth).expect(404);
+  });
+
+  // -------------------------------------------------------------------------
+  // What later dates of a series inherit
+  // -------------------------------------------------------------------------
+
+  it('gives every later date of a series the community, cover, invite setting and length', async () => {
+    const host = await person('Dana');
+    const c = await community(host.auth, `Inglewood Games ${randomUUID().slice(0, 6)}`);
+    const cover = await prisma.media.create({
+      data: {
+        ownerId: host.id,
+        purpose: 'event_cover',
+        s3Key: `test/${randomUUID()}.jpg`,
+        mime: 'image/jpeg',
+        byteSize: 1000,
+        moderationStatus: 'approved',
+      },
+    });
+    const first = await published(host.auth, {
+      repeat: 'weekly',
+      title: 'Inglewood games night',
+      communityId: c.id,
+      coverMediaId: cover.id,
+      guestsCanInvite: false,
+      durationMinutes: 150,
+    });
+    await relay();
+    const dates = await prisma.event.findMany({
+      where: { seriesId: first.seriesId! },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(dates.length).toBeGreaterThanOrEqual(2);
+    for (const d of dates) {
+      expect(d).toMatchObject({
+        communityId: c.id,
+        coverMediaId: cover.id,
+        guestsCanInvite: false,
+      });
+      expect(d.endsAt.getTime() - d.startsAt.getTime()).toBe(150 * 60_000);
+    }
+
+    // A series edit that leaves the length alone keeps it for dates made later.
+    await request(server())
+      .patch(`/v1/series/${first.seriesId}`)
+      .set(host.auth)
+      .send({ title: 'Inglewood games night (upstairs)' })
+      .expect(200);
+    const series = await prisma.eventSeries.findUniqueOrThrow({ where: { id: first.seriesId! } });
+    expect(series.durationMinutes).toBe(150);
+    const materializer = await worker.resolve(SeriesMaterializer);
+    const made = await materializer.materialize(series.id, new Date(Date.now() + 21 * DAY));
+    expect(made).toBeGreaterThan(0);
+    const later = await prisma.event.findMany({
+      where: { seriesId: series.id, startsAt: { gt: series.materializedUntil } },
+    });
+    expect(later.length).toBe(made);
+    for (const d of later) {
+      expect(d.title).toBe('Inglewood games night (upstairs)');
+      expect(d.endsAt.getTime() - d.startsAt.getTime()).toBe(150 * 60_000);
+      expect(d).toMatchObject({
+        communityId: c.id,
+        coverMediaId: cover.id,
+        guestsCanInvite: false,
+      });
+    }
+
+    // Once the host is no longer a host of the community, new dates are personal.
+    await prisma.communityMember.update({
+      where: { communityId_userId: { communityId: c.id, userId: host.id } },
+      data: { role: 'member' },
+    });
+    const before = (await prisma.eventSeries.findUniqueOrThrow({ where: { id: series.id } }))
+      .materializedUntil;
+    expect(
+      await materializer.materialize(series.id, new Date(Date.now() + 35 * DAY)),
+    ).toBeGreaterThan(0);
+    const personal = await prisma.event.findMany({
+      where: { seriesId: series.id, startsAt: { gt: before } },
+    });
+    expect(personal.every((d) => d.communityId === null)).toBe(true);
   });
 });

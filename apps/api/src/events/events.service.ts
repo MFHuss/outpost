@@ -22,6 +22,7 @@ import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { TaxonomyService } from '../taxonomy/taxonomy.js';
 import { VenuesService } from '../venues/venues.js';
+import { hostsCommunity } from './community-host.js';
 import { PrivatePlaces } from './private-place.js';
 import type {
   EventDetailDto,
@@ -51,7 +52,14 @@ const MIN_LEAD_MS = 15 * 60_000;
 const EXPLORE_DEFAULT_DAYS = 60;
 const LIVE: Prisma.EventWhereInput['status'] = { in: ['open', 'confirmed'] };
 
-/** The event fields every occurrence of a series copies. */
+/**
+ * The event fields every occurrence of a series copies. publish() writes it from
+ * the first date (seriesTemplateOf), updateSeries() changes the fields a series
+ * edit can change, and the materializer copies it. Every field is required, so a
+ * caller that forgets one fails the type check instead of resetting it on later
+ * dates. Templates saved before a field existed may still lack it, so the
+ * materializer keeps its fallbacks.
+ */
 export interface SeriesTemplate {
   title: string;
   description: string;
@@ -63,9 +71,47 @@ export interface SeriesTemplate {
   visibility: 'open' | 'approval' | 'invite_link';
   locationReveal: 'public' | 'after_approval';
   tagIds: string[];
-  communityId?: string | null;
-  coverMediaId?: string | null;
-  guestsCanInvite?: boolean;
+  communityId: string | null;
+  coverMediaId: string | null;
+  guestsCanInvite: boolean;
+}
+
+/** The template later dates copy, taken from the published first date as the host left it. */
+export function seriesTemplateOf(
+  event: {
+    title: string;
+    description: string;
+    cityId: string;
+    venueId: string | null;
+    startsAt: Date;
+    endsAt: Date;
+    minSpots: number;
+    maxSpots: number;
+    visibility: SeriesTemplate['visibility'];
+    locationReveal: string;
+    communityId: string | null;
+    coverMediaId: string | null;
+    guestsCanInvite: boolean;
+  },
+  tagIds: string[],
+): SeriesTemplate {
+  return {
+    title: event.title,
+    description: event.description,
+    cityId: event.cityId,
+    // A series never has a private place (private_place_no_repeat).
+    venueId: event.venueId!,
+    durationMinutes: Math.round((event.endsAt.getTime() - event.startsAt.getTime()) / 60_000),
+    minSpots: event.minSpots,
+    maxSpots: event.maxSpots,
+    visibility: event.visibility,
+    // Anything but public stays hidden on later dates.
+    locationReveal: event.locationReveal === 'public' ? 'public' : 'after_approval',
+    tagIds,
+    communityId: event.communityId,
+    coverMediaId: event.coverMediaId,
+    guestsCanInvite: event.guestsCanInvite,
+  };
 }
 
 function encodeCursor(e: { startsAt: Date; id: string }) {
@@ -107,11 +153,7 @@ export class EventsService {
     input: { communityId?: string | null; coverMediaId?: string | null },
   ) {
     if (input.communityId) {
-      const m = await this.prisma.communityMember.findUnique({
-        where: { communityId_userId: { communityId: input.communityId, userId: user.id } },
-        include: { community: { select: { status: true } } },
-      });
-      if (!m || m.status !== 'active' || m.role === 'member' || m.community.status !== 'active') {
+      if (!(await hostsCommunity(this.prisma, input.communityId, user.id))) {
         throw new ForbiddenException({ code: 'not_community_host' });
       }
     }
@@ -216,7 +258,7 @@ export class EventsService {
       tagIds: input.tagIds,
       communityId: input.communityId ?? null,
       coverMediaId: input.coverMediaId ?? null,
-      guestsCanInvite: input.guestsCanInvite,
+      guestsCanInvite: input.guestsCanInvite ?? input.visibility === 'open',
     };
   }
 
@@ -358,29 +400,17 @@ export class EventsService {
       if (event.seriesId) {
         // The first occurrence may have been edited as a draft; later ones copy it.
         const tags = await tx.eventTag.findMany({ where: { eventId: id } });
+        const template = seriesTemplateOf(
+          event,
+          tags.map((t) => t.tagId),
+        );
         await tx.eventSeries.update({
           where: { id: event.seriesId },
           data: {
             firstStartsAt: event.startsAt,
             materializedUntil: event.startsAt,
-            durationMinutes: Math.round(
-              (event.endsAt.getTime() - event.startsAt.getTime()) / 60_000,
-            ),
-            template: this.templateFrom(
-              {
-                title: event.title,
-                description: event.description,
-                venueId: event.venueId!,
-                durationMinutes: 0,
-                minSpots: event.minSpots,
-                maxSpots: event.maxSpots,
-                visibility: event.visibility,
-                locationReveal:
-                  event.locationReveal === 'after_approval' ? 'after_approval' : 'public',
-                tagIds: tags.map((t) => t.tagId),
-              },
-              event.cityId,
-            ) as unknown as Prisma.InputJsonValue,
+            durationMinutes: template.durationMinutes,
+            template: template as unknown as Prisma.InputJsonValue,
           },
         });
         await this.outbox.add(
@@ -829,7 +859,9 @@ export class EventsService {
       title: input.title ?? template.title,
       description: input.description ?? template.description,
       venueId: input.venueId ?? template.venueId,
-      durationMinutes: input.durationMinutes ?? template.durationMinutes,
+      // The column is what the materializer reads; a template saved before the
+      // publish fix may hold 0 here.
+      durationMinutes: input.durationMinutes ?? series.durationMinutes,
       minSpots: input.minSpots ?? template.minSpots,
       maxSpots: input.maxSpots ?? template.maxSpots,
       tagIds: input.tagIds ?? template.tagIds,
