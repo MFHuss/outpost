@@ -60,12 +60,6 @@ jobs:
   api-e2e:
     name: API end-to-end (Postgres)
     runs-on: ubuntu-latest
-    # TEMPORARY stall diagnostics (claude/venue-stall): removed before merge.
-    strategy:
-      fail-fast: false
-      matrix:
-        attempt: [1, 2, 3, 4, 5, 6]
-        durable: ['on', 'off']
     services:
       db:
         image: postgis/postgis:17-3.5
@@ -94,14 +88,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run build --filter=@outpost/api...
-      # A throwaway database, so commits need not wait for the disk. With the
-      # defaults each commit waits for a WAL fsync, and on a shared runner a
-      # burst of disk writes makes those take long enough that a test doing
-      # dozens of commits (an outbox relay) hit the 5 s timeout at random
-      # (#102). PostgreSQL's documented non-durable settings, for tests only.
-      - name: Non-durable test database
-        if: matrix.durable == 'off'
-        run: psql "$DATABASE_URL" -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()"
       - run: pnpm --filter @outpost/api db:deploy
       - run: pnpm --filter @outpost/api db:seed
       # The same invocation as the deploy's migrate task (infra/modules/environment
@@ -152,26 +138,7 @@ jobs:
       - name: Prisma schema matches the migrations
         working-directory: apps/api
         run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
-      # TEMPORARY stall diagnostics (claude/venue-stall): removed before merge.
-      - name: Stall diagnostics start
-        run: |
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET track_wal_io_timing = on" -c "SELECT pg_reload_conf()" -c "SHOW fsync" -c "SHOW synchronous_commit"
-          psql "$DATABASE_URL" -c "SELECT pg_stat_reset_shared('wal')"
-          nohup vmstat -t 1 > "$RUNNER_TEMP/vmstat.txt" 2>&1 &
-          # Every 50 ms: what each busy app connection is waiting on.
-          echo "SELECT to_char(clock_timestamp(),'HH24:MI:SS'), wait_event_type || ':' || wait_event FROM pg_stat_activity WHERE state = 'active' AND backend_type = 'client backend' AND wait_event IS NOT NULL AND pid <> pg_backend_pid() \watch 0.05" | nohup psql "$DATABASE_URL" -At > "$RUNNER_TEMP/waits.txt" 2>&1 &
-          date -u
       - run: pnpm --filter @outpost/api test:e2e
-      - name: Stall diagnostics output
-        if: always()
-        run: |
-          date -u
-          psql "$DATABASE_URL" -c "SELECT wal_records, wal_bytes, wal_write, wal_sync, round(wal_write_time) AS write_ms, round(wal_sync_time) AS sync_ms FROM pg_stat_wal"
-          echo "--- waits: samples per second and event (3 or more)"
-          awk -F'|' 'NF == 2 { c[$1 " " $2]++ } END { for (k in c) if (c[k] >= 3) print k, c[k] }' "$RUNNER_TEMP/waits.txt" | sort | head -150
-          echo "--- waits: totals"
-          awk -F'|' 'NF == 2 { c[$2]++ } END { for (k in c) print c[k], k }' "$RUNNER_TEMP/waits.txt" | sort -rn | head
-          echo "--- vmstat (first 120 s)"; head -125 "$RUNNER_TEMP/vmstat.txt"
       # Everything the app does must work as the DML-only role (ADR 0022).
       - name: End-to-end tests as the app database role
         env:
