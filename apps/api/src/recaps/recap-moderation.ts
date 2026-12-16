@@ -23,24 +23,108 @@ import { recapState } from './recap-policy.js';
  * | restore        | hold and removal cleared, reviewedAt set, file needed |
  *
  * A photo its uploader deleted while a report waited on it is purged once no
- * open report waits on it (`purgeDeleted`), and is never restored.
+ * open report waits on it (`purgeDeleted`, or housekeeping's `sweepDeletedRecaps`
+ * when that skipped it), and is never restored.
  */
 
 /**
  * Purges a photo its uploader deleted, once no report waits on it. One someone
  * else took down first loses only its files: the row stays, so it still counts
- * against her limit (ADR 0050, E002), with no image (`photoGone`).
+ * against her limit (ADR 0050, E002), with no image (`photoGone`), marked
+ * `filesPurgedAt` so they are queued once. The row must be locked.
  */
 export async function purgeForUploader(
   tx: Tx,
   mediaPurge: MediaPurgeQueue,
-  r: { mediaId: string; mime: string; removedReason: string | null },
+  r: {
+    id: string;
+    mediaId: string;
+    mime: string;
+    removedReason: string | null;
+    filesPurgedAt: Date | null;
+  },
 ) {
   if (r.removedReason && r.removedReason !== 'uploader') {
+    if (r.filesPurgedAt) return;
     await mediaPurge.purgeFiles(tx, [{ id: r.mediaId, mime: r.mime }]);
+    await tx.recap.update({ where: { id: r.id }, data: { filesPurgedAt: new Date() } });
   } else {
     await mediaPurge.purge(tx, { id: r.mediaId });
   }
+}
+
+/**
+ * Purges each of these photos its uploader deleted whose files are still there,
+ * unless an open report still waits on it (E002, E018). Rows are locked in id
+ * order, skipping one someone else holds, never waiting for it: whoever holds
+ * it purges it, or housekeeping does on its next run (`sweepDeletedRecaps`).
+ * Returns how many it purged.
+ */
+async function purgeDeletedRows(tx: Tx, mediaPurge: MediaPurgeQueue, ids: string[]) {
+  const deleted = await tx.$queryRaw<
+    {
+      id: string;
+      mediaId: string;
+      mime: string;
+      removedReason: string | null;
+      filesPurgedAt: Date | null;
+    }[]
+  >`
+    SELECT r.id, r.media_id AS "mediaId", m.mime, r.removed_reason::text AS "removedReason",
+      r.files_purged_at AS "filesPurgedAt"
+    FROM recaps r JOIN media m ON m.id = r.media_id
+    WHERE r.id = ANY(${ids}::uuid[]) AND r.uploader_deleted_at IS NOT NULL
+      AND r.files_purged_at IS NULL
+    ORDER BY r.id FOR UPDATE OF r SKIP LOCKED`;
+  let purged = 0;
+  for (const r of deleted) {
+    if (await awaitingStaff(tx, r.id)) continue;
+    await purgeForUploader(tx, mediaPurge, r);
+    purged++;
+  }
+  return purged;
+}
+
+/**
+ * Housekeeping: photos their uploader deleted whose files are still there and
+ * that no report waits on any more. Catches what `purgeDeleted` skipped (two
+ * moderators closing two reports on one photo at once, or a take-down at that
+ * moment), and rows from before `filesPurgedAt` existed (their files are queued
+ * once more; deleting a missing file succeeds). Each photo in its own short
+ * transaction; one that fails is returned in `failed` and the rest carry on. At
+ * most `pages` pages of `batch` a run. Nothing here depends on age: how long a
+ * photo is kept is not decided (OQ-5).
+ */
+export async function sweepDeletedRecaps(
+  prisma: PrismaService,
+  mediaPurge: MediaPurgeQueue,
+  { batch, pages }: { batch: number; pages: number },
+): Promise<{ purged: number; failed: { recapId: string; error: unknown }[] }> {
+  let purged = 0;
+  const failed: { recapId: string; error: unknown }[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < pages; page++) {
+    const rows = await prisma.recap.findMany({
+      where: {
+        uploaderDeletedAt: { not: null },
+        filesPurgedAt: null,
+        ...(after && { id: { gt: after } }),
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+      take: batch,
+    });
+    for (const { id } of rows) {
+      try {
+        purged += await prisma.$transaction((tx) => purgeDeletedRows(tx, mediaPurge, [id]));
+      } catch (error) {
+        failed.push({ recapId: id, error });
+      }
+    }
+    if (rows.length < batch) break;
+    after = rows.at(-1)!.id;
+  }
+  return { purged, failed };
 }
 
 /** The uploader deleted it and no report waits on it: its files are gone or going. */
@@ -55,8 +139,9 @@ export async function photoGone(
  * Whether an open report still waits on staff for this photo: a plain report on
  * it, or a cover report (ADR 0050) that lists it with no action on it yet. A
  * cover report staying open for its other photos doesn't count. With `lock`, the
- * reports found are locked FOR SHARE: a moderator closing one at that moment is
- * waited for, and its status read again (RecapsService.remove).
+ * reports found are locked FOR SHARE in id order, like `markHandled`: a moderator
+ * closing one at that moment is waited for, and its status read again
+ * (RecapsService.remove), and two requests never wait on each other in a circle.
  */
 export async function awaitingStaff(tx: Tx, recapId: string, lock = false): Promise<boolean> {
   const rows = await tx.$queryRaw<{ id: string }[]>`
@@ -69,7 +154,7 @@ export async function awaitingStaff(tx: Tx, recapId: string, lock = false): Prom
           SELECT 1 FROM recap_report_photos p
           WHERE p.report_id = r.id AND p.recap_id = ${recapId}::uuid AND p.handled_at IS NULL)
       )
-    ${lock ? Prisma.sql`FOR SHARE OF r` : Prisma.empty}`;
+    ORDER BY r.id ${lock ? Prisma.sql`FOR SHARE OF r` : Prisma.empty}`;
   return rows.length > 0;
 }
 
@@ -216,7 +301,8 @@ export class RecapModeration {
    * still waits on it (E002, E018). A photo whose row someone else holds is
    * skipped, never waited for: an uploader deleting it right now waits on the
    * closed reports' locks (`awaitingStaff` with `lock`), then finds them closed
-   * and purges it, and a moderator acting on it runs this for it.
+   * and purges it, a moderator acting on it runs this for it, and housekeeping
+   * finds any left over (`sweepDeletedRecaps`).
    */
   async purgeDeleted(tx: Tx, recapId: string, closedReportIds: string[]) {
     const closed = closedReportIds.length
@@ -232,16 +318,7 @@ export class RecapModeration {
         ...closed.flatMap((r) => r.coverPhotos.map((p) => p.recapId)),
       ]),
     ];
-    const deleted = await tx.$queryRaw<
-      { id: string; mediaId: string; mime: string; removedReason: string | null }[]
-    >`
-      SELECT r.id, r.media_id AS "mediaId", m.mime, r.removed_reason::text AS "removedReason"
-      FROM recaps r JOIN media m ON m.id = r.media_id
-      WHERE r.id = ANY(${ids}::uuid[]) AND r.uploader_deleted_at IS NOT NULL
-      ORDER BY r.id FOR UPDATE OF r SKIP LOCKED`;
-    for (const r of deleted) {
-      if (!(await awaitingStaff(tx, r.id))) await purgeForUploader(tx, this.mediaPurge, r);
-    }
+    await purgeDeletedRows(tx, this.mediaPurge, ids);
   }
 
   /**

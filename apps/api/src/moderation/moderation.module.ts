@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Module,
   Param,
@@ -274,8 +275,12 @@ export class AdminController {
     return this.moderation.act(user, id, body);
   }
 
-  /** A reported recap photo, on request ("Show photo"). Audited as admin.recap_viewed. */
+  /**
+   * A reported recap photo, on request ("Show photo"). Audited as admin.recap_viewed.
+   * The link is signed and short-lived: never cached (ADR 0050).
+   */
   @Get('recaps/:id/photo')
+  @Header('Cache-Control', 'private, no-store')
   @ApiOkResponse({ type: StaffPhotoDto })
   recapPhoto(
     @CurrentUser() user: User,

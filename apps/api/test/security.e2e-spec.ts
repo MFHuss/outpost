@@ -27,6 +27,7 @@ const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { MediaService } = await import('../src/media/media.js');
 const { MediaPurgeQueue, UNUSED_PHOTO_SWEEP } = await import('../src/media/purge.js');
 const { SeriesMaterializer } = await import('../src/events/series-materializer.js');
+const { ModerationService } = await import('../src/moderation/moderation.service.js');
 const { ACCOUNT_DELETION_COVERAGE } = await import('../src/identity/account.js');
 const { PLACES_PROVIDER } = await import('../src/venues/places.js');
 const { LocalTokenVerifier } = await import('../src/auth/token-verifier.js');
@@ -801,16 +802,18 @@ describe('Security review fixes (e2e)', () => {
     const remove1 = await staffRemove('event', e1.id);
     const remove2 = await staffRemove('event', e2.id);
 
-    // An attach holds the photo, so both removals lock their own event and then
-    // wait for it. When it lets go, each needs the other's event (the photo's row
-    // going clears both covers): Postgres ends one, which runs again.
+    // An attach holds the photo, so the first removal locks its event and waits
+    // for it; the second waits for the first before locking anything. Before
+    // the photo lock (`reserveTakeDown`) each held its own event and needed the
+    // other's (the photo's row going clears both covers).
     const attach = holdOpen(async (tx) => {
       await tx.$queryRaw`SELECT id FROM media WHERE id = ${cover}::uuid FOR SHARE`;
     });
     await attach.started;
     const first = remove1().then((r) => r);
     const second = remove2().then((r) => r);
-    await waitForLockWait('%FROM media WHERE id%FOR UPDATE%', 2);
+    await waitForLockWait('%FROM media WHERE id%FOR UPDATE%');
+    await waitForLockWait('%pg_advisory_xact_lock%media-takedown%');
     attach.commit();
     await attach.done;
     await Promise.all([first, second]);
@@ -821,6 +824,38 @@ describe('Security review fixes (e2e)', () => {
         (await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).removedAt,
       ).not.toBeNull();
     }
+  });
+
+  it('D016: two staff removals of events sharing a photo never deadlock, so neither runs twice', async () => {
+    const host = await person('Twin Removal Order Host');
+    const cover = await approvedMedia(host.id, 'event_cover');
+    const e1 = await event(host.auth, { coverMediaId: cover });
+    const e2 = await event(host.auth, { coverMediaId: cover });
+    const remove1 = await staffRemove('event', e1.id);
+    const remove2 = await staffRemove('event', e2.id);
+    // Each transaction a removal runs; a deadlock shows as a third.
+    const runs = vi.spyOn(
+      app.get(ModerationService) as unknown as { actTx: () => Promise<void> },
+      'actTx',
+    );
+    try {
+      // Both are made to queue on the photo at once, the order the deadlock came from.
+      const attach = holdOpen(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM media WHERE id = ${cover}::uuid FOR SHARE`;
+      });
+      await attach.started;
+      const first = remove1().then((r) => r);
+      await waitForLockWait('%FROM media WHERE id%FOR UPDATE%');
+      const second = remove2().then((r) => r);
+      await waitForLockWait('%pg_advisory_xact_lock%media-takedown%');
+      attach.commit();
+      await attach.done;
+      await Promise.all([first, second]);
+      expect(runs).toHaveBeenCalledTimes(2);
+    } finally {
+      runs.mockRestore();
+    }
+    expect(await mediaExists(cover)).toBe(false);
   });
 
   it('D016: deleting a draft purges its cover', async () => {
@@ -1045,6 +1080,91 @@ describe('Security review fixes (e2e)', () => {
     expect((await prisma.event.findUniqueOrThrow({ where: { id: series.id } })).seriesId).toBe(
       null,
     );
+  });
+
+  it('G006: deleting the owner hands a community other hosts run to the longest-standing active host', async () => {
+    const owner = await person('Owner Leaving');
+    const suspended = await person('Suspended Host');
+    const host = await person('Staying Host');
+    const later = await person('Later Host');
+    async function community(name: string) {
+      const { body } = await request(server())
+        .post('/v1/communities')
+        .set(owner.auth)
+        .send({
+          name: `${name} ${randomUUID().slice(0, 6)}`,
+          description: 'We meet most weeks in Inglewood.',
+          tagIds: [tagIds['board-games']],
+          joinPolicy: 'open',
+          memberListVisibility: 'public',
+        })
+        .expect(201);
+      return body as { id: string };
+    }
+    const shared = await community('Inglewood Board Games');
+    const alone = await community('Bridgeland Chess');
+    const t = Date.now() - 30 * DAY;
+    // The suspended host joined first, so they would be picked if they counted.
+    await prisma.communityMember.createMany({
+      data: [
+        { communityId: shared.id, userId: suspended.id, role: 'host', joinedAt: new Date(t) },
+        { communityId: shared.id, userId: host.id, role: 'host', joinedAt: new Date(t + DAY) },
+        { communityId: shared.id, userId: later.id, role: 'host', joinedAt: new Date(t + 2 * DAY) },
+      ],
+    });
+    await prisma.user.update({ where: { id: suspended.id }, data: { status: 'suspended' } });
+
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(owner.auth)
+      .send({ confirm: true })
+      .expect(204);
+
+    expect((await prisma.community.findUniqueOrThrow({ where: { id: shared.id } })).status).toBe(
+      'active',
+    );
+    expect((await prisma.community.findUniqueOrThrow({ where: { id: alone.id } })).status).toBe(
+      'archived',
+    );
+    const roles = await prisma.communityMember.findMany({
+      where: { communityId: shared.id },
+      select: { userId: true, role: true },
+    });
+    expect(new Map(roles.map((r) => [r.userId, r.role]))).toEqual(
+      new Map([
+        [suspended.id, 'host'],
+        [host.id, 'owner'],
+        [later.id, 'host'],
+      ]),
+    );
+    const audit = await prisma.auditLogEntry.findMany({
+      where: {
+        subjectType: 'user',
+        subjectId: host.id,
+        action: { in: ['community.owner_assigned', 'role.granted'] },
+      },
+    });
+    expect(audit.map((a) => a.action)).toEqual(['community.owner_assigned']);
+    expect(audit[0]?.metadata).toMatchObject({ communityId: shared.id });
+  });
+
+  it('G011: deleting an account removes the under-18 waitlist entry under its email', async () => {
+    const email = `${randomUUID()}@example.com`;
+    // The waitlist was joined at 17, written differently; both columns are citext.
+    await prisma.ageWaitlistEntry.create({
+      data: { email: email.toUpperCase(), policyVersion: 'test' },
+    });
+    const other = await prisma.ageWaitlistEntry.create({
+      data: { email: `${randomUUID()}@example.com`, policyVersion: 'test' },
+    });
+    const leaver = await person('Waitlisted Once', email);
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(leaver.auth)
+      .send({ confirm: true })
+      .expect(204);
+    expect(await prisma.ageWaitlistEntry.count({ where: { email } })).toBe(0);
+    expect(await prisma.ageWaitlistEntry.count({ where: { id: other.id } })).toBe(1);
   });
 
   it('T07: a block survives the blocked person deleting their account and signing up again', async () => {

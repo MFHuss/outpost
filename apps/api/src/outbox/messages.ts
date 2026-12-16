@@ -76,6 +76,11 @@ export interface OutboxMessages {
   'notifications.invited': { inviteId: string };
   /** A community published an event: tell its members. */
   'notifications.community_event': { eventId: string };
+  /**
+   * The rest of a community event's members, after `after` in user id order
+   * (F006). `origin` is the first message's id, which keys every delivery.
+   */
+  'notifications.community_event_part': { eventId: string; origin: string; after: string };
   /** Someone asked to join a request-only community. */
   'notifications.community_requested': { communityId: string; userId: string };
   /** A community host let someone in. */
@@ -99,7 +104,12 @@ export interface OutboxMessages {
   'payments.refund': { refundId: string };
   /** Take back an early payout after the host cancelled (ADR 0014). */
   'payments.recover_transfer': { transferId: string };
-  'payments.cancel': { paymentId: string };
+  /**
+   * `held`: set when a hold that landed with no spot behind it is being
+   * cancelled (a late hold on a cancelled row, an earlier attempt, a spot that
+   * was gone), so the person's answer can say a hold went through (`answerCheck`).
+   */
+  'payments.cancel': { paymentId: string; held?: boolean };
   /** Tell people about money: holds, outcomes, failures (screens 4.6 and 4.7). */
   /**
    * `checking`: the person's payments being checked, so the text says so
@@ -171,6 +181,8 @@ export const PAYMENT_NOTICES = [
   // The answer for a payment that was being checked (`PaymentEngine.answerCheck`).
   'checked_not_charged',
   'checked_refunded',
+  // A hold landed with no spot behind it, and is being cancelled (review of #106, point 3).
+  'checked_hold_cancelled',
 ] as const;
 export type PaymentNotice = (typeof PAYMENT_NOTICES)[number];
 
@@ -270,6 +282,7 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   }),
   'notifications.invited': z.object({ inviteId: id }),
   'notifications.community_event': z.object({ eventId: id }),
+  'notifications.community_event_part': z.object({ eventId: id, origin: id, after: id }),
   'notifications.community_requested': z.object({ communityId: id, userId: id }),
   'notifications.community_approved': z.object({ communityId: id, userId: id }),
   'notifications.report_filed': z.object({ reportId: id }),
@@ -279,7 +292,7 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'payments.job_due': z.object({ jobId: id }),
   'payments.place_hold': z.object({ paymentId: id }),
   'payments.capture': z.object({ paymentId: id }),
-  'payments.cancel': z.object({ paymentId: id }),
+  'payments.cancel': z.object({ paymentId: id, held: z.boolean().optional() }),
   'payments.refund': z.object({ refundId: id }),
   'payments.recover_transfer': z.object({ transferId: id }),
   'notifications.payment': z.object({
@@ -322,7 +335,10 @@ function isKnownType(type: string): type is OutboxMessageType {
  * Parses a queue message body into an envelope, or says why it can't. A
  * well-formed envelope of a type this build doesn't know is `retry: true`:
  * during a rolling deploy a newer worker may have published it, and a worker
- * on the new build will handle it (or it ends in the dead-letter queue).
+ * on the new build will handle it (or it ends in the dead-letter queue). So is
+ * a known type whose payload fails only on values outside a list (a payment
+ * notice added later, say): every other field checked out, so a newer build
+ * probably wrote it. Anything else wrong with the payload is malformed.
  */
 export function parseEnvelope(
   body: string,
@@ -337,6 +353,12 @@ export function parseEnvelope(
   if (!outer.success) return { ok: false, reason: 'not an envelope' };
   if (!isKnownType(outer.data.type)) return { ok: false, reason: 'unknown type', retry: true };
   const payload = payloadSchemas[outer.data.type].safeParse(outer.data.payload);
-  if (!payload.success) return { ok: false, reason: `bad payload for ${outer.data.type}` };
+  if (!payload.success) {
+    // z.enum and z.literal report a value outside their list as `invalid_value`.
+    if (payload.error.issues.every((issue) => issue.code === 'invalid_value')) {
+      return { ok: false, reason: `unknown value in ${outer.data.type}`, retry: true };
+    }
+    return { ok: false, reason: `bad payload for ${outer.data.type}` };
+  }
   return { ok: true, envelope: { ...outer.data, payload: payload.data } as Envelope };
 }

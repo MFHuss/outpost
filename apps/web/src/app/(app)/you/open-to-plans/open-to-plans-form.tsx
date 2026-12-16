@@ -1,11 +1,12 @@
 'use client';
 
 import { useActionState, useState } from 'react';
-import { Form, Label, Radio, RadioGroup } from 'react-aria-components';
+import { Label, Radio, RadioGroup } from 'react-aria-components';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic, type MessageKey } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
 import { ActionButton } from '@/components/action-button';
+import { ActionForm } from '@/components/action-form';
 import { Button } from '@/components/button';
 import { FormError, TextField } from '@/components/fields';
 import { clearOpenToPlans, setOpenToPlans, type Result } from '../../social-actions';
@@ -64,7 +65,8 @@ export function OpenToPlansForm({ current }: { current: Schemas['OpenToPlansDto'
         </section>
       )}
 
-      <Form
+      <ActionForm
+        state={state}
         action={(formData) => {
           // Worked out at submit time so a page left open doesn't send a past time.
           formData.set('until', untilFor(choice));
@@ -113,7 +115,7 @@ export function OpenToPlansForm({ current }: { current: Schemas['OpenToPlansDto'
         <Button type="submit" isDisabled={pending || !text.trim()} className="self-start">
           {t('openToPlans.save')}
         </Button>
-      </Form>
+      </ActionForm>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -38,6 +39,12 @@ import {
 
 const cursorQuery = new ZodBody(z.string().max(200).optional());
 
+/**
+ * The routes that return photo links: signed, short-lived and per viewer, so no
+ * browser or proxy keeps them.
+ */
+const NO_STORE = ['Cache-Control', 'private, no-store'] as const;
+
 /** Event recap photos (screen 4.14, ADR 0050). Every route needs an active account. */
 @ApiTags('recaps')
 @ApiBearerAuth()
@@ -46,6 +53,7 @@ export class RecapsController {
   constructor(private readonly recaps: RecapsService) {}
 
   @Get('events/:id/recaps')
+  @Header(...NO_STORE)
   @ApiQuery({ name: 'cursor', required: false, type: String })
   @ApiOkResponse({ type: RecapGalleryDto })
   gallery(
@@ -58,6 +66,7 @@ export class RecapsController {
 
   @LimitPerHour(30)
   @Post('events/:id/recaps')
+  @Header(...NO_STORE)
   @ApiCreatedResponse({ type: RecapDto })
   add(
     @CurrentUser() user: User,
@@ -89,6 +98,7 @@ export class RecapsController {
   }
 
   @Get('me/recaps')
+  @Header(...NO_STORE)
   @ApiQuery({ name: 'cursor', required: false, type: String })
   @ApiOkResponse({ type: MyRecapsDto })
   mine(
@@ -109,6 +119,7 @@ export class RecapsController {
   }
 
   @Get('communities/:slug/recaps')
+  @Header(...NO_STORE)
   @ApiOkResponse({ type: CommunityRecapsDto })
   community(
     @CurrentUser() user: User,

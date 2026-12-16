@@ -134,6 +134,8 @@
     "goingCount_other": "{{count}} people are going",
     "goingQuietly_one": "{{count}} more going quietly",
     "goingQuietly_other": "{{count}} more going quietly",
+    "goingMore_one": "{{count}} more going",
+    "goingMore_other": "{{count}} more going",
     "noOneYet": "Nobody yet. Be the first.",
     "recurring": "Repeats every week",
     "recurringBiweekly": "Repeats every 2 weeks",
@@ -196,6 +198,10 @@
   },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
+    "pageFailedTitle": "This page didn't load",
+    "pageFailed": "We couldn't load this page. That's a problem on our side, not with the link.",
+    "tryAgain": "Try again",
+    "timeout": "Outpost didn't answer in time. If you were saving something, it may have gone through, so check before you try again.",
     "form": {
       "checkFields": "Some details need a fix before this can be saved. Each one says what to change."
     },
@@ -679,7 +685,7 @@
     "viewQueue": "Open the reports queue",
     "savedYou": {
       "subject": "{{name}} saved you on Outpost",
-      "body": "{{name}} saved you after meeting you. Save them back and you'll see each other's plans."
+      "body": "{{name}} saved you on Outpost. Save them back and you'll see each other's plans."
     },
     "newFriend": {
       "subject": "You and {{name}} are now friends",
@@ -736,9 +742,15 @@
         "subject": "You weren't charged: {{title}}",
         "body": "We've finished checking your payment for {{title}}. It didn't go through, and you weren't charged."
       },
+      "checkedHoldCancelled": {
+        "subject": "A hold on your card is being cancelled: {{title}}",
+        "body": "We've finished checking your payment for {{title}}. A hold for it did go through on your card, with no spot behind it, so we're cancelling the hold. We won't take any money from it. Until your bank removes it, the hold may still show on your card."
+      },
       "checkedRefunded": {
         "subject": "Your payment is being refunded: {{title}}",
-        "body": "We've finished checking your payment for {{title}}. It did go through, so we're refunding the full {{amount}}. You'll get another message when the refund is sent."
+        "body": "We've finished checking your payment for {{title}}. It did go through, so we're refunding the full {{amount}}. You'll get another message when the refund is sent.",
+        "doneSubject": "Your payment was refunded: {{title}}",
+        "doneBody": "We've finished checking your payment for {{title}}. It did go through, so we refunded the full {{amount}}. Banks usually take 5 to 10 business days to show it."
       },
       "spotReleasedUnplaced": {
         "body": "We couldn't reach our payment provider in time to place the hold for your spot at {{title}}, so the spot was released when the event was confirmed. The spot went because of a problem on our side, not because of your card, and you weren't charged.",
@@ -760,7 +772,7 @@
       },
       "declinedReleased": {
         "subject": "Your spot was released: {{title}}",
-        "body": "Your payment for {{title}} didn't go through, so your spot was released. You weren't charged.",
+        "body": "Your payment for {{title}} didn't go through, so your spot was released. Nothing was taken for this payment.",
         "checking": "We couldn't confirm your payment for {{title}}, so your spot was released. We're still checking whether your payment went through, and we'll tell you."
       },
       "refundReturned": {
@@ -779,7 +791,7 @@
       },
       "captureFailed": {
         "subject": "Your spot was released: {{title}}",
-        "body": "{{title}} is happening, but the charge on your card didn't go through, so your spot was released. You weren't charged.",
+        "body": "{{title}} is happening, but the charge on your card didn't go through, so your spot was released. Nothing was taken for this payment.",
         "checking": "{{title}} is happening, but we couldn't confirm your payment, so your spot was released. We're still checking whether your payment went through, and we'll tell you."
       },
       "hostShortfall": {
@@ -791,7 +803,8 @@
       },
       "refunded": {
         "subject": "Refund on its way: {{title}}",
-        "body": "We refunded {{refund}} for {{title}}. Banks usually take 5 to 10 business days to show it."
+        "body": "We refunded {{refund}} for {{title}}. Banks usually take 5 to 10 business days to show it.",
+        "totalBody": "We've refunded {{refund}} in total for {{title}}. Banks usually take 5 to 10 business days to show it."
       },
       "waitlistOffer": {
         "subject": "A spot opened: {{title}}",
@@ -806,7 +819,7 @@
         "checking": "Not enough people joined {{title}} this time, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       },
       "waitlistEventCancelled": {
-        "body": "{{title}} was cancelled, so the waitlist is closed. You weren't charged.",
+        "body": "{{title}} was cancelled, so the waitlist is closed. Your place on the waitlist cost nothing.",
         "checking": "{{title}} was cancelled, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       }
     }
@@ -840,6 +853,8 @@
     "all": "Everything",
     "results_one": "{{count}} event",
     "results_other": "{{count}} events",
+    "resultsShowing_one": "Showing the first {{count}} event",
+    "resultsShowing_other": "Showing the first {{count}} events",
     "allEvents": "All events",
     "empty": "Nothing matches those filters yet.",
     "emptyCity": "Here's everything on. It's early days, and more gets added every week.",
@@ -863,6 +878,8 @@
   },
   "create": {
     "title": "Create an event",
+    "finishSetUp": "Finish setting up",
+    "finishSetUpBody": "You started signing up. A couple of steps are left before you can host, then you'll come back here.",
     "editTitle": "Edit event",
     "basics": "The basics",
     "titleLabel": "Title",
@@ -891,6 +908,7 @@
     "venuePlaceholder": "Search for a park, cafe or community hall",
     "venueHelp": "Events with people you don't know yet meet somewhere public.",
     "venueEmpty": "No places match. Try the name of the park or building.",
+    "venueSearchFailed": "Couldn't search places just now. Check your connection and try again.",
     "privateToggle": "Hold it at a private address, like my home",
     "privateHelp": "People see only the neighbourhood. The street address goes to you and the people who are in, and is deleted if the event is cancelled.",
     "privateAddress": "Street address",
@@ -1013,11 +1031,12 @@
     "eventUpdate": "There's an update about {{title}}.",
     "update": "You have a new update.",
     "paymentNotCharged": "Your payment for {{title}} didn't go through. You weren't charged.",
+    "paymentHoldCancelled": "A hold on your card for {{title}} is being cancelled. We won't take any money from it.",
     "paymentRefundReturned": "Your refund for {{title}} didn't go through. We'll contact you about it.",
     "paymentNotHappening": "{{title}} isn't happening. Nobody was charged.",
     "paymentHostShortfall": "A card couldn't be charged for {{title}}, so that spot isn't part of your payout.",
     "paymentRefunded": "Your refund for {{title}} is on its way.",
-    "waitlistOffer": "A spot opened at {{title}}. It's yours for 2 hours.",
+    "waitlistOffer": "A spot opened at {{title}}. Take it from the event page before the offer runs out.",
     "waitlistOfferExpired": "Your offer of a spot at {{title}} ran out.",
     "recapPhotos": "New photos from {{title}}. If you're in one and don't want to be, you can ask for it to come down.",
     "recapRemovedHost": "The host of {{title}} removed a photo you added.",
@@ -1140,6 +1159,7 @@
     "prefSocial": "When someone saves me or we become friends",
     "prefCommunityEvents": "When a community I follow posts an event (phone only)",
     "prefAfterEvent": "After an event, to save people I met (phone only)",
+    "prefsLoadFailed": "We couldn't load your email choices. Nothing has changed. Reload the page to see them.",
     "people": "Your people",
     "crews": "Crews",
     "communities": "Your communities",
@@ -1148,6 +1168,7 @@
   },
   "common": {
     "retry": "Try again",
+    "moreFailed": "Couldn't load more.",
     "back": "Back",
     "loading": "Loading",
     "offline": "You're offline. We'll try again when you're back.",
@@ -1545,7 +1566,7 @@
     "actioned": "Acted on",
     "empty": "No open reports.",
     "noActioned": "No reports have been acted on yet.",
-    "actionedHelp": "Reports a moderator acted on. Restore puts removed or suspended content back. A stricter action than the one taken is still allowed.",
+    "actionedHelp": "Reports a moderator acted on. Restore puts removed content back, or lifts the suspension on a reported person. Restoring content doesn't lift a suspension of the person behind it: do that in People. A stricter action than the one taken is still allowed, and so is Remove after a suspension.",
     "confirmRemove": "Take this offline for everyone? You can restore it from Acted on.",
     "confirmSuspend": "Suspend this person? They can't use Outpost until restored.",
     "confirm": "Yes, go ahead",
@@ -1567,6 +1588,7 @@
     "approve": "Approve",
     "reject": "Reject",
     "done": "Done.",
+    "restoredContentOnly": "Restored. This brings back the content only. If the person behind it was suspended, they stay suspended until you restore them in People.",
     "link": "Moderation",
     "intro": "Every action here is logged with your account and the reason you give.",
     "highPriority": "Look at first",
@@ -1754,7 +1776,7 @@
     "commitPaid": "Count me in for {{amount}}",
     "joinWaitlist": "Join the waitlist",
     "onWaitlist": "You're on the waitlist",
-    "onWaitlistBody": "You're number {{position}}. If a spot opens, we offer it to you and hold it for 2 hours.",
+    "onWaitlistBody": "You're number {{position}}. If a spot opens, we offer it to you, and this page shows how long it's held for you.",
     "leaveWaitlist": "Leave the waitlist",
     "offerTitle": "A spot opened. It's yours until {{time}}.",
     "offerChargeNow": "This event is happening, so your card is charged {{amount}} when you take it.",
@@ -1769,7 +1791,7 @@
     "state_held": "A hold of {{amount}} is on your card. Nothing is charged unless it happens.",
     "state_captured": "It's happening. You were charged {{amount}}.",
     "state_captured_over": "You were charged {{amount}}. The event is over.",
-    "state_notCharged_over": "You weren't charged for this event.",
+    "state_notCharged_over": "Your last payment for this event didn't go through, so nothing was taken for it.",
     "state_released": "Your hold was released. Nothing was charged.",
     "checking": "We're still checking whether your payment went through.",
     "notHappeningChecking": "Not enough people this time. We're still checking whether your payment went through.",

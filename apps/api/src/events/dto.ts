@@ -326,6 +326,14 @@ export class GoingDto {
       'People this viewer may see: public attendance, friends who share with friends, never quiet.',
   })
   named!: PersonDto[];
+  @ApiProperty({
+    description:
+      'How many people the list leaves out because it stops at 30 (count minus the named people, ' +
+      'quiet or not), or 0 when the list is not cut short. Show "N more" for these; only when this ' +
+      'is 0 are the people missing from the list the ones going quietly. Added in December 2026: ' +
+      'older apps ignore it.',
+  })
+  more!: number;
 }
 
 export class EventDetailDto extends EventSummaryDto {
@@ -491,6 +499,13 @@ export class ParticipationResultDto {
     description: 'The card needs 3-D Secure; finish it, then refresh the payment.',
   })
   action?: PaymentActionDto;
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    description:
+      'Paid events, `waitlisted` only: a spot was offered to this person in the same request, and is theirs to take until then (screen 4.8). Nothing was charged.',
+  })
+  offerExpiresAt?: Date;
 }
 
 export class SeriesDto {

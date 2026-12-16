@@ -166,13 +166,14 @@ An environment variable overrides a repository variable with the same name, so `
 | `API_URL` | the environment's `api_url` output (server side only) |
 | `APP_URL` | the web app's public origin |
 | `AUTH_MODE` | `cognito` |
-| `COGNITO_DOMAIN` | the `cognito_hosted_domain` output (null without `cognito_domain_prefix`, and the web app then refuses to start) |
+| `COGNITO_DOMAIN` | `https://` followed by the `cognito_hosted_domain` output, e.g. `https://outpost-dev.auth.ca-central-1.amazoncognito.com`. The output is a bare host, and the web app checks this value as a full URL and refuses to start without the scheme. The output is null without `cognito_domain_prefix`, and the web app then refuses to start too. |
 | `COGNITO_CLIENT_ID` | the `cognito_web_client_id` output |
 | `COGNITO_USER_POOL_ID` | the `cognito_user_pool_id` output (the web app refuses `AUTH_MODE=cognito` without it, so every request fails) |
 | `VISITOR_ADDRESS_SECRET` | optional, sensitive: the value in the API's `outpost/<env>/app/visitor-address-secret` secret (step 7 and [ADR 0058](../docs/adr/0058-visitor-address-behind-the-web-server.md)); one per Vercel variable set (Production, Preview) |
 | `VISITOR_ADDRESS_ENV` | with `VISITOR_ADDRESS_SECRET`: `APP_ENV` of the API in `API_URL` (`dev`, `staging` or `prod`) |
 | `UPLOAD_ORIGIN`, `MEDIA_ORIGIN` | only outside ca-west-1: the default content security policy allows `*.s3.ca-west-1.amazonaws.com` only (see `.env.example`) |
 | `PRIVATE_MEDIA_ORIGIN` | the environment's media bucket host, `https://<bucket>.s3.ca-west-1.amazonaws.com` (one host, no wildcard): signed links to event photos point there ([ADR 0050](../docs/adr/0050-event-recap-photos.md)). It is allowed on every page. Without it (or a single `UPLOAD_ORIGIN` host) event photos don't load, and the web server logs a line saying so |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | wherever the API has `STRIPE_SECRET_KEY`: the Stripe publishable key of the same account and mode (test or live). Public, and read at build time, so redeploy after changing it. Without it the card form says payments are off |
 
 `APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. The mobile app signs in through the same app client, so `cognito_callback_urls` also lists `outpost://auth/callback` and `cognito_logout_urls` lists `outpost://auth/signed-out` (whether Cognito accepts a custom scheme is UNVERIFIED). In dev without a certificate, `api_url` is plain HTTP.
 

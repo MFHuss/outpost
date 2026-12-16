@@ -2061,6 +2061,8 @@ export interface components {
             count: number;
             /** @description People this viewer may see: public attendance, friends who share with friends, never quiet. */
             named: components["schemas"]["PersonDto"][];
+            /** @description How many people the list leaves out because it stops at 30 (count minus the named people, quiet or not), or 0 when the list is not cut short. Show "N more" for these; only when this is 0 are the people missing from the list the ones going quietly. Added in December 2026: older apps ignore it. */
+            more: number;
         };
         EventPhotosDto: {
             /** @description This viewer can open the gallery. */
@@ -2349,6 +2351,11 @@ export interface components {
             paymentState?: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed";
             /** @description The card needs 3-D Secure; finish it, then refresh the payment. */
             action?: components["schemas"]["PaymentActionDto"];
+            /**
+             * Format: date-time
+             * @description Paid events, `waitlisted` only: a spot was offered to this person in the same request, and is theirs to take until then (screen 4.8). Nothing was charged.
+             */
+            offerExpiresAt?: string;
         };
         JoinEventDto: {
             note?: string;
@@ -2454,6 +2461,7 @@ export interface components {
             /** @enum {string} */
             reason?: "host" | "person_in_photo" | "moderator";
             paymentChecking?: boolean;
+            paymentHoldCancelled?: boolean;
         };
         NotificationDto: {
             /** Format: uuid */
@@ -2801,7 +2809,7 @@ export interface components {
             /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
             uploader?: components["schemas"]["PersonDto"] | null;
             mine: boolean;
-            /** @description The uploader can delete it; a host or co-host can remove it. */
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
             canRemove: boolean;
             /**
              * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
@@ -2872,7 +2880,7 @@ export interface components {
             /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
             uploader?: components["schemas"]["PersonDto"] | null;
             mine: boolean;
-            /** @description The uploader can delete it; a host or co-host can remove it. */
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
             canRemove: boolean;
             /**
              * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
@@ -2919,7 +2927,7 @@ export interface components {
             /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
             uploader?: components["schemas"]["PersonDto"] | null;
             mine: boolean;
-            /** @description The uploader can delete it; a host or co-host can remove it. */
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
             canRemove: boolean;
             /**
              * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.

@@ -7,7 +7,9 @@ data "aws_region" "current" {}
 
 locals {
   otel_environment = var.enable_otel_sidecar ? {
-    OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4317"
+    # 4318, OTLP over HTTP: the app's exporter is @opentelemetry/exporter-trace-otlp-http
+    # (apps/api/src/instrumentation.ts), and 4317 is the gRPC port (G021).
+    OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4318"
     OTEL_SERVICE_NAME           = var.name
   } : {}
 
@@ -52,9 +54,11 @@ locals {
       }
   })
 
-  # AWS Distro for OpenTelemetry collector. The app exports OTLP to
-  # localhost:4317 and the collector forwards traces to X-Ray and metrics to
-  # CloudWatch using its bundled default ECS config.
+  # AWS Distro for OpenTelemetry collector. The app exports OTLP over HTTP to
+  # localhost:4318 and the collector forwards traces to X-Ray and metrics to
+  # CloudWatch using its bundled default ECS config. That the bundled config
+  # listens for OTLP HTTP on 4318 (and gRPC on 4317) follows the OpenTelemetry
+  # port convention; UNVERIFIED against the ADOT image's config file.
   otel_container = {
     name      = "otel-collector"
     image     = var.otel_collector_image

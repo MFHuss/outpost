@@ -13,7 +13,7 @@ import {
   type PaymentProvider,
   type RefundResult,
 } from './provider/types.js';
-import { attendeeRefund, type AttendeeRefund } from './refund-policy.js';
+import { attendeeRefund, LATE_CANCEL_MS, type AttendeeRefund } from './refund-policy.js';
 
 /** `no_spot`: a charge that landed with no spot behind it (see `captureWithoutSpot`). */
 type RefundReason = 'attendee_cancelled' | 'host_cancelled' | 'no_spot';
@@ -184,6 +184,26 @@ export async function hostCancelRefunds(tx: Tx | PrismaService, eventId: string)
   return { refills, keptFees, charged };
 }
 
+/**
+ * Whether the person still held their spot when the host cancelled the event:
+ * not cancelled at all, or cancelled only at or after the event's cancel (an
+ * account deleted afterwards, say). Their status now is not enough: someone who
+ * held the spot at the cancel and deleted the account later is `cancelled` too.
+ */
+export async function heldSpotAtHostCancel(
+  tx: Tx | PrismaService,
+  participationId: string,
+): Promise<boolean> {
+  const part = await tx.participation.findUniqueOrThrow({
+    where: { id: participationId },
+    select: { status: true, cancelledAt: true, event: { select: { cancelledAt: true } } },
+  });
+  const eventCancelledAt = part.event.cancelledAt;
+  if (!eventCancelledAt) return false;
+  if (!part.cancelledAt) return part.status === 'going';
+  return part.cancelledAt >= eventCancelledAt;
+}
+
 /** The ledger key of a failed refund that staff settled outside the app (`settleRefundOutside`). */
 export const settledKey = (refundId: string) => `refund_settled:${refundId}`;
 
@@ -267,12 +287,20 @@ export class Refunds {
       });
     }
     // A rejoin charge that was on its way when the host cancelled: the fee an
-    // earlier payment kept comes back now that this one has landed.
-    if (reason === 'host_cancelled' && payment.current) {
+    // earlier payment kept, and what the refill wait did not give back, come
+    // back now that this one has landed, if the spot was still theirs when the
+    // host cancelled (review of #118). Someone who lost it before (left,
+    // suspended, removed, account deleted) is a leaver: the policy stands.
+    if (
+      reason === 'host_cancelled' &&
+      payment.current &&
+      (await heldSpotAtHostCancel(tx, payment.participation.id))
+    ) {
       await this.refundKeptFees(
         tx,
         await keptServiceFees(tx, payment.participation.id, payment.id),
       );
+      await this.refilledAfterWait(tx, payment, { hostCancelled: true });
     }
   }
 
@@ -488,6 +516,7 @@ export class Refunds {
       WHERE p.participation_id = ${payment.participationId}::uuid
         AND p.id <> ${payment.id}::uuid AND r.status = 'awaiting_refill'
       ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`;
+    if (!waiting && (await this.refilledAfterWait(tx, payment))) return;
     if (!waiting && fromWaitlist(payment)) {
       // Not someone who holds a spot again: their own rejoin charge, still on
       // its way, is the refill of their spot. If it never lands, they lose the
@@ -510,6 +539,80 @@ export class Refunds {
       data: { status: 'pending', amountCents: hostPart, reason: 'attendee_cancelled' },
     });
     await this.send(tx, updated);
+  }
+
+  /**
+   * A rejoin made before the refill wait ended whose charge landed after it (a
+   * 3-D Secure step finished late, say; review of #91, point e). The rejoin is
+   * the refill of the person's own spot, but the wait already ended and gave the
+   * earlier payment only the host's policy. Without this they paid for one spot
+   * twice. The difference to the host's whole price goes back on the earlier
+   * payment, once (its own key), as a refill would have given. Returns whether
+   * it did. A rejoin made after the wait ended pays again, as before (payments.md,
+   * "Leaving and rejoining").
+   *
+   * `hostCancelled`: the rejoin charge landed after the host cancelled, so it is
+   * refunded in full (`captureWithoutSpot`). The earlier payment then gets the
+   * host's whole price back too, as the host's cancel gives any cancellation
+   * still waiting for a refill. The caller has checked that the person held the
+   * spot when the host cancelled (`heldSpotAtHostCancel`); their status now
+   * does not count.
+   */
+  private async refilledAfterWait(
+    tx: Tx,
+    payment: Pick<Payment, 'id' | 'participationId'>,
+    opts: { hostCancelled?: boolean } = {},
+  ): Promise<boolean> {
+    // When they joined again (a new card for that spot keeps the time).
+    const rejoin = await tx.participation.findUniqueOrThrow({
+      where: { id: payment.participationId },
+      include: { event: { select: { startsAt: true } } },
+    });
+    const waitEnded = new Date(rejoin.event.startsAt.getTime() - LATE_CANCEL_MS);
+    if (
+      (!opts.hostCancelled && rejoin.status !== 'going') ||
+      !rejoin.committedAt ||
+      rejoin.committedAt >= waitEnded
+    ) {
+      return false;
+    }
+    // Refunds of an earlier payment that waited for a refill: written before the
+    // wait ended for less than the host's price (`attendeeRefund`), then settled
+    // by the wait's end (`settleRefills`: sent, or cancelled when nothing was due).
+    const settled = await tx.refund.findMany({
+      where: {
+        reason: 'attendee_cancelled',
+        status: { in: ['pending', 'succeeded', 'failed', 'cancelled'] },
+        createdAt: { lt: waitEnded },
+        payment: { participationId: payment.participationId, id: { not: payment.id } },
+      },
+      include: { payment: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    for (const r of settled) {
+      const hostPart = r.payment.amountCents - serviceFeeOf(r.payment);
+      const given = r.status === 'cancelled' ? 0 : r.amountCents;
+      if (given >= hostPart) continue;
+      const key = `refund:${r.paymentId}:refill_after_wait`;
+      if (await tx.refund.findUnique({ where: { idempotencyKey: key } })) continue;
+      const topUp = await tx.refund.create({
+        data: {
+          paymentId: r.paymentId,
+          idempotencyKey: key,
+          amountCents: hostPart - given,
+          feeCents: 0,
+          reason: 'attendee_cancelled',
+          status: 'pending',
+        },
+      });
+      await this.send(tx, topUp);
+      this.logger.info(
+        { paymentId: r.paymentId, rejoinPaymentId: payment.id, refundId: topUp.id },
+        'refill_after_wait',
+      );
+      return true;
+    }
+    return false;
   }
 
   /** The refill wait ended (48 hours before the start): send what the policy gives. */

@@ -134,7 +134,7 @@ export function PrivateFollows({ communities }: { communities: Schemas['Communit
                 run(
                   async () => {
                     setState({ ...state, [c.slug]: on });
-                    return followCommunity(c.slug, on);
+                    return followCommunity(c.slug, on, 'settings');
                   },
                   () => router.refresh(),
                 )

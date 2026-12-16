@@ -57,3 +57,5 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0056](0056-removing-a-reported-event.md) | What "Remove" does to a reported event and its series | Proposed (refines 0019) |
 | [0058](0058-visitor-address-behind-the-web-server.md) | The visitor's address behind the web server, signed with a shared secret | Proposed |
 | [0059](0059-photo-reports-in-the-app.md) | Reports on photos are filed in the app | Proposed (changes 0021 in part) |
+
+Numbers 0026, 0037 to 0039, 0052 and 0057 have no ADR file on `main` as of 2026-12-16.

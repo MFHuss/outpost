@@ -16,6 +16,12 @@ export interface CspSettings {
   /** Card forms load Stripe.js (set when NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is). */
   stripe?: boolean;
   /**
+   * The mobile app's sign-out page only (E015): its button posts, Cognito redirects to the app's
+   * own scheme, and browsers apply form-action to that redirect too (UNVERIFIED for a custom
+   * scheme). Never set for any other page.
+   */
+  appScheme?: boolean;
+  /**
    * PRIVATE_MEDIA_ORIGIN: the media bucket's own S3 host, where signed links to
    * private recap photos point (ADR 0050). See `privatePhotoOrigin`.
    */
@@ -39,6 +45,9 @@ export function privatePhotoOrigin(
   const host = first && !first.includes('*') ? origin(first) : undefined;
   return host;
 }
+
+/** The mobile app's URL scheme as a CSP source (`outpost://auth/signed-out` is its sign-out return). */
+export const APP_SCHEME_SOURCE = 'outpost:';
 
 // Stripe.js loads from js.stripe.com, draws its card field and 3-D Secure in
 // frames from js.stripe.com and hooks.stripe.com, and calls api.stripe.com.
@@ -108,7 +117,7 @@ export function contentSecurityPolicy(settings: CspSettings): string {
     'worker-src': ["'self'", 'blob:'],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],
-    'form-action': ["'self'", cognito],
+    'form-action': ["'self'", cognito, settings.appScheme && APP_SCHEME_SOURCE],
     'frame-ancestors': ["'none'"],
   };
 

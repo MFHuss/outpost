@@ -9,6 +9,20 @@ import {
   viewerFor,
   wasThere,
 } from './event-view.js';
+import { goingMore } from './event-views.js';
+
+describe('goingMore (G019: a long going list says "N more", not "going quietly")', () => {
+  it('is 0 when the list is not cut short, so the rest really are quiet', () => {
+    expect(goingMore(12, 9)).toBe(0);
+    expect(goingMore(40, 30)).toBe(0);
+  });
+
+  it('counts everyone past the 30 named, quiet or not, as one number', () => {
+    expect(goingMore(45, 45)).toBe(15);
+    // 10 quiet among 45: still 15, so the field reveals nothing about who is quiet.
+    expect(goingMore(45, 35)).toBe(15);
+  });
+});
 
 describe('holdsOffer (one rule for the card, the page and the join)', () => {
   const past = new Date(Date.now() - 60_000);

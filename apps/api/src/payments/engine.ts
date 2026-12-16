@@ -100,6 +100,14 @@ export const HOLD_RETRY_RUN_MS = HOLD_RETRY_MS;
 export const UNPLACED_RECHECK_MS = 24 * 3600_000;
 /** When that second lookup is tried again if the provider does not answer it. */
 const RECHECK_RETRY_MS = 3600_000;
+/**
+ * A check still open this long after the payment was cancelled (its lookup was
+ * due a day earlier) is handed to a person: the provider has not answered for
+ * a day, or the run died (`overdueChecks`, `payment_check_overdue`).
+ */
+export const CHECK_OVERDUE_MS = UNPLACED_RECHECK_MS + 24 * 3600_000;
+/** How long after its run time a check whose run died is still looked at (`overdueChecks`). */
+export const CHECK_DEAD_RUN_ALARM_MS = 7 * 24 * 3600_000;
 
 /**
  * `pay_cancel_retry` looks this many times (about an hour at 2 minutes a look,
@@ -443,14 +451,57 @@ export class PaymentEngine {
     const still = (await this.checkingPayments(tx, [participationId])).get(participationId);
     if (still?.some((id) => open.has(id))) return;
     const payments = await tx.payment.findMany({
-      where: { id: { in: [...open] }, status: 'captured' },
-      select: { refunds: { select: { id: true } } },
+      where: { id: { in: [...open] }, status: { in: ['captured', 'held'] } },
+      select: { id: true, status: true, refunds: { select: { id: true } } },
     });
-    const refunded = payments.some((p) => p.refunds.length > 0);
-    if (payments.length && !refunded) return;
-    await this.notice(tx, participationId, refunded ? 'checked_refunded' : 'checked_not_charged', {
-      answers: [...open],
-    });
+    const captured = payments.filter((p) => p.status === 'captured');
+    const refunded = captured.some((p) => p.refunds.length > 0);
+    if (captured.length && !refunded) return;
+    // A hold that landed. Kept when it is the one the spot stands on (the spot
+    // is then the answer, as a kept charge is); otherwise `apply` has asked for
+    // it to be cancelled, and "it didn't go through" would not be true (review
+    // of #106, point 3).
+    const held = payments.filter((p) => p.status === 'held');
+    // A hold that landed with no spot behind it and is already cancelled: on a
+    // row cancelled here (found by a recheck or a webhook), on an earlier
+    // attempt, or on a spot that was gone. `apply` marks each such cancel
+    // `held`, and the outbox keeps it after the cancel has run. Cancels of
+    // holds that never landed are unmarked (a late `requires_action`, a
+    // release of an open payment), so "you weren't charged" stays their answer.
+    let cancelling = false;
+    if (!refunded) {
+      const late = await tx.payment.findMany({
+        where: { id: { in: [...open] }, status: 'canceled' },
+        select: { id: true },
+      });
+      for (const p of late) {
+        const asked = await tx.outboxMessage.count({
+          where: {
+            messageType: 'payments.cancel',
+            aggregateId: p.id,
+            payload: { path: ['held'], equals: true },
+          },
+        });
+        if (asked) cancelling = true;
+      }
+    }
+    if (!refunded && held.length) {
+      const part = await tx.participation.findUniqueOrThrow({
+        where: { id: participationId },
+        select: { status: true, paymentState: true },
+      });
+      const current = await this.currentPayment(tx, participationId);
+      const kept = (id: string) =>
+        id === current?.id && part.status === 'going' && part.paymentState === 'held';
+      if (held.every((p) => kept(p.id))) return;
+      cancelling = true;
+    }
+    const answer = refunded
+      ? 'checked_refunded'
+      : cancelling
+        ? 'checked_hold_cancelled'
+        : 'checked_not_charged';
+    await this.notice(tx, participationId, answer, { answers: [...open] });
   }
 
   /**
@@ -526,11 +577,24 @@ export class PaymentEngine {
         p.idempotencyKey,
       );
     } catch (error) {
-      // The provider answered "no" (a removed card, say): a failed payment, not a crash.
-      // Anything else, an idempotency conflict included (`ProviderUnknownOutcome`:
+      // The bank said "no" (`declined`): a failed payment, not a crash. A card
+      // decline usually comes back as a failed payment, not an error (the
+      // providers' `createPayment`). Anything else, an idempotency conflict included (`ProviderUnknownOutcome`:
       // another copy of this message may be placing the hold right now), is
       // thrown so the queue retries under the same key.
       if (!(error instanceof ProviderError)) throw error;
+      if (!error.declined) {
+        // Refused, but not by the bank: a request the provider calls invalid (a
+        // test key with a live one, an object missing on our side). Not their
+        // card, so nobody is told to fix it: a person looks (payments-alarms.md),
+        // and it is left unanswered, so it is tried again and, if it never goes
+        // through, the spot goes as a problem on our side (`hold_unplaced`).
+        this.logger.error(
+          { err: error, paymentId: p.id, code: error.code },
+          'payment_request_invalid',
+        );
+        throw error;
+      }
       result = { id: '', status: 'failed', amountCents: p.amountCents, failureCode: error.code };
     }
     return this.apply(p.id, result, opts);
@@ -735,6 +799,69 @@ export class PaymentEngine {
   }
 
   /**
+   * Checks (`pay_place_recheck`) still open `CHECK_OVERDUE_MS` after their
+   * payment was cancelled: booked again because the provider did not answer,
+   * or handed to the queue by a run that died (marked `done`, nothing booked
+   * after it). Someone was told "we're still checking" and has had no answer
+   * for a day, so each is logged for a person (`payment_check_overdue`,
+   * payments-alarms.md). Run hourly by the transfer sweep; at most `limit` a
+   * run, and logged again each run while still open.
+   */
+  async overdueChecks(now = new Date(), limit = 50): Promise<string[]> {
+    // `done` rows stay behind after every run, so only recent ones are read.
+    // Safe: a check is booked when its payment is cancelled, for a day later,
+    // and booked again only from a run, so its `runAt` is at least a day after
+    // `canceledAt`. A dead run's `runAt` is therefore at most a day old when it
+    // first counts as overdue (`CHECK_OVERDUE_MS` after `canceledAt`, or at the
+    // hand-over if that is later), and it is logged every hour for at least
+    // `CHECK_DEAD_RUN_ALARM_MS` minus that day. `scheduled` rows are one per
+    // open check and are all read: one long past its time means the scheduler
+    // itself is stuck.
+    const jobs = await this.prisma.scheduledJob.findMany({
+      where: {
+        kind: 'pay_place_recheck',
+        OR: [
+          { status: 'scheduled' },
+          {
+            status: 'done',
+            runAt: { gte: new Date(now.getTime() - CHECK_DEAD_RUN_ALARM_MS) },
+          },
+        ],
+      },
+      select: { scheduleName: true, status: true, runAt: true },
+    });
+    if (!jobs.length) return [];
+    const byPayment = new Map(
+      jobs.map((j) => [j.scheduleName.slice('pay_place_recheck-'.length), j]),
+    );
+    const overdue = await this.prisma.payment.findMany({
+      where: {
+        id: { in: [...byPayment.keys()] },
+        status: 'canceled',
+        canceledAt: { lt: new Date(now.getTime() - CHECK_OVERDUE_MS) },
+      },
+      orderBy: { canceledAt: 'asc' },
+      take: limit,
+      select: { id: true, participationId: true, eventId: true, canceledAt: true },
+    });
+    for (const p of overdue) {
+      const job = byPayment.get(p.id)!;
+      this.logger.error(
+        {
+          paymentId: p.id,
+          participationId: p.participationId,
+          eventId: p.eventId,
+          canceledAt: p.canceledAt,
+          job: job.status,
+          runAt: job.runAt,
+        },
+        'payment_check_overdue',
+      );
+    }
+    return overdue.map((p) => p.id);
+  }
+
+  /**
    * After the event (`pay_after_event`), in the caller's transaction with the
    * event locked: someone who was there and whose payment never ended. Whatever
    * job should have ended it is booked again if it is gone, so the provider is
@@ -805,11 +932,14 @@ export class PaymentEngine {
           (p.status === 'canceled' || p.status === 'failed') &&
           (result.status === 'requires_capture' || result.status === 'requires_action')
         ) {
+          // `held`: only `requires_capture` is a hold on the card. A late
+          // `requires_action` (3-D Secure never finished) is cancelled too, but
+          // nothing landed, so `answerCheck` must not say a hold went through.
           await this.outbox.add(
             tx,
             'payments.cancel',
             { type: 'payment', id: p.id },
-            { paymentId: p.id },
+            { paymentId: p.id, held: result.status === 'requires_capture' },
           );
         }
         return tx.payment.update({ where: { id: p.id }, data: known });
@@ -843,18 +973,20 @@ export class PaymentEngine {
         // An earlier attempt. It says nothing about the spot, which the current
         // payment looks after.
         if (next === 'held') {
+          // `held`: it landed, so the answer must not say it didn't (`answerCheck`).
           await this.outbox.add(
             tx,
             'payments.cancel',
             { type: 'payment', id: p.id },
-            { paymentId: p.id },
+            { paymentId: p.id, held: true },
           );
         }
-        if (next === 'captured') {
-          await this.postCapture(tx, p, updated, now);
-          // Found after we had given up on it: refunded, as no spot stands behind it.
-          if (p.status === 'canceled') await this.answerCheck(tx, p.participationId);
-        }
+        // Found after we had given up on it: refunded, as no spot stands behind it.
+        if (next === 'captured') await this.postCapture(tx, p, updated, now);
+        // A notice may have said we're still checking this earlier attempt (a
+        // hold still being tried when the person left and joined again): this
+        // can be its answer (review of #106, point 4).
+        await this.answerCheck(tx, p.participationId);
         return updated;
       }
 
@@ -865,7 +997,7 @@ export class PaymentEngine {
               tx,
               'payments.cancel',
               { type: 'payment', id: p.id },
-              { paymentId: p.id },
+              { paymentId: p.id, held: true },
             );
           } else if (
             ['committed', 'hold_pending', 'hold_failed'].includes(part.paymentState ?? '')

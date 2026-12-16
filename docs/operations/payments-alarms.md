@@ -64,8 +64,34 @@ Message `payment_hold_retry_given_up`. A hold the hold window placed got no answ
 Message `payment_refund_retry_given_up`. A refund got no answer from the provider for 12 hours (`Refunds.retry`), so nothing sends it any more. It stays `pending`, the attendee's payment shows the refund as pending, and the host's final payout keeps the amount back. The line has `refundId`, `paymentId` and `amountCents`.
 
 1. Look for a refund with metadata `refund_id` = `<refundId>` in the Stripe Dashboard (UNVERIFIED). If there is one, its webhook should record it; if it was not recorded, open a ticket with the refund id.
-2. If there is none and the provider is answering again, book the job again so the app sends it under the same key, with a fresh 12 hours: `update scheduled_jobs set status = 'scheduled', run_at = now(), payload = jsonb_build_object('refundId', '<refundId>') where schedule_name = 'pay_refund_retry-<refundId>'`. The poller picks it up on its next pass.
+Steps 2 and 4 are either/or: the app sends the refund again (step 2), or a person pays by hand (step 4), never both.
+
+2. First look in the ticket for this refund for an entry saying a hand payment has started (step 4). If there is one, stop here: do not book the job or redrive its message, and finish step 4 instead. If there is none, and the provider has no record of the refund and is answering again, book the job again so the app sends it under the same key, with a fresh 12 hours: `update scheduled_jobs set status = 'scheduled', run_at = now(), payload = jsonb_build_object('refundId', '<refundId>') where schedule_name = 'pay_refund_retry-<refundId>'`. The poller picks it up on its next pass.
 3. Never refund it from the Stripe Dashboard alone: the app would not record it, and the job above would pay the person a second time.
+4. To pay the person another way (an e-transfer from support, say), check first, pay second, record third (changed 2026-12-16, review of #123). Do not redrive its dead-lettered message while you do this.
+   1. Check, before anyone pays: `pnpm --filter @outpost/api admin:settle-refund <refundId> --check-only`. It refuses while the refund is still queued, still being tried, or less than 12 hours and 15 minutes from its first send (so no call can still be on its way); then it asks the provider for a refund with that `refund_id`. It settles nothing, and says one of three things:
+      - the provider refunded it: the app records it as refunded and tells the person. Do not pay. (If someone already paid them by hand, get that back.)
+      - the provider has it and has not finished: the app keeps its id and records the answer when it comes. Do not pay; check again later.
+      - the provider's copy failed, or the provider has no record of it: the refund is now `failed` (or stays `pending`), and the output says to pay by hand now.
+   2. Pay the person only when the check said so. BEFORE paying, write in the ticket for this refund that a hand payment for it is starting (who, how, when). From then on nobody books its job again (step 2) or redrives its dead-lettered message, even if the recording below has not happened yet.
+   3. Record it with a second person: `pnpm --filter @outpost/api admin:settle-refund <refundId> --paid-by <outpost|host> --reason "<how>"`. It runs the same checks again; if the provider shows the refund now after all, it records that instead and settles nothing (the person was paid twice: get the hand payment back). Once settled the refund is `succeeded`, nothing in the app sends it again, and the host's payout no longer keeps it back.
+
+   A record the provider shows only after it was settled (a list that lagged, UNVERIFIED) logs `payment_refund_succeeded_after_failure` (below): the person was then paid twice.
+
+## `request-invalid`
+
+Message `payment_request_invalid`. The provider refused to place a hold as an invalid request, not as a card decline (`PaymentEngine.execute`): a test key used with live data, a customer or card missing at the provider, a key reused with other parameters. Added 2026-12-16 (review of #106): before, this told the guest to fix their card. Now nobody is told anything; the payment stays unanswered and is tried again like one during an outage (`pay_hold_retry`, or `pay_place_retry` on the page), and if it never goes through the person loses the spot with the notice that says it was a problem on our side. The line has `paymentId` and the provider's `code`.
+
+1. Read the error's message and `code`. A key or mode mix-up is a deploy problem: fix the configuration; the tries still running then go through.
+2. A card or customer missing at the provider for one person: look them up in the Stripe Dashboard (UNVERIFIED) and open a ticket.
+
+## `check-overdue`
+
+Message `payment_check_overdue`, from the hourly `pay_transfer_sweep`. A payment cancelled because the provider had no record of it is asked about again a day later (`pay_place_recheck`), and the person was told "we're still checking". This line means the check is still open a day after that lookup was due: the provider has not answered it, or its run died (the job is `done` with nothing booked after it). It is logged every hour while the check is open. The line has `paymentId`, `participationId`, `eventId`, `canceledAt` and the job's state.
+
+1. Look for a PaymentIntent with metadata `payment_id` = `<paymentId>` in the Stripe Dashboard (UNVERIFIED).
+2. If the provider answers again, book the check once more: `update scheduled_jobs set status = 'scheduled', run_at = now() where schedule_name = 'pay_place_recheck-<paymentId>'`. Its run records what it finds and sends the person their one answer.
+3. If the job keeps failing, read the worker logs for `pay_place_recheck` errors and the payments dead-letter queue.
 
 ## `transfer-refused`
 

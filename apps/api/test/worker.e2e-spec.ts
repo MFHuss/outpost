@@ -27,8 +27,12 @@ const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { IMAGE_MODERATOR } = await import('../src/media/moderation.js');
 const { PUSH_SENDER } = await import('../src/notifications/push.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
-const { JobRunner } = await import('../src/worker/jobs-runtime.js');
-const { Notifier } = await import('../src/worker/notifier.js');
+const { JobRunner, JobPoller } = await import('../src/worker/jobs-runtime.js');
+const { Notifier, communityEventPartId } = await import('../src/worker/notifier.js');
+const { NewerWorkerNeeded } = await import('../src/worker/newer-worker.js');
+const { withMessage } = await import('../src/worker/message-context.js');
+const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
+const { VendorsWorker } = await import('../src/vendors/vendors-worker.js');
 const { PaymentNotices } = await import('../src/payments/notices.js');
 const { PAYMENT_NOTICES } = await import('../src/outbox/messages.js');
 import type { Envelope, OutboxMessages, OutboxMessageType } from '../src/outbox/messages.js';
@@ -81,7 +85,10 @@ class FakeBucket {
 /** Remembers the pushes the notifier asked for, instead of calling Expo. */
 class RecordingPush {
   sent: { userId: string; message: { title: string; body: string; path: string } }[] = [];
+  /** A user id in here throws on its next push. */
+  failOnce = new Set<string>();
   async send(userId: string, message: { title: string; body: string; path: string }) {
+    if (this.failOnce.delete(userId)) throw new Error('push service unavailable');
     this.sent.push({ userId, message });
   }
 }
@@ -517,6 +524,78 @@ describe('Worker correctness (e2e)', () => {
       where: { messageType: 'notifications.reminder', aggregateId: ev.id },
     });
     expect(queued.map((m) => m.payload)).toEqual([{ eventId: ev.id, when: '24h' }]);
+  });
+
+  it('G010: a save from a profile, with no shared event, does not say they met', async () => {
+    const sam = await person('Sam Saver');
+    const alex = await person('Alex Saved');
+    await request(server())
+      .post(`/v1/people/${alex.username}/save`)
+      .set(sam.auth)
+      .send({})
+      .expect((r) => expect(r.status).toBeLessThan(300));
+    await relay();
+    const mail = emails.to(alex.email).at(-1);
+    expect(mail?.text).toContain('Sam Saver');
+    expect(mail?.text).not.toMatch(/meeting you|met you/i);
+  });
+
+  it('G004: a paid event’s reminder waits for a go/no-go due at the same time, then goes once decided', async () => {
+    const host = await person('Go No-Go Host');
+    const ev = await event(host.auth);
+    const job = await prisma.scheduledJob.findFirstOrThrow({
+      where: { eventId: ev.id, kind: 'reminder_24h' },
+    });
+    // A paid event whose host picked 24 hours for go/no-go: due with the reminder.
+    await prisma.event.update({
+      where: { id: ev.id },
+      data: { allInPriceCents: 2500, goNoGoAt: job.runAt },
+    });
+    const runner = worker.get(JobRunner);
+    const queued = () =>
+      prisma.outboxMessage.count({
+        where: { messageType: 'notifications.reminder', aggregateId: ev.id },
+      });
+
+    // Undecided, and later still undecided: it waits, with no attempt counted.
+    expect(await runner.run(job.id, job.runAt)).toBe('skipped');
+    const waiting = await prisma.scheduledJob.findUniqueOrThrow({ where: { id: job.id } });
+    expect(waiting.status).toBe('scheduled');
+    expect(waiting.attempts).toBe(job.attempts);
+    expect(waiting.runAt.getTime()).toBeGreaterThan(job.runAt.getTime());
+    const late = new Date(job.runAt.getTime() + 30 * 60_000);
+    expect(await runner.run(job.id, late)).toBe('skipped');
+    expect(await queued()).toBe(0);
+
+    // Decided: the reminder goes.
+    await prisma.event.update({ where: { id: ev.id }, data: { status: 'confirmed' } });
+    const again = await prisma.scheduledJob.findUniqueOrThrow({ where: { id: job.id } });
+    expect(await runner.run(job.id, again.runAt)).toBe('done');
+    expect(await queued()).toBe(1);
+  });
+
+  it('G004: a day-before reminder that waited until close to the start is dropped', async () => {
+    const host = await person('Late Decision Host');
+    const ev = await event(host.auth);
+    const job = await prisma.scheduledJob.findFirstOrThrow({
+      where: { eventId: ev.id, kind: 'reminder_24h' },
+    });
+    const { startsAt } = await prisma.event.update({
+      where: { id: ev.id },
+      data: { allInPriceCents: 2500, goNoGoAt: job.runAt },
+    });
+    const runner = worker.get(JobRunner);
+    expect(await runner.run(job.id, job.runAt)).toBe('skipped');
+    // The decision came an hour before the start (a provider outage).
+    await prisma.event.update({ where: { id: ev.id }, data: { status: 'confirmed' } });
+    const at = new Date(startsAt.getTime() - 3600_000);
+    await prisma.scheduledJob.update({ where: { id: job.id }, data: { runAt: at } });
+    expect(await runner.run(job.id, at)).toBe('done');
+    expect(
+      await prisma.outboxMessage.count({
+        where: { messageType: 'notifications.reminder', aggregateId: ev.id },
+      }),
+    ).toBe(0);
   });
 
   it('B080: one failed email reaches everyone else, and the retry sends only what is missing', async () => {
@@ -1009,5 +1088,156 @@ describe('Worker correctness (e2e)', () => {
     expect((await prisma.media.findUniqueOrThrow({ where: { id } })).moderationStatus).toBe(
       'rejected',
     );
+  });
+
+  // F005: during a rolling deploy an older worker is handed a job of a kind a
+  // newer build added. It must leave the job for a newer worker, not mark it done.
+  it.each(['pay_added_later', 'vendor_added_later', 'added_later'])(
+    'F005: a %s job is left scheduled for a newer worker',
+    async (kind) => {
+      // Long overdue, so the catch-up pass below can be pointed at it alone.
+      const runAt = new Date('2001-02-03T04:05:06Z');
+      const job = await prisma.scheduledJob.create({
+        data: { kind, scheduleName: `${kind}-${randomUUID()}`, runAt },
+      });
+      await expect(worker.get(JobRunner).run(job.id)).rejects.toBeInstanceOf(NewerWorkerNeeded);
+      const stillScheduled = async () =>
+        (await prisma.scheduledJob.findUniqueOrThrow({ where: { id: job.id } })).status;
+      expect(await stillScheduled()).toBe('scheduled');
+      expect(await prisma.outboxMessage.count({ where: { aggregateId: job.id } })).toBe(0);
+      expect(await worker.get(JobPoller).pollOnce(new Date(runAt.getTime() + 1000))).toBe(0);
+      expect(await stillScheduled()).toBe('scheduled');
+      await prisma.scheduledJob.delete({ where: { id: job.id } });
+    },
+  );
+
+  it('F005: a payment or venue job handed on by a newer worker is left for one', async () => {
+    const runAt = new Date(Date.now() - 1000);
+    const pay = await prisma.scheduledJob.create({
+      data: { kind: 'pay_added_later', scheduleName: `p-${randomUUID()}`, runAt, status: 'done' },
+    });
+    const venue = await prisma.scheduledJob.create({
+      data: {
+        kind: 'vendor_added_later',
+        scheduleName: `v-${randomUUID()}`,
+        runAt,
+        status: 'done',
+      },
+    });
+    await expect(worker.get(PaymentsWorker).jobDue(pay.id)).rejects.toBeInstanceOf(
+      NewerWorkerNeeded,
+    );
+    await expect(worker.get(VendorsWorker).jobDue(venue.id)).rejects.toBeInstanceOf(
+      NewerWorkerNeeded,
+    );
+    await prisma.scheduledJob.deleteMany({ where: { id: { in: [pay.id, venue.id] } } });
+  });
+
+  // F006: a large community's fan-out goes a page per message, so other notices
+  // take turns with it. Each member hears once, even when a part runs again.
+  async function bigClub() {
+    const host = await person('Big Club Host');
+    const members: Person[] = [];
+    for (let i = 0; i < 5; i++) members.push(await person(`Big Club Member ${i}`));
+    // In the order the pages take them.
+    members.sort((a, b) => (a.id < b.id ? -1 : 1));
+    const ev = await event(host.auth);
+    const city = await prisma.city.findUniqueOrThrow({ where: { slug: 'calgary' } });
+    const community = await prisma.community.create({
+      data: {
+        slug: `ramsay-walkers-${randomUUID().slice(0, 8)}`,
+        name: 'Ramsay Walkers',
+        cityId: city.id,
+        createdById: host.id,
+      },
+    });
+    await prisma.communityMember.createMany({
+      data: [host, ...members].map((m) => ({ communityId: community.id, userId: m.id })),
+    });
+    await prisma.event.update({ where: { id: ev.id }, data: { communityId: community.id } });
+    const told = async () => {
+      let n = 0;
+      for (const m of members) n += await notices(m.id, 'community_event');
+      return n;
+    };
+    const parts = () =>
+      prisma.outboxMessage.findMany({
+        where: { messageType: 'notifications.community_event_part', aggregateId: ev.id },
+        orderBy: { createdAt: 'asc' },
+      });
+    const first = envelope('notifications.community_event', { eventId: ev.id });
+    /** Handles every part queued, each delivered twice; returns how many there were. */
+    const runParts = async () => {
+      const handled = new Set<string>();
+      let expectedId = communityEventPartId(first.id, first.id);
+      for (let i = 0; i < 10; i++) {
+        const next = (await parts()).find((p) => !handled.has(p.id));
+        if (!next) break;
+        handled.add(next.id);
+        const payload = next.payload as OutboxMessages['notifications.community_event_part'];
+        // Keyed on where the part before it starts.
+        expect(next.id).toBe(expectedId);
+        expectedId = communityEventPartId(first.id, payload.after);
+        const e = envelope('notifications.community_event_part', payload, next.id);
+        await dispatcher.dispatch(e);
+        // The same part delivered twice is handled once.
+        await dispatcher.dispatch(e);
+      }
+      return handled.size;
+    };
+    return { host, members, community, ev, told, parts, first, runParts };
+  }
+
+  it('F006: a community event reaches its members a page per message, each once', async () => {
+    const { host, members, ev, told, parts, first, runParts } = await bigClub();
+    const notifier = worker.get(Notifier);
+    notifier.communityEventPage = 2;
+    try {
+      await dispatcher.dispatch(first);
+      expect(await told()).toBe(2);
+      expect(await parts()).toHaveLength(1);
+      // The first message handled again (a crash before it was marked done):
+      // nobody hears twice, and there is still one next part.
+      await withMessage(first.id, () => notifier.communityEvent(ev.id));
+      expect(await told()).toBe(2);
+      expect(await parts()).toHaveLength(1);
+      // Five members, two a page: three messages, two of them parts.
+      expect(await runParts()).toBe(2);
+      for (const m of members) expect(await notices(m.id, 'community_event')).toBe(1);
+      expect(await notices(host.id, 'community_event')).toBe(0);
+    } finally {
+      notifier.communityEventPage = 200;
+    }
+  });
+
+  // F006 review: a page retried after a failed send, with a member gone from the
+  // community in between, must not start a second chain of parts or skip anyone.
+  it('F006: a page retried after someone left keeps one chain of parts', async () => {
+    const { members, community, told, parts, first, runParts } = await bigClub();
+    const notifier = worker.get(Notifier);
+    notifier.communityEventPage = 2;
+    const [a, b] = members as [Person, Person];
+    const pushesTo = (p: Person) => pushes.sent.filter((s) => s.userId === p.id).length;
+    try {
+      pushes.failOnce.add(b.id);
+      await expect(dispatcher.dispatch(first)).rejects.toThrow('push service unavailable');
+      expect(await parts()).toHaveLength(1);
+      await prisma.communityMember.delete({
+        where: { communityId_userId: { communityId: community.id, userId: a.id } },
+      });
+      // The queue retries the message: the page ends where it did, at b.
+      await dispatcher.dispatch(first);
+      expect(await parts()).toHaveLength(1);
+      expect(pushesTo(b)).toBe(1);
+      expect(await runParts()).toBe(2);
+      expect(await parts()).toHaveLength(2);
+      // a heard before leaving; nobody twice, nobody skipped.
+      expect(await told()).toBe(5);
+      for (const m of members) expect(await notices(m.id, 'community_event')).toBe(1);
+      for (const m of members) expect(pushesTo(m)).toBe(1);
+    } finally {
+      notifier.communityEventPage = 200;
+      pushes.failOnce.clear();
+    }
   });
 });

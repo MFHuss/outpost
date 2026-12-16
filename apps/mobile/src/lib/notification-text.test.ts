@@ -29,9 +29,10 @@ describe('notificationText', () => {
     expect(notificationText(n('payment_not_happening'))).toBe(
       "Pottery night isn't happening. Nobody was charged.",
     );
-    expect(notificationText(n('waitlist_offer'))).toBe(
-      "A spot opened at Pottery night. It's yours for 2 hours.",
-    );
+    // An offer can last from 15 minutes to 2 hours (G003): no fixed duration.
+    const offer = notificationText(n('waitlist_offer'));
+    expect(offer).toContain('Pottery night');
+    expect(offer).not.toMatch(/\d+\s*(hour|minute)/);
     expect(notificationText(n('from_a_newer_api' as Schemas['NotificationDto']['kind']))).toBe(
       "There's an update about Pottery night.",
     );

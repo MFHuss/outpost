@@ -33,6 +33,7 @@ import { ApiRequestError } from '@/lib/api';
 import { config } from '@/lib/config';
 import { CITY_TIME_ZONE, eventDay, shortDateTime } from '@/lib/format';
 import { useCommunity, useRelatedCommunities, useSocialAction } from '@/lib/queries';
+import { refused } from '@/lib/query-state';
 import { safeExternalUrl } from '@/lib/safe-url';
 import { useSessionStatus } from '@/lib/session';
 import {
@@ -58,8 +59,9 @@ export default function CommunityPage() {
       </Screen>
     );
   }
-  if (query.isError) {
-    const missing = query.error instanceof ApiRequestError && query.error.status === 404;
+  const missing = query.error instanceof ApiRequestError && query.error.status === 404;
+  // A failed background refetch keeps the page, and a half-written announcement with it.
+  if (query.isLoadingError || (query.isError && (missing || refused(query.error)))) {
     return (
       <Screen edges={['bottom']}>
         {missing ? (
