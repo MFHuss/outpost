@@ -189,7 +189,12 @@ export default function EventPage() {
           </View>
 
           {!s.calledOff && (
-            <SpotsBar spots={event.spots} mode={paidSpotsMode(event)} closed={!s.joinable} />
+            <SpotsBar
+              spots={event.spots}
+              mode={paidSpotsMode(event)}
+              waitlist={!!event.price}
+              closed={!s.joinable}
+            />
           )}
         </View>
 

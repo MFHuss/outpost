@@ -169,8 +169,12 @@ describe('M2 events (e2e)', () => {
     );
 
     // Explore pages by start time and the database is shared with other files, so
-    // pin the window to this event's own start to keep it on the first page.
-    const window = { from: draft.startsAt, to: draft.startsAt };
+    // pin the window to this event's own start to keep it on the first page
+    // (`to` is exclusive, so it ends one millisecond later).
+    const window = {
+      from: draft.startsAt,
+      to: new Date(new Date(draft.startsAt).getTime() + 1).toISOString(),
+    };
     const explore = await request(server())
       .get('/v1/explore')
       .query({ tag: 'active-sports', q: 'pickup', ...window });

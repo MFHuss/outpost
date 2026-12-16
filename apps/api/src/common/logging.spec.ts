@@ -22,7 +22,7 @@ import request from 'supertest';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { Public } from '../auth/decorators.js';
 import { RefusedTokenLimiter, UserThrottlerGuard } from '../auth/throttle.js';
-import { TOKEN_VERIFIER } from '../auth/token-verifier.js';
+import { TOKEN_VERIFIER, VerifierUnavailableError } from '../auth/token-verifier.js';
 import { IdentityService } from '../identity/identity.service.js';
 import { Roles, RolesGuard } from '../moderation/roles.guard.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -365,7 +365,13 @@ describe('request logs end to end (SOC-APP-08, SOC-APP-09)', () => {
           provide: TOKEN_VERIFIER,
           useValue: {
             verify: (token: string) =>
-              token === 'good' ? Promise.resolve({ sub: 's' }) : Promise.reject(new Error('bad')),
+              token === 'good'
+                ? Promise.resolve({ sub: 's' })
+                : Promise.reject(
+                    token === 'keys-down'
+                      ? new VerifierUnavailableError(new Error('timed out'))
+                      : new Error('bad'),
+                  ),
           },
         },
         {
@@ -414,6 +420,20 @@ describe('request logs end to end (SOC-APP-08, SOC-APP-09)', () => {
     expect(seen.every((e) => e.level === 40)).toBe(true);
     expect(seen[1]).toMatchObject({ userId: 'u1', route: 'GET /staff' });
     expect(JSON.stringify(seen)).not.toContain('nonsense');
+  });
+
+  it('answers 503, not 401, when the signing keys could not be fetched, and lets nobody in (D014)', async () => {
+    const http = app.getHttpServer();
+    written.length = 0;
+    const { body } = await request(http)
+      .get('/staff')
+      .set('authorization', 'Bearer keys-down')
+      .expect(503);
+    expect(body.code).toBe('auth_unavailable');
+    // Not logged as a bad token: nobody sent one.
+    expect(events().map((e) => e.event)).not.toContain('auth.token_invalid');
+    // A bad token is still a 401.
+    await request(http).get('/staff').set('authorization', 'Bearer nonsense').expect(401);
   });
 
   it('emits throttle.limited when the rate limit refuses a request', async () => {

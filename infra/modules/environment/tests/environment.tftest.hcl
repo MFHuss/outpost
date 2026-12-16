@@ -825,8 +825,18 @@ run "payment_alarms_are_wired" {
   command = plan
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.payments) == 12 && length(aws_cloudwatch_log_metric_filter.payments) == 24
-    error_message = "Expected twelve payment alarms, each fed by a filter on the API and the worker log groups."
+    condition     = length(aws_cloudwatch_metric_alarm.payments) == 17 && length(aws_cloudwatch_log_metric_filter.payments) == 34
+    error_message = "Expected seventeen payment alarms, each fed by a filter on the API and the worker log groups."
+  }
+
+  # A refund the bank returned, and a payout that held money back for refunds
+  # still owed, each need a person (open-questions.md, payments follow-ups).
+  assert {
+    condition = alltrue([
+      for m in ["payment_refund_returned", "payout_withheld_for_refunds", "payment_cancel_given_up", "payment_refund_succeeded_after_failure", "payment_refund_late_unchecked"] :
+      contains([for a in local.payment_alarms : a.message], m)
+    ])
+    error_message = "payment_refund_returned, payout_withheld_for_refunds, payment_cancel_given_up, payment_refund_succeeded_after_failure and payment_refund_late_unchecked should each have a payment alarm."
   }
 
   assert {

@@ -13,4 +13,9 @@ describe('sessionRefused', () => {
     expect(sessionRefused(403, { code: 'invalid_token' })).toBe(false);
     expect(sessionRefused(200, undefined)).toBe(false);
   });
+
+  it('keeps the session when the API could not check the token (D014)', () => {
+    expect(sessionRefused(503, { code: 'auth_unavailable' })).toBe(false);
+    expect(sessionRefused(429, { code: 'auth_unavailable' })).toBe(false);
+  });
 });

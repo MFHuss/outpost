@@ -18,7 +18,7 @@ export function isStaff(roles: readonly string[]): boolean {
 }
 
 /** The tabs on /admin, apart from the first. The only places a fresh sign-in may return to. */
-const STAFF_TABS = ['actioned', 'people', 'tags'] as const;
+const STAFF_TABS = ['actioned', 'people', 'tags', 'venues'] as const;
 
 /**
  * Where a fresh sign-in returns to: /admin, or one of its tabs. Anything else,

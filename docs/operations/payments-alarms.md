@@ -117,8 +117,51 @@ Message `Refund refused by the provider`. The provider refused to create a refun
 
 ## `refund-failed`
 
-Message `Refund failed`. The provider accepted a refund and later reported it failed or cancelled (rare for cards: an expired or closed account). The line has `refundId`. A refund the provider refused (`refund-refused`) also logs this line, so both alarms fire together; work it there.
+Message `Refund failed`. The provider accepted a refund and later reported it failed or cancelled (rare for cards: an expired or closed account). The line has `refundId`. A refund the provider refused (`refund-refused`) also logs this line, so both alarms fire together; work it there. The attendee has been sent "Your refund didn't go through", which says we will contact them, with no date.
 
 1. Find the refund and its payment as above.
 2. Check the reason on the refund in the Stripe Dashboard (UNVERIFIED).
 3. Contact the person to return the money another way, then record it with `admin:settle-refund` as in `refund-refused` above, with a second person. Until then the host's payout keeps the amount back.
+
+## `refund-returned`
+
+Message `payment_refund_returned`. A refund the provider first reported as succeeded was later reported as failed: the bank turned it down and the money is back on the platform's balance (`cameBack` in `refunds.ts`). The ledger posting is reversed and the person's payment state is `refund_pending` again. They were sent "Refunded" earlier and have now been sent "Your refund didn't go through", which says we will contact them, with no date. Nothing is retried. The line has `refundId`, `paymentId` and `amountCents`.
+
+1. Find the refund and its payment: `select payment_id, amount_cents, provider_refund_id from refunds where id = '<refundId>'`.
+2. Check the failure reason on the refund in the Stripe Dashboard (UNVERIFIED).
+3. Contact the person and return the money another way, then record it with the `settle-refund` command (`settle-refund.ts`) so the ledger and the host's payout match. Never refund it again from the Stripe Dashboard alone.
+
+## `refund-succeeded-after-failure`
+
+Message `payment_refund_succeeded_after_failure`. A refund recorded as `failed` was later reported as succeeded, and the app then read the refund back from the provider, which also said `succeeded` (`Refunds.lateSuccess`). A "succeeded" message the provider no longer agrees with logs only a warning, `Late refund success not confirmed`. `failed` is final in the app, so nothing changes there. The attendee, who was told the refund did not go through, is sent "Refunded". The line has `refundId`, `paymentId`, `amountCents` and `settledByHand`.
+
+1. First, open the refund in the provider's dashboard (Stripe: Payments, then the payment, then its refunds; UNVERIFIED) and check that it shows as succeeded and that no later failure or return follows it. If it failed or was returned after all, this is not a late success: work it as `refund-returned` above and stop here.
+2. If `settledByHand` is true, the person was paid twice: once by hand and once by the provider. Decide with a second person whether to ask for the money back.
+3. If it is false and the dashboard confirms the refund, a follow-up for the earlier failure may still be open: close it, so the person is not paid a second time.
+4. Either way, the ledger does not show the provider's refund: record it with a second person, and expect the next reconciliation to report it until then.
+
+It is logged once per refund: a repeat of the same message, or two at once, finds the correction already sent (decided under the event's lock).
+
+## `refund-late-unchecked`
+
+Message `payment_refund_late_unchecked`. A refund recorded as `failed` was reported as succeeded, and the provider did not answer when the app tried to read it back, on any of `LATE_REFUND_LOOKS` (5) tries an hour apart (`pay_refund_check`). Nothing was changed and the attendee was not told. The line has `refundId`, `paymentId`, `amountCents` and the last error.
+
+1. Open the refund in the provider's dashboard (UNVERIFIED) and see whether it succeeded.
+2. If it did, work it as `refund-succeeded-after-failure` above, and tell the attendee by hand that the refund reached them.
+3. If it failed or was returned, nothing more is needed here: the earlier `refund-returned` or `refund-failed` follow-up stands.
+
+## `payout-withheld`
+
+Message `payout_withheld_for_refunds`. A host's final payout left out money still owed to attendees as refunds (a refund that failed or came back, not yet settled). That money stays on the event's ledger account. The line has `eventId` and `withheldCents`. It is logged at error level (and alarms) on the first run and whenever the amount withheld changes; a final payout booked again the next day (the host's account cannot take payouts) with the same amount logs the same message as a warning, so the alarm does not fire every day.
+
+1. Find the refunds on the event: `select r.id, r.status, r.amount_cents from refunds r join payments p on p.id = r.payment_id where p.event_id = '<eventId>' and r.status <> 'succeeded'`.
+2. Work each failed one as in `refund-returned` above; a pending one may still go through.
+3. After `settle-refund`, check the host's next payout matches the ledger (`refundsOwed` in `payouts.ts` decides what is withheld).
+
+## `cancel-given-up`
+
+Message `payment_cancel_given_up`. Cancelling a payment at the provider was refused, or the payment was still processing, on every one of `CANCEL_MAX_LOOKS` (30) looks by `pay_cancel_retry` (`engine.ts`), so the app stopped asking. A new request to cancel the same payment (the spot goes again, say) starts counting from one. The line has `paymentId` and `attempt`.
+
+1. Find the payment: `select status, provider_payment_intent_id, participation_id from payments where id = '<paymentId>'`.
+2. Look at the PaymentIntent in the Stripe Dashboard (UNVERIFIED). A hold that is still open can be cancelled there; an uncaptured hold also lapses on its own after about 7 days (UNVERIFIED).
+3. If it was charged, check its webhook was recorded (`payments.status = 'captured'`) and that a refund follows when nobody holds the spot (`captured-without-spot`).

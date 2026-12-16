@@ -9,7 +9,52 @@ import {
   joinAmountCents,
   changedNotice,
   refundLines,
+  unpaidLine,
 } from './paid-state';
+
+describe('unpaidLine', () => {
+  type State = Parameters<typeof unpaidLine>[0]['paymentState'];
+  const states: State[] = [
+    null,
+    'committed',
+    'hold_pending',
+    'held',
+    'hold_failed',
+    'captured',
+    'released',
+    'refund_pending',
+    'refunded',
+    'partially_refunded',
+    'capture_failed',
+  ];
+
+  it('never says nothing was charged while the payment is being checked, in any state', () => {
+    for (const paymentState of states) {
+      for (const where of ['off', 'over', 'history'] as const) {
+        const line = unpaidLine({ paymentState, paymentChecking: true }, where);
+        expect(line ?? 'none').not.toMatch(
+          /notCharged|released|capture_failed|^pay\.notHappening$/,
+        );
+      }
+    }
+  });
+
+  it('says what is known otherwise', () => {
+    const known = (paymentState: State, where: 'off' | 'over' | 'history') =>
+      unpaidLine({ paymentState, paymentChecking: false }, where);
+    expect(known('released', 'off')).toBe('pay.notHappening');
+    expect(known('capture_failed', 'over')).toBe('pay.state_notCharged_over');
+    expect(known('released', 'history')).toBe('pay.state_released');
+    expect(known('capture_failed', 'history')).toBe('pay.state_capture_failed');
+    expect(known('refunded', 'history')).toBeNull();
+    expect(unpaidLine({ paymentState: 'released', paymentChecking: true }, 'history')).toBe(
+      'pay.checking',
+    );
+    expect(unpaidLine({ paymentState: null, paymentChecking: true }, 'off')).toBe(
+      'pay.notHappeningChecking',
+    );
+  });
+});
 
 const price = { allInCents: 1500 };
 const open = { open: 5 };

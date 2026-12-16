@@ -157,7 +157,11 @@ describe('Paid attendance (OQ-21, e2e)', () => {
     const row = await part(event.id, p.id);
     expect(row).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
     expect(row.payments[0]!.refunds).toEqual([]);
-    expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
+    // Added in one transaction, so in no set order.
+    expect((await notices(row.id)).sort()).toEqual([
+      'capture_failed_host_after',
+      'not_charged_after',
+    ]);
     // As before: the spot is not given back, since the event is over.
     expect((await eventOf(event.id)).committedCount).toBe(1);
     expect(await kinds(event.id, 'capture')).toHaveLength(0);
@@ -181,7 +185,7 @@ describe('Paid attendance (OQ-21, e2e)', () => {
     // Running the after-event job again changes nothing.
     await (await worker()).afterEvent(event.id);
     await h.relay();
-    expect(await notices(row.id)).toHaveLength(1);
+    expect(await notices(row.id)).toHaveLength(2);
     expect(await part(event.id, p.id)).toMatchObject({
       status: 'going',
       paymentState: 'capture_failed',

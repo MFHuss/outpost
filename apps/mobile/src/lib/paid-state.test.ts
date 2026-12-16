@@ -161,6 +161,24 @@ describe('money lines', () => {
     expect(historyLines(mine({ status: 'going', paymentState: 'released' })).released).toBe(false);
   });
 
+  it('says "still checking", never "nothing was charged", while the payment is being checked', () => {
+    for (const paymentState of ['released', 'capture_failed'] as const) {
+      const checking = historyLines(
+        mine({ status: 'cancelled', paymentState, paymentChecking: true }),
+      );
+      expect(checking).toMatchObject({ checking: true, released: false, captureFailed: false });
+      const known = historyLines(
+        mine({ status: 'cancelled', paymentState, paymentChecking: false }),
+      );
+      expect(known.checking).toBe(false);
+      expect(known.released || known.captureFailed).toBe(true);
+    }
+    expect(
+      historyLines(mine({ status: 'cancelled', paymentState: 'refunded', paymentChecking: true }))
+        .checking,
+    ).toBe(false);
+  });
+
   it('offers to give up a spot only while that can still happen', () => {
     expect(canGiveUp({ eventStatus: 'open', joinable: true })).toBe(true);
     expect(canGiveUp({ eventStatus: 'confirmed', joinable: false })).toBe(true);

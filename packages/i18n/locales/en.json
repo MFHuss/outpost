@@ -138,6 +138,8 @@
     "recurring": "Repeats every week",
     "recurringBiweekly": "Repeats every 2 weeks",
     "signInToJoin": "Sign in to join",
+    "finishSetUp": "Finish setting up to join",
+    "finishSetUpBody": "You started signing up. A couple of steps are left, then you'll come back here.",
     "askToJoin": "Ask to join",
     "requestNoteLabel": "A note for the host (optional)",
     "requestNotePlaceholder": "Say hi, or mention if it's your first time",
@@ -305,6 +307,9 @@
       "community_not_found": "We couldn't find that community. It may have been archived.",
       "media_not_attachable": "That photo can't be used here. Upload it again.",
       "crew_friends_only": "Crews are for friends only.",
+      "crew_full": "A crew can have up to 30 people. Take someone out to add someone new.",
+      "event_not_found": "We couldn't find that event. The host may have removed it.",
+      "onboarding_required": "Finish setting up your account first.",
       "too_many_crews": "You have the most crews allowed.",
       "report_cap_reached": "You've sent a lot of reports today. We'll get to them.",
       "feature_unavailable": "This isn't available yet.",
@@ -429,6 +434,158 @@
     "cannot_reask": "You changed {{title}} and there isn't time to ask {{venue}} again. Contact them directly.",
     "closed_by_staff": "Your request to {{venue}} for {{title}} was closed. Contact the venue directly, or pick another place."
   },
+  "venueBooking": {
+    "title": "The venue",
+    "canAsk": "Ask {{venue}} to hold the space. They'll get an email and can say yes or no.",
+    "ask": "Ask the venue",
+    "tooLate": "It's too late to ask {{venue}} through Outpost. Call them instead.",
+    "onlyHost": "Only the host can ask the venue.",
+    "notSent": "We haven't sent this yet. It goes out in a few minutes.",
+    "sendFailed": "We couldn't send this yet. We'll keep trying until {{when}}.",
+    "sent": "Asked by email on {{sent}}. They have until {{by}} to answer.",
+    "held": "The venue said yes, if the event goes ahead.",
+    "confirmed": "The venue confirmed on {{when}}.",
+    "confirmedNoDate": "The venue confirmed.",
+    "declined": "The venue can't host this one.",
+    "reason": {
+      "fully_booked": "They're fully booked.",
+      "too_big": "The group is too big.",
+      "closed": "They're closed then."
+    },
+    "expired": "The venue didn't answer in time. Call them, or pick another place.",
+    "notReached": "We couldn't reach the venue. Call them, or pick another place.",
+    "withdrawnByVenue": "The venue can no longer host this. Change the place or cancel the event.",
+    "hostWithdrew": "You withdrew this request.",
+    "changedTooLate": "You changed the event and there wasn't time to ask again. Contact the venue directly.",
+    "closed": "This request is closed.",
+    "group": "Group: {{size}}, hosts included",
+    "sizeRange": "{{min}} to {{max}} people",
+    "sizeOne": "{{min}} people",
+    "venueNote": "Note from the venue",
+    "paidWarning": "Your event can go ahead and charge people even if the venue hasn't said yes.",
+    "withdraw": "Withdraw request",
+    "withdrawConfirm": "Withdraw this request?",
+    "withdrawEmail": "We'll email the venue.",
+    "withdrawYes": "Yes, withdraw",
+    "withdrawKeep": "Keep the request",
+    "noteLabel": "Anything the venue should know? No links.",
+    "shareEmail": "Share my email with the venue",
+    "previewTitle": "This is what the venue gets",
+    "previewSubject": "Subject: {{subject}}",
+    "previewLoading": "Getting the preview…",
+    "previewStale": "You changed the note or the email setting. Show the new version before you send.",
+    "previewShow": "Show what they get",
+    "previewFailed": "We couldn't show the preview. Try again.",
+    "whatTheySee": "They'll see the event's name and your name.",
+    "noPay": "Outpost doesn't pay the venue. Sort out any cost with them directly.",
+    "send": "Send request",
+    "close": "Not now",
+    "editWarning": "If you change the time or make the group bigger, we'll ask the venue again and their earlier answer won't count. If you change the place, we'll tell this venue you're not coming.",
+    "eventConfirmed": "The venue has confirmed this booking."
+  },
+  "venueAnswer": {
+    "title": "Venue request",
+    "openTitle": "Can you host this group?",
+    "for": "For {{venue}}",
+    "intro": "{{host}} is planning a group outing on Outpost, an app people in Calgary use to plan things together, and would like to hold it at {{venue}}.",
+    "event": "Event",
+    "when": "When",
+    "group": "Group size",
+    "groupValue": "{{size}}, hosts included",
+    "soFar": "Signed up so far",
+    "soFarValue": "{{people}}, hosts included. This can still change.",
+    "afterAnswer": "If you say yes, we'll tell {{host}} and email you a link to use if plans change. If you say no, we'll tell {{host}} and that's it.",
+    "host": "Host",
+    "hostNote": "Note from {{host}}",
+    "hostEmail": "Reach {{host}} at",
+    "answerBy": "Please answer by {{when}}.",
+    "paid": "This event needs enough people to go ahead. If it doesn't, we'll email you that it's off.",
+    "noPay": "Outpost doesn't pay you for this booking. Please sort out any cost with the host directly.",
+    "openingSafe": "Opening this page doesn't answer anything. Nothing changes until you press a button.",
+    "reasonLabel": "If you can't, why? (optional)",
+    "reasonNone": "Don't say",
+    "reason": {
+      "fully_booked": "Fully booked",
+      "too_big": "Group too big",
+      "closed": "Closed then",
+      "other": "Something else"
+    },
+    "noteLabel": "Note to the host (optional)",
+    "noteHelp": "One line, no links. The host sees it.",
+    "yes": "Yes, we can host",
+    "no": "No, we can't",
+    "accepted": "You said yes on {{when}}. We'll email you a link to use if something changes.",
+    "declined": "This request was turned down on {{when}}. You don't need to do anything else.",
+    "withdrawable": "You agreed to host this group.",
+    "withdrawNoteLabel": "Note to the host (optional)",
+    "withdraw": "We can't host after all",
+    "withdrawn": "You've told us you can't host. We'll let the host know.",
+    "changed": "The host changed this event. Use the link in our newest email.",
+    "expired": "The time to answer has passed.",
+    "closed": "This request is closed. You don't need to do anything.",
+    "notValid": "This link doesn't work. Check that you opened the whole link from our email.",
+    "slowDown": "Too many tries with this link in a short time. Wait a minute, then reload the page.",
+    "wrongTitle": "Something wrong?",
+    "wrongLegend": "Tell us what's wrong",
+    "notUs": "We're not this venue",
+    "notUsHelp": "Our staff will check who should get these requests.",
+    "badRequest": "This request isn't OK",
+    "badRequestHelp": "Our staff will look at this request and the host who sent it.",
+    "stopEmails": "Stop all emails from Outpost",
+    "stopWarning": "You also won't hear if a group you agreed to cancels.",
+    "wrongSend": "Tell Outpost",
+    "flagThanks": "Thanks for telling us.",
+    "answered": "Thanks. We'll let the host know.",
+    "noPayNoEmail": "Outpost doesn't pay you for this booking. Please sort out any cost with the host when they arrive or call."
+  },
+  "adminVenues": {
+    "tab": "Venues",
+    "intro": "Venues that hosts can ask by email. Staff never answer for a venue.",
+    "search": "Search venues",
+    "searchButton": "Search",
+    "empty": "No venues yet.",
+    "noMatch": "No venues match.",
+    "more": "Show more",
+    "add": "Add a venue",
+    "name": "Venue name",
+    "places": "Places",
+    "placesHelp": "The public places in Outpost that belong to this venue.",
+    "addPlace": "Add place",
+    "pickHelp": "Search by the place's name, then add it.",
+    "removePlace": "Remove {{name}}",
+    "noPlaces": "No places picked yet.",
+    "contact": "Contact email",
+    "contactHelp": "Use a phone number or address you found yourself, not one a host gave you. Write down how you checked.",
+    "checkMethod": "How you checked",
+    "method": {
+      "phone_callback": "Called the venue back",
+      "in_person": "In person",
+      "published_email": "Address the venue publishes"
+    },
+    "checkNote": "What you checked",
+    "checkNoteHelp": "For example: called the number on their website on Dec 14 and spoke to the manager.",
+    "create": "Add venue",
+    "created": "Venue added.",
+    "edit": "Edit {{name}}",
+    "save": "Save changes",
+    "saved": "Saved.",
+    "status": "Status",
+    "statusValue": {
+      "active": "Active",
+      "paused": "Paused: no new requests",
+      "suspended": "Suspended: open requests close"
+    },
+    "suspendConfirm": "Suspending closes every open request for this venue and tells the hosts. Tick to confirm.",
+    "contactNone": "No contact",
+    "optedOut": "Asked for no emails",
+    "flags": "Flags: {{count}}",
+    "lastFailure": "Last send failure: {{when}}",
+    "checked": "Checked: {{method}}, {{when}}",
+    "contactChangeNote": "Changing the contact sends open requests again to the new address. Say how you checked it.",
+    "needsPlace": "Pick at least one place.",
+    "suspendNeedsConfirm": "Tick the box to confirm the suspension.",
+    "loadFailed": "We couldn't load the venues. Nothing has changed."
+  },
   "email": {
     "footer": "You're getting this because of your plans on Outpost. Choose which emails you get: {{settingsUrl}}",
     "viewEvent": "See the event",
@@ -537,11 +694,21 @@
     "payment": {
       "holdFailed": {
         "subject": "Your card didn't go through: {{title}}",
-        "body": "We couldn't place the hold for {{title}}. Update your card by {{deadline}} to keep your spot. Nothing has been charged."
+        "body": "We couldn't place the hold for {{title}}. Update your card by {{deadline}} to keep your spot. Nothing has been charged.",
+        "checking": "We couldn't place the hold for {{title}}. Update your card by {{deadline}} to keep your spot. We're still checking whether your earlier payment went through, and we'll tell you."
       },
       "spotReleased": {
         "subject": "Your spot was released: {{title}}",
-        "body": "We couldn't place a hold on your card in time, so your spot for {{title}} was released. You weren't charged."
+        "body": "We couldn't place a hold on your card in time, so your spot for {{title}} was released. You weren't charged.",
+        "checking": "We couldn't confirm your payment in time, so your spot for {{title}} was released. We're still checking whether your payment went through, and we'll tell you."
+      },
+      "checkedNotCharged": {
+        "subject": "You weren't charged: {{title}}",
+        "body": "We've finished checking your payment for {{title}}. It didn't go through, and you weren't charged."
+      },
+      "checkedRefunded": {
+        "subject": "Your payment is being refunded: {{title}}",
+        "body": "We've finished checking your payment for {{title}}. It did go through, so we're refunding the full {{amount}}. You'll get another message when the refund is sent."
       },
       "spotReleasedUnplaced": {
         "body": "We couldn't reach our payment provider in time to place the hold for your spot at {{title}}, so the spot was released when the event was confirmed. The spot went because of a problem on our side, not because of your card, and you weren't charged."
@@ -554,13 +721,35 @@
         "subject": "Your card was charged: {{title}}",
         "body": "Your card was charged {{amount}} for {{title}}. The charge went through late, after the event."
       },
+      "notChargedAfter": {
+        "subject": "Your payment didn't go through: {{title}}",
+        "body": "Your payment of {{amount}} for {{title}} didn't go through, and the event is over now. You weren't charged.",
+        "checkingSubject": "We're checking your payment: {{title}}",
+        "checking": "{{title}} is over, and we couldn't confirm your payment of {{amount}}. We're still checking whether it went through, and we'll tell you."
+      },
+      "declinedReleased": {
+        "subject": "Your spot was released: {{title}}",
+        "body": "Your payment for {{title}} didn't go through, so your spot was released. You weren't charged.",
+        "checking": "We couldn't confirm your payment for {{title}}, so your spot was released. We're still checking whether your payment went through, and we'll tell you."
+      },
+      "refundReturned": {
+        "subject": "Your refund didn't go through: {{title}}",
+        "body": "The refund for {{title}} didn't go through, so the money hasn't reached you. We'll contact you about getting it to you another way."
+      },
+      "waitlistLapsed": {
+        "subject": "Your offer ran out: {{title}}",
+        "body": "The offer of a spot at {{title}} ran out, so you're off the waitlist."
+      },
+      "removedTitle": "an event that was removed",
       "notHappening": {
         "subject": "Not happening: {{title}}",
-        "body": "Not enough people joined {{title}} this time. Nobody was charged, and the hold on your card is released."
+        "body": "Not enough people joined {{title}} this time. Nobody was charged, and the hold on your card is released.",
+        "checking": "Not enough people joined {{title}} this time. We're still checking whether your payment went through, and we'll tell you."
       },
       "captureFailed": {
         "subject": "Your spot was released: {{title}}",
-        "body": "{{title}} is happening, but the charge on your card didn't go through, so your spot was released. You weren't charged."
+        "body": "{{title}} is happening, but the charge on your card didn't go through, so your spot was released. You weren't charged.",
+        "checking": "{{title}} is happening, but we couldn't confirm your payment, so your spot was released. We're still checking whether your payment went through, and we'll tell you."
       },
       "hostShortfall": {
         "subject": "A payment didn't go through: {{title}}",
@@ -582,10 +771,12 @@
         "body": "The offer for {{title}} ran out, so we offered the spot to the next person on the waitlist."
       },
       "waitlistNotHappening": {
-        "body": "Not enough people joined {{title}} this time, so the waitlist is closed. You weren't charged."
+        "body": "Not enough people joined {{title}} this time, so the waitlist is closed. You weren't charged.",
+        "checking": "Not enough people joined {{title}} this time, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       },
       "waitlistEventCancelled": {
-        "body": "{{title}} was cancelled, so the waitlist is closed. You weren't charged."
+        "body": "{{title}} was cancelled, so the waitlist is closed. You weren't charged.",
+        "checking": "{{title}} was cancelled, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       }
     }
   },
@@ -783,12 +974,20 @@
     "warning": "A note from Outpost about your account",
     "paymentHoldFailed": "Your card didn't go through for {{title}}. Update it to keep your spot.",
     "paymentSpotReleased": "Your spot at {{title}} was released. Nothing was charged.",
+    "paymentSpotReleasedChecking": "Your spot at {{title}} was released. We're still checking whether your payment went through.",
+    "paymentNotChargedChecking": "{{title}} is over. We're still checking whether your payment went through.",
+    "paymentNotHappeningChecking": "{{title}} isn't happening. We're still checking whether your payment went through.",
     "paymentHappening": "{{title}} is happening. Your card was charged.",
+    "paymentCharged": "Your card was charged for {{title}}.",
+    "eventUpdate": "There's an update about {{title}}.",
+    "update": "You have a new update.",
+    "paymentNotCharged": "Your payment for {{title}} didn't go through. You weren't charged.",
+    "paymentRefundReturned": "Your refund for {{title}} didn't go through. We'll contact you about it.",
     "paymentNotHappening": "{{title}} isn't happening. Nobody was charged.",
     "paymentHostShortfall": "A card couldn't be charged for {{title}}, so that spot isn't part of your payout.",
     "paymentRefunded": "Your refund for {{title}} is on its way.",
     "waitlistOffer": "A spot opened at {{title}}. It's yours for 2 hours.",
-    "waitlistOfferExpired": "The spot at {{title}} went to the next person on the waitlist.",
+    "waitlistOfferExpired": "Your offer of a spot at {{title}} ran out.",
     "dataExportReady": "Your copy of your data is ready to download."
   },
   "dataExport": {
@@ -1366,6 +1565,8 @@
     "state_captured_over": "You were charged {{amount}}. The event is over.",
     "state_notCharged_over": "You weren't charged for this event.",
     "state_released": "Your hold was released. Nothing was charged.",
+    "checking": "We're still checking whether your payment went through.",
+    "notHappeningChecking": "Not enough people this time. We're still checking whether your payment went through.",
     "state_capture_failed": "We couldn't charge your card when the event confirmed, so your spot was released. Nothing was charged.",
     "notHappening": "Not enough people this time. Nobody was charged.",
     "holdFailed": "Your card didn't go through. Update it by {{deadline}} to keep your spot.",
@@ -1396,6 +1597,7 @@
     "payoutAfter": "You're paid after the event, once the 7-day dispute window has passed.",
     "payoutNeeded": "Set up payouts before you publish a paid event.",
     "setUpPayouts": "Set up payouts",
+    "payoutsNewTab": "It opens in a new tab. Save a draft first, so what you've typed here is kept even if this tab closes.",
     "lockedAfterPublish": "The price, refund policy and go/no-go time can't change once it's published, and the minimum can't change once someone has joined.",
     "cancelImpact": "Refunded in full: {{refunded}} people, {{amount}} in all. Card holds released: {{released}}.",
     "cancelImpact_one": "Refunded in full: 1 person, {{amount}}. Card holds released: {{released}}.",
