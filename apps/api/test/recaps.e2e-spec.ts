@@ -942,32 +942,28 @@ describe('event recaps (e2e)', () => {
       where: { id: mediaId },
       data: { createdAt: new Date(Date.now() - 2 * DAY) },
     });
-    // Storage that doesn't answer: a sweep that called it under the row's lock
-    // would hold the lock (and an uploader deleting a photo) until it did.
+    // A sweep that called storage under the row's lock would hold the lock (and an
+    // uploader deleting a photo) until storage answered. Storage here only notes
+    // what it is asked for, so the test needs no timer: housekeeping must not ask
+    // for this file at all. Other leftovers in the shared database may be asked for.
     const deletePrivate = bucket.deletePrivate;
-    let answer: () => void = () => {};
-    const stalled = new Promise<void>((r) => (answer = r));
+    const asked: string[] = [];
     bucket.deletePrivate = async (id: string) => {
-      await stalled;
-      return deletePrivate.call(bucket, id);
+      asked.push(id);
     };
-    let outcome: string;
     try {
-      const sweep = worker.get(Housekeeping).run();
-      outcome = await Promise.race([
-        sweep.then(() => 'done'),
-        new Promise<string>((r) => setTimeout(() => r('waiting on storage'), 3000)),
-      ]);
+      await worker.get(Housekeeping).run();
     } finally {
       bucket.deletePrivate = deletePrivate;
-      answer();
     }
-    expect(outcome).toBe('done');
+    expect(asked).not.toContain(mediaId);
     expect(await prisma.media.count({ where: { id: mediaId } })).toBe(0);
     // The file goes in the worker, from the purge queued with the row's deletion.
     await relay();
     expect(bucket.private.has(mediaId)).toBe(false);
-  });
+    // The whole hourly run over a shared database: a ceiling for a slow machine,
+    // not part of what is checked.
+  }, 60_000);
 
   it('refuses a photo with too many pixels, and lets a 50-megapixel one through', async () => {
     const guest = await person('Gus');
