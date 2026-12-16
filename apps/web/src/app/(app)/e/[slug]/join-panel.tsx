@@ -21,7 +21,20 @@ export interface JoinPanelProps {
   calendarHref: string;
 }
 
-function LeaveButton({ eventId, slug, label }: { eventId: string; slug: string; label: string }) {
+function LeaveButton({
+  eventId,
+  slug,
+  label,
+  onStart,
+  onFailed,
+}: {
+  eventId: string;
+  slug: string;
+  label: string;
+  /** The panel moves focus once the status changes because of this. */
+  onStart: () => void;
+  onFailed: () => void;
+}) {
   const [confirming, setConfirming] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
@@ -54,8 +67,12 @@ function LeaveButton({ eventId, slug, label }: { eventId: string; slug: string; 
           isDisabled={pending}
           onPress={() =>
             start(async () => {
+              onStart();
               const res = await leaveEvent({ eventId, slug });
-              if (res.error) setError(res.error);
+              if (res.error) {
+                onFailed();
+                setError(res.error);
+              }
             })
           }
         >
@@ -88,19 +105,42 @@ export function JoinPanel(props: JoinPanelProps) {
   }, [pending, setTearing]);
 
   // The button pressed is replaced by the result, so focus would fall to the page
-  // and nothing would be said. Move it to the result when the status changes here.
-  const result = useRef<HTMLParagraphElement>(null);
+  // and nothing would be said. When the person's own join or leave changes the
+  // status, move focus to what replaced it: the result, or the join button after
+  // leaving. A change from a background refresh leaves focus where it is.
+  const target = useRef<HTMLElement | null>(null);
+  const focusTarget = (el: HTMLElement | null) => {
+    target.current = el;
+  };
+  const acted = useRef(false);
   const shown = useRef(props.status);
   useEffect(() => {
-    if (shown.current !== props.status) result.current?.focus();
+    if (pending) acted.current = true;
+  }, [pending]);
+  useEffect(() => {
+    if (state.error) acted.current = false;
+  }, [state]);
+  useEffect(() => {
+    if (shown.current !== props.status && acted.current) {
+      acted.current = false;
+      target.current?.focus();
+    }
     shown.current = props.status;
   }, [props.status]);
+  const leaving = {
+    onStart: () => {
+      acted.current = true;
+    },
+    onFailed: () => {
+      acted.current = false;
+    },
+  };
 
   if (props.status === 'going') {
     return (
       <div className="flex flex-col gap-3">
         <p
-          ref={result}
+          ref={focusTarget}
           tabIndex={-1}
           className="flex items-center gap-2 text-lg font-bold text-success"
         >
@@ -119,7 +159,12 @@ export function JoinPanel(props: JoinPanelProps) {
           <CalendarPlus aria-hidden className="size-5" />
           {t('event.addToCalendar')}
         </a>
-        <LeaveButton eventId={props.eventId} slug={props.slug} label={t('event.leave')} />
+        <LeaveButton
+          eventId={props.eventId}
+          slug={props.slug}
+          label={t('event.leave')}
+          {...leaving}
+        />
       </div>
     );
   }
@@ -128,14 +173,19 @@ export function JoinPanel(props: JoinPanelProps) {
     return (
       <div className="flex flex-col gap-3">
         <p
-          ref={result}
+          ref={focusTarget}
           tabIndex={-1}
           role="status"
           className="rounded-hand bg-surface-muted px-4 py-3 shadow-card text-sm font-medium text-text"
         >
           {t('event.requestSent')}
         </p>
-        <LeaveButton eventId={props.eventId} slug={props.slug} label={t('event.withdraw')} />
+        <LeaveButton
+          eventId={props.eventId}
+          slug={props.slug}
+          label={t('event.withdraw')}
+          {...leaving}
+        />
       </div>
     );
   }
@@ -167,7 +217,7 @@ export function JoinPanel(props: JoinPanelProps) {
           <FieldError className="text-sm text-danger" />
         </TextField>
       )}
-      <Button type="submit" size="lg" block isDisabled={pending}>
+      <Button ref={focusTarget} type="submit" size="lg" block isDisabled={pending}>
         {props.mode === 'approval' ? t('event.sendRequest') : t('event.commit')}
       </Button>
     </Form>
