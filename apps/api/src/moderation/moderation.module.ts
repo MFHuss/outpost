@@ -19,6 +19,7 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
+import { singleLine } from '@outpost/validation';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/decorators.js';
 import { RecentSignIn } from '../auth/recent-sign-in.js';
@@ -161,7 +162,7 @@ export class SafetyController {
     @Body(
       new ZodBody(
         z.object({
-          label: z.string().trim().min(2).max(60),
+          label: z.string().overwrite(singleLine).trim().min(2).max(60),
           category: z.enum(CATEGORIES),
           reason: z.string().trim().max(500).optional(),
         }),

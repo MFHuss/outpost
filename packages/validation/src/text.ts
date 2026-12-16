@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * Control characters (C0, DEL, C1) and the Unicode line and paragraph
  * separators. A one-line field such as an event title or a display name ends up
@@ -8,8 +10,33 @@
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
 
+/**
+ * Invisible characters that reverse or isolate the reading direction: the
+ * embeddings and overrides U+202A to U+202E and the isolates U+2066 to U+2069.
+ * Typed into a title, a note or a name they can make a link, an amount or a name
+ * read as another one, so every free-text field drops them on input.
+ *
+ * Deliberately kept: U+200D and U+200C (joiners, which emoji sequences and Persian
+ * and Indic scripts need) and U+200E, U+200F and U+061C (direction marks, which
+ * Arabic, Hebrew and Persian text uses legitimately and which only nudge a
+ * neighbouring character, not whole spans).
+ */
+const BIDI_CONTROLS = /[‪-‮⁦-⁩]/g;
+
+/** Removes the bidirectional override, embedding and isolate characters. */
+export function stripBidi(value: string): string {
+  return value.replace(BIDI_CONTROLS, '');
+}
+
+/**
+ * A zod string for free text: use `text()` instead of `z.string()` so the
+ * controls go before `trim`, length limits and `containsLink` see the value
+ * (text that was only such characters counts as empty).
+ */
+export const text = () => z.string().overwrite(stripBidi);
+
 export function singleLine(value: string): string {
-  return value.replace(CONTROL, ' ').replace(/ {2,}/g, ' ');
+  return stripBidi(value).replace(CONTROL, ' ').replace(/ {2,}/g, ' ');
 }
 
 /** A name ending in a common top-level domain, with no scheme or path. */
@@ -23,7 +50,9 @@ const BARE_DOMAIN =
  * no links (ADR 0049), so a note with one is refused and a title with one is
  * shown as "an event".
  */
-export function containsLink(value: string): boolean {
+export function containsLink(raw: string): boolean {
+  // Strip first, so `exam‮ple.com` is read as the domain it displays.
+  const value = stripBidi(raw);
   return (
     /\b[a-z][a-z0-9+.-]*:\/\//i.test(value) ||
     /\b(mailto|tel|sms|javascript|data):/i.test(value) ||

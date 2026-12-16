@@ -27,6 +27,7 @@ import {
   venueLinkAnswerSchema,
   venueLinkFlagSchema,
   venueLinkViewSchema,
+  singleLine,
   venueLinkWithdrawSchema,
   type VendorCreate,
   type VendorUpdate,
@@ -188,7 +189,7 @@ export class VenueLinksController {
 }
 
 const listQuery = z.object({
-  q: z.string().max(120).optional(),
+  q: z.string().overwrite(singleLine).max(120).optional(),
   cursor: z.uuid().optional(),
 });
 
