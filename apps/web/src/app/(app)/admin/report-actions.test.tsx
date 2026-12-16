@@ -41,6 +41,8 @@ describe('ReportActions', () => {
     expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
     await press('Restore');
     expect(moderate).toHaveBeenCalledWith('r1', 'restore', 'Restored with no note.');
+    // Restoring content never says a suspension was undone (E019).
+    expect(screen.getByText(/stay suspended/)).toBeTruthy();
   });
 });
 
