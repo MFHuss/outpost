@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import {
   ageOn,
@@ -17,6 +18,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { emailHash } from './email-hash.js';
+import { recordRemovedIdentity, signedInBefore, subHash } from './removed-identity.js';
 import { ensureUserSettings } from './user-settings.js';
 
 /** Calgary only at launch. Becomes the user's city time zone when cities arrive (M2). */
@@ -46,6 +48,14 @@ export class IdentityService {
   async findOrCreate(identity: VerifiedIdentity): Promise<User> {
     const existing = await this.prisma.user.findUnique({ where: { cognitoSub: identity.sub } });
     if (existing) return existing;
+    // A token from before the account was deleted or refused at the age check
+    // must not bring it back, nor hold on to the email (B009, ADR 0019).
+    const removed = await this.prisma.removedIdentity.findUnique({
+      where: { subHash: subHash(identity.sub) },
+    });
+    if (removed && signedInBefore(identity.signedInAt, removed.removedAt)) {
+      throw new UnauthorizedException({ code: 'account_deleted' });
+    }
     try {
       return await this.prisma.$transaction(async (tx) => {
         const user = await tx.user.create({
@@ -101,6 +111,7 @@ export class IdentityService {
     // Under 18: remove the account. The date of birth is not kept anywhere.
     await this.prisma.$transaction(async (tx) => {
       await tx.user.delete({ where: { id: user.id } });
+      await recordRemovedIdentity(tx, user.cognitoSub, now);
       await this.outbox.add(
         tx,
         'identity.user_rejected_underage',

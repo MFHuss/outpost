@@ -15,6 +15,7 @@ import { PaidEvents } from '../payments/paid-events.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { emailHash } from './email-hash.js';
+import { recordRemovedIdentity } from './removed-identity.js';
 
 /**
  * Every column that can hold a user id, and what account deletion does with it
@@ -299,6 +300,8 @@ export class AccountService {
       // Photo rows go now; the files and their CDN copies follow in the worker (T06).
       await this.mediaPurge.purge(tx, { ownerId: user.id });
 
+      // A token from before now can't recreate the account (B009).
+      await recordRemovedIdentity(tx, user.cognitoSub, now);
       await tx.user.update({
         where: { id: user.id },
         data: {

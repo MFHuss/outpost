@@ -14,7 +14,15 @@ export interface VerifiedIdentity {
    * federated users; check when Google sign-in is first wired up.
    */
   username: string;
+  /**
+   * When the person signed in: `auth_time`, which tokens refreshed from that
+   * sign-in keep (UNVERIFIED against the Cognito docs), else `iat`. A token from
+   * before an account was removed is refused (B009).
+   */
+  signedInAt?: Date;
 }
+
+const secondsToDate = (s: unknown) => (typeof s === 'number' ? new Date(s * 1000) : undefined);
 
 export interface TokenVerifier {
   verify(token: string): Promise<VerifiedIdentity>;
@@ -49,6 +57,7 @@ export class CognitoTokenVerifier implements TokenVerifier {
       sub: payload.sub,
       email: payload.email,
       username: typeof username === 'string' ? username : payload.sub,
+      signedInAt: secondsToDate(payload.auth_time ?? payload.iat),
     };
   }
 }
@@ -72,7 +81,12 @@ export class LocalTokenVerifier implements TokenVerifier {
     if (typeof payload.sub !== 'string' || typeof payload.email !== 'string') {
       throw new Error('Malformed local token');
     }
-    return { sub: payload.sub, email: payload.email, username: payload.sub };
+    return {
+      sub: payload.sub,
+      email: payload.email,
+      username: payload.sub,
+      signedInAt: secondsToDate(payload.iat),
+    };
   }
 
   sign(identity: Pick<VerifiedIdentity, 'sub' | 'email'>): Promise<string> {

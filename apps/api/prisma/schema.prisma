@@ -372,58 +372,58 @@ model EventSeries {
 /// Payment columns arrived with M3 (ADR 0030). Tax columns are left out until the
 /// accountant decides who charges GST; they will be added as nullable columns.
 model Event {
-  id              String          @id @default(uuid(7)) @db.Uuid
-  slug            String          @unique
-  hostUserId      String          @map("host_user_id") @db.Uuid
-  seriesId        String?         @map("series_id") @db.Uuid
-  communityId     String?         @map("community_id") @db.Uuid
-  coverMediaId    String?         @map("cover_media_id") @db.Uuid
-  title           String          @db.VarChar(80)
-  description     String          @default("") @db.VarChar(2000)
-  cityId          String          @map("city_id") @db.Uuid
+  id                  String          @id @default(uuid(7)) @db.Uuid
+  slug                String          @unique
+  hostUserId          String          @map("host_user_id") @db.Uuid
+  seriesId            String?         @map("series_id") @db.Uuid
+  communityId         String?         @map("community_id") @db.Uuid
+  coverMediaId        String?         @map("cover_media_id") @db.Uuid
+  title               String          @db.VarChar(80)
+  description         String          @default("") @db.VarChar(2000)
+  cityId              String          @map("city_id") @db.Uuid
   /// Null when the event is held at a private address (see EventPrivatePlace).
-  venueId         String?         @map("venue_id") @db.Uuid
-  locationReveal  LocationReveal  @default(public) @map("location_reveal")
-  startsAt        DateTime        @map("starts_at") @db.Timestamptz(6)
-  endsAt          DateTime        @map("ends_at") @db.Timestamptz(6)
-  timezone        String
-  minSpots        Int             @default(1) @map("min_spots")
-  maxSpots        Int             @map("max_spots")
-  commitMode      CommitMode      @default(threshold) @map("commit_mode")
-  visibility      EventVisibility @default(open)
+  venueId             String?         @map("venue_id") @db.Uuid
+  locationReveal      LocationReveal  @default(public) @map("location_reveal")
+  startsAt            DateTime        @map("starts_at") @db.Timestamptz(6)
+  endsAt              DateTime        @map("ends_at") @db.Timestamptz(6)
+  timezone            String
+  minSpots            Int             @default(1) @map("min_spots")
+  maxSpots            Int             @map("max_spots")
+  commitMode          CommitMode      @default(threshold) @map("commit_mode")
+  visibility          EventVisibility @default(open)
   /// Random; rotating it invalidates old links.
-  inviteLinkToken String?         @unique @map("invite_link_token")
-  guestsCanInvite Boolean         @default(true) @map("guests_can_invite")
-  verifiedOnly    Boolean         @default(false) @map("verified_only")
-  ageCategory     AgeCategory     @default(adults) @map("age_category")
-  status          EventStatus     @default(draft)
+  inviteLinkToken     String?         @unique @map("invite_link_token")
+  guestsCanInvite     Boolean         @default(true) @map("guests_can_invite")
+  verifiedOnly        Boolean         @default(false) @map("verified_only")
+  ageCategory         AgeCategory     @default(adults) @map("age_category")
+  status              EventStatus     @default(draft)
   /// Kept in the same transaction as participation changes (data-model.md, Capacity).
-  committedCount  Int             @default(0) @map("committed_count")
-  publishedAt     DateTime?       @map("published_at") @db.Timestamptz(6)
-  cancelledAt     DateTime?       @map("cancelled_at") @db.Timestamptz(6)
-  cancelReason    String?         @map("cancel_reason") @db.VarChar(500)
+  committedCount      Int             @default(0) @map("committed_count")
+  publishedAt         DateTime?       @map("published_at") @db.Timestamptz(6)
+  cancelledAt         DateTime?       @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason        String?         @map("cancel_reason") @db.VarChar(500)
   /// The after-event group chat link a host or co-host attaches (ADR 0047). Shown only
   /// through canSeeChatLink (event-view.ts): the hosts, and people who attended once it
   /// ends. Cleared when the event is cancelled or removed, and when the host or the
   /// person who set it is suspended or deletes their account.
-  chatLink        String?         @map("chat_link") @db.VarChar(300)
+  chatLink            String?         @map("chat_link") @db.VarChar(300)
   /// Who set the chat link (the host or a co-host); null when there is no link. The
   /// link points into their group, so attendees see it only while this account is
   /// active, still manages the event and has no block with them.
-  chatLinkSetByUserId String?     @map("chat_link_set_by_user_id") @db.Uuid
+  chatLinkSetByUserId String?         @map("chat_link_set_by_user_id") @db.Uuid
   /// The host's price per person, in cents. 0 means a free event.
-  priceCents      Int             @default(0) @map("price_cents")
-  currency        String          @default("CAD") @db.Char(3)
+  priceCents          Int             @default(0) @map("price_cents")
+  currency            String          @default("CAD") @db.Char(3)
   /// Outpost's service fee in basis points, frozen when the event is created.
-  feeBps          Int             @default(0) @map("fee_bps")
+  feeBps              Int             @default(0) @map("fee_bps")
   /// Price plus fee: the only price people see (no drip pricing). Frozen at publish.
-  allInPriceCents Int             @default(0) @map("all_in_price_cents")
-  refundPolicy    RefundPolicy    @default(none) @map("refund_policy")
+  allInPriceCents     Int             @default(0) @map("all_in_price_cents")
+  refundPolicy        RefundPolicy    @default(none) @map("refund_policy")
   /// Paid events: capture or release happens here. Can't move once the hold window opens.
-  goNoGoAt        DateTime?       @map("go_no_go_at") @db.Timestamptz(6)
-  confirmedAt     DateTime?       @map("confirmed_at") @db.Timestamptz(6)
-  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  goNoGoAt            DateTime?       @map("go_no_go_at") @db.Timestamptz(6)
+  confirmedAt         DateTime?       @map("confirmed_at") @db.Timestamptz(6)
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   host           User               @relation("host", fields: [hostUserId], references: [id])
   chatLinkSetBy  User?              @relation("chatLinkSetBy", fields: [chatLinkSetByUserId], references: [id], onDelete: SetNull)
@@ -763,6 +763,19 @@ model BlockTombstone {
   @@id([blockerId, blockedEmailHash])
   @@index([blockedEmailHash])
   @@map("block_tombstones")
+}
+
+/// A sign-in whose account was deleted or refused at the age check (B009). Only a
+/// SHA-256 of the identity provider's subject and the time are kept: enough to
+/// refuse a token issued before the removal, which would otherwise create a new
+/// account with the person's email. Purged by housekeeping once every such token
+/// has expired (REMOVED_IDENTITY_RETENTION_DAYS).
+model RemovedIdentity {
+  subHash   String   @id @map("sub_hash") @db.Char(64)
+  removedAt DateTime @default(now()) @map("removed_at") @db.Timestamptz(6)
+
+  @@index([removedAt])
+  @@map("removed_identities")
 }
 
 /// Stops event invites from one person.
