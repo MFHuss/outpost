@@ -90,6 +90,8 @@ export function spotsStatus(
   spots: { taken: number; min: number; max: number; open?: number },
   mode: 'threshold' | 'free' = 'free',
   closed = false,
+  /** A full event offers a waitlist. Only paid events have one; same default as the web. */
+  waitlist = mode === 'threshold',
 ) {
   const needed = Math.max(spots.min - spots.taken, 0);
   const left = Math.max(spots.open ?? spots.max - spots.taken, 0);
@@ -98,7 +100,7 @@ export function spotsStatus(
   const status = closed
     ? ''
     : full
-      ? t('event.full')
+      ? t(waitlist ? 'event.full' : 'event.fullFree')
       : mode === 'free'
         ? t('event.spotsLeft', { count: left })
         : happening

@@ -26,6 +26,7 @@ import {
   standingInvite,
   viewerFor,
 } from '../events/event-view.js';
+import { deliverOnce } from './delivery-keys.js';
 import { currentMessageId } from './message-context.js';
 
 type Pref =
@@ -74,41 +75,9 @@ export class Notifier {
     return this.prisma.event.findUnique({ where: { id: eventId }, include: eventWithPlace });
   }
 
-  /**
-   * Sends one step of a notice (the inbox row, the push or the email) at most
-   * once per message (see firstDelivery). If sending fails (an email service
-   * error, say), that step's key is released so the retry sends it: a receipt
-   * such as "You're in" must not be lost. Steps that already went out keep
-   * their keys, so the retry doesn't repeat the inbox row or the push.
-   */
-  private async once(userId: string, kind: string, send: () => Promise<void>): Promise<void> {
-    if (!(await this.firstDelivery(userId, kind))) return;
-    try {
-      await send();
-    } catch (error) {
-      const messageId = currentMessageId();
-      if (messageId) {
-        await this.prisma.notificationDelivery.deleteMany({ where: { messageId, userId, kind } });
-      }
-      throw error;
-    }
-  }
-
-  /**
-   * Whether this is the first time this message reaches this person this way.
-   * A message handled again after failing part way through would otherwise
-   * notify everyone before the failure a second time (security review WRK-3).
-   * The key is recorded before sending, so after a crash between the two a
-   * notice is skipped rather than repeated.
-   */
-  private async firstDelivery(userId: string, kind: string): Promise<boolean> {
-    const messageId = currentMessageId();
-    if (!messageId) return true;
-    const { count } = await this.prisma.notificationDelivery.createMany({
-      data: [{ messageId, userId, kind }],
-      skipDuplicates: true,
-    });
-    return count === 1;
+  /** One step of a notice, at most once per message (delivery-keys.ts, shared with payment notices). */
+  private once(userId: string, kind: string, send: () => Promise<void>): Promise<void> {
+    return deliverOnce(this.prisma, userId, kind, send);
   }
 
   /** Whether this message already did this step for this person (an earlier, failed try). */
