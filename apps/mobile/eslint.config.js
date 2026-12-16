@@ -29,6 +29,15 @@ module.exports = defineConfig([
         'error',
         { object: 'console', message: 'Log through logWarning or logError in src/lib/log.ts.' },
       ],
+      // asChild merges styles by spreading them, so a style function or array on the child
+      // vanishes. Typecheck and tests don't notice; event cards lost their paper that way.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'JSXAttribute[name.name="asChild"]',
+          message: 'asChild drops style functions and arrays. Use onPress with router.navigate.',
+        },
+      ],
     },
   },
 ]);

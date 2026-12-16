@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { router } from 'expo-router';
 import { MapPin } from 'phosphor-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
@@ -33,73 +33,73 @@ export function EventCard({ event }: { event: Summary }) {
   const pin = usePinning(`/e/${event.slug}`);
 
   return (
-    <Link href={{ pathname: '/e/[slug]', params: { slug: event.slug } }} asChild>
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel={`${event.title}. ${d.weekday} ${d.month} ${d.day}, ${d.time}. ${place}.${badge ? ` ${badge.label}.` : ''}`}
-        // Pinned to the board: a tilt (straight with reduce motion) and tape or a pin.
-        style={({ pressed }) => [
-          styles.card,
-          { transform: pressed ? undefined : pin.transform },
-          pressed && styles.pressed,
-        ]}
-      >
-        <Fastener tape={pin.tape} />
-        <View style={styles.top}>
-          <View style={styles.date} importantForAccessibility="no-hide-descendants">
-            <Text variant="caption" style={styles.dateText}>
-              {d.weekday.toUpperCase()}
-            </Text>
-            <Text variant="title" style={[styles.dateText, styles.dateDay]}>
-              {d.day}
-            </Text>
-            <Text variant="caption" style={styles.dateText}>
-              {d.month}
-            </Text>
-          </View>
-          <View style={styles.body}>
-            {badge && (
-              <View style={[styles.badge, { backgroundColor: BADGE[badge.tone].bg }]}>
-                <Text variant="caption" style={{ color: BADGE[badge.tone].fg }}>
-                  {badge.label}
-                </Text>
-              </View>
-            )}
-            <Text variant="subheading" numberOfLines={2}>
-              {event.title}
-            </Text>
-            <Text variant="small" tone="muted">
-              {d.time} ·{' '}
-              {event.price ? money(event.price.allInCents, event.price.currency) : t('event.free')}
-            </Text>
-            <View style={styles.place}>
-              <MapPin size={16} weight="fill" color={colors.pin} />
-              <Text variant="small" tone="muted" numberOfLines={1} style={styles.flex}>
-                {place}
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`${event.title}. ${d.weekday} ${d.month} ${d.day}, ${d.time}. ${place}.${badge ? ` ${badge.label}.` : ''}`}
+      // Not <Link asChild>: it drops a style function, and the card loses its paper.
+      onPress={() => router.navigate({ pathname: '/e/[slug]', params: { slug: event.slug } })}
+      // Pinned to the board: a tilt (straight with reduce motion) and tape or a pin.
+      style={({ pressed }) => [
+        styles.card,
+        { transform: pressed ? undefined : pin.transform },
+        pressed && styles.pressed,
+      ]}
+    >
+      <Fastener tape={pin.tape} />
+      <View style={styles.top}>
+        <View style={styles.date} importantForAccessibility="no-hide-descendants">
+          <Text variant="caption" style={styles.dateText}>
+            {d.weekday.toUpperCase()}
+          </Text>
+          <Text variant="title" style={[styles.dateText, styles.dateDay]}>
+            {d.day}
+          </Text>
+          <Text variant="caption" style={styles.dateText}>
+            {d.month}
+          </Text>
+        </View>
+        <View style={styles.body}>
+          {badge && (
+            <View style={[styles.badge, { backgroundColor: BADGE[badge.tone].bg }]}>
+              <Text variant="caption" style={{ color: BADGE[badge.tone].fg }}>
+                {badge.label}
               </Text>
             </View>
+          )}
+          <Text variant="subheading" numberOfLines={2}>
+            {event.title}
+          </Text>
+          <Text variant="small" tone="muted">
+            {d.time} ·{' '}
+            {event.price ? money(event.price.allInCents, event.price.currency) : t('event.free')}
+          </Text>
+          <View style={styles.place}>
+            <MapPin size={16} weight="fill" color={colors.pin} />
+            <Text variant="small" tone="muted" numberOfLines={1} style={styles.flex}>
+              {place}
+            </Text>
           </View>
         </View>
-        {tags.length > 0 && (
-          <View style={styles.tags}>
-            {tags.map((tag) => (
-              <Tag key={tag.id} label={tag.label} />
-            ))}
-          </View>
-        )}
-        <SpotsBar
-          spots={event.spots}
-          mode={paidSpotsMode(event)}
-          waitlist={!!event.price}
-          closed={!isJoinableNow(event)}
-        />
-        {event.price && showsNoChargeNotice(event) && (
-          <Text variant="caption" tone="muted">
-            {t('event.chargeNotice')}
-          </Text>
-        )}
-      </Pressable>
-    </Link>
+      </View>
+      {tags.length > 0 && (
+        <View style={styles.tags}>
+          {tags.map((tag) => (
+            <Tag key={tag.id} label={tag.label} />
+          ))}
+        </View>
+      )}
+      <SpotsBar
+        spots={event.spots}
+        mode={paidSpotsMode(event)}
+        waitlist={!!event.price}
+        closed={!isJoinableNow(event)}
+      />
+      {event.price && showsNoChargeNotice(event) && (
+        <Text variant="caption" tone="muted">
+          {t('event.chargeNotice')}
+        </Text>
+      )}
+    </Pressable>
   );
 }
 
