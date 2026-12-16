@@ -56,6 +56,32 @@ describe('API fields for clients (e2e)', () => {
       expect((await join(offered, event.id).expect(200)).body.status).toBe('going');
     });
 
+    it('counts an offer that ran out but was not ended the same on the card and in the join', async () => {
+      const { event, offered } = await withOpenOffer('Run Out');
+      const next = await player('Run Out Next');
+      expect((await join(next, event.id).expect(200)).body.status).toBe('waitlisted');
+      // The offer's time is up, but its expiry job has not run.
+      await h.prisma.participation.updateMany({
+        where: { eventId: event.id, userId: offered.id },
+        data: { offerExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      const stranger = await player('Run Out Stranger');
+      const shown = async (who: Person) => (await detail(event.slug, who).expect(200)).body.spots;
+      expect(await shown(stranger)).toMatchObject({ open: 0 });
+      expect(await shown(next)).toMatchObject({ open: 0 });
+      expect(await shown(offered)).toMatchObject({ open: 1 });
+      expect((await detail(event.slug).expect(200)).body.spots).toMatchObject({ open: 0 });
+
+      // Each join, sent with what that person's card showed, is not refused.
+      const asShown = (open: number) => ({ expectWaitlist: open === 0, expectedAmountCents: 1650 });
+      const s = await join(stranger, event.id, asShown(0)).expect(200);
+      expect(s.body.status).toBe('waitlisted');
+      const n = await join(next, event.id, asShown(0)).expect(200);
+      expect(n.body.status).toBe('waitlisted');
+      const o = await join(offered, event.id, asShown(1)).expect(200);
+      expect(o.body.status).toBe('going');
+    });
+
     it('free events have no offers', async () => {
       const hostP = await host('Free Spots');
       const { body } = await api()

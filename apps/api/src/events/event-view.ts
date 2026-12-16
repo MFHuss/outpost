@@ -107,6 +107,25 @@ export function openSpots(taken: number, max: number, offersForOthers: number): 
 }
 
 /**
+ * Which waitlist offers hold a spot: every one that has been made and not yet
+ * ended, whether or not its time has run out. An offer that ran out still holds
+ * its spot until something under the event's lock ends it (the expiry job, or
+ * the next join), so the card, the page and the join count the same offers, for
+ * the person holding it and for everyone else. The one rule: `Waitlist`
+ * (openOffers, hasOffer) and the event views both read it.
+ */
+export const OFFER_HELD_WHERE = {
+  status: 'waitlisted' as const,
+  offerExpiresAt: { not: null },
+} satisfies Prisma.ParticipationWhereInput;
+
+export function holdsOffer(
+  p: { status: string; offerExpiresAt: Date | null } | null | undefined,
+): boolean {
+  return !!p && p.status === 'waitlisted' && !!p.offerExpiresAt;
+}
+
+/**
  * OQ-21 (decided 2026-12-16): on a paid event a person counts as having gone
  * only once their payment is captured. The completion job marks only those
  * people `attended` (JobRunner); someone whose payment is still open, or failed,

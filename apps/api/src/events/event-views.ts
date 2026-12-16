@@ -9,6 +9,8 @@ import {
   canSeeLocation,
   countsAsThere,
   countsAsThereWhere,
+  holdsOffer,
+  OFFER_HELD_WHERE,
   toSummary,
   viewerFor,
   type SummaryEvent,
@@ -51,8 +53,8 @@ export class EventViews {
       paidIds.length
         ? this.prisma.participation.groupBy({
             by: ['eventId'],
-            // The rule Waitlist.openOffers counts: waitlisted, offer not run out.
-            where: { eventId: { in: paidIds }, status: 'waitlisted', offerExpiresAt: { gt: now } },
+            // The rule Waitlist.openOffers counts (OFFER_HELD_WHERE).
+            where: { eventId: { in: paidIds }, ...OFFER_HELD_WHERE },
             _count: { _all: true },
           })
         : [],
@@ -99,8 +101,7 @@ export class EventViews {
         location: (e.venueId && coords.get(e.venueId)) || null,
         offers: {
           open: offers.get(e.id) ?? 0,
-          viewerHasOne:
-            mine?.status === 'waitlisted' && !!mine.offerExpiresAt && mine.offerExpiresAt > now,
+          viewerHasOne: holdsOffer(mine),
         },
       });
     });

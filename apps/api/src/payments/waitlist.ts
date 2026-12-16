@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { holdsOffer, OFFER_HELD_WHERE } from '../events/event-view.js';
 import type { Participation } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { PaymentEngine } from './engine.js';
@@ -28,21 +29,20 @@ export class Waitlist {
     engine.onSpotOpened((tx, eventId) => this.spotOpened(tx, eventId));
   }
 
-  /** Offers still open, which hold a spot each. */
+  /** Offers not yet ended, which hold a spot each (OFFER_HELD_WHERE, as the event card counts). */
   openOffers(tx: Tx, eventId: string, exceptParticipationId?: string) {
     return tx.participation.count({
       where: {
         eventId,
-        status: 'waitlisted',
-        offerExpiresAt: { gt: new Date() },
+        ...OFFER_HELD_WHERE,
         ...(exceptParticipationId && { id: { not: exceptParticipationId } }),
       },
     });
   }
 
-  /** True when this participation holds an offer that hasn't run out. */
+  /** True when this participation was offered a spot and the offer has not been ended (`holdsOffer`). */
   hasOffer(p: Pick<Participation, 'status' | 'offerExpiresAt'> | null) {
-    return !!p && p.status === 'waitlisted' && !!p.offerExpiresAt && p.offerExpiresAt > new Date();
+    return holdsOffer(p);
   }
 
   /** Joins the end of the waitlist, in the join transaction (event row locked). */
