@@ -26,6 +26,24 @@ function serviceFeeOf(payment: Pick<Payment, 'amountCents' | 'serviceFeeCents'>)
   return Math.min(payment.amountCents, payment.serviceFeeCents);
 }
 
+/**
+ * Whether someone can leave a confirmed event for free although their payment
+ * has not landed: it took nothing and none of it is on its way. Either it
+ * failed and the spot waits for another card, or it waits for a 3-D Secure step
+ * only they can finish. `pending` (no answer yet) and `held` (its capture is
+ * queued) are in flight, and leaving waits for them.
+ *
+ * A step finished at the very moment they leave is still safe: the charge finds
+ * no spot behind it and is refunded in full (`captureWithoutSpot`).
+ */
+function nothingOnItsWay(payment: Pick<Payment, 'status'> | null, paymentState: string | null) {
+  return (
+    (paymentState === 'hold_failed' &&
+      (!payment || ['failed', 'canceled'].includes(payment.status))) ||
+    (paymentState === 'hold_pending' && payment?.status === 'requires_action')
+  );
+}
+
 /** Refunds that have given, or will give, money back. */
 const GIVING_BACK = ['pending', 'succeeded', 'awaiting_refill'] as const;
 
@@ -174,7 +192,8 @@ export class Refunds {
     const latest = part.payments[0];
     if (
       part.event.status === 'confirmed' &&
-      (latest?.status !== 'captured' || part.paymentState !== 'captured')
+      (latest?.status !== 'captured' || part.paymentState !== 'captured') &&
+      !nothingOnItsWay(latest ?? null, part.paymentState)
     ) {
       // Confirmed, but the hold or charge hasn't landed yet: leaving is refused
       // until it has (`attendeeCancelled`), so the preview says the same rather
@@ -184,7 +203,8 @@ export class Refunds {
     }
     const payment = latest?.status === 'captured' ? latest : undefined;
     if (part.event.status === 'open' || !payment) {
-      // Before go/no-go: nothing was charged, and nothing will be.
+      // Before go/no-go, or a payment that took nothing (`leavesForFree`):
+      // nothing was charged, and nothing will be.
       return {
         paidCents: 0,
         refundCents: 0,
@@ -202,6 +222,12 @@ export class Refunds {
         startsAt: part.event.startsAt,
       }),
     };
+  }
+
+  /** In the leave transaction, on a confirmed event: see `nothingOnItsWay`. The preview says the same. */
+  async leavesForFree(tx: Tx, participationId: string): Promise<boolean> {
+    const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
+    return nothingOnItsWay(await this.engine.currentPayment(tx, part.id), part.paymentState);
   }
 
   private async newRefund(

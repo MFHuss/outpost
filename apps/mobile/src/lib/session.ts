@@ -7,11 +7,12 @@
 // the stored email when it runs out (dev only; the API refuses local tokens
 // outside APP_ENV=local).
 import * as AuthSession from 'expo-auth-session';
-import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { cognitoDiscovery } from './cognito';
 import { config } from './config';
 import { needsRefresh, secondsUntilExpiry } from './jwt';
+import { logWarning } from './log';
+import { deleteSecure, readSecure, writeSecure } from './secure-store';
 
 export interface Session {
   idToken: string;
@@ -67,13 +68,13 @@ export function hasSession(): boolean {
 export async function restoreSession(): Promise<void> {
   try {
     const [idToken, refreshToken, localEmail] = await Promise.all([
-      SecureStore.getItemAsync(KEYS.idToken),
-      SecureStore.getItemAsync(KEYS.refreshToken),
-      SecureStore.getItemAsync(KEYS.localEmail),
+      readSecure(KEYS.idToken),
+      readSecure(KEYS.refreshToken),
+      readSecure(KEYS.localEmail),
     ]);
     current = idToken ? { idToken, refreshToken, localEmail } : null;
   } catch (e) {
-    console.warn('Could not read the stored session', e);
+    logWarning('Could not read the stored session', e);
     current = null;
   }
   emit(current ? 'signedIn' : 'signedOut');
@@ -82,13 +83,13 @@ export async function restoreSession(): Promise<void> {
 export async function saveSession(session: Session): Promise<void> {
   current = session;
   await Promise.all([
-    SecureStore.setItemAsync(KEYS.idToken, session.idToken),
+    writeSecure(KEYS.idToken, session.idToken),
     session.refreshToken
-      ? SecureStore.setItemAsync(KEYS.refreshToken, session.refreshToken)
-      : SecureStore.deleteItemAsync(KEYS.refreshToken),
+      ? writeSecure(KEYS.refreshToken, session.refreshToken)
+      : deleteSecure(KEYS.refreshToken),
     session.localEmail
-      ? SecureStore.setItemAsync(KEYS.localEmail, session.localEmail)
-      : SecureStore.deleteItemAsync(KEYS.localEmail),
+      ? writeSecure(KEYS.localEmail, session.localEmail)
+      : deleteSecure(KEYS.localEmail),
   ]);
   emit('signedIn');
 }
@@ -100,10 +101,10 @@ export async function clearSession(): Promise<void> {
     try {
       l();
     } catch (e) {
-      console.warn('A session-cleared listener failed', e);
+      logWarning('A session-cleared listener failed', e);
     }
   });
-  await Promise.all(Object.values(KEYS).map((k) => SecureStore.deleteItemAsync(k))).catch(() => {});
+  await Promise.all(Object.values(KEYS).map((k) => deleteSecure(k))).catch(() => {});
   emit('signedOut');
 }
 
@@ -146,7 +147,7 @@ async function refresh(session: Session): Promise<string | undefined> {
       return tokens.idToken;
     }
   } catch (e) {
-    console.warn('Token refresh failed', e);
+    logWarning('Token refresh failed', e);
     // Offline or a blip: keep using the old token while it still works.
     if (secondsUntilExpiry(session.idToken) > 0) return session.idToken;
     await clearSession();

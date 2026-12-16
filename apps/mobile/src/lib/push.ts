@@ -2,16 +2,19 @@
 // project ID, which needs an Expo account; until one exists, registration is
 // skipped and the reason logged. Email covers every message meanwhile (ADR 0010).
 import * as Notifications from 'expo-notifications';
-import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { registerPushToken, unregisterPushToken } from './api';
 import { config } from './config';
+import { logWarning } from './log';
 import { tokenRemoved, unregisterWithRetry, type PushTokenResult } from './push-unregister';
+import { deleteSecure, readSecure, writeSecure } from './secure-store';
 import { t } from '@outpost/i18n';
 
 export type PermissionState = 'granted' | 'denied' | 'undetermined';
 export type PushSetup =
-  { status: 'registered' } | { status: 'denied' } | { status: 'skipped'; reason: string };
+  | { status: 'registered' }
+  | { status: 'denied' }
+  | { status: 'skipped'; reason: string; error?: unknown };
 
 const TOKEN_KEY = 'outpost.pushToken';
 
@@ -55,14 +58,14 @@ async function register(): Promise<PushSetup> {
     token = (await Notifications.getExpoPushTokenAsync({ projectId: config.easProjectId })).data;
   } catch (e) {
     // Expo Go on Android has no remote push since SDK 53; simulators may have none either.
-    return { status: 'skipped', reason: `Could not get a push token: ${String(e)}` };
+    return { status: 'skipped', reason: 'Could not get a push token.', error: e };
   }
   const result = await registerPushToken(token, Platform.OS);
   if (result === 'unavailable') {
     return { status: 'skipped', reason: 'The API has no /v1/me/push-tokens endpoint yet.' };
   }
   if (result === 'failed') return { status: 'skipped', reason: 'The API refused the push token.' };
-  await SecureStore.setItemAsync(TOKEN_KEY, token);
+  await writeSecure(TOKEN_KEY, token);
   return { status: 'registered' };
 }
 
@@ -89,13 +92,13 @@ export async function registerIfPermitted(): Promise<void> {
  * nothing to a non-active user, which covers the API side.
  */
 export async function unregisterThisDevice(): Promise<PushTokenResult> {
-  const token = await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
+  const token = await readSecure(TOKEN_KEY).catch(() => null);
   if (!token) return 'ok';
   const result = await unregisterWithRetry(() => unregisterPushToken(token), {
     attempts: 3,
     delayMs: 500,
   });
-  if (tokenRemoved(result)) await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
+  if (tokenRemoved(result)) await deleteSecure(TOKEN_KEY).catch(() => {});
   return result;
 }
 
@@ -109,11 +112,12 @@ export async function stopDeviceSide(): Promise<void> {
   try {
     await Notifications.unregisterForNotificationsAsync();
   } catch (e) {
-    console.warn('Could not stop push on this device', e);
+    logWarning('Could not stop push on this device', e);
   }
 }
 
 function logged(result: PushSetup): PushSetup {
-  if (result.status === 'skipped') console.warn(`Push registration skipped. ${result.reason}`);
+  if (result.status === 'skipped')
+    logWarning(`Push registration skipped. ${result.reason}`, result.error);
   return result;
 }

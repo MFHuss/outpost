@@ -147,26 +147,36 @@ export class MediaModeration {
       versionId: upload.versionId,
     });
     if (verdict.approved) await this.storage.putPublic(media.id, media.mime, clean);
-    await this.storage.discardUpload(media.id);
-    await this.prisma.media.update({
-      where: { id: media.id },
+    // The verdict is recorded before the upload goes (B095): a retry after a
+    // failure in between finds the row decided, not a missing upload to reject.
+    const { count } = await this.prisma.media.updateMany({
+      where: { id: media.id, moderationStatus: 'pending' },
       data: {
         moderationStatus: verdict.approved ? 'approved' : 'rejected',
         byteSize: verdict.approved ? clean.length : media.byteSize,
         moderationLabels: verdict.labels as unknown as Prisma.InputJsonValue,
       },
     });
+    if (count === 0 && verdict.approved) {
+      // Someone else decided first, or the row went. Keep the public copy only if
+      // the row says it is approved; otherwise nothing would ever delete it.
+      const now = await this.prisma.media.findUnique({ where: { id: media.id } });
+      if (now?.moderationStatus !== 'approved') {
+        await this.storage.deletePublic(media.id, media.mime);
+      }
+    }
+    await this.storage.discardUpload(media.id);
   }
 
   private async reject(mediaId: string, reason: string): Promise<void> {
     this.logger.info({ mediaId, reason }, 'Upload rejected before moderation');
-    await this.storage.discardUpload(mediaId);
-    await this.prisma.media.update({
-      where: { id: mediaId },
+    await this.prisma.media.updateMany({
+      where: { id: mediaId, moderationStatus: 'pending' },
       data: {
         moderationStatus: 'rejected',
         moderationLabels: [{ name: reason, confidence: 100 }] as Prisma.InputJsonValue,
       },
     });
+    await this.storage.discardUpload(mediaId);
   }
 }
