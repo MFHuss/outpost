@@ -124,7 +124,8 @@ export function appPath(path: string): string | null {
   if (/^\/e\/[^/]+\/manage$/.test(pathname)) return withQuery(pathname);
   if (/^\/(e|u)\/[^/]+$/.test(pathname)) return withQuery(pathname);
   if (/^\/c(\/[^/]+(\/members)?)?$/.test(pathname)) return withQuery(pathname);
-  if (['/people', '/crews', '/settings', '/notifications', '/open-to-plans'].includes(pathname)) {
+  const same = ['/plans', '/people', '/crews', '/settings', '/notifications', '/open-to-plans'];
+  if (same.includes(pathname)) {
     return withQuery(pathname);
   }
   return null;

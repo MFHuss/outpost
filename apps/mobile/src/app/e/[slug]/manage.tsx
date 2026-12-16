@@ -142,7 +142,11 @@ export default function Manage() {
           {live && (
             <Card>
               <TearOffProvider>
-                <SpotsBar spots={detail.spots} mode={paidSpotsMode(detail)} />
+                <SpotsBar
+                  spots={detail.spots}
+                  mode={paidSpotsMode(detail)}
+                  waitlist={!!detail.price}
+                />
               </TearOffProvider>
               {status && <Text variant="small">{say(status)}</Text>}
               <Button

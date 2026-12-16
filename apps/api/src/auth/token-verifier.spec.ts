@@ -1,5 +1,12 @@
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from 'jose';
-import { CognitoTokenVerifier } from './token-verifier.js';
+import {
+  FetchError,
+  JwksValidationError,
+  JwtInvalidSignatureError,
+  KidNotFoundInJwksError,
+  WaitPeriodNotYetEndedJwkError,
+} from 'aws-jwt-verify/error';
+import { CognitoTokenVerifier, VerifierUnavailableError } from './token-verifier.js';
 
 // API-9 (security review 2026-12): the API keeps Cognito ID tokens as bearer
 // tokens (ADR 0016). These tests pin what makes that safe: only ID tokens, only
@@ -71,5 +78,30 @@ describe('CognitoTokenVerifier', () => {
     await expect(
       verifier.verify(await sign({ ...idClaims, email_verified: false })),
     ).rejects.toThrow();
+  });
+
+  it('says the keys were unavailable only when fetching them failed (D014)', async () => {
+    const outage = new CognitoTokenVerifier(POOL, CLIENT);
+    const inner = (outage as unknown as { verifier: { verify: (t: string) => Promise<never> } })
+      .verifier;
+    const failWith = (error: Error) => {
+      inner.verify = () => Promise.reject(error);
+      return outage.verify('token');
+    };
+    await expect(failWith(new FetchError(ISSUER, 'Response time-out'))).rejects.toBeInstanceOf(
+      VerifierUnavailableError,
+    );
+    await expect(failWith(new JwksValidationError('not a key set'))).rejects.toBeInstanceOf(
+      VerifierUnavailableError,
+    );
+    // An unknown key id, or the wait before fetching again, comes from the token:
+    // still a refusal.
+    for (const error of [
+      new KidNotFoundInJwksError('no such kid'),
+      new WaitPeriodNotYetEndedJwkError('wait'),
+      new JwtInvalidSignatureError('bad signature'),
+    ]) {
+      await expect(failWith(error)).rejects.toBe(error);
+    }
   });
 });

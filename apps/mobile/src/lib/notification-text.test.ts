@@ -114,6 +114,11 @@ describe('push paths from the worker', () => {
     expect(pathFromPushData({ path: '/you/settings' })).toBe('/settings');
     expect(pathFromPushData({ path: '/you/people' })).toBe('/people');
     expect(pathFromPushData({ path: '/e/pottery-night/manage' })).toBe('/e/pottery-night/manage');
+    // Payment and cancellation pushes for a page the person can't open send /plans.
+    expect(pathFromPushData({ path: '/plans' })).toBe('/plans');
+    expect(pathFromPushData({ path: '/plans?tab=past' })).toBe('/plans?tab=past');
+    // Web-only pages open nothing rather than a "not found" screen.
+    expect(pathFromPushData({ path: '/you/settings/your-data' })).toBeNull();
     expect(pathFromPushData({ path: '/help/guidelines' })).toBeNull();
     expect(pathFromPushData({ path: '/admin' })).toBeNull();
   });
