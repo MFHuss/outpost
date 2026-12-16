@@ -249,6 +249,32 @@ export class FakePaymentProvider implements PaymentProvider {
     this.pi(paymentIntentId).status = status;
   }
 
+  /** The bank turns down a refund that had succeeded: the money is back on the balance. */
+  returnRefund(refundId: string) {
+    const r = this.s.refunds.get(refundId);
+    if (!r) throw new ProviderError('No such refund', 'resource_missing');
+    const pi = this.pi(r.paymentIntentId);
+    r.status = 'failed';
+    pi.amountRefunded -= r.amountCents;
+    this.s.balance.push({
+      id: this.id('txn'),
+      type: 'refund_failure',
+      amountCents: r.amountCents,
+      feeCents: 0,
+      currency: pi.currency,
+      sourceId: r.id,
+      createdAt: new Date(),
+    });
+    this.emit('refund.failed', {
+      id: r.id,
+      object: 'refund',
+      amount: r.amountCents,
+      payment_intent: pi.id,
+      status: 'failed',
+      failure_reason: 'expired_or_canceled_card',
+    });
+  }
+
   /** Lets a hold lapse, as Stripe does after capture_before. */
   expireHold(paymentIntentId: string) {
     const pi = this.pi(paymentIntentId);

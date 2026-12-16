@@ -42,3 +42,8 @@ output "target_group_arn_suffix" {
   description = "API target group ARN suffix, the TargetGroup dimension of its CloudWatch metrics."
   value       = aws_lb_target_group.api.arn_suffix
 }
+
+output "health_check_path" {
+  description = "Path the target group checks (ADR 0055: liveness, no database)."
+  value       = one(aws_lb_target_group.api.health_check).path
+}
