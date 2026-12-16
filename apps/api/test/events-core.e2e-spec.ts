@@ -333,6 +333,94 @@ describe('Events core (e2e)', () => {
       .expect(200);
   });
 
+  it('lets someone who asked join once the host makes the event open', async () => {
+    const host = await person('Kai');
+    const sam = await person('Sam');
+    const e = await published(host.auth, { visibility: 'approval' });
+    const join = () =>
+      request(server()).post(`/v1/events/${e.id}/participation`).set(sam.auth).send({});
+    expect((await join().expect(200)).body.status).toBe('requested');
+    expect((await join().expect(200)).body.status).toBe('requested');
+
+    await request(server())
+      .patch(`/v1/events/${e.id}`)
+      .set(host.auth)
+      .send({ visibility: 'open' })
+      .expect(200);
+    expect((await join().expect(200)).body.status).toBe('going');
+    expect((await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).committedCount).toBe(1);
+
+    // A request made while it needed approval is not an invite to an invite-only event.
+    const lee = await person('Lee');
+    const other = await published(host.auth, { visibility: 'approval' });
+    await request(server())
+      .post(`/v1/events/${other.id}/participation`)
+      .set(lee.auth)
+      .send({})
+      .expect(200);
+    await request(server())
+      .patch(`/v1/events/${other.id}`)
+      .set(host.auth)
+      .send({ visibility: 'invite_link' })
+      .expect(200);
+    await request(server())
+      .post(`/v1/events/${other.id}/participation`)
+      .set(lee.auth)
+      .send({})
+      .expect(403);
+  });
+
+  it('applies quiet rules to people who come back, and to tags added after they joined', async () => {
+    const host = await person('Imam');
+    const amina = await person('Amina');
+    const ali = await person('Ali');
+    const e = await published(host.auth, { tagIds: [tagIds.muslim] });
+    const join = (p: Person) =>
+      request(server()).post(`/v1/events/${e.id}/participation`).set(p.auth).send({}).expect(200);
+    const visibility = async (p: Person) =>
+      (
+        await prisma.participation.findUniqueOrThrow({
+          where: { eventId_userId: { eventId: e.id, userId: p.id } },
+        })
+      ).attendanceVisibility;
+
+    await join(amina);
+    expect(await visibility(amina)).toBe('friends');
+    await request(server()).delete(`/v1/events/${e.id}/participation`).set(amina.auth).expect(200);
+    await request(server())
+      .patch('/v1/me/privacy')
+      .set(amina.auth)
+      .send({ quietByTagCategory: { faith: true } })
+      .expect(200);
+    await join(amina);
+    expect(await visibility(amina)).toBe('quiet');
+
+    // A tag in a quiet category added by an edit makes existing attendees quiet.
+    const games = await published(host.auth);
+    await request(server())
+      .post(`/v1/events/${games.id}/participation`)
+      .set(ali.auth)
+      .send({})
+      .expect(200);
+    await request(server())
+      .patch('/v1/me/privacy')
+      .set(ali.auth)
+      .send({ quietByTagCategory: { faith: true } })
+      .expect(200);
+    await request(server())
+      .patch(`/v1/events/${games.id}`)
+      .set(host.auth)
+      .send({ tagIds: [tagIds['board-games'], tagIds.muslim] })
+      .expect(200);
+    expect(
+      (
+        await prisma.participation.findUniqueOrThrow({
+          where: { eventId_userId: { eventId: games.id, userId: ali.id } },
+        })
+      ).attendanceVisibility,
+    ).toBe('quiet');
+  });
+
   // -------------------------------------------------------------------------
   // Hidden venues in near-me search
   // -------------------------------------------------------------------------

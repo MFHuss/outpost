@@ -66,6 +66,23 @@ export function openInviteWhere(eventId: string, userId: string) {
   } satisfies Prisma.EventInviteWhereInput;
 }
 
+const VISIBILITY_ORDER = ['quiet', 'friends', 'public'] as const;
+type AttendanceVisibility = (typeof VISIBILITY_ORDER)[number];
+
+/**
+ * The attendance visibility for someone coming back to an event: the stricter of
+ * what their old row says and what their settings give now. A per-event "go
+ * quietly" survives leaving and rejoining, and a new "always go quietly" rule for
+ * the event's tags applies to the new spot.
+ */
+export function stricterVisibility(
+  stored: AttendanceVisibility | null | undefined,
+  computed: AttendanceVisibility,
+): AttendanceVisibility {
+  if (!stored) return computed;
+  return VISIBILITY_ORDER.indexOf(stored) < VISIBILITY_ORDER.indexOf(computed) ? stored : computed;
+}
+
 /** The place is shown when it's public, to the hosts, and to people who are in. */
 export function canSeeLocation(event: { locationReveal: string }, viewer: ViewerDto): boolean {
   return (

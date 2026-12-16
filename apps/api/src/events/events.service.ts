@@ -342,6 +342,7 @@ export class EventsService {
 
       if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
       else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
+      if (input.tagIds?.length) await this.applyQuietCategories(tx, id, input.tagIds);
 
       if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
       if (event.status === 'draft') return;
@@ -372,6 +373,29 @@ export class EventsService {
     const prev = chatLinkBefore as { value: string | null } | null;
     if (prev) this.auditChatLink(user.id, id, prev.value, input.chatLink ?? null);
     return this.detailById(id, user);
+  }
+
+  /**
+   * A tag added after people joined applies their "always go quietly to events
+   * focused on ..." settings too, as it would have when they joined (B059). Only
+   * ever makes people quieter; nobody is made more visible by an edit.
+   */
+  private async applyQuietCategories(tx: Tx, eventId: string, tagIds: string[]) {
+    const categories = await tx.tag.findMany({
+      where: { id: { in: tagIds } },
+      select: { category: true },
+      distinct: ['category'],
+    });
+    for (const { category } of categories) {
+      await tx.participation.updateMany({
+        where: {
+          eventId,
+          attendanceVisibility: { not: 'quiet' },
+          user: { settings: { is: { quietByTagCategory: { path: [category], equals: true } } } },
+        },
+        data: { attendanceVisibility: 'quiet' },
+      });
+    }
   }
 
   /** Screen 5.6: draft to open. Free events have no go/no-go, so they stay open until they end. */
