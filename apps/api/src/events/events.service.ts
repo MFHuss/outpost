@@ -382,6 +382,10 @@ export class EventsService {
       if (event.startsAt.getTime() < Date.now() + MIN_LEAD_MS) {
         throw new BadRequestException({ code: 'starts_too_soon' });
       }
+      // The host may have been removed or made a member since the draft was saved.
+      if (event.communityId && !(await hostsCommunity(tx, event.communityId, event.hostUserId))) {
+        throw new ForbiddenException({ code: 'not_community_host' });
+      }
       await this.paid.assertPublishable(tx, event);
       await tx.event.update({ where: { id }, data: { status: 'open', publishedAt: new Date() } });
       await this.jobs.scheduleEventJobs(tx, event);

@@ -272,6 +272,27 @@ describe('Events core (e2e)', () => {
     expect(personal.every((d) => d.communityId === null)).toBe(true);
   });
 
+  it('refuses to publish a community draft once the host no longer hosts the community', async () => {
+    const owner = await person('Rae');
+    const c = await community(owner.auth, `Bridgeland Games ${randomUUID().slice(0, 6)}`);
+    const d = await draft(owner.auth, { communityId: c.id });
+    await prisma.communityMember.update({
+      where: { communityId_userId: { communityId: c.id, userId: owner.id } },
+      data: { role: 'member' },
+    });
+    const { body } = await request(server())
+      .post(`/v1/events/${d.id}/publish`)
+      .set(owner.auth)
+      .expect(403);
+    expect(body.code).toBe('not_community_host');
+    expect((await prisma.event.findUniqueOrThrow({ where: { id: d.id } })).status).toBe('draft');
+    expect(
+      await prisma.outboxMessage.count({
+        where: { messageType: 'notifications.community_event', aggregateId: d.id },
+      }),
+    ).toBe(0);
+  });
+
   // -------------------------------------------------------------------------
   // Hidden venues in near-me search
   // -------------------------------------------------------------------------
