@@ -1,6 +1,13 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
+import {
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type TransitionStartFunction,
+} from 'react';
 import { Form, TextArea, TextField, Label, FieldError } from 'react-aria-components';
 import { CalendarPlus, CheckCircle } from '@phosphor-icons/react';
 import { t, tDynamic } from '@outpost/i18n';
@@ -25,18 +32,17 @@ function LeaveButton({
   eventId,
   slug,
   label,
-  onStart,
-  onFailed,
+  pending,
+  start,
 }: {
   eventId: string;
   slug: string;
   label: string;
-  /** The panel moves focus once the status changes because of this. */
-  onStart: () => void;
-  onFailed: () => void;
+  /** The panel's transition, so it knows when the leave it moves focus for is done. */
+  pending: boolean;
+  start: TransitionStartFunction;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
   const { trigger, panel } = useSwapFocus(confirming);
   if (!confirming) {
@@ -67,12 +73,8 @@ function LeaveButton({
           isDisabled={pending}
           onPress={() =>
             start(async () => {
-              onStart();
               const res = await leaveEvent({ eventId, slug });
-              if (res.error) {
-                onFailed();
-                setError(res.error);
-              }
+              if (res.error) setError(res.error);
             })
           }
         >
@@ -112,14 +114,13 @@ export function JoinPanel(props: JoinPanelProps) {
   const focusTarget = (el: HTMLElement | null) => {
     target.current = el;
   };
+  const [leavePending, startLeave] = useTransition();
+  const busy = pending || leavePending;
   const acted = useRef(false);
   const shown = useRef(props.status);
   useEffect(() => {
-    if (pending) acted.current = true;
-  }, [pending]);
-  useEffect(() => {
-    if (state.error) acted.current = false;
-  }, [state]);
+    if (busy) acted.current = true;
+  }, [busy]);
   useEffect(() => {
     if (shown.current !== props.status && acted.current) {
       acted.current = false;
@@ -127,14 +128,13 @@ export function JoinPanel(props: JoinPanelProps) {
     }
     shown.current = props.status;
   }, [props.status]);
-  const leaving = {
-    onStart: () => {
-      acted.current = true;
-    },
-    onFailed: () => {
-      acted.current = false;
-    },
-  };
+  // Once the join or leave has finished, whatever it did or didn't change, stop
+  // waiting. Declared after the effect above: when the new status arrives in the
+  // same commit as the end of the action, that effect runs first.
+  useEffect(() => {
+    if (!busy) acted.current = false;
+  }, [busy]);
+  const leaving = { pending: leavePending, start: startLeave };
 
   if (props.status === 'going') {
     return (
