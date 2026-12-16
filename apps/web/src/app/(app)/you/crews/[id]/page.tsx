@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { LinkButton } from '@/components/link-button';
 import { currentMe, serverApi } from '@/lib/api';
+import { listOrThrow } from '@/lib/found-or-throw';
 import { CrewEditor } from './crew-editor';
 import { PageTitle } from '@/components/board';
 
@@ -18,7 +19,8 @@ export default async function CrewPage({ params }: { params: Promise<{ id: strin
     api.GET('/v1/me/crews'),
     api.GET('/v1/me/people'),
   ]);
-  const crew = crews?.find((c) => c.id === id);
+  const crew = listOrThrow(crews, 'your crews').find((c) => c.id === id);
+  const friends = listOrThrow(people, 'your people').friends;
 
   if (!crew) {
     return (
@@ -43,7 +45,7 @@ export default async function CrewPage({ params }: { params: Promise<{ id: strin
         <PageTitle>{crew.name}</PageTitle>
         <p className="text-text-muted">{t('crews.members', { count: crew.members.length })}</p>
       </div>
-      <CrewEditor crew={crew} friends={people?.friends ?? []} />
+      <CrewEditor crew={crew} friends={friends} />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { EmptyNote, PageTitle, Paper } from '@/components/board';
 import { currentMe, serverApi } from '@/lib/api';
+import { listOrThrow } from '@/lib/found-or-throw';
 import { cardProvider } from '@/lib/payments';
 import { PaymentMethods } from './payment-methods';
 
@@ -22,7 +23,7 @@ export default async function PaymentMethodsPage() {
       {provider ? (
         <Paper className="flex flex-col gap-4 p-5">
           <p className="text-sm text-text-muted">{t('pay.methodsHelp')}</p>
-          <PaymentMethods cards={cards ?? []} provider={provider} />
+          <PaymentMethods cards={listOrThrow(cards, 'your cards')} provider={provider} />
         </Paper>
       ) : (
         <EmptyNote>{t('pay.paymentsOff')}</EmptyNote>

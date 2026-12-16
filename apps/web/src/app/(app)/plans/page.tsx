@@ -3,6 +3,7 @@ import { t } from '@outpost/i18n';
 import { EventBoard } from '@/components/event-summary-card';
 import { LinkButton } from '@/components/link-button';
 import { serverApi } from '@/lib/api';
+import { listOrThrow } from '@/lib/found-or-throw';
 import { PageTitle } from '@/components/board';
 
 export const metadata = { title: t('plans.title') };
@@ -20,7 +21,7 @@ export default async function PlansPage({
   const tab: Tab = TABS.find((x) => x === raw) ?? 'going';
   const api = await serverApi();
   const { data } = await api.GET('/v1/me/plans', { params: { query: { tab } } });
-  const events = data ?? [];
+  const events = listOrThrow(data, 'your plans');
   const empty =
     tab === 'going'
       ? t('plans.empty')

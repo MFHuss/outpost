@@ -4,6 +4,7 @@ import { CaretRight } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
 import { AvatarStack } from '@/components/person-chip';
 import { currentMe, serverApi } from '@/lib/api';
+import { listOrThrow } from '@/lib/found-or-throw';
 import { CreateCrewForm } from './create-crew-form';
 import { PageTitle, SectionHeading } from '@/components/board';
 
@@ -15,7 +16,7 @@ export default async function CrewsPage() {
   if (!me) redirect('/onboarding');
   const api = await serverApi();
   const { data } = await api.GET('/v1/me/crews');
-  const crews = data ?? [];
+  const crews = listOrThrow(data, 'your crews');
 
   return (
     <div className="flex flex-col gap-6">

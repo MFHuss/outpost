@@ -196,6 +196,8 @@
   },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
+    "pageFailed": "We couldn't load this page. That's a problem on our side, not with the link.",
+    "tryAgain": "Try again",
     "form": {
       "checkFields": "Some details need a fix before this can be saved. Each one says what to change."
     },
@@ -1138,6 +1140,7 @@
     "prefSocial": "When someone saves me or we become friends",
     "prefCommunityEvents": "When a community I follow posts an event (phone only)",
     "prefAfterEvent": "After an event, to save people I met (phone only)",
+    "prefsLoadFailed": "We couldn't load your email choices. Nothing has changed. Reload the page to see them.",
     "people": "Your people",
     "crews": "Crews",
     "communities": "Your communities",
