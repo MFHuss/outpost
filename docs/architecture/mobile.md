@@ -1,6 +1,6 @@
 # Mobile app (Expo)
 
-*Last updated 2026-12-06. Status: **written and bundling locally, never run on a simulator or phone**. Nothing here has been built with EAS, because the Expo, Apple and Google accounts don't exist yet.*
+*Last updated 2026-12-16. Status: **written and bundling locally, never run on a simulator or phone**. Nothing here has been built with EAS, because the Expo, Apple and Google accounts don't exist yet.*
 
 The iOS and Android app lives in `apps/mobile` (package `@outpost/mobile`). It follows [ADR 0002](../adr/0002-client-stack.md) (Expo with Expo Router, UI written per platform), [ADR 0009](../adr/0009-ui-foundation.md) (unstyled primitives, shared tokens, Phosphor icons) and [ADR 0016](../adr/0016-web-session-handling.md) (Cognito managed login; on mobile the tokens live in the platform keystore). [ADR 0010](../adr/0010-web-first-through-m3.md) puts the M2 screens on mobile in M3b; this is that catch-up, written early because it needs no accounts.
 
@@ -143,7 +143,7 @@ Registration is skipped, with the reason logged, when:
 - there's no EAS project ID (`EAS_PROJECT_ID`), so there is no Expo push token. **This is the state today;**
 - the app runs in Expo Go on Android (no remote push since SDK 53, UNVERIFIED for SDK 57).
 
-Tapping a push opens the path in its data: `{ "path": "/e/<slug>" }` or `{ "eventSlug": "<slug>" }`. Anything else is ignored, and only in-app paths are accepted. The worker sends pushes through the Expo push service (`EXPO_ACCESS_TOKEN`, optional) when a person has a token and the notification kind is switched on, and email covers every kind except new community events ([ADR 0010](../adr/0010-web-first-through-m3.md)). Paths in a push are the web's (`/u/sam`, `/c/run-club/members`); `appPath()` in `src/lib/notification-text.ts` maps the few that differ (`/you/settings`, `/you/people`, `/e/<slug>/manage`) and drops web-only pages. The inbox opens a screen for every kind except the account warning; a join request opens the event, because the manage screen is web only.
+Tapping a push opens the path in its data: `{ "path": "/e/<slug>" }` or `{ "eventSlug": "<slug>" }`. Anything else is ignored, and only in-app paths are accepted. The worker sends pushes through the Expo push service (`EXPO_ACCESS_TOKEN`, optional) when a person has a token and the notification kind is switched on, and email covers every kind except new community events ([ADR 0010](../adr/0010-web-first-through-m3.md)). Paths in a push are the web's (`/u/sam`, `/c/run-club/members`); `appPath()` in `src/lib/notification-text.ts` maps the few that differ (`/you/settings`, `/you/people`, `/you/crews`) and drops web-only pages. The inbox opens a screen for every kind except the account warning; a join request opens the event, because requests are answered on the web (the app's manage screen counts them and links there).
 
 ## Deep links
 

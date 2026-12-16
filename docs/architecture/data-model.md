@@ -1,6 +1,6 @@
 # Data model
 
-*Last updated 2026-09-30. Status: **partly built** (see "Built so far" at the end). Brings together the entities from [vision.md](../product/vision.md), [social-model.md](../product/social-model.md), [identity-communities.md](../product/identity-communities.md), [payments.md](payments.md), [vendor-integrations.md](vendor-integrations.md) and ADRs 0005–0008. It replaces the v1 schema in `private/reference/original/`.*
+*Last updated 2026-12-16. Status: **mostly built** (see "Built so far" at the end). Brings together the entities from [vision.md](../product/vision.md), [social-model.md](../product/social-model.md), [identity-communities.md](../product/identity-communities.md), [payments.md](payments.md), [vendor-integrations.md](vendor-integrations.md) and ADRs 0005–0008. It replaces the v1 schema in `private/reference/original/`.*
 
 ## Conventions
 
@@ -398,10 +398,9 @@ This is the single source for both state machines; [payments.md](payments.md) re
 
 ## Built so far
 
-*As of 2026-09-30.* The Prisma schema in `apps/api/prisma/schema.prisma` is the working copy. Differences from the design above:
+*As of 2026-12-16.* The Prisma schema in `apps/api/prisma/schema.prisma` is the working copy. Differences from the design above:
 
-- **identity, profiles, taxonomy, events, participation, notifications and platform** exist. Communities, social, recaps, payments, vendors and moderation don't yet.
-- **Events have no payment columns** (price, fee, all-in price, refund policy, go/no-go). They arrive in M3, after the tax question.
+- **identity, profiles, taxonomy, events, participation, social, communities, payments, notifications, moderation and platform** exist. **recaps** and **vendors** don't yet, and neither do `eligibility_attestations` ("only for" eligibility waits on legal review, [ADR 0008](../adr/0008-identity-tags-and-sensitive-data.md)) and `identity_verifications` (M5). Tax columns wait on the accountant ([ADR 0030](../adr/0030-paid-participation-model.md)).
 - **Private places** (2026-12-06, [ADR 0023](../adr/0023-private-places.md)): `events.venue_id` is nullable, and `event_private_places` (`event_id`, `address_enc` 🔒, `area_name`, `area_lat`, `area_lng` rounded to 2 decimals) holds a host's own address. This replaces the `custom_location` / `custom_address` columns sketched above. A recurring event can't use one yet.
 - **`location_reveal`** is `public` or `after_approval` in the API; `after_confirm` needs paid events.
 - **`scheduled_jobs`** gained `attempts` and `last_error`. Job kinds so far: `reminder_24h`, `reminder_2h`, `event_complete` ([ADR 0017](../adr/0017-scheduled-jobs.md)).
@@ -414,5 +413,7 @@ This is the single source for both state machines; [payments.md](payments.md) re
   - `payments` has `event_id`, `attempt`, `failure_code`, `fee_cents` (Stripe's processing fee), `service_fee_cents` (Outpost's fee inside the amount, added 2026-12-12 for the rejoin rule), the charge id and `capture_before`; `refunds` records the fee part of each refund and has an `awaiting_refill` status; `transfers` has `reversed_cents` and is unique per event and part.
   - The ledger is enforced in the database: entries must balance per transaction (deferred trigger), rows are append-only (triggers plus revoked grants), and each money movement has one idempotency key ([ADR 0031](../adr/0031-payments-ledger.md)).
   - `identity_verifications` is not built (screen 9.5 is M5).
+  - **Transfers whose outcome is unknown** (2026-12-12, [ADR 0048](../adr/0048-transfer-outcome-unknown-and-sweeper.md)): `transfer_status` gained `sending` (a call may have been made) and `reversing` (a reversal of `reversal_cents` was asked for), and `transfers.reversal_cents` was added (`20261212100000_transfer_outcome_unknown`). `20261212120000_transfer_pending_rows_to_sending` moves rows left `pending` by the earlier code to `sending`, so they are asked about before anything else is done with them.
+- **After-event chat link** (2026-12-12, [ADR 0047](../adr/0047-links-first-messaging-integrations.md)): `events.chat_link` and `chat_link_set_by_user_id` (`20261212130000_event_chat_link`).
   - **No tax columns,** on purpose: the accountant hasn't answered. They will be added as nullable columns, with a `tax` ledger account, without rewriting anything.
 - **Chat links (2026-12-11, [ADR 0047](../adr/0047-links-first-messaging-integrations.md)).** Migration `20261212130000_event_chat_link` adds `events.chat_link` and `events.chat_link_set_by_user_id` (FK to users, `ON DELETE SET NULL`, indexed) and prints a count of community chat links on hosts outside the registry (a `NOTICE`; nothing is changed). The registry is `CHAT_LINK_TYPES` in `packages/validation/src/chat-links.ts`.

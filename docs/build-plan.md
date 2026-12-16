@@ -1,6 +1,6 @@
 # Build plan
 
-*Last updated 2026-12-06. Status: **M0, M1 and most of M2 written and running locally; nothing deployed yet** (see [Progress](#progress)).*
+*Last updated 2026-12-16. Status: **M0 to M4 and the M5 safety set written and running locally and in CI, the mobile app included; payments run only against a fake provider and stripe-mock; nothing deployed yet** (see [Progress](#progress)).*
 
 ## Before or alongside M0 (accounts that take time)
 
@@ -8,16 +8,16 @@
 - [ ] AWS Organization: `outpost-dev`, `outpost-staging`, `outpost-prod`; apply for AWS Activate credits (the self-serve tier is about US$1,000)
 - [ ] Apple Developer ($99/yr) and Google Play ($25); a company account needs a D-U-N-S number
 - [ ] Domain, plus a quick trademark search before the name is used publicly
-- [ ] **Public GitHub repo** ([ADR 0015](adr/0015-public-repository.md)): `.gitignore` keeps `private/` out (checked with `git check-ignore` on 2026-09-30); `LICENSE` (all rights reserved) and `SECURITY.md` written. Still to do: create the GitHub repository, make the first commit and push, turn on secret scanning, push protection and private vulnerability reporting (`SECURITY.md` points to it)
+- [ ] **Public GitHub repo** ([ADR 0015](adr/0015-public-repository.md)): `.gitignore` keeps `private/` out (checked with `git check-ignore` on 2026-09-30); `LICENSE` (all rights reserved) and `SECURITY.md` written. The repository exists on GitHub (created 2026-12-06) and is public. Still to do: turn on secret scanning, push protection and private vulnerability reporting, which `SECURITY.md` points to. All three were off when checked through the GitHub API on 2026-12-16; CI's gitleaks job is the only secret scan until then
 - [ ] Vercel **Pro** plan (Hobby does not allow commercial use)
 - [ ] Verify in the AWS console: SES, WAF and Rekognition in **ca-west-1** (Cognito and EventBridge Scheduler verified 2026-09-29)
 - [ ] Verify: Stripe Connect requirements in Canada and how long captured funds take to become available (needed before M3; hold windows verified 2026-09-29)
 
 ## Progress
 
-*As of 2026-12-11.* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
+*As of 2026-12-16 (main at `2108e32`, PR #55).* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
 
-**CI verified on GitHub Actions, 2026-12-06** (PR `ci-green`): every job in `ci.yml` and `terraform.yml` is green. That is the first time CI has run. The M4 migration `social_media_safety` applies cleanly to Postgres 17 + PostGIS, it holds the CHECK constraints (`person_saves_not_self`, `blocks_not_self`, `friendships_ordered`) and the partial index `community_members_active_user_idx`, `prisma migrate diff` reports no drift, and all 11 tests in `social.e2e-spec.ts` pass. The M4 Terraform changes pass `fmt`, `validate` (bootstrap, dev, staging, prod), `terraform test` and tflint. Still not run in CI: the arm64 image build (now main-only) and `plan (envs/dev)` (needs the AWS account).
+**CI verified on GitHub Actions, 2026-12-06** (PR `ci-green`): every job in `ci.yml` and `terraform.yml` is green. That is the first time CI has run. The M4 migration `social_media_safety` applies cleanly to Postgres 17 + PostGIS, it holds the CHECK constraints (`person_saves_not_self`, `blocks_not_self`, `friendships_ordered`) and the partial index `community_members_active_user_idx`, `prisma migrate diff` reports no drift, and all 11 tests in `social.e2e-spec.ts` pass. The M4 Terraform changes pass `fmt`, `validate` (bootstrap, dev, staging, prod), `terraform test` and tflint. The arm64 image build runs on `main` only and has passed there (checked on `2108e32`, 2026-12-16). Still not run: `plan (envs/dev)` (needs the AWS account).
 
 **M0 Foundations**
 - [x] Turborepo + pnpm monorepo; TypeScript 6 (7.0 is too new for typescript-eslint), ESLint 9 (10 is too new for the Next.js plugins), Prettier
@@ -32,14 +32,15 @@
 - [x] NestJS API: Cognito JWT verification, users created as `pending_onboarding` on first request, 18+ check with account removal ([ADR 0011](adr/0011-age-gate-in-the-api.md)), profile set-up, age waitlist, health check, OpenAPI document
 - [x] Prisma schema and first migration: `users`, `user_roles`, `profiles`, `age_waitlist`, `outbox_messages`, `audit_log` (append-only by trigger); `citext` and PostGIS enabled
 - [x] Worker: outbox relay (`FOR UPDATE SKIP LOCKED`, retry with an attempt limit) and SQS consumers; deletes the Cognito user after a failed age check
-- [x] Web: screens 1.1, 1.4 (with the under-18 branch) and 1.5, plus a Home stub that greets the person by name. Session handling per [ADR 0016](adr/0016-web-session-handling.md) (proposed).
+- [x] Web: screens 1.1, 1.4 (with the under-18 branch) and 1.5, plus a Home stub that greets the person by name. Session handling per [ADR 0016](adr/0016-web-session-handling.md).
 - [x] OpenTelemetry wiring (off unless an OTLP endpoint is set); structured JSON logs with tokens redacted
 - [x] Container image (`apps/api/Dockerfile`), tested locally for the API and for `prisma migrate deploy`
-- [x] Infra hardening, 2026-12-06 (PR `infra-hardening`): slim runtime image with the Prisma CLI only in a separate `migrate` target (CI, linux/arm64: 194 MB to 132 MB as Docker reports it, 653 MB to 415 MB of files; the migrate image is 376 MB); an `outpost_app` database role created by the migrate task, with RDS IAM authentication and a `db_auth` switch that stays `master` until the API mints IAM tokens (ADR 0022, Proposed); a `map-tiles` module (S3 + CloudFront for a Calgary PMTiles extract), publish script and runbook, wired to `NEXT_PUBLIC_MAP_STYLE_URL` (ADR 0024, Proposed). Nothing applied; offline `terraform test` covers the new wiring.
-- [ ] API signs in with RDS IAM tokens when `DB_AUTH=iam` (`@aws-sdk/rds-signer`), then `db_auth = "iam"`. Code done 2026-12-11 (`apps/api/src/prisma/database-connection.ts`, a fresh token per new connection, unit-tested with the signer mocked; the password-function path was also run against a local Postgres). Follow-up 2026-12-11: `SELECT 1` at start-up in IAM mode and a 5 second connection timeout in both modes. **UNVERIFIED against real RDS.** Left: set `db_auth = "iam"` on dev and check the sign-in as `outpost_app` once the account exists
+- [x] Infra hardening, 2026-12-06 (PR `infra-hardening`): slim runtime image with the Prisma CLI only in a separate `migrate` target (CI, linux/arm64: 194 MB to 132 MB as Docker reports it, 653 MB to 415 MB of files; the migrate image is 376 MB); an `outpost_app` database role created by the migrate task, with RDS IAM authentication and a `db_auth` switch that stays `master` until the API mints IAM tokens (ADR 0022, accepted 2026-12-11); a `map-tiles` module (S3 + CloudFront for a Calgary PMTiles extract), publish script and runbook, wired to `NEXT_PUBLIC_MAP_STYLE_URL` (ADR 0024, accepted 2026-12-11). Nothing applied; offline `terraform test` covers the new wiring.
+- [x] API and worker sign in with RDS IAM tokens when `DB_AUTH=iam` (`@aws-sdk/rds-signer`; PRs #43 and #46, merged 2026-12-11): `apps/api/src/prisma/database-connection.ts`, a fresh token per new connection, unit-tested with the signer mocked; the password-function path was also run against a local Postgres. `SELECT 1` at start-up in IAM mode and a 5 second connection timeout in both modes. **UNVERIFIED against real RDS**
+- [ ] Set `db_auth = "iam"` on dev (the example tfvars still say `master`) and check the sign-in as `outpost_app` once the account exists
 - [ ] Sentry (needs an account)
 - [ ] Screens 1.2 and 1.3 on Cognito managed login (needs the user pool)
-- [ ] Mobile shell: M1 lists web and mobile, but [ADR 0010](adr/0010-web-first-through-m3.md) puts mobile in M3b. Not started; see [open questions](open-questions.md).
+- [x] Mobile shell: M1 lists web and mobile, but [ADR 0010](adr/0010-web-first-through-m3.md) put mobile in M3b. The Expo app now exists (see M3b below); it has not been run on a phone or simulator.
 - [ ] Deployed to dev and signed up end to end on AWS
 
 **M2 Events core (web)**
@@ -51,13 +52,13 @@
 - [x] Explore (3.1 to 3.4): search, date filters, near me, interest clusters, "Find your people"
 - [x] Plans (8.1), notifications inbox (8.2), onboarding steps 1.6 and 1.7, edit profile (9.1), email settings (9.3)
 - [x] Emails with calendar files (You're in, requests, changes, cancellations, reminders) through SES, or written to files locally
-- [x] Reminders and completion through scheduled jobs ([ADR 0017](adr/0017-scheduled-jobs.md), proposed); 17 end-to-end tests
-- [x] Photos (ADR 0018, proposed): avatars (1.5, 9.1), event and community covers; direct upload to S3 (SeaweedFS locally), moderated by Rekognition in the worker before anyone sees them
+- [x] Reminders and completion through scheduled jobs ([ADR 0017](adr/0017-scheduled-jobs.md)); 17 end-to-end tests
+- [x] Photos (ADR 0018): avatars (1.5, 9.1), event and community covers; direct upload to S3 (SeaweedFS locally), moderated by Rekognition in the worker before anyone sees them
 - [x] Series edits (5.12): change the time, length, title, description, venue, spots and tags of all upcoming dates (the form offers all of them since 2026-12-06; the web app has no Playwright suite, so the form logic is covered by unit tests)
-- [x] Account deletion (9.8): purges personal data, anonymises history, cancels upcoming hosted events (ADR 0019, proposed)
+- [x] Account deletion (9.8): purges personal data, anonymises history, cancels upcoming hosted events (ADR 0019)
 - [x] Help and safety (9.9) and draft community guidelines; terms, privacy and refund policy still need a lawyer
 - [~] Map view (3.5): built with MapLibre, shown only when a map style URL is configured; otherwise Explore groups events by area
-- [x] Private places (2026-12-06, [ADR 0023](adr/0023-private-places.md), proposed): a host can use their own address instead of a venue. The street address is encrypted (ADR 0008); everyone sees only "Near <neighbourhood>" and a point rounded to about 1 km; hosts and people who are going see the address. Cancelling an event and deleting an account purge it. Web create and edit form and event page done; the mobile app doesn't offer it yet. End-to-end tests are written and run in CI only (no Docker on the dev PC)
+- [x] Private places (2026-12-06, [ADR 0023](adr/0023-private-places.md)): a host can use their own address instead of a venue. The street address is encrypted (ADR 0008); everyone sees only "Near <neighbourhood>" and a point rounded to about 1 km; hosts and people who are going see the address. Cancelling an event and deleting an account purge it. Web create and edit form and event page done; the mobile app doesn't offer it yet. End-to-end tests run in CI
 - [ ] Google Places search (needs an API key; the interface and client are written) and SES sending (needs a verified sender)
 
 **M3 Payments** (started 2026-12-11, Stripe test mode with no account yet; shipped as a series of PRs)
@@ -66,6 +67,11 @@
 - [x] Refunds per the refund policy (a refill from the waitlist gives the price back; the host cancelling refunds everything, the fee included), waitlist offers that hold the spot for 2 hours, nightly reconciliation against the provider's balance history ([ADR 0032](adr/0032-nightly-payments-reconciliation.md); `test/payments-refunds.e2e-spec.ts`)
 - [x] Connect onboarding and payouts, including the capped early payout ([ADR 0014](adr/0014-host-payout-timing.md), [ADR 0033](adr/0033-early-payout-implementation.md)): Express onboarding with `account.updated`, early and final transfers from the ledger, reversal when the host cancels, netting a debt against the next payout, `admin:trust-host` for founding hosts (`test/payments-payouts.e2e-spec.ts`)
 - [x] Web screens 4.2, 4.6 to 4.9, 5.4, 5.11, 9.4, 9.6, 11.3 ([ADR 0036](adr/0036-card-entry-on-the-web.md)): the event page's paid panel (commit sheet, 3-D Secure, fix your card, waitlist offer, cancel with the refund shown first, happening or not), the price section when creating, the money impact when a host cancels, saved cards and payouts in settings, and payment items in the inbox. Signed-out people see the all-in price and sign in, then land on the commit sheet (11.3). Not yet: Apple Pay and Google Pay, the optional "Get the app" step, and a click-through in a browser against Stripe test mode
+- [x] Web follow-ups (PR #48, merged 2026-12-12): event cards show the all-in price instead of "Free", `paid_out` counts as over on the event page (`apps/web/src/lib/event-status.ts`), `paymentMethodId` documented on `JoinEventDto`
+- [x] Rejoin pays the service fee once (PR #49, merged 2026-12-12; Fahad's rule of 2026-12-11, [payments.md](architecture/payments.md#leaving-and-rejoining)): `payments.service_fee_cents`, the kept fee refunded on a host cancel, `joinPriceCents` on `GET /v1/events/{id}/payment/me`; `test/payments-rejoin.e2e-spec.ts`
+- [x] Payout recovery (PR #51, merged 2026-12-12, [ADR 0048](adr/0048-transfer-outcome-unknown-and-sweeper.md), Proposed): `sending` and `reversing` transfer states for an answer that was lost, reversals capped at the open debt under the per-host lock, and an hourly sweeper (`apps/api/src/payments/transfer-sweeper.ts`); `test/payments-payouts.e2e-spec.ts`
+- [x] Paid screens follow-ups on web and mobile (PR #54, merged 2026-12-12): one shared wording in `@outpost/i18n` (`pay.*`), a confirmed event says the card is charged now, the waitlist button reads the event again first, a removed card is never picked
+- [ ] Alarms on the payments error lines (reconciliation mismatch and failure, refused payouts, reversals and refunds): PR #60, open as of 2026-12-16
 - [ ] **Done when** the paid-event flows 1, 2, 4 and 5 pass end to end in staging: needs the Stripe account and staging. Until then they pass end to end in CI on the fake provider
 
 **M3b Mobile**
@@ -79,18 +85,20 @@
 - [x] Saves and friendships, blocks, muted inviters, crews, "open to plans" (2.2, 7.1 to 7.4, 9.7, 10.2)
 - [x] **Mobile (2026-12-06, [ADR 0021](adr/0021-mobile-m4-screens-in-the-app.md)):** Home feed, people, crews, open to plans, profiles, communities (browse, follow, ask to join, members and requests, announcements, create), invites, after-event feedback and saving people, going quietly, privacy and blocked in Settings, and every inbox and push notification opening its screen. Community settings and cover photos, picking private interests and reports stay on the web. Type-checked, linted, unit-tested and bundled; **not yet run on a simulator or phone**
 - [x] Communities: create, follow (privately too), request to join, members, hosts, announcements, related communities (6.1 to 6.5, 3.6, 11.4)
-- [x] Home feed computed on read (2.1, [ADR 0020](adr/0020-home-feed-computed-on-read.md), proposed); popular this week and "for you" in Explore
+- [x] Home feed computed on read (2.1, [ADR 0020](adr/0020-home-feed-computed-on-read.md)); popular this week and "for you" in Explore
 - [x] Invites to events with a daily cap (4.10); going quietly per event and per category; after-event feedback and saving people you met (4.13, 7.2)
 - [x] Private identity interests with consent, encrypted per field (1.8, [ADR 0008](adr/0008-identity-tags-and-sensitive-data.md)); privacy settings (9.2)
 - [x] The M4 database migration and end-to-end tests run in CI (since 2026-12-06, see the note at the top of this section)
-
-- [x] Messaging integrations, phase 1 (2026-12-11, [ADR 0047](adr/0047-links-first-messaging-integrations.md), [spec](product/messaging-platform-integrations.md#phase-1-build-spec)): an after-event group chat link on events, shown only to people who attended once it ends; a link type registry (WhatsApp, Discord, Telegram, Signal) checking event and community chat links; Telegram share and "Share this week". Manual checks on real phones are still open (see the spec).
+- [x] Messaging integrations, phase 1 (PR #52, merged 2026-12-12, [ADR 0047](adr/0047-links-first-messaging-integrations.md), [spec](product/messaging-platform-integrations.md#phase-1-build-spec)): an after-event group chat link on events, shown only to people who attended once it ends; a link type registry (WhatsApp, Discord, Telegram, Signal) checking event and community chat links; Telegram share and "Share this week". Manual checks on real phones are still open (see the spec).
 
 **M5 Beta hardening (safety set)**
-- [x] Reports (10.1) with priority for hate and safety, admin console (11.6) with moderation actions, audited user lookup, tag requests; roles granted from the command line ([ADR 0019](adr/0019-reports-moderation-and-account-deletion.md), proposed)
+- [x] Reports (10.1) with priority for hate and safety, admin console (11.6) with moderation actions, audited user lookup, tag requests; roles granted from the command line ([ADR 0019](adr/0019-reports-moderation-and-account-deletion.md))
 - [x] Load test scripts (k6) with a manual `load-test` workflow ([load-tests/](../load-tests/README.md))
 - [x] Security review, 2026-12 ([review-2026-12.md](security/review-2026-12.md)); its tickets are tracked there
 - [x] SOC 2 readiness: controls, policies and evidence collection ([compliance/](compliance/README.md), ADRs 0040 to 0044)
+- [x] Mobile security review, 2026-12 (PR #40, [mobile-review-2026-12.md](security/mobile-review-2026-12.md)): no Critical or High findings; MOB-1 (query cache cleared on every session end) and MOB-4 (chat link scheme check) fixed; nothing run on a device
+- [x] API logging and readiness (PR #42, merged 2026-12-12; SOC-APP-08, 09, 12, 15): security events with a stable `event` field and explicit request log levels, personal data kept out of logs ([logging-events.md](compliance/logging-events.md)), `GET /health/ready` for the load balancer, and a route inventory test (`apps/api/src/route-inventory.spec.ts`)
+- [x] Mobile session end and lock screen (PRs #44 and #45, merged 2026-12-12; SOC-APP-21 and 24): a suspended screen with sign-out, push unregistered on every session end, generic push text for events with a sensitive tag, and screen-capture blocking (Android) and an app-switcher blur (iOS) on the private interests card
 - [ ] Verification (9.5), venue dashboard (11.5), recaps (4.14)
 
 **Deploying**
@@ -121,7 +129,7 @@ These shape the first Terraform and the token build, so they cannot wait:
 | Region: confirm SES, WAF and Rekognition in ca-west-1 | Every Terraform root names a region |
 | Environment strategy: one always-on environment, or three | Sets what M0 builds and what it costs |
 | NativeWind v5 (release candidate) or Tailwind v3 on mobile | Sets what `design-tokens` generates |
-| Web session handling (before M1) | Sets how sign-in is built on the web |
+| Web session handling (before M1). **Decided:** [ADR 0016](adr/0016-web-session-handling.md), accepted 2026-12-11 | Sets how sign-in is built on the web |
 
 ## Founding-host release (proposed)
 

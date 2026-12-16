@@ -1,6 +1,6 @@
 # Architecture overview
 
-*Last updated 2026-09-29. Status: **target architecture, not built**. Each major choice has an ADR in [../adr/](../adr/).*
+*Last updated 2026-12-16. Status: **target architecture, mostly written; nothing deployed**. The table gives the target; where the code on `main` differs (as of 2026-12-16), the row says so. Each major choice has an ADR in [../adr/](../adr/). How a request actually flows through the built code is in [write-ups/architecture.md](../write-ups/architecture.md).*
 
 **Selection rule:** use the **industry-standard** tool for each layer, AWS-native where reasonable, and keep the core portable (Postgres, containers, OpenAPI, OpenTelemetry).
 
@@ -11,17 +11,17 @@
 | Monorepo | **Turborepo + pnpm workspaces**, TypeScript everywhere | [0002](../adr/0002-client-stack.md) |
 | Web | **Next.js** (App Router, React Server Components), hosted on **Vercel** | [0002](../adr/0002-client-stack.md) |
 | Mobile (iOS + Android) | **Expo / React Native** with Expo Router; **EAS Build / Submit / Update** | [0002](../adr/0002-client-stack.md) |
-| Styling | **Tailwind CSS** (web) + **NativeWind** (mobile), both fed by one `design-tokens` package | [0002](../adr/0002-client-stack.md) |
-| Client data | **TanStack Query** (server state), **Zustand** (local state), **React Hook Form + Zod** | [0002](../adr/0002-client-stack.md) |
+| Styling | **Tailwind CSS** (web) + React Native `StyleSheet` (mobile; NativeWind not adopted yet, see [mobile.md](mobile.md#styling-recommendation)), both fed by one `design-tokens` package | [0002](../adr/0002-client-stack.md) |
+| Client data | **TanStack Query** (server state) and **Zod** schemas shared from `packages/validation`; Zustand and React Hook Form are not used so far | [0002](../adr/0002-client-stack.md) |
 | API contract | **OpenAPI 3.1** generated from NestJS → a typed client generated for web and mobile | [0003](../adr/0003-backend-stack.md) |
 | Backend | **NestJS** (Node 22 LTS) in containers on **ECS Fargate** behind an **ALB** | [0003](../adr/0003-backend-stack.md) |
 | Database | **Amazon RDS for PostgreSQL** + **PostGIS**; **Prisma** ORM and migrations | [0003](../adr/0003-backend-stack.md) |
 | Auth | **Amazon Cognito** user pools: email code, Google and Sign in with Apple (no phone sign-in at launch); JWTs checked by the API | [0004](../adr/0004-auth-cognito.md), [0013](../adr/0013-sign-in-methods-at-launch.md) |
-| Payments | **Stripe**: PaymentIntents, SetupIntents, **Connect** (Express), **Identity** | [0005](../adr/0005-payments-model.md) |
+| Payments | **Stripe**: PaymentIntents, SetupIntents, **Connect** (Express) behind a provider interface with an in-memory fake ([payments.md](payments.md)); **Identity** is for verification (M5, not built) | [0005](../adr/0005-payments-model.md), [0034](../adr/0034-payment-provider-interface.md) |
 | Async and scheduling | **Transactional outbox** in Postgres → **SQS** → workers; **EventBridge Scheduler** for timed jobs | [0006](../adr/0006-async-and-scheduling.md) |
-| Files and media | **S3** + **CloudFront**; image resizing in a Lambda | — |
+| Files and media | **S3** with presigned uploads; photos checked and moderated in the worker (Rekognition) | [0018](../adr/0018-photo-uploads-and-moderation.md), [0029](../adr/0029-photo-checks-in-the-worker.md) |
 | Email / SMS / push | **Amazon SES** (email), one SMS provider for transactional texts only (chosen in M3), **Expo push** (via FCM / APNs) | [0013](../adr/0013-sign-in-methods-at-launch.md) |
-| Maps and places | **Google Maps Platform** (Places autocomplete, geocoding); `react-native-maps` | — |
+| Maps and places | **MapLibre** on the web with a self-hosted Calgary PMTiles extract; **Google Places** search (client written, needs an API key); no map in the mobile app yet | [0024](../adr/0024-self-hosted-map-tiles.md) |
 | Search | Postgres full-text search + PostGIS radius queries; **OpenSearch** only if needed later | — |
 | Secrets and config | **AWS Secrets Manager** (secrets), **SSM Parameter Store** (config) | [0001](../adr/0001-aws-and-terraform.md) |
 | Infrastructure as code | **Terraform** (S3 remote state with native lock file), reusable modules | [0001](../adr/0001-aws-and-terraform.md) |
@@ -29,7 +29,7 @@
 | Observability | **OpenTelemetry** → **CloudWatch** (logs, metrics, traces via the AWS Distro for OpenTelemetry) + **Sentry** (errors, web and mobile) | — |
 | Product analytics and flags | **PostHog** (events, funnels, feature flags) | — |
 | Edge and security | **Route 53**, **ACM**, **AWS WAF** on the ALB, **GuardDuty**, **CloudTrail** | [0001](../adr/0001-aws-and-terraform.md) |
-| Testing | **Vitest** (unit), **Supertest** (API), **Playwright** (web E2E), **Maestro** (mobile E2E), **k6** (load) | — |
+| Testing | **Vitest** (unit), **Supertest** (API end to end against Postgres), **k6** (load); **Playwright** (web E2E) and **Maestro** (mobile E2E) are not set up yet | — |
 
 ## System diagram
 

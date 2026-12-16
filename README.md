@@ -6,7 +6,7 @@ Outpost is an app for creating and finding events, with **direct vendor integrat
 
 The launch market is **Calgary, Alberta**. It will ship on **web, iOS and Android**.
 
-> **Status (2026-09-30): M0 to M2 run locally; the M4 social layer and M5 safety set are written but not yet tested against a database; nothing is deployed.** People can sign up, create free events (one-off or repeating), find them in Explore, join, save the people they met, follow communities, and report problems to moderators. Payments (M3) aren't started, and nothing runs on AWS yet because the accounts don't exist. See [docs/build-plan.md](docs/build-plan.md#progress).
+> **Status (2026-12-16): M0 to M4 and the M5 safety set run locally and in CI; nothing is deployed.** People can sign up, create free or paid events (one-off or repeating), find them in Explore, join, put a hold on a card that is charged only if the event happens, save the people they met, follow communities, and report problems to moderators, on the web and in the Expo app. Payments have run only against an in-memory fake provider and stripe-mock, never live Stripe. Nothing runs on AWS yet because the accounts don't exist, and the mobile app has not been run on a phone. See [docs/build-plan.md](docs/build-plan.md#progress).
 
 ## Documentation map
 
@@ -15,7 +15,7 @@ The launch market is **Calgary, Alberta**. It will ship on **web, iOS and Androi
 | Product | [docs/product/vision.md](docs/product/vision.md) | What Outpost is and isn't, who it's for, the social layer, MVP scope |
 | Product | [docs/product/calgary-launch.md](docs/product/calgary-launch.md) | Why Calgary, interest clusters, founding hosts, launch phases |
 | Product | [docs/product/social-model.md](docs/product/social-model.md) | Early Facebook + Reddit, but offline: Home, Explore, Communities, relationships |
-| Product | [docs/product/messaging-platform-integrations.md](docs/product/messaging-platform-integrations.md) | WhatsApp, Discord and other platforms: what is allowed, links-first plan, privacy, phases (proposed) |
+| Product | [docs/product/messaging-platform-integrations.md](docs/product/messaging-platform-integrations.md) | WhatsApp, Discord and other platforms: what is allowed, links-first plan, privacy, phases (phase 1 built) |
 | Product | [docs/product/identity-communities.md](docs/product/identity-communities.md) | Cultural, faith, language and identity communities; eligibility rules; privacy and safety |
 | Product | [docs/product/brand-and-differentiation.md](docs/product/brand-and-differentiation.md) | The "friendly, not a party app" positioning and how the product shows it |
 | Product | [docs/product/screen-inventory.md](docs/product/screen-inventory.md) | Every screen and state, by area and milestone; key end-to-end flows |
@@ -23,8 +23,11 @@ The launch market is **Calgary, Alberta**. It will ship on **web, iOS and Androi
 | Architecture | [docs/architecture/overview.md](docs/architecture/overview.md) | Stack, system diagram, environments, cost |
 | Architecture | [docs/architecture/data-model.md](docs/architecture/data-model.md) | Tables by module, relationships, state machines, capacity, feed queries, retention |
 | Architecture | [docs/architecture/payments.md](docs/architecture/payments.md) | Commit → hold → charge flow, go/no-go time, ledger, Stripe Connect |
+| Architecture | [docs/architecture/mobile.md](docs/architecture/mobile.md) | The Expo app: navigation, sign-in, push, paid events, what is not run on a device yet |
 | Architecture | [docs/architecture/vendor-integrations.md](docs/architecture/vendor-integrations.md) | Connector interface, integration targets, Partner API |
 | Architecture | [docs/write-ups/architecture.md](docs/write-ups/architecture.md) | As built: system diagram and one request traced across every hop, with code links |
+| Operations | [docs/operations/](docs/operations/map-tiles.md) | Runbooks, starting with the map tiles |
+| Security | [docs/security/review-2026-12.md](docs/security/review-2026-12.md) | Security reviews of the API and web ([mobile](docs/security/mobile-review-2026-12.md) separately), with tickets |
 | Testing | [load-tests/README.md](load-tests/README.md) | k6 scripts for Explore, the event page, Home and the join capacity race |
 | Decisions | [docs/adr/](docs/adr/) | Architecture Decision Records (one file per decision) |
 | Compliance | [docs/compliance/](docs/compliance/README.md) | SOC 2 readiness: control matrix, policies, vendor and risk registers, runbooks, gap tickets |
@@ -54,8 +57,13 @@ Business planning and the April 2026 source material are kept in a separate priv
 | 13 | Sign-in at launch: **email code, Google, Apple**; no phone sign-in | [0013](docs/adr/0013-sign-in-methods-at-launch.md) |
 | 14 | **Capped early payout** for trusted hosts; the rest after the event | [0014](docs/adr/0014-host-payout-timing.md) |
 | 15 | The repository is **public, all rights reserved** | [0015](docs/adr/0015-public-repository.md) |
-| 16 | Web sessions: tokens held by the Next.js server in httpOnly cookies; Cognito managed login (proposed) | [0016](docs/adr/0016-web-session-handling.md) |
-| 17 | Scheduled jobs: a table as the source of truth, one-off EventBridge schedules, a catch-up poller (proposed) | [0017](docs/adr/0017-scheduled-jobs.md) |
+| 16 | Web sessions: tokens held by the Next.js server in httpOnly cookies; Cognito managed login | [0016](docs/adr/0016-web-session-handling.md) |
+| 17 | Scheduled jobs: a table as the source of truth, one-off EventBridge schedules, a catch-up poller | [0017](docs/adr/0017-scheduled-jobs.md) |
+| 31 | Payments go through a **double-entry ledger**, balanced and append-only in the database | [0031](docs/adr/0031-payments-ledger.md) |
+| 34 | The payment provider sits **behind an interface**, with an in-memory fake and stripe-mock in CI | [0034](docs/adr/0034-payment-provider-interface.md) |
+| 47 | Messaging platforms are integrated **by links, not bots** | [0047](docs/adr/0047-links-first-messaging-integrations.md) |
+
+The full list, with each decision's status, is in [docs/adr/README.md](docs/adr/README.md).
 
 ## Running it locally
 
@@ -86,6 +94,8 @@ Open http://localhost:3000, choose **Get started**, and sign in with any email. 
 | `pnpm --filter @outpost/api admin:role you@example.com moderator` | Gives an account the moderator (or admin) role for `/admin`; add `--revoke` to remove it |
 | `pnpm --filter @outpost/mobile dev` | The Expo app ([docs/architecture/mobile.md](docs/architecture/mobile.md)) |
 
+Paid events are off by default (`PAYMENTS_PROVIDER=none`). Set `PAYMENTS_PROVIDER=fake` in `apps/api/.env` to try them with the in-memory fake provider, which is allowed only with `APP_ENV=local`.
+
 Photos are checked by Rekognition in AWS. Locally `MEDIA_MODERATION=none` approves every upload, and the API refuses that setting outside `APP_ENV=local`. The same goes for `FIELD_ENCRYPTION=local`, which encrypts private identity interests with a key from `.env` instead of KMS.
 
 API docs (Swagger UI) are at http://localhost:3001/docs while the API runs. Without an email service the worker writes each email to `apps/api/.mail/` as an `.eml` file you can open in any mail app.
@@ -96,7 +106,8 @@ API docs (Swagger UI) are at http://localhost:3001/docs while the API runs. With
 outpost/
 ├── apps/
 │   ├── api/              NestJS API and worker (one image, two entry points), Prisma schema and migrations
-│   └── web/              Next.js (App Router): welcome, sign-in, onboarding; Storybook
+│   ├── mobile/           Expo app (iOS and Android)
+│   └── web/              Next.js (App Router) web app; Storybook
 ├── packages/
 │   ├── api-client/       Typed client generated from the API's OpenAPI document
 │   ├── validation/       Zod schemas shared by client and server
@@ -104,8 +115,8 @@ outpost/
 │   ├── i18n/             UI copy (locales/en.json) and a typed t() helper
 │   └── config/           Shared tsconfig and ESLint config
 ├── infra/                Terraform: bootstrap, reusable modules, dev / staging / prod roots
-├── scripts/              Copy checks for CI
+├── load-tests/          k6 scripts
+├── scripts/              Copy checks, screenshots, deploy and compliance helpers
 └── docs/                 This documentation
 ```
 
-`apps/mobile` (Expo) arrives in M3b ([ADR 0010](docs/adr/0010-web-first-through-m3.md)).
