@@ -1831,6 +1831,8 @@ export interface components {
              */
             coverMediaId: string | null;
             guestsCanInvite: boolean;
+            /** @description True when this viewer may read an invite-only event (to see what happened to their payment) but may not join it again without the invite link or an invite. Clients hide the join controls then. */
+            joinNeedsInvite: boolean;
             /**
              * @description The viewer's own attendance visibility for this event, if they're on the list.
              * @enum {string|null}
