@@ -429,7 +429,9 @@ export class Notifier {
     const p = await this.prisma.participation.findUnique({ where: { id: participationId } });
     if (!p || p.status !== 'going') return;
     const event = await this.loadEvent(p.eventId);
-    if (!event) return;
+    // Nothing about a removed event names it or adds it to a calendar (eventRemoved
+    // is the one notice that goes out).
+    if (!event || event.removedAt) return;
     await this.notify({
       userId: p.userId,
       pref: 'always',
@@ -508,15 +510,21 @@ export class Notifier {
         });
       }
       const upcoming = g.upcoming.length > 0;
+      // Nothing still to come: a date that was over, else one already cancelled.
+      const cancelledOnly = !upcoming && !g.lastPast && !!g.lastCancelled;
       return this.notifyPlain({
         ...base,
         userId: g.userId,
         pref: 'event_changes',
         subjectKey: 'email.eventRemoved.guestSubject',
-        bodyKey: upcoming ? 'email.eventRemoved.guestBody' : 'email.eventRemoved.guestPastBody',
+        bodyKey: upcoming
+          ? 'email.eventRemoved.guestBody'
+          : cancelledOnly
+            ? 'email.eventRemoved.guestCancelledBody'
+            : 'email.eventRemoved.guestPastBody',
         vars: upcoming
           ? { dates: g.upcoming.map((d) => when(d.startsAt)).join('; ') }
-          : { when: when(g.lastPast ?? notice.startsAt) },
+          : { when: when(g.lastPast ?? g.lastCancelled ?? notice.startsAt) },
         // A cancel for each calendar entry, matched by its UID, naming neither the
         // event nor the place.
         attachments: g.upcoming
@@ -539,7 +547,7 @@ export class Notifier {
 
   async eventChanged(eventId: string) {
     const event = await this.loadEvent(eventId);
-    if (!event) return;
+    if (!event || event.removedAt) return;
     const going = await this.prisma.participation.findMany({ where: { eventId, status: 'going' } });
     await this.each(going, (p) =>
       this.notify({
@@ -557,7 +565,7 @@ export class Notifier {
 
   async reminder(eventId: string, when: '24h' | '2h') {
     const event = await this.loadEvent(eventId);
-    if (!event) return;
+    if (!event || event.removedAt) return;
     if (!['open', 'confirmed'].includes(event.status)) return;
     // A delayed or retried message must not say "starts in 2 hours" afterwards.
     if (event.startsAt.getTime() <= Date.now()) return;
@@ -802,7 +810,7 @@ export class Notifier {
   /** After an event: "Would you go again?" and "Save people you met" (screens 4.13, 7.2). */
   async afterEvent(eventId: string) {
     const event = await this.loadEvent(eventId);
-    if (!event) return;
+    if (!event || event.removedAt) return;
     const attendees = await this.prisma.participation.findMany({
       where: { eventId, status: 'attended' },
     });

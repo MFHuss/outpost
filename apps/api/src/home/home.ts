@@ -167,25 +167,34 @@ export class HomeService {
   /** "Popular in Calgary this week": commits in the last 7 days, not clicks (social-model.md). */
   async popular(user?: User): Promise<EventSummaryDto[]> {
     const since = new Date(Date.now() - 7 * 86_400_000);
+    // Blocked hosts are left out before the top 8 is cut, so they can't take a slot.
+    const blocked = user ? await this.graph.blockedIds(user.id) : new Set<string>();
     const rows = await this.prisma.participation.groupBy({
       by: ['eventId'],
       where: {
         status: { in: ['going', 'attended'] },
         committedAt: { gte: since },
-        event: { ...LIVE_PUBLIC, startsAt: { gte: new Date() } },
+        event: {
+          ...LIVE_PUBLIC,
+          startsAt: { gte: new Date() },
+          hostUserId: { notIn: [...blocked] },
+        },
       },
       _count: { _all: true },
-      orderBy: { _count: { eventId: 'desc' } },
-      take: 8,
     });
-    const blocked = user ? await this.graph.blockedIds(user.id) : new Set<string>();
+    const count = new Map(rows.map((r) => [r.eventId, r._count._all]));
     const events = await this.prisma.event.findMany({
-      where: { id: { in: rows.map((r) => r.eventId) }, hostUserId: { notIn: [...blocked] } },
+      where: { id: { in: rows.map((r) => r.eventId) } },
       include: summaryInclude,
     });
-    const rank = new Map(rows.map((r, i) => [r.eventId, i]));
-    events.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
-    return this.events.summaries(events, user);
+    // Most commits first; ties by start time, then id, so the order is stable.
+    events.sort(
+      (a, b) =>
+        count.get(b.id)! - count.get(a.id)! ||
+        a.startsAt.getTime() - b.startsAt.getTime() ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    return this.events.summaries(events.slice(0, 8), user);
   }
 
   /**

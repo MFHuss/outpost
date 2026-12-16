@@ -286,6 +286,7 @@
       "removed_from_community": "The hosts removed you from this community.",
       "use_suspend_for_people": "To act on a person, warn or suspend them.",
       "report_not_found": "That report is gone. Refresh the page.",
+      "report_already_handled": "Another moderator already handled this report. Refresh the page to see what they did.",
       "person_not_found": "That account no longer exists.",
       "tag_exists": "A tag with that name already exists.",
       "tag_request_not_found": "Someone already decided this request.",
@@ -385,6 +386,7 @@
       "guestSubject": "An event you joined was removed",
       "guestBody": "Outpost removed an event you joined because it broke our community guidelines, so it won't go ahead. Your plans that are off: {{dates}}.",
       "guestPastBody": "Outpost removed an event you joined on {{when}} because it broke our community guidelines. It had already taken place, so your plans don't change.",
+      "guestCancelledBody": "Outpost removed an event you joined on {{when}} because it broke our community guidelines. It had already been cancelled, so your plans don't change.",
       "calendarSummary": "Cancelled: an event on Outpost"
     },
     "eventChanged": {

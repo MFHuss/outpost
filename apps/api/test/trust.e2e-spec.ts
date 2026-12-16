@@ -4,6 +4,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import { vi } from 'vitest';
 import { v7 as uuidv7 } from 'uuid';
 
 process.env.APP_ENV = 'local';
@@ -826,5 +827,124 @@ describe('Trust fixes (e2e)', () => {
     await worker.get(Housekeeping).run();
     expect(await prisma.removedIdentity.count({ where: { subHash: old } })).toBe(0);
     expect(await prisma.removedIdentity.count({ where: { subHash: recent } })).toBe(1);
+  });
+
+  // Moderation follow-ups from the 2026-12-16 reviews -------------------------------
+
+  it('a removal and a host cancel are given limits that grow with the places released', async () => {
+    const host = await person('Limits Host');
+    const guest = await person('Limits Guest');
+    const reporter = await person('Limits Reporter');
+    const mod = await moderator('Limits Mod');
+    const e = await event(host.auth);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(guest.auth)
+      .send({})
+      .expect(200);
+    const spy = vi.spyOn(prisma, '$transaction');
+    try {
+      await act(mod, await report(reporter, 'event', e.id), 'remove_content').expect(200);
+      const removal = spy.mock.calls.find((c) => typeof c[1] === 'object' && c[1] !== null);
+      // Prisma's own 5 seconds would never fit a big series.
+      expect((removal![1] as { timeout: number }).timeout).toBeGreaterThan(5_000);
+      spy.mockClear();
+      const other = await event(host.auth);
+      await request(server())
+        .post(`/v1/events/${other.id}/cancel`)
+        .set(host.auth)
+        .send({})
+        .expect(200);
+      const cancel = spy.mock.calls.find((c) => typeof c[1] === 'object' && c[1] !== null);
+      expect((cancel![1] as { timeout: number }).timeout).toBeGreaterThan(5_000);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a removal tells guests of a date the host had already cancelled the truth, not that it took place', async () => {
+    const host = await person('Cancelled Host');
+    const guest = await person('Cancelled Guest');
+    const reporter = await person('Cancelled Reporter');
+    const mod = await moderator('Cancelled Mod');
+    const e = await event(host.auth);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(guest.auth)
+      .send({})
+      .expect(200);
+    await relay();
+    await request(server()).post(`/v1/events/${e.id}/cancel`).set(host.auth).send({}).expect(200);
+    await relay();
+    mailbox.length = 0;
+    await act(mod, await report(reporter, 'event', e.id), 'remove_content').expect(200);
+    await relay();
+    const text = mailTo(guest.email)
+      .map((m) => m.text)
+      .join('\n');
+    expect(text).toContain('already been cancelled');
+    expect(text).not.toContain('already taken place');
+  });
+
+  it('notices queued before a removal and sent after it do not name the event or add it to a calendar', async () => {
+    const host = await person('Late Host');
+    const guest = await person('Late Guest');
+    const reporter = await person('Late Reporter');
+    const mod = await moderator('Late Mod');
+    const e = await event(host.auth);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(guest.auth)
+      .send({})
+      .expect(200);
+    // The "You're in" message is still in the queue when the removal lands.
+    mailbox.length = 0;
+    await act(mod, await report(reporter, 'event', e.id), 'remove_content').expect(200);
+    await relay();
+    const mails = mailTo(guest.email);
+    expect(mails.length).toBeGreaterThan(0);
+    for (const m of mails) {
+      expect(m.text).not.toContain(e.title);
+      for (const a of m.attachments ?? [])
+        expect(String(a.content)).not.toContain('METHOD:PUBLISH');
+    }
+    expect(
+      await prisma.notification.count({
+        where: { userId: guest.id, payload: { path: ['eventRemoved'], equals: true } },
+      }),
+    ).toBe(1);
+  });
+
+  it('the handled list shows the newest resolved reports first, and a handled report is acted on once', async () => {
+    const host = await person('Handled Host');
+    const reporter = await person('Handled Reporter');
+    const mod = await moderator('Handled Mod');
+    const second = await moderator('Handled Mod Two');
+    // A hundred old handled reports would have filled the list before.
+    await prisma.report.createMany({
+      data: Array.from({ length: 100 }, () => ({
+        reporterId: reporter.id,
+        targetType: 'user' as const,
+        targetId: host.id,
+        reason: 'spam' as const,
+        priority: 2,
+        status: 'actioned' as const,
+        createdAt: new Date('2020-01-01'),
+        resolvedAt: new Date('2020-01-02'),
+      })),
+    });
+    const e = await event(host.auth);
+    const r = await report(reporter, 'event', e.id);
+    await act(mod, r, 'remove_content').expect(200);
+    const list = await request(server())
+      .get('/v1/admin/reports?status=actioned')
+      .set(mod.auth)
+      .expect(200);
+    expect(list.body.map((x: { id: string }) => x.id)).toContain(r);
+
+    await act(second, r, 'remove_content').expect(409, { code: 'report_already_handled' });
+    await act(second, r, 'dismiss').expect(409, { code: 'report_already_handled' });
+    // Undoing a mistaken removal still works on a handled report.
+    await act(second, r, 'restore').expect(200);
   });
 });

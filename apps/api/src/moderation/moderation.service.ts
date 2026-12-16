@@ -19,7 +19,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import type { OutboxMessages } from '../outbox/messages.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
-import { personRemovalTx } from '../payments/settle-tx.js';
+import { personRemovalTx, settleTxOptions } from '../payments/settle-tx.js';
 import { lockEvents } from '../events/event-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
@@ -178,7 +178,12 @@ export class ModerationService {
     const reports = await this.prisma.report.findMany({
       where: { status },
       include: { reporter: { select: personSelect } },
-      orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
+      // Handled reports newest first, so a recent mistake can be found and
+      // restored; open ones keep the oldest, most urgent first.
+      orderBy:
+        status === 'actioned' || status === 'dismissed'
+          ? [{ resolvedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }]
+          : [{ priority: 'asc' }, { createdAt: 'asc' }],
       take: 100,
     });
     const counts = await this.prisma.report.groupBy({
@@ -302,8 +307,21 @@ export class ModerationService {
     const limits =
       input.action === 'suspend' && ownerId
         ? await personRemovalTx(this.prisma, ownerId)
-        : undefined;
+        : input.action === 'remove_content' && targetType === 'event'
+          ? await this.removalTx(targetId)
+          : undefined;
     await this.prisma.$transaction(async (tx) => {
+      // One moderator at a time per target. The status is read again under the
+      // lock, so two moderators can't both act on the same report. A restore may
+      // follow an action: that is how a mistaken removal is undone.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`report-target:${targetId}`}, 0))`;
+      const current = await tx.report.findUnique({
+        where: { id: reportId },
+        select: { status: true },
+      });
+      if (!current) throw new NotFoundException({ code: 'report_not_found' });
+      if (current.status !== 'open' && current.status !== 'in_review' && input.action !== 'restore')
+        throw new ConflictException({ code: 'report_already_handled' });
       let alsoTaken: string[] = [];
       switch (input.action) {
         case 'dismiss':
@@ -351,6 +369,28 @@ export class ModerationService {
       });
     }, limits);
     return { done: true };
+  }
+
+  /**
+   * Transaction limits for removing an event: every place on every date it
+   * cancels (the whole series) is released in the one transaction, so the limit
+   * grows with the number of places, as for a suspension.
+   */
+  private async removalTx(eventId: string) {
+    const target = await this.prisma.event.findUnique({
+      where: { id: eventId },
+      select: { seriesId: true },
+    });
+    const spots = await this.prisma.participation.count({
+      where: {
+        status: { in: HOLDS_A_PLACE },
+        event: {
+          status: { in: ['open', 'confirmed'] },
+          ...(target?.seriesId ? { seriesId: target.seriesId } : { id: eventId }),
+        },
+      },
+    });
+    return settleTxOptions(spots);
   }
 
   /**
@@ -426,7 +466,7 @@ export class ModerationService {
         .filter((d) => ['open', 'confirmed', 'draft'].includes(locked.get(d.id)!))
         .map((d) => d.id),
     );
-    const notice = await this.removalNotice(tx, id, fresh, cancelling);
+    const notice = await this.removalNotice(tx, id, fresh, cancelling, removedAt);
     const covers = new Set<string>();
     for (const e of fresh) {
       const eventId = e.id;
@@ -481,6 +521,7 @@ export class ModerationService {
       cohosts: { userId: string }[];
     }[],
     cancelling: Set<string>,
+    now: Date,
   ): Promise<OutboxMessages['notifications.event_removed'] | null> {
     if (!fresh.length) return null;
     const reported = fresh.find((d) => d.id === reportedId) ?? fresh[0]!;
@@ -496,10 +537,19 @@ export class ModerationService {
     >();
     for (const p of parts) {
       const d = byId.get(p.eventId)!;
-      const upcoming = cancelling.has(d.id) && HOLDS_A_PLACE.includes(p.status);
-      const went = !cancelling.has(d.id) && WENT.includes(p.status);
-      if (!upcoming && !went) continue;
-      const g = guests.get(p.userId) ?? { userId: p.userId, upcoming: [], lastPast: null };
+      // Over is decided by the clock, not by status: a future date the host had
+      // already cancelled has not "taken place".
+      const over = d.endsAt <= now;
+      const upcoming = cancelling.has(d.id) && !over && HOLDS_A_PLACE.includes(p.status);
+      const went = over && WENT.includes(p.status);
+      const wasCancelled = !cancelling.has(d.id) && !over && WENT.includes(p.status);
+      if (!upcoming && !went && !wasCancelled) continue;
+      const g = guests.get(p.userId) ?? {
+        userId: p.userId,
+        upcoming: [],
+        lastPast: null,
+        lastCancelled: null,
+      };
       if (upcoming) {
         g.upcoming.push({
           eventId: d.id,
@@ -508,6 +558,9 @@ export class ModerationService {
           // Only "going" got a calendar file ("You're in"), as with a host's cancel.
           calendar: p.status === 'going',
         });
+      } else if (wasCancelled) {
+        if (!g.lastCancelled || d.startsAt.toISOString() > g.lastCancelled)
+          g.lastCancelled = d.startsAt.toISOString();
       } else if (!g.lastPast || d.startsAt.toISOString() > g.lastPast) {
         g.lastPast = d.startsAt.toISOString();
       }
