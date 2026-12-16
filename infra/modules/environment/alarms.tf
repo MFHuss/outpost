@@ -222,3 +222,98 @@ resource "aws_cloudwatch_metric_alarm" "db_memory" {
   alarm_actions = local.alarm_actions
   ok_actions    = local.alarm_actions
 }
+
+# ---------------------------------------------------------------------------
+# Payments (ADR 0032 and the payout recovery work)
+# ---------------------------------------------------------------------------
+
+# Payment failures a person must act on. Each one is a fixed pino message
+# ("msg") logged at error level by apps/api/src/payments; the filters match the
+# message exactly, so renaming one in the app breaks its alarm (the offline
+# test checks every message still appears in the app source). These also count
+# towards the generic error alarms above; their own alarm says which runbook
+# section to open (docs/operations/payments-alarms.md). Any single line alarms.
+locals {
+  payment_alarms = {
+    reconciliation-mismatch = {
+      message     = "payments_reconciliation_mismatch"
+      description = "The nightly reconciliation found the ledger and the provider's balance disagree (ADR 0032)."
+    }
+    reconciliation-failed = {
+      message     = "payments_reconciliation_failed"
+      description = "The nightly reconciliation could not run (provider or database error), so nothing was checked."
+    }
+    captured-without-spot = {
+      message     = "payment_captured_without_spot"
+      description = "A payment was captured for someone who no longer holds a spot."
+    }
+    transfer-refused = {
+      message     = "payout_transfer_refused"
+      description = "The provider refused a payout transfer to a host."
+    }
+    reversal-refused = {
+      message     = "payout_reversal_refused"
+      description = "The provider refused to reverse a payout transfer; the debt went back to netting."
+    }
+    final-payout-blocked = {
+      message     = "payout_final_blocked"
+      description = "A final payout gave up waiting for the early transfer to settle."
+    }
+    transfer-sweep-failed = {
+      message     = "payout_transfer_sweep_failed"
+      description = "The transfer sweeper failed to settle a payout whose outcome was unknown."
+    }
+    refund-refused = {
+      message     = "Refund refused by the provider"
+      description = "The provider refused a refund."
+    }
+    refund-failed = {
+      message     = "Refund failed"
+      description = "The provider reported a refund as failed or cancelled."
+    }
+  }
+
+  # The payments code runs in both containers (webhooks in the API, jobs in
+  # the worker), so each message is matched in both log groups. Both filters
+  # publish to the same metric.
+  payment_alarm_filters = {
+    for pair in setproduct(keys(local.payment_alarms), keys(local.app_log_groups)) :
+    "${pair[0]}-${pair[1]}" => { alarm = pair[0], log_group = local.app_log_groups[pair[1]] }
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "payments" {
+  for_each = local.payment_alarm_filters
+
+  name           = "${local.name}-payments-${each.key}"
+  log_group_name = each.value.log_group
+  pattern        = "{ ($.level >= 50) && ($.msg = \"${local.payment_alarms[each.value.alarm].message}\") }"
+
+  metric_transformation {
+    name          = "payments-${each.value.alarm}"
+    namespace     = local.metrics_ns
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "payments" {
+  for_each = local.payment_alarms
+
+  alarm_name        = "${local.name}-payments-${each.key}"
+  alarm_description = "${each.value.description} Log message: ${each.value.message}. Runbook: docs/operations/payments-alarms.md#${each.key}."
+  namespace         = local.metrics_ns
+  metric_name       = "payments-${each.key}"
+
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = local.alarm_actions
+  ok_actions    = local.alarm_actions
+
+  depends_on = [aws_cloudwatch_log_metric_filter.payments]
+}
