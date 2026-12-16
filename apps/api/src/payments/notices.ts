@@ -105,6 +105,21 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
+  // People on the waitlist have no hold and no spot, so neither text mentions one.
+  waitlist_not_happening: {
+    kind: 'payment_not_happening',
+    subject: 'email.payment.notHappening.subject',
+    body: 'email.payment.waitlistNotHappening.body',
+    to: 'attendee',
+    path: (s) => `/e/${s}`,
+  },
+  waitlist_event_cancelled: {
+    kind: 'event_cancelled',
+    subject: 'email.eventCancelled.subject',
+    body: 'email.payment.waitlistEventCancelled.body',
+    to: 'attendee',
+    path: (s) => `/e/${s}`,
+  },
 };
 
 /**

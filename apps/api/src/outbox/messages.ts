@@ -99,6 +99,8 @@ export const PAYMENT_NOTICES = [
   'refunded',
   'waitlist_offer',
   'waitlist_offer_expired',
+  'waitlist_not_happening',
+  'waitlist_event_cancelled',
 ] as const;
 export type PaymentNotice = (typeof PAYMENT_NOTICES)[number];
 

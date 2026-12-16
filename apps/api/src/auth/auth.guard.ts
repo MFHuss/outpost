@@ -1,5 +1,7 @@
 import {
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -7,6 +9,7 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type { Response } from 'express';
 import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import { IdentityService } from '../identity/identity.service.js';
 import {
@@ -15,6 +18,7 @@ import {
   OPTIONAL_AUTH,
   type AuthedRequest,
 } from './decorators.js';
+import { RefusedTokenLimiter } from './throttle.js';
 import { TOKEN_VERIFIER, type TokenVerifier } from './token-verifier.js';
 
 /**
@@ -28,6 +32,7 @@ export class AuthGuard implements CanActivate {
     @Inject(TOKEN_VERIFIER) private readonly verifier: TokenVerifier,
     private readonly identity: IdentityService,
     private readonly securityEvents: SecurityEvents,
+    private readonly refusals: RefusedTokenLimiter,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -60,9 +65,18 @@ export class AuthGuard implements CanActivate {
     try {
       verified = await this.verifier.verify(token);
     } catch {
-      this.securityEvents.emit(SECURITY_EVENTS.tokenInvalid, {
-        route: `${request.method} ${request.route?.path ?? 'unknown'}`,
-      });
+      const route = `${request.method} ${request.route?.path ?? 'unknown'}`;
+      // Counted per client address; past the limit this is a 429 (SOC-APP-25).
+      const retryAfter = await this.refusals.refused(request);
+      if (retryAfter !== null) {
+        this.securityEvents.emit(SECURITY_EVENTS.throttled, { route, reason: 'refused_token' });
+        context.switchToHttp().getResponse<Response>().setHeader('Retry-After', String(retryAfter));
+        // Same code as the 401: the token was refused. Clients that see
+        // 429 + invalid_token send the person to sign in again (apps/web
+        // sessionRefused), so a burst from a shared address is never an error page.
+        throw new HttpException({ code: 'invalid_token' }, HttpStatus.TOO_MANY_REQUESTS);
+      }
+      this.securityEvents.emit(SECURITY_EVENTS.tokenInvalid, { route });
       throw new UnauthorizedException({ code: 'invalid_token' });
     }
 

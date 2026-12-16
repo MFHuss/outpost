@@ -4,7 +4,7 @@ import type { Payment, Refund } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { PaymentEngine } from './engine.js';
-import { Ledger, refundPosting } from './ledger.js';
+import { Ledger, refundPosting, refundReturnedPosting } from './ledger.js';
 import { PaymentJobs } from './payment-jobs.js';
 import {
   PAYMENT_PROVIDER,
@@ -479,6 +479,12 @@ export class Refunds {
         if (providerRefundId !== refund.providerRefundId) {
           await tx.refund.update({ where: { id: refund.id }, data: { providerRefundId } });
         }
+        if (
+          refund.status === 'succeeded' &&
+          (result.status === 'failed' || result.status === 'canceled')
+        ) {
+          await this.cameBack(tx, { ...refund, providerRefundId });
+        }
         return;
       }
       const status =
@@ -527,5 +533,39 @@ export class Refunds {
       }
       await this.engine.notice(tx, refund.payment.participationId, 'refunded');
     });
+  }
+
+  /**
+   * A refund the provider first reported as succeeded, then as failed: the bank
+   * turned it down (a closed or lost card), and the money is back on the
+   * platform's balance (from stripe-node's types, `failure_balance_transaction`;
+   * UNVERIFIED in test mode). The attendee has nothing, so the refund is owed
+   * again: the ledger posting is reversed, the person's state says so, and the
+   * error log hands it to a person, as for a refund refused at once. The same
+   * card would refuse again, so nothing is retried. `failed` is final, so a
+   * repeated event, or a late `succeeded`, changes nothing.
+   */
+  private async cameBack(tx: Tx, refund: Refund & { payment: Payment }) {
+    await tx.refund.update({ where: { id: refund.id }, data: { status: 'failed' } });
+    await this.ledger.post(tx, {
+      kind: 'adjustment',
+      eventId: refund.payment.eventId,
+      externalId: refund.providerRefundId ?? undefined,
+      idempotencyKey: `refund_failed:${refund.id}`,
+      occurredAt: new Date(),
+      memo: 'A refund the bank returned',
+      entries: refundReturnedPosting(refund.payment.eventId, refund.amountCents, refund.feeCents),
+    });
+    const current = await this.engine.currentPayment(tx, refund.payment.participationId);
+    if (current?.id === refund.paymentId) {
+      await tx.participation.update({
+        where: { id: refund.payment.participationId },
+        data: { paymentState: 'refund_pending' },
+      });
+    }
+    this.logger.error(
+      { refundId: refund.id, paymentId: refund.paymentId, amountCents: refund.amountCents },
+      'payment_refund_returned',
+    );
   }
 }

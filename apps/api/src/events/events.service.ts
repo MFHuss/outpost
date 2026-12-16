@@ -302,6 +302,7 @@ export class EventsService {
 
       if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
       if (event.status === 'draft') return;
+      await this.paid.onUpdated(tx, event, maxSpots);
       const changed: ('time' | 'venue')[] = [];
       if (
         startsAt.getTime() !== event.startsAt.getTime() ||

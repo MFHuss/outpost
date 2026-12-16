@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { eventChatLinkSchema, joinEventSchema } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
+import { sessionRefused } from '@/lib/session-refused';
 import { parseSeriesForm, type SeriesInitial } from './series-form';
 
 export interface ActionState {
@@ -32,7 +33,7 @@ export async function joinEvent(
     params: { path: { id: ids.eventId } },
     body: parsed.data,
   });
-  if (response.status === 401) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
+  if (sessionRefused(response.status, error)) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
   if (error) return { error: errorKey(error) };
   refresh(ids.slug);
   return { done: true };

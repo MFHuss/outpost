@@ -552,6 +552,11 @@ run "alarms_page_on_call" {
   }
 
   assert {
+    condition     = module.alb.health_check_path == "/health"
+    error_message = "The target group must check liveness (/health), not readiness, so a database outage does not replace every task (ADR 0055)."
+  }
+
+  assert {
     condition     = length(aws_sns_topic_subscription.alerts_oncall) == 1 && aws_sns_topic_subscription.alerts_oncall[0].protocol == "https"
     error_message = "The on-call endpoint should be subscribed over HTTPS."
   }
