@@ -42,6 +42,15 @@ describe('CognitoTokenVerifier', () => {
     });
   });
 
+  it('passes on auth_time only when it is a whole number of seconds (ADR 0054)', async () => {
+    const at = Math.floor(Date.now() / 1000) - 300;
+    expect((await verifier.verify(await sign({ ...idClaims, auth_time: at }))).authTime).toBe(at);
+    for (const bad of [`${at}`, at + 0.5, -1, null]) {
+      const token = await sign({ ...idClaims, auth_time: bad });
+      expect((await verifier.verify(token)).authTime).toBeUndefined();
+    }
+  });
+
   it('refuses an access token', async () => {
     const token = await sign({ token_use: 'access', client_id: CLIENT, scope: 'openid' });
     await expect(verifier.verify(token)).rejects.toThrow();
