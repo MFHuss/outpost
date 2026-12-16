@@ -170,10 +170,17 @@ export function PhotoUpload({
           )}
         </div>
       </div>
-      {/* Always mounted, so the checking message is announced when it appears. */}
-      <p role="status" className="text-sm text-text-muted empty:hidden">
+      {/* The live region stays in the accessibility tree (sr-only, never display:none),
+          so the checking message is announced when it appears; the visible copy is
+          hidden from screen readers so it isn't read twice. */}
+      <p role="status" className="sr-only">
         {value?.status === 'pending' ? t('photo.checking') : ''}
       </p>
+      {value?.status === 'pending' && (
+        <p aria-hidden className="text-sm text-text-muted">
+          {t('photo.checking')}
+        </p>
+      )}
       {help && !error && value?.status !== 'pending' && (
         <p className="text-sm text-text-muted">{help}</p>
       )}
