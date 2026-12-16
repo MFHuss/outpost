@@ -285,6 +285,27 @@ export class StripePaymentProvider implements PaymentProvider {
     };
   }
 
+  /**
+   * Lists the payment's refunds (a payment has a handful at most) and matches
+   * our row id in the metadata. UNVERIFIED: that the list already includes a
+   * refund made a moment ago; staff only settle a refund whose last call is
+   * more than `REFUND_RETRY_MS` old.
+   */
+  async findRefund(paymentIntentId: string, refundId: string): Promise<RefundResult | null> {
+    return this.call(async () => {
+      const list = this.stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 });
+      for await (const r of list) {
+        if (r.metadata?.refund_id !== refundId) continue;
+        return {
+          id: r.id,
+          status: (r.status ?? 'pending') as RefundResult['status'],
+          amountCents: r.amount,
+        };
+      }
+      return null;
+    });
+  }
+
   private accountView(a: Stripe.Account): ConnectedAccount {
     return {
       id: a.id,

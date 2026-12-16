@@ -731,6 +731,10 @@
         "subject": "You weren't charged: {{title}}",
         "body": "We've finished checking your payment for {{title}}. It didn't go through, and you weren't charged."
       },
+      "checkedHoldCancelled": {
+        "subject": "A hold on your card is being cancelled: {{title}}",
+        "body": "We've finished checking your payment for {{title}}. A hold for it did go through on your card, with no spot behind it, so we're cancelling the hold. We won't take any money from it. Until your bank removes it, the hold may still show on your card."
+      },
       "checkedRefunded": {
         "subject": "Your payment is being refunded: {{title}}",
         "body": "We've finished checking your payment for {{title}}. It did go through, so we're refunding the full {{amount}}. You'll get another message when the refund is sent."
@@ -1008,6 +1012,7 @@
     "eventUpdate": "There's an update about {{title}}.",
     "update": "You have a new update.",
     "paymentNotCharged": "Your payment for {{title}} didn't go through. You weren't charged.",
+    "paymentHoldCancelled": "A hold on your card for {{title}} is being cancelled. We won't take any money from it.",
     "paymentRefundReturned": "Your refund for {{title}} didn't go through. We'll contact you about it.",
     "paymentNotHappening": "{{title}} isn't happening. Nobody was charged.",
     "paymentHostShortfall": "A card couldn't be charged for {{title}}, so that spot isn't part of your payout.",

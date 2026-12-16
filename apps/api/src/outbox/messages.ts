@@ -171,6 +171,8 @@ export const PAYMENT_NOTICES = [
   // The answer for a payment that was being checked (`PaymentEngine.answerCheck`).
   'checked_not_charged',
   'checked_refunded',
+  // A hold landed with no spot behind it, and is being cancelled (review of #106, point 3).
+  'checked_hold_cancelled',
 ] as const;
 export type PaymentNotice = (typeof PAYMENT_NOTICES)[number];
 

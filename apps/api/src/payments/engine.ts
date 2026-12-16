@@ -443,14 +443,35 @@ export class PaymentEngine {
     const still = (await this.checkingPayments(tx, [participationId])).get(participationId);
     if (still?.some((id) => open.has(id))) return;
     const payments = await tx.payment.findMany({
-      where: { id: { in: [...open] }, status: 'captured' },
-      select: { refunds: { select: { id: true } } },
+      where: { id: { in: [...open] }, status: { in: ['captured', 'held'] } },
+      select: { id: true, status: true, refunds: { select: { id: true } } },
     });
-    const refunded = payments.some((p) => p.refunds.length > 0);
-    if (payments.length && !refunded) return;
-    await this.notice(tx, participationId, refunded ? 'checked_refunded' : 'checked_not_charged', {
-      answers: [...open],
-    });
+    const captured = payments.filter((p) => p.status === 'captured');
+    const refunded = captured.some((p) => p.refunds.length > 0);
+    if (captured.length && !refunded) return;
+    // A hold that landed. Kept when it is the one the spot stands on (the spot
+    // is then the answer, as a kept charge is); otherwise `apply` has asked for
+    // it to be cancelled, and "it didn't go through" would not be true (review
+    // of #106, point 3).
+    const held = payments.filter((p) => p.status === 'held');
+    let cancelling = false;
+    if (!refunded && held.length) {
+      const part = await tx.participation.findUniqueOrThrow({
+        where: { id: participationId },
+        select: { status: true, paymentState: true },
+      });
+      const current = await this.currentPayment(tx, participationId);
+      const kept = (id: string) =>
+        id === current?.id && part.status === 'going' && part.paymentState === 'held';
+      if (held.every((p) => kept(p.id))) return;
+      cancelling = true;
+    }
+    const answer = refunded
+      ? 'checked_refunded'
+      : cancelling
+        ? 'checked_hold_cancelled'
+        : 'checked_not_charged';
+    await this.notice(tx, participationId, answer, { answers: [...open] });
   }
 
   /**
@@ -850,11 +871,12 @@ export class PaymentEngine {
             { paymentId: p.id },
           );
         }
-        if (next === 'captured') {
-          await this.postCapture(tx, p, updated, now);
-          // Found after we had given up on it: refunded, as no spot stands behind it.
-          if (p.status === 'canceled') await this.answerCheck(tx, p.participationId);
-        }
+        // Found after we had given up on it: refunded, as no spot stands behind it.
+        if (next === 'captured') await this.postCapture(tx, p, updated, now);
+        // A notice may have said we're still checking this earlier attempt (a
+        // hold still being tried when the person left and joined again): this
+        // can be its answer (review of #106, point 4).
+        await this.answerCheck(tx, p.participationId);
         return updated;
       }
 

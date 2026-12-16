@@ -20,6 +20,9 @@ const { PUSH_SENDER } = await import('../src/notifications/push.js');
 const { withMessage } = await import('../src/worker/message-context.js');
 const { PAYMENT_PROVIDER, ProviderUnknownOutcome } =
   await import('../src/payments/provider/types.js');
+const { settleRefundOutside } = await import('../src/payments/settle-refund.js');
+const { Ledger } = await import('../src/payments/ledger.js');
+const { Refunds } = await import('../src/payments/refunds.js');
 
 describe('M3 payments: provider outage (e2e)', () => {
   const h = new PaymentsHarness();
@@ -317,22 +320,76 @@ describe('M3 payments: provider outage (e2e)', () => {
       ]);
 
       // A try that passed its checks before the release reads back the hold
-      // that landed, before the release's cancel has run.
-      await (await engine()).execute(pay.id, { offSession: true });
-      expect(await latest(event.id, p)).toMatchObject({ status: 'held' });
+      // that landed, before the release's cancel has run. The hold did go
+      // through, so the answer says it is being cancelled, not that it failed
+      // (review of #106, point 3).
+      const mails = await mailsTo(p, async () => {
+        await (await engine()).execute(pay.id, { offSession: true });
+        await h.relay();
+      });
+      expect(await latest(event.id, p)).toMatchObject({ status: 'canceled' });
       expect((await sent(row.id)).map((m) => m.notice)).toEqual([
         'not_happening',
-        'checked_not_charged',
+        'checked_hold_cancelled',
       ]);
-      await h.relay();
+      const answer = mails.find((m) => m.includes("We've finished checking"))!;
+      expect(answer).toContain("we're cancelling the hold");
+      expect(answer).not.toMatch(/didn't go through|weren't charged/);
+      const inbox = await h.prisma.notification.findFirstOrThrow({
+        where: { userId: p.id, kind: 'payment_not_charged' },
+      });
+      expect(inbox.payload).toMatchObject({ paymentHoldCancelled: true });
       await h.deliverWebhooks();
       expect(await latest(event.id, p)).toMatchObject({ status: 'canceled' });
       expect(h.fake.capturedFor('payment_id', pay.id)).toHaveLength(0);
       expect((await panel(p, event.id)).paymentChecking).toBe(false);
       expect((await sent(row.id)).map((m) => m.notice)).toEqual([
         'not_happening',
-        'checked_not_charged',
+        'checked_hold_cancelled',
       ]);
+    });
+
+    // Review of #106, point 4: `apply` returned before answering for an earlier attempt.
+    it('left and joined again while the old hold was being tried: its answer still comes', async () => {
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 3, maxSpots: 4 });
+      const p = await joined(event.id, 'Kemal');
+      await holdWindowInOutage(event.id, { firstLands: true });
+      const old = await latest(event.id, p);
+      expect(old).toMatchObject({ status: 'pending' });
+      // Leaves and joins again before the release's cancel has run.
+      await leave(p, event.id).expect(200);
+      await join(p, event.id).expect(200);
+      // The hold window places the new hold (its message not delivered yet).
+      await (await worker()).holdWindow(event.id);
+      const now = await latest(event.id, p);
+      expect(now.id).not.toBe(old.id);
+      await h.prisma.event.update({
+        where: { id: event.id },
+        data: { startsAt: new Date(Date.now() + 30 * 60_000) },
+      });
+      expect(await (await worker()).goNoGo(event.id)).toBe('not_happening');
+      const row = await part(event.id, p.id);
+      const said = await sent(row.id);
+      expect(said.find((m) => m.notice === 'not_happening')).toMatchObject({
+        checking: [old.id, now.id],
+      });
+
+      // The new hold is answered first; the old one is still being tried.
+      await (await engine()).execute(now.id, { offSession: true });
+      expect((await sent(row.id)).filter((m) => m.answers)).toEqual([]);
+      // The old try reads back the hold that landed: an earlier attempt, cancelled.
+      await (await engine()).execute(old.id, { offSession: true });
+      expect((await sent(row.id)).filter((m) => m.answers)).toEqual([
+        {
+          participationId: row.id,
+          notice: 'checked_hold_cancelled',
+          answers: [old.id, now.id],
+        },
+      ]);
+      await h.relay();
+      await h.deliverWebhooks();
+      expect(h.fake.capturedFor('payment_id', old.id)).toHaveLength(0);
+      expect((await sent(row.id)).filter((m) => m.answers)).toHaveLength(1);
     });
 
     // Review of #106 after #88, point 4: the job runner marks the job `done` when it
@@ -459,6 +516,81 @@ describe('M3 payments: provider outage (e2e)', () => {
       expect(refund.status).toBe('pending');
       expect((await job('pay_refund_retry', refund.id))?.status).toBe('done');
       expect(keyed('refundPayment', refund.idempotencyKey)).toBe(0);
+    });
+
+    // Review of #106, point 1: a refund given up on stayed `pending`, and payouts
+    // hold back pending refunds, with no supported way out.
+    describe('given up on, then settled by staff', () => {
+      /** A refund sent during an outage whose tries have all run, `ago` before now. */
+      async function givenUp(name: string, opts: { firstLands?: boolean } = {}) {
+        const { event, a } = await confirmedPair(name);
+        await outage(
+          ['refundPayment'],
+          async () => {
+            await leave(a, event.id).expect(200);
+            await h.relay();
+            await deadLettered('payments.refund');
+          },
+          opts,
+        );
+        const refund = await refundOf(event.id, a);
+        return { event, a, refund };
+      }
+      async function triesEnd(refundId: string) {
+        const name = `pay_refund_retry-${refundId}`;
+        await h.prisma.scheduledJob.update({
+          where: { scheduleName: name },
+          data: {
+            payload: {
+              refundId,
+              retrySince: new Date(Date.now() - 12 * HOUR - 16 * 60_000).toISOString(),
+            },
+          },
+        });
+        await outage(['refundPayment'], () => runJob('pay_refund_retry', refundId));
+        expect((await job('pay_refund_retry', refundId))?.status).toBe('done');
+      }
+      /** The last run handed over longer ago than a try can take. */
+      const runEnded = (refundId: string) =>
+        h.prisma
+          .$executeRaw`UPDATE scheduled_jobs SET updated_at = now() - interval '16 minutes' WHERE schedule_name = ${`pay_refund_retry-${refundId}`}`;
+      const settle = (refundId: string) =>
+        settleRefundOutside(
+          h.prisma,
+          new Ledger(),
+          { refundId, paidBy: 'outpost', reason: 'e-transfer sent by support' },
+          h.fake,
+        );
+
+      it('only once the tries are over and the provider has no record; then it is never sent', async () => {
+        const { event, refund } = await givenUp('Kofi');
+        await expect(settle(refund.id)).rejects.toThrow('still being tried');
+        await triesEnd(refund.id);
+        // The last run was handed over a moment ago: it may still be calling.
+        await expect(settle(refund.id)).rejects.toThrow('may still be running');
+        await runEnded(refund.id);
+
+        await expect(settle(refund.id)).resolves.toMatchObject({ eventId: event.id });
+        const row = await h.prisma.refund.findUniqueOrThrow({ where: { id: refund.id } });
+        expect(row.status).toBe('succeeded');
+        // Nothing in the app sends it any more, whatever runs again.
+        await h.worker.resolve(Refunds).then((r) => r.execute(refund.id));
+        await runJob('pay_refund_retry', refund.id);
+        expect(keyed('refundPayment', refund.idempotencyKey)).toBe(0);
+        await expect(settle(refund.id)).rejects.toThrow('settled already');
+      });
+
+      it('not when the provider has it: the call landed and only its answer was lost', async () => {
+        const { event, a, refund } = await givenUp('Lena', { firstLands: true });
+        await triesEnd(refund.id);
+        await runEnded(refund.id);
+        await expect(settle(refund.id)).rejects.toThrow('The provider has this refund');
+        expect((await refundOf(event.id, a)).status).toBe('pending');
+        const pay = (await part(event.id, a.id)).payments.at(-1)!;
+        expect(h.fake.paymentIntent(pay.providerPaymentIntentId!).amountRefunded).toBe(
+          refund.amountCents,
+        );
+      });
     });
   });
 

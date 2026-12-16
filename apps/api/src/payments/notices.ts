@@ -58,6 +58,14 @@ export const COPY: Record<PaymentNotice, NoticeCopy> = {
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
+  // The inbox row carries `paymentHoldCancelled`, so the apps don't say "didn't go through".
+  checked_hold_cancelled: {
+    kind: 'payment_not_charged',
+    subject: 'email.payment.checkedHoldCancelled.subject',
+    body: 'email.payment.checkedHoldCancelled.body',
+    to: 'attendee',
+    path: (s) => `/e/${s}`,
+  },
   hold_failed: {
     kind: 'payment_hold_failed',
     subject: 'email.payment.holdFailed.subject',
@@ -312,6 +320,8 @@ export class PaymentNotices {
               eventId: event.id,
               // The apps say "we're still checking" instead of anything about money.
               paymentChecking: checking || undefined,
+              // A hold was placed and is being cancelled, not a payment that failed.
+              paymentHoldCancelled: notice === 'checked_hold_cancelled' || undefined,
             },
       );
     });
