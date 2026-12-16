@@ -1,3 +1,4 @@
+import { t } from '@outpost/i18n';
 import { requestText, shownTitle, sizeText, type RequestFacts } from './request-text.js';
 import { venueEmail } from './vendor-email.js';
 
@@ -67,6 +68,14 @@ describe('requestText (ADR 0049)', () => {
       requestText({ ...facts, goNoGoAt: new Date('2027-01-15T02:00:00Z') }),
     ]) {
       expect(all(r)).not.toContain(emDash);
+    }
+  });
+
+  it('says "1 person", not "1 people", in the head-count notices', () => {
+    for (const key of ['venueEmail.go', 'venueEmail.count', 'venueEmail.countSubject'] as const) {
+      expect(t(key, { count: 1 })).toMatch(/\b1 person\b/);
+      expect(t(key, { count: 1 })).not.toMatch(/1 people/);
+      expect(t(key, { count: 3 })).toMatch(/3 people/);
     }
   });
 

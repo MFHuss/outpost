@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { refreshTokens, TokenEndpointError } from './lib/cognito';
-import { contentSecurityPolicy, HSTS } from './lib/csp';
+import { contentSecurityPolicy, HSTS, privatePhotoOrigin } from './lib/csp';
 import {
   cookieNames,
   expiredCookie,
@@ -21,6 +21,18 @@ import {
   staffSeenCookie,
 } from './lib/staff-session';
 
+let privateHostChecked = false;
+/** Says once, in the server log, that recap photos can't load (csp.ts fails closed). */
+function warnIfNoPrivatePhotoHost() {
+  if (privateHostChecked) return;
+  privateHostChecked = true;
+  if (!privatePhotoOrigin(process.env.PRIVATE_MEDIA_ORIGIN, process.env.UPLOAD_ORIGIN)) {
+    console.warn(
+      'CSP: no single bucket host in PRIVATE_MEDIA_ORIGIN or UPLOAD_ORIGIN, so recap photos will not load (ADR 0050).',
+    );
+  }
+}
+
 /** Refresh a minute early so a token never expires mid-request. */
 const REFRESH_MARGIN_SECONDS = 60;
 
@@ -31,6 +43,7 @@ const REFRESH_MARGIN_SECONDS = 60;
  */
 export async function proxy(request: NextRequest) {
   const appUrl = process.env.APP_URL ?? '';
+  warnIfNoPrivatePhotoHost();
   const csp = contentSecurityPolicy({
     nonce: randomBytes(16).toString('base64'),
     dev: process.env.NODE_ENV === 'development',
@@ -38,6 +51,7 @@ export async function proxy(request: NextRequest) {
     cognitoDomain: process.env.COGNITO_DOMAIN,
     mediaOrigins: process.env.MEDIA_ORIGIN,
     uploadOrigins: process.env.UPLOAD_ORIGIN,
+    privateMediaOrigins: process.env.PRIVATE_MEDIA_ORIGIN,
     mapStyleUrl: process.env.NEXT_PUBLIC_MAP_STYLE_URL,
     stripe: !!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim(),
     appScheme: request.nextUrl.pathname === '/auth/app-sign-out',
