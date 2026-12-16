@@ -7,15 +7,16 @@ import { MAX_ATTEMPTS } from './outbox-relay.js';
 const DAY = 86_400_000;
 
 /**
- * Retention from data-model.md ("Deletion and retention"): outbox, processed
- * message and processed webhook inbox rows go after 90 days, read notifications after 180, abandoned
+ * Retention from data-model.md ("Deletion and retention"): outbox and processed
+ * message rows go after 90 days, read notifications after 180, abandoned
  * uploads after a day and rejected photos after 30. The audit log is kept.
  * Outbox rows that gave up after MAX_ATTEMPTS go after 30 days: they hold
  * payloads such as Cognito usernames (security review WRK-14). Each run logs how
  * many failed rows there are (`failedOutbox`), for an alarm on the log.
  * Photos still `pending` after a day are rejected (security review WRK-8).
- * Webhook rows never processed are kept for a person to look at and counted
- * (`staleWebhooks`) like the failed outbox rows (B136).
+ * Webhook rows never processed after 90 days are counted (`staleWebhooks`)
+ * like the failed outbox rows. How long processed webhook rows are kept is
+ * still open (open-questions.md), so none are deleted yet.
  */
 @Injectable()
 export class Housekeeping {
@@ -29,20 +30,15 @@ export class Housekeeping {
 
   async run(now = new Date()) {
     const ago = (days: number) => new Date(now.getTime() - days * DAY);
-    const [outbox, failedPurged, processed, deliveries, notifications, webhooks] =
-      await Promise.all([
-        this.prisma.outboxMessage.deleteMany({ where: { publishedAt: { lt: ago(90) } } }),
-        this.prisma.outboxMessage.deleteMany({
-          where: { publishedAt: null, attempts: { gte: MAX_ATTEMPTS }, createdAt: { lt: ago(30) } },
-        }),
-        this.prisma.processedMessage.deleteMany({ where: { processedAt: { lt: ago(90) } } }),
-        this.prisma.notificationDelivery.deleteMany({ where: { createdAt: { lt: ago(90) } } }),
-        this.prisma.notification.deleteMany({ where: { readAt: { lt: ago(180) } } }),
-        // Each row holds the provider's whole event object (billing details among them).
-        this.prisma.webhookInbox.deleteMany({
-          where: { receivedAt: { lt: ago(90) }, processedAt: { not: null } },
-        }),
-      ]);
+    const [outbox, failedPurged, processed, deliveries, notifications] = await Promise.all([
+      this.prisma.outboxMessage.deleteMany({ where: { publishedAt: { lt: ago(90) } } }),
+      this.prisma.outboxMessage.deleteMany({
+        where: { publishedAt: null, attempts: { gte: MAX_ATTEMPTS }, createdAt: { lt: ago(30) } },
+      }),
+      this.prisma.processedMessage.deleteMany({ where: { processedAt: { lt: ago(90) } } }),
+      this.prisma.notificationDelivery.deleteMany({ where: { createdAt: { lt: ago(90) } } }),
+      this.prisma.notification.deleteMany({ where: { readAt: { lt: ago(180) } } }),
+    ]);
     const failedOutbox = await this.prisma.outboxMessage.count({
       where: { publishedAt: null, attempts: { gte: MAX_ATTEMPTS } },
     });
@@ -92,7 +88,6 @@ export class Housekeeping {
         processed: processed.count,
         deliveries: deliveries.count,
         notifications: notifications.count,
-        webhooks: webhooks.count,
         staleWebhooks,
         media: media.count,
         stuckMedia: stuck.count,

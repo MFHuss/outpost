@@ -509,28 +509,6 @@ describe('Worker correctness (e2e)', () => {
     await prisma.outboxMessage.delete({ where: { id: recent.id } });
   });
 
-  it('B136: processed webhook rows are purged after 90 days; unprocessed ones are kept', async () => {
-    const make = (daysAgo: number, processed: boolean) =>
-      prisma.webhookInbox.create({
-        data: {
-          provider: 'stripe',
-          externalEventId: `evt_${randomUUID()}`,
-          eventType: 'payment_intent.succeeded',
-          payload: { id: 'evt' },
-          receivedAt: new Date(Date.now() - daysAgo * DAY),
-          processedAt: processed ? new Date(Date.now() - daysAgo * DAY) : null,
-        },
-      });
-    const old = await make(91, true);
-    const recent = await make(10, true);
-    const stuck = await make(91, false);
-    await worker.get(Housekeeping).run();
-    expect(await prisma.webhookInbox.findUnique({ where: { id: old.id } })).toBeNull();
-    expect(await prisma.webhookInbox.findUnique({ where: { id: recent.id } })).not.toBeNull();
-    expect(await prisma.webhookInbox.findUnique({ where: { id: stuck.id } })).not.toBeNull();
-    await prisma.webhookInbox.deleteMany({ where: { id: { in: [recent.id, stuck.id] } } });
-  });
-
   // WRK-8: media pipeline ------------------------------------------------------------
 
   /** A JPEG's structure with an EXIF block that has a location in it. */

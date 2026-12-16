@@ -146,6 +146,7 @@ Defaults taken in the worker fixes; each can be changed without a migration.
 - [ ] Every notice about an event now passes the event page's own rule (`mayViewEvent`, then `canSeeLocation` / `canSeeAddress`) for its recipient at delivery. So across a block with the host, nothing at all is sent, **including the cancellation notice**. Should a blocked guest still hear that the event was cancelled (without the place)? Default: no, as OQ-3 says a block stops notifications between the two.
 - [ ] By the same rule, an invite from a guest to an **invite-link** event sends nothing, because the event page returns 404 to an invitee without the token or a place on the list. Should an invite grant access to an invite-link event (events area)?
 - [ ] A block leaves the blocked person's spot at the blocker's event as it is; they just hear nothing more about it. Should a block also cancel upcoming spots between the two, through the normal leave and refund path?
+- [ ] How long are processed `webhook_inbox` rows kept? Each holds the payment provider's whole event object, and nothing deletes them yet. Suggestion: 90 days after processing, as data-model.md's retention list already says (retention periods are the owner's call, OQ-5). Rows never processed after 90 days are counted in the housekeeping log (`staleWebhooks`).
 - [ ] Outbox rows that keep failing to publish are retried with backoff (2 s doubling to 10 minutes) and give up after 20 tries, about two hours. A command to reset given-up rows is not built.
 
 ## Resolved

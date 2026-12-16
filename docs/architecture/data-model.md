@@ -387,7 +387,7 @@ This is the single source for both state machines; [payments.md](payments.md) re
   - participations and recaps are anonymized (user shown as "Former member");
   - **financial records** (payments, ledger, refunds, transfers) are kept with a pseudonymous reference for the legally required period. That's about 6 years for CRA records (UNVERIFIED; confirm with the accountant).
 - **Sensitive interests** are hard-deleted immediately on removal or when consent is withdrawn.
-- **Webhook inbox and outbox** rows older than 90 days are purged. Outbox rows that gave up after 20 attempts (about two hours of retries with backoff, as of 2026-12-16) are purged after 30 days (security review WRK-14). Webhook inbox rows never processed are kept and counted in the housekeeping log. The **audit log** is kept for 2 years (to confirm).
+- **Webhook inbox and outbox** rows older than 90 days are purged. Outbox rows that gave up after 20 attempts (about two hours of retries with backoff, as of 2026-12-16) are purged after 30 days (security review WRK-14). The **audit log** is kept for 2 years (to confirm).
 
 ## Open questions
 
