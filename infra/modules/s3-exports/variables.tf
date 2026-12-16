@@ -14,7 +14,7 @@ variable "retention_hours" {
 }
 
 variable "prefix" {
-  description = "Key prefix (no slashes) of the copies. The lifecycle rule and the IAM patterns cover this prefix only."
+  description = "Key prefix (no slashes) of the copies. The IAM patterns (objects_arn) cover this prefix only; the lifecycle rule covers the whole bucket, which holds nothing else."
   type        = string
   default     = "exports"
 }

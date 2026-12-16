@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import { CurrentIdentity, CurrentUser } from '../auth/decorators.js';
+import { EXPORT_PURGE_RETRY_MS } from '../data-rights/export-state.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import { lockEvents } from '../events/event-locks.js';
@@ -346,12 +347,22 @@ export class AccountService {
       // Copies of their data go, files included (ADR 0051). After the user row update,
       // so this path and a new export request both lock the user row first. A build
       // still running finds its row gone when it finishes and deletes its own files.
+      // Only copies that may still have files are purged: live ones, and ones that
+      // ended within EXPORT_PURGE_RETRY_MS. Older ones had their files deleted long
+      // ago, and once the feature is switched off a purge for them would only end in
+      // the dead-letter queue.
       const exports = await tx.dataExport.findMany({
-        where: { userId: user.id },
+        where: {
+          userId: user.id,
+          OR: [
+            { status: { in: ['queued', 'building', 'ready'] } },
+            { endedAt: { gte: new Date(now.getTime() - EXPORT_PURGE_RETRY_MS) } },
+          ],
+        },
         select: { id: true },
       });
+      await tx.dataExport.deleteMany({ where: { userId: user.id } });
       if (exports.length) {
-        await tx.dataExport.deleteMany({ where: { userId: user.id } });
         for (let i = 0; i < exports.length; i += 100) {
           await this.outbox.add(
             tx,

@@ -11,9 +11,11 @@ Data export is off everywhere. It needs two settings in the API and the worker, 
 
 In AWS both come from one Terraform input, `data_export_retention_hours` (null means off). The bucket's lifecycle rule expires everything in the bucket after `ceil(hours / 24) + 1` days. It is a safety net behind the app's own deletion, not the retention promise.
 
+Lowering the retention can end copies that are still valid. Each copy keeps the expiry it got when it was ready, but the lifecycle rule follows the new value at once, so S3 can remove the files of a copy whose expiry is still days away. Lower it only when no copy is ready, or accept that those copies end early.
+
 ## Switching on
 
-1. The owner sets the retention (OQ-5). Do not switch on before the Your data screen ships: the "your copy is ready" email and notification point at that page, and until it exists a person has no way to ask for or download a copy.
+1. The owner sets the retention (OQ-5). Do not switch on before the Your data screen ships: the "your copy is ready" email and notification point at that page, and until it exists a person has no way to ask for or download a copy. Terraform enforces this for now: a validation on `data_export_retention_hours` refuses any value unless `data_export_screen_shipped` is true, and only the module's tests set that. The PR that ships the screen removes the variable and the validation.
 2. Set `data_export_retention_hours` in the environment's tfvars and apply. This creates the bucket and sets both settings together.
 3. Check by hand, and record the result here: a full request, build and download in a browser; the download link works for 60 seconds and no longer; the `Content-Disposition` header on the stored object. Presigned `GET` and that header on SeaweedFS and S3 are UNVERIFIED.
 
@@ -25,7 +27,8 @@ The order matters. Removing the bucket setting while copies exist leaves files i
 2. **Delete the files.** Wait about an hour for builds in flight to finish or fail. Then make every ready copy due, so housekeeping deletes its files and marks it `expired` on its next run:
    `UPDATE data_exports SET expires_at = now() WHERE status = 'ready';` (run by hand by an engineer, once, in the environment's database).
    Check that no row is `ready` and that the bucket has no objects under `exports/`. Delete leftovers by hand if there are any.
-3. **Remove the bucket setting.** Set `data_export_retention_hours` to null (and `data_export_paused` back to false) and apply. Terraform refuses to destroy a bucket that still holds objects, because `force_destroy` is false outside throwaway environments.
+3. **Wait 7 days.** Account deletion queues a purge for copies that ended within the last 7 days, and housekeeping deletes their files again for 7 days (`EXPORT_PURGE_RETRY_MS`). Removing the bucket setting sooner turns those purges into dead letters.
+4. **Remove the bucket setting.** Set `data_export_retention_hours` to null (and `data_export_paused` back to false) and apply. Terraform refuses to destroy a bucket that still holds objects, because `force_destroy` is false outside throwaway environments.
 
 ## Files that may be left behind
 
@@ -35,4 +38,4 @@ The order matters. Removing the bucket setting while copies exist leaves files i
 
 ## Logs
 
-A 503 for a switched-off feature (`feature_unavailable`, `export_retention_unset`, `payments_off`) is logged at warn, so it does not count toward the error alarm (ADR 0043). Any other 503 is still an error. The list of codes is `FEATURE_OFF_CODES` in `apps/api/src/common/feature-off.filter.ts`.
+When data export is switched off on purpose (no retention setting, with or without a bucket), its routes answer 503 `export_retention_unset`, which is logged at warn so it does not count toward the error alarm (ADR 0043). Every other 503 is still an error, including `feature_unavailable` (a bucket missing while a retention is set, or the field cipher with no key) and `payments_off`: either means a deploy lost a setting. The list of codes is `FEATURE_OFF_CODES` in `apps/api/src/common/feature-off.filter.ts`.
