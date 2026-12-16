@@ -60,6 +60,7 @@ The three environment roots are thin: each calls `modules/environment` and diffe
    - Secret scanning and push protection on ([ADR 0015](../docs/adr/0015-public-repository.md)).
 6. **Apply dev** (desired counts stay 0, so no image is needed yet). See [envs/dev/README.md](envs/dev/README.md).
 7. **Fill in the app secrets** listed in the `app_secret_names` output. `envs/staging` and `envs/prod` declare `EXPO_ACCESS_TOKEN` (push notifications, for the api and the worker) because the API refuses to start there without it (mobile review MOB-9). Terraform creates that secret empty: **put the value in Secrets Manager by hand** (console, or `aws secretsmanager put-secret-value --secret-id outpost/<env>/app/expo-access-token --secret-string <token>`) before the first task starts, or the task will not start. The token comes from the Expo account's access tokens page (exact steps UNVERIFIED against Expo's docs). Other secrets are added to `app_secrets` when their milestone needs them; a task will not start while a secret it references has no value.
+   - Optional, `VISITOR_ADDRESS_SECRET` ([ADR 0058](../docs/adr/0058-visitor-address-behind-the-web-server.md)), so the API's limits count each web visitor instead of Vercel's addresses. Three applies of `visitor_address_secret` in `TFVARS`: `created` (Terraform makes the empty secret, no task reads it), then put a random value of at least 32 characters in it (`openssl rand -base64 48`) and the same value in Vercel's `VISITOR_ADDRESS_SECRET`, then `on` (the API reads it). Never `on` before the value is there: a task does not start while a secret it references is empty. Before turning it on in prod, check on staging that a request with a made-up `x-real-ip` is logged with the real address as `clientIp` (UNVERIFIED that Vercel overwrites it).
 8. **Push the first image, run migrations and scale up** with the deploy workflow (see [Deploying](#deploying)), or by hand:
    - build the backend image for `linux/arm64`, tag it with the git SHA and push it to `ecr_repository_url`;
    - set `image_tag` and apply, then run the command in the `migrate_run_task_command` output;
@@ -165,6 +166,7 @@ An environment variable overrides a repository variable with the same name, so `
 | `COGNITO_DOMAIN` | the `cognito_hosted_domain` output (needs `cognito_domain_prefix`) |
 | `COGNITO_CLIENT_ID` | the `cognito_web_client_id` output |
 | `COGNITO_USER_POOL_ID` | the `cognito_user_pool_id` output (the web app refuses `AUTH_MODE=cognito` without it, so every request fails) |
+| `VISITOR_ADDRESS_SECRET` | optional, sensitive: the value in the API's `outpost/<env>/app/visitor-address-secret` secret (step 7 and [ADR 0058](../docs/adr/0058-visitor-address-behind-the-web-server.md)); a different value per environment |
 | `UPLOAD_ORIGIN`, `MEDIA_ORIGIN` | only outside ca-west-1: the default content security policy allows `*.s3.ca-west-1.amazonaws.com` only (see `.env.example`) |
 
 `APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. In dev without a certificate, `api_url` is plain HTTP.
