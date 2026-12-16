@@ -104,7 +104,15 @@ export interface OutboxMessages {
   'notifications.venue_booking': { bookingId: string; notice: VenueHostNotice };
   /** A venue flagged a request: email the operators. */
   'notifications.venue_flagged': { bookingId: string; kind: VenueFlagKind };
+
+  /** A recap photo passed its check: tell the people who can see it (ADR 0050). */
+  'notifications.recap_posted': { recapId: string };
+  /** Someone else took a recap photo down: tell the person who added it. */
+  'notifications.recap_removed': { recapId: string; reason: RecapRemovedNotice };
 }
+
+export const RECAP_REMOVED_NOTICES = ['host', 'person_in_photo', 'moderator'] as const;
+export type RecapRemovedNotice = (typeof RECAP_REMOVED_NOTICES)[number];
 
 export const VENUE_HOST_NOTICES = [
   'yes',
@@ -232,6 +240,11 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'vendors.job_due': z.object({ jobId: id }),
   'notifications.venue_booking': z.object({ bookingId: id, notice: z.enum(VENUE_HOST_NOTICES) }),
   'notifications.venue_flagged': z.object({ bookingId: id, kind: z.enum(VENUE_FLAG_KINDS) }),
+  'notifications.recap_posted': z.object({ recapId: id }),
+  'notifications.recap_removed': z.object({
+    recapId: id,
+    reason: z.enum(RECAP_REMOVED_NOTICES),
+  }),
 };
 
 const envelopeShape = z.object({

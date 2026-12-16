@@ -109,6 +109,9 @@ export class MediaPurger {
   async purge(items: PurgeItem[]): Promise<void> {
     for (const m of items) {
       await this.storage.deletePublic(m.id, m.mime);
+      // Recap photos live under recaps/ (ADR 0050). The message doesn't carry the
+      // purpose, so every purge deletes both keys; deleting a missing key succeeds.
+      await this.storage.deletePrivate(m.id, m.mime);
       await this.storage.discardUpload(m.id);
     }
     await this.cdn.invalidate(items.map((m) => cdnPath(this.env.MEDIA_PUBLIC_BASE_URL, m)));

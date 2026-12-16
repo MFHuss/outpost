@@ -1,0 +1,450 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { SecurityEvents } from '../common/logging.js';
+import { eventHasEnded, isManager } from '../events/event-view.js';
+import { lockEvents } from '../events/event-locks.js';
+import { EventsService } from '../events/events.service.js';
+import type { Prisma, User } from '../generated/prisma/client.js';
+import { MediaService } from '../media/media.js';
+import { MediaPurgeQueue } from '../media/purge.js';
+import { fileReport } from '../moderation/report-filing.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import { SocialGraph } from '../social/graph.js';
+import { RecapAccess, recapInclude, type RecapEvent, type RecapRow } from './recap-access.js';
+import {
+  addClosesAt,
+  communitySharingAllowed,
+  galleryOpen,
+  photosOn,
+  RECAP_LIMITS,
+  recapState,
+  seesInCommunity,
+  takeDownOutcome,
+} from './recap-policy.js';
+import type {
+  CommunityRecapsDto,
+  MyRecapsDto,
+  RecapDto,
+  RecapGalleryDto,
+  TakeDownResultDto,
+} from './recaps.dto.js';
+
+/** The same cursor shape as the event lists: the sort key and the id, base64url. */
+function encodeCursor(r: { createdAt: Date; id: string }) {
+  return Buffer.from(`${r.createdAt.toISOString()}|${r.id}`).toString('base64url');
+}
+
+function decodeCursor(cursor: string | undefined): { createdAt: Date; id: string } | null {
+  if (!cursor) return null;
+  const [iso, id] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
+  const createdAt = new Date(iso ?? '');
+  if (!id || Number.isNaN(createdAt.getTime()) || !/^[0-9a-f-]{36}$/i.test(id)) {
+    throw new BadRequestException({ code: 'bad_cursor' });
+  }
+  return { createdAt, id };
+}
+
+const before = (c: { createdAt: Date; id: string } | null): Prisma.RecapWhereInput =>
+  c
+    ? { OR: [{ createdAt: { lt: c.createdAt } }, { createdAt: c.createdAt, id: { lt: c.id } }] }
+    : {};
+
+const OPEN_REPORT = ['open', 'in_review'] as const;
+
+/** Event recap photos (screen 4.14, ADR 0050). Every rule is in recap-policy.ts. */
+@Injectable()
+export class RecapsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: RecapAccess,
+    private readonly graph: SocialGraph,
+    private readonly media: MediaService,
+    private readonly mediaPurge: MediaPurgeQueue,
+    private readonly outbox: OutboxService,
+    private readonly events: EventsService,
+    private readonly security: SecurityEvents,
+  ) {}
+
+  /** 404 for an event this person can't see; 403 when they can but weren't there. */
+  private async eventFor(eventId: string, user: User, client: Tx | PrismaService = this.prisma) {
+    const e = await this.access.loadEvent(eventId, client);
+    if (!e || e.removedAt) throw new NotFoundException({ code: 'event_not_found' });
+    const a = await this.access.access(e, user.id);
+    if (!a.visible) throw new NotFoundException({ code: 'event_not_found' });
+    if (!a.role) throw new ForbiddenException({ code: 'not_at_event' });
+    return { e, role: a.role, own: a.own };
+  }
+
+  private async context(e: RecapEvent, user: User, role: 'host' | 'guest' | 'community' | null) {
+    const [friends, blocked] = await Promise.all([
+      this.graph.friendIds(user.id),
+      this.graph.blockedIds(user.id),
+    ]);
+    return { viewerId: user.id, role, friends, blocked, event: e };
+  }
+
+  async gallery(user: User, eventId: string, cursor?: string): Promise<RecapGalleryDto> {
+    const { e, role, own } = await this.eventFor(eventId, user);
+    const c = decodeCursor(cursor);
+    const open = galleryOpen(e, await this.access.hostTeamActive(e));
+    const ctx = await this.context(e, user, role);
+    // Others' photos: visible ones by active accounts, and for guests none across a
+    // block. Hosts see blocked uploaders' photos, without the name. Own photos in
+    // every state, also while the gallery is closed.
+    const others: Prisma.RecapWhereInput = {
+      uploaderId: role === 'guest' ? { notIn: [...ctx.blocked] } : undefined,
+      removedAt: null,
+      heldAt: null,
+      media: { moderationStatus: 'approved' },
+      uploader: { status: 'active' },
+    };
+    const rows = await this.prisma.recap.findMany({
+      where: {
+        eventId,
+        AND: [before(c), { OR: [{ uploaderId: user.id }, ...(open ? [others] : [])] }],
+      },
+      include: recapInclude,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: RECAP_LIMITS.pageSize + 1,
+    });
+    const page = rows.slice(0, RECAP_LIMITS.pageSize);
+    const attendance = await this.access.attendanceOf(
+      eventId,
+      page.map((r) => r.uploaderId),
+    );
+    const add = await this.access.addState(e, user.id, open);
+    const sharing = communitySharingAllowed(e);
+    return {
+      open,
+      items: await this.access.presentAll(page, { ...ctx, attendance }),
+      nextCursor: rows.length > RECAP_LIMITS.pageSize ? encodeCursor(page.at(-1)!) : null,
+      canAdd: add.canAdd,
+      addClosesAt: add.closes.toISOString(),
+      remaining: add.remaining,
+      communityAudienceAllowed: sharing,
+      communityName: sharing ? (e.community?.name ?? null) : null,
+      viewerIsQuiet: own?.attendanceVisibility === 'quiet',
+    };
+  }
+
+  /**
+   * Adds a photo in one transaction: the event row locked first, so two posts at
+   * once can't both pass the caps, then the checks, then the media row locked and
+   * checked as the uploader's own `recap` upload. A repeat with the same media
+   * returns the photo already added.
+   */
+  async add(
+    user: User,
+    eventId: string,
+    body: { mediaId: string; audience?: 'guests' | 'community' },
+  ): Promise<RecapDto> {
+    const { role } = await this.eventFor(eventId, user);
+    const now = new Date();
+    const id = await this.prisma.$transaction(async (tx) => {
+      await lockEvents(tx, [eventId]);
+      const existing = await tx.recap.findUnique({ where: { mediaId: body.mediaId } });
+      if (existing) {
+        if (existing.uploaderId === user.id && existing.eventId === eventId) return existing.id;
+        throw new BadRequestException({ code: 'media_not_attachable' });
+      }
+      const e = (await this.access.loadEvent(eventId, tx))!;
+      if (!eventHasEnded(e, now)) throw new ConflictException({ code: 'event_not_over' });
+      if (!photosOn(e) || !(await this.access.hostTeamActive(e))) {
+        throw new ConflictException({ code: 'photos_off' });
+      }
+      if (now > addClosesAt(e)) throw new ConflictException({ code: 'recap_window_closed' });
+      const audience = body.audience ?? 'guests';
+      if (audience === 'community' && !communitySharingAllowed(e)) {
+        throw new ConflictException({ code: 'audience_not_allowed' });
+      }
+      const { mine, total } = await this.access.counts(tx, eventId, user.id);
+      if (mine >= RECAP_LIMITS.perPerson) throw new ConflictException({ code: 'recap_cap_reached' });
+      if (total >= RECAP_LIMITS.perEvent) throw new ConflictException({ code: 'recap_event_full' });
+      await tx.$queryRaw`SELECT id FROM media WHERE id = ${body.mediaId}::uuid FOR UPDATE`;
+      await this.media.assertAttachable(tx, user.id, body.mediaId, 'recap');
+      const created = await tx.recap.create({
+        data: { eventId, uploaderId: user.id, mediaId: body.mediaId, audience },
+        include: { media: { select: { moderationStatus: true } } },
+      });
+      // Approved already: announce it now. Still being checked: the check announces it.
+      if (created.media.moderationStatus === 'approved') {
+        await this.outbox.add(
+          tx,
+          'notifications.recap_posted',
+          { type: 'recap', id: created.id },
+          { recapId: created.id },
+        );
+      }
+      return created.id;
+    });
+    return this.one(id, user, role);
+  }
+
+  private async one(id: string, user: User, role: 'host' | 'guest' | null): Promise<RecapDto> {
+    const r = await this.prisma.recap.findUniqueOrThrow({ where: { id }, include: recapInclude });
+    const e = (await this.access.loadEvent(r.eventId))!;
+    const ctx = await this.context(e, user, role);
+    return this.access.toDto(r, { ...ctx, attendance: new Map() });
+  }
+
+  private async lockRecap(tx: Tx, id: string) {
+    await tx.$queryRaw`SELECT id FROM recaps WHERE id = ${id}::uuid FOR UPDATE`;
+    return tx.recap.findUnique({ where: { id }, include: recapInclude });
+  }
+
+  /**
+   * The uploader deletes their photo; a host or co-host removes it. Anyone else
+   * gets a 404. The uploader's photo is purged, file and row, unless a report on
+   * it is open: then it is marked removed and the file kept until the report
+   * closes (moderation purges it then). A host's removal keeps the file, tells the
+   * uploader, and is audited.
+   */
+  async remove(user: User, recapId: string): Promise<void> {
+    const found = await this.prisma.recap.findUnique({
+      where: { id: recapId },
+      include: { event: { select: { hostUserId: true, cohosts: { select: { userId: true } } } } },
+    });
+    if (!found) throw new NotFoundException({ code: 'recap_not_found' });
+    const mine = found.uploaderId === user.id;
+    if (!mine && !isManager(found.event, user.id)) {
+      throw new NotFoundException({ code: 'recap_not_found' });
+    }
+    let reason: 'uploader' | 'host' | null = null;
+    await this.prisma.$transaction(async (tx) => {
+      const r = await this.lockRecap(tx, recapId);
+      if (!r) return;
+      if (mine) {
+        // Someone else already took it down: nothing to do.
+        if (r.removedAt && r.removedReason !== 'uploader') return;
+        const open = await tx.report.count({
+          where: { targetType: 'recap', targetId: r.id, status: { in: [...OPEN_REPORT] } },
+        });
+        if (open) {
+          if (!r.removedAt) {
+            await tx.recap.update({
+              where: { id: r.id },
+              data: { removedAt: new Date(), removedReason: 'uploader', removedByUserId: null },
+            });
+          }
+        } else {
+          await this.mediaPurge.purge(tx, { id: r.mediaId });
+        }
+        reason = 'uploader';
+        return;
+      }
+      if (r.removedAt) return;
+      await tx.recap.update({
+        where: { id: r.id },
+        data: { removedAt: new Date(), removedReason: 'host', removedByUserId: user.id },
+      });
+      await this.outbox.add(
+        tx,
+        'notifications.recap_removed',
+        { type: 'recap', id: r.id },
+        { recapId: r.id, reason: 'host' },
+      );
+      await tx.auditLogEntry.create({
+        data: {
+          actorId: user.id,
+          action: 'recap.removed_by_host',
+          subjectType: 'recap',
+          subjectId: r.id,
+          metadata: { eventId: r.eventId },
+        },
+      });
+      reason = 'host';
+    });
+    if (reason) {
+      this.security.emit('recap.removed', { eventId: found.eventId, reason, userId: user.id });
+    }
+  }
+
+  /**
+   * "I'm in this photo" (spec section 3.6). The request is recorded, then the
+   * first case that applies: a photo a moderator kept is reported and stays up;
+   * someone who was there, or a host, removes it at once for their first ten on
+   * the event; anyone else who can see it hides it and files a photo_consent
+   * report, past the daily report cap. The uploader learns someone asked, never
+   * who: no response, notice or log line names the requester.
+   */
+  async takeMeOut(user: User, recapId: string): Promise<TakeDownResultDto> {
+    const r = await this.prisma.recap.findUnique({ where: { id: recapId }, include: recapInclude });
+    if (!r) throw new NotFoundException({ code: 'recap_not_found' });
+    if (r.uploaderId === user.id) throw new BadRequestException({ code: 'own_photo' });
+    const asked = await this.prisma.recapTakedown.findUnique({
+      where: { recapId_userId: { recapId, userId: user.id } },
+    });
+    // A repeat succeeds with where things stand now.
+    if (asked) return { result: this.standing(r) };
+    const viewer = await this.access.viewerOf(r, user.id);
+    if (!viewer || viewer === 'uploader') throw new NotFoundException({ code: 'recap_not_found' });
+    const result = await this.prisma.$transaction(async (tx) => {
+      const row = (await this.lockRecap(tx, recapId))!;
+      await tx.recapTakedown.createMany({
+        data: [{ recapId, userId: user.id }],
+        skipDuplicates: true,
+      });
+      if (row.removedAt) return 'removed' as const;
+      const takedownsOnEvent = await tx.recapTakedown.count({
+        where: { userId: user.id, recap: { eventId: row.eventId } },
+      });
+      const outcome = takeDownOutcome({
+        reviewed: !!row.reviewedAt,
+        viewer,
+        takedownsOnEvent,
+      });
+      if (outcome === 'removed') {
+        await tx.recap.update({
+          where: { id: recapId },
+          data: { removedAt: new Date(), removedReason: 'person_in_photo', removedByUserId: null },
+        });
+        await this.outbox.add(
+          tx,
+          'notifications.recap_removed',
+          { type: 'recap', id: recapId },
+          { recapId, reason: 'person_in_photo' },
+        );
+        return outcome;
+      }
+      if (outcome === 'held' && !row.heldAt) {
+        await tx.recap.update({ where: { id: recapId }, data: { heldAt: new Date() } });
+      }
+      await fileReport(
+        tx,
+        this.outbox,
+        { reporterId: user.id, targetType: 'recap', targetId: recapId, reason: 'photo_consent' },
+        { cap: false },
+      );
+      return outcome;
+    });
+    // Never the requester's id.
+    if (result === 'removed') {
+      this.security.emit('recap.removed', { eventId: r.eventId, reason: 'person_in_photo' });
+    }
+    return { result };
+  }
+
+  private standing(r: RecapRow): TakeDownResultDto['result'] {
+    if (r.removedAt) return 'removed';
+    if (r.heldAt) return 'held';
+    return 'reported';
+  }
+
+  /** The person's own photos, in every state, even on events they can't open now. */
+  async mine(user: User, cursor?: string): Promise<MyRecapsDto> {
+    const c = decodeCursor(cursor);
+    const rows = await this.prisma.recap.findMany({
+      where: { uploaderId: user.id, ...before(c) },
+      include: recapInclude,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: RECAP_LIMITS.pageSize + 1,
+    });
+    const page = rows.slice(0, RECAP_LIMITS.pageSize);
+    const events = new Map<string, RecapEvent | null>();
+    for (const id of new Set(page.map((r) => r.eventId))) {
+      events.set(id, await this.access.loadEvent(id));
+    }
+    const ctx = { viewerId: user.id, role: null, friends: new Set<string>(), blocked: new Set<string>() };
+    const items = await Promise.all(
+      page.map(async (r) => {
+        const e = events.get(r.eventId)!;
+        const dto = await this.access.toDto(r, { ...ctx, event: e!, attendance: new Map() });
+        // A removed event shows neither its title nor its link (ADR 0056).
+        return { ...dto, event: e && !e.removedAt ? { title: e.title, slug: e.slug } : null };
+      }),
+    );
+    return {
+      items,
+      nextCursor: rows.length > RECAP_LIMITS.pageSize ? encodeCursor(page.at(-1)!) : null,
+    };
+  }
+
+  /** "From past events" on a community page: shared photos, 48 hours after posting. */
+  async community(user: User, slug: string): Promise<CommunityRecapsDto> {
+    const c = await this.prisma.community.findUnique({ where: { slug } });
+    if (!c || c.status !== 'active') throw new NotFoundException({ code: 'community_not_found' });
+    const member = await this.prisma.communityMember.count({
+      where: { communityId: c.id, userId: user.id, status: 'active' },
+    });
+    if (!member) throw new ForbiddenException({ code: 'not_community_member' });
+    const [friends, blocked] = await Promise.all([
+      this.graph.friendIds(user.id),
+      this.graph.blockedIds(user.id),
+    ]);
+    const now = new Date();
+    const rows = await this.prisma.recap.findMany({
+      where: {
+        audience: 'community',
+        event: { communityId: c.id, removedAt: null },
+        removedAt: null,
+        heldAt: null,
+        media: { moderationStatus: 'approved' },
+        uploader: { status: 'active' },
+        uploaderId: { notIn: [...blocked, user.id] },
+        createdAt: { lte: new Date(now.getTime() - RECAP_LIMITS.communityDelayHours * 3600_000) },
+      },
+      include: recapInclude,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: RECAP_LIMITS.communityPage * 5,
+    });
+    const events = new Map<string, { e: RecapEvent; open: boolean } | null>();
+    const items = [];
+    for (const r of rows) {
+      if (items.length >= RECAP_LIMITS.communityPage) break;
+      if (!events.has(r.eventId)) {
+        const e = await this.access.loadEvent(r.eventId);
+        events.set(
+          r.eventId,
+          e && { e, open: galleryOpen(e, await this.access.hostTeamActive(e), now) },
+        );
+      }
+      const loaded = events.get(r.eventId);
+      if (!loaded) continue;
+      const { e, open } = loaded;
+      const visible = seesInCommunity({
+        member: true,
+        audience: r.audience,
+        open,
+        sharingAllowed: communitySharingAllowed(e),
+        state: recapState(r, r.media),
+        uploaderActive: r.uploader.status === 'active',
+        createdAt: r.createdAt,
+        blockedWithUploader: blocked.has(r.uploaderId),
+        blockedWithHost: blocked.has(e.hostUserId),
+        now,
+      });
+      if (!visible || e.status === 'draft') continue;
+      const attendance = await this.access.attendanceOf(e.id, [r.uploaderId]);
+      const dto = await this.access.toDto(r, {
+        viewerId: user.id,
+        role: isManager(e, user.id) ? 'host' : 'community',
+        friends,
+        blocked,
+        event: e,
+        attendance,
+      });
+      items.push({ ...dto, event: { title: e.title, slug: e.slug } });
+    }
+    return { items };
+  }
+
+  /** The host's photos switch (screen 5.x manage page). */
+  async setPhotos(user: User, eventId: string, allowed: boolean) {
+    const e = await this.access.loadEvent(eventId);
+    if (!e || e.removedAt) throw new NotFoundException({ code: 'event_not_found' });
+    if (!isManager(e, user.id)) throw new ForbiddenException({ code: 'not_event_host' });
+    if (e.status === 'cancelled_by_host' || e.status === 'not_happening') {
+      throw new ConflictException({ code: 'event_not_editable' });
+    }
+    if (e.ageCategory !== 'adults') throw new ConflictException({ code: 'photos_not_available' });
+    if (e.photosBlockedAt) throw new ConflictException({ code: 'photos_blocked' });
+    await this.prisma.event.update({ where: { id: eventId }, data: { photosAllowed: allowed } });
+    return this.events.detailById(eventId, user);
+  }
+}

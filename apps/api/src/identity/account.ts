@@ -59,6 +59,11 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'payment_methods.user_id',
     // Also: host_note on every booking for an event they hosted (ADR 0049).
     'vendor_muted_hosts.user_id',
+    // Recap photos (ADR 0050): their own go with their media; a photo they took
+    // down stays down, with nothing left that says who asked.
+    'recaps.uploader_id',
+    'recaps.removed_by_user_id',
+    'recap_takedowns.user_id',
   ],
   retained: {
     'events.host_user_id': 'Past hosted events stay for their guests, shown as "Former member".',
@@ -322,6 +327,13 @@ export class AccountService {
       await tx.notificationDelivery.deleteMany({ where: { userId: user.id } });
       await tx.userRole.deleteMany({ where: { userId: user.id } });
       await tx.profile.deleteMany({ where: { userId: user.id } });
+      // Recap photos they took down or removed stay down (ADR 0050); who asked or
+      // removed them goes. Their own recaps go with their media rows just below.
+      await tx.recapTakedown.deleteMany({ where: { userId: user.id } });
+      await tx.recap.updateMany({
+        where: { removedByUserId: user.id },
+        data: { removedByUserId: null },
+      });
       // Photo rows go now; the files and their CDN copies follow in the worker (T06).
       await this.mediaPurge.purge(tx, { ownerId: user.id });
 

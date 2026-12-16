@@ -4,7 +4,8 @@ import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { MalformedImage, sniffImageType, stripMetadata } from './image-bytes.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import { dimensionsOf, MalformedImage, sniffImageType, stripMetadata } from './image-bytes.js';
 import { MEDIA_STORAGE, MediaStorage, uploadKey } from './storage.js';
 
 export interface ModerationVerdict {
@@ -120,6 +121,7 @@ export class MediaModeration {
     @Inject(IMAGE_MODERATOR) private readonly moderator: ImageModerator,
     @Inject(ENV) private readonly env: Env,
     private readonly logger: PinoLogger,
+    private readonly outbox: OutboxService,
   ) {
     logger.setContext(MediaModeration.name);
   }
@@ -128,8 +130,18 @@ export class MediaModeration {
     const media = await this.prisma.media.findUnique({ where: { id: mediaId } });
     if (!media) return;
     // A retry after the public copy of a rejected photo failed to go (below).
+    const recap = media.purpose === 'recap';
+    // Recap photos are never public: they go under recaps/ (ADR 0050).
+    const put = (bytes: Uint8Array) =>
+      recap
+        ? this.storage.putPrivate(media.id, media.mime, bytes)
+        : this.storage.putPublic(media.id, media.mime, bytes);
+    const unpublish = () =>
+      recap
+        ? this.storage.deletePrivate(media.id, media.mime)
+        : this.storage.deletePublic(media.id, media.mime);
     if (media.moderationStatus === 'rejected') {
-      await this.storage.deletePublic(media.id, media.mime);
+      await unpublish();
       return this.storage.discardUpload(media.id);
     }
     if (media.moderationStatus !== 'pending') return;
@@ -152,30 +164,47 @@ export class MediaModeration {
       key: uploadKey(media.id),
       versionId: upload.versionId,
     });
-    if (verdict.approved) await this.storage.putPublic(media.id, media.mime, clean);
+    if (verdict.approved) await put(clean);
+    const size = verdict.approved ? dimensionsOf(clean, type) : null;
     // The verdict is recorded before the upload goes (B095): a retry after a
     // failure in between finds the row decided, not a missing upload to reject.
-    const { count } = await this.prisma.media.updateMany({
-      where: { id: media.id, moderationStatus: 'pending' },
-      data: {
-        moderationStatus: verdict.approved ? 'approved' : 'rejected',
-        byteSize: verdict.approved ? clean.length : media.byteSize,
-        moderationLabels: verdict.labels as unknown as Prisma.InputJsonValue,
-      },
+    // A recap already attached to this photo is announced in the same transaction
+    // (ADR 0050); one attached later is announced by the attach itself.
+    const count = await this.prisma.$transaction(async (tx) => {
+      const { count: n } = await tx.media.updateMany({
+        where: { id: media.id, moderationStatus: 'pending' },
+        data: {
+          moderationStatus: verdict.approved ? 'approved' : 'rejected',
+          byteSize: verdict.approved ? clean.length : media.byteSize,
+          moderationLabels: verdict.labels as unknown as Prisma.InputJsonValue,
+          ...(size && { width: size.width, height: size.height }),
+        },
+      });
+      if (n === 1 && verdict.approved && recap) {
+        const row = await tx.recap.findUnique({ where: { mediaId: media.id } });
+        if (row) {
+          await this.outbox.add(
+            tx,
+            'notifications.recap_posted',
+            { type: 'recap', id: row.id },
+            { recapId: row.id },
+          );
+        }
+      }
+      return n;
     });
     if (count === 0 && verdict.approved) {
-      // Someone else decided first, or the row went. Keep the public copy only if
-      // the row says it is approved; otherwise nothing would ever delete it.
+      // Someone else decided first, or the row went (a purge while this ran). Keep
+      // the copy just written only if the row says it is approved; otherwise
+      // nothing would ever delete it.
       const now = await this.prisma.media.findUnique({ where: { id: media.id } });
-      if (now?.moderationStatus !== 'approved') {
-        await this.storage.deletePublic(media.id, media.mime);
-      }
+      if (now?.moderationStatus !== 'approved') await unpublish();
     }
     if (!verdict.approved) {
       // An earlier run may have published it and failed before saving its verdict:
-      // a photo turned down now must not stay public (B135). If this fails, the
+      // a photo turned down now must not stay readable (B135). If this fails, the
       // retry finds the row rejected and tries again.
-      await this.storage.deletePublic(media.id, media.mime);
+      await unpublish();
     }
     await this.storage.discardUpload(media.id);
   }

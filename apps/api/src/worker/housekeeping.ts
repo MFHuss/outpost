@@ -81,6 +81,9 @@ export class Housekeeping {
           OR: [
             { moderationStatus: 'awaiting_upload', createdAt: { lt: ago(1) } },
             { moderationStatus: 'rejected', updatedAt: { lt: ago(30) } },
+            // A recap photo uploaded but never added to an event (ADR 0050), like
+            // an abandoned upload. Nothing else ever shows or deletes it.
+            { purpose: 'recap', recap: { is: null }, createdAt: { lt: ago(1) } },
           ],
           ...(after && { id: { gt: after } }),
         },
@@ -93,6 +96,7 @@ export class Housekeeping {
           // A photo rejected after it was published (moderation stopped between the
           // two, then gave up) has a public copy too; nothing else would delete it.
           if (m.moderationStatus === 'rejected') await this.storage.deletePublic(m.id, m.mime);
+          if (m.purpose === 'recap') await this.storage.deletePrivate(m.id, m.mime);
           await this.storage.discardUpload(m.id);
           swept.push(m.id);
         } catch (error) {

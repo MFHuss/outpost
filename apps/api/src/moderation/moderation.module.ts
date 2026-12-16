@@ -25,11 +25,21 @@ import { RecentSignIn } from '../auth/recent-sign-in.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import type { User } from '../generated/prisma/client.js';
 import { PersonDto } from '../social/person.js';
+import { RecapModeration } from '../recaps/recap-moderation.js';
 import { ModerationService } from './moderation.service.js';
 import { Roles, RolesGuard } from './roles.guard.js';
 
-const TARGETS = ['user', 'event', 'community', 'announcement'] as const;
-const REASONS = ['harassment', 'hate', 'spam', 'fraud', 'safety', 'tag_misuse', 'other'] as const;
+const TARGETS = ['user', 'event', 'community', 'announcement', 'recap'] as const;
+const REASONS = [
+  'harassment',
+  'hate',
+  'spam',
+  'fraud',
+  'safety',
+  'tag_misuse',
+  'other',
+  'photo_consent',
+] as const;
 const REPORT_STATUSES = ['open', 'in_review', 'actioned', 'dismissed'] as const;
 const ACTIONS = ['dismiss', 'warn', 'remove_content', 'suspend', 'restore'] as const;
 /**
@@ -70,6 +80,11 @@ class ReportTargetDto {
       'Events only: the group chat link, for moderators handling a report about it (ADR 0047). Not shown anywhere else outside the attendee rule.',
   })
   chatLink?: string | null;
+  @ApiPropertyOptional({
+    description:
+      'Recap photos only: the file exists, so "Show photo" can fetch it through GET /v1/admin/recaps/{id}/photo.',
+  })
+  hasPhoto?: boolean;
 }
 class ReportItemDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -87,6 +102,15 @@ class ReportItemDto {
 class ActionBody {
   @ApiProperty({ enum: ACTIONS }) action!: (typeof ACTIONS)[number];
   @ApiProperty({ maxLength: 1000, description: 'Kept in the audit log.' }) reason!: string;
+  @ApiPropertyOptional({
+    description:
+      'Restore of a recap photo someone in it asked to take down: confirms the request was abuse. Recorded in the audit log.',
+  })
+  confirmAbuse?: boolean;
+}
+class StaffPhotoDto {
+  @ApiProperty({ description: 'A signed link valid for up to 15 minutes. Never log it.' })
+  url!: string;
 }
 class DoneDto {
   @ApiProperty() done!: boolean;
@@ -180,7 +204,10 @@ export class SafetyController {
 @UseGuards(RolesGuard)
 @Roles('moderator')
 export class AdminController {
-  constructor(private readonly moderation: ModerationService) {}
+  constructor(
+    private readonly moderation: ModerationService,
+    private readonly recaps: RecapModeration,
+  ) {}
 
   @Get('reports')
   @ApiQuery({
@@ -204,9 +231,28 @@ export class AdminController {
   act(
     @CurrentUser() user: User,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body(new ZodBody(z.object({ action: z.enum(ACTIONS), reason: reasonText }))) body: ActionBody,
+    @Body(
+      new ZodBody(
+        z.object({
+          action: z.enum(ACTIONS),
+          reason: reasonText,
+          confirmAbuse: z.boolean().optional(),
+        }),
+      ),
+    )
+    body: ActionBody,
   ): Promise<DoneDto> {
     return this.moderation.act(user, id, body);
+  }
+
+  /** A reported recap photo, on request ("Show photo"). Audited as admin.recap_viewed. */
+  @Get('recaps/:id/photo')
+  @ApiOkResponse({ type: StaffPhotoDto })
+  recapPhoto(
+    @CurrentUser() user: User,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<StaffPhotoDto> {
+    return this.recaps.staffPhoto(user, id);
   }
 
   @Get('users')

@@ -102,6 +102,9 @@ export class Dispatcher {
       'payments.recover_transfer': ({ transferId }) => payments.recoverTransfer(transferId),
       'notifications.payment': ({ participationId, notice }) =>
         paymentNotices.send(participationId, notice),
+      'notifications.recap_posted': ({ recapId }) => notifier.recapPosted(recapId),
+      'notifications.recap_removed': ({ recapId, reason }) =>
+        notifier.recapRemoved(recapId, reason),
     };
   }
 

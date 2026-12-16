@@ -37,6 +37,8 @@ const KINDS = [
   'waitlist_offer',
   'waitlist_offer_expired',
   'venue_booking',
+  'recap_photos',
+  'recap_removed',
 ] as const satisfies readonly NotificationKind[];
 
 class NotificationPayloadDto {
@@ -50,6 +52,9 @@ class NotificationPayloadDto {
   @ApiPropertyOptional({ enum: ['24h', '2h'] }) when?: '24h' | '2h';
   /** The event was removed by Outpost (ADR 0056); the row has no title or link. */
   @ApiPropertyOptional() eventRemoved?: boolean;
+  /** recap_removed only: who took the photo down. Never names the person. */
+  @ApiPropertyOptional({ enum: ['host', 'person_in_photo', 'moderator'] })
+  reason?: string;
 }
 
 class NotificationDto {

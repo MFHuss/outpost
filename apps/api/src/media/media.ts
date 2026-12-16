@@ -35,7 +35,7 @@ import {
 import { v7 as uuidv7 } from 'uuid';
 import { MediaPurgeQueue } from './purge.js';
 
-const PURPOSES = ['avatar', 'event_cover', 'community_cover'] as const;
+const PURPOSES = ['avatar', 'event_cover', 'community_cover', 'recap'] as const;
 
 /**
  * Upload tickets a person may hold open at once (T11, API-7): each is a row and
@@ -80,7 +80,10 @@ export class MediaUrls {
   }
 
   dto(media: Media): MediaDto {
-    return { id: media.id, status: media.moderationStatus, url: this.url(media) };
+    // A recap photo has no public address: it is read through a signed link that
+    // the recap routes give only to people allowed to see it (ADR 0050).
+    const url = media.purpose === 'recap' ? null : this.url(media);
+    return { id: media.id, status: media.moderationStatus, url };
   }
 }
 

@@ -60,6 +60,7 @@ describe('MediaModeration.moderate', () => {
     };
     const prisma = {
       media: { findUnique: async () => ({ ...row }), updateMany: save, update: save },
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
     };
     const storage = {
       readUpload: async () => (uploaded ? { bytes: jpeg } : null),
@@ -81,6 +82,7 @@ describe('MediaModeration.moderate', () => {
       verdicts.length ? (moderator as never) : new NoModeration(),
       { MEDIA_BUCKET: 'media' } as never,
       logger as never,
+      { add: async () => {} } as never,
     );
     return { moderation, ops, row };
   }

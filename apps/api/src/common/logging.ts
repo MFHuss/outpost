@@ -52,6 +52,11 @@ export const SECURITY_EVENTS = {
   vendorFlagged: 'vendor.flagged',
   /** Staff set or changed a venue's contact address (never logged itself). */
   vendorContactChanged: 'vendor.contact_changed',
+  /**
+   * Someone other than staff took a recap photo down (ADR 0050): its uploader or a
+   * host (with their id), or a person in it (never their id).
+   */
+  recapRemoved: 'recap.removed',
 } as const;
 
 export type SecurityEventName = (typeof SECURITY_EVENTS)[keyof typeof SECURITY_EVENTS];
@@ -71,6 +76,7 @@ export const SECURITY_EVENT_LEVEL: Record<SecurityEventName, 'info' | 'warn'> = 
   'vendor.link_refused': 'warn',
   'vendor.flagged': 'warn',
   'vendor.contact_changed': 'info',
+  'recap.removed': 'info',
 };
 
 /** Fields allowed on a security event: identifiers and routes only, never contact details. */
