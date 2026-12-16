@@ -14,7 +14,9 @@ cors_origins = ["https://example.com"]
 cognito_callback_urls = ["https://example.com/auth/callback", "outpost://auth/callback"]
 cognito_logout_urls   = ["https://example.com/", "outpost://auth/signed-out"]
 
-# cognito_domain_prefix = "outpost-prod-<something-unique>"
+# Always needed: web and mobile sign-in both go through the Cognito hosted
+# domain, and the web app's COGNITO_DOMAIN comes from it. Must be unique in the region.
+cognito_domain_prefix = "outpost-prod-<something-unique>"
 # cognito_ses_email = {
 #   identity_arn = "arn:aws:ses:ca-west-1:<account-id>:identity/example.com"
 #   from_address = "Outpost <no-reply@example.com>"

@@ -14,6 +14,22 @@ import { companiesFor } from './companies.js';
  * registry (export-coverage.ts) says where each column of each table went.
  */
 
+/**
+ * The file's "What isn't in this file" notes. The Your data screen shows the same
+ * list through GET /v1/me/data-export, so the two cannot drift.
+ */
+export function notIncludedNotes(includeAddresses: boolean): string[] {
+  return [
+    t('dataExport.notIncluded.others'),
+    t('dataExport.notIncluded.privateInterests'),
+    t('dataExport.notIncluded.limits'),
+    t('dataExport.notIncluded.recapFiles'),
+    t('dataExport.notIncluded.lookups'),
+    t('dataExport.notIncluded.secrets'),
+    ...(includeAddresses ? [] : [t('dataExport.notIncluded.addresses')]),
+  ];
+}
+
 /** A section longer than this fails the build: a short file is never sent. */
 export const SECTION_ROW_LIMIT = 50_000;
 
@@ -1247,15 +1263,7 @@ export async function readExport(
       events: history,
     },
     companies: companiesFor(opts.env),
-    notIncluded: [
-      t('dataExport.notIncluded.others'),
-      t('dataExport.notIncluded.privateInterests'),
-      t('dataExport.notIncluded.limits'),
-      t('dataExport.notIncluded.recapFiles'),
-      t('dataExport.notIncluded.lookups'),
-      t('dataExport.notIncluded.secrets'),
-      ...(opts.includeAddresses ? [] : [t('dataExport.notIncluded.addresses')]),
-    ],
+    notIncluded: notIncludedNotes(opts.includeAddresses),
   };
 
   const peopleCount = new Set([
