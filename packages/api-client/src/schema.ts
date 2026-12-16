@@ -2461,6 +2461,7 @@ export interface components {
             /** @enum {string} */
             reason?: "host" | "person_in_photo" | "moderator";
             paymentChecking?: boolean;
+            paymentHoldCancelled?: boolean;
         };
         NotificationDto: {
             /** Format: uuid */
