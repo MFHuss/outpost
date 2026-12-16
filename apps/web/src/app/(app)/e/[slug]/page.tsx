@@ -401,7 +401,7 @@ export default async function EventPage({ params, searchParams }: Props) {
                   <li key={p.username}>
                     <Link
                       href={`/u/${p.username}`}
-                      className="inline-flex rounded-pill outline-none focus-visible:outline-3 focus-visible:outline-info"
+                      className="inline-flex rounded-pill outline-hidden focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
                     >
                       <PersonChip
                         person={{ name: p.displayName, avatarUrl: p.avatarUrl ?? undefined }}

@@ -34,7 +34,7 @@ export default async function CrewsPage() {
             <li key={c.id}>
               <Link
                 href={`/you/crews/${c.id}`}
-                className="flex items-center justify-between gap-3 rounded-hand bg-surface p-4 shadow-card outline-none hover:bg-surface-muted focus-visible:outline-3 focus-visible:outline-info"
+                className="flex items-center justify-between gap-3 rounded-hand bg-surface p-4 shadow-card outline-hidden hover:bg-surface-muted focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
               >
                 <span className="flex min-w-0 flex-col gap-1">
                   <span className="truncate text-lg font-semibold text-text">{c.name}</span>

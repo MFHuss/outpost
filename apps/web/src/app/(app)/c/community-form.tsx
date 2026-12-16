@@ -109,7 +109,7 @@ function TagChoices({
             key={tg.id}
             id={tg.id}
             textValue={tg.label}
-            className="min-h-9 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
+            className="min-h-9 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-3 py-1 text-sm font-medium text-text outline-hidden data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
           >
             {tg.label}
           </Tag>

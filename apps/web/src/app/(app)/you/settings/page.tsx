@@ -63,7 +63,7 @@ export default async function SettingsPage() {
         </div>
         <Link
           href="/you/settings/private-interests"
-          className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-none focus-visible:outline-3 focus-visible:outline-info"
+          className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-hidden focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
         >
           <span className="flex flex-col">
             <span className="font-semibold text-text">{t('privacy.privateInterestsLink')}</span>
@@ -81,7 +81,7 @@ export default async function SettingsPage() {
           <Link
             key={href}
             href={href!}
-            className={`flex items-center justify-between gap-3 rounded-md outline-none focus-visible:outline-3 focus-visible:outline-info ${i ? 'border-t border-border pt-4' : ''}`}
+            className={`flex items-center justify-between gap-3 rounded-md outline-hidden focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info ${i ? 'border-t border-border pt-4' : ''}`}
           >
             <span className="flex flex-col">
               <span className="font-semibold text-text">{title}</span>
