@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  afterEventLines,
   cancelledLines,
   chargedLine,
   chosenCard,
@@ -130,6 +131,31 @@ describe('refund lines on every status and payment state', () => {
       refund: null,
       refunded: true,
     });
+  });
+});
+
+describe('afterEventLines', () => {
+  // The API reports an attended (or unpaid, still going) spot as 'none' once the event is over.
+  const row = (paymentState: string | null, refundedCents = 0, refundPendingCents = 0) =>
+    ({ status: 'none', paymentState, refundedCents, refundPendingCents }) as never;
+
+  it('keeps the charge, the failure and the refund on show after the event', () => {
+    expect(afterEventLines(row('captured'), 'completed')).toEqual({
+      charged: true,
+      notCharged: false,
+    });
+    expect(afterEventLines(row('capture_failed'), 'paid_out')).toEqual({
+      charged: false,
+      notCharged: true,
+    });
+    expect(afterEventLines(row('refund_pending', 0, 800), 'completed')?.charged).toBe(true);
+    expect(afterEventLines(row('refunded', 1650), 'completed')?.charged).toBe(true);
+  });
+
+  it('says nothing while the event is still on, or when there was no money', () => {
+    expect(afterEventLines(row('captured'), 'confirmed')).toBeNull();
+    expect(afterEventLines(row(null), 'completed')).toBeNull();
+    expect(afterEventLines({ ...row('captured'), status: 'going' }, 'completed')).toBeNull();
   });
 });
 
