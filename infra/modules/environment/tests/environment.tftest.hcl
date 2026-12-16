@@ -392,7 +392,7 @@ run "prod_requires_a_certificate" {
     cognito_callback_urls = ["https://example.com/auth/callback"]
   }
 
-  expect_failures = [var.certificate_arn, var.api_domain_name]
+  expect_failures = [var.certificate_arn, var.api_domain_name, var.app_url]
 }
 
 run "prod_rejects_plain_http_urls" {
@@ -411,6 +411,23 @@ run "prod_rejects_plain_http_urls" {
   expect_failures = [var.app_url, var.cors_origins, var.cognito_callback_urls, var.cognito_logout_urls]
 }
 
+# B032: without app_url the API falls back to http://localhost:3000 for every
+# link it sends, and nothing at start-up notices.
+run "prod_requires_app_url" {
+  command = plan
+
+  variables {
+    environment           = "prod"
+    certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
+    api_domain_name       = "api.example.com"
+    cors_origins          = ["https://example.com"]
+    cognito_callback_urls = ["https://example.com/auth/callback"]
+    cognito_logout_urls   = ["https://example.com/"]
+  }
+
+  expect_failures = [var.app_url]
+}
+
 run "prod_with_https" {
   command = apply
 
@@ -418,6 +435,7 @@ run "prod_with_https" {
     environment           = "prod"
     certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
     api_domain_name       = "api.example.com"
+    app_url               = "https://example.com"
     cors_origins          = ["https://example.com"]
     cognito_callback_urls = ["https://example.com/auth/callback", "outpost://auth/callback"]
     cognito_logout_urls   = ["https://example.com/"]
@@ -434,6 +452,35 @@ run "prod_with_https" {
   }
 }
 
+# B094: the Postgres log group must get the environment's retention, not the
+# rds module's 30 day default.
+run "log_retention_reaches_the_database_log_group" {
+  command = plan
+
+  variables {
+    log_retention_days = 90
+  }
+
+  assert {
+    condition     = module.rds.log_retention_days == 90
+    error_message = "The Postgres log group must use the environment's log_retention_days."
+  }
+}
+
+# B093: without s3:ListBucket, S3 returns 403 (not 404) for a missing upload.
+# Both task roles need it, and the workload boundary must allow it too.
+run "task_roles_can_list_the_media_bucket" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for d in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      anytrue([for st in d.statement : contains(st.actions, "s3:ListBucket") && length(st.condition) == 0])
+    ])
+    error_message = "The API and worker roles need s3:ListBucket on the media bucket, with no s3:prefix condition."
+  }
+}
+
 # Backups, log retention and deletion protection have floors outside dev
 # (ADR 0042).
 run "prod_rejects_weak_retention" {
@@ -443,6 +490,7 @@ run "prod_rejects_weak_retention" {
     environment              = "prod"
     certificate_arn          = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
     api_domain_name          = "api.example.com"
+    app_url                  = "https://example.com"
     cors_origins             = ["https://example.com"]
     cognito_callback_urls    = ["https://example.com/auth/callback"]
     cognito_logout_urls      = ["https://example.com/"]
@@ -452,6 +500,22 @@ run "prod_rejects_weak_retention" {
   }
 
   expect_failures = [var.db_backup_retention_days, var.log_retention_days, var.deletion_protection]
+}
+
+# B091: the per-IP rate limit is a setting, because the web app calls the API
+# from its own server addresses.
+run "waf_rate_limit_is_configurable" {
+  command = plan
+
+  variables {
+    enable_waf                   = true
+    waf_rate_limit_per_5_minutes = 20000
+  }
+
+  assert {
+    condition     = module.waf[0].rate_limit_per_5_minutes == 20000
+    error_message = "The WAF rate rule must use waf_rate_limit_per_5_minutes."
+  }
 }
 
 # Service alarms (ADR 0043).
