@@ -21,6 +21,7 @@ import {
 } from '@nestjs/swagger';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/decorators.js';
+import { RecentSignIn } from '../auth/recent-sign-in.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import type { User } from '../generated/prisma/client.js';
 import { PersonDto } from '../social/person.js';
@@ -31,6 +32,13 @@ const TARGETS = ['user', 'event', 'community', 'announcement'] as const;
 const REASONS = ['harassment', 'hate', 'spam', 'fraud', 'safety', 'tag_misuse', 'other'] as const;
 const REPORT_STATUSES = ['open', 'in_review', 'actioned', 'dismissed'] as const;
 const ACTIONS = ['dismiss', 'warn', 'remove_content', 'suspend', 'restore'] as const;
+/**
+ * Report actions that need no fresh sign-in. Everything else (removing content,
+ * which cancels an event, and suspending) does, including any action added later.
+ */
+const ROUTINE_ACTIONS: readonly string[] = ['dismiss', 'warn', 'restore'];
+const destructiveAction = (body: unknown) =>
+  !ROUTINE_ACTIONS.includes(String((body as { action?: unknown } | null)?.action));
 const CATEGORIES = [
   'activity',
   'culture_heritage',
@@ -191,6 +199,7 @@ export class AdminController {
 
   @Post('reports/:id/actions')
   @HttpCode(200)
+  @RecentSignIn(destructiveAction)
   @ApiOkResponse({ type: DoneDto })
   act(
     @CurrentUser() user: User,
@@ -209,6 +218,7 @@ export class AdminController {
 
   @Post('users/:id/suspend')
   @HttpCode(200)
+  @RecentSignIn()
   @ApiOkResponse({ type: UserStatusDto })
   suspend(
     @CurrentUser() user: User,
