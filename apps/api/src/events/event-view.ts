@@ -52,6 +52,20 @@ export function viewerFor(
   return { role: status ? 'participant' : 'none', participationStatus: status };
 }
 
+/**
+ * An in-app invite that still stands opens an invite-link event for the person
+ * invited, as the link does: they may open the page and join (social-model.md,
+ * "Inviting friends"). A dismissed invite does not. The page (and its calendar
+ * file) and join() both use this, so the two can't disagree.
+ */
+export function openInviteWhere(eventId: string, userId: string) {
+  return {
+    eventId,
+    toUserId: userId,
+    status: { in: ['sent', 'accepted'] },
+  } satisfies Prisma.EventInviteWhereInput;
+}
+
 /** The place is shown when it's public, to the hosts, and to people who are in. */
 export function canSeeLocation(event: { locationReveal: string }, viewer: ViewerDto): boolean {
   return (

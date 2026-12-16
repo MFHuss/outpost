@@ -37,6 +37,7 @@ import {
   chatLinkSetter,
   canSeeLocation,
   isManager,
+  openInviteWhere,
   repeatFromRrule,
   rruleFor,
   summaryInclude,
@@ -449,7 +450,7 @@ export class EventsService {
 
   /**
    * Screens 4.1 and 11.2. Drafts are visible to hosts only; invite-link events
-   * need the token (or an existing place on the list). Anything else is a 404,
+   * need the token, an in-app invite, or an existing place on the list. Anything else is a 404,
    * so the page never confirms that a hidden event exists.
    */
   async detailBySlug(slug: string, user?: User, invite?: string): Promise<EventDetailDto> {
@@ -484,7 +485,8 @@ export class EventsService {
       event.visibility === 'invite_link' &&
       !manager &&
       !own &&
-      (!invite || invite !== event.inviteLinkToken)
+      (!invite || invite !== event.inviteLinkToken) &&
+      !(user && (await this.prisma.eventInvite.count({ where: openInviteWhere(id, user.id) })))
     ) {
       throw new NotFoundException({ code: 'event_not_found' });
     }

@@ -1,0 +1,176 @@
+// Events core, end to end: who may open an invite-only event, what later dates of
+// a series inherit, hidden venues in near-me search, invite lists and quiet
+// attendance, and which participation changes each event status allows.
+import type { INestApplication, INestApplicationContext } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import { randomBytes, randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { v7 as uuidv7 } from 'uuid';
+
+process.env.APP_ENV = 'local';
+process.env.AUTH_MODE = 'local';
+process.env.LOCAL_AUTH_SECRET ??= 'e2e-secret-that-is-at-least-32-characters';
+process.env.DATABASE_URL ??= 'postgresql://outpost:outpost@localhost:5434/outpost';
+process.env.LOG_LEVEL = 'error';
+process.env.EMAIL_FROM = '';
+process.env.MEDIA_MODERATION = 'none';
+process.env.FIELD_ENCRYPTION = 'local';
+process.env.LOCAL_FIELD_KEY = randomBytes(32).toString('base64');
+
+const { AppModule } = await import('../src/app.module.js');
+const { PrismaService } = await import('../src/prisma/prisma.service.js');
+const { WorkerModule } = await import('../src/worker/worker.module.js');
+const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
+
+const DAY = 86_400_000;
+type Auth = Record<string, string>;
+interface Person {
+  auth: Auth;
+  username: string;
+  id: string;
+}
+
+describe('Events core (e2e)', () => {
+  let app: INestApplication;
+  let worker: INestApplicationContext;
+  let prisma: InstanceType<typeof PrismaService>;
+  let cityId: string;
+  let venueId: string;
+  let tagIds: Record<string, string>;
+  const server = () => app.getHttpServer();
+
+  async function relay() {
+    const r = await worker.resolve(OutboxRelay);
+    for (let i = 0; i < 10 && (await r.relayBatch()) > 0; i++);
+  }
+
+  async function person(name: string): Promise<Person> {
+    const email = `${randomUUID()}@example.com`;
+    const { body } = await request(server()).post('/local-auth/token').send({ email }).expect(200);
+    const auth = { authorization: `Bearer ${body.idToken}` };
+    await request(server()).get('/v1/me').set(auth).expect(200);
+    await request(server())
+      .post('/v1/onboarding/date-of-birth')
+      .set(auth)
+      .send({ dateOfBirth: '1990-03-03' })
+      .expect(200);
+    const username = `u${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    await request(server())
+      .put('/v1/me/profile')
+      .set(auth)
+      .send({ displayName: name, username })
+      .expect(200);
+    const me = await request(server()).get('/v1/me').set(auth);
+    return { auth, username, id: me.body.id as string };
+  }
+
+  async function befriend(a: Person, b: Person) {
+    await request(server()).post(`/v1/people/${b.username}/save`).set(a.auth).send({}).expect(200);
+    const res = await request(server())
+      .post(`/v1/people/${a.username}/save`)
+      .set(b.auth)
+      .send({})
+      .expect(200);
+    expect(res.body).toEqual({ saved: true, friends: true });
+  }
+
+  function eventBody(overrides: Record<string, unknown> = {}) {
+    return {
+      title: 'Kensington board games',
+      description: 'Catan, Azul and a lot of tea.',
+      venueId,
+      startsAt: new Date(Date.now() + 3 * DAY).toISOString(),
+      durationMinutes: 120,
+      minSpots: 1,
+      maxSpots: 20,
+      visibility: 'open',
+      locationReveal: 'public',
+      tagIds: [tagIds['board-games']],
+      repeat: 'none',
+      ...overrides,
+    };
+  }
+
+  async function draft(host: Auth, overrides: Record<string, unknown> = {}) {
+    const { body } = await request(server())
+      .post('/v1/events')
+      .set(host)
+      .send(eventBody(overrides))
+      .expect(201);
+    return body as { id: string; slug: string };
+  }
+
+  async function published(host: Auth, overrides: Record<string, unknown> = {}) {
+    const d = await draft(host, overrides);
+    const { body } = await request(server())
+      .post(`/v1/events/${d.id}/publish`)
+      .set(host)
+      .expect(200);
+    return body as { id: string; slug: string; inviteLinkToken: string; seriesId: string | null };
+  }
+
+  /** A venue of our own, so near-me tests know exactly where it is. */
+  async function venueAt(lat: number, lng: number) {
+    const id = uuidv7();
+    await prisma.$executeRaw`
+      INSERT INTO venues (id, name, address, city_id, location, google_place_id)
+      VALUES (${id}::uuid, 'Core Test Hall', '10 Test St SW', ${cityId}::uuid,
+              ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography, ${`test:${id}`})`;
+    return id;
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+    worker = await NestFactory.createApplicationContext(WorkerModule, { logger: false });
+    prisma = app.get(PrismaService);
+    const { body: tags } = await request(server()).get('/v1/tags').expect(200);
+    tagIds = Object.fromEntries(tags.map((t: { slug: string; id: string }) => [t.slug, t.id]));
+    if (!tagIds['board-games'])
+      throw new Error('Run the seed first: pnpm --filter @outpost/api db:seed');
+    cityId = (await prisma.city.findUniqueOrThrow({ where: { slug: 'calgary' } })).id;
+    venueId = await venueAt(51.0447, -114.0719);
+  });
+
+  afterAll(async () => {
+    await worker?.close();
+    await app?.close();
+  });
+
+  // -------------------------------------------------------------------------
+  // Who may open an invite-only event
+  // -------------------------------------------------------------------------
+
+  it('opens an invite-link event to a friend invited in the app, and nobody else', async () => {
+    const host = await person('Priya');
+    const jo = await person('Jo');
+    const stranger = await person('Stranger');
+    await befriend(host, jo);
+    const e = await published(host.auth, { visibility: 'invite_link', guestsCanInvite: false });
+
+    await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(jo.auth).expect(404);
+    await request(server())
+      .post(`/v1/events/${e.id}/invites`)
+      .set(host.auth)
+      .send({ usernames: [jo.username] })
+      .expect(200);
+
+    // The inbox links to the plain page, with no token.
+    await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(jo.auth).expect(200);
+    await request(server())
+      .get(`/v1/events/by-slug/${e.slug}/calendar.ics`)
+      .set(jo.auth)
+      .expect(200);
+    await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(stranger.auth).expect(404);
+    await request(server()).get(`/v1/events/by-slug/${e.slug}`).expect(404);
+
+    // A dismissed invite no longer opens it.
+    await prisma.eventInvite.updateMany({
+      where: { eventId: e.id, toUserId: jo.id },
+      data: { status: 'dismissed' },
+    });
+    await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(jo.auth).expect(404);
+  });
+});

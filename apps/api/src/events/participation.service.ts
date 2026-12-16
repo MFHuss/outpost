@@ -10,6 +10,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type { ParticipationResultDto } from './dto.js';
+import { openInviteWhere } from './event-view.js';
 
 interface LockedEvent {
   id: string;
@@ -101,7 +102,7 @@ export class ParticipationService {
       }
       // A friend's invite opens an invite-link event too (social-model.md).
       const invite = await tx.eventInvite.findFirst({
-        where: { eventId, toUserId: user.id, status: { in: ['sent', 'accepted'] } },
+        where: openInviteWhere(eventId, user.id),
         orderBy: { createdAt: 'asc' },
       });
       if (
