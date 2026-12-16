@@ -43,7 +43,10 @@ const MINE: Record<PaymentState, { live: MessageKey; final: MessageKey }> = {
   capture_failed: { live: 'plans.pay_notCharged', final: 'plans.pay_notCharged' },
   refund_pending: { live: 'plans.pay_refund_pending', final: 'plans.pay_refund_pending' },
   refunded: { live: 'plans.pay_refunded', final: 'plans.pay_refunded' },
-  partially_refunded: { live: 'plans.pay_partially_refunded', final: 'plans.pay_partially_refunded' },
+  partially_refunded: {
+    live: 'plans.pay_partially_refunded',
+    final: 'plans.pay_partially_refunded',
+  },
 };
 
 const pick = (
@@ -51,12 +54,18 @@ const pick = (
   state: string | null | undefined,
   final: boolean,
 ): MessageKey | null => {
-  const row = state ? table[state as PaymentState] : undefined;
+  const row =
+    state && Object.prototype.hasOwnProperty.call(table, state)
+      ? table[state as PaymentState]
+      : undefined;
   return row ? (final ? row.final : row.live) : null;
 };
 
 /** The host's words for one person's payment; null for a missing or unknown state. */
-export function hostPaymentKey(state: string | null | undefined, final: boolean): MessageKey | null {
+export function hostPaymentKey(
+  state: string | null | undefined,
+  final: boolean,
+): MessageKey | null {
   return pick(HOST, state, final);
 }
 

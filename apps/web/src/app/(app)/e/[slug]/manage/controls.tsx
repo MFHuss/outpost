@@ -167,9 +167,7 @@ export function ChatLinkForm({
         />
         <Text slot="description" className="flex flex-col gap-1 text-sm text-text-muted">
           {setter && (
-            <span className="font-semibold text-text">
-              {t('chatLink.setBy', { name: setter })}
-            </span>
+            <span className="font-semibold text-text">{t('chatLink.setBy', { name: setter })}</span>
           )}
           <span>{t('chatLink.hostWho')}</span>
           <span className="font-semibold text-text">{t('chatLink.hostPhones')}</span>

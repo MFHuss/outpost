@@ -84,7 +84,12 @@ describe('ChatLinkForm', () => {
     });
     expect(screen.queryByText(/Added by/)).toBeNull();
     rerender(
-      <ChatLinkForm eventId="e1" slug="s" current="https://chat.whatsapp.com/AbC123" setBy={null} />,
+      <ChatLinkForm
+        eventId="e1"
+        slug="s"
+        current="https://chat.whatsapp.com/AbC123"
+        setBy={null}
+      />,
     );
     expect(screen.queryByText(/Added by/)).toBeNull();
   });

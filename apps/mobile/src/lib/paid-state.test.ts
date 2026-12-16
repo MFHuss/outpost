@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
 import {
+  afterEventLines,
   cancelCopy,
   canGiveUp,
   cardMode,
@@ -149,6 +150,46 @@ describe('money lines', () => {
     }
     expect(chargedLine('completed')).toBe('pay.state_captured_over');
     expect(chargedLine('paid_out')).toBe('pay.state_captured_over');
+  });
+
+  it('after the event, says what happened to the money for every state', () => {
+    const over = (paymentState: Mine['paymentState'], extra: Partial<Mine> = {}) =>
+      afterEventLines(mine({ paymentState, amountCents: 1650, ...extra }), 'completed');
+    for (const s of ['captured', 'refund_pending', 'partially_refunded', 'refunded'] as const) {
+      expect(over(s)).toMatchObject({ chargedCents: 1650, notCharged: false });
+    }
+    for (const s of ['capture_failed', 'hold_failed', 'released'] as const) {
+      expect(over(s)).toEqual({ chargedCents: null, notCharged: true });
+    }
+    // Still open or never held: nothing true to say about a charge.
+    for (const s of ['committed', 'hold_pending', 'held', null] as const) {
+      expect(over(s)).toBeNull();
+    }
+    expect(
+      afterEventLines(mine({ paymentState: 'captured', amountCents: 1650 }), 'paid_out'),
+    ).not.toBeNull();
+  });
+
+  it('after the event, never prints an amount the API did not send', () => {
+    expect(
+      afterEventLines(mine({ paymentState: 'captured', amountCents: null }), 'completed'),
+    ).toBeNull();
+    expect(
+      afterEventLines(
+        mine({ paymentState: 'refunded', amountCents: null, refundedCents: 1650 }),
+        'completed',
+      ),
+    ).toEqual({ chargedCents: null, notCharged: false });
+  });
+
+  it('says nothing after-the-event while it is on, or for a spot still in play', () => {
+    const m = mine({ paymentState: 'captured', amountCents: 1650 });
+    for (const s of ['open', 'confirmed', 'cancelled_by_host', 'not_happening']) {
+      expect(afterEventLines(m, s)).toBeNull();
+    }
+    expect(afterEventLines({ ...m, status: 'going' }, 'completed')).toBeNull();
+    // A finished event reaches the panel as `history`, which now has these lines to show.
+    expect(paidKind({ eventStatus: 'completed', joinable: false, mine: m })).toBe('history');
   });
 
   it('reports history only for someone who gave the spot up', () => {

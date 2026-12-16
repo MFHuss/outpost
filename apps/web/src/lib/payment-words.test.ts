@@ -38,7 +38,7 @@ describe('hostPaymentKey / myPaymentKey', () => {
   });
 
   it('says nothing for a missing or unknown state', () => {
-    for (const s of [null, undefined, '', 'chargeback']) {
+    for (const s of [null, undefined, '', 'chargeback', 'toString']) {
       expect(hostPaymentKey(s, false)).toBeNull();
       expect(myPaymentKey(s, true)).toBeNull();
     }
@@ -73,12 +73,12 @@ describe('hostPaymentKey / myPaymentKey', () => {
     expect(hostPaymentKey('partially_refunded', true)).toBe('manage.pay_partially_refunded');
   });
 
-  it('never names a card, a reason or a fault, and has no em dash', () => {
+  // Em dashes are caught for every string by `pnpm check:copy`.
+  it('never names a card, a reason or a fault', () => {
     for (const s of STATES) {
       for (const final of [false, true]) {
         for (const key of [hostPaymentKey(s, final)!, myPaymentKey(s, final)!]) {
-          const words = t(key);
-          expect(words).not.toMatch(/declin|insufficient|expired|didn't pay|failed|—/i);
+          expect(t(key)).not.toMatch(/declin|insufficient|expired|didn't pay|failed/i);
         }
       }
     }
