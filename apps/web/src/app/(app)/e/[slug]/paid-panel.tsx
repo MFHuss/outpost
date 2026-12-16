@@ -21,11 +21,13 @@ import { money } from '@/lib/money';
 import {
   afterEventLines,
   cancelledLines,
+  changedNotice,
   chargedLine,
   chosenCard,
   commitView,
   goNoGoNote,
   refundLines,
+  type ShownJoin,
 } from '@/lib/paid-state';
 import {
   commitPaid,
@@ -46,7 +48,7 @@ export interface PaidPanelProps {
   invite?: string;
   eventStatus: string;
   joinable: boolean;
-  spots: { taken: number; max: number; min: number };
+  spots: { taken: number; max: number; min: number; open: number };
   price: Price;
   mine: Mine;
   cards: SavedCard[];
@@ -117,14 +119,18 @@ function Status({ tone, children }: { tone: 'ok' | 'wait' | 'warn'; children: Re
 function usePay(provider: CardProvider, slug: string) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
-  const [reopened, setReopened] = useState(false);
+  // What changed since the button was drawn; the page has been read again by then.
+  const [notice, setNotice] = useState<ReturnType<typeof changedNotice>>();
   const router = useRouter();
-  const run = (fn: () => Promise<CommitResult>) =>
+  const run = (fn: () => Promise<CommitResult>, shown?: ShownJoin) =>
     start(async () => {
       setError(undefined);
-      setReopened(false);
+      setNotice(undefined);
       const res = await fn();
-      if (res.reopened) setReopened(true);
+      if (res.changed && shown) {
+        setNotice(changedNotice(shown, res.changed));
+        return router.refresh();
+      }
       if (res.error) return setError(tDynamic(res.error));
       if (res.action) {
         const failed = await finishAction(provider, slug, res.action);
@@ -132,7 +138,7 @@ function usePay(provider: CardProvider, slug: string) {
       }
       router.refresh();
     });
-  return { pending, error, reopened, run };
+  return { pending, error, notice, run };
 }
 
 /** Screen 4.9: what giving up the spot gives back, read again each time the sheet opens. */
@@ -242,7 +248,15 @@ export function PaidPanel(props: PaidPanelProps) {
   // Never an id that is not in the list: a card removed since the last attempt is dropped.
   const [picked, setCard] = useState<string | undefined>();
   const card = chosenCard(props.cards, picked, mine.paymentMethodId);
-  const { pending, error, reopened, run } = usePay(props.provider, props.slug);
+  const { pending, error, notice, run } = usePay(props.provider, props.slug);
+  const shown: ShownJoin = { waitlist: view.waitlist, amountCents: view.amountCents };
+  const noticeLine = notice && (
+    <p role="status" className="text-sm font-semibold text-text">
+      {notice.key === 'pay.amountChanged'
+        ? t(notice.key, { amount: money(notice.amountCents ?? 0, price.currency) })
+        : t(notice.key)}
+    </p>
+  );
   const ids = { eventId: props.eventId, slug: props.slug, invite: props.invite };
   const { setTearing } = useTearOff();
   useEffect(
@@ -374,6 +388,7 @@ export function PaidPanel(props: PaidPanelProps) {
           {props.eventStatus === 'confirmed' && (
             <p className="text-sm text-text">{t('pay.offerChargeNow', { amount })}</p>
           )}
+          {noticeLine}
           <FormError message={error} />
           <CardPicker
             cards={props.cards}
@@ -385,7 +400,11 @@ export function PaidPanel(props: PaidPanelProps) {
             <Button
               size="lg"
               isDisabled={pending || !card}
-              onPress={() => run(() => commitPaid(ids, card))}
+              onPress={() => {
+                // The offered spot is this person's (spots.open counts it), so it is never the waitlist.
+                const offer = { waitlist: false, amountCents: view.amountCents };
+                run(() => commitPaid(ids, card, offer), offer);
+              }}
             >
               {t('pay.takeSpot')}
             </Button>
@@ -459,14 +478,14 @@ export function PaidPanel(props: PaidPanelProps) {
         waitlist={view.waitlist}
         minSpots={props.spots.min}
       />
-      {reopened && <p className="text-sm font-semibold text-text">{t('pay.spotOpened')}</p>}
+      {noticeLine}
       <FormError message={error} />
       <CardPicker cards={props.cards} provider={props.provider} value={card} onChange={setCard} />
       <Button
         size="lg"
         block
         isDisabled={pending || !card}
-        onPress={() => run(() => commitPaid(ids, card, view.waitlist))}
+        onPress={() => run(() => commitPaid(ids, card, shown), shown)}
       >
         {view.waitlist ? t('pay.joinWaitlist') : t('pay.commitPaid', { amount })}
       </Button>
