@@ -289,6 +289,7 @@
       "starts_too_soon": "Pick a start at least 15 minutes from now.",
       "series_ended": "This series has ended, so it can't start again.",
       "max_below_taken": "More people have joined than that. Pick a bigger number.",
+      "max_below_offers": "Some of those spots are offered to people on the waitlist. Pick a bigger number, or try again in a couple of hours.",
       "event_not_editable": "This event can't be changed any more.",
       "already_published": "It's already published.",
       "venue_not_found": "That place isn't available. Search again.",

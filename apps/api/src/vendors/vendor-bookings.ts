@@ -38,7 +38,7 @@ import {
   type LinkState,
 } from './booking-rules.js';
 import type { VenueNotice } from './connectors/types.js';
-import { requestText, shownTitle } from './request-text.js';
+import { requestText, shownTitle, titleHash } from './request-text.js';
 import { RENAME_DELAY_MS, VendorJobs } from './vendor-jobs.js';
 import { VendorLinks } from './vendor-links.js';
 
@@ -206,6 +206,15 @@ export class VendorBookings {
         await this.venueNotice(tx, after, outcome.to === 'declined' ? 'receipt_no' : 'receipt_yes');
         await this.hostNotice(tx, b.id, outcome.to === 'declined' ? 'no' : 'yes');
         if (outcome.to === 'confirmed') await this.scheduleCount(tx, after, now);
+        // Renamed since the venue was last told (request or reminder): it hears the
+        // latest name once, after a yes (the receipt carries no name).
+        if (
+          outcome.to !== 'declined' &&
+          after.eventTitle.trim() &&
+          after.toldTitleHash !== titleHash(after.eventTitle)
+        ) {
+          await this.scheduleRename(tx, after, now);
+        }
         return after;
       }
       case 'venue_withdraw': {
@@ -543,20 +552,10 @@ export class VendorBookings {
         where: { id: b.id },
         data: { eventTitle: effect.eventTitle, partyMin: effect.partyMin },
       });
+      // While the request is unanswered no job is needed: a reminder carries the
+      // new name, and a yes schedules one if the venue was told a different name.
       if (effect.renamed && (b.status === 'held' || b.status === 'confirmed')) {
-        // One delayed job per booking: later renames ride on it, so a host flipping
-        // between names sends at most one email per delay (and the daily cap).
-        const pending = await tx.scheduledJob.findUnique({
-          where: { scheduleName: `vendor_rename-${b.id}` },
-        });
-        if (pending?.status !== 'scheduled') {
-          await this.jobs.schedule(
-            tx,
-            'vendor_rename',
-            after,
-            new Date(now.getTime() + RENAME_DELAY_MS),
-          );
-        }
+        await this.scheduleRename(tx, after, now);
       }
       return;
     }
@@ -583,6 +582,22 @@ export class VendorBookings {
       partyMin: effect.partyMin,
       partyMax: effect.partyMax,
     });
+  }
+
+  /**
+   * One delayed rename job per booking: later renames ride on it, so a host
+   * flipping between names sends at most one email per delay (and the daily caps).
+   * The job row is locked first, so a job being picked up now either has already
+   * been marked done (and a new one is made) or waits for this transaction and
+   * reads the new name. The caller holds the booking lock.
+   */
+  private async scheduleRename(tx: Tx, b: VendorBooking, now: Date) {
+    const scheduleName = `vendor_rename-${b.id}`;
+    await tx.$queryRaw`SELECT id FROM scheduled_jobs WHERE schedule_name = ${scheduleName} FOR UPDATE`;
+    const pending = await tx.scheduledJob.findUnique({ where: { scheduleName } });
+    if (pending?.status !== 'scheduled') {
+      await this.jobs.schedule(tx, 'vendor_rename', b, new Date(now.getTime() + RENAME_DELAY_MS));
+    }
   }
 
   /** Back to `requested` with fresh values; the old links and jobs go. */
