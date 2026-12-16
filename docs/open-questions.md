@@ -192,6 +192,13 @@ Defaults taken in PR #69; each can be changed without a migration.
 - [ ] OQ-25: Someone rejoining an event keeps the stricter of their old attendance visibility and the one their settings give now (quiet, then friends, then public), and a tag added by an edit makes attendees with a matching quiet rule quiet. An edit never makes anyone more visible.
 - [ ] OQ-26: Someone whose request was still pending when the host made the event invite-only can no longer open it (a request does not count as being on the list), and the manage screens show requests only on approval events, so the request is stuck. Should the change to invite-only decline pending requests (and tell the people), or keep the page open to them until the host decides?
 
+## From the venue requests web screens (2026-12-16, ADR 0049)
+Defaults taken in PR #96.
+- [ ] OQ-27: The host's inbox line for a venue update is the general "About the venue for {{title}}", because the notification payload in the API's schema has no venue name or notice. Add those fields so the inbox can say what happened?
+- [ ] OQ-28: The venue's answer page is a plain form post (works without JavaScript and across a deploy), so a typed note is lost if the answer is refused. Notes are capped at 280 characters and checked for links before sending, so only refusals that end the request (changed, too late) remain. Keep, or add a script-enhanced path that keeps the note?
+- [ ] OQ-29: For a paid event the venue page says "If it doesn't, we'll email you that it's off" instead of the go/no-go time, because the link view has no go/no-go time. Add it to the view?
+- [ ] OQ-30: A venue that said no can't change to yes from its link (the API answers 409), and the answer link can't withdraw a yes; only the withdraw link in the follow-up email can. Should "change my answer" be possible before the deadline?
+
 ## From the API fields for clients PR (2026-12-16)
 
 Defaults taken, to confirm:
