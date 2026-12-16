@@ -707,7 +707,9 @@ export class EventsService {
       this.views.summary(event, reader),
       this.views.going(event, reader),
       manager
-        ? this.prisma.participation.count({ where: { eventId: id, status: 'requested' } })
+        ? this.prisma.participation.count({
+            where: { eventId: id, status: 'requested', user: { status: 'active' } },
+          })
         : 0,
     ]);
 
@@ -903,7 +905,8 @@ export class EventsService {
         where: {
           eventId: id,
           OR: [
-            { status: 'requested' },
+            // Requests from suspended accounts are left out; decide() refuses them (F009).
+            { status: 'requested', user: { status: 'active' } },
             split ? { status: { in: ['going', 'attended'] } } : countsAsThereWhere(row),
           ],
         },

@@ -229,7 +229,10 @@ export async function sendFeedback(
 // Reports -------------------------------------------------------------------
 
 export async function sendReport(
-  target: { targetType: 'user' | 'event' | 'community' | 'announcement'; targetId: string },
+  target: {
+    targetType: 'user' | 'event' | 'community' | 'announcement' | 'recap';
+    targetId: string;
+  },
   _prev: Result,
   formData: FormData,
 ): Promise<Result> {

@@ -38,7 +38,7 @@ import {
   type LeaveEventInput,
 } from '@outpost/validation';
 import { z } from 'zod';
-import { CurrentUser, OptionalAuth, ViewerUser } from '../auth/decorators.js';
+import { CurrentUser, OptionalAuth, ProfileRequired, ViewerUser } from '../auth/decorators.js';
 import { buildIcs } from '../common/ics.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import { ENV, type Env } from '../config/env.js';
@@ -153,6 +153,7 @@ export class EventsController {
 
   @LimitPerHour(30)
   @Post('events')
+  @ProfileRequired()
   @ApiBearerAuth()
   @ApiOkResponse({ type: EventDetailDto })
   create(
@@ -256,6 +257,7 @@ export class EventsController {
 
   @LimitPerMinute(30)
   @Post('events/:id/participation')
+  @ProfileRequired()
   @HttpCode(200)
   @ApiBearerAuth()
   @ApiOkResponse({ type: ParticipationResultDto })

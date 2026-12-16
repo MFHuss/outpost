@@ -19,6 +19,15 @@ export const OptionalAuth = () => SetMetadata(OPTIONAL_AUTH, true);
  */
 export const AllowPendingOnboarding = () => SetMetadata(ALLOW_PENDING_ONBOARDING, true);
 
+export const PROFILE_REQUIRED = 'outpost:profileRequired';
+
+/**
+ * A social write (saving someone, following or making a community, making or
+ * joining an event): refused with `onboarding_required` until the person has a
+ * profile, so nobody reaches others without a name they can be blocked by (F002).
+ */
+export const ProfileRequired = () => SetMetadata(PROFILE_REQUIRED, true);
+
 export interface AuthedRequest extends Request {
   user?: User;
   identity?: VerifiedIdentity;

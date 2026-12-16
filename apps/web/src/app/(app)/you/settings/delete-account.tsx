@@ -39,6 +39,7 @@ export function DeleteAccount({ username }: { username: string }) {
         {t('account.deleteTitle')}
       </p>
       <p className="text-sm text-text">{t('account.deleteBody')}</p>
+      <p className="text-sm text-text">{t('account.deletePhotos')}</p>
       <FormError message={error} />
       <TextField
         label={t('account.typeToConfirm', { username })}
