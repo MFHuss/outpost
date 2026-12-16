@@ -556,3 +556,48 @@ run "alarms_page_on_call" {
     error_message = "The on-call endpoint should be subscribed over HTTPS."
   }
 }
+
+# Payment failures a person must act on (ADR 0032, docs/operations/payments-alarms.md).
+run "payment_alarms_are_wired" {
+  command = plan
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.payments) == 10 && length(aws_cloudwatch_log_metric_filter.payments) == 20
+    error_message = "Expected ten payment alarms, each fed by a filter on the API and the worker log groups."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_metric_filter.payments["reconciliation-mismatch-worker"].pattern == "{ ($.level >= 50) && ($.msg = \"payments_reconciliation_mismatch\") }"
+    error_message = "The reconciliation filter should match the exact error-level message."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, f in aws_cloudwatch_log_metric_filter.payments :
+      f.metric_transformation[0].name == aws_cloudwatch_metric_alarm.payments[local.payment_alarm_filters[k].alarm].metric_name
+    ])
+    error_message = "Every payment filter should publish to the metric its alarm reads."
+  }
+
+  assert {
+    condition = alltrue([
+      for a in aws_cloudwatch_metric_alarm.payments :
+      a.threshold == 0 && a.comparison_operator == "GreaterThanThreshold" && contains(a.alarm_actions, aws_sns_topic.alerts.arn) && contains(a.ok_actions, aws_sns_topic.alerts.arn)
+    ])
+    error_message = "A single payment failure line should alarm, on the alerts topic, with its OK."
+  }
+
+  # The filters match fixed strings in the app. If one is renamed or removed
+  # there, its alarm would never fire again, so fail here instead.
+  assert {
+    condition = alltrue([
+      for a in local.payment_alarms :
+      anytrue([
+        for f in fileset("${path.module}/../../../apps/api/src/payments", "*.ts") :
+        strcontains(file("${path.module}/../../../apps/api/src/payments/${f}"), "'${a.message}'")
+        if !endswith(f, ".spec.ts")
+      ])
+    ])
+    error_message = "A payment alarm matches a log message that no longer appears in apps/api/src/payments."
+  }
+}
