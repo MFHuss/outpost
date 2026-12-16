@@ -434,6 +434,35 @@ run "prod_with_https" {
   }
 }
 
+# B094: the Postgres log group must get the environment's retention, not the
+# rds module's 30 day default.
+run "log_retention_reaches_the_database_log_group" {
+  command = plan
+
+  variables {
+    log_retention_days = 90
+  }
+
+  assert {
+    condition     = module.rds.log_retention_days == 90
+    error_message = "The Postgres log group must use the environment's log_retention_days."
+  }
+}
+
+# B093: without s3:ListBucket, S3 returns 403 (not 404) for a missing upload.
+# Both task roles need it, and the workload boundary must allow it too.
+run "task_roles_can_list_the_media_bucket" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for d in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      anytrue([for st in d.statement : contains(st.actions, "s3:ListBucket") && length(st.condition) == 0])
+    ])
+    error_message = "The API and worker roles need s3:ListBucket on the media bucket, with no s3:prefix condition."
+  }
+}
+
 # Backups, log retention and deletion protection have floors outside dev
 # (ADR 0042).
 run "prod_rejects_weak_retention" {
