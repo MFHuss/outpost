@@ -13,7 +13,7 @@ import { likeLiteral } from '../common/like.js';
 import { eventSlug, inviteToken } from '../common/slug.js';
 import { MediaService } from '../media/media.js';
 import { SocialGraph } from '../social/graph.js';
-import { personSelect, toPerson } from '../social/person.js';
+import { personSelect, toPerson, type PersonDto } from '../social/person.js';
 import { MediaUrls } from '../media/media.js';
 import { Prisma, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -36,12 +36,15 @@ import type {
 } from './dto.js';
 import {
   type ChatLinkOwners,
+  afterEventPayment,
+  type AfterEventPayment,
   canSeeAddress,
   mayViewEvent,
   canSeeChatLink,
   chatLinkSetter,
   canSeeLocation,
   countsAsThereWhere,
+  eventHasEnded,
   hasOpenInvite,
   hasPaymentHistory,
   isManager,
@@ -320,6 +323,7 @@ export class EventsService {
     if (maxSpots < event.committedCount) {
       throw new ConflictException({ code: 'max_below_taken', taken: event.committedCount });
     }
+    await this.paid.assertMaxCoversOffers(tx, event, maxSpots);
     // Only a new start needs the lead time: the form sends the start with every
     // save, and a host fixing the details just before (or during) the event
     // must not be told to move it (B029).
@@ -656,8 +660,17 @@ export class EventsService {
         )
           ? event.chatLink
           : null,
+      chatLinkSetBy:
+        manager && event.chatLink && event.chatLinkSetByUserId
+          ? await this.personById(event.chatLinkSetByUserId)
+          : null,
       venueConfirmed: await this.vendorBookings.venueConfirmed(id, !!place && !event.privatePlace),
     };
+  }
+
+  private async personById(userId: string): Promise<PersonDto | null> {
+    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: personSelect });
+    return u ? toPerson(u.profile, this.urls) : null;
   }
 
   /**
@@ -741,12 +754,24 @@ export class EventsService {
   /** Screens 5.8 and 5.9. */
   async manage(user: User, id: string): Promise<ManageEventDto> {
     const row = await this.managedEvent(this.prisma, id, user);
+    // Money goes to the person paid and nobody else: co-hosts manage the list
+    // but see no payment states and no "didn't pay" section.
+    const seesMoney = row.hostUserId === user.id && row.allInPriceCents > 0;
+    // After a paid event the host who is paid sees everyone who held a spot at
+    // the end, each once, split by where their payment stands
+    // (afterEventPayment). Everyone else gets the list rule (countsAsThere):
+    // after the event, the people who went; on a paid event, those who paid.
+    const split = seesMoney && eventHasEnded(row);
     const [event, participations] = await Promise.all([
       this.detailById(id, user),
       this.prisma.participation.findMany({
-        // Attendees by the list rule (countsAsThere): after the event that is the
-        // people who went, `attended` included; on a paid event, those who paid.
-        where: { eventId: id, OR: [{ status: 'requested' }, countsAsThereWhere(row)] },
+        where: {
+          eventId: id,
+          OR: [
+            { status: 'requested' },
+            split ? { status: { in: ['going', 'attended'] } } : countsAsThereWhere(row),
+          ],
+        },
         include: { user: { select: personSelect } },
         orderBy: { createdAt: 'asc' },
       }),
@@ -763,6 +788,17 @@ export class EventsService {
       ).map((u) => [u.id, toPerson(u.profile, this.urls)]),
     );
     const person = (p: (typeof participations)[number]) => toPerson(p.user.profile, this.urls);
+    const attendee = (p: (typeof participations)[number]) => ({
+      participationId: p.id,
+      person: person(p),
+      joinedAt: (p.committedAt ?? p.createdAt).toISOString(),
+      invitedBy: p.invitedByUserId ? (inviters.get(p.invitedByUserId) ?? null) : null,
+      paymentState: seesMoney ? p.paymentState : null,
+    });
+    const spots = participations.filter((p) => p.status !== 'requested');
+    const group = (p: (typeof participations)[number]) =>
+      split ? afterEventPayment(p.paymentState) : 'paid';
+    const inGroup = (g: AfterEventPayment) => spots.filter((p) => group(p) === g).map(attendee);
     return {
       event,
       requests: participations
@@ -773,14 +809,10 @@ export class EventsService {
           note: p.requestNote,
           requestedAt: (p.requestedAt ?? p.createdAt).toISOString(),
         })),
-      attendees: participations
-        .filter((p) => p.status !== 'requested')
-        .map((p) => ({
-          participationId: p.id,
-          person: person(p),
-          joinedAt: (p.committedAt ?? p.createdAt).toISOString(),
-          invitedBy: p.invitedByUserId ? (inviters.get(p.invitedByUserId) ?? null) : null,
-        })),
+      attendees: inGroup('paid'),
+      unpaid: inGroup('unpaid'),
+      pending: inGroup('pending'),
+      refunded: inGroup('refunded'),
       lockedFields: [],
       venueBooking: await this.vendorBookings.manageView(id, user),
     };
