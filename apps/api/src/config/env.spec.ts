@@ -112,9 +112,62 @@ describe('loadEnv', () => {
       ['dev', 'http://localhost:3000'],
       ['staging', 'http://localhost:3000'],
       ['prod', 'https://localhost'],
+      ['prod', 'https://LOCALHOST'],
+      ['prod', 'https://localhost.'],
+      ['prod', 'https://app.localhost'],
+      ['prod', 'https://127.0.0.1'],
+      ['prod', 'https://0x7f.1'],
+      ['prod', 'https://10.0.0.5'],
+      ['prod', 'https://192.168.1.10:8443'],
+      ['prod', 'https://[::1]'],
+      ['prod', 'https://[fd00::1]'],
       ['prod', 'http://outpost.example'],
     ])('refuses on %s APP_URL=%s', (APP_ENV, APP_URL) => {
       expect(() => loadEnv({ ...deployed, APP_ENV, APP_URL })).toThrow(/public https origin/);
+    });
+
+    it.each([
+      'https://user@outpost.example',
+      'https://user:pass@outpost.example',
+      'https://@outpost.example',
+      'https://outpost.example/app',
+      'https://outpost.example//',
+      'https://outpost.example?x=1',
+      'https://outpost.example?',
+      'https://outpost.example#top',
+      'ftp://outpost.example',
+      'not a url',
+    ])('refuses APP_URL=%s, which is more than an origin, without printing it', (APP_URL) => {
+      let message = '';
+      try {
+        loadEnv({ ...deployed, APP_ENV: 'prod', APP_URL, FIELD_ENCRYPTION: '' });
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message).toMatch(/APP_URL must be an origin only/);
+      // The other problems are still listed, and the value is not.
+      expect(message).toMatch(/FIELD_ENCRYPTION is required/);
+      expect(message).not.toContain(APP_URL);
+    });
+
+    it.each([
+      ['https://outpost.example/', 'https://outpost.example'],
+      ['https://Outpost.Example', 'https://outpost.example'],
+      ['https://outpost.example:8443/', 'https://outpost.example:8443'],
+    ])('keeps APP_URL=%s as the origin %s, so links get no double slash', (APP_URL, origin) => {
+      const env = loadEnv({ ...deployed, APP_ENV: 'prod', APP_URL });
+      expect(env.APP_URL).toBe(origin);
+      expect(`${env.APP_URL}/e/bow-river-swim`).toBe(`${origin}/e/bow-river-swim`);
+    });
+
+    it('applies the origin rule on a developer machine too', () => {
+      const local = { ...base, APP_ENV: 'local', AUTH_MODE: 'local' };
+      expect(loadEnv({ ...local, APP_URL: 'http://localhost:3000/' }).APP_URL).toBe(
+        'http://localhost:3000',
+      );
+      expect(() => loadEnv({ ...local, APP_URL: 'http://localhost:3000/app' })).toThrow(
+        /origin only/,
+      );
     });
 
     it.each(['dev', 'prod'])('refuses a missing FIELD_ENCRYPTION when APP_ENV=%s', (APP_ENV) => {

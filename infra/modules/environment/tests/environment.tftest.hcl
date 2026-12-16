@@ -460,6 +460,73 @@ run "dev_rejects_a_localhost_app_url" {
   expect_failures = [var.app_url]
 }
 
+# The same values apps/api/src/config/env.spec.ts refuses: each would plan and
+# then stop the tasks at start-up if Terraform let it through.
+run "app_url_rejects_uppercase_localhost" {
+  command = plan
+  variables { app_url = "https://LOCALHOST" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_localhost_with_a_trailing_dot" {
+  command = plan
+  variables { app_url = "https://localhost./" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_localhost_subdomain" {
+  command = plan
+  variables { app_url = "https://app.localhost" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_private_ip" {
+  command = plan
+  variables { app_url = "https://10.0.0.5:8443" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_hex_loopback" {
+  command = plan
+  variables { app_url = "https://0x7f.1" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_an_ipv6_address" {
+  command = plan
+  variables { app_url = "https://[::1]" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_user_name_before_the_host" {
+  command = plan
+  variables { app_url = "https://user@example.com" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_path" {
+  command = plan
+  variables { app_url = "https://example.com/app" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_query" {
+  command = plan
+  variables { app_url = "https://example.com?x=1" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_port_out_of_range" {
+  command = plan
+  variables { app_url = "https://example.com:70000" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_accepts_an_origin_with_a_port_and_trailing_slash" {
+  command = plan
+  variables { app_url = "https://Dev.Example.com:8443/" }
+}
+
 run "dev_passes_app_url" {
   command = plan
 

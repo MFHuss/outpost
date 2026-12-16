@@ -8,7 +8,37 @@ const optional = z
 /** The web app on a developer machine. Only used when APP_ENV=local. */
 export const LOCAL_APP_URL = 'http://localhost:3000';
 const LOCAL_MEDIA_PUBLIC_BASE_URL = 'http://localhost:9000/outpost-media/public';
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
+
+/**
+ * `value` as a URL when it is an origin and nothing more: http(s), a host and
+ * an optional port, at most a trailing slash. No user name or password, path,
+ * query or fragment, because links are built from it in several ways (B032).
+ * The same rule as `app_url` in infra/modules/environment/variables.tf.
+ */
+export function parseOrigin(value: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  // `@`, `?` and `#` with nothing after them parse to empty parts: refuse the characters.
+  if (/[@?#]/.test(value) || url.pathname !== '/') return null;
+  return url;
+}
+
+/**
+ * A host that people can reach: not localhost (with or without a trailing dot,
+ * or under .localhost) and not an IP address, which covers loopback and
+ * private ranges. The URL parser has already lowercased the host and turned
+ * forms like 0x7f.1 into dotted IPv4.
+ */
+export function isPublicHost(hostname: string): boolean {
+  const host = hostname.replace(/\.$/, '');
+  if (host === 'localhost' || host.endsWith('.localhost')) return false;
+  return !host.startsWith('[') && !/^[0-9.]+$/.test(host);
+}
 
 const schema = z
   .object({
@@ -63,11 +93,10 @@ const schema = z
     /**
      * Web origin, for links in emails, calendar files and payout onboarding.
      * Required outside APP_ENV=local, where it defaults to LOCAL_APP_URL (B032).
+     * Checked in the refinement below, so a bad value is reported with the other
+     * problems and never printed. loadEnv keeps the origin with no trailing slash.
      */
-    APP_URL: z
-      .union([z.url(), z.literal('')])
-      .optional()
-      .transform((v) => v || undefined),
+    APP_URL: optional,
     /** Verified SES sender. Unset: emails are written to .mail/ and logged. */
     EMAIL_FROM: optional,
     /** Where report alerts go (the founder's inbox until there's a moderation team). */
@@ -169,11 +198,20 @@ const schema = z
         );
       }
     }
-    // Dev is a deployed AWS environment too: its emails reach real inboxes.
-    if (env.APP_ENV !== 'local' && env.APP_URL) {
-      const url = new URL(env.APP_URL);
-      if (url.protocol !== 'https:' || LOCAL_HOSTS.has(url.hostname)) {
-        fail('APP_URL must be a public https origin unless APP_ENV=local');
+    if (env.APP_URL) {
+      const url = parseOrigin(env.APP_URL);
+      if (!url) {
+        fail(
+          'APP_URL must be an origin only: http(s), a host and an optional port, with no user name, path, query or fragment',
+        );
+      } else if (
+        // Dev is a deployed AWS environment too: its emails reach real inboxes.
+        env.APP_ENV !== 'local' &&
+        (url.protocol !== 'https:' || !isPublicHost(url.hostname))
+      ) {
+        fail(
+          'APP_URL must be a public https origin (not localhost or an IP address) unless APP_ENV=local',
+        );
       }
     }
     if (env.MEDIA_MODERATION === 'none' && env.APP_ENV !== 'local') {
@@ -237,7 +275,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const env = {
     ...parsed.data,
     // Only APP_ENV=local gets here without APP_URL (see the refinement above).
-    APP_URL: parsed.data.APP_URL ?? LOCAL_APP_URL,
+    // The origin has no trailing slash, so `${APP_URL}/e/...` never doubles it.
+    APP_URL: parsed.data.APP_URL ? parseOrigin(parsed.data.APP_URL)!.origin : LOCAL_APP_URL,
     VENUE_REQUESTS: parsed.data.VENUE_REQUESTS ?? (parsed.data.APP_ENV === 'local' ? 'on' : 'off'),
   } as const;
   if (env.DB_AUTH === 'iam') return { ...env, databaseUrl: undefined };

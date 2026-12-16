@@ -207,9 +207,25 @@ variable "app_url" {
     error_message = "app_url is required: the API refuses to start without APP_URL, so links in emails and payout onboarding never point at localhost by accident."
   }
 
+  # The same rules as APP_URL in apps/api/src/config/env.ts (parseOrigin,
+  # isPublicHost), so a value that plans never stops the tasks at start-up.
+  # Case-insensitive, like the URL parser.
   validation {
-    condition     = var.app_url == null || can(regex("^https://[^/]+", var.app_url)) && !can(regex("^https://(localhost|127\\.0\\.0\\.1|\\[::1\\]|0\\.0\\.0\\.0)(:|/|$)", var.app_url))
-    error_message = "app_url must be the web app's public https origin, not localhost: people get these links in emails."
+    condition     = var.app_url == null || can(regex("^https://([a-z0-9-]+\\.)*[a-z0-9-]+\\.?(:[0-9]{1,5})?/?$", lower(coalesce(var.app_url, "x"))))
+    error_message = "app_url must be an https origin only: a host name and an optional port, at most a trailing slash, with no user name, password, path, query or fragment."
+  }
+
+  validation {
+    condition     = var.app_url == null || try(tonumber(regex(":([0-9]+)/?$", coalesce(var.app_url, "x"))[0]) <= 65535, true)
+    error_message = "app_url has a port above 65535."
+  }
+
+  # localhost (also with a trailing dot or under .localhost) and IP addresses,
+  # which covers loopback and private ranges. A numeric last label (decimal or
+  # 0x hex) is an IPv4 address to the URL parser.
+  validation {
+    condition     = var.app_url == null || !can(regex("^https://([a-z0-9-]+\\.)*(localhost|0x[0-9a-f]*|[0-9]+)\\.?(:[0-9]+)?/?$", lower(coalesce(var.app_url, "x"))))
+    error_message = "app_url must be a public host name, not localhost or an IP address: people get these links in emails."
   }
 }
 
