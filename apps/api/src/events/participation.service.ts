@@ -27,6 +27,15 @@ interface LockedEvent {
 }
 
 /**
+ * Whether someone may take a spot now: the event is live and hasn't started.
+ * Joining and a host approving a request both need it; leaving, declining and
+ * withdrawing a request don't, since they only give a spot back.
+ */
+function takesSpotsNow(event: LockedEvent, now = new Date()): boolean {
+  return ['open', 'confirmed'].includes(event.status) && event.starts_at > now;
+}
+
+/**
  * Free-event participation (M2). Every change runs in one transaction that
  * locks the event row first, so two people can't take the last spot
  * (data-model.md, "Capacity and concurrency").
@@ -84,7 +93,7 @@ export class ParticipationService {
   async join(user: User, eventId: string, input: JoinEventInput): Promise<ParticipationResultDto> {
     const result = await this.prisma.$transaction(async (tx) => {
       const event = await this.lockEvent(tx, eventId);
-      if (!['open', 'confirmed'].includes(event.status) || event.starts_at <= new Date()) {
+      if (!takesSpotsNow(event)) {
         throw new ConflictException({ code: 'event_not_joinable' });
       }
       if (await this.isManager(tx, event, user.id)) {
@@ -257,6 +266,10 @@ export class ParticipationService {
 
       const now = new Date();
       if (approve) {
+        // A cancelled, finished or started event takes nobody new (B025).
+        if (!takesSpotsNow(event, now)) {
+          throw new ConflictException({ code: 'event_not_joinable' });
+        }
         await this.takeSpot(tx, event);
         await tx.participation.update({
           where: { id: p.id },

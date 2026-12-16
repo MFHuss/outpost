@@ -294,6 +294,46 @@ describe('Events core (e2e)', () => {
   });
 
   // -------------------------------------------------------------------------
+  // Which participation changes each event status allows
+  // -------------------------------------------------------------------------
+
+  it('does not approve a request once the event is cancelled, but still lets the host decline', async () => {
+    const host = await person('Kai');
+    const sam = await person('Sam');
+    const lee = await person('Lee');
+    const e = await published(host.auth, { visibility: 'approval' });
+    for (const p of [sam, lee]) {
+      await request(server())
+        .post(`/v1/events/${e.id}/participation`)
+        .set(p.auth)
+        .send({})
+        .expect(200);
+    }
+    const { body: manage } = await request(server())
+      .get(`/v1/events/${e.id}/manage`)
+      .set(host.auth)
+      .expect(200);
+    const [first, second] = manage.requests as { participationId: string }[];
+    await request(server()).post(`/v1/events/${e.id}/cancel`).set(host.auth).send({}).expect(200);
+
+    const { body } = await request(server())
+      .post(`/v1/events/${e.id}/requests/${first!.participationId}/approve`)
+      .set(host.auth)
+      .expect(409);
+    expect(body.code).toBe('event_not_joinable');
+    const after = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
+    expect(after.committedCount).toBe(0);
+    expect(
+      (await prisma.participation.findUniqueOrThrow({ where: { id: first!.participationId } }))
+        .status,
+    ).toBe('requested');
+    await request(server())
+      .post(`/v1/events/${e.id}/requests/${second!.participationId}/decline`)
+      .set(host.auth)
+      .expect(200);
+  });
+
+  // -------------------------------------------------------------------------
   // Hidden venues in near-me search
   // -------------------------------------------------------------------------
 
