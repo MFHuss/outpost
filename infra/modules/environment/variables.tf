@@ -403,18 +403,6 @@ variable "data_export_retention_hours" {
     condition     = var.data_export_retention_hours == null || (try(var.data_export_retention_hours >= 1 && var.data_export_retention_hours <= 720 && floor(var.data_export_retention_hours) == var.data_export_retention_hours, false))
     error_message = "data_export_retention_hours must be null (feature off) or a whole number from 1 to 720."
   }
-
-  # Temporary: remove with data_export_screen_shipped in the PR that ships the screen.
-  validation {
-    condition     = var.data_export_retention_hours == null || var.data_export_screen_shipped
-    error_message = "data_export_retention_hours must stay null until the \"Your data\" screen has shipped in the web and mobile apps: without it nobody can ask for or download a copy (docs/operations/data-export.md)."
-  }
-}
-
-variable "data_export_screen_shipped" {
-  description = "Temporary guard for data_export_retention_hours: false until the \"Your data\" screen ships, so data export cannot be switched on before people can use it. Only the module tests set it. The PR that ships the screen removes this variable and its validation."
-  type        = bool
-  default     = false
 }
 
 variable "data_export_paused" {
