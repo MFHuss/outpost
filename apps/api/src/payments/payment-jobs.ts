@@ -15,6 +15,7 @@ export type PaymentJobKind =
   | 'pay_go_no_go'
   | 'pay_hold_fix'
   | 'pay_action_timeout'
+  | 'pay_place_retry'
   | 'pay_offer_expiry'
   | 'pay_refill_settle'
   | 'pay_payout_early'
@@ -24,8 +25,10 @@ export type PaymentJobKind =
 
 export interface PaymentJobPayload {
   participationId?: string;
-  /** `pay_action_timeout`: the payment waiting for its 3-D Secure step. */
+  /** `pay_action_timeout`, `pay_place_retry`: the payment waiting for its step, or its answer. */
   paymentId?: string;
+  /** `pay_action_timeout`: which look this is, so each has its own key at the provider. */
+  attempt?: number;
   /** Reconciliation window. */
   windowStart?: string;
   windowEnd?: string;

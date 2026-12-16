@@ -85,6 +85,15 @@ run "apply_role_is_scoped" {
     error_message = "Creating roles or granting them permissions must require the boundary."
   }
 
+  # B093: the boundary caps what the task roles can be granted, so it must
+  # allow s3:ListBucket on the media buckets as well.
+  assert {
+    condition = anytrue([
+      for s in jsondecode(local.boundary_policy).Statement : contains(flatten([s.Action]), "s3:ListBucket") && s.Effect == "Allow"
+    ])
+    error_message = "The boundary must allow s3:ListBucket on the media bucket."
+  }
+
   assert {
     condition = alltrue([
       for a in ["iam:CreateUser", "iam:CreateAccessKey", "iam:CreateOpenIDConnectProvider", "iam:CreatePolicyVersion", "cloudtrail:StopLogging"] :
@@ -147,6 +156,36 @@ run "assurance_roles_are_scoped" {
   assert {
     condition     = one([for s in jsondecode(aws_iam_role_policy.restore_drill[0].policy).Statement : s.Resource if s.Sid == "DeleteDrillInstanceOnly"]) == "arn:aws:rds:ca-west-1:123456789012:db:outpost-prod-drill-*"
     error_message = "The restore drill role may delete drill instances only."
+  }
+
+  assert {
+    condition = one([for s in jsondecode(aws_iam_role_policy.restore_drill[0].policy).Statement : s if s.Sid == "RunDataCheckTask"]) == {
+      Sid       = "RunDataCheckTask"
+      Effect    = "Allow"
+      Action    = ["ecs:RunTask"]
+      Resource  = "arn:aws:ecs:ca-west-1:123456789012:task-definition/outpost-prod-migrate:*"
+      Condition = { ArnEquals = { "ecs:cluster" = "arn:aws:ecs:ca-west-1:123456789012:cluster/outpost-prod" } }
+    }
+    error_message = "The data check may run only the migrate task definition, only in the environment's cluster."
+  }
+
+  assert {
+    condition = one([for s in jsondecode(aws_iam_role_policy.restore_drill[0].policy).Statement : s if s.Sid == "PassDataCheckTaskRoles"]) == {
+      Sid       = "PassDataCheckTaskRoles"
+      Effect    = "Allow"
+      Action    = ["iam:PassRole"]
+      Resource  = ["arn:aws:iam::123456789012:role/outpost-prod-migrate-execution", "arn:aws:iam::123456789012:role/outpost-prod-migrate-task"]
+      Condition = { StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } }
+    }
+    error_message = "The restore drill role may pass only the migrate task's two roles, and only to ECS tasks."
+  }
+
+  assert {
+    condition = alltrue([
+      for a in flatten([for s in jsondecode(aws_iam_role_policy.restore_drill[0].policy).Statement : s.Action]) :
+      !startswith(a, "secretsmanager:") && !strcontains(a, "*")
+    ])
+    error_message = "The restore drill role must not read secrets itself, and must not use action wildcards."
   }
 
   assert {

@@ -119,7 +119,8 @@ export class Waitlist {
     const free = event.max_spots - event.committed_count - (await this.openOffers(tx, eventId));
     if (free <= 0) return;
     const next = await tx.participation.findMany({
-      where: { eventId, status: 'waitlisted', offerExpiresAt: null },
+      // Someone suspended could neither take the offer nor be told of it.
+      where: { eventId, status: 'waitlisted', offerExpiresAt: null, user: { status: 'active' } },
       orderBy: { waitlistPosition: 'asc' },
       take: free,
     });
@@ -134,12 +135,48 @@ export class Waitlist {
     }
   }
 
+  /**
+   * The event will not take anyone else (cancelled, or not happening): everyone
+   * waiting leaves the list, offers included, and is told. In the transaction that
+   * ends the event, with its row locked, so `spotOpened` offers nothing after it.
+   * A list has no upper limit, so this is a few statements whatever its length.
+   */
+  async close(
+    tx: Tx,
+    eventId: string,
+    notice: 'waitlist_event_cancelled' | 'waitlist_not_happening',
+  ) {
+    const waiting = await tx.participation.findMany({
+      where: { eventId, status: 'waitlisted' },
+      select: { id: true, offerExpiresAt: true },
+    });
+    if (waiting.length === 0) return;
+    for (const p of waiting) {
+      if (p.offerExpiresAt) await this.jobs.cancel(tx, 'pay_offer_expiry', p.id);
+    }
+    await tx.participation.updateMany({
+      where: { eventId, status: 'waitlisted' },
+      data: {
+        status: 'cancelled',
+        cancelledAt: new Date(),
+        waitlistPosition: null,
+        offerExpiresAt: null,
+      },
+    });
+    await this.engine.notices(
+      tx,
+      waiting.map((p) => p.id),
+      notice,
+    );
+  }
+
   /** Worker: the offer ran out. The person leaves the list and the spot goes to the next. */
   async offerExpired(participationId: string) {
     await this.prisma.$transaction(async (tx) => {
       const p = await tx.participation.findUnique({ where: { id: participationId } });
       if (!p) return;
-      await tx.$queryRaw`SELECT id FROM events WHERE id = ${p.eventId}::uuid FOR UPDATE`;
+      const [event] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status FROM events WHERE id = ${p.eventId}::uuid FOR UPDATE`;
       const fresh = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
       if (fresh.status !== 'waitlisted' || !fresh.offerExpiresAt) return;
       if (fresh.offerExpiresAt.getTime() > Date.now() + 60_000) return;
@@ -147,6 +184,8 @@ export class Waitlist {
         where: { id: fresh.id },
         data: { status: 'cancelled', cancelledAt: new Date(), waitlistPosition: null },
       });
+      // "The spot went to the next person" would not be true of an event that is off or over.
+      if (!['open', 'confirmed'].includes(event?.status ?? '')) return;
       await this.engine.notice(tx, fresh.id, 'waitlist_offer_expired');
       await this.spotOpened(tx, fresh.eventId);
     });

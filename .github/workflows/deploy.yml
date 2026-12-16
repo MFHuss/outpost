@@ -318,12 +318,16 @@ jobs:
       # ---------------------------------------------------------------------
       # Roll out
       # ---------------------------------------------------------------------
+      # Logs of a public repository are public, and a full plan prints values
+      # such as email addresses in container environments and SNS
+      # subscriptions. Print only the action and address of each change.
       - name: terraform plan
         working-directory: ${{ env.TF_DIR }}
-        run: >-
-          terraform plan -no-color -out=tfplan
-          -var-file=deploy.tfvars
-          -var="image_tag=$GIT_SHA"
+        run: |
+          terraform plan -no-color -input=false -out=tfplan \
+            -var-file=deploy.tfvars \
+            -var="image_tag=$GIT_SHA" > /dev/null
+          terraform show -json tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"] and .change.actions != ["read"]) | "\(.change.actions | join("+")) \(.address)"' | sort
 
       - name: terraform apply
         working-directory: ${{ env.TF_DIR }}
@@ -373,11 +377,13 @@ jobs:
             echo "::warning::api_desired_count is 0 in $ENVIRONMENT; skipping the smoke test. Set it in TFVARS to run the API."
             exit 0
           fi
+          # Readiness, so the deploy proves the new tasks reach the database
+          # (the load balancer itself checks liveness only, ADR 0055).
           curl --fail --silent --show-error --max-time 10 \
             --retry 10 --retry-delay 6 --retry-all-errors \
-            "$API_URL/health"
+            "$API_URL/health/ready"
           echo
-          echo "Smoke test passed: $API_URL/health" >> "$GITHUB_STEP_SUMMARY"
+          echo "Smoke test passed: $API_URL/health/ready" >> "$GITHUB_STEP_SUMMARY"
 
   restore-point-tag:
     name: restore point tag

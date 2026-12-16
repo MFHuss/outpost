@@ -122,15 +122,17 @@ Routing rules live in the root layout with Expo Router's `Stack.Protected`: the 
 
 ## Auth flow
 
-**Local (`EXPO_PUBLIC_AUTH_MODE=local`, development only).** The sign-in screen posts an email to `POST /local-auth/token`, which returns a 12-hour test token. The app keeps the token and the email in the keystore and mints a new token from the email when the old one is about to run out. The API refuses local tokens outside `APP_ENV=local`, and the app logs a warning if a release build is set to local mode.
+**Local (`EXPO_PUBLIC_AUTH_MODE=local`, development only).** The sign-in screen posts an email to `POST /local-auth/token`, which returns a 12-hour test token. The app keeps the token and the email in the keystore and mints a new token from the email when the old one is about to run out. The API refuses local tokens outside `APP_ENV=local`, and a release build set to local mode does not start (see [Release build checks](#release-build-checks)).
 
 **Cognito (`EXPO_PUBLIC_AUTH_MODE=cognito`). UNVERIFIED: written to the Cognito and `expo-auth-session` docs, not run against a user pool.**
 
-1. The app builds an authorization request (code flow, PKCE S256, scopes `openid email profile`, optional `identity_provider=Google` or `SignInWithApple` for the buttons) and opens the managed login in the system browser session (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android).
+1. The app builds an authorization request (code flow, PKCE S256, scopes `openid email profile`, a random `state` and `nonce` of 16 bytes each as on the web, optional `identity_provider=Google` or `SignInWithApple` for the buttons) and opens the managed login in the system browser session (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android). Checked in `expo-auth-session` 57.0.17's source (`AuthRequest.js`, 2026-12-16): it defaults to S256 and refuses `plain`, and `parseReturnUrl` returns a `state_mismatch` error when the returned state differs, so a crafted `outpost://auth/callback` is never exchanged. Its own default state is only 10 characters, which is why the app passes its own.
 2. Cognito redirects to `outpost://auth/callback`. The app exchanges the code at `/oauth2/token` with the PKCE verifier.
-3. The ID token and refresh token go into `expo-secure-store` (Keychain on iOS, Keystore-backed storage on Android). The ID token goes to the API as `Authorization: Bearer`, as on the web.
-4. Before every request the app checks the ID token's `exp`; within five minutes of expiry it refreshes once (single-flight) with the refresh token. If refresh fails and the token has expired, the session is cleared. A `401` from the API also clears it. However the session ends, the in-memory query cache is dropped with it (`onSessionCleared` in `src/lib/session.ts`), so the next person to sign in on the phone never sees the last person's data (security finding MOB-1, [mobile review](../security/mobile-review-2026-12.md)).
-5. Sign-out removes this phone's push token from the API, revokes the refresh token at `/oauth2/revoke`, opens `/logout` with `logout_uri=outpost://auth/signed-out` so the managed login forgets the browser session, and clears local state.
+3. `idTokenProblem()` in `src/lib/oidc.ts` checks the returned ID token's `nonce`, `aud` (the app client), and `token_use` (`id`), decoding only. The web also checks the signature, issuer and expiry with `aws-jwt-verify`; the app has no user pool ID and fetches no keys, and the API checks all three on every request. The app deliberately leaves expiry to the API: the token has just come from Cognito, and a phone whose clock runs fast would otherwise be refused at every sign-in. A token that fails is not stored and sign-in reports failure. That Cognito copies `nonce` into the ID token is UNVERIFIED against a live pool, as on the web.
+4. The ID token and refresh token go into `expo-secure-store` (Keychain on iOS, Keystore-backed storage on Android). The ID token goes to the API as `Authorization: Bearer`, as on the web.
+5. Before every request the app checks the ID token's `exp`; within five minutes of expiry it refreshes once (single-flight) with the refresh token. If refresh fails and the token has expired, the session is cleared. A `401` from the API also clears it. However the session ends, the in-memory query cache is dropped with it (`onSessionCleared` in `src/lib/session.ts`), so the next person to sign in on the phone never sees the last person's data (security finding MOB-1, [mobile review](../security/mobile-review-2026-12.md)).
+6. Sign-out reads the refresh token first, then removes this phone's push token from the API, revokes the refresh token at `/oauth2/revoke`, opens `/logout` with `logout_uri=outpost://auth/signed-out` so the managed login forgets the browser session, and clears local state. Reading it first means a `401` during the push call, which clears the session, cannot skip the revoke.
+7. The under-18 path (screen 1.4, the API deletes the account) takes the refresh token, clears local state at once, then revokes the token, as the web does (`sessionRevocation()` and `revokeRefreshToken()` in `src/lib/auth.ts`, MOB-6 and WEB-3). The token stops working before the queued Cognito deletion runs, and a hanging network cannot keep the session on the phone.
 
 Known limits (UNVERIFIED): Expo Go uses its own `exp://` redirect, so Cognito sign-in needs a development build. Very large tokens can exceed what some Android versions store comfortably in SecureStore; Cognito tokens are expected to fit.
 
@@ -148,12 +150,56 @@ Tapping a push opens the path in its data: `{ "path": "/e/<slug>" }` or `{ "even
 ## Deep links
 
 - **Custom scheme:** `outpost://e/<slug>` (and `?invite=<token>`) opens the event page. Expo Router maps it from the file `src/app/e/[slug].tsx` with no extra code.
-- **Universal links and App Links:** `https://<domain>/e/<slug>`. The domain isn't chosen, so `app.config.ts` reads `APP_LINK_DOMAIN` and, when set, adds `applinks:<domain>` (iOS) and a verified intent filter for `/e/` (Android). The web app must also serve `/.well-known/apple-app-site-association` (team ID plus bundle ID) and `/.well-known/assetlinks.json` (package name plus signing certificate fingerprint). Neither exists yet. File formats UNVERIFIED until set up.
+- **Universal links and App Links:** `https://<domain>/e/<slug>`. The domain isn't chosen, so `app.config.ts` reads `APP_LINK_DOMAIN` and, when set, adds `applinks:<domain>` (iOS) and a verified intent filter for `/e/` (Android). The web app must also serve `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`.
+  - **`apple-app-site-association` (built 2026-12-16, SOC-APP-23):** `apps/web/src/app/.well-known/apple-app-site-association/route.ts` builds it from `APPLE_TEAM_ID` and `IOS_BUNDLE_ID` and answers 404 until both are set and well formed, so no made-up app ID is ever served. It claims only paths the app has a screen for: `/e/<slug>` and `/e/<slug>/manage`. Because `*` in Apple's patterns also matches `/`, the rules are ordered (claim `/e/*/manage`, exclude `/e/*/*`, claim `/e/*`), so `/e/<slug>/edit`, `/e/<slug>/calendar.ics` and the web's `/auth/callback` stay on the web (MOB-12). Both the `components` and the older `paths` keys are written. `routes.test.ts` pins the contents and checks which paths open the app. **Open:** the Android filter is still `pathPrefix="/e/"`, which also claims `edit` and `calendar.ics`; Android's simple `pathPattern` cannot exclude them, so narrowing it needs `pathAdvancedPattern` (API 31 and up; UNVERIFIED in Expo's intent filter config) or the app routing those paths back to the browser. Format UNVERIFIED until an Apple device fetches it from the real domain.
+  - **`assetlinks.json`:** not built; it needs the Play signing certificate fingerprint.
+  - **Cognito redirect:** still the custom scheme `outpost://auth/callback`. A claimed https redirect (`https://<domain>/app/auth/callback`, verified by both files) would stop another Android app from receiving the code. Consider it once the domain and both files verify; PKCE already means an intercepted code cannot be exchanged.
 - Share links always point at the web page, so they work for people without the app.
 
 ## Network and certificate pinning
 
 **Decided (Fahad, 2026-12-11, OQ-15): the app does not pin certificates.** It relies on the platform's TLS validation for the API and for Cognito's managed login. Both certificates are issued and rotated by AWS (ACM on the load balancer, Cognito's own domain), and a pinned app would stop working for everyone who hasn't updated after a rotation. Release builds must still talk to https only (ticket SOC-APP-22 adds that check). Background: finding MOB-14 in the [mobile security review](../security/mobile-review-2026-12.md).
+
+## Release build checks
+
+Ticket SOC-APP-22 (mobile review MOB-5, MOB-10, MOB-11, MOB-13), as of 2026-12-16. **Code done; the device checks at the end of this section are still open.**
+
+**Refused configuration.** Outside `__DEV__`, `releaseConfigProblem()` in `src/lib/release-config.ts` refuses a build whose `EXPO_PUBLIC_AUTH_MODE` is not exactly `cognito`, that has no Cognito domain or client ID, or whose Cognito domain, `EXPO_PUBLIC_API_URL` or `EXPO_PUBLIC_WEB_URL` is not `https://`. The development defaults (`local`, `http://localhost:*`) are therefore never filled in for a release build. The root layout then shows a plain "this copy can't start" screen with the problem code (`local_auth`, `cognito_unset`, `insecure_cognito_domain`, `insecure_api_url`, `insecure_web_url`) instead of the app, so no sign-in form that cannot work is shown and no request leaves in cleartext. A malformed URL still throws in development, as before. This mirrors the web's checks (WEB-5, WEB-7), where local mode and http are allowed on localhost only.
+
+**Logging.** App code may not call `console` (ESLint `no-restricted-properties` on `src`, outside tests). `logWarning` and `logError` in `src/lib/log.ts` write the full error in development and, in a release build, the fixed message plus a short code: the error's `code` when it is a short identifier, else its class name. Messages are fixed strings; anything variable goes in the error argument.
+
+**Keychain.** Every `expo-secure-store` call goes through `src/lib/secure-store.ts` with `keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so on iOS the session and push token stay out of encrypted backups and device migration; people sign in again on a new iPhone. In `expo-secure-store` 57.0.4's iOS source (`SecureStoreModule.swift`) the accessibility is set only when an item is added and is not part of the lookup, and a write over an existing item updates the value only. So reads find items written with the old default. On iOS, `writeSecure` therefore deletes before it adds, which moves an older item to the new setting the next time it is saved. It skips the write when the stored value is unchanged, and if the add fails after the delete it puts the old value back, so a failed write during a token refresh cannot lose the refresh token. Android ignores the option, so there it writes in place.
+
+**Android manifest, from `expo prebuild` (2026-12-16, Expo SDK 57, run on Windows in a scratch copy; the generated folders are not committed).**
+
+| Permission | Where it came from | Now |
+|---|---|---|
+| `INTERNET` | template, `expo-file-system` | kept |
+| `POST_NOTIFICATIONS` | `expo-notifications` library manifest | kept |
+| `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` | `expo-location` plugin and library | kept (Near me, foreground only; no background location) |
+| `VIBRATE` | template, `expo-haptics` | kept (join button haptics) |
+| `READ_CALENDAR`, `WRITE_CALENDAR` | `expo-calendar` plugin | blocked: "Add to calendar" calls `createEventInCalendarAsync`, which on Android launches `Intent.ACTION_INSERT` (`CreateEventContract.kt`) and needs no permission |
+| `DETECT_SCREEN_CAPTURE` (API 34 and up) | `expo-screen-capture` library manifest | **kept**: the module calls `Activity.registerScreenCaptureCallback` in `OnCreate` and on every return to the foreground on API 34 and up, with no catch (`ScreenCaptureModule.kt`), even though the app only uses `FLAG_SECURE`. That call needs this install-time permission, so blocking it would very likely crash the app at launch on Android 14 and later (the exact exception UNVERIFIED) |
+| `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` (max SDK 32) | template, `expo-file-system`, `expo-screen-capture` | blocked: `expo-file-system` only creates app-private folders at startup (inside a catch), and the screenshot listener below API 34 checks for the permission before it registers (`ScreenShotEventEmitter.kt`), so it stays off |
+| `READ_MEDIA_IMAGES` (API 33) | `expo-screen-capture` | blocked, for the same reason |
+| `SYSTEM_ALERT_WINDOW` | template main manifest (the dev menu overlay) | blocked in main: React Native uses it only in `devsupport/DebugOverlayController.kt`. The template's debug manifest still adds it for development builds |
+| `RECEIVE_BOOT_COMPLETED` | `expo-notifications` library manifest | blocked: it restores scheduled local notifications after a reboot, and the app schedules none. Without it, the library's boot receiver is never called; nothing calls it at startup |
+
+Each blocked permission was checked against the installed modules' Android source (2026-12-16) for any use at startup; `expo-calendar` has no `OnCreate` and uses no calendar permission for the insert form.
+
+`android.permissions` in `app.config.ts` only adds entries, so the allow-list is enforced through `android.blockedPermissions` (a `tools:node="remove"` entry that applies when Gradle merges the library manifests). `src/lib/app-config.test.ts` keeps the two lists apart.
+
+- **Cleartext:** the release (`main`) manifest sets no `usesCleartextTraffic` and no network security config, so Android's default for apps targeting API 28 and later (no cleartext) applies. Only the template's `debug` and `debugOptimized` manifests allow cleartext, for Metro.
+- **Backups:** `allowBackup` is `true`, with `fullBackupContent` and `dataExtractionRules` pointing at `expo-secure-store`'s own rules. Both exclude its `SecureStore` shared preferences from cloud backup and device transfer. The values there are encrypted with an Android Keystore key, which is not backed up either. Other shared preferences are included; the app's own code writes none, but libraries may (not inspected).
+- **iOS:** `expo prebuild` does not generate the iOS project on Windows, so `Info.plist` (App Transport Security exceptions, usage strings) has not been inspected. On iOS 17 and later, `createEventInCalendarAsync` presents the form without a permission check; on earlier versions it requires calendar permission, which the app never requests, so "Add to calendar" falls back to the `.ics` file there. The calendar usage string stays for that reason.
+
+**Still open (needs a Mac, an Android SDK or a device):**
+
+1. Run `./gradlew :app:processReleaseManifest` and read the merged release manifest. The Stripe SDK and Firebase Messaging come in as Maven artifacts whose manifests are not in `node_modules` (for example `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, the C2DM receive permission; UNVERIFIED), and the blocked entries' effect is only visible after the merge.
+2. Run `expo prebuild --platform ios` on macOS and check `Info.plist` for `NSAppTransportSecurity` exceptions in the Release configuration.
+3. On an iPhone: a session written by an older build is still read after the update, and is moved to this-device-only on the next refresh.
+4. On a release build: each problem code shows the screen, and a correct build starts normally.
+5. When EAS Update is added, turn on update code signing (MOB-15).
 
 ## Styling recommendation
 

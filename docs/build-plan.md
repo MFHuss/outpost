@@ -15,7 +15,7 @@
 
 ## Progress
 
-*As of 2026-12-16 (main at `c4b54b5`, after PR #62: staff session limits, [ADR 0054](adr/0054-staff-session-limits-and-recent-sign-in.md), Proposed; and PR #65: the money sentences on the event page).* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
+*As of 2026-12-16 (main at `355e1fa`, after PR #69; the merged pull requests of 2026-12-16 are listed under M5 below). Open and not described as done here: #72, #75, #76, #79, #80, #81 and #82.* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
 
 **CI verified on GitHub Actions, 2026-12-06** (PR `ci-green`): every job in `ci.yml` and `terraform.yml` is green. That is the first time CI has run. The M4 migration `social_media_safety` applies cleanly to Postgres 17 + PostGIS, it holds the CHECK constraints (`person_saves_not_self`, `blocks_not_self`, `friendships_ordered`) and the partial index `community_members_active_user_idx`, `prisma migrate diff` reports no drift, and all 11 tests in `social.e2e-spec.ts` pass. The M4 Terraform changes pass `fmt`, `validate` (bootstrap, dev, staging, prod), `terraform test` and tflint. The arm64 image build runs on `main` only and has passed there (checked on `2108e32`, PR #55, 2026-12-16). Still not run: `plan (envs/dev)` (needs the AWS account).
 
@@ -54,7 +54,7 @@
 - [x] Emails with calendar files (You're in, requests, changes, cancellations, reminders) through SES, or written to files locally
 - [x] Reminders and completion through scheduled jobs ([ADR 0017](adr/0017-scheduled-jobs.md)); 17 end-to-end tests
 - [x] Photos (ADR 0018): avatars (1.5, 9.1), event and community covers; direct upload to S3 (SeaweedFS locally), moderated by Rekognition in the worker before anyone sees them
-- [x] Series edits (5.12): change the time, length, title, description, venue, spots and tags of all upcoming dates (the form offers all of them since 2026-12-06; the web app has no Playwright suite, so the form logic is covered by unit tests)
+- [x] Series edits (5.12): change the time, length, title, description, venue, spots and tags of all upcoming dates (the form offers all of them since 2026-12-06; the form logic is covered by unit tests, and the web app has had a Playwright suite since PR #61)
 - [x] Account deletion (9.8): purges personal data, anonymises history, cancels upcoming hosted events (ADR 0019)
 - [x] Help and safety (9.9) and draft community guidelines; terms, privacy and refund policy still need a lawyer
 - [~] Map view (3.5): built with MapLibre, shown only when a map style URL is configured; otherwise Explore groups events by area
@@ -101,6 +101,17 @@
 - [x] Mobile security review, 2026-12 (PR #40, [mobile-review-2026-12.md](security/mobile-review-2026-12.md)): no Critical or High findings; MOB-1 (query cache cleared on every session end) and MOB-4 (chat link scheme check) fixed; nothing run on a device
 - [x] API logging and readiness (PR #42, merged 2026-12-12; SOC-APP-08, 09, 12, 15): security events with a stable `event` field and explicit request log levels, personal data kept out of logs ([logging-events.md](compliance/logging-events.md)), `GET /health/ready` for the load balancer, and a route inventory test (`apps/api/src/route-inventory.spec.ts`)
 - [x] Mobile session end and lock screen (PRs #44 and #45, merged 2026-12-12; SOC-APP-21 and 24): a suspended screen with sign-out, push unregistered on every session end, generic push text for events with a sensitive tag, and screen-capture blocking (Android) and an app-switcher blur (iOS) on the private interests card
+- [x] Merged 2026-12-16 (nothing deployed):
+  - PR #62 and #77: staff session limits, a console idle timeout and a recent sign-in for destructive actions ([ADR 0054](adr/0054-staff-session-limits-and-recent-sign-in.md), Proposed), with the review follow-ups (each console action checks the session itself).
+  - PR #59: SOC-APP-11 (GCM tag length pinned), SOC-APP-25 (refused tokens counted per client address, 429 after 30 a minute) and the restore drill's data check (SOC-APP-10, code only: never run against AWS). The `verify-full` part of SOC-APP-14 is done and the ticket stays open. [ADR 0055](adr/0055-shallow-liveness-check-for-the-load-balancer.md), Accepted: the load balancer checks `/health` (no database), `/health/ready` is unchanged.
+  - PR #66: trust and safety fixes (media, account removal, moderator actions): two expand-only migrations, `removed_identities` and `events.removed_at` ([ADR 0056](adr/0056-removing-a-reported-event.md), Proposed; [data-model.md](architecture/data-model.md)).
+  - PR #68 (social fixes) and #69 (events: invite-only access, series inheritance, hidden venues, participation rules): no schema change.
+  - PR #73 and #78: payments recovery and settlement fixes from the bug hunt (unanswered or late charges, returned refunds, payouts, waitlist, suspension). Run on the fake provider only.
+  - PR #67 and #74 (SOC-APP-22 and 23): mobile release-build checks and sign-in parity with the web. Not run on a device.
+  - PR #70 (SOC-APP-19): draft legal pages and links on web and mobile; no legal text was written.
+  - PR #61: Playwright browser suite for the web in CI (`web-e2e`, [ADR 0053](adr/0053-web-browser-tests-playwright.md), Proposed).
+  - PR #71: infra fixes (scheduler trust policy, `s3:ListBucket`, `app_url` required outside dev, WAF rate limit setting, plan output no longer printed in logs). Not applied.
+  - PR #64 and #65: payments write-up; money lines on the event page after a host cancel.
 - [ ] Verification (9.5), venue dashboard (11.5), recaps (4.14)
 
 **Deploying**
@@ -154,7 +165,7 @@ Each milestone ends with a published write-up, so the reasoning and the results 
 | M5 | Load test (k6): scripts for Explore, the event page, Home and the join capacity race in [load-tests/](../load-tests/README.md), with a manual `load-test` workflow. Results are recorded there, with the machine that produced them |
 | Connector spike | Case study: constraints, failure modes, reconciliation results |
 | Manual phase | Two or three short customer stories: what the host did before, what broke, what changed |
-| After M3 | Payment write-up with failure-injection tests (duplicate webhook, worker killed mid-capture, expired hold) and the reconciliation report |
+| After M3 | Payment write-up with failure-injection tests (duplicate webhook, worker killed mid-capture, expired hold) and the reconciliation report. **Drafted 2026-12-16:** [write-ups/payments.md](write-ups/payments.md), against the fake provider and stripe-mock only; a reconciliation report from real Stripe data waits for the account |
 
 ## In parallel
 

@@ -6,6 +6,7 @@ import type { Schemas } from '@outpost/api-client';
 import { errorKey, serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
 import { stillFull } from '@/lib/paid-state';
+import { sessionRefused } from '@/lib/session-refused';
 
 export interface CardResult {
   error?: string;
@@ -95,7 +96,7 @@ export async function commitPaid(
     params: { path: { id: ids.eventId } },
     body: { invite: ids.invite, paymentMethodId },
   });
-  if (response.status === 401) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
+  if (sessionRefused(response.status, error)) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
   revalidatePath(`/e/${ids.slug}`);
   if (!data) return { error: errorKey(error) };
   return { done: true, action: data.action };

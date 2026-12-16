@@ -5,6 +5,7 @@ import * as Calendar from 'expo-calendar/legacy';
 import * as Linking from 'expo-linking';
 import type { Schemas } from '@outpost/api-client';
 import { config } from './config';
+import { logWarning } from './log';
 
 type Detail = Schemas['EventDetailDto'];
 
@@ -25,7 +26,7 @@ export async function addToCalendar(
     });
     return result.action === 'saved' ? 'saved' : 'dismissed';
   } catch (e) {
-    console.warn('System calendar form unavailable, opening the .ics file', e);
+    logWarning('System calendar form unavailable, opening the .ics file', e);
     await Linking.openURL(
       `${config.apiUrl}/v1/events/by-slug/${encodeURIComponent(event.slug)}/calendar.ics`,
     );
