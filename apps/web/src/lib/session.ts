@@ -93,6 +93,14 @@ export function expiredSessionCookies(appUrl: string): SessionCookie[] {
   );
 }
 
+/**
+ * Signing out on purpose: the session plus the post-sign-up destination, so the
+ * next person on this browser doesn't land on the page the last one came from.
+ */
+export function signedOutCookies(appUrl: string): SessionCookie[] {
+  return [...expiredSessionCookies(appUrl), expiredCookie(cookieNames(appUrl).nextPath, appUrl)];
+}
+
 /** Seconds until the token's `exp`, read without verification (the API verifies). */
 export function secondsUntilExpiry(jwt: string, now = Date.now()): number {
   try {

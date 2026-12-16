@@ -1,6 +1,5 @@
 import { redirect } from 'next/navigation';
 import { errorCode, serverApi } from '@/lib/api';
-import { peekNextPath } from '@/lib/next-path';
 
 /** Sends a signed-in person to their next onboarding step, or home. */
 export default async function OnboardingRouter() {
@@ -13,5 +12,5 @@ export default async function OnboardingRouter() {
 
   if (data.status === 'pending_onboarding') redirect('/onboarding/age');
   if (!data.profile) redirect('/onboarding/profile');
-  redirect(await peekNextPath());
+  redirect('/auth/next');
 }

@@ -1,7 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { authorizeUrl, createPkce, type IdentityProvider } from '@/lib/cognito';
 import { env } from '@/lib/env';
-import { nextPathCookie, oauthCookieName, oauthStateCookie, safeNextPath } from '@/lib/session';
+import {
+  cookieNames,
+  expiredCookie,
+  nextPathCookie,
+  oauthCookieName,
+  oauthStateCookie,
+  safeNextPath,
+} from '@/lib/session';
 
 const PROVIDERS: Record<string, IdentityProvider> = { google: 'Google', apple: 'SignInWithApple' };
 
@@ -13,7 +20,10 @@ export function GET(request: NextRequest) {
   const { AUTH_MODE, APP_URL, COGNITO_DOMAIN, COGNITO_CLIENT_ID } = env();
   const next = safeNextPath(request.nextUrl.searchParams.get('next'));
   const remember = (response: NextResponse) => {
-    if (next) response.cookies.set(nextPathCookie(next, APP_URL));
+    // No `next`: forget one left from an earlier sign-in, or it would win over Home.
+    response.cookies.set(
+      next ? nextPathCookie(next, APP_URL) : expiredCookie(cookieNames(APP_URL).nextPath, APP_URL),
+    );
     return response;
   };
   if (AUTH_MODE === 'local') {

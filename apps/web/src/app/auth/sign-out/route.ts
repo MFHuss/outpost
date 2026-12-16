@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { logoutUrl, revokeRefreshToken } from '@/lib/cognito';
 import { env } from '@/lib/env';
 import { rejectCrossOrigin } from '@/lib/route-guard';
-import { cookieNames, expiredSessionCookies } from '@/lib/session';
+import { cookieNames, signedOutCookies } from '@/lib/session';
 
 /** POST from this site only, so a link or form elsewhere can't sign someone out. */
 export async function POST(request: NextRequest) {
@@ -23,6 +23,6 @@ export async function POST(request: NextRequest) {
       ? logoutUrl({ domain: COGNITO_DOMAIN!, clientId: COGNITO_CLIENT_ID!, logoutUri: APP_URL })
       : new URL('/', APP_URL).toString();
   const response = NextResponse.redirect(target, 303);
-  for (const cookie of expiredSessionCookies(APP_URL)) response.cookies.set(cookie);
+  for (const cookie of signedOutCookies(APP_URL)) response.cookies.set(cookie);
   return response;
 }
