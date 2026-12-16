@@ -117,6 +117,7 @@ mock_provider "aws" {
 variables {
   environment           = "dev"
   image_tag             = "test"
+  app_url               = "https://dev.example.com"
   cors_origins          = ["http://localhost:3000"]
   cognito_callback_urls = ["http://localhost:3000/auth/callback"]
 }
@@ -507,6 +508,7 @@ run "prod_requires_a_certificate" {
 
   variables {
     environment           = "prod"
+    app_url               = null
     cors_origins          = ["https://example.com"]
     cognito_callback_urls = ["https://example.com/auth/callback"]
   }
@@ -539,12 +541,142 @@ run "prod_requires_app_url" {
     environment           = "prod"
     certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
     api_domain_name       = "api.example.com"
+    app_url               = null
     cors_origins          = ["https://example.com"]
     cognito_callback_urls = ["https://example.com/auth/callback"]
     cognito_logout_urls   = ["https://example.com/"]
   }
 
   expect_failures = [var.app_url]
+}
+
+# Dev is deployed and sends real email, and the API refuses to start without a
+# public https APP_URL outside a developer machine, so dev needs one too.
+run "dev_requires_app_url" {
+  command = plan
+
+  variables {
+    app_url = null
+  }
+
+  expect_failures = [var.app_url]
+}
+
+run "dev_rejects_a_localhost_app_url" {
+  command = plan
+
+  variables {
+    app_url = "https://localhost:3000"
+  }
+
+  expect_failures = [var.app_url]
+}
+
+# The same values apps/api/src/config/env.spec.ts refuses: each would plan and
+# then stop the tasks at start-up if Terraform let it through.
+run "app_url_rejects_uppercase_localhost" {
+  command = plan
+  variables { app_url = "https://LOCALHOST" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_localhost_with_a_trailing_dot" {
+  command = plan
+  variables { app_url = "https://localhost./" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_localhost_subdomain" {
+  command = plan
+  variables { app_url = "https://app.localhost" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_private_ip" {
+  command = plan
+  variables { app_url = "https://10.0.0.5:8443" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_hex_loopback" {
+  command = plan
+  variables { app_url = "https://0x7f.1" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_an_ipv6_address" {
+  command = plan
+  variables { app_url = "https://[::1]" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_user_name_before_the_host" {
+  command = plan
+  variables { app_url = "https://user@example.com" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_path" {
+  command = plan
+  variables { app_url = "https://example.com/app" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_query" {
+  command = plan
+  variables { app_url = "https://example.com?x=1" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_port_out_of_range" {
+  command = plan
+  variables { app_url = "https://example.com:70000" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_accepts_an_origin_with_a_port_and_trailing_slash" {
+  command = plan
+  variables { app_url = "https://Dev.Example.com:8443/" }
+}
+
+run "dev_passes_app_url" {
+  command = plan
+
+  assert {
+    condition     = local.shared_config["APP_URL"] == "https://dev.example.com"
+    error_message = "APP_URL must reach the containers in dev."
+  }
+}
+
+# The worker refuses to start without EMAIL_FROM outside a developer machine.
+run "running_worker_requires_email_from" {
+  command = plan
+
+  variables {
+    worker_desired_count = 1
+  }
+
+  expect_failures = [var.email_from]
+}
+
+run "running_worker_rejects_the_example_sender" {
+  command = plan
+
+  variables {
+    worker_desired_count = 1
+    email_from           = "replace-me@example.invalid"
+  }
+
+  expect_failures = [var.email_from]
+}
+
+# Before the first deploy the worker is at 0, and the placeholder is accepted.
+run "stopped_worker_accepts_the_example_sender" {
+  command = plan
+
+  variables {
+    email_from = "replace-me@example.invalid"
+  }
 }
 
 run "prod_with_https" {
