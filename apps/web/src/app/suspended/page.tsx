@@ -11,9 +11,12 @@ export const metadata = { title: t('suspended.title') };
 
 /**
  * A suspended account (OQ-14, as on mobile): the API refuses it everything with 403
- * `account_suspended`, so every signed-in page ends here through /onboarding instead of an
- * error page. No reason is given. What is left: the guidelines, the privacy contact when one
- * is set, and Sign out. The appeal line waits for a support address (OQ-14).
+ * `account_suspended`, so the signed-in pages that read the account end here through
+ * /onboarding instead of an error page, and the plans, notifications, create and event manage
+ * pages come straight here when their own call is refused (`redirectIfSuspended`). The new
+ * community page asks the API nothing about the account and so does not (it fails when the
+ * form is sent). No reason is given. What is left: the guidelines, the privacy contact when
+ * one is set, and Sign out. The appeal line waits for a support address (OQ-14).
  *
  * Shown only when the API says so, so nobody else is told they are suspended.
  */

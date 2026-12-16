@@ -19,11 +19,19 @@ const APP_SIGNED_OUT_URI = 'outpost://auth/signed-out';
  * (Sec-Fetch-Site `none`: the app, the address bar, a bookmark), so a link, image or form on
  * another site can't sign someone out. Anything else, including a browser that sends no
  * Sec-Fetch-Site, gets a page with one Sign out button (a same-site POST) and nothing changed
- * until it is pressed. UNVERIFIED on a device: that Custom Tabs and iOS's sign-in browser send
- * `none` for a page the app opens.
+ * until it is pressed. A browser's prerender of the address bar (a `Sec-Purpose` header) gets
+ * that button page too, so a guess at what someone will open never signs them out.
+ *
+ * Trade-off: `none` also covers a link opened from an email or chat app, so someone can send a
+ * link that signs the person out. That is a nuisance, not a break-in: it signs nobody in, it
+ * only ends this site's session in that browser, and the way back is fixed (the app's own
+ * address). UNVERIFIED on a device: that Custom Tabs and iOS's sign-in browser
+ * send `none` for a page the app opens.
  */
 export async function GET(request: NextRequest) {
-  if (request.headers.get('sec-fetch-site') !== 'none') return confirmPage();
+  if (request.headers.get('sec-fetch-site') !== 'none' || request.headers.has('sec-purpose')) {
+    return confirmPage();
+  }
   return signOut(request);
 }
 

@@ -40,6 +40,7 @@ export async function proxy(request: NextRequest) {
     uploadOrigins: process.env.UPLOAD_ORIGIN,
     mapStyleUrl: process.env.NEXT_PUBLIC_MAP_STYLE_URL,
     stripe: !!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim(),
+    appScheme: request.nextUrl.pathname === '/auth/app-sign-out',
   });
 
   const secured = (response: NextResponse) => {

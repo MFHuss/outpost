@@ -157,11 +157,16 @@ export async function clearSession(options: { loggedOut?: boolean } = {}): Promi
       logWarning('A session-cleared listener failed', e);
     }
   });
-  await Promise.all(Object.values(KEYS).map((k) => deleteSecure(k))).catch(() => {});
+  // The debts first, then the tokens: if the app is killed in between, the next start finds
+  // the tokens (and ends the session again) or finds the debts, never neither.
   if (owe) {
-    await writeSecure(LOGOUT_OWED_KEY, '1').catch(() => {});
-    await writeSecure(WEB_LOGOUT_OWED_KEY, '1').catch(() => {});
-  } else if (options.loggedOut) {
+    await Promise.all([
+      writeSecure(LOGOUT_OWED_KEY, '1').catch(() => {}),
+      writeSecure(WEB_LOGOUT_OWED_KEY, '1').catch(() => {}),
+    ]);
+  }
+  await Promise.all(Object.values(KEYS).map((k) => deleteSecure(k))).catch(() => {});
+  if (!owe && options.loggedOut) {
     // The sign-out page ends the website's session and then the managed login's.
     await logoutDone();
     await webLogoutDone();
