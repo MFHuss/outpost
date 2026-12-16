@@ -20,6 +20,14 @@ export interface Line {
 export const isLive = (status: Detail['status']) => status === 'open' || status === 'confirmed';
 
 /**
+ * Still on for the host: live and not yet over. An event keeps `confirmed` for a while after it
+ * ends (until the job that completes it runs), so the status alone would still offer edit, share
+ * and cancel on an event that has already happened. Same rule as the web's isLiveNow.
+ */
+export const isLiveNow = (event: Pick<Detail, 'status' | 'endsAt'>, now = new Date()) =>
+  isLive(event.status) && new Date(event.endsAt) > now;
+
+/**
  * The go/no-go status line. Open: the web event page's "Happens if N are in by <time>".
  * Free events have none.
  */
@@ -149,10 +157,11 @@ export interface WebRow {
  * opens the web page. Nothing here is a control with no effect.
  */
 export function webRows(
-  event: Pick<Detail, 'status' | 'visibility' | 'seriesId'>,
+  event: Pick<Detail, 'status' | 'endsAt' | 'visibility' | 'seriesId'>,
   requestCount: number,
+  now = new Date(),
 ): WebRow[] {
-  const live = isLive(event.status);
+  const live = isLiveNow(event, now);
   const draft = event.status === 'draft';
   const rows: WebRow[] = [];
   if (draft) rows.push({ kind: 'publish', label: { key: 'create.publish' } });

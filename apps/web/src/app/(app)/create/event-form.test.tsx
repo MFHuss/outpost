@@ -92,3 +92,24 @@ describe('EventForm after a refused publish', () => {
     expect(alert.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+describe('EventForm for a host without payouts (D007)', () => {
+  it('opens payout setup without leaving the form, so nothing typed is lost', () => {
+    const noop = async (s: EventFormState) => s;
+    render(
+      <EventForm
+        mode="create"
+        tags={[]}
+        communities={[]}
+        initial={initial}
+        action={noop}
+        publishAction={noop}
+        payments={{ serviceFeeBps: 800, payoutsReady: false, locked: false }}
+      />,
+    );
+    const link = screen.getByRole('link', { name: 'Set up payouts' });
+    expect(link.getAttribute('href')).toBe('/you/settings/payouts');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+  });
+});
