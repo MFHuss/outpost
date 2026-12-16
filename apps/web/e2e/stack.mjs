@@ -58,6 +58,16 @@ for (const ctx of [app, worker]) {
   Object.assign(ctx.get(EXPORT_STORAGE, { strict: false }), exportsFake.storage);
 }
 
+// Recap photos (ADR 0050): the media bucket is the in-memory one in stack-media.mjs,
+// also served by the control server below.
+const { MEDIA_STORAGE } = await load('media/storage.js');
+const { MediaModeration } = await load('media/moderation.js');
+const { fakeMediaStorage, mediaActions } = await import('./stack-media.mjs');
+const mediaFake = fakeMediaStorage({ origin: `http://127.0.0.1:${env.PORT + 1}` });
+for (const ctx of [app, worker]) {
+  Object.assign(ctx.get(MEDIA_STORAGE, { strict: false }), mediaFake.storage);
+}
+
 const fake = app.get(PAYMENT_PROVIDER);
 const localAuth = app.get(LocalAuthController);
 
@@ -106,6 +116,10 @@ const { VendorBookings } = await load('vendors/vendor-bookings.js');
 
 const actions = {
   ...venueActions({ prisma, hashToken, emailHash, vendorBookings: app.get(VendorBookings) }),
+  ...mediaActions({
+    prisma,
+    moderations: [worker.get(MediaModeration, { strict: false })],
+  }),
   /** { eventId, startsInHours, goNoGoInHours? } Hours from now; negative is the past. */
   async 'move-event'({ eventId, startsInHours, goNoGoInHours }) {
     await prisma.event.update({
@@ -155,6 +169,7 @@ const actions = {
 
 const ctl = createServer(async (req, res) => {
   if (exportsFake.serve(req, res)) return;
+  if (await mediaFake.serve(req, res)) return;
   const name = new URL(req.url, 'http://x').pathname.slice(1);
   const action = req.method === 'POST' && actions[name];
   if (!action) {

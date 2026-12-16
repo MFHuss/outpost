@@ -699,8 +699,7 @@
     },
     "afterEvent": {
       "subject": "How was {{title}}?",
-      "body": "Tell us if you'd go again, and save the people you met.",
-      "bodyWithPhotos": "Tell us if you'd go again, save the people you met, and add your photos."
+      "body": "Tell us if you'd go again, and save the people you met."
     },
     "warning": {
       "subject": "A note from Outpost about your account",
@@ -1256,6 +1255,7 @@
     "communityFrom": "From {{title}}",
     "yourPhotos": "Your photos",
     "yourPhotosEmpty": "Photos you add to events show up here.",
+    "yourPhotosHelp": "Photos you added to events, and who can see each one.",
     "eventGone": "An event Outpost removed",
     "reportPhoto": "Report photo",
     "permission": "Outpost opens your photos only to add the ones you choose to an event."
