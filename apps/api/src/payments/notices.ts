@@ -239,7 +239,7 @@ export class PaymentNotices {
     // "Refunded" names the refund it is about. Only a message queued before
     // refunds were named (no `refundId`) gives the total, and says so (E005).
     const total = notice === 'refunded' && !opts.refundId;
-    const copy = checking
+    let copy = checking
       ? { ...base, body: base.checking!, subject: base.checkingSubject ?? base.subject }
       : total
         ? { ...base, body: 'email.payment.refunded.totalBody' as MessageKey }
@@ -266,6 +266,23 @@ export class PaymentNotices {
     const captured = answered.length
       ? { amountCents: answered.reduce((sum, p) => sum + p.amountCents, 0) }
       : part.payments.find((p) => p.status === 'captured');
+    // With two payments being checked, the refund of the one found first can go
+    // through, and its "Refunded" go out, before this answer (review of #106,
+    // point 5). Written now, the answer then says the money was refunded, not
+    // that it will be, and promises no other message. While any refund of the
+    // checked charges has not gone through, its "Refunded" comes after this.
+    if (notice === 'checked_refunded' && answered.length) {
+      const notDone = await this.prisma.refund.count({
+        where: { paymentId: { in: answered.map((p) => p.id) }, status: { not: 'succeeded' } },
+      });
+      if (!notDone) {
+        copy = {
+          ...copy,
+          subject: 'email.payment.checkedRefunded.doneSubject',
+          body: 'email.payment.checkedRefunded.doneBody',
+        };
+      }
+    }
     // The refund this notice is about, whatever its row says now: a refund the
     // bank returned and the provider later confirmed is still `failed` here.
     const refundCents = opts.refundId

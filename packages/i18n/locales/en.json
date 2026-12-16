@@ -737,7 +737,9 @@
       },
       "checkedRefunded": {
         "subject": "Your payment is being refunded: {{title}}",
-        "body": "We've finished checking your payment for {{title}}. It did go through, so we're refunding the full {{amount}}. You'll get another message when the refund is sent."
+        "body": "We've finished checking your payment for {{title}}. It did go through, so we're refunding the full {{amount}}. You'll get another message when the refund is sent.",
+        "doneSubject": "Your payment was refunded: {{title}}",
+        "doneBody": "We've finished checking your payment for {{title}}. It did go through, so we refunded the full {{amount}}. Banks usually take 5 to 10 business days to show it."
       },
       "spotReleasedUnplaced": {
         "body": "We couldn't reach our payment provider in time to place the hold for your spot at {{title}}, so the spot was released when the event was confirmed. The spot went because of a problem on our side, not because of your card, and you weren't charged.",

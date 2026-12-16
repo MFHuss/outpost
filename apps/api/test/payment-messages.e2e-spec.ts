@@ -220,6 +220,27 @@ describe('Payment messages (e2e)', () => {
 
     const NOTICE = { after: 'not_charged_after', before: 'hold_fix_expired' } as const;
 
+    // Review of #106, point 5: with two payments being checked, the first one's
+    // refund can go through, and its "Refunded" go out, before the one answer.
+    it('an answer written after the refund went through says it was refunded, and promises nothing more', async () => {
+      const { p, pay, row } = await givenUp('Zed', 'before', true);
+      await h.deliverWebhooks();
+      await runJob('pay_place_recheck', pay.id);
+      await h.relay();
+      await h.deliverWebhooks();
+      const refund = (await latest(row.eventId, p)).refunds[0]!;
+      expect(refund.status).toBe('succeeded');
+      const before = (await mailTo(p)).length;
+      // The answer as it is written now, after "Refunded".
+      await (
+        await h.worker.resolve(PaymentNotices)
+      ).send(row.id, 'checked_refunded', { answers: [pay.id] });
+      const [answer] = (await mailTo(p)).slice(before);
+      expect(answer!.subject).toContain('was refunded');
+      expect(answer!.text).toContain(`we refunded the full ${money(pay.amountCents)}`);
+      expect(answer!.text).not.toMatch(/we're refunding|another message/);
+    });
+
     for (const when of ['after', 'before'] as const) {
       const notice = NOTICE[when];
 
@@ -304,7 +325,7 @@ describe('Payment messages (e2e)', () => {
     }
 
     for (const lost of [false, true]) {
-      it(`not_happening: "still checking", then "not charged" (${lost ? 'a hold found and cancelled' : 'nothing found'})`, async () => {
+      it(`not_happening: "still checking", then ${lost ? '"being cancelled" (a hold found)' : '"not charged" (nothing found)'}`, async () => {
         const { event, a, pay, row } = await fixingCard(lost ? 'Fay Hold' : 'Fay', lost);
         await runJob('pay_go_no_go', event.id);
         expect((await sent(row.id)).find((m) => m.notice === 'not_happening')).toMatchObject({
@@ -314,7 +335,11 @@ describe('Payment messages (e2e)', () => {
         await runJob('pay_place_recheck', pay.id);
         await h.deliverWebhooks();
         const answers = (await sent(row.id)).filter((m) => m.answers?.includes(pay.id));
-        expect(answers.map((m) => m.notice)).toEqual(['checked_not_charged']);
+        // A hold that landed is being cancelled: "it didn't go through" is not
+        // true of it (review of #106, point 3).
+        expect(answers.map((m) => m.notice)).toEqual([
+          lost ? 'checked_hold_cancelled' : 'checked_not_charged',
+        ]);
       });
     }
 
@@ -375,7 +400,8 @@ describe('Payment messages (e2e)', () => {
       await runJob('pay_place_recheck', first.id);
       await h.deliverWebhooks();
       const answers = (await sent(row.id)).filter((m) => m.answers);
-      expect(answers.map((m) => m.notice)).toEqual(['checked_not_charged']);
+      // The first one's hold had landed, and is being cancelled.
+      expect(answers.map((m) => m.notice)).toEqual(['checked_hold_cancelled']);
     });
 
     // Round 3, point 2: the job runner marks the job done before the recheck books its next look.

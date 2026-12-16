@@ -454,7 +454,26 @@ export class PaymentEngine {
     // it to be cancelled, and "it didn't go through" would not be true (review
     // of #106, point 3).
     const held = payments.filter((p) => p.status === 'held');
+    // A hold that landed on a row already cancelled here (found by a recheck or
+    // a webhook): the row stays `canceled`, and `apply` queued a cancel for it
+    // at the provider after the row was cancelled. The outbox keeps that.
     let cancelling = false;
+    if (!refunded) {
+      const late = await tx.payment.findMany({
+        where: { id: { in: [...open] }, status: 'canceled', canceledAt: { not: null } },
+        select: { id: true, canceledAt: true },
+      });
+      for (const p of late) {
+        const asked = await tx.outboxMessage.count({
+          where: {
+            messageType: 'payments.cancel',
+            aggregateId: p.id,
+            createdAt: { gt: p.canceledAt! },
+          },
+        });
+        if (asked) cancelling = true;
+      }
+    }
     if (!refunded && held.length) {
       const part = await tx.participation.findUniqueOrThrow({
         where: { id: participationId },
