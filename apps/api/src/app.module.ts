@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { ConfigModule } from './config/config.module.js';
 import { pinoHttpOptions, SecurityEventsModule } from './common/logging.js';
 import { loadEnv } from './config/env.js';
+import { VendorsModule } from './vendors/vendors.module.js';
 import { HealthController } from './health.controller.js';
 import { IdentityModule } from './identity/identity.module.js';
 import { CommunitiesModule } from './communities/communities.module.js';
@@ -59,6 +60,7 @@ const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'producti
     ModerationModule,
     PaymentsModule,
     DataRightsModule,
+    VendorsModule,
   ],
   controllers: [HealthController],
   // A 503 that means "switched off" is logged as a warning, not an error.

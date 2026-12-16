@@ -267,6 +267,10 @@ describe('Data export (e2e)', () => {
       ownAddress: marker('ownaddress'),
       othersAddress: marker('othersaddress'),
       ledgerMemo: marker('ledger'),
+      vendorExternalRef: marker('vendorref'),
+      vendorConnector: marker('connector'),
+      vendorContact: `${marker('vendoremail')}@venue.example`,
+      vendorLinkHash: marker('linkhash'),
     };
 
     // Account, profile, settings, interests, consents, roles, waiting list.
@@ -394,6 +398,64 @@ describe('Data export (e2e)', () => {
         confirmedAt: new Date(),
       },
     });
+    // A request to a venue: the host's words and the venue's answer are in the file;
+    // the venue's contact, its links and who it muted are not.
+    const vendor = await prisma.vendor.create({
+      data: {
+        name: 'Bowness Park Pavilion',
+        contactEmail: m.vendorContact,
+        checkMethod: 'phone_callback',
+        checkedAt: new Date(),
+        checkNote: 'Called the front desk',
+      },
+    });
+    const hostedEvent = await prisma.event.findUniqueOrThrow({
+      where: { id: hosted.id },
+      select: { startsAt: true, endsAt: true },
+    });
+    const booking = await prisma.vendorBooking.create({
+      data: {
+        eventId: hosted.id,
+        vendorId: vendor.id,
+        venueId,
+        connectorKey: m.vendorConnector,
+        externalRef: m.vendorExternalRef,
+        status: 'declined',
+        eventTitle: 'Thursday climb',
+        startsAt: hostedEvent.startsAt,
+        endsAt: hostedEvent.endsAt,
+        partyMin: 4,
+        partyMax: 9,
+        hostNote: 'We bring our own chalk',
+        shareHostEmail: true,
+        askAt: new Date(),
+        respondBy: new Date(Date.now() + 24 * H),
+        sentAt: new Date(),
+        toldTitleHash: 'a'.repeat(64),
+        sendFailedAt: new Date(),
+        answeredAt: new Date(),
+        answeredVia: 'link',
+        declineReason: 'fully_booked',
+        venueNote: 'Try the first Thursday of the month',
+        endedReason: 'no_answer',
+        flaggedAt: new Date(),
+      },
+    });
+    await prisma.vendorBookingLink.create({
+      data: {
+        bookingId: booking.id,
+        revision: 1,
+        purpose: 'answer',
+        tokenHash: m.vendorLinkHash.padEnd(64, '0').slice(0, 64),
+        contactHash: 'b'.repeat(64),
+        expiresAt: new Date(Date.now() + H),
+        flaggedKinds: ['not_us'],
+      },
+    });
+    await prisma.vendorEmail.create({
+      data: { bookingId: booking.id, revision: 1, kind: 'request' },
+    });
+    await prisma.vendorMutedHost.create({ data: { vendorId: vendor.id, userId: a.id } });
     const privateEvent = await hostEvent(a);
     await worker.get(PrivatePlaces).set(prisma, privateEvent.id, {
       address: m.ownAddress,

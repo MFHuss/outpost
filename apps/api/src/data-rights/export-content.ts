@@ -249,6 +249,39 @@ export async function readExport(
     list.push([g.status, g._count._all]);
     guestsByEvent.set(g.eventId, list);
   }
+  // What the host asked a venue and what it answered, as the manage screen shows it
+  // (ADR 0049). Never the venue's contact, its links, or anything staff recorded.
+  const vendorRequests = capped(
+    'events.vendorRequests',
+    await inChunks(
+      hosted.map((e) => e.id),
+      (ids) =>
+        tx.vendorBooking.findMany({
+          where: { eventId: { in: ids } },
+          select: {
+            status: true,
+            eventTitle: true,
+            startsAt: true,
+            endsAt: true,
+            partyMin: true,
+            partyMax: true,
+            hostNote: true,
+            shareHostEmail: true,
+            askAt: true,
+            respondBy: true,
+            sentAt: true,
+            answeredAt: true,
+            declineReason: true,
+            venueNote: true,
+            endedReason: true,
+            createdAt: true,
+            updatedAt: true,
+            venue: { select: { name: true } },
+          },
+          take: TAKE,
+        }),
+    ),
+  );
   const countsFor = (eventId: string) => Object.fromEntries(guestsByEvent.get(eventId) ?? []);
   const series = capped(
     'events.series',
@@ -875,6 +908,28 @@ export async function readExport(
         coverPhoto: urls.url(e.coverMedia),
         people: countsFor(e.id),
       })),
+      vendorRequests: vendorRequests
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .map((r) => ({
+          place: r.venue.name,
+          status: r.status,
+          eventTitle: r.eventTitle,
+          startsAt: iso(r.startsAt),
+          endsAt: iso(r.endsAt),
+          partyMin: r.partyMin,
+          partyMax: r.partyMax,
+          yourNote: r.hostNote,
+          shareYourEmail: r.shareHostEmail,
+          askAt: iso(r.askAt),
+          respondBy: iso(r.respondBy),
+          sentAt: iso(r.sentAt),
+          answeredAt: iso(r.answeredAt),
+          declineReason: r.declineReason,
+          venueNote: r.venueNote,
+          endedReason: r.endedReason,
+          createdAt: iso(r.createdAt),
+          updatedAt: iso(r.updatedAt),
+        })),
       series: series.map((s) => ({
         repeatRule: s.rrule,
         template: s.template,

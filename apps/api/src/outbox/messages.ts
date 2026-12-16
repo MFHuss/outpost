@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { VENUE_NOTICES, type VenueNotice } from '../vendors/connectors/types.js';
 
 /**
  * Every message that goes through the outbox, with its payload. The prefix before
@@ -99,7 +100,31 @@ export interface OutboxMessages {
   'payments.cancel': { paymentId: string };
   /** Tell people about money: holds, outcomes, failures (screens 4.6 and 4.7). */
   'notifications.payment': { participationId: string; notice: PaymentNotice };
+
+  /** Email a venue the request for this revision (ADR 0049). Never carries a token. */
+  'vendors.send_request': { bookingId: string; revision: number };
+  /** Email a venue one notice about its booking. */
+  'vendors.send_notice': { bookingId: string; revision: number; notice: VenueNotice };
+  /** A venue-request job is due (send, reminder, expiry, head count). */
+  'vendors.job_due': { jobId: string };
+  /** Tell the host what happened to their venue request. */
+  'notifications.venue_booking': { bookingId: string; notice: VenueHostNotice };
+  /** A venue flagged a request: email the operators. */
+  'notifications.venue_flagged': { bookingId: string; kind: VenueFlagKind };
 }
+
+export const VENUE_HOST_NOTICES = [
+  'yes',
+  'no',
+  'expired',
+  'not_sent',
+  'withdrawn',
+  'cannot_reask',
+  'closed_by_staff',
+] as const;
+export type VenueHostNotice = (typeof VENUE_HOST_NOTICES)[number];
+export const VENUE_FLAG_KINDS = ['not_us', 'bad_request', 'stop_emails'] as const;
+export type VenueFlagKind = (typeof VENUE_FLAG_KINDS)[number];
 
 export const PAYMENT_NOTICES = [
   'hold_failed',
@@ -208,6 +233,15 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'payments.refund': z.object({ refundId: id }),
   'payments.recover_transfer': z.object({ transferId: id }),
   'notifications.payment': z.object({ participationId: id, notice: z.enum(PAYMENT_NOTICES) }),
+  'vendors.send_request': z.object({ bookingId: id, revision: z.number().int().min(1) }),
+  'vendors.send_notice': z.object({
+    bookingId: id,
+    revision: z.number().int().min(1),
+    notice: z.enum(VENUE_NOTICES),
+  }),
+  'vendors.job_due': z.object({ jobId: id }),
+  'notifications.venue_booking': z.object({ bookingId: id, notice: z.enum(VENUE_HOST_NOTICES) }),
+  'notifications.venue_flagged': z.object({ bookingId: id, kind: z.enum(VENUE_FLAG_KINDS) }),
 };
 
 const envelopeShape = z.object({

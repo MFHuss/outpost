@@ -43,6 +43,9 @@ import { PaymentWebhooks } from '../payments/payment-webhooks.js';
 import { PaymentsWorker } from '../payments/payments-worker.js';
 import { Reconciliation } from '../payments/reconciliation.js';
 import { TransferSweeper } from '../payments/transfer-sweeper.js';
+import { VendorsCoreModule } from '../vendors/vendors-core.module.js';
+import { VendorSweeper } from '../vendors/vendor-sweeper.js';
+import { VendorsWorker } from '../vendors/vendors-worker.js';
 
 const env = loadEnv();
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
@@ -88,6 +91,7 @@ export function usesSqs(env: Env): boolean {
     EventsModule,
     PrivatePlacesModule,
     PaymentsCoreModule,
+    VendorsCoreModule,
     // The data export emits `data.exported` (ADR 0051); global once imported.
     SecurityEventsModule,
   ],
@@ -95,6 +99,8 @@ export function usesSqs(env: Env): boolean {
     Housekeeping,
     ExportBuilder,
     { provide: EXPORT_STORAGE, inject: [ENV], useFactory: (env: Env) => createExportStorage(env) },
+    VendorsWorker,
+    VendorSweeper,
     WebhookProcessor,
     PaymentWebhooks,
     PaymentsWorker,

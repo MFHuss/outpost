@@ -37,6 +37,7 @@ const KINDS = [
   'waitlist_offer',
   'waitlist_offer_expired',
   'data_export_ready',
+  'venue_booking',
 ] as const satisfies readonly NotificationKind[];
 
 class NotificationPayloadDto {

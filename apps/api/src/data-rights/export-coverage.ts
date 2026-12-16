@@ -157,12 +157,51 @@ export const EXPORT_COVERAGE: {
         city_id: as('venuesAdded', 'city name'),
         location: { withheld: 'the map point of a public place; its address is included' },
         google_place_id: { withheld: INTERNAL },
+        vendor_id: { withheld: 'which venue business staff linked the place to; a staff record' },
         ...into('venuesAdded', [
           'name',
           'address',
           'is_public_place',
           'accessibility',
           'created_at',
+        ]),
+      },
+    },
+    // What a host asked a venue, and what the venue answered (ADR 0049), as the
+    // host sees it on the manage screen. Never the venue contact, the links sent
+    // to it, or anything staff or the venue's own flags recorded.
+    vendor_bookings: {
+      owner: 'event_id IN (SELECT id FROM events WHERE host_user_id = $1)',
+      columns: {
+        id: internal,
+        event_id: internal,
+        vendor_id: { withheld: 'the venue business, a staff record' },
+        revision: internal,
+        connector_key: { withheld: 'how we send the request; internal' },
+        external_ref: { withheld: INTERNAL },
+        told_title_hash: { withheld: 'a hash we keep to avoid repeat emails' },
+        send_failed_at: { withheld: 'an internal retry marker' },
+        answered_via: { withheld: 'how the answer reached us; internal' },
+        flagged_at: { withheld: 'would show a venue reported the request' },
+        venue_id: as('events.vendorRequests', 'place name'),
+        ...into('events.vendorRequests', [
+          'status',
+          'event_title',
+          'starts_at',
+          'ends_at',
+          'party_min',
+          'party_max',
+          'host_note',
+          'share_host_email',
+          'ask_at',
+          'respond_by',
+          'sent_at',
+          'answered_at',
+          'decline_reason',
+          'venue_note',
+          'ended_reason',
+          'created_at',
+          'updated_at',
         ]),
       },
     },
@@ -613,6 +652,15 @@ export const EXPORT_COVERAGE: {
       'our bookkeeping; the amounts are in payments and payouts',
       'id transaction_id account amount_cents currency created_at',
     ),
+    vendor_muted_hosts: whole(
+      'would show that a venue muted someone',
+      'vendor_id user_id created_at',
+    ),
+    vendor_booking_links: whole(
+      'links and hashes sent to a venue contact',
+      'id booking_id revision purpose token_hash contact_hash expires_at used_at revoked_at flagged_kinds created_at',
+    ),
+    vendor_emails: whole('a log of emails sent to a venue', 'id booking_id revision kind sent_at'),
     removed_identities: whole(
       'only a hash of a removed sign-in, kept to refuse old tokens',
       'sub_hash removed_at',
@@ -627,6 +675,14 @@ export const EXPORT_COVERAGE: {
     scheduled_jobs: whole(
       'event timers',
       'id event_id kind schedule_name run_at payload status attempts last_error created_at updated_at',
+    ),
+    vendors: whole(
+      'a business, not a person: staff-managed venue records and their contact address',
+      'id name status contact_email check_method checked_at checked_by_user_id check_note created_at updated_at',
+    ),
+    vendor_email_opt_outs: whole(
+      'hashes of venue addresses that asked for no more email',
+      'email_hash created_at',
     ),
     processed_messages: whole('message ids', 'id type processed_at done'),
     reconciliation_runs: whole(

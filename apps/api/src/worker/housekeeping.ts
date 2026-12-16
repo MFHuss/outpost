@@ -6,6 +6,7 @@ import { EXPORT_STORAGE, type ExportStorage } from '../data-rights/export-storag
 import { REMOVED_IDENTITY_RETENTION_DAYS } from '../identity/removed-identity.js';
 import { MEDIA_STORAGE, MediaStorage } from '../media/storage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { VendorSweeper } from '../vendors/vendor-sweeper.js';
 import { MAX_ATTEMPTS } from './outbox-relay.js';
 
 const DAY = 86_400_000;
@@ -34,6 +35,7 @@ export class Housekeeping {
     @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage,
     private readonly logger: PinoLogger,
     @Inject(EXPORT_STORAGE) private readonly exportStorage: ExportStorage,
+    private readonly vendorSweeper: VendorSweeper,
   ) {
     logger.setContext(Housekeeping.name);
   }
@@ -109,6 +111,7 @@ export class Housekeeping {
       if (stale.length < MEDIA_BATCH) break;
       after = stale.at(-1)!.id;
     }
+    await this.vendorSweeper.run(now);
 
     const exports = await this.sweepExports(now);
 

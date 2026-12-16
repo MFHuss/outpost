@@ -52,6 +52,10 @@ describe('security event names (SOC-APP-08)', () => {
       'role.granted',
       'role.revoked',
       'throttle.limited',
+      'vendor.booking_answered',
+      'vendor.contact_changed',
+      'vendor.flagged',
+      'vendor.link_refused',
     ]);
   });
 

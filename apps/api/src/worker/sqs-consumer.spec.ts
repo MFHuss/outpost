@@ -134,6 +134,7 @@ describe('claim lease and queue redelivery', () => {
         stub,
         stub,
         stub,
+        { handlers: () => ({}) } as never,
       );
       const heartbeat = vi.fn(async () => {});
       const done = d.dispatch(good as never, { heartbeat });
