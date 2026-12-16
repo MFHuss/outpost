@@ -85,9 +85,10 @@ export function notificationPath(n: Pick<Notification, 'kind' | 'payload'>): str
       // A new community event opens the event itself when the notice names one.
       return n.kind === 'community_event' && event ? event : community;
     case 'warning':
-    case 'data_export_ready':
-      // The "Your data" screen is not built yet, so there is nowhere real to go.
       return null;
+    case 'data_export_ready':
+      // The screen, never the file (ADR 0051).
+      return '/your-data';
     default:
       return event;
   }
@@ -119,6 +120,8 @@ export function appPath(path: string): string | null {
   const [pathname = '', query] = path.split('?');
   const withQuery = (p: string) => (query ? `${p}?${query}` : p);
   if (pathname === '/you/settings') return '/settings';
+  // The ready email's and push's link (ADR 0051): the app's own Your data screen.
+  if (pathname === '/you/settings/your-data') return '/your-data';
   if (pathname === '/you/people') return '/people';
   if (pathname === '/you/crews') return '/crews';
   if (/^\/e\/[^/]+\/manage$/.test(pathname)) return withQuery(pathname);

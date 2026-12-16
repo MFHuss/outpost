@@ -6,12 +6,7 @@ import { t, tDynamic } from '@outpost/i18n';
 import { ActionButton } from '@/components/action-button';
 import { Button } from '@/components/button';
 import { Checkbox } from '@/components/fields';
-import {
-  exportDate,
-  POLL_EVERY_MS,
-  POLL_FOR_MS,
-  type ExportScreen,
-} from '@/lib/data-export';
+import { exportDate, POLL_EVERY_MS, POLL_FOR_MS, type ExportScreen } from '@/lib/data-export';
 import { dataExportLink, deleteDataExport, requestDataExport } from '../../data-actions';
 
 function Note({ error, children }: { error?: boolean; children: React.ReactNode }) {

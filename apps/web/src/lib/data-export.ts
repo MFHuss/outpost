@@ -52,7 +52,8 @@ export function exportScreen(state: ExportState, now = new Date()): ExportScreen
       askAgainAfter,
     };
   }
-  if (e?.status === 'failed') return { kind: 'idle', last: 'failed', expiredOn: null, askAgainAfter };
+  if (e?.status === 'failed')
+    return { kind: 'idle', last: 'failed', expiredOn: null, askAgainAfter };
   if (e?.status === 'expired' || e?.status === 'ready') {
     return { kind: 'idle', last: 'expired', expiredOn: e.expiresAt, askAgainAfter };
   }

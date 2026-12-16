@@ -77,13 +77,15 @@ describe('exportScreen', () => {
   });
 
   it('shows an expired copy and offers a new one', () => {
-    expect(exportScreen(state({ export: copy({ status: 'expired', expiresAt: earlier }) }), now))
-      .toMatchObject({ kind: 'idle', last: 'expired', askAgainAfter: null });
+    expect(
+      exportScreen(state({ export: copy({ status: 'expired', expiresAt: earlier }) }), now),
+    ).toMatchObject({ kind: 'idle', last: 'expired', askAgainAfter: null });
   });
 
   it('says a failed copy failed and allows a retry when the API does', () => {
-    expect(exportScreen(state({ export: copy({ status: 'failed', expiresAt: null }) }), now))
-      .toEqual({ kind: 'idle', last: 'failed', expiredOn: null, askAgainAfter: null });
+    expect(
+      exportScreen(state({ export: copy({ status: 'failed', expiresAt: null }) }), now),
+    ).toEqual({ kind: 'idle', last: 'failed', expiredOn: null, askAgainAfter: null });
   });
 
   it("says today's copy is used up until the API's date, then lets them ask again", () => {
