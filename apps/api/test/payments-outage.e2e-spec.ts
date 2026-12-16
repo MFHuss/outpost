@@ -13,6 +13,8 @@ process.env.LOCAL_FIELD_KEY = randomBytes(32).toString('base64');
 const { DAY, HOUR, PaymentsHarness } = await import('./support/payments-harness.js');
 const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
 const { PaymentNotices } = await import('../src/payments/notices.js');
+const { PaymentEngine } = await import('../src/payments/engine.js');
+const { JobRunner } = await import('../src/worker/jobs-runtime.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
 const { PUSH_SENDER } = await import('../src/notifications/push.js');
 const { withMessage } = await import('../src/worker/message-context.js');
@@ -39,6 +41,36 @@ describe('M3 payments: provider outage (e2e)', () => {
         where: { messageType: 'notifications.payment', aggregateId: participationId },
       })
     ).map((m) => (m.payload as { notice: string }).notice);
+  /** The payment notices queued for someone, whole, oldest first. */
+  const sent = async (participationId: string) =>
+    (
+      await h.prisma.outboxMessage.findMany({
+        where: { messageType: 'notifications.payment', aggregateId: participationId },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      })
+    ).map((m) => m.payload as { notice: string; checking?: string[]; answers?: string[] });
+  const engine = () => h.worker.resolve(PaymentEngine);
+  const panel = async (p: Person, eventId: string) =>
+    (await h.api().get(`/v1/events/${eventId}/payment/me`).set(p.auth).expect(200)).body as {
+      paymentChecking: boolean;
+    };
+  /** The text of each email sent to `p` while `run` runs. */
+  async function mailsTo(p: Person, run: () => Promise<unknown>) {
+    const { email: address } = await h.prisma.user.findUniqueOrThrow({ where: { id: p.id } });
+    const emails = h.worker.get<EmailSender>(EMAIL_SENDER);
+    const real = emails.send.bind(emails);
+    const texts: string[] = [];
+    emails.send = async (e) => {
+      if (e.to === address) texts.push(e.text);
+      return real(e);
+    };
+    try {
+      await run();
+    } finally {
+      emails.send = real;
+    }
+    return texts;
+  }
 
   /**
    * Runs `work` while every call of these kinds gets no answer, as when the
@@ -220,6 +252,124 @@ describe('M3 payments: provider outage (e2e)', () => {
       expect(await notices(row.id)).toEqual(['hold_unplaced']);
       expect(h.fake.capturedFor('payment_id', pay.id)).toHaveLength(0);
       expect(await part(event.id, placed.id)).toMatchObject({ paymentState: 'captured' });
+    });
+
+    // Review of #106 after #88, point 3: a hold still being placed again has had no
+    // answer, like a payment under recheck (`checkingPayments`).
+    it('the spot goes while a hold is still being tried: "still checking", then one answer', async () => {
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 4 });
+      const placed = await joined(event.id, 'Gita');
+      const trying = await joined(event.id, 'Hamza');
+      await holdWindowInOutage(event.id);
+      await runJob('pay_hold_retry', (await latest(event.id, placed)).id);
+      const pay = await latest(event.id, trying);
+      expect((await job('pay_hold_retry', pay.id))?.status).toBe('scheduled');
+      expect((await panel(trying, event.id)).paymentChecking).toBe(true);
+
+      // Too close to the start for go/no-go to wait for the tries.
+      await h.prisma.event.update({
+        where: { id: event.id },
+        data: { startsAt: new Date(Date.now() + 30 * 60_000) },
+      });
+      const mails = await mailsTo(trying, () =>
+        outage(['createPayment'], async () => {
+          expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
+          await h.relay();
+        }),
+      );
+      const row = await part(event.id, trying.id);
+      expect(row).toMatchObject({ status: 'cancelled', paymentState: 'released' });
+      expect(await sent(row.id)).toEqual([
+        { participationId: row.id, notice: 'hold_unplaced', checking: [pay.id] },
+      ]);
+      expect(mails.join('\n')).toContain("We're still checking whether");
+      expect(mails.join('\n')).not.toMatch(/weren't charged/);
+      const inbox = await h.prisma.notification.findFirstOrThrow({
+        where: { userId: trying.id, kind: 'payment_spot_released' },
+      });
+      expect(inbox.payload).toMatchObject({ paymentChecking: true });
+      // The cancel the release sent marked the row cancelled and booked its
+      // recheck: still being checked, one way then the other.
+      expect(await latest(event.id, trying)).toMatchObject({ status: 'canceled' });
+      expect((await panel(trying, event.id)).paymentChecking).toBe(true);
+
+      await runJob('pay_place_recheck', pay.id);
+      expect((await sent(row.id)).map((m) => m.notice)).toEqual([
+        'hold_unplaced',
+        'checked_not_charged',
+      ]);
+      expect((await panel(trying, event.id)).paymentChecking).toBe(false);
+    });
+
+    it('a try already on its way when the spot goes: its answer is the answer', async () => {
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 4 });
+      const p = await joined(event.id, 'Ines');
+      await holdWindowInOutage(event.id, { firstLands: true });
+      const pay = await latest(event.id, p);
+      await h.prisma.event.update({
+        where: { id: event.id },
+        data: { startsAt: new Date(Date.now() + 30 * 60_000) },
+      });
+      expect(await (await worker()).goNoGo(event.id)).toBe('not_happening');
+      const row = await part(event.id, p.id);
+      expect(await sent(row.id)).toEqual([
+        { participationId: row.id, notice: 'not_happening', checking: [pay.id] },
+      ]);
+
+      // A try that passed its checks before the release reads back the hold
+      // that landed, before the release's cancel has run.
+      await (await engine()).execute(pay.id, { offSession: true });
+      expect(await latest(event.id, p)).toMatchObject({ status: 'held' });
+      expect((await sent(row.id)).map((m) => m.notice)).toEqual([
+        'not_happening',
+        'checked_not_charged',
+      ]);
+      await h.relay();
+      await h.deliverWebhooks();
+      expect(await latest(event.id, p)).toMatchObject({ status: 'canceled' });
+      expect(h.fake.capturedFor('payment_id', pay.id)).toHaveLength(0);
+      expect((await panel(p, event.id)).paymentChecking).toBe(false);
+      expect((await sent(row.id)).map((m) => m.notice)).toEqual([
+        'not_happening',
+        'checked_not_charged',
+      ]);
+    });
+
+    // Review of #106 after #88, point 4: the job runner marks the job `done` when it
+    // hands it to the queue, before `retryHold` books the next try.
+    it('a try that is running at go/no-go still counts, for a limited time', async () => {
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 4 });
+      const p = await joined(event.id, 'Jun');
+      await holdWindowInOutage(event.id);
+      const pay = await latest(event.id, p);
+      const retry = (await job('pay_hold_retry', pay.id))!;
+      // Handed to the queue (the message is not delivered yet).
+      expect(await (await h.worker.resolve(JobRunner)).run(retry.id, retry.runAt)).toBe('done');
+      expect((await job('pay_hold_retry', pay.id))?.status).toBe('done');
+
+      expect(await (await worker()).goNoGo(event.id)).toBe('skipped');
+      expect((await eventOf(event.id)).status).toBe('open');
+      expect(await part(event.id, p.id)).toMatchObject({
+        status: 'going',
+        paymentState: 'hold_pending',
+      });
+      expect((await panel(p, event.id)).paymentChecking).toBe(true);
+      // A run handed over longer ago than the queue's deliveries take has died.
+      const name = `pay_hold_retry-${pay.id}`;
+      await h.prisma
+        .$executeRaw`UPDATE scheduled_jobs SET updated_at = now() - interval '16 minutes' WHERE schedule_name = ${name}`;
+      expect((await panel(p, event.id)).paymentChecking).toBe(false);
+      await h.prisma
+        .$executeRaw`UPDATE scheduled_jobs SET updated_at = now() WHERE schedule_name = ${name}`;
+
+      // The provider is back when the handler runs: the hold is placed, then confirmed.
+      await h.relay();
+      expect(await part(event.id, p.id)).toMatchObject({ paymentState: 'held' });
+      expect(await (await worker()).goNoGo(event.id)).toBe('confirmed');
+      await h.relay();
+      await h.deliverWebhooks();
+      expect(await part(event.id, p.id)).toMatchObject({ paymentState: 'captured' });
+      expect(await notices((await part(event.id, p.id)).id)).toEqual(['happening']);
     });
   });
 

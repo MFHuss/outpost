@@ -175,6 +175,7 @@ export type PaymentNotice = (typeof PAYMENT_NOTICES)[number];
 export const CHECKABLE_NOTICES: readonly PaymentNotice[] = [
   'hold_failed',
   'hold_fix_expired',
+  'hold_unplaced',
   'not_charged_after',
   'declined_released',
   'not_happening',

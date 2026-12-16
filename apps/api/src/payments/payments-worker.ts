@@ -324,12 +324,16 @@ export class PaymentsWorker {
    * their own (`HOLD_RETRY_END_MS`), and so does the wait, which never runs
    * closer to the start than `GO_NO_GO_LATEST_MS`. Whoever is still untried
    * then has no hold and loses the spot, told the problem was ours
-   * (`hold_unplaced`); the default is in open-questions.md.
+   * (`hold_unplaced`); the default is in open-questions.md. A try the job
+   * runner has handed to the queue counts until its handler books the next one
+   * (`PaymentEngine.holdsBeingTried`).
    */
   private async waitForHolds(tx: Tx, event: LockedPaidEvent): Promise<boolean> {
-    const trying = await tx.scheduledJob.count({
-      where: { eventId: event.id, kind: 'pay_hold_retry', status: 'scheduled' },
+    const pending = await tx.payment.findMany({
+      where: { eventId: event.id, status: 'pending' },
+      select: { id: true, createdAt: true },
     });
+    const trying = (await this.engine.holdsBeingTried(tx, pending)).size;
     if (!trying) return false;
     const next = Date.now() + GO_NO_GO_WAIT_MS;
     if (next > event.starts_at.getTime() - GO_NO_GO_LATEST_MS) return false;

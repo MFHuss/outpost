@@ -78,6 +78,7 @@ export const COPY: Record<PaymentNotice, NoticeCopy> = {
     kind: 'payment_spot_released',
     subject: 'email.payment.spotReleased.subject',
     body: 'email.payment.spotReleasedUnplaced.body',
+    checking: 'email.payment.spotReleasedUnplaced.checking',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },

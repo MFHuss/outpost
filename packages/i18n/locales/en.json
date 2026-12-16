@@ -711,7 +711,8 @@
         "body": "We've finished checking your payment for {{title}}. It did go through, so we're refunding the full {{amount}}. You'll get another message when the refund is sent."
       },
       "spotReleasedUnplaced": {
-        "body": "We couldn't reach our payment provider in time to place the hold for your spot at {{title}}, so the spot was released when the event was confirmed. The spot went because of a problem on our side, not because of your card, and you weren't charged."
+        "body": "We couldn't reach our payment provider in time to place the hold for your spot at {{title}}, so the spot was released when the event was confirmed. The spot went because of a problem on our side, not because of your card, and you weren't charged.",
+        "checking": "We couldn't reach our payment provider in time to place the hold for your spot at {{title}}, so the spot was released when the event was confirmed. The spot went because of a problem on our side, not because of your card. We're still checking whether your payment went through, and we'll tell you."
       },
       "happening": {
         "subject": "It's happening: {{title}}",

@@ -84,6 +84,13 @@ export const PLACE_GIVE_UP_MS = 15 * 60_000;
  */
 export const HOLD_RETRY_MS = 15 * 60_000;
 export const HOLD_RETRY_END_MS = 12 * 3600_000;
+/**
+ * How long a try counts as running after the job runner marked its
+ * `pay_hold_retry` job `done`: the runner does that when it hands the job to
+ * the payments queue, before `retryHold` books the next try. The queue's five
+ * deliveries (about five minutes) fit well inside (`holdsBeingTried`).
+ */
+export const HOLD_RETRY_RUN_MS = HOLD_RETRY_MS;
 
 /**
  * A payment cancelled here because the provider had no record of it is asked
@@ -337,30 +344,77 @@ export class PaymentEngine {
    * look, so a `done` one counts too while its payment is still cancelled; a
    * check that ended cancels its job, and one whose run died stops counting a
    * day later (the queue's dead-letter alarm covers that run).
+   *
+   * An off-session hold still being placed again (`holdsBeingTried`, D003) has
+   * had no answer either, so it counts the same way. Its answer comes from
+   * `apply`, or, once the spot has gone, from the recheck its cancel books
+   * (`cancelUnplaced`).
    */
   async checkingPayments(tx: Tx, participationIds: string[]): Promise<Map<string, string[]>> {
     const out = new Map<string, string[]>();
     if (!participationIds.length) return out;
-    const canceled = await tx.payment.findMany({
-      where: { participationId: { in: participationIds }, status: 'canceled' },
+    const rows = await tx.payment.findMany({
+      where: { participationId: { in: participationIds }, status: { in: ['canceled', 'pending'] } },
       orderBy: { attempt: 'asc' },
-      select: { id: true, participationId: true },
+      select: { id: true, participationId: true, status: true, createdAt: true },
     });
-    if (!canceled.length) return out;
-    const open = await tx.scheduledJob.findMany({
+    if (!rows.length) return out;
+    const canceled = rows.filter((p) => p.status === 'canceled');
+    const open = canceled.length
+      ? await tx.scheduledJob.findMany({
+          where: {
+            scheduleName: { in: canceled.map((p) => `pay_place_recheck-${p.id}`) },
+            OR: [
+              { status: 'scheduled' },
+              { status: 'done', updatedAt: { gt: new Date(Date.now() - UNPLACED_RECHECK_MS) } },
+            ],
+          },
+          select: { scheduleName: true },
+        })
+      : [];
+    const names = new Set(open.map((j) => j.scheduleName));
+    const tried = await this.holdsBeingTried(
+      tx,
+      rows.filter((p) => p.status === 'pending'),
+    );
+    for (const p of rows) {
+      const checking =
+        p.status === 'canceled' ? names.has(`pay_place_recheck-${p.id}`) : tried.has(p.id);
+      if (!checking) continue;
+      out.set(p.participationId, [...(out.get(p.participationId) ?? []), p.id]);
+    }
+    return out;
+  }
+
+  /**
+   * Of these pending payments, the off-session holds still being placed again
+   * (`pay_hold_retry`, D003): a try is booked, or one was handed to the
+   * payments queue in the last `HOLD_RETRY_RUN_MS` and tries remain. The job
+   * runner marks the job `done` when it hands it over, before `retryHold` books
+   * the next try, so a try that is running counts, as a running recheck does in
+   * `checkingPayments`. One that ended at `HOLD_RETRY_END_MS` books no other and
+   * does not count. Go/no-go waits for these (`PaymentsWorker.waitForHolds`).
+   */
+  async holdsBeingTried(tx: Tx, pending: { id: string; createdAt: Date }[]): Promise<Set<string>> {
+    const out = new Set<string>();
+    if (!pending.length) return out;
+    const now = Date.now();
+    const jobs = await tx.scheduledJob.findMany({
       where: {
-        scheduleName: { in: canceled.map((p) => `pay_place_recheck-${p.id}`) },
+        scheduleName: { in: pending.map((p) => `pay_hold_retry-${p.id}`) },
         OR: [
           { status: 'scheduled' },
-          { status: 'done', updatedAt: { gt: new Date(Date.now() - UNPLACED_RECHECK_MS) } },
+          { status: 'done', updatedAt: { gt: new Date(now - HOLD_RETRY_RUN_MS) } },
         ],
       },
-      select: { scheduleName: true },
+      select: { scheduleName: true, status: true },
     });
-    const names = new Set(open.map((j) => j.scheduleName));
-    for (const p of canceled) {
-      if (!names.has(`pay_place_recheck-${p.id}`)) continue;
-      out.set(p.participationId, [...(out.get(p.participationId) ?? []), p.id]);
+    const status = new Map(jobs.map((j) => [j.scheduleName, j.status]));
+    for (const p of pending) {
+      const s = status.get(`pay_hold_retry-${p.id}`);
+      if (s === 'scheduled' || (s === 'done' && now - p.createdAt.getTime() < HOLD_RETRY_END_MS)) {
+        out.add(p.id);
+      }
     }
     return out;
   }
@@ -922,6 +976,10 @@ export class PaymentEngine {
         case 'pending':
           break;
       }
+      // A hold being placed again (`pay_hold_retry`) counted as being checked
+      // (`checkingPayments`): a notice sent meanwhile said we're still checking,
+      // and this is its answer. Nothing to answer if none was sent.
+      if (p.status === 'pending' && !placedOnSession(p)) await this.answerCheck(tx, part.id);
       return updated;
     });
   }
