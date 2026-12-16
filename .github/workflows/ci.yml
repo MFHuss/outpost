@@ -148,6 +148,9 @@ jobs:
         run: |
           psql "$DATABASE_URL" -c "ALTER SYSTEM SET log_lock_waits = on" -c "ALTER SYSTEM SET deadlock_timeout = '100ms'" -c "ALTER SYSTEM SET log_min_duration_statement = 300" -c "ALTER SYSTEM SET log_checkpoints = on" -c "ALTER SYSTEM SET log_autovacuum_min_duration = 0" -c "ALTER SYSTEM SET log_connections = on" -c "SELECT pg_reload_conf()"
           nohup vmstat -t 1 > "$RUNNER_TEMP/vmstat.txt" 2>&1 &
+          sudo nohup bash scripts/tmp-stall-io.sh > "$RUNNER_TEMP/io.txt" 2>/dev/null &
+          sysctl vm.dirty_ratio vm.dirty_background_ratio vm.dirty_expire_centisecs vm.dirty_writeback_centisecs
+          df -h / /tmp /var/lib/docker || true
           q="SELECT to_char(clock_timestamp(),'HH24:MI:SS.MS'), pid, state, coalesce(wait_event_type,'-'), coalesce(wait_event,'-'), round(extract(epoch FROM clock_timestamp()-state_change)*1000), left(regexp_replace(query, '\s+', ' ', 'g'), 100) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND state <> 'idle' AND backend_type = 'client backend' AND clock_timestamp() - state_change > interval '250 ms'"
           nohup bash -c "while true; do psql \"$DATABASE_URL\" -AtF ' | ' -c \"$q\"; sleep 0.2; done" > "$RUNNER_TEMP/sampler.txt" 2>&1 &
           date -u
@@ -158,6 +161,10 @@ jobs:
           date -u
           echo "--- sampler"; cat "$RUNNER_TEMP/sampler.txt"
           echo "--- vmstat (first 120 s)"; head -125 "$RUNNER_TEMP/vmstat.txt"
+          echo "--- writers over 20 MB in a second"
+          awk '{ if ($2 in prev) { d = $4 - prev[$2]; if (d > 20000000) printf "%s %s %s %.0f MB\n", $1, $2, $3, d / 1e6 } prev[$2] = $4 }' "$RUNNER_TEMP/io.txt" | head -80
+          echo "--- top writers overall"
+          awk '{ last[$2] = $4; first[$2] = (first[$2] == "" ? $4 : first[$2]); name[$2] = $3 } END { for (p in last) printf "%.0f MB %s %s\n", (last[p] - first[p]) / 1e6, p, name[p] }' "$RUNNER_TEMP/io.txt" | sort -rn | head -15
       # Everything the app does must work as the DML-only role (ADR 0022).
       - name: End-to-end tests as the app database role
         env:

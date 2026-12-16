@@ -100,6 +100,23 @@ describe('venue booking requests (e2e)', () => {
   const diag = { loop: monitorEventLoopDelay({ resolution: 10 }), marks: [] as string[] };
   diag.loop.enable();
   let diagStart = 0;
+  let diagLast = 0;
+  const diagTimer = setInterval(() => {
+    const now = performance.now();
+    if (!diagStart || now - diagStart < 1200 || now - diagLast < 400) return;
+    diagLast = now;
+    const counts: Record<string, number> = {};
+    for (const r of process.getActiveResourcesInfo()) counts[r] = (counts[r] ?? 0) + 1;
+    diag.marks.push(`${new Date().toISOString()}   waiting ${JSON.stringify(counts)}`);
+  }, 100);
+  diagTimer.unref();
+  const realRelay = h.relay.bind(h);
+  h.relay = async () => {
+    const t = performance.now();
+    await realRelay();
+    const ms = performance.now() - t;
+    if (ms > 400) diag.marks.push(`${new Date().toISOString()}   relay ${Math.round(ms)}ms`);
+  };
   beforeEach(() => {
     diagStart = performance.now();
     diag.marks.push(`${new Date().toISOString()} start ${expect.getState().currentTestName}`);
