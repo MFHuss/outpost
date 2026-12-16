@@ -43,14 +43,26 @@ describe('M3 payments: provider outage (e2e)', () => {
   /**
    * Runs `work` while every call of these kinds gets no answer, as when the
    * provider is down or unreachable. The worker's provider is the one that
-   * places holds and refunds.
+   * places holds and refunds. With `firstLands`, the first call takes effect at
+   * the provider and only its answer is lost.
    */
-  async function outage<T>(ops: ('createPayment' | 'refundPayment')[], work: () => Promise<T>) {
+  async function outage<T>(
+    ops: ('createPayment' | 'refundPayment')[],
+    work: () => Promise<T>,
+    opts: { firstLands?: boolean } = {},
+  ) {
     const provider = h.worker.get<typeof h.fake>(PAYMENT_PROVIDER, { strict: false });
     for (const op of ops) {
-      provider[op] = async () => {
+      const real = (provider[op] as (...args: unknown[]) => Promise<unknown>).bind(provider);
+      let landed = !opts.firstLands;
+      provider[op] = (async (...args: unknown[]) => {
+        if (!landed) {
+          landed = true;
+          provider.crashAfterNext(op);
+          return real(...args);
+        }
         throw new ProviderUnknownOutcome('The request timed out');
-      };
+      }) as never;
     }
     try {
       return await work();
@@ -77,11 +89,15 @@ describe('M3 payments: provider outage (e2e)', () => {
   }
 
   /** The hold window opens while the provider is down, and the queue gives up on every hold. */
-  async function holdWindowInOutage(eventId: string) {
-    await outage(['createPayment'], async () => {
-      await runJob('pay_hold_window', eventId);
-      await deadLettered('payments.place_hold');
-    });
+  async function holdWindowInOutage(eventId: string, opts: { firstLands?: boolean } = {}) {
+    await outage(
+      ['createPayment'],
+      async () => {
+        await runJob('pay_hold_window', eventId);
+        await deadLettered('payments.place_hold');
+      },
+      opts,
+    );
   }
 
   // D003: only the queue's own deliveries ever placed a hold or sent a refund.
@@ -129,6 +145,27 @@ describe('M3 payments: provider outage (e2e)', () => {
         expect(h.fake.capturedFor('payment_id', pay.id)).toHaveLength(1);
       }
       expect(await h.payable(event.id)).toBe(-3000);
+    });
+
+    it('a hold that went through while its answer was lost is read back, not placed twice', async () => {
+      const event = await paidEvent(await host(), 10 * DAY, { minSpots: 1, maxSpots: 4 });
+      const p = await joined(event.id, 'Ike');
+      await holdWindowInOutage(event.id, { firstLands: true });
+      const pay = await latest(event.id, p);
+      expect(pay).toMatchObject({ status: 'pending', providerPaymentIntentId: null });
+      expect(keyed('createPayment', pay.idempotencyKey)).toBe(1);
+
+      await runJob('pay_hold_retry', pay.id);
+      const row = await part(event.id, p.id);
+      expect(row).toMatchObject({ paymentState: 'held' });
+      expect(row.payments).toHaveLength(1);
+      // The try sent the same key, and the provider answered with the hold it had.
+      expect(keyed('createPayment', pay.idempotencyKey)).toBe(2);
+
+      await runJob('pay_go_no_go', event.id);
+      await h.deliverWebhooks();
+      expect(await part(event.id, p.id)).toMatchObject({ paymentState: 'captured' });
+      expect(h.fake.capturedFor('payment_id', pay.id)).toHaveLength(1);
     });
 
     it('go/no-go waits while holds are still being tried, then decides on them', async () => {
@@ -224,6 +261,30 @@ describe('M3 payments: provider outage (e2e)', () => {
       await runJob('pay_refund_retry', refund.id);
       expect(keyed('refundPayment', refund.idempotencyKey)).toBe(1);
       expect((await job('pay_refund_retry', refund.id))?.status).toBe('done');
+    });
+
+    it('a refund made while its answer was lost is read back, not made twice', async () => {
+      const { event, a } = await confirmedPair('Jo');
+      await outage(
+        ['refundPayment'],
+        async () => {
+          await leave(a, event.id).expect(200);
+          await h.relay();
+          await deadLettered('payments.refund');
+        },
+        { firstLands: true },
+      );
+      const refund = await refundOf(event.id, a);
+      expect(refund).toMatchObject({ status: 'pending', providerRefundId: null });
+      expect(keyed('refundPayment', refund.idempotencyKey)).toBe(1);
+
+      await runJob('pay_refund_retry', refund.id);
+      expect(await refundOf(event.id, a)).toMatchObject({ status: 'succeeded' });
+      expect(keyed('refundPayment', refund.idempotencyKey)).toBe(2);
+      const pay = (await part(event.id, a.id)).payments.at(-1)!;
+      expect(h.fake.paymentIntent(pay.providerPaymentIntentId!).amountRefunded).toBe(
+        refund.amountCents,
+      );
     });
 
     it('stop after twelve hours, leaving the refund pending for a person', async () => {

@@ -53,7 +53,7 @@ A hold placed by the hold window and every refund go out as one queue message ea
 
 ## `hold-retry-given-up`
 
-Message `payment_hold_retry_given_up`. A hold the hold window placed got no answer from the provider for 12 hours (`PaymentEngine.retryHold`), so nothing places it any more. The person keeps their spot until go/no-go, which then counts them as having no hold: they lose the spot and are told the provider could not be reached and their card was not at fault (notice `hold_unplaced`). The line has `paymentId`, `participationId` and `eventId`.
+Message `payment_hold_retry_given_up`. A hold the hold window placed got no answer from the provider for 12 hours (`PaymentEngine.retryHold`), so nothing places it any more. The person keeps their spot until go/no-go, which then counts them as having no hold: they lose the spot and are told the provider could not be reached and that the spot went because of a problem on our side, not because of their card (notice `hold_unplaced`). The line has `paymentId`, `participationId` and `eventId`.
 
 1. Check the provider's status page and the worker logs for `payment_hold_unanswered` warnings: is the outage still going on?
 2. Look for a PaymentIntent with metadata `payment_id` = `<paymentId>` in the Stripe Dashboard (UNVERIFIED). There should be none. If there is one, its webhook records it; when go/no-go releases the spot, the app cancels the hold.

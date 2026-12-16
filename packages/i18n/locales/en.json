@@ -544,7 +544,7 @@
         "body": "We couldn't place a hold on your card in time, so your spot for {{title}} was released. You weren't charged."
       },
       "spotReleasedUnplaced": {
-        "body": "We couldn't reach our payment provider in time to place the hold for your spot at {{title}}, so the spot was released when the event was confirmed. Nothing was wrong with your card, and you weren't charged."
+        "body": "We couldn't reach our payment provider in time to place the hold for your spot at {{title}}, so the spot was released when the event was confirmed. The spot went because of a problem on our side, not because of your card, and you weren't charged."
       },
       "happening": {
         "subject": "It's happening: {{title}}",
