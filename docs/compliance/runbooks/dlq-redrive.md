@@ -17,7 +17,7 @@ A message reaches the DLQ after `max_receive_count` (5) receives without being d
 
 ## 3. Put them back
 
-- `aws sqs start-message-move-task --source-arn <dlq-arn>` moves every message back to the queue it came from. Follow it with `aws sqs list-message-move-tasks --source-arn <dlq-arn>`. Moving from a FIFO DLQ is UNVERIFIED: check the SQS docs, and if it is not supported, send the bodies again by hand with the same `MessageGroupId` (the event id) and a new `MessageDeduplicationId`.
+- `aws sqs start-message-move-task --source-arn <dlq-arn>` moves every message back to the queue it came from. Follow it with `aws sqs list-message-move-tasks --source-arn <dlq-arn>`. Moving from a FIFO DLQ is UNVERIFIED: check the SQS docs, and if it is not supported, send the bodies again by hand with the ids the publisher uses (`apps/api/src/worker/publisher.ts`): `MessageGroupId` is `<aggregateType>:<aggregateId>` from the envelope (for example `payment:<id>`, `refund:<id>`, `scheduled_job:<id>`), and `MessageDeduplicationId` is the envelope's `id`. A message sent under another group can run out of order with later messages about the same payment. SQS's deduplication window (5 minutes) is long over by the time a message reaches the DLQ, and the worker skips an envelope id it has already finished, so sending one twice by mistake does no harm.
 - Watch the worker logs and the DLQ depth until it stays at zero.
 
 ## 4. Record it
