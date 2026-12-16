@@ -106,6 +106,7 @@ CREATE TABLE "vendor_booking_links" (
     "expires_at" TIMESTAMPTZ(6) NOT NULL,
     "used_at" TIMESTAMPTZ(6),
     "revoked_at" TIMESTAMPTZ(6),
+    "flagged_kinds" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "vendor_booking_links_pkey" PRIMARY KEY ("id")

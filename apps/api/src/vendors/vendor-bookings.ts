@@ -750,6 +750,14 @@ export class VendorBookings {
       }
       const b = locked.get(first.id);
       if (!b) throw new NotFoundException({ code: 'link_not_valid' });
+      // Each choice acts, and emails staff, once per link. Read under the booking
+      // lock, so two clicks at once still count as one.
+      const raised = await tx.vendorBookingLink.findUniqueOrThrow({ where: { id: link.id } });
+      if (raised.flaggedKinds.includes(kind)) return;
+      await tx.vendorBookingLink.update({
+        where: { id: link.id },
+        data: { flaggedKinds: { push: kind } },
+      });
       // Read under the vendor lock: did staff change the contact since this email
       // went out? Then the flag must not act on the current, checked address.
       const current = await tx.vendor.findUniqueOrThrow({ where: { id: vendor.id } });

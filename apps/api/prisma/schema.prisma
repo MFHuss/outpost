@@ -445,6 +445,9 @@ model VendorBookingLink {
   expiresAt DateTime          @map("expires_at") @db.Timestamptz(6)
   usedAt    DateTime?         @map("used_at") @db.Timestamptz(6)
   revokedAt DateTime?         @map("revoked_at") @db.Timestamptz(6)
+  /// "Something wrong?" choices already acted on from this link: each acts and
+  /// emails staff once.
+  flaggedKinds String[]       @default([]) @map("flagged_kinds")
   createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
 
   booking VendorBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)

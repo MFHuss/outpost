@@ -679,6 +679,27 @@ describe('venue booking requests (e2e)', () => {
     ).toBe(1);
   });
 
+  it('the same flag from the same link tells staff once', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const e = await freeEvent(host, v.venueId);
+    const token = await asked(host, e.id, v.contact);
+    for (let i = 0; i < 3; i++) {
+      await link('flag', { token, kind: 'bad_request' }).expect(200);
+    }
+    const b = await bookingOf(e.id);
+    const flags = () =>
+      h.prisma.outboxMessage.count({
+        where: { messageType: 'notifications.venue_flagged', aggregateId: b.id },
+      });
+    expect(await flags()).toBe(1);
+    // Another choice from the same link is its own report.
+    await link('flag', { token, kind: 'not_us' }).expect(200);
+    await link('flag', { token, kind: 'not_us' }).expect(200);
+    expect(await flags()).toBe(2);
+    await relay();
+  });
+
   it('a muted host and an opted-out address get the same neutral refusal; stop_emails works on an expired link', async () => {
     const v = await place();
     const host = await h.person('Priya');
