@@ -5,6 +5,41 @@ const optional = z
   .optional()
   .transform((v) => (v === '' ? undefined : v));
 
+/** The web app on a developer machine. Only used when APP_ENV=local. */
+export const LOCAL_APP_URL = 'http://localhost:3000';
+const LOCAL_MEDIA_PUBLIC_BASE_URL = 'http://localhost:9000/outpost-media/public';
+
+/**
+ * `value` as a URL when it is an origin and nothing more: http(s), a host and
+ * an optional port, at most a trailing slash. No user name or password, path,
+ * query or fragment, because links are built from it in several ways (B032).
+ * The same rule as `app_url` in infra/modules/environment/variables.tf.
+ */
+export function parseOrigin(value: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  // `@`, `?` and `#` with nothing after them parse to empty parts: refuse the characters.
+  if (/[@?#]/.test(value) || url.pathname !== '/') return null;
+  return url;
+}
+
+/**
+ * A host that people can reach: not localhost (with or without a trailing dot,
+ * or under .localhost) and not an IP address, which covers loopback and
+ * private ranges. The URL parser has already lowercased the host and turned
+ * forms like 0x7f.1 into dotted IPv4.
+ */
+export function isPublicHost(hostname: string): boolean {
+  const host = hostname.replace(/\.$/, '');
+  if (host === 'localhost' || host.endsWith('.localhost')) return false;
+  return !host.startsWith('[') && !/^[0-9.]+$/.test(host);
+}
+
 const schema = z
   .object({
     APP_ENV: z.enum(['local', 'dev', 'staging', 'prod']),
@@ -31,6 +66,19 @@ const schema = z
      * the client IP: 1 for the ALB. 0 when nothing sits in front.
      */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
+    /**
+     * Shared with the web server, which signs each visitor's address with it
+     * (ADR 0058). Unset or empty: the header is ignored and limits count the
+     * source address, as before. Trimmed, so a pasted newline does not change
+     * it. Never logged.
+     */
+    VISITOR_ADDRESS_SECRET: z
+      .string()
+      .optional()
+      .transform((v) => v?.trim() || undefined)
+      .refine((v) => v === undefined || v.length >= 32, {
+        message: 'VISITOR_ADDRESS_SECRET must be at least 32 characters (or empty)',
+      }),
 
     CORS_ORIGINS: z
       .string()
@@ -55,8 +103,13 @@ const schema = z
     SCHEDULER_GROUP_NAME: optional,
     SCHEDULER_ROLE_ARN: optional,
 
-    /** Web origin, for links in emails. */
-    APP_URL: z.url().default('http://localhost:3000'),
+    /**
+     * Web origin, for links in emails, calendar files and payout onboarding.
+     * Required outside APP_ENV=local, where it defaults to LOCAL_APP_URL (B032).
+     * Checked in the refinement below, so a bad value is reported with the other
+     * problems and never printed. loadEnv keeps the origin with no trailing slash.
+     */
+    APP_URL: optional,
     /** Verified SES sender. Unset: emails are written to .mail/ and logged. */
     EMAIL_FROM: optional,
     /** Where report alerts go (the founder's inbox until there's a moderation team). */
@@ -71,7 +124,7 @@ const schema = z
     /** Only for S3-compatible stand-ins (SeaweedFS). Unset in AWS. */
     S3_ENDPOINT: optional,
     /** Where approved images are served: CloudFront in AWS, SeaweedFS locally. */
-    MEDIA_PUBLIC_BASE_URL: z.url().default('http://localhost:9000/outpost-media/public'),
+    MEDIA_PUBLIC_BASE_URL: z.url().default(LOCAL_MEDIA_PUBLIC_BASE_URL),
     /** CloudFront distribution in front of public/, for removing deleted photos from its cache. */
     MEDIA_CDN_DISTRIBUTION_ID: optional,
     /**
@@ -161,6 +214,40 @@ const schema = z
     if ((env.APP_ENV === 'staging' || env.APP_ENV === 'prod') && !env.EXPO_ACCESS_TOKEN) {
       fail('EXPO_ACCESS_TOKEN is required when APP_ENV is staging or prod');
     }
+    // Settings Terraform always passes to a deployed task. Missing, they would
+    // not stop the API: links would point at a laptop, or a feature or a
+    // protection would quietly be off (B032).
+    if (env.APP_ENV !== 'local') {
+      if (!env.APP_URL) {
+        fail('APP_URL is required unless APP_ENV=local (links in emails would point at localhost)');
+      }
+      if (!env.FIELD_ENCRYPTION) fail('FIELD_ENCRYPTION is required unless APP_ENV=local');
+      // Terraform sets both together; without the id, deleted photos stay in the CDN cache.
+      if (
+        env.MEDIA_PUBLIC_BASE_URL !== LOCAL_MEDIA_PUBLIC_BASE_URL &&
+        !env.MEDIA_CDN_DISTRIBUTION_ID
+      ) {
+        fail(
+          'MEDIA_CDN_DISTRIBUTION_ID is required with MEDIA_PUBLIC_BASE_URL unless APP_ENV=local',
+        );
+      }
+    }
+    if (env.APP_URL) {
+      const url = parseOrigin(env.APP_URL);
+      if (!url) {
+        fail(
+          'APP_URL must be an origin only: http(s), a host and an optional port, with no user name, path, query or fragment',
+        );
+      } else if (
+        // Dev is a deployed AWS environment too: its emails reach real inboxes.
+        env.APP_ENV !== 'local' &&
+        (url.protocol !== 'https:' || !isPublicHost(url.hostname))
+      ) {
+        fail(
+          'APP_URL must be a public https origin (not localhost or an IP address) unless APP_ENV=local',
+        );
+      }
+    }
     if (env.MEDIA_MODERATION === 'none' && env.APP_ENV !== 'local') {
       fail('MEDIA_MODERATION=none is only allowed when APP_ENV=local');
     }
@@ -207,7 +294,8 @@ const schema = z
   });
 
 /** `databaseUrl` is undefined when DB_AUTH=iam: there is no URL to build without a password. */
-export type Env = Omit<z.infer<typeof schema>, 'VENUE_REQUESTS'> & {
+export type Env = Omit<z.infer<typeof schema>, 'APP_URL' | 'VENUE_REQUESTS'> & {
+  APP_URL: string;
   databaseUrl: string | undefined;
   VENUE_REQUESTS: 'on' | 'off';
 };
@@ -220,6 +308,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   const env = {
     ...parsed.data,
+    // Only APP_ENV=local gets here without APP_URL (see the refinement above).
+    // The origin has no trailing slash, so `${APP_URL}/e/...` never doubles it.
+    APP_URL: parsed.data.APP_URL ? parseOrigin(parsed.data.APP_URL)!.origin : LOCAL_APP_URL,
     VENUE_REQUESTS: parsed.data.VENUE_REQUESTS ?? (parsed.data.APP_ENV === 'local' ? 'on' : 'off'),
   } as const;
   if (env.DB_AUTH === 'iam') return { ...env, databaseUrl: undefined };

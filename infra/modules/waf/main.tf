@@ -168,4 +168,12 @@ resource "aws_wafv2_web_acl_logging_configuration" "this" {
       name = "cookie"
     }
   }
+
+  # The web server's signed visitor address (ADR 0058): personal data, and
+  # the API logs it once already as clientIp.
+  redacted_fields {
+    single_header {
+      name = "x-outpost-visitor"
+    }
+  }
 }

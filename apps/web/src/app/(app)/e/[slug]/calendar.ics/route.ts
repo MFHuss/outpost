@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
+import { visitorHeaders } from '@/lib/api';
 import { env } from '@/lib/env';
 import { isEventSlug } from '@/lib/filename';
 import { bearerToken } from '@/lib/session';
@@ -15,7 +16,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const invite = request.nextUrl.searchParams.get('invite');
   if (invite) url.searchParams.set('invite', invite);
   const res = await fetch(url, {
-    headers: token ? { authorization: `Bearer ${token}` } : {},
+    headers: {
+      ...(await visitorHeaders({ method: 'GET', url: url.href })),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
     cache: 'no-store',
   });
   if (!res.ok) return new NextResponse(null, { status: res.status });
