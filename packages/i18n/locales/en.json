@@ -654,7 +654,10 @@
     "emptyHosting": "You're not hosting anything yet.",
     "emptyPast": "Your past plans will show here.",
     "requested": "Waiting for the host",
-    "draft": "Draft"
+    "draft": "Draft",
+    "notHappening": "Not happening",
+    "went": "You went",
+    "ended": "Ended"
   },
   "inbox": {
     "title": "Notifications",
