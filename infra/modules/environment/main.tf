@@ -339,7 +339,7 @@ locals {
       SCHEDULER_GROUP_NAME    = module.scheduler.group_name
       SCHEDULER_ROLE_ARN      = module.scheduler.role_arn
       # Venue requests (ADR 0049) stay off until a later deploy turns them on.
-      VENUE_REQUESTS          = "off"
+      VENUE_REQUESTS = "off"
     },
     # S3_ENDPOINT is deliberately never set in AWS (local SeaweedFS only).
     var.enable_media_cdn ? {
