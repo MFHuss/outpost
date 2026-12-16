@@ -18,7 +18,7 @@ import {
 import { useTearOff } from '@/components/spots-bar';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
-import { chosenCard, commitView } from '@/lib/paid-state';
+import { chosenCard, commitView, goNoGoNote } from '@/lib/paid-state';
 import {
   commitPaid,
   fixCard,
@@ -230,6 +230,7 @@ export function PaidPanel(props: PaidPanelProps) {
     spots: props.spots,
   });
   const amount = money(view.amountCents, price.currency);
+  const goNoGo = goNoGoNote(props.eventStatus, price, props.spots.min);
   // Never an id that is not in the list: a card removed since the last attempt is dropped.
   const [picked, setCard] = useState<string | undefined>();
   const card = chosenCard(props.cards, picked, mine.paymentMethodId);
@@ -262,6 +263,14 @@ export function PaidPanel(props: PaidPanelProps) {
       )}
     </>
   );
+
+  // The host called it off: the banner says so, and only the money is still true. What the
+  // person's spot said before (going, held, waitlisted) is over.
+  if (props.eventStatus === 'cancelled_by_host') {
+    return mine.refundPendingCents > 0 || mine.refundedCents > 0 ? (
+      <div className="flex flex-col gap-1">{refundLines}</div>
+    ) : null;
+  }
 
   if (mine.status === 'going') {
     // 3-D Secure still to finish (4.2).
@@ -336,6 +345,11 @@ export function PaidPanel(props: PaidPanelProps) {
                   )
                 : t('pay.state_committed')}
         </p>
+        {goNoGo && (
+          <p className="text-sm text-text-muted">
+            {t('pay.happensIf', { min: goNoGo.min, when: shortDateTime(goNoGo.when) })}
+          </p>
+        )}
         {refundLines}
         {props.joinable || props.eventStatus === 'confirmed' ? <CancelSpot props={props} /> : null}
       </div>

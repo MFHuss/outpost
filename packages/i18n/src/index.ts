@@ -28,11 +28,20 @@ type StripPlural<K extends string> = K extends `${infer B}_${'zero' | 'one' | 'o
 
 export type MessageKey = StripPlural<Leaves<typeof en>>;
 
+/**
+ * A time in English ends in "p.m." or "a.m.", so a sentence that ends on a time and adds its
+ * own full stop would end "6:30 p.m..". One full stop is enough: drop the sentence's own.
+ * Applied to every message, so no string has to know what will be put in it.
+ */
+export function oneFullStop(text: string): string {
+  return text.replace(/\b([ap]\.m\.)\.(?!\.)/gi, '$1');
+}
+
 export function t(key: MessageKey, options?: TOptions): string {
-  return instance.t(key, options) as string;
+  return oneFullStop(instance.t(key, options) as string);
 }
 
 /** For codes that come from the API or validation (e.g. `errors.username.taken`). */
 export function tDynamic(key: string, fallback: MessageKey = 'errors.generic'): string {
-  return instance.exists(key) ? (instance.t(key) as string) : t(fallback);
+  return instance.exists(key) ? oneFullStop(instance.t(key) as string) : t(fallback);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chosenCard, commitView, joinAmountCents, stillFull } from './paid-state';
+import { chosenCard, commitView, goNoGoNote, joinAmountCents, stillFull } from './paid-state';
 
 const price = { allInCents: 1500 };
 const open = { taken: 3, max: 8 };
@@ -56,5 +56,15 @@ describe('stillFull', () => {
     expect(stillFull({ taken: 7, max: 8 })).toBe(false);
     // Nothing came back: the first read was full, so nothing says a spot opened.
     expect(stillFull(undefined)).toBe(true);
+  });
+});
+
+describe('goNoGoNote', () => {
+  const when = '2026-12-15T01:30:00Z';
+  it('keeps the decision time while the event is open, and only then', () => {
+    expect(goNoGoNote('open', { goNoGoAt: when }, 4)).toEqual({ min: 4, when });
+    expect(goNoGoNote('confirmed', { goNoGoAt: when }, 4)).toBeNull();
+    expect(goNoGoNote('cancelled_by_host', { goNoGoAt: when }, 4)).toBeNull();
+    expect(goNoGoNote('open', { goNoGoAt: null }, 4)).toBeNull();
   });
 });

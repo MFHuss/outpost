@@ -227,6 +227,23 @@ describe('M4 social and safety (e2e)', () => {
     expect(detail.body.attendanceVisibility).toBe('quiet');
   });
 
+  it('the first reads of the settings row, made together, all succeed', async () => {
+    // The first load of /you/settings asks from two places at once; each used to try to create
+    // the same row, and the loser got a 500 (unique violation on user_settings_pkey).
+    for (let round = 0; round < 3; round++) {
+      const fresh = await person('Fresh');
+      const reads = await Promise.all(
+        Array.from({ length: 8 }, (_, i) =>
+          request(server())
+            .get(i % 2 === 0 ? '/v1/me/privacy' : '/v1/me/settings')
+            .set(fresh.auth),
+        ),
+      );
+      expect(reads.map((r) => r.status)).toEqual(Array(8).fill(200));
+      expect(reads[0]?.body).toMatchObject({ defaultAttendanceVisibility: 'friends' });
+    }
+  });
+
   it('blocking ends the friendship and hides each from the other', async () => {
     const a = await person('Ana');
     const b = await person('Ben');
