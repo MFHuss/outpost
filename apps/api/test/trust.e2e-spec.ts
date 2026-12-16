@@ -365,7 +365,7 @@ describe('Trust fixes (e2e)', () => {
       .expect(200);
     const entry = await prisma.auditLogEntry.findFirstOrThrow({
       where: { action: 'admin.user_lookup', actorId: mod.id },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { at: 'desc' },
     });
     expect(JSON.stringify(entry.metadata)).not.toContain(found.email);
     expect(entry.metadata).toMatchObject({ kind: 'email', matched: [found.id] });
