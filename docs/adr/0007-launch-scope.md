@@ -5,7 +5,7 @@
 
 ## Context
 
-v1 considered launching in Toronto or Calgary, with accounts from age 13 and parental consent. Minors meeting strangers carries large safety and liability risk, adds App Store age-rating and consent work, and worries investors. Fahad wants to start adults-only and bring under-18 users in gradually.
+v1 considered launching in Toronto or Calgary, with accounts from age 13 and parental consent. Minors meeting strangers carries large safety and liability risk, adds App Store age-rating and consent work. Fahad wants to start adults-only and bring under-18 users in gradually.
 
 ## Decision
 

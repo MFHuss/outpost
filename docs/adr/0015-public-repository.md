@@ -25,7 +25,7 @@ Outpost is built in the open. Readers trust code and commit history they can rea
 - Two repositories must be kept in step by hand. The private one links into the public docs; never the reverse.
 - Anyone can read the payment and moderation logic. Security must not depend on the code being hidden.
 - Security issues need a private reporting route (a `SECURITY.md` with a contact address).
-- A future investor or partner may ask for the repository to go private. That stays possible at any time.
+- A future partner may ask for the repository to go private. That stays possible at any time.
 
 ## Alternatives considered
 
