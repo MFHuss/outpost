@@ -29,7 +29,7 @@
 | Observability | **OpenTelemetry** → **CloudWatch** (logs, metrics, traces via the AWS Distro for OpenTelemetry) + **Sentry** (errors, web and mobile) | — |
 | Product analytics and flags | **PostHog** (events, funnels, feature flags) | — |
 | Edge and security | **Route 53**, **ACM**, **AWS WAF** on the ALB, **GuardDuty**, **CloudTrail** | [0001](../adr/0001-aws-and-terraform.md) |
-| Testing | **Vitest** (unit), **Supertest** (API end to end against Postgres), **k6** (load); **Playwright** (web E2E) and **Maestro** (mobile E2E) are not set up yet | — |
+| Testing | **Vitest** (unit), **Supertest** (API end to end against Postgres), **k6** (load); **Playwright** (web E2E, run in CI as `web-e2e`); **Maestro** (mobile E2E) is not set up yet | — |
 
 ## System diagram
 

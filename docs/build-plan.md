@@ -1,6 +1,6 @@
 # Build plan
 
-*Last updated 2026-12-16. Status: **M0 to M4 and the M5 safety set written and running locally and in CI, the mobile app included; payments run only against a fake provider and stripe-mock; nothing deployed yet** (see [Progress](#progress)).*
+*Last updated 2026-12-16. Status: **M0 to M4 and the M5 safety set written and running locally and in CI; the mobile app is type-checked, linted, unit-tested and bundled but has never run on a phone or simulator; payments run only against a fake provider and stripe-mock; nothing deployed yet** (see [Progress](#progress)).*
 
 ## Before or alongside M0 (accounts that take time)
 
@@ -8,14 +8,14 @@
 - [ ] AWS Organization: `outpost-dev`, `outpost-staging`, `outpost-prod`; apply for AWS Activate credits (the self-serve tier is about US$1,000)
 - [ ] Apple Developer ($99/yr) and Google Play ($25); a company account needs a D-U-N-S number
 - [ ] Domain, plus a quick trademark search before the name is used publicly
-- [ ] **Public GitHub repo** ([ADR 0015](adr/0015-public-repository.md)): `.gitignore` keeps `private/` out (checked with `git check-ignore` on 2026-09-30); `LICENSE` (all rights reserved) and `SECURITY.md` written. The repository exists on GitHub (created 2026-12-06) and is public. CI runs a gitleaks secret scan on every change
+- [ ] **Public GitHub repo** ([ADR 0015](adr/0015-public-repository.md)): `.gitignore` keeps `private/` out (checked with `git check-ignore` on 2026-09-30); `LICENSE` (all rights reserved) and `SECURITY.md` written. The repository exists on GitHub (created 2026-12-06) and is public. CI runs a gitleaks secret scan on every change. Repository security settings: to be reviewed by the owner
 - [ ] Vercel **Pro** plan (Hobby does not allow commercial use)
 - [ ] Verify in the AWS console: SES, WAF and Rekognition in **ca-west-1** (Cognito and EventBridge Scheduler verified 2026-09-29)
 - [ ] Verify: Stripe Connect requirements in Canada and how long captured funds take to become available (needed before M3; hold windows verified 2026-09-29)
 
 ## Progress
 
-*As of 2026-12-16 (main at `b983c59`, after PR #123; the merged pull requests of 2026-12-16 are listed under M5 below). Open and not described as built here: #85, #99, #115 and #122.* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
+*As of 2026-12-16 (after PR #134; the merged pull requests of 2026-12-16 are listed under M5 below). Open and not described as built here: #85, #99, #115 and #122.* Everything below runs locally and in CI with no cloud accounts. Nothing is deployed.
 
 **CI verified on GitHub Actions, 2026-12-06** (PR `ci-green`): every job in `ci.yml` and `terraform.yml` is green. That is the first time CI has run. The M4 migration `social_media_safety` applies cleanly to Postgres 17 + PostGIS, it holds the CHECK constraints (`person_saves_not_self`, `blocks_not_self`, `friendships_ordered`) and the partial index `community_members_active_user_idx`, `prisma migrate diff` reports no drift, and all 11 tests in `social.e2e-spec.ts` pass. The M4 Terraform changes pass `fmt`, `validate` (bootstrap, dev, staging, prod), `terraform test` and tflint. The arm64 image build runs on `main` only and has passed there (checked on `2108e32`, PR #55, 2026-12-16). Still not run: `plan (envs/dev)` (needs the AWS account).
 
@@ -67,10 +67,10 @@
 - [x] Refunds per the refund policy (a refill from the waitlist gives the price back; the host cancelling refunds everything, the fee included), waitlist offers that hold the spot for 2 hours, nightly reconciliation against the provider's balance history ([ADR 0032](adr/0032-nightly-payments-reconciliation.md); `test/payments-refunds.e2e-spec.ts`)
 - [x] Connect onboarding and payouts, including the capped early payout ([ADR 0014](adr/0014-host-payout-timing.md), [ADR 0033](adr/0033-early-payout-implementation.md)): Express onboarding with `account.updated`, early and final transfers from the ledger, reversal when the host cancels, netting a debt against the next payout, `admin:trust-host` for founding hosts (`test/payments-payouts.e2e-spec.ts`)
 - [x] Web screens 4.2, 4.6 to 4.9, 5.4, 5.11, 9.4, 9.6, 11.3 ([ADR 0036](adr/0036-card-entry-on-the-web.md)): the event page's paid panel (commit sheet, 3-D Secure, fix your card, waitlist offer, cancel with the refund shown first, happening or not), the price section when creating, the money impact when a host cancels, saved cards and payouts in settings, and payment items in the inbox. Signed-out people see the all-in price and sign in, then land on the commit sheet (11.3). Not yet: Apple Pay and Google Pay, the optional "Get the app" step, and a click-through in a browser against Stripe test mode
-- [x] Web follow-ups (PR #48, merged 2026-12-12): event cards show the all-in price instead of "Free", `paid_out` counts as over on the event page (`apps/web/src/lib/event-status.ts`), `paymentMethodId` documented on `JoinEventDto`
-- [x] Rejoin pays the service fee once (PR #49, merged 2026-12-12; Fahad's rule of 2026-12-11, [payments.md](architecture/payments.md#leaving-and-rejoining)): `payments.service_fee_cents`, the kept fee refunded on a host cancel, `joinPriceCents` on `GET /v1/events/{id}/payment/me`; `test/payments-rejoin.e2e-spec.ts`
-- [x] Payout recovery (PR #51, merged 2026-12-12, [ADR 0048](adr/0048-transfer-outcome-unknown-and-sweeper.md), Proposed): `sending` and `reversing` transfer states for an answer that was lost, reversals capped at the open debt under the per-host lock, and an hourly sweeper (`apps/api/src/payments/transfer-sweeper.ts`); `test/payments-payouts.e2e-spec.ts`
-- [x] Paid screens follow-ups on web and mobile (PR #54, merged 2026-12-12): one shared wording in `@outpost/i18n` (`pay.*`), a confirmed event says the card is charged now, the waitlist button reads the event again first, a removed card is never picked
+- [x] Web follow-ups (PR #48, merged 2026-12-11 local time): event cards show the all-in price instead of "Free", `paid_out` counts as over on the event page (`apps/web/src/lib/event-status.ts`), `paymentMethodId` documented on `JoinEventDto`
+- [x] Rejoin pays the service fee once (PR #49, merged 2026-12-11 local time; the owner's rule of 2026-12-11, [payments.md](architecture/payments.md#leaving-and-rejoining)): `payments.service_fee_cents`, the kept fee refunded on a host cancel, `joinPriceCents` on `GET /v1/events/{id}/payment/me`; `test/payments-rejoin.e2e-spec.ts`
+- [x] Payout recovery (PR #51, merged 2026-12-11 local time, [ADR 0048](adr/0048-transfer-outcome-unknown-and-sweeper.md), Proposed): `sending` and `reversing` transfer states for an answer that was lost, reversals capped at the open debt under the per-host lock, and an hourly sweeper (`apps/api/src/payments/transfer-sweeper.ts`); `test/payments-payouts.e2e-spec.ts`
+- [x] Paid screens follow-ups on web and mobile (PR #54, merged 2026-12-11 local time): one shared wording in `@outpost/i18n` (`pay.*`), a confirmed event says the card is charged now, the waitlist button reads the event again first, a removed card is never picked
 - [x] Payment state follow-ups (PR #57, merged 2026-12-16): a 3-D Secure step never finished is timed out after 15 minutes and the spot released (`PaymentEngine.actionTimedOut`, `ACTION_TIMEOUT_MS`); a fix window after go/no-go; a hold that arrives for a failed payment; the cancel preview; and a second lookup a day later for a transfer dropped as not found (`Payouts.recheckUnseen`); tests in `test/payments-holds.e2e-spec.ts` and `test/payments-payouts.e2e-spec.ts`
 - [x] Click-through fixes (PR #58, merged 2026-12-16): a cancelled event page shows only the refund lines, "You won't be charged unless it happens" only while the event is open, a race on the first `GET /v1/me/privacy` fixed, closed events no longer offer spots, and copy fixes. A click-through against Stripe test mode is still open
 - [x] Alarms on the payments error lines (reconciliation mismatch and failure, refused payouts, reversals and refunds): PR #60
@@ -91,7 +91,7 @@
 - [x] Invites to events with a daily cap (4.10); going quietly per event and per category; after-event feedback and saving people you met (4.13, 7.2)
 - [x] Private identity interests with consent, encrypted per field (1.8, [ADR 0008](adr/0008-identity-tags-and-sensitive-data.md)); privacy settings (9.2)
 - [x] The M4 database migration and end-to-end tests run in CI (since 2026-12-06, see the note at the top of this section)
-- [x] Messaging integrations, phase 1 (PR #52, merged 2026-12-12, [ADR 0047](adr/0047-links-first-messaging-integrations.md), [spec](product/messaging-platform-integrations.md#phase-1-build-spec)): an after-event group chat link on events, shown only to people who attended once it ends; a link type registry (WhatsApp, Discord, Telegram, Signal) checking event and community chat links; Telegram share and "Share this week". Manual checks on real phones are still open (see the spec).
+- [x] Messaging integrations, phase 1 (PR #52, merged 2026-12-11 local time, [ADR 0047](adr/0047-links-first-messaging-integrations.md), [spec](product/messaging-platform-integrations.md#phase-1-build-spec)): an after-event group chat link on events, shown only to people who attended once it ends; a link type registry (WhatsApp, Discord, Telegram, Signal) checking event and community chat links; Telegram share and "Share this week". Manual checks on real phones are still open (see the spec).
 
 **M5 Beta hardening (safety set)**
 - [x] Reports (10.1) with priority for hate and safety, admin console (11.6) with moderation actions, audited user lookup, tag requests; roles granted from the command line ([ADR 0019](adr/0019-reports-moderation-and-account-deletion.md))
@@ -99,15 +99,15 @@
 - [x] Security review, 2026-12 ([review-2026-12.md](security/review-2026-12.md)); its tickets are tracked there
 - [x] SOC 2 readiness: controls, policies and evidence collection ([compliance/](compliance/README.md), ADRs 0040 to 0044)
 - [x] Mobile security review, 2026-12 (PR #40, [mobile-review-2026-12.md](security/mobile-review-2026-12.md)): no Critical or High findings; MOB-1 (query cache cleared on every session end) and MOB-4 (chat link scheme check) fixed; nothing run on a device
-- [x] API logging and readiness (PR #42, merged 2026-12-12; SOC-APP-08, 09, 12, 15): security events with a stable `event` field and explicit request log levels, personal data kept out of logs ([logging-events.md](compliance/logging-events.md)), `GET /health/ready` for the load balancer, and a route inventory test (`apps/api/src/route-inventory.spec.ts`)
-- [x] Mobile session end and lock screen (PRs #44 and #45, merged 2026-12-12; SOC-APP-21 and 24): a suspended screen with sign-out, push unregistered on every session end, generic push text for events with a sensitive tag, and screen-capture blocking (Android) and an app-switcher blur (iOS) on the private interests card
+- [x] API logging and readiness (PR #42, merged 2026-12-11 local time; SOC-APP-08, 09, 12, 15): security events with a stable `event` field and explicit request log levels, personal data kept out of logs ([logging-events.md](compliance/logging-events.md)), `GET /health/ready` for the load balancer, and a route inventory test (`apps/api/src/route-inventory.spec.ts`)
+- [x] Mobile session end and lock screen (PRs #44 and #45, merged 2026-12-11 local time; SOC-APP-21 and 24): a suspended screen with sign-out, push unregistered on every session end, generic push text for events with a sensitive tag, and screen-capture blocking (Android) and an app-switcher blur (iOS) on the private interests card
 - [x] Merged pull requests of 2026-12-16 (all code runs locally and in CI only: nothing is deployed, payments ran only against the fake provider and stripe-mock, the mobile app has not run on a device, no Terraform was applied). One line each, taken from the merged PR's title; add a new PR as one more line in its group. Detail is in each PR and in the linked docs.
   - **Security and compliance**
     - #59 SOC-APP-10, 11, 14 (verify-full part only), 25 and a shallow liveness check ([ADR 0055](adr/0055-shallow-liveness-check-for-the-load-balancer.md), Accepted)
     - #62 and #77 staff session limits and the review follow-ups ([ADR 0054](adr/0054-staff-session-limits-and-recent-sign-in.md), Proposed)
     - #70 draft legal pages and links (SOC-APP-19; no legal text was written)
     - #67 and #74 mobile release-build guard rails and sign-in parity with the web (SOC-APP-22 and 23)
-    - #87 and #113 personal data export: API, worker, storage, email, Terraform, and the "Your data" screens on web and mobile ([ADR 0051](adr/0051-data-export.md), Proposed)
+    - #87 and #113 personal data export: API, worker, storage, email, Terraform, and the "Your data" screens on web and mobile ([ADR 0051](adr/0051-data-export.md), Proposed); the export stays off until `DATA_EXPORT_RETENTION_HOURS` and `EXPORTS_BUCKET` are set
     - #101 visitor address behind the web server, a signed header for API limits and logs ([ADR 0058](adr/0058-visitor-address-behind-the-web-server.md), Proposed)
     - #103 bidirectional control characters stripped from free text
   - **Events, social and trust**
@@ -118,6 +118,7 @@
     - #76, #96, #100, #111 venue booking requests by email with a manual connector: API and worker, web, and the review follow-ups ([ADR 0049](adr/0049-venue-booking-requests.md), Proposed)
     - #95, #114, #117, #129 event recaps: API, worker, web and staff console, and fixes ([ADR 0050](adr/0050-event-recap-photos.md), Proposed)
   - **Payments** (fake provider only)
+    - #65 money lines on the event page after a host cancel, a banner for an event that is not happening
     - #73, #78, #82, #86, #88, #93, #106, #108, #118, #123 recovery, settlement, refunds, waitlist, refills and cancel fixes from the bug hunts and reviews
   - **Mobile and web**
     - #79, #92, #125 mobile fixes and accessibility
@@ -128,6 +129,10 @@
     - #71, #83, #98, #116 infra and config fixes, none applied
     - #60 CloudWatch alarms for payment failures
     - #84, #102 test stability fixes
+  - **Sixth bug hunt and later** (one line each; add new ones here)
+    - #131 mobile: a failed refetch no longer replaces the community and payment-methods pages, a 20 s deadline on every API request, "Show more" and venue search failures shown instead of an empty list, onboarding Skip disabled while saving
+    - #132 API: deleting an account hands a community to its longest-standing active host instead of archiving it (archived only when no host is left), a paid event's reminder waits for its go/no-go, the waitlist row under the account's email is deleted with the account, inbox wording, and two infra README corrections (`COGNITO_DOMAIN`, the OTLP sidecar port)
+    - #134 moderation: two staff removals of events that share a photo run one after the other (a per-photo advisory lock), which fixes a deadlock seen in CI
   - **Docs**
     - #64, #105, #124 payments write-up and docs matched to the code
 - [ ] Verification (9.5) and the venue dashboard (11.5). Venue booking requests and recaps (4.14) have their API, worker and web screens on main (ADRs 0049 and 0050, Proposed); the mobile recap screens (#115) are not merged.

@@ -6,7 +6,7 @@ Outpost is an app for creating and finding events, with **direct vendor integrat
 
 The launch market is **Calgary, Alberta**. It will ship on **web, iOS and Android**.
 
-> **Status (2026-12-16): M0 to M4 and the M5 safety set run locally and in CI; nothing is deployed.** People can sign up, create free or paid events (one-off or repeating), find them in Explore, join, put a hold on a card that is charged only if the event happens, save the people they met, follow communities, and report problems to moderators, on the web and in the Expo app. Payments have run only against an in-memory fake provider and stripe-mock, never live Stripe. Nothing runs on AWS yet because the accounts don't exist, and the mobile app has not been run on a phone. See [docs/build-plan.md](docs/build-plan.md#progress).
+> **Status (2026-12-16): M0 to M4 and the M5 safety set run locally and in CI; nothing is deployed.** People can sign up, create free or paid events (one-off or repeating), find them in Explore, join, put a hold on a card that is charged only if the event happens, save the people they met, and follow communities, on the web and in the Expo app. Reporting problems to moderators is built on the web only. Payments have run only against an in-memory fake provider and stripe-mock, never live Stripe. Nothing runs on AWS yet because the accounts don't exist, and the mobile app has not been run on a phone. See [docs/build-plan.md](docs/build-plan.md#progress).
 
 ## Documentation map
 
