@@ -492,48 +492,44 @@ describe('M4 social and safety (e2e)', () => {
       [harasser.id]: 'cancelled',
       [other.id]: 'going',
     });
-    const row = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
-    expect(row.committedCount).toBe(before - 2);
-  });
+    const counted = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
+    expect(counted.committedCount).toBe(before - 2);
 
-  it("a block ends a place on the other's paid waitlist, and an open offer passes on (E012)", async () => {
-    const host = await person('Hana');
-    const gus = await person('Gus');
-    const wen = await person('Wen');
-    const e = await event(host.auth, { maxSpots: 1 });
-    // A paid event with its one spot offered to Gus, and Wen next in line.
-    await prisma.event.update({ where: { id: e.id }, data: { priceCents: 2500 } });
+    // E012, with the same people (this file is near the sign-in limit): a block
+    // ends a place on the other's paid waitlist, and an open offer passes on.
+    await request(server()).delete(`/v1/people/${host.username}/block`).set(guest.auth).expect(200);
+    const paid = await event(host.auth, { maxSpots: 1 });
+    // A paid event with its one spot offered to Olu, and Gus next in line.
+    await prisma.event.update({ where: { id: paid.id }, data: { priceCents: 2500 } });
     await prisma.participation.create({
       data: {
-        eventId: e.id,
-        userId: gus.id,
+        eventId: paid.id,
+        userId: other.id,
         status: 'waitlisted',
         waitlistPosition: 1,
         offerExpiresAt: new Date(Date.now() + 60 * 60_000),
       },
     });
     await prisma.participation.create({
-      data: { eventId: e.id, userId: wen.id, status: 'waitlisted', waitlistPosition: 2 },
+      data: { eventId: paid.id, userId: guest.id, status: 'waitlisted', waitlistPosition: 2 },
     });
+    await request(server()).post(`/v1/people/${other.username}/block`).set(host.auth).expect(200);
+    const waiting = await prisma.participation.findMany({ where: { eventId: paid.id } });
+    const byUser = Object.fromEntries(waiting.map((r) => [r.userId, r]));
+    expect(byUser[other.id]).toMatchObject({ status: 'cancelled', offerExpiresAt: null });
+    expect(byUser[guest.id]).toMatchObject({ status: 'waitlisted' });
+    expect(byUser[guest.id]!.offerExpiresAt).not.toBeNull();
+    // Olu is told nothing, as when he leaves the list himself.
+    expect((await inbox(other.auth)).filter((n) => n.kind.startsWith('waitlist'))).toEqual([]);
 
-    await request(server()).post(`/v1/people/${gus.username}/block`).set(host.auth).expect(200);
-    const rows = await prisma.participation.findMany({ where: { eventId: e.id } });
-    const byUser = Object.fromEntries(rows.map((r) => [r.userId, r]));
-    expect(byUser[gus.id]).toMatchObject({ status: 'cancelled', offerExpiresAt: null });
-    expect(byUser[wen.id]).toMatchObject({ status: 'waitlisted' });
-    expect(byUser[wen.id]!.offerExpiresAt).not.toBeNull();
-    // Gus is told nothing, as when he leaves the list himself.
-    expect((await inbox(gus.auth)).filter((n) => n.kind.startsWith('waitlist'))).toEqual([]);
-
-    // The review's race, on a second paid event (the same people, to keep this
-    // file under the sign-in limit): Wen takes the offer after the block picked
-    // his place and before it ends it. The paid spot stays.
+    // The review's race, on another paid event: Gus takes the offer after the
+    // block picked his place and before it ends it. The paid spot stays.
     const e2 = await event(host.auth, { maxSpots: 1 });
     await prisma.event.update({ where: { id: e2.id }, data: { priceCents: 2500 } });
     const row = await prisma.participation.create({
       data: {
         eventId: e2.id,
-        userId: wen.id,
+        userId: guest.id,
         status: 'waitlisted',
         waitlistPosition: 1,
         offerExpiresAt: new Date(Date.now() + 60 * 60_000),
@@ -542,6 +538,7 @@ describe('M4 social and safety (e2e)', () => {
     const participation = app.get(ParticipationService);
     const leave = participation.leave.bind(participation);
     const spy = vi.spyOn(participation, 'leave').mockImplementation(async (...args) => {
+      if (args[1] !== e2.id) return leave(...args);
       await prisma.participation.update({
         where: { id: row.id },
         data: {
@@ -555,12 +552,12 @@ describe('M4 social and safety (e2e)', () => {
     });
     let calls = 0;
     try {
-      await request(server()).post(`/v1/people/${wen.username}/block`).set(host.auth).expect(200);
+      await request(server()).post(`/v1/people/${guest.username}/block`).set(host.auth).expect(200);
       calls = spy.mock.calls.length;
     } finally {
       spy.mockRestore();
     }
-    // His place on the first event, and this one.
+    // His place on the other paid event, and this one.
     expect(calls).toBe(2);
     expect(await prisma.participation.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
       status: 'going',
@@ -648,13 +645,17 @@ describe('M4 social and safety (e2e)', () => {
       .send({ guestsCanInvite: false })
       .expect(200);
     await request(server()).get(`/v1/events/${e.id}/invitable`).set(maya.auth).expect(403);
+
+    // E022, with the same people (this file is near the sign-in limit): an invite
+    // a block dismissed can be sent again once the two are friends again.
+    await dismissedInviteSentAgain(host, maya, jo);
   });
 
-  it('an invite a block dismissed can be sent again once the two are friends again (E022)', async () => {
-    const host = await person('Host');
-    const ana = await person('Ana');
-    const ben = await person('Ben');
-    await befriend(ana, ben);
+  async function dismissedInviteSentAgain(
+    host: { auth: Auth },
+    ana: { auth: Auth; username: string; id: string },
+    ben: { auth: Auth; username: string; id: string },
+  ) {
     const e = await event(host.auth);
     await request(server())
       .post(`/v1/events/${e.id}/participation`)
@@ -694,8 +695,7 @@ describe('M4 social and safety (e2e)', () => {
     // Sent once is enough: asking again skips it.
     expect((await invite()).body).toMatchObject({ sent: 0, skipped: 1 });
 
-    // With F004: on a second event (the same people, to keep this file under the
-    // sign-in limit) Ben goes quietly, Ana invites him (counted, no notice), and a
+    // With F004: on a second event Ben goes quietly, Ana invites him (counted, no notice), and a
     // block dismisses it. Invited again later: counted, shown as invited, no notice.
     const e2 = await event(host.auth);
     for (const p of [ana, ben]) {
@@ -732,7 +732,7 @@ describe('M4 social and safety (e2e)', () => {
     expect(list2.body).toEqual([expect.objectContaining({ state: 'invited' })]);
     // Already on the list: no notice.
     expect(await invited()).toBe(quietBefore);
-  });
+  }
 
   it('runs a community: follow, request, private follow, announcements, events to members', async () => {
     const owner = await person('Owner');
