@@ -317,6 +317,8 @@ export default async function EventPage({ params, searchParams }: Props) {
           ) : event.price ? (
             paid === 'unavailable' ? (
               <FormError message={t('errors.generic')} />
+            ) : paid === 'suspended' ? (
+              <p className="text-sm text-text-muted">{t('suspended.body')}</p>
             ) : paid ? (
               <PaidPanel
                 eventId={event.id}
