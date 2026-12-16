@@ -1,10 +1,11 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { t, type MessageKey } from '@outpost/i18n';
 import { currentMe, serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { safeNextPath } from '@/lib/session';
-import { isStaff } from '@/lib/staff-session';
+import { staffConsoleIsOpen } from '@/lib/staff-guard';
+import { isStaff, signInAgainPath } from '@/lib/staff-session';
 import { TagDecision } from './tag-decision';
 import { ReportActions } from './report-actions';
 import { UserLookup } from './user-lookup';
@@ -33,6 +34,8 @@ export default async function AdminPage({
   if (!me || !isStaff(me.roles)) notFound();
 
   const requested = (await searchParams).tab;
+  // The proxy locks by path; ask again here so no console data is read while locked.
+  if (!(await staffConsoleIsOpen())) redirect(signInAgainPath(requested));
   const tab: Tab = TABS.some((x) => x.id === requested) ? (requested as Tab) : 'reports';
 
   return (
