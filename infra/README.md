@@ -166,7 +166,7 @@ An environment variable overrides a repository variable with the same name, so `
 | `API_URL` | the environment's `api_url` output (server side only) |
 | `APP_URL` | the web app's public origin |
 | `AUTH_MODE` | `cognito` |
-| `COGNITO_DOMAIN` | the `cognito_hosted_domain` output (null without `cognito_domain_prefix`, and the web app then refuses to start) |
+| `COGNITO_DOMAIN` | `https://` followed by the `cognito_hosted_domain` output, e.g. `https://outpost-dev.auth.ca-central-1.amazoncognito.com`. The output is a bare host, and the web app checks this value as a full URL and refuses to start without the scheme. The output is null without `cognito_domain_prefix`, and the web app then refuses to start too. |
 | `COGNITO_CLIENT_ID` | the `cognito_web_client_id` output |
 | `COGNITO_USER_POOL_ID` | the `cognito_user_pool_id` output (the web app refuses `AUTH_MODE=cognito` without it, so every request fails) |
 | `VISITOR_ADDRESS_SECRET` | optional, sensitive: the value in the API's `outpost/<env>/app/visitor-address-secret` secret (step 7 and [ADR 0058](../docs/adr/0058-visitor-address-behind-the-web-server.md)); one per Vercel variable set (Production, Preview) |

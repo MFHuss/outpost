@@ -15,7 +15,16 @@ import type { CommunityMember, Prisma, User } from '../generated/prisma/client.j
 import { MediaService, MediaUrls } from '../media/media.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+
+/**
+ * The community row's lock, taken before a membership's role or status changes
+ * (leave, setRole, remove), as account deletion takes it before it picks a host
+ * to become owner (G006). None of these paths holds an event lock first.
+ */
+async function lockCommunity(tx: Tx, id: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM communities WHERE id = ${id}::uuid FOR UPDATE`;
+}
 import { SocialGraph } from '../social/graph.js';
 import { personSelect, toPerson } from '../social/person.js';
 import { TaxonomyService, toTagDto } from '../taxonomy/taxonomy.js';
@@ -543,15 +552,22 @@ export class CommunitiesService {
   async leave(user: User, slug: string): Promise<CommunityViewerDto> {
     const c = await this.prisma.community.findUnique({ where: { slug } });
     if (!c) throw new NotFoundException({ code: 'community_not_found' });
-    const m = await this.membership(c.id, user.id);
-    if (m?.role === 'owner') {
-      const owners = await this.prisma.communityMember.count({
-        where: { communityId: c.id, role: 'owner', status: 'active' },
+    // Under the community row's lock, as account deletion takes it before it picks
+    // a host to become owner: a host leaving at that moment waits, or is gone first.
+    await this.prisma.$transaction(async (tx) => {
+      await lockCommunity(tx, c.id);
+      const m = await tx.communityMember.findUnique({
+        where: { communityId_userId: { communityId: c.id, userId: user.id } },
       });
-      if (owners <= 1) throw new ConflictException({ code: 'last_owner' });
-    }
-    await this.prisma.communityMember.deleteMany({
-      where: { communityId: c.id, userId: user.id, status: { in: ['active', 'pending'] } },
+      if (m?.role === 'owner') {
+        const owners = await tx.communityMember.count({
+          where: { communityId: c.id, role: 'owner', status: 'active' },
+        });
+        if (owners <= 1) throw new ConflictException({ code: 'last_owner' });
+      }
+      await tx.communityMember.deleteMany({
+        where: { communityId: c.id, userId: user.id, status: { in: ['active', 'pending'] } },
+      });
     });
     return { role: 'none', privateFollow: false };
   }
@@ -644,9 +660,14 @@ export class CommunitiesService {
     const m = await this.memberByUsername(community.id, username, user);
     if (m.role === 'owner' || m.status !== 'active')
       throw new ConflictException({ code: 'cannot_change_role' });
-    await this.prisma.communityMember.update({
-      where: { communityId_userId: { communityId: community.id, userId: m.userId } },
-      data: { role },
+    await this.prisma.$transaction(async (tx) => {
+      // Locked as account deletion locks it; a host made owner meanwhile stays one.
+      await lockCommunity(tx, community.id);
+      const { count } = await tx.communityMember.updateMany({
+        where: { communityId: community.id, userId: m.userId, role: { not: 'owner' } },
+        data: { role },
+      });
+      if (!count) throw new ConflictException({ code: 'cannot_change_role' });
     });
     return this.members(slug, user);
   }
@@ -657,9 +678,14 @@ export class CommunitiesService {
     if (m.role === 'owner' || (m.role === 'host' && member.role !== 'owner')) {
       throw new ForbiddenException({ code: 'cannot_remove' });
     }
-    await this.prisma.communityMember.update({
-      where: { communityId_userId: { communityId: community.id, userId: m.userId } },
-      data: { status: 'removed', role: 'member' },
+    await this.prisma.$transaction(async (tx) => {
+      // Locked as account deletion locks it; a host made owner meanwhile can't be removed.
+      await lockCommunity(tx, community.id);
+      const { count } = await tx.communityMember.updateMany({
+        where: { communityId: community.id, userId: m.userId, role: { not: 'owner' } },
+        data: { status: 'removed', role: 'member' },
+      });
+      if (!count) throw new ForbiddenException({ code: 'cannot_remove' });
     });
     return this.members(slug, user);
   }

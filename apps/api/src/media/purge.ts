@@ -149,6 +149,23 @@ export class MediaPurgeQueue {
    * the same way, or, if this goes first, finds it gone (`assertAttachable`).
    * Locked in id order, so two takedowns never wait on each other in a circle.
    */
+  /**
+   * Taken by a staff removal before it locks anything else: one transaction
+   * lock per photo it is about to take down, in id order. Two removals whose
+   * content shares a photo then go one after the other. Without it each holds
+   * its own event or community and waits for the photo, and the photo's row
+   * going clears the cover on both, so each needs what the other holds. Only
+   * staff removals take these locks, and before any row lock, so they join no
+   * cycle with another path. A cover that changes between the read and the
+   * lock is still caught by the removal's one retry on a deadlock.
+   */
+  async reserveTakeDown(tx: Tx, mediaIds: Iterable<string | null | undefined>): Promise<void> {
+    const ids = [...new Set([...mediaIds].filter((id): id is string => !!id))].sort();
+    for (const id of ids) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('media-takedown:' || ${id}, 0))`;
+    }
+  }
+
   async takeDown(tx: Tx, mediaIds: Iterable<string | null | undefined>): Promise<number> {
     const ids = [...new Set([...mediaIds].filter((id): id is string => !!id))].sort();
     for (const id of ids) {

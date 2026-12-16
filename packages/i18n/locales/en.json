@@ -196,6 +196,7 @@
   },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
+    "timeout": "Outpost didn't answer in time. If you were saving something, it may have gone through, so check before you try again.",
     "form": {
       "checkFields": "Some details need a fix before this can be saved. Each one says what to change."
     },
@@ -678,7 +679,7 @@
     "viewQueue": "Open the reports queue",
     "savedYou": {
       "subject": "{{name}} saved you on Outpost",
-      "body": "{{name}} saved you after meeting you. Save them back and you'll see each other's plans."
+      "body": "{{name}} saved you on Outpost. Save them back and you'll see each other's plans."
     },
     "newFriend": {
       "subject": "You and {{name}} are now friends",
@@ -845,6 +846,8 @@
     "all": "Everything",
     "results_one": "{{count}} event",
     "results_other": "{{count}} events",
+    "resultsShowing_one": "Showing the first {{count}} event",
+    "resultsShowing_other": "Showing the first {{count}} events",
     "allEvents": "All events",
     "empty": "Nothing matches those filters yet.",
     "emptyCity": "Here's everything on. It's early days, and more gets added every week.",
@@ -896,6 +899,7 @@
     "venuePlaceholder": "Search for a park, cafe or community hall",
     "venueHelp": "Events with people you don't know yet meet somewhere public.",
     "venueEmpty": "No places match. Try the name of the park or building.",
+    "venueSearchFailed": "Couldn't search places just now. Check your connection and try again.",
     "privateToggle": "Hold it at a private address, like my home",
     "privateHelp": "People see only the neighbourhood. The street address goes to you and the people who are in, and is deleted if the event is cancelled.",
     "privateAddress": "Street address",
@@ -1023,7 +1027,7 @@
     "paymentNotHappening": "{{title}} isn't happening. Nobody was charged.",
     "paymentHostShortfall": "A card couldn't be charged for {{title}}, so that spot isn't part of your payout.",
     "paymentRefunded": "Your refund for {{title}} is on its way.",
-    "waitlistOffer": "A spot opened at {{title}}. It's yours for 2 hours.",
+    "waitlistOffer": "A spot opened at {{title}}. Take it from the event page before the offer runs out.",
     "waitlistOfferExpired": "Your offer of a spot at {{title}} ran out.",
     "recapPhotos": "New photos from {{title}}. If you're in one and don't want to be, you can ask for it to come down.",
     "recapRemovedHost": "The host of {{title}} removed a photo you added.",
@@ -1154,6 +1158,7 @@
   },
   "common": {
     "retry": "Try again",
+    "moreFailed": "Couldn't load more.",
     "back": "Back",
     "loading": "Loading",
     "offline": "You're offline. We'll try again when you're back.",
@@ -1753,7 +1758,7 @@
     "commitPaid": "Count me in for {{amount}}",
     "joinWaitlist": "Join the waitlist",
     "onWaitlist": "You're on the waitlist",
-    "onWaitlistBody": "You're number {{position}}. If a spot opens, we offer it to you and hold it for 2 hours.",
+    "onWaitlistBody": "You're number {{position}}. If a spot opens, we offer it to you, and this page shows how long it's held for you.",
     "leaveWaitlist": "Leave the waitlist",
     "offerTitle": "A spot opened. It's yours until {{time}}.",
     "offerChargeNow": "This event is happening, so your card is charged {{amount}} when you take it.",
