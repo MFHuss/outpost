@@ -9,7 +9,7 @@ import { PinoLogger } from 'nestjs-pino';
 import type { PaymentState, User } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
-import { PaymentEngine } from './engine.js';
+import { isOver, PaymentEngine } from './engine.js';
 import { keptServiceFees, Refunds } from './refunds.js';
 import { holdWindowOpen } from './timeline.js';
 import { Waitlist } from './waitlist.js';
@@ -194,6 +194,7 @@ export class PaidCommit {
         if (part.status === 'cancelled' && part.paymentState === 'released') return true;
         if (
           part.status !== 'going' ||
+          isOver(p.event) ||
           !['hold_pending', 'hold_failed'].includes(part.paymentState ?? '')
         ) {
           return false;
@@ -239,7 +240,8 @@ export class PaidCommit {
         where: { eventId_userId: { eventId, userId: user.id } },
         include: { event: true },
       });
-      if (!part || part.status !== 'going' || !part.paymentState) {
+      // Over: a spot still `going` then is settled after the event, not fixed.
+      if (!part || part.status !== 'going' || !part.paymentState || isOver(part.event)) {
         throw new NotFoundException({ code: 'not_participating' });
       }
       if (part.paymentState !== 'hold_failed') {

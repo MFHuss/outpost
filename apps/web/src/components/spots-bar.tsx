@@ -71,7 +71,15 @@ export function SpotsBar({
           : t('event.needed', { count: needed });
 
   return (
-    <Meter value={taken} minValue={0} maxValue={max} className="flex w-full flex-col gap-2">
+    <Meter
+      value={taken}
+      minValue={0}
+      maxValue={max}
+      // A meter's children aren't read out, and its default value text is a
+      // percentage. Say what the status line says instead.
+      valueLabel={status || t('event.spots', { count: taken, max })}
+      className="flex w-full flex-col gap-2"
+    >
       {({ percentage }) => (
         <>
           <div className="flex items-baseline justify-between gap-3 text-sm">

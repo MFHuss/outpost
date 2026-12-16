@@ -299,7 +299,8 @@ describe('M3 payments: recovery (e2e)', () => {
     });
   });
 
-  // B104: completion turns everyone `going` into `attended`.
+  // B104. Completion marks only captured people `attended` (OQ-21); a capture
+  // that lands after it marks them then.
   describe('a payment that lands after the event is over', () => {
     /** Confirmed with the captures queued; the worker has not run them yet. */
     async function queuedCaptures(name: string) {
@@ -329,7 +330,8 @@ describe('M3 payments: recovery (e2e)', () => {
       h.fake.takeEvents();
       await runJob('event_complete', event.id);
       const row = await part(event.id, a.id);
-      expect(row).toMatchObject({ status: 'attended', paymentState: 'capture_failed' });
+      // Never paid, so never counted as having gone (OQ-21).
+      expect(row).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
       expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
       expect((await eventOf(event.id)).committedCount).toBe(1);
     });
