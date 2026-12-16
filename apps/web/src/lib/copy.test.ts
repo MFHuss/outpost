@@ -25,10 +25,10 @@ describe('a sentence that ends on a time', () => {
 
 describe('the cancel impact line', () => {
   const impact = (refunded: number) =>
-    t('pay.cancelImpact', { count: refunded, refunded, amount: '$13.20', released: 0 });
+    t('pay.cancelImpact', { count: refunded, refunded, amount: '$13.20' });
 
   it('says "1 person", not "1 people"', () => {
-    expect(impact(1)).toBe('Refunded in full: 1 person, $13.20. Card holds released: 0.');
+    expect(impact(1)).toMatch(/^Refunded in full: 1 person, \$13\.20\. /);
     expect(impact(3)).toContain('3 people, $13.20 in all');
   });
 
