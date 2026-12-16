@@ -132,6 +132,8 @@ export interface CreateDraft {
   price: string;
   refundPolicy: RefundPolicy;
   goNoGoHours: string;
+  /** Set when the host started from one of their communities; null for their own event. */
+  communityId: string | null;
 }
 
 export const DURATIONS = [60, 90, 120, 180] as const;
@@ -151,6 +153,7 @@ export function emptyDraft(): CreateDraft {
     price: '',
     refundPolicy: DEFAULT_REFUND_POLICY,
     goNoGoHours: String(DEFAULT_GO_NO_GO_HOURS),
+    communityId: null,
   };
 }
 
@@ -186,6 +189,7 @@ export function toEventInput(
     locationReveal: 'public',
     tagIds: d.tagIds,
     repeat: 'none',
+    ...(d.communityId && { communityId: d.communityId }),
     ...(payments && {
       priceCents: priceUnreadable ? 0 : cents,
       refundPolicy: d.refundPolicy,

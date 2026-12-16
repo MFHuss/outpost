@@ -48,6 +48,21 @@ describe('create event', () => {
     }
   });
 
+  it('sends the community when the host started from one, and none otherwise', () => {
+    const base = {
+      ...emptyDraft(),
+      title: 'Saturday Nose Hill run',
+      venueId: VENUE,
+      day: { year: 2026, month: 10, day: 10 },
+      time: { hour: 9, minute: 0 },
+    };
+    const community = '7d1f5c1e-2b6a-4c3e-9a51-0f3b2d4e6a77';
+    const inCommunity = toEventInput({ ...base, communityId: community });
+    expect(inCommunity.ok && inCommunity.value.communityId).toBe(community);
+    const own = toEventInput(base);
+    expect(own.ok && 'communityId' in own.value).toBe(false);
+  });
+
   it('returns i18n keys for what is missing', () => {
     const result = toEventInput({ ...emptyDraft(), minSpots: '12', maxSpots: '4' });
     expect(result.ok).toBe(false);

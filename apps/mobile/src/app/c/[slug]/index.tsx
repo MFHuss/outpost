@@ -182,7 +182,12 @@ function Community({
           <Button
             tone="secondary"
             label={t('nav.create')}
-            onPress={() => router.navigate('/create')}
+            onPress={() =>
+              router.navigate({
+                pathname: '/create',
+                params: { community: c.id, communityName: c.name },
+              })
+            }
           />
         )}
       </View>

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { MapPin } from 'phosphor-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -60,6 +60,18 @@ export default function Create() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<'draft' | 'publish' | null>(null);
   const set = (change: Partial<CreateDraft>) => setDraft((d) => ({ ...d, ...change }));
+  // Bumped when the form resets, so parts that keep their own state (the place search
+  // text) start empty too.
+  const [formKey, setFormKey] = useState(0);
+  // "Create event" on a community the person hosts opens this tab with that community.
+  const params = useLocalSearchParams<{ community?: string; communityName?: string }>();
+  const [community, setCommunity] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => {
+    if (!params.community) return;
+    setCommunity({ id: params.community, name: params.communityName ?? '' });
+    setDraft((d) => ({ ...d, communityId: params.community ?? null }));
+    router.setParams({ community: undefined, communityName: undefined });
+  }, [params.community, params.communityName, router]);
   // The API decides whether the price section exists (as the web's create page does). The
   // draft is never saved while that is unknown, or a priced event could go out as free.
   const cfg = usePaymentsConfig();
@@ -106,6 +118,8 @@ export default function Create() {
       setDayValue(null);
       setTimeValue(null);
       setVenue(null);
+      setCommunity(null);
+      setFormKey((k) => k + 1);
       router.push({
         pathname: '/e/[slug]/manage',
         params: {
@@ -175,6 +189,28 @@ export default function Create() {
           maxLength={EVENT_DESCRIPTION_MAX}
           multiline
         />
+        {community && (
+          <View style={styles.group}>
+            <Text variant="smallStrong">{t('event.communityLabel')}</Text>
+            <View style={styles.wrap}>
+              <FilterChip
+                label={community.name}
+                selected={draft.communityId === community.id}
+                onPress={() => set({ communityId: community.id })}
+              />
+              <FilterChip
+                label={t('event.noCommunity')}
+                selected={draft.communityId === null}
+                onPress={() => set({ communityId: null })}
+              />
+            </View>
+            {errors.communityId ? (
+              <Text variant="small" tone="danger">
+                {errors.communityId}
+              </Text>
+            ) : null}
+          </View>
+        )}
         {(activityTags.length > 0 || inclusionTags.length > 0) && (
           <View style={styles.group}>
             <Text variant="smallStrong">{t('create.tagsLabel')}</Text>
@@ -261,6 +297,7 @@ export default function Create() {
           </View>
         </View>
         <VenueSearch
+          key={formKey}
           venue={venue}
           error={errors.venueId}
           onPick={(v) => {
