@@ -269,11 +269,26 @@ describe("the mobile app's sign-out page (E015)", () => {
     { 'sec-fetch-site': 'cross-site' },
     { 'sec-fetch-site': 'same-site' },
     {},
-  ])('changes nothing when another site sends someone there (%o)', async (headers) => {
-    const response = await open(headers);
-    expect(response.headers.get('location')).toBe(`${APP}/`);
-    expect(response.headers.getSetCookie()).toEqual([]);
+  ])(
+    'changes nothing when another site sends someone there, but offers a button (%o)',
+    async (headers) => {
+      const response = await open(headers);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('<form method="post" action="/auth/app-sign-out">');
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it("signs out from that button, and only from this site's page", async () => {
+    const { POST } = await import('./auth/app-sign-out/route');
+    const press = (origin: string) =>
+      POST(post('/auth/app-sign-out', { origin, cookie: '__Host-op_id=id; __Host-op_rt=rt' }));
+    expect((await press('https://evil.example')).status).toBe(403);
     expect(calls).toHaveLength(0);
+    const response = await press(APP);
+    expect(response.headers.get('location')).toContain(`${AUTH}/logout`);
+    expect(response.headers.getSetCookie().join('\n')).toMatch(/__Host-op_id=;[^\n]*Max-Age=0/i);
   });
 });
 
@@ -367,7 +382,8 @@ describe('a suspended account (E014)', () => {
     expect(html).toContain(t('suspended.title'));
     expect(html).toContain('href="/help/guidelines"');
     expect(html).toMatch(/<form action="\/auth\/sign-out" method="post">/);
-  });
+    // The first render loads the page and React's server renderer, slow on a busy runner.
+  }, 30_000);
 
   it('is never shown to an account that is not suspended, or to nobody', async () => {
     respond = () =>

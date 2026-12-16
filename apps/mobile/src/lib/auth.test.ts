@@ -132,6 +132,8 @@ describe('the managed login /logout page', () => {
       promptResult = { type: 'cancel' };
     });
 
+    // The flag on its own: clearSession() sets the website's with it, which opens a page first
+    // (the E015 block below).
     it('asks who is signing in (prompt=login) and does not open /logout first', async () => {
       owed = true;
       await signInCognito();

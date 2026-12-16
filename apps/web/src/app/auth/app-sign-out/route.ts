@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { logoutUrl, revokeRefreshToken } from '@/lib/cognito';
+import { t } from '@outpost/i18n';
 import { env } from '@/lib/env';
+import { rejectCrossOrigin } from '@/lib/route-guard';
 import { cookieNames, signedOutCookies } from '@/lib/session';
 
 /** Where the mobile app waits for its sign-out to come back (registered on the app client). */
@@ -16,16 +18,41 @@ const APP_SIGNED_OUT_URI = 'outpost://auth/signed-out';
  * A GET, because the app can only open an address. Only a page opened directly counts
  * (Sec-Fetch-Site `none`: the app, the address bar, a bookmark), so a link, image or form on
  * another site can't sign someone out. Anything else, including a browser that sends no
- * Sec-Fetch-Site, is sent to the welcome page with nothing changed; the app then keeps the
- * sign-out owed and tries again before the next sign-in. UNVERIFIED on a device: that Custom
- * Tabs and iOS's sign-in browser send `none` for a page the app opens.
+ * Sec-Fetch-Site, gets a page with one Sign out button (a same-site POST) and nothing changed
+ * until it is pressed. UNVERIFIED on a device: that Custom Tabs and iOS's sign-in browser send
+ * `none` for a page the app opens.
  */
 export async function GET(request: NextRequest) {
-  const { AUTH_MODE, APP_URL, COGNITO_DOMAIN, COGNITO_CLIENT_ID } = env();
-  if (request.headers.get('sec-fetch-site') !== 'none') {
-    return NextResponse.redirect(new URL('/', APP_URL), 303);
-  }
+  if (request.headers.get('sec-fetch-site') !== 'none') return confirmPage();
+  return signOut(request);
+}
 
+/** The confirm page's button: from this site only, like the site's own sign-out. */
+export async function POST(request: NextRequest) {
+  const refused = rejectCrossOrigin(request);
+  if (refused) return refused;
+  return signOut(request);
+}
+
+/**
+ * Anything but a direct open (a link from another site, or a browser that sends no
+ * Sec-Fetch-Site, as on plain-http development addresses) gets one button that posts back
+ * here. Nothing changes until it is pressed.
+ */
+function confirmPage() {
+  const label = t('home.signOut');
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${label}</title></head><body><form method="post" action="/auth/app-sign-out"><button type="submit">${label}</button></form></body></html>`;
+  return new NextResponse(html, {
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+    },
+  });
+}
+
+async function signOut(request: NextRequest) {
+  const { AUTH_MODE, APP_URL, COGNITO_DOMAIN, COGNITO_CLIENT_ID } = env();
   const refreshToken = request.cookies.get(cookieNames(APP_URL).refreshToken)?.value;
   if (AUTH_MODE === 'cognito' && refreshToken) {
     await revokeRefreshToken({
