@@ -308,4 +308,71 @@ describe('Events core (e2e)', () => {
     const card = body.items.find((i: { id: string }) => i.id === hidden.id);
     expect(card).toMatchObject({ placeName: null, location: null });
   });
+
+  // -------------------------------------------------------------------------
+  // Invite lists and quiet attendance
+  // -------------------------------------------------------------------------
+
+  it('never shows a friend who goes quietly, or only asked, as going on the invite list', async () => {
+    const host = await person('Host');
+    const maya = await person('Maya');
+    const amina = await person('Amina');
+    const lee = await person('Lee');
+    await befriend(maya, amina);
+    await befriend(maya, lee);
+    await befriend(host, amina);
+    const e = await published(host.auth, { guestsCanInvite: true });
+    for (const p of [maya, amina, lee]) {
+      await request(server())
+        .post(`/v1/events/${e.id}/participation`)
+        .set(p.auth)
+        .send({})
+        .expect(200);
+    }
+    await request(server())
+      .patch(`/v1/events/${e.id}/participation`)
+      .set(amina.auth)
+      .send({ attendanceVisibility: 'quiet' })
+      .expect(200);
+
+    const states = async (who: Person) => {
+      const { body } = await request(server())
+        .get(`/v1/events/${e.id}/invitable`)
+        .set(who.auth)
+        .expect(200);
+      return Object.fromEntries(
+        (body as { person: { displayName: string }; state: string }[]).map((r) => [
+          r.person.displayName,
+          r.state,
+        ]),
+      );
+    };
+    expect(await states(maya)).toEqual({ Amina: 'can_invite', Lee: 'going' });
+    // The host sees everyone going, as on the manage page.
+    expect((await states(host)).Amina).toBe('going');
+    // Sending to the quiet friend is skipped like a mute, with no invite made.
+    const { body: sent } = await request(server())
+      .post(`/v1/events/${e.id}/invites`)
+      .set(maya.auth)
+      .send({ usernames: [amina.username] })
+      .expect(200);
+    expect(sent).toMatchObject({ sent: 0, skipped: 1 });
+
+    // A friend whose request is pending is not "going".
+    const approval = await published(host.auth, { visibility: 'approval', guestsCanInvite: true });
+    await befriend(host, lee);
+    await request(server())
+      .post(`/v1/events/${approval.id}/participation`)
+      .set(lee.auth)
+      .send({})
+      .expect(200);
+    const { body: hostList } = await request(server())
+      .get(`/v1/events/${approval.id}/invitable`)
+      .set(host.auth)
+      .expect(200);
+    expect(
+      hostList.find((r: { person: { displayName: string } }) => r.person.displayName === 'Lee')
+        .state,
+    ).toBe('can_invite');
+  });
 });
