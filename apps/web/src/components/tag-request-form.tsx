@@ -1,9 +1,10 @@
 'use client';
 
 import { useActionState } from 'react';
-import { Form, Label, Radio, RadioGroup } from 'react-aria-components';
+import { Label, Radio, RadioGroup } from 'react-aria-components';
 import { t, tDynamic, type MessageKey } from '@outpost/i18n';
 import { requestTag, type Result } from '@/app/(app)/social-actions';
+import { ActionForm } from './action-form';
 import { Button } from './button';
 import { FormError, TextField } from './fields';
 
@@ -37,7 +38,7 @@ export function TagRequestForm() {
   }
 
   return (
-    <Form action={action} className="flex flex-col gap-4">
+    <ActionForm action={action} state={state} className="flex flex-col gap-4">
       <FormError message={state.error && tDynamic(state.error)} />
       <TextField
         name="label"
@@ -72,6 +73,6 @@ export function TagRequestForm() {
       <Button type="submit" tone="secondary" isDisabled={pending} className="self-start">
         {t('tagRequest.send')}
       </Button>
-    </Form>
+    </ActionForm>
   );
 }

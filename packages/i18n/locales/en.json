@@ -255,6 +255,8 @@
       "noteLong": "Keep the note to 280 characters."
     },
     "api": {
+      "unauthenticated": "You were signed out. Sign in again in a new tab, then come back here and try again. What you typed is still here.",
+      "invalid_token": "You were signed out. Sign in again in a new tab, then come back here and try again. What you typed is still here.",
       "recent_sign_in_required": "Sign in again first. Staff tools need a sign-in from the last 12 hours, and suspending someone or removing something needs one from the last 10 minutes.",
       "event_full": "It's full. Try another date, or check back in case someone drops out.",
       "event_not_joinable": "This event isn't taking new people.",
@@ -654,7 +656,10 @@
     "emptyHosting": "You're not hosting anything yet.",
     "emptyPast": "Your past plans will show here.",
     "requested": "Waiting for the host",
-    "draft": "Draft"
+    "draft": "Draft",
+    "notHappening": "Not happening",
+    "went": "You went",
+    "ended": "Ended"
   },
   "inbox": {
     "title": "Notifications",
@@ -1212,6 +1217,7 @@
     "state_held": "A hold of {{amount}} is on your card. Nothing is charged unless it happens.",
     "state_captured": "It's happening. You were charged {{amount}}.",
     "state_captured_over": "You were charged {{amount}}. The event is over.",
+    "state_notCharged_over": "You weren't charged for this event.",
     "state_released": "Your hold was released. Nothing was charged.",
     "state_capture_failed": "We couldn't charge your card when the event confirmed, so your spot was released. Nothing was charged.",
     "notHappening": "Not enough people this time. Nobody was charged.",
