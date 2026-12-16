@@ -257,6 +257,8 @@ describe('Security review fixes (e2e)', () => {
     }
     const limited = await from('203.0.113.25', bad);
     expect(limited.status).toBe(429);
+    // Still says why, so the web app can send the person to sign in again.
+    expect(limited.body.code).toBe('invalid_token');
     expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
     // Someone else at the same address (an office, a campus) still gets in.
     await from('203.0.113.25', valid.auth).expect(200);
