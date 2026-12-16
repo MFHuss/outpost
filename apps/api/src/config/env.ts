@@ -31,6 +31,14 @@ const schema = z
      * the client IP: 1 for the ALB. 0 when nothing sits in front.
      */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
+    /**
+     * Shared with the web server, which signs each visitor's address with it
+     * (ADR 0058). Unset or empty: the header is ignored and limits count the
+     * source address, as before. Never logged.
+     */
+    VISITOR_ADDRESS_SECRET: optional.refine((v) => v === undefined || v.length >= 32, {
+      message: 'VISITOR_ADDRESS_SECRET must be at least 32 characters (or empty)',
+    }),
 
     CORS_ORIGINS: z
       .string()
