@@ -11,12 +11,28 @@ interface OutboxRow {
   message_type: string;
   payload: unknown;
   created_at: Date;
+  attempts: number;
 }
 
 const BATCH_SIZE = 50;
 const IDLE_DELAY_MS = 1_000;
-/** After this many failures a row stops being retried and needs a person to look at it. */
-export const MAX_ATTEMPTS = 10;
+/**
+ * After this many failures a row stops being retried and needs a person to look
+ * at it. With the backoff below that is about two hours of failing,
+ * so a short queue outage delays messages rather than dropping them (B019).
+ */
+export const MAX_ATTEMPTS = 20;
+/** The longest wait between two tries of one row. */
+export const MAX_BACKOFF_SECONDS = 10 * 60;
+
+/**
+ * How long a row waits after its nth failure: 2^n seconds, capped at ten
+ * minutes, with up to 20% jitter so rows that failed together spread out.
+ */
+export function backoffSeconds(failures: number, random = Math.random): number {
+  const base = Math.min(2 ** failures, MAX_BACKOFF_SECONDS);
+  return base * (1 + 0.2 * random());
+}
 /** How long a claimed batch is reserved for the relay that claimed it. */
 export const LEASE_SECONDS = 60;
 
@@ -75,7 +91,7 @@ export class OutboxRelay {
         ORDER BY created_at
         LIMIT ${BATCH_SIZE}
         FOR UPDATE SKIP LOCKED)
-      RETURNING id, aggregate_type, aggregate_id, message_type, payload, created_at`;
+      RETURNING id, aggregate_type, aggregate_id, message_type, payload, created_at, attempts`;
     // RETURNING has no order; FIFO queues need the rows oldest first.
     rows.sort((a, b) => a.created_at.getTime() - b.created_at.getTime());
 
@@ -103,12 +119,15 @@ export class OutboxRelay {
         published += 1;
       } catch (error) {
         this.logger.warn({ err: error, messageId: row.id }, 'Outbox publish failed');
+        // Not eligible again until the backoff has passed: the claim query skips
+        // rows whose locked_until is still ahead.
+        const wait = backoffSeconds(row.attempts + 1);
         await this.prisma.outboxMessage.update({
           where: { id: row.id },
           data: {
             attempts: { increment: 1 },
             lastError: String(error).slice(0, 1000),
-            lockedUntil: null,
+            lockedUntil: new Date(Date.now() + wait * 1000),
           },
         });
       }

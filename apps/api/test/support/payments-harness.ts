@@ -95,7 +95,16 @@ export class PaymentsHarness {
   /** Drains the outbox the way the worker does, including follow-on messages. */
   async relay() {
     const r = await this.worker.resolve(OutboxRelay);
-    for (let i = 0; i < 20 && (await r.relayBatch()) > 0; i++);
+    for (let i = 0; i < 20; i++) {
+      const published = await r.relayBatch();
+      // A failed row waits out a backoff before its retry (B019). No time passes
+      // here, so the harness ends the wait at once, as if it had.
+      const { count: retrying } = await this.prisma.outboxMessage.updateMany({
+        where: { publishedAt: null, lastError: { not: null }, lockedUntil: { gt: new Date() } },
+        data: { lockedUntil: null },
+      });
+      if (!published && !retrying) break;
+    }
   }
 
   /** Runs every scheduled job due by `now`, then drains the outbox. */
@@ -220,7 +229,12 @@ export class PaymentsHarness {
   part = (eventId: string, userId: string) =>
     this.prisma.participation.findUniqueOrThrow({
       where: { eventId_userId: { eventId, userId } },
-      include: { payments: { orderBy: { attempt: 'asc' }, include: { refunds: true } } },
+      include: {
+        payments: {
+          orderBy: { attempt: 'asc' },
+          include: { refunds: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
+        },
+      },
     });
 
   /** Runs one scheduled job as if its time had come, then drains the outbox. */

@@ -42,7 +42,7 @@ export function isManager(
 }
 
 export function viewerFor(
-  event: SummaryEvent,
+  event: { hostUserId: string; cohosts: { userId: string }[] },
   userId: string | undefined,
   participationStatus: string | undefined,
 ): ViewerDto {
@@ -98,14 +98,20 @@ export function openInviteWhere(eventId: string, userId: string) {
  * guests invite. Turning guest invites off stops guests' invites opening the
  * event. The schema has no relations from invites or blocks to users, so the
  * sender checks are separate reads (only for people who have an invite).
+ * `inviteId` narrows it to that one invite, still unanswered (`sent`): the
+ * check made before telling someone about it.
  */
 export async function standingInvite(
   client: Tx | PrismaService,
   eventId: string,
   userId: string,
+  only?: { inviteId: string },
 ): Promise<{ fromUserId: string } | null> {
   const invites = await client.eventInvite.findMany({
-    where: openInviteWhere(eventId, userId),
+    where: {
+      ...openInviteWhere(eventId, userId),
+      ...(only && { id: only.inviteId, status: 'sent' as const }),
+    },
     orderBy: { createdAt: 'asc' },
     select: { fromUserId: true },
   });
@@ -157,6 +163,38 @@ export async function hasOpenInvite(
   userId: string,
 ): Promise<boolean> {
   return (await standingInvite(client, eventId, userId)) !== null;
+}
+
+/**
+ * Whether this viewer may see the event at all, and how; anyone else gets a
+ * 404, so the page never confirms that a hidden event exists. The event page
+ * and every notice about an event use this one rule:
+ * - hosts see it, drafts are for them only;
+ * - a block either way with the host hides it, as their profile is hidden (T03,
+ *   API-3; OQ-3, stricter reading);
+ * - an invite-link event needs a place on the list (isOnList), the link, or an
+ *   in-app invite that still stands (`hasOpenInvite`, asked last as it costs reads);
+ * - failing those, payment history opens it for reading only ('payment_history',
+ *   see hasPaymentHistory): joining again needs the link or an invite.
+ * Removed events (ADR 0056) are checked before this, by the caller.
+ */
+export async function mayViewEvent(
+  event: { status: string; visibility: string },
+  viewer: ViewerDto,
+  access: {
+    blockedWithHost: boolean;
+    onList: boolean;
+    paymentHistory: boolean;
+    hasInviteToken: boolean;
+    hasOpenInvite: () => Promise<boolean>;
+  },
+): Promise<'full' | 'payment_history' | null> {
+  if (viewer.role === 'host') return 'full';
+  if (event.status === 'draft') return null;
+  if (access.blockedWithHost) return null;
+  if (event.visibility !== 'invite_link' || access.onList || access.hasInviteToken) return 'full';
+  if (await access.hasOpenInvite()) return 'full';
+  return access.paymentHistory ? 'payment_history' : null;
 }
 
 const VISIBILITY_ORDER = ['quiet', 'friends', 'public'] as const;

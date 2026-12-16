@@ -5,6 +5,8 @@
 // back if the host cancels while the person is in.
 import { DAY, PaymentsHarness, type Person } from './support/payments-harness.js';
 
+const { PAYMENT_PROVIDER } = await import('../src/payments/provider/types.js');
+
 describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
   const h = new PaymentsHarness();
   beforeAll(() => h.start());
@@ -247,30 +249,46 @@ describe('M3 payments: leaving and rejoining pays the fee once (e2e)', () => {
     expect(await account(event.id, 'revenue:service_fee')).toBe(-FEE);
   });
 
-  it('a rejoin charge still on its way when the host cancels: the kept fee comes back when it lands', async () => {
-    const { event, people, hostP } = await confirmed(['Jo', 'Kim'], 2);
-    const [jo] = people;
-    await leave(jo!, event.id).expect(200);
-    // The charge goes through at the provider; the API dies before recording it.
-    h.fake.crashAfterNext('createPayment');
-    await join(jo!, event.id);
-    await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
-    await h.relay();
-    let row = await part(event.id, jo!.id);
-    expect(row.payments[1]!.status).not.toBe('captured');
-    expect(row.payments[0]!.refunds.map((r) => r.reason)).toEqual(['attendee_cancelled']);
+  it.each([
+    ['the provider answers the lookup at the cancel', true],
+    ["the provider's list lags and the webhook reports it", false],
+  ])(
+    'a rejoin charge on its way when the host cancels: the kept fee comes back (%s)',
+    async (_name, listed) => {
+      const { event, people, hostP } = await confirmed(['Jo', 'Kim'], 2);
+      const [jo] = people;
+      await leave(jo!, event.id).expect(200);
+      // The charge goes through at the provider; the API dies before recording it.
+      h.fake.crashAfterNext('createPayment');
+      await join(jo!, event.id);
+      await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+      const provider = h.worker.get<typeof h.fake>(PAYMENT_PROVIDER, { strict: false });
+      if (!listed) provider.findPayment = async () => null;
+      try {
+        await h.relay();
+      } finally {
+        delete (provider as Partial<typeof h.fake>).findPayment;
+      }
+      let row = await part(event.id, jo!.id);
+      if (!listed) {
+        expect(row.payments[1]!.status).not.toBe('captured');
+        expect(row.payments[0]!.refunds.map((r) => r.reason)).toEqual(['attendee_cancelled']);
+      } else {
+        expect(row.payments[1]!.status).toBe('captured');
+      }
 
-    // The provider's webhook reports the charge: all of it comes back, and the kept fee.
-    await h.deliverWebhooks();
-    row = await part(event.id, jo!.id);
-    expect(refundsOf(row.payments[0]!)).toEqual([
-      ['attendee_cancelled', 'succeeded', PRICE, 0],
-      ['host_cancelled', 'succeeded', FEE, FEE],
-    ]);
-    expect(row.payments[1]!.refunds).toMatchObject([
-      { status: 'succeeded', amountCents: PRICE, reason: 'host_cancelled' },
-    ]);
-    expect(await net(event.id, jo!.id)).toBe(0);
-    expect(await account(event.id, 'revenue:service_fee')).toBe(0);
-  });
+      // Once it is known, all of it comes back, and the kept fee. The webhook changes nothing twice.
+      await h.deliverWebhooks();
+      row = await part(event.id, jo!.id);
+      expect(refundsOf(row.payments[0]!)).toEqual([
+        ['attendee_cancelled', 'succeeded', PRICE, 0],
+        ['host_cancelled', 'succeeded', FEE, FEE],
+      ]);
+      expect(row.payments[1]!.refunds).toMatchObject([
+        { status: 'succeeded', amountCents: PRICE, reason: 'host_cancelled' },
+      ]);
+      expect(await net(event.id, jo!.id)).toBe(0);
+      expect(await account(event.id, 'revenue:service_fee')).toBe(0);
+    },
+  );
 });

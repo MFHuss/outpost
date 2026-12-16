@@ -79,6 +79,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         {
           action: 'VIEW',
           autoVerify: true,
+          // Also catches /e/<slug>/edit and /calendar.ics, which no pattern that every
+          // Android version reads can leave out; src/app/+native-intent.tsx sends those on
+          // to the browser.
           data: [{ scheme: 'https', host: LINK_DOMAIN, pathPrefix: '/e/' }],
           category: ['BROWSABLE', 'DEFAULT'],
         },

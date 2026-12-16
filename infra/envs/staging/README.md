@@ -5,6 +5,7 @@
 It calls the same [`environment`](../../modules/environment/) module as dev. The differences are in the `locals.settings` block of `main.tf` (CIDR, deletion protection, backup retention, log settings) and in the variables:
 
 - `cors_origins`, `cognito_callback_urls` and `cognito_logout_urls` have no localhost defaults and must be set.
+- `app_url` (the public origin of the web app) is required: the plan fails without it, because emails, calendar files and payout links would point at `http://localhost:3000`.
 - Set `certificate_arn` before real traffic: without it the API is plain HTTP.
 
 To apply it, follow the steps in the [infra README](../../README.md) for the `outpost-staging` account: run bootstrap there, then

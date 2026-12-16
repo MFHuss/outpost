@@ -149,7 +149,7 @@ export class InvitesService {
     eventId: string,
     input: { usernames?: string[]; crewId?: string },
   ): Promise<InviteResultDto> {
-    await this.assertCanInvite(user, eventId);
+    const event = await this.assertCanInvite(user, eventId);
     let targets: string[] = [];
     if (input.usernames?.length) {
       const profiles = await this.prisma.profile.findMany({
@@ -168,9 +168,10 @@ export class InvitesService {
     }
     targets = [...new Set(targets)].filter((id) => id !== user.id);
 
-    const [friends, blocked, mutes, already] = await Promise.all([
+    const [friends, blocked, hostBlocked, mutes, already] = await Promise.all([
       this.graph.friendIds(user.id),
       this.graph.blockedIds(user.id),
+      this.graph.blockedIds(event.hostUserId),
       this.prisma.inviteMute.findMany({ where: { userId: { in: targets }, mutedUserId: user.id } }),
       this.prisma.participation.findMany({
         where: { eventId, userId: { in: targets }, status: { in: ['going', 'requested'] } },
@@ -179,8 +180,17 @@ export class InvitesService {
     const muted = new Set(mutes.map((m) => m.userId));
     const onList = new Set(already.map((p) => p.userId));
     // Friends only, never blocked or muted, never someone already on the list.
+    // Someone with a block either way with the host is skipped like a mute: no
+    // invite is made (the notifier would never deliver it), and they count in
+    // `skipped` with the mutes and people already going, so the number is true
+    // without saying which reason applied.
     const eligible = targets.filter(
-      (id) => friends.has(id) && !blocked.has(id) && !muted.has(id) && !onList.has(id),
+      (id) =>
+        friends.has(id) &&
+        !blocked.has(id) &&
+        !hostBlocked.has(id) &&
+        !muted.has(id) &&
+        !onList.has(id),
     );
 
     let sent = 0;

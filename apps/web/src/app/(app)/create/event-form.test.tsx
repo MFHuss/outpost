@@ -71,4 +71,24 @@ describe('EventForm after a refused publish', () => {
     expect(second.get('price')).toBe('15');
     expect(second.get('visibility')).toBe('invite_link');
   });
+
+  it('shows an error carried in the address at the top and focuses it', () => {
+    const noop = async (s: EventFormState) => s;
+    render(
+      <EventForm
+        mode="create"
+        tags={[]}
+        communities={[]}
+        initial={initial}
+        action={noop}
+        publishAction={noop}
+        initialError="errors.generic"
+      />,
+    );
+    const alert = screen.getByRole('alert');
+    expect(document.activeElement).toBe(alert);
+    // Before the first field, not under the buttons.
+    const title = screen.getByRole('textbox', { name: /title/i });
+    expect(alert.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

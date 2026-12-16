@@ -123,7 +123,7 @@ Built while Fahad is travelling, so each open item below was built on the propos
   - when a webhook records a capture before our own call does, Stripe's processing fee is not posted (the webhook carries no fee), and nightly reconciliation reports it (`payments-order.e2e-spec.ts` shows the case);
   - a hold cancelled at the provider between go/no-go and capture leaves the event short with nobody told;
   - no sweeper for dead-lettered `pending` transfers;
-  - deleting or suspending a host with many paid events runs in one transaction with a 5 second timeout;
+  - (resolved 2026-12-16) deleting or suspending someone with many paid spots or events ran in one transaction with a 5 second timeout: the limit now grows with the number of spots. A host cancelling one large event, and a moderator removing a long series, still have 5 seconds;
   - owner question: does a suspended host still receive the final payout for events already under way or completed? (Today: yes.)
   - (resolved 2026-12-12, follow-ups to #51) a `sending` transfer dropped as `failed` because Stripe's list did not show it within 15 minutes was never asked about again: such rows are now marked (`failed_unseen_at`) and the sweeper asks once more after 24 hours ([ADR 0048](adr/0048-transfer-outcome-unknown-and-sweeper.md#decision));
   - (resolved 2026-12-12, second review of #51) an on-session decline whose request dies before giving the spot back: the spot now goes to "fix your card" with a 5 minute deadline whenever an on-session payment fails, so `pay_hold_fix` frees it;
@@ -138,7 +138,20 @@ Built while Fahad is travelling, so each open item below was built on the propos
   - the host can't change the minimum once anyone has joined a paid event. The alternative is to allow lowering or raising it and ask everyone to agree again;
   - someone who is suspended gives up their paid spots as if they had left, so after go/no-go the refund policy decides what they get back. The alternative is a full refund;
   - a refund the bank refuses or returns is not retried; a person follows up, and the host's payout leaves that money out.
-- [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): that a refund returned by the bank arrives as `refund.failed` with a `refund_failure` balance line, whether cancelling a PaymentIntent that is `processing` is refused, how long idempotency keys are kept, Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
+- [ ] **Defaults taken in the payments follow-ups (2026-12-16),** each described in [payments.md](architecture/payments.md):
+  - a charge found when we stop waiting for an answer is kept, and so is the spot; found a day later, it is refunded;
+  - a payment still open 15 minutes after the event ended is closed as unpaid, and the host is told. A charge found after that is refunded;
+  - a failed refund settled by the host is owed back to them in full, Outpost's fee included, with their next payout. A host with no later paid event needs a transfer by hand;
+  - the attendee gets no notice when staff settle their refund outside the app.
+- [ ] **Payments follow-ups still to build (2026-12-16):**
+  - a refund that comes back leaves the guest with a "Refunded" email and no line in their panel;
+  - a decline found by a retry tells nobody once the person has left the page;
+  - the inbox line for a late charge says the event "is happening" after it ended;
+  - an expired waitlist offer says the spot went to the next person even when nobody was waiting;
+  - a retried money notice repeats its inbox row, push and email;
+  - rejoining a paid event does not apply the "go quietly" choice (needs `stricterVisibility` from #69);
+  - no alarm watches `payment_refund_returned` or `payout_withheld_for_refunds`.
+- [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): that a stored refusal is replayed under its idempotency key, that a payment may be placed again after the person left the page, that a customer's payment list shows one made a moment ago, that a refund returned by the bank arrives as `refund.failed` with a `refund_failure` balance line, whether cancelling a PaymentIntent that is `processing` is refused, how long idempotency keys are kept, Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)
 Details in [product/messaging-platform-integrations.md](product/messaging-platform-integrations.md) and [ADR 0047](adr/0047-links-first-messaging-integrations.md) (Accepted 2026-12-11).
@@ -154,6 +167,14 @@ Details in [product/messaging-platform-integrations.md](product/messaging-platfo
 ## From the web bug hunt (2026-12-16)
 - [ ] **Web token refresh outside the signed-in areas (B068, proposed default, needs an ADR 0016 follow-up).** As of 2026-12-16 `proxy.ts` also refreshes an expiring or missing ID token on public pages (`/e/:slug`, `/explore`, `/c`, `/c/:slug`) and on `/api/*` when a refresh token cookie is present. It never redirects there: if Cognito refuses the refresh token the session cookies are cleared and the page renders for a visitor; if Cognito is unreachable the refresh token is kept. `/auth/*` is left alone, because those routes set and clear the session themselves. Before this, someone going to an event who opened its link more than an hour after last using the site saw it as a visitor (or a 404 for a link-only event). ADR 0016 says only that the proxy refreshes shortly before expiry; a successor ADR should record the scope.
 
+- [ ] **Card field in dark mode: UNVERIFIED, check with a Stripe test key.** The web card field now sits on its own light surface with dark text in both themes (light design tokens), because Stripe's frame is out of reach of page CSS and a browser may paint a white backing behind it. Still to check: how Stripe's card frame looks in dark mode (transparent or white), that the number, expiry and postal code are readable, and that the field looks acceptable as a light block on the dark page.
+
+## From the worker bug hunt (2026-12-16)
+Defaults taken in the worker fixes; each can be changed without a migration.
+- [ ] Every notice about an event now passes the event page's own rule (`mayViewEvent`, then `canSeeLocation` / `canSeeAddress`) for its recipient at delivery, so across a block with the host, change notices, reminders, invites and the rest send nothing. **One exception:** someone who is going or holds a payment (hold, commitment or charge) still hears that the event was cancelled or is not happening, since their money or plans depend on it. That notice carries no place, no calendar file and no link to the event page they cannot open. Confirm this reading of OQ-3.
+- [ ] How long are processed `webhook_inbox` rows kept? Each holds the payment provider's whole event object, and nothing deletes them yet. Suggestion: 90 days after processing, as data-model.md's retention list already says (retention periods are the owner's call, OQ-5). Rows never processed after 90 days are counted in the housekeeping log (`staleWebhooks`).
+- [ ] Outbox rows that keep failing to publish are retried with backoff (2 s doubling to 10 minutes) and give up after 20 tries, about two hours. A command to reset given-up rows is not built.
+
 ## From the events bug-fix lane (2026-12-16)
 Defaults taken in PR #69; each can be changed without a migration.
 - [ ] OQ-23: An event whose venue is hidden (location shown after approval) now matches near-me search on the venue point rounded to two decimals, the same trade ADR 0023 makes for private places, so it stays findable near-me but a moving search circle can only find the roughly 1 km cell. The event page still shows no area for such venues. The other option is to leave hidden-venue events out of near-me search entirely. A rounded cell that holds few public venues still narrows the place down to one of them. Keep the rounded match?
@@ -167,7 +188,7 @@ Defaults taken in PR #59 without a decision; each can be changed later.
 - [ ] Refused-token limit (SOC-APP-25): 30 refused tokens per client address per minute, then 429, counted per API task. The web server calls the API from its own outbound addresses, so all its users share one count. **This can be triggered on purpose:** anyone can send 30 bad tokens a minute from the web server's addresses (through the web app) and make every web user whose own token is refused in that minute get 429 instead of 401. The web app treats that 429 like a 401 (sign in again, PR #59), so nobody sees an error page, but those people are sent to sign in when their token was merely expired. Valid tokens are never affected. Default: accepted at launch scale. Revisit if the web server starts forwarding a trusted client address, or if the WAF's per-address rule should take over.
 
 ## From the social bug hunt (2026-12-16)
-- [ ] A block between a host and someone holding a spot at the host's upcoming event: free spots, requests and waitlist places now end through the normal leave (PR for B062). **Paid spots are left in place** until the payments flow decides what a block means for a hold or a charge (who pays when the host is the one blocking, and the go/no-go race). Until then the guest keeps a paid spot on an event page they cannot open.
+- [ ] A block between a host and someone holding a spot at the host's upcoming event: free spots, requests and waitlist places now end through the normal leave (PR for B062). **Paid spots are left in place** until the payments flow decides what a block means for a hold or a charge (who pays when the host is the one blocking, and the go/no-go race). Until then the guest keeps a paid spot on an event page they cannot open. The worker tells them only that the event was cancelled or is not happening, without the place or a link, and nothing else about it (worker bug hunt, above).
 - [ ] Community "Regulars" (3+ attended) now skips quiet attendances. Attendances with the default `friends` visibility still count towards a list strangers can see when the member list is public. Proposed default: keep counting them, since being a regular is a community badge rather than a plan; confirm.
 - [ ] The community member list shows the 200 oldest members with no paging, so a host cannot reach newer members to remove them or make them hosts (B116). Needs a cursor on `GET /v1/communities/:slug/members` and "Show more" on web and mobile.
 

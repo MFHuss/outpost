@@ -34,7 +34,8 @@ export default function Home() {
       </Screen>
     );
   }
-  if (home.isError) {
+  // Only when nothing loaded: a failed background refetch keeps what is on screen.
+  if (home.isLoadingError) {
     return (
       <Screen edges={[]}>
         <Text variant="title">{greeting}</Text>

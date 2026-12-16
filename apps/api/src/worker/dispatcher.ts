@@ -14,8 +14,17 @@ import { Notifier } from './notifier.js';
 
 type Handlers = { [T in OutboxMessageType]: (payload: OutboxMessages[T]) => Promise<unknown> };
 
-/** A claim older than this, never finished, is taken to belong to a worker that died. */
-export const CLAIM_TIMEOUT_SECONDS = 15 * 60;
+/**
+ * A claim not renewed for this long, never finished, is taken to belong to a
+ * worker that died. It must be shorter than the queue's visibility timeout
+ * (infra/modules/queues, 60 s): the first redelivery after a crash then takes
+ * the message over, instead of finding the claim fresh and using up the
+ * receives until the message lands in the dead-letter queue (B078). A worker
+ * still on a message renews its claim every HEARTBEAT_SECONDS.
+ */
+export const CLAIM_TIMEOUT_SECONDS = 45;
+/** How often a running handler renews its claim (and its queue visibility). */
+export const HEARTBEAT_SECONDS = 15;
 
 /** Another worker is handling this message now; let the queue offer it again later. */
 export class MessageInProgress extends Error {
@@ -30,7 +39,7 @@ export class MessageInProgress extends Error {
  * processed_messages before its handler runs (security review WRK-3):
  * - done already: skipped;
  * - claimed by a worker still on it: an error, so the queue retries later;
- * - claimed long ago and never finished: taken over;
+ * - claimed, not renewed for CLAIM_TIMEOUT_SECONDS and never finished: taken over;
  * - the handler throws: the claim is released for the retry.
  * Inside the handler, notices are keyed per recipient on the message id
  * (notification_deliveries), so a retry tells nobody twice.
@@ -62,6 +71,8 @@ export class Dispatcher {
         notifier.participationJoined(participationId),
       'notifications.event_cancelled': ({ eventId }) => notifier.eventCancelled(eventId),
       'notifications.event_changed': ({ eventId }) => notifier.eventChanged(eventId),
+      'notifications.reminder': ({ eventId, when }) => notifier.reminder(eventId, when),
+      'notifications.after_event': ({ eventId }) => notifier.afterEvent(eventId),
       'platform.schedule_sync': ({ jobId }) => scheduleSync.sync(jobId),
       'platform.job_due': ({ jobId }) => jobs.run(jobId),
       'platform.series_materialize': ({ seriesId }) => series.materialize(seriesId),
@@ -90,7 +101,14 @@ export class Dispatcher {
     };
   }
 
-  async dispatch(envelope: Envelope): Promise<void> {
+  /**
+   * `heartbeat` runs with each renewal of the claim while the handler works;
+   * the SQS consumer uses it to keep the message hidden for as long.
+   */
+  async dispatch(
+    envelope: Envelope,
+    opts: { heartbeat?: () => Promise<void> } = {},
+  ): Promise<void> {
     const handler = this.handlers[envelope.type] as
       ((payload: unknown) => Promise<unknown>) | undefined;
     if (!handler) throw new Error(`No handler for message type ${envelope.type}`);
@@ -106,15 +124,36 @@ export class Dispatcher {
       if (row?.done) return;
       throw new MessageInProgress(envelope.id);
     }
+    const beat = setInterval(
+      () => void this.renew(envelope.id, opts.heartbeat),
+      HEARTBEAT_SECONDS * 1000,
+    );
     try {
       await withMessage(envelope.id, () => handler(envelope.payload));
     } catch (error) {
       await this.prisma.processedMessage.deleteMany({ where: { id: envelope.id, done: false } });
       throw error;
+    } finally {
+      clearInterval(beat);
     }
     await this.prisma.processedMessage.update({
       where: { id: envelope.id },
       data: { done: true, processedAt: new Date() },
     });
+  }
+
+  /**
+   * A failed renewal is left for the next beat. If renewals keep failing the
+   * claim lapses and another worker may take the message over; handlers are
+   * safe to run twice (the delivery keys above).
+   */
+  private async renew(id: string, heartbeat?: () => Promise<void>): Promise<void> {
+    try {
+      await this.prisma.$executeRaw`
+        UPDATE processed_messages SET processed_at = now() WHERE id = ${id}::uuid AND done = false`;
+      await heartbeat?.();
+    } catch {
+      // Retried on the next beat.
+    }
   }
 }

@@ -186,6 +186,42 @@ describe('sessions', () => {
     expect(cleared.find((c) => c.startsWith('__Host-op_rt=;'))).toMatch(/Max-Age=0/i);
   });
 
+  it('treats a 429 from Cognito like an outage and keeps the session', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'slow_down' }, { status: 429 }));
+    const page = await proxy(request('/explore', { '__Host-op_rt': 'rt' }));
+    expect(page.status).toBe(200);
+    expect(setCookies(page).join('\n')).not.toContain('__Host-op_rt');
+    const home = await proxy(
+      request('/home', { '__Host-op_id': fakeJwt(-10), '__Host-op_rt': 'rt' }),
+    );
+    expect(home.status).toBe(303);
+    expect(setCookies(home).join('\n')).not.toContain('__Host-op_rt');
+  });
+
+  it.each(['/.well-known/apple-app-site-association', '/e/pancakes-k3m9qa/opengraph-image'])(
+    'does not refresh on %s',
+    async (path) => {
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      const response = await proxy(request(path, { '__Host-op_rt': 'rt' }));
+      expect(fetch).not.toHaveBeenCalled();
+      expect(setCookies(response)).toEqual([]);
+    },
+  );
+
+  it('marks every response that sets or clears session cookies private and no-store', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ id_token: fakeJwt(3600) }));
+    const refreshed = await proxy(request('/explore', { '__Host-op_rt': 'rt' }));
+    expect(refreshed.headers.get('cache-control')).toBe('private, no-store');
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+    const cleared = await proxy(request('/explore', { '__Host-op_rt': 'revoked' }));
+    expect(cleared.headers.get('cache-control')).toBe('private, no-store');
+    const ended = await proxy(request('/home', { '__Host-op_rt': 'revoked' }));
+    expect(ended.headers.get('cache-control')).toBe('private, no-store');
+    const plain = await proxy(request('/explore'));
+    expect(plain.headers.get('cache-control')).toBeNull();
+  });
+
   it('carries on and keeps the refresh token on a public page when Cognito is unreachable', async () => {
     vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
     const response = await proxy(request('/explore', { '__Host-op_rt': 'rt' }));
@@ -286,6 +322,7 @@ describe('staff console idle timeout', () => {
     const where = async (path: string) => (await proxy(request(path, old))).headers.get('location');
     expect(await where('/admin?tab=people')).toBe(`${APP}/admin/sign-in-again?tab=people`);
     expect(await where('/admin?tab=tags')).toBe(`${APP}/admin/sign-in-again?tab=tags`);
+    expect(await where('/admin?tab=actioned')).toBe(`${APP}/admin/sign-in-again?tab=actioned`);
     for (const tab of ['https://evil.example', '//evil.example', 'reports', '../x', 'people%0d']) {
       expect(await where(`/admin?tab=${encodeURIComponent(tab)}`)).toBe(
         `${APP}/admin/sign-in-again`,

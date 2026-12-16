@@ -38,6 +38,8 @@ Two rules constrain any fix. Stripe is never called inside a database transactio
 
   It uses the same code paths as the queue. Each asks Stripe before calling it again, so a sweep that races a redelivered message is harmless. A failure on one row is logged (`payout_transfer_sweep_failed`) and does not stop the run.
 
+- **The same two lookups for attendees' payments** (added 2026-12-16, reviews of #73 and #78). A charge or hold whose answer was lost was given up on without asking, so only its webhook could find it. Now the provider is asked before the spot is given back, and when a payment with no provider id is cancelled (`PaymentProvider.findPayment`, matched on our payment id in the metadata). "Not found" is asked again once, 24 hours later, through a `pay_place_recheck` job. Payments needed no new column: the job row says which ones to ask about. What is found goes through the same code as any other answer, so it is refunded or cancelled once, whether the lookup or the webhook comes first. Details are in [payments.md](../architecture/payments.md#key-rules). That Stripe's payment list shows a payment made a moment ago is UNVERIFIED.
+
 ## Consequences
 
 - No new provider call happens inside a transaction, and no lock is held across one.

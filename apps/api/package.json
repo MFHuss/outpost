@@ -19,7 +19,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "node dist/seed.js",
     "admin:role": "node dist/cli/grant-role.js",
-    "admin:trust-host": "node dist/cli/trust-host.js"
+    "admin:trust-host": "node dist/cli/trust-host.js",
+    "admin:settle-refund": "node dist/cli/settle-refund.js"
   },
   "dependencies": {
     "@aws-sdk/client-cloudfront": "^3.1188.0",

@@ -44,7 +44,7 @@ export default function Plans() {
       </View>
       {plans.isPending ? (
         <CardSkeletons />
-      ) : plans.isError ? (
+      ) : plans.isLoadingError ? (
         <ErrorState onRetry={() => void plans.refetch()} />
       ) : plans.data.length === 0 ? (
         <EmptyCard message={empty}>

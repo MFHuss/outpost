@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { MapPin } from 'phosphor-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -32,8 +32,8 @@ import {
   type PaymentsSetup,
 } from '@/lib/create-event';
 import { money } from '@/lib/money';
-import { usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
-import { keys, useTags } from '@/lib/queries';
+import { payKeys, usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
+import { refreshEventChanged, useCommunity, useTags } from '@/lib/queries';
 import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 
 type Venue = Schemas['VenueDto'];
@@ -60,6 +60,35 @@ export default function Create() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<'draft' | 'publish' | null>(null);
   const set = (change: Partial<CreateDraft>) => setDraft((d) => ({ ...d, ...change }));
+  // Bumped when the form resets, so parts that keep their own state (the place search
+  // text) start empty too.
+  const [formKey, setFormKey] = useState(0);
+  // "Create event" on a community the person hosts opens this tab with that community.
+  // The link carries only the community's slug; its id and name come from the API, so
+  // no link can put a name of its own on the chip.
+  const params = useLocalSearchParams<{ community?: string }>();
+  const [communitySlug, setCommunitySlug] = useState<string | null>(null);
+  const [seenCommunity, setSeenCommunity] = useState<string | undefined>(undefined);
+  if (params.community !== seenCommunity) {
+    setSeenCommunity(params.community);
+    if (params.community) setCommunitySlug(params.community);
+  }
+  const communityQuery = useCommunity(communitySlug ?? '', !!communitySlug);
+  const community = communityQuery.data
+    ? { id: communityQuery.data.id, name: communityQuery.data.name }
+    : null;
+  const communityId = community?.id ?? null;
+  // Pick the community once it has loaded (once per community, so a later "no community"
+  // choice sticks).
+  const [pickedCommunity, setPickedCommunity] = useState<string | null>(null);
+  if (communityId && communityId !== pickedCommunity) {
+    setPickedCommunity(communityId);
+    setDraft((d) => ({ ...d, communityId }));
+  }
+  // Clear the parameter once taken, so the same community can be chosen again later.
+  useEffect(() => {
+    if (params.community) router.setParams({ community: undefined });
+  }, [params.community, router]);
   // The API decides whether the price section exists (as the web's create page does). The
   // draft is never saved while that is unknown, or a priced event could go out as free.
   const cfg = usePaymentsConfig();
@@ -101,11 +130,14 @@ export default function Create() {
           publishError = (e instanceof ApiRequestError && e.code) || 'unknown';
         }
       }
-      await qc.invalidateQueries({ queryKey: keys.plans });
+      await refreshEventChanged(qc);
       setDraft(emptyDraft());
       setDayValue(null);
       setTimeValue(null);
       setVenue(null);
+      setCommunitySlug(null);
+      setPickedCommunity(null);
+      setFormKey((k) => k + 1);
       router.push({
         pathname: '/e/[slug]/manage',
         params: {
@@ -175,6 +207,28 @@ export default function Create() {
           maxLength={EVENT_DESCRIPTION_MAX}
           multiline
         />
+        {community && (
+          <View style={styles.group}>
+            <Text variant="smallStrong">{t('event.communityLabel')}</Text>
+            <View style={styles.wrap}>
+              <FilterChip
+                label={community.name}
+                selected={draft.communityId === community.id}
+                onPress={() => set({ communityId: community.id })}
+              />
+              <FilterChip
+                label={t('event.noCommunity')}
+                selected={draft.communityId === null}
+                onPress={() => set({ communityId: null })}
+              />
+            </View>
+            {errors.communityId ? (
+              <Text variant="small" tone="danger">
+                {errors.communityId}
+              </Text>
+            ) : null}
+          </View>
+        )}
         {(activityTags.length > 0 || inclusionTags.length > 0) && (
           <View style={styles.group}>
             <Text variant="smallStrong">{t('create.tagsLabel')}</Text>
@@ -261,6 +315,7 @@ export default function Create() {
           </View>
         </View>
         <VenueSearch
+          key={formKey}
           venue={venue}
           error={errors.venueId}
           onPick={(v) => {
@@ -383,6 +438,7 @@ function PriceFields({
   onPrice: (price: string) => void;
   onChange: (change: Partial<CreateDraft>) => void;
 }) {
+  const qc = useQueryClient();
   const payoutsLink = payoutsUrl(config.webUrl);
   const preview = pricePreview(draft.price, setup.serviceFeeBps);
   return (
@@ -439,7 +495,12 @@ function PriceFields({
                 tone="secondary"
                 label={t('pay.setUpPayouts')}
                 disabled={!payoutsLink}
-                onPress={() => payoutsLink && void WebBrowser.openBrowserAsync(payoutsLink)}
+                onPress={async () => {
+                  if (!payoutsLink) return;
+                  // This tab stays mounted: re-read the payout account on return.
+                  await WebBrowser.openBrowserAsync(payoutsLink).catch(() => {});
+                  void qc.invalidateQueries({ queryKey: payKeys.account });
+                }}
               />
             </View>
           )}

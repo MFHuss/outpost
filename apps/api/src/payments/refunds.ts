@@ -99,6 +99,37 @@ export async function keptFeesBackOnHostCancel(tx: Tx | PrismaService, participa
 }
 
 /**
+ * After a refund of this payment succeeded or was settled: the payment state of
+ * the person it belongs to, if it is still their current payment. The caller
+ * holds the event's lock.
+ */
+export async function recordRefundedState(tx: Tx, payment: Payment) {
+  const current = await tx.payment.findFirst({
+    where: { participationId: payment.participationId },
+    orderBy: { attempt: 'desc' },
+    select: { id: true },
+  });
+  if (current?.id !== payment.id) return;
+  const done = await tx.refund.aggregate({
+    where: { paymentId: payment.id, status: 'succeeded' },
+    _sum: { amountCents: true },
+  });
+  const open = await tx.refund.count({
+    where: { paymentId: payment.id, status: { in: ['pending', 'awaiting_refill'] } },
+  });
+  const full = (done._sum.amountCents ?? 0) >= payment.amountCents;
+  await tx.participation.update({
+    where: { id: payment.participationId },
+    data: {
+      paymentState: full ? 'refunded' : open > 0 ? 'refund_pending' : 'partially_refunded',
+    },
+  });
+}
+
+/** The ledger key of a failed refund that staff settled outside the app (`settleRefundOutside`). */
+export const settledKey = (refundId: string) => `refund_settled:${refundId}`;
+
+/**
  * Refunds (screens 4.9 and 5.11; payments.md, refund policy). A refund row is
  * written in the caller's transaction and sent by the worker with the row's
  * own idempotency key; the ledger posting and the person's payment state
@@ -481,7 +512,11 @@ export class Refunds {
         }
         if (
           refund.status === 'succeeded' &&
-          (result.status === 'failed' || result.status === 'canceled')
+          (result.status === 'failed' || result.status === 'canceled') &&
+          // Staff settled it since: this is the old failure reported again.
+          !(await tx.ledgerTransaction.count({
+            where: { idempotencyKey: settledKey(refund.id) },
+          }))
         ) {
           await this.cameBack(tx, { ...refund, providerRefundId });
         }
@@ -509,28 +544,7 @@ export class Refunds {
         occurredAt: new Date(),
         entries: refundPosting(refund.payment.eventId, refund.amountCents, refund.feeCents),
       });
-      const done = await tx.refund.aggregate({
-        where: { paymentId: refund.paymentId, status: 'succeeded' },
-        _sum: { amountCents: true },
-      });
-      const open = await tx.refund.count({
-        where: { paymentId: refund.paymentId, status: { in: ['pending', 'awaiting_refill'] } },
-      });
-      const total = done._sum.amountCents ?? 0;
-      const current = await this.engine.currentPayment(tx, refund.payment.participationId);
-      if (current?.id === refund.paymentId) {
-        await tx.participation.update({
-          where: { id: refund.payment.participationId },
-          data: {
-            paymentState:
-              total >= refund.payment.amountCents
-                ? 'refunded'
-                : open > 0
-                  ? 'refund_pending'
-                  : 'partially_refunded',
-          },
-        });
-      }
+      await recordRefundedState(tx, refund.payment);
       await this.engine.notice(tx, refund.payment.participationId, 'refunded');
     });
   }

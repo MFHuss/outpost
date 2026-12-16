@@ -128,6 +128,12 @@ export function ChatLinkForm({
 }) {
   const [state, action, pending] = useActionState(setChatLink.bind(null, { eventId, slug }), {});
   const [value, setValue] = useState(current ?? '');
+  // After a save, the field shows the link the server stored, not what was typed.
+  const [seenState, setSeenState] = useState(state);
+  if (seenState !== state) {
+    setSeenState(state);
+    if (state.done && state.chatLink !== undefined) setValue(state.chatLink ?? '');
+  }
   return (
     <ActionForm action={action} state={state} className="flex flex-col gap-3">
       <TextField
