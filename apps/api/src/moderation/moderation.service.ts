@@ -348,11 +348,11 @@ export class ModerationService {
         : input.action === 'remove_content' && targetType === 'event'
           ? await this.removalTx(targetId)
           : undefined;
-    // Two removals at once whose events share a cover photo can each hold its
-    // own event and wait for the other's (the photo's row going nulls every
-    // cover pointing at it); Postgres ends one. A removal does nothing outside the database
-    // (payments are cancelled through the outbox), so it is run once more, and a
-    // second deadlock is a 409 to try again.
+    // Two removals whose content shares a photo go one after the other
+    // (`MediaPurgeQueue.reserveTakeDown`). A deadlock can still come from a cover
+    // changed between that read and its lock, or a path outside moderation. A
+    // removal does nothing outside the database (payments are cancelled through
+    // the outbox), so it is run once more, and a second deadlock is a 409 to try again.
     for (let attempt = 1; ; attempt++) {
       try {
         await this.actTx(actor, report, targetId, input, limits);
@@ -547,6 +547,17 @@ export class ModerationService {
       seriesId
         ? (await tx.event.findMany({ where: { seriesId }, select: { id: true } })).map((e) => e.id)
         : [id];
+    // Before any row: the photos this removal will take down, so another removal
+    // of content showing the same photo goes first or after, never half way.
+    await this.mediaPurge.reserveTakeDown(
+      tx,
+      (
+        await tx.event.findMany({
+          where: seriesId ? { seriesId } : { id },
+          select: { coverMediaId: true },
+        })
+      ).map((e) => e.coverMediaId),
+    );
     // The series row first, then the dates by id (the row locks every payment
     // result is recorded under), before reading a status: the order the
     // materializer and a host's series edit take, so a removal can't deadlock with
@@ -721,6 +732,11 @@ export class ModerationService {
     if (type === 'event') {
       return (await this.removeEvent(tx, id, actor)) ?? [];
     } else if (type === 'community') {
+      const before = await tx.community.findUnique({
+        where: { id },
+        select: { coverMediaId: true },
+      });
+      await this.mediaPurge.reserveTakeDown(tx, [before?.coverMediaId]);
       const c = await tx.community.update({ where: { id }, data: { status: 'suspended' } });
       // As for an event: the cover goes from the owner's other communities too.
       await this.mediaPurge.takeDown(tx, [c.coverMediaId]);
