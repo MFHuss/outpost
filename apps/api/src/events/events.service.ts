@@ -325,6 +325,11 @@ export class EventsService {
     ) {
       throw new BadRequestException({ code: 'starts_too_soon' });
     }
+    const tagsBefore = input.tagIds
+      ? (await tx.eventTag.findMany({ where: { eventId: id }, select: { tagId: true } })).map(
+          (t) => t.tagId,
+        )
+      : [];
 
     await tx.event.update({
       where: { id },
@@ -363,7 +368,7 @@ export class EventsService {
 
     if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
     else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
-    if (input.tagIds?.length) await this.applyQuietCategories(tx, id, input.tagIds);
+    if (input.tagIds?.length) await this.applyQuietCategories(tx, id, input.tagIds, tagsBefore);
 
     if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
     if (event.status === 'draft') return chatLinkBefore;
@@ -397,14 +402,30 @@ export class EventsService {
    * A tag added after people joined applies their "always go quietly to events
    * focused on ..." settings too, as it would have when they joined (B059). Only
    * ever makes people quieter; nobody is made more visible by an edit.
+   *
+   * Only a category the edit brings to the event counts: the form sends every
+   * tag with each save, and someone who chose to be seen on an event that was
+   * already in that category keeps their choice (C011, OQ-25).
    */
-  private async applyQuietCategories(tx: Tx, eventId: string, tagIds: string[]) {
-    const categories = await tx.tag.findMany({
-      where: { id: { in: tagIds } },
-      select: { category: true },
-      distinct: ['category'],
-    });
-    for (const { category } of categories) {
+  private async applyQuietCategories(
+    tx: Tx,
+    eventId: string,
+    tagIds: string[],
+    tagsBefore: string[],
+  ) {
+    const categoriesOf = async (ids: string[]) =>
+      ids.length
+        ? (
+            await tx.tag.findMany({
+              where: { id: { in: ids } },
+              select: { category: true },
+              distinct: ['category'],
+            })
+          ).map((t) => t.category)
+        : [];
+    const before = new Set(await categoriesOf(tagsBefore));
+    const added = (await categoriesOf(tagIds)).filter((c) => !before.has(c));
+    for (const category of added) {
       await tx.participation.updateMany({
         where: {
           eventId,

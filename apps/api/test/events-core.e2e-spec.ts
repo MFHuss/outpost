@@ -703,13 +703,30 @@ describe('Events core (e2e)', () => {
       .set(host.auth)
       .send({ tagIds: [tagIds['board-games'], tagIds.muslim] })
       .expect(200);
-    expect(
+    const aliOnGames = async () =>
       (
         await prisma.participation.findUniqueOrThrow({
           where: { eventId_userId: { eventId: games.id, userId: ali.id } },
         })
-      ).attendanceVisibility,
-    ).toBe('quiet');
+      ).attendanceVisibility;
+    expect(await aliOnGames()).toBe('quiet');
+
+    // C011: Ali then chooses to be seen on it. The host's next save sends the same
+    // tags again; it does not undo his choice.
+    await request(server())
+      .patch(`/v1/events/${games.id}/participation`)
+      .set(ali.auth)
+      .send({ attendanceVisibility: 'friends' })
+      .expect(200);
+    await request(server())
+      .patch(`/v1/events/${games.id}`)
+      .set(host.auth)
+      .send({
+        description: 'Bring a game if you have one.',
+        tagIds: [tagIds['board-games'], tagIds.muslim],
+      })
+      .expect(200);
+    expect(await aliOnGames()).toBe('friends');
   });
 
   it('lets a host fix the details just before the start without moving it', async () => {
