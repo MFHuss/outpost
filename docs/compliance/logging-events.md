@@ -19,6 +19,7 @@ A security event has a top-level `event` field, so a CloudWatch metric filter ca
 |---|---|---|---|
 | `auth.token_invalid` | warn | A bearer token fails verification (bad signature, expired, wrong pool) | `route` |
 | `authz.forbidden` | warn | A signed-in person is refused a staff-only route (`RolesGuard`) | `userId`, `route` |
+| `authz.reauth_required` | warn | A staff member's sign-in is too old for the route: older than 12 hours for any staff route, or 10 minutes for a destructive one (`RolesGuard`, [ADR 0054](../adr/0054-staff-session-limits-and-recent-sign-in.md)) | `userId`, `route` |
 | `role.granted` | info | An operator grants a role with the `grant-role` command | `userId`, `role`, `via` |
 | `role.revoked` | info | An operator revokes a role with the `grant-role` command | `userId`, `role`, `via` |
 | `throttle.limited` | warn | The rate limiter refuses a request (429), including a refused token from an address that has sent more than 30 in a minute (SOC-APP-25; that request writes no `auth.token_invalid`) | `userId` (when signed in), `route`, `reason: refused_token` for the refused-token limit |

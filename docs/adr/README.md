@@ -48,4 +48,5 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0046](0046-base-images-pinned-by-digest.md) | Base images pinned by digest, upgraded and trimmed at build | Accepted |
 | [0047](0047-links-first-messaging-integrations.md) | Messaging platforms are integrated by links, not by bots | Accepted (refines 0013) |
 | [0048](0048-transfer-outcome-unknown-and-sweeper.md) | Transfers whose outcome is unknown, reversals capped at the open debt, and a sweeper | Proposed (refines 0033) |
+| [0054](0054-staff-session-limits-and-recent-sign-in.md) | Staff session limits: console idle timeout and a recent sign-in for destructive actions | Proposed (extends 0016, 0027) |
 | [0055](0055-shallow-liveness-check-for-the-load-balancer.md) | The load balancer checks liveness only; readiness keeps the database check | Accepted (refines 0043) |

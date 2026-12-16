@@ -46,6 +46,7 @@ describe('security event names (SOC-APP-08)', () => {
       'account.deleted',
       'auth.token_invalid',
       'authz.forbidden',
+      'authz.reauth_required',
       'data.exported',
       'event.chat_link_changed',
       'role.granted',

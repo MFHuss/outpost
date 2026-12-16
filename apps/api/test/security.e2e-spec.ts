@@ -2,7 +2,7 @@
 // names its ticket and fails without the fix.
 import type { INestApplication } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { v7 as uuidv7 } from 'uuid';
 
@@ -24,6 +24,7 @@ const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
 const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { ACCOUNT_DELETION_COVERAGE } = await import('../src/identity/account.js');
 const { PLACES_PROVIDER } = await import('../src/venues/places.js');
+const { LocalTokenVerifier } = await import('../src/auth/token-verifier.js');
 
 const DAY = 86_400_000;
 type Auth = Record<string, string>;
@@ -597,6 +598,89 @@ describe('Security review fixes (e2e)', () => {
       .set(mod.auth)
       .send({ action: 'suspend', reason: 'Trying to lock out an admin.' })
       .expect(403);
+  });
+
+  // SOC-APP-18 (ADR 0054) -----------------------------------------------------------
+
+  it('SOC-APP-18: destructive staff actions need a recent sign-in; staff sessions have a cap', async () => {
+    const mod = await person('Step-up Mod');
+    const target = await person('Step-up Target');
+    await prisma.userRole.create({ data: { userId: mod.id, role: 'moderator' } });
+    const local = new LocalTokenVerifier(process.env.LOCAL_AUTH_SECRET!);
+    const sub = `local-${createHash('sha256').update(mod.email).digest('hex').slice(0, 24)}`;
+    const signedInAgo = async (seconds: number) => ({
+      authorization: `Bearer ${await local.sign(
+        { sub, email: mod.email },
+        Math.floor(Date.now() / 1000) - seconds,
+      )}`,
+    });
+    const elevenMinutes = await signedInAgo(11 * 60);
+    const thirteenHours = await signedInAgo(13 * 60 * 60);
+
+    const reporter = await person('Step-up Reporter');
+    const { body: r } = await request(server())
+      .post('/v1/reports')
+      .set(reporter.auth)
+      .send({ targetType: 'user', targetId: target.id, reason: 'spam' })
+      .expect(201);
+    const act = (auth: Auth, action: string) =>
+      request(server())
+        .post(`/v1/admin/reports/${r.id}/actions`)
+        .set(auth)
+        .send({ action, reason: 'Step-up check.' });
+
+    // Eleven minutes after signing in: reading and routine actions work...
+    await request(server()).get('/v1/admin/reports').set(elevenMinutes).expect(200);
+    expect((await act(elevenMinutes, 'warn')).status).toBe(200);
+    // ...suspending, by either route, does not, and nothing changes.
+    const refused = await act(elevenMinutes, 'suspend');
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: 'recent_sign_in_required', maxAgeSeconds: 600 });
+    await request(server())
+      .post(`/v1/admin/users/${target.id}/suspend`)
+      .set(elevenMinutes)
+      .send({ reason: 'Step-up check.' })
+      .expect(403);
+    // An action name the API does not know is treated as destructive (fails closed).
+    expect((await act(elevenMinutes, 'erase')).body.code).toBe('recent_sign_in_required');
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).status).toBe(
+      'active',
+    );
+
+    // A sign-in older than the staff cap is refused even for reading.
+    expect(
+      (await request(server()).get('/v1/admin/reports').set(thirteenHours).expect(403)).body.code,
+    ).toBe('recent_sign_in_required');
+
+    // A token with no auth_time at all is refused (fails closed).
+    const { SignJWT } = await import('jose');
+    const noAuthTime = await new SignJWT({ email: mod.email, token_use: 'id' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(sub)
+      .setIssuer('outpost-local')
+      .setAudience('outpost-local')
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(new TextEncoder().encode(process.env.LOCAL_AUTH_SECRET!));
+    await request(server())
+      .get('/v1/admin/reports')
+      .set({ authorization: `Bearer ${noAuthTime}` })
+      .expect(403);
+
+    // A non-staff caller with an old sign-in still only learns "forbidden".
+    expect(
+      (await request(server()).get('/v1/admin/reports').set(reporter.auth).expect(403)).body.code,
+    ).toBe('forbidden');
+
+    // Signing in again (a fresh token) lets the suspension through.
+    await request(server())
+      .post(`/v1/admin/users/${target.id}/suspend`)
+      .set(mod.auth)
+      .send({ reason: 'Step-up check.' })
+      .expect(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).status).toBe(
+      'suspended',
+    );
   });
 
   it('T09: restore puts back the real status and never revives a deleted account', async () => {
