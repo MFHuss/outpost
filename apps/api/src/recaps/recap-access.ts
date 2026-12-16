@@ -252,12 +252,17 @@ export class RecapAccess {
         (mine || hostView) && r.audience === 'community' && sharing
           ? { slug: sharing.slug, name: sharing.name }
           : null,
-      removedReason: mine ? r.removedReason : null,
+      // Her deletion is what she sees, even after someone else took it down (E002).
+      removedReason: mine ? (r.uploaderDeletedAt ? 'uploader' : r.removedReason) : null,
       createdAt: r.createdAt.toISOString(),
     };
   }
 
-  /** Counts behind canAdd and remaining. Own deletions and rejected photos don't count. */
+  /**
+   * Counts behind canAdd and remaining. Own deletions and rejected photos don't
+   * count; a photo someone else removed does, also once she deleted it (its reason
+   * stays), until it is purged.
+   */
   async counts(client: Client, eventId: string, userId: string) {
     const [mine, total] = await Promise.all([
       client.recap.count({

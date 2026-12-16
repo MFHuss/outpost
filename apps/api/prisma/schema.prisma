@@ -918,21 +918,24 @@ enum RecapRemovedReason {
 /// A photo added after an event (ADR 0050). Its state is worked out, never stored:
 /// removed, then checking or rejected (from the media row), then held, then visible.
 model Recap {
-  id              String              @id @default(uuid(7)) @db.Uuid
-  eventId         String              @map("event_id") @db.Uuid
-  uploaderId      String              @map("uploader_id") @db.Uuid
-  mediaId         String              @unique @map("media_id") @db.Uuid
-  audience        RecapAudience       @default(guests)
+  id                String              @id @default(uuid(7)) @db.Uuid
+  eventId           String              @map("event_id") @db.Uuid
+  uploaderId        String              @map("uploader_id") @db.Uuid
+  mediaId           String              @unique @map("media_id") @db.Uuid
+  audience          RecapAudience       @default(guests)
   /// Hidden while a moderator looks.
-  heldAt          DateTime?           @map("held_at") @db.Timestamptz(6)
+  heldAt            DateTime?           @map("held_at") @db.Timestamptz(6)
   /// A moderator decided it stays: later reports no longer hide it automatically.
-  reviewedAt      DateTime?           @map("reviewed_at") @db.Timestamptz(6)
-  removedAt       DateTime?           @map("removed_at") @db.Timestamptz(6)
-  removedReason   RecapRemovedReason? @map("removed_reason")
+  reviewedAt        DateTime?           @map("reviewed_at") @db.Timestamptz(6)
+  removedAt         DateTime?           @map("removed_at") @db.Timestamptz(6)
+  removedReason     RecapRemovedReason? @map("removed_reason")
   /// Host or moderator only. Never set for person_in_photo.
-  removedByUserId String?             @map("removed_by_user_id") @db.Uuid
-  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  removedByUserId   String?             @map("removed_by_user_id") @db.Uuid
+  /// The uploader deleted it, even after someone else took it down (that reason
+  /// stays). Never restored; purged once no open report waits on it.
+  uploaderDeletedAt DateTime?           @map("uploader_deleted_at") @db.Timestamptz(6)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   event        Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
   uploader     User               @relation("recapUploader", fields: [uploaderId], references: [id], onDelete: Cascade)

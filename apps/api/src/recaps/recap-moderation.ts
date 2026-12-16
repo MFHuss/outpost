@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { ModerationActionKind, User } from '../generated/prisma/client.js';
+import { Prisma, type ModerationActionKind, type User } from '../generated/prisma/client.js';
 import { isManager } from '../events/event-view.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -22,9 +22,32 @@ import { recapState } from './recap-policy.js';
  * | warn, suspend  | if held, also removed, reason moderator               |
  * | restore        | hold and removal cleared, reviewedAt set, file needed |
  *
- * A photo its uploader deleted while a report was open is purged once the
- * report closes.
+ * A photo its uploader deleted while a report waited on it is purged once no
+ * open report waits on it (`purgeDeleted`), and is never restored.
  */
+
+/**
+ * Whether an open report still waits on staff for this photo: a plain report on
+ * it, or a cover report (ADR 0050) that lists it with no action on it yet. A
+ * cover report staying open for its other photos doesn't count. With `lock`, the
+ * reports found are locked FOR SHARE: a moderator closing one at that moment is
+ * waited for, and its status read again (RecapsService.remove).
+ */
+export async function awaitingStaff(tx: Tx, recapId: string, lock = false): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT r.id FROM reports r
+    WHERE r.status::text IN ('open', 'in_review')
+      AND (
+        (r.target_type::text = 'recap' AND r.target_id = ${recapId}::uuid
+          AND NOT EXISTS (SELECT 1 FROM recap_report_photos p WHERE p.report_id = r.id))
+        OR EXISTS (
+          SELECT 1 FROM recap_report_photos p
+          WHERE p.report_id = r.id AND p.recap_id = ${recapId}::uuid AND p.handled_at IS NULL)
+      )
+    ${lock ? Prisma.sql`FOR SHARE OF r` : Prisma.empty}`;
+  return rows.length > 0;
+}
+
 @Injectable()
 export class RecapModeration {
   constructor(
@@ -133,8 +156,9 @@ export class RecapModeration {
         if (r.heldAt && !r.removedAt) await this.removeByModerator(tx, id, actor.id);
         break;
       case 'restore': {
+        // The uploader deleted it, whoever took it down first (E002).
         if (
-          r.removedReason === 'uploader' ||
+          r.uploaderDeletedAt ||
           r.event.photosBlockedAt ||
           r.media.moderationStatus !== 'approved'
         ) {
@@ -157,9 +181,39 @@ export class RecapModeration {
         break;
       }
     }
-    // The uploader deleted it while the report was open: it goes now.
-    if (r.removedReason === 'uploader') await this.mediaPurge.purge(tx, { id: r.mediaId });
     return extra;
+  }
+
+  /**
+   * After a moderation action, in its transaction, once the reports it closes are
+   * marked: every photo its uploader deleted among the acted-on photo and the
+   * photos the closed reports target or list is purged, unless another open report
+   * still waits on it (E002, E018). A photo whose row someone else holds is
+   * skipped, never waited for: an uploader deleting it right now waits on the
+   * closed reports' locks (`awaitingStaff` with `lock`), then finds them closed
+   * and purges it, and a moderator acting on it runs this for it.
+   */
+  async purgeDeleted(tx: Tx, recapId: string, closedReportIds: string[]) {
+    const closed = closedReportIds.length
+      ? await tx.report.findMany({
+          where: { id: { in: closedReportIds }, targetType: 'recap' },
+          select: { targetId: true, coverPhotos: { select: { recapId: true } } },
+        })
+      : [];
+    const ids = [
+      ...new Set([
+        recapId,
+        ...closed.map((r) => r.targetId),
+        ...closed.flatMap((r) => r.coverPhotos.map((p) => p.recapId)),
+      ]),
+    ];
+    const deleted = await tx.$queryRaw<{ id: string; mediaId: string }[]>`
+      SELECT id, media_id AS "mediaId" FROM recaps
+      WHERE id = ANY(${ids}::uuid[]) AND uploader_deleted_at IS NOT NULL
+      ORDER BY id FOR UPDATE SKIP LOCKED`;
+    for (const r of deleted) {
+      if (!(await awaitingStaff(tx, r.id))) await this.mediaPurge.purge(tx, { id: r.mediaId });
+    }
   }
 
   /**
