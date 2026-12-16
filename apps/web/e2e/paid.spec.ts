@@ -137,7 +137,9 @@ test.describe('paid events', () => {
     });
   });
 
-  test('after a paid event the host sees where each payment ended up; a co-host sees no money @phone', async ({
+  // Desktop only: it makes seven accounts, and the phone run would push the suite over the
+  // local sign-in rate limit.
+  test('after a paid event the host sees where each payment ended up; a co-host sees no money', async ({
     pageFor,
   }) => {
     const host = await A.host('Dana');
