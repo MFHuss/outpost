@@ -148,6 +148,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PoliciesController_get"];
+        put?: never;
+        post: operations["PoliciesController_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tags": {
         parameters: {
             query?: never;
@@ -1514,6 +1530,16 @@ export interface components {
             /** @enum {string} */
             verificationStatus: "none" | "pending" | "verified" | "failed";
         };
+        PolicyStatusDto: {
+            /** @enum {string} */
+            document: "terms" | "privacy_notice";
+            /** @example 2027-01-15 */
+            version: string;
+            /** @description What changed; empty for the first version. */
+            summary: string;
+            /** @description Newest version agreed to. */
+            acceptedVersion: string | null;
+        };
         MeDto: {
             /** Format: uuid */
             id: string;
@@ -1525,6 +1551,8 @@ export interface components {
             /** @description Public interests (screen 1.7). */
             interestIds: string[];
             roles: ("moderator" | "admin")[];
+            /** @description One per published policy (ADR 0052); empty while nothing is published. */
+            policies: components["schemas"]["PolicyStatusDto"][];
         };
         ProfileSetupDto: {
             /** @example Amara */
@@ -1564,12 +1592,20 @@ export interface components {
             };
             weeklyDigestOptIn?: boolean;
         };
+        PolicyAcceptanceDto: {
+            /** @enum {string} */
+            document: "terms" | "privacy_notice";
+            /** @example 2027-01-15 */
+            version: string;
+        };
         DateOfBirthDto: {
             /**
              * Format: date
              * @example 1994-07-08
              */
             dateOfBirth: string;
+            /** @description The current version of every published policy (GET /v1/me, policies). Required only once one is published. */
+            acceptedPolicies?: components["schemas"]["PolicyAcceptanceDto"][];
         };
         DateOfBirthResultDto: {
             /**
@@ -1596,6 +1632,23 @@ export interface components {
             token: string;
             /** @enum {string} */
             platform: "ios" | "android";
+        };
+        PolicyHistoryDto: {
+            /** @enum {string} */
+            document: "terms" | "privacy_notice";
+            /** @example 2027-01-15 */
+            version: string;
+            /** Format: date-time */
+            acceptedAt: string;
+        };
+        PoliciesOverviewDto: {
+            /** @description Empty while nothing is published. */
+            current: components["schemas"]["PolicyStatusDto"][];
+            /** @description Newest first. */
+            history: components["schemas"]["PolicyHistoryDto"][];
+        };
+        AcceptPoliciesDto: {
+            accept: components["schemas"]["PolicyAcceptanceDto"][];
         };
         TagDto: {
             /** Format: uuid */
@@ -2797,6 +2850,55 @@ export interface operations {
         requestBody?: never;
         responses: {
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PoliciesController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoliciesOverviewDto"];
+                };
+            };
+        };
+    };
+    PoliciesController_accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptPoliciesDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoliciesOverviewDto"];
+                };
+            };
+            /** @description policy_changed: a version is not the current one. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

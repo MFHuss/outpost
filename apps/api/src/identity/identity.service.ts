@@ -10,6 +10,7 @@ import {
   MINIMUM_AGE,
   todayIn,
   type NotificationSettingsInput,
+  type PolicyAcceptanceInput,
   type ProfileSetupInput,
   type ProfileUpdateInput,
 } from '@outpost/validation';
@@ -18,6 +19,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
 import { emailHash } from './email-hash.js';
+import { PoliciesService } from './policies.service.js';
 import { recordRemovedIdentity, signedInBefore, subHash } from './removed-identity.js';
 import { ensureUserSettings } from './user-settings.js';
 
@@ -42,6 +44,7 @@ export class IdentityService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
+    private readonly policies: PoliciesService,
   ) {}
 
   /** First authenticated request creates the row as pending_onboarding (ADR 0011). */
@@ -95,15 +98,23 @@ export class IdentityService {
     identity: VerifiedIdentity,
     dateOfBirth: string,
     now = new Date(),
+    acceptedPolicies?: readonly PolicyAcceptanceInput[],
   ): Promise<DateOfBirthOutcome> {
     if (user.status !== 'pending_onboarding') {
       throw new ConflictException({ code: 'already_onboarded' });
     }
+    // Policies before age (ADR 0052): once one is published, a missing or stale
+    // list is refused with nothing stored, not even the date. While nothing is
+    // published this returns [] whatever the client sent.
+    const policies = this.policies.check(acceptedPolicies, { requireAll: true });
 
     if (ageOn(dateOfBirth, todayIn(LAUNCH_TIME_ZONE, now)) >= MINIMUM_AGE) {
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: { dateOfBirth: new Date(`${dateOfBirth}T00:00:00Z`), status: 'active' },
+      await this.prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { dateOfBirth: new Date(`${dateOfBirth}T00:00:00Z`), status: 'active' },
+        });
+        await this.policies.record(tx, user.id, policies);
       });
       return { status: 'active' };
     }
