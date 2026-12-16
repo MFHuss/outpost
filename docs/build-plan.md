@@ -132,6 +132,7 @@
   - **Sixth bug hunt and later** (one line each; add new ones here)
     - #131 mobile: a failed refetch no longer replaces the community and payment-methods pages, a 20 s deadline on every API request, "Show more" and venue search failures shown instead of an empty list, onboarding Skip disabled while saving
     - #132 API: deleting an account hands a community to its longest-standing active host instead of archiving it (archived only when no host is left), a paid event's reminder waits for its go/no-go, the waitlist row under the account's email is deleted with the account, inbox wording, and two infra README corrections (`COGNITO_DOMAIN`, the OTLP sidecar port)
+    - #133 payments (fake provider only): `admin:settle-refund <id> --check-only` looks up a given-up refund at the provider and records a found answer without settling anything, so the runbook now says check, pay only when it says so, then record; cancels of holds that landed are marked so the answer no longer says "you weren't charged" afterwards
     - #134 moderation: two staff removals of events that share a photo run one after the other (a per-photo advisory lock), which fixes a deadlock seen in CI
   - **Docs**
     - #64, #105, #124 payments write-up and docs matched to the code
