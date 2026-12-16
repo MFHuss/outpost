@@ -40,6 +40,28 @@ describe('containsLink', () => {
     }
   });
 
+  it('tells a bare domain from a sentence run together', () => {
+    const table: [string, boolean][] = [
+      ['Bring snacks.Me later', false],
+      ['Thanks for the snacks.Me too', false],
+      ['Come early.Us three will set up', false],
+      ['Games at the hall.Live music after', false],
+      ['Bring a co-op game', false],
+      ['verify-outpost.com', true],
+      ['Verify-Outpost.Com', true],
+      ['Vernshall.Ca', true],
+      ['VERNSHALL.ME', true],
+      ['snacks.me', true],
+      ['snacks.ME', true],
+      ['my-snacks.Me', true],
+      ['snacks1.Me', true],
+      ['a.b.Me', true],
+      ['see snacks.Me/menu', true],
+      ['write to priya@example.com', true],
+    ];
+    for (const [s, link] of table) expect(containsLink(s), s).toBe(link);
+  });
+
   it('refuses a venue note with a link and keeps it to one line', () => {
     expect(venueBookingAskSchema.safeParse({ note: 'www.example.com' }).success).toBe(false);
     const ok = venueBookingAskSchema.parse({ note: 'Two\nlines' });
