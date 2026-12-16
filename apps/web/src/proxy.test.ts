@@ -215,16 +215,19 @@ describe('sessions', () => {
     expect(setCookies(home).join('\n')).not.toContain('__Host-op_rt');
   });
 
-  it.each(['/.well-known/apple-app-site-association', '/e/pancakes-k3m9qa/opengraph-image'])(
-    'does not refresh on %s',
-    async (path) => {
-      const fetch = vi.fn();
-      vi.stubGlobal('fetch', fetch);
-      const response = await proxy(request(path, { '__Host-op_rt': 'rt' }));
-      expect(fetch).not.toHaveBeenCalled();
-      expect(setCookies(response)).toEqual([]);
-    },
-  );
+  it.each([
+    '/.well-known/apple-app-site-association',
+    '/e/pancakes-k3m9qa/opengraph-image',
+    // The venue's answer page answers as the link, never as a session (ADR 0049).
+    `/venue/answer/${'k'.repeat(43)}`,
+    `/venue/answer/${'k'.repeat(43)}/submit`,
+  ])('does not refresh on %s', async (path) => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const response = await proxy(request(path, { '__Host-op_rt': 'rt' }));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(setCookies(response)).toEqual([]);
+  });
 
   it('marks every response that sets or clears session cookies private and no-store', async () => {
     vi.stubGlobal('fetch', async () => Response.json({ id_token: fakeJwt(3600) }));

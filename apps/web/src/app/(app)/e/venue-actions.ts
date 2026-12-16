@@ -49,7 +49,8 @@ export async function venueAsk(
       params: { path },
       body: parsed.data,
     });
-    if (sessionRefused(response.status, error)) redirect(`/auth/sign-in?next=/e/${ids.slug}/manage`);
+    if (sessionRefused(response.status, error))
+      redirect(`/auth/sign-in?next=/e/${ids.slug}/manage`);
     if (!data) return { error: errorKey(error) };
     return { preview: data, previewFor: { note, shareEmail } };
   }

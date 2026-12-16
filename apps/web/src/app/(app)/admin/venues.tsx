@@ -46,9 +46,7 @@ export async function VenuesTab({ q, cursor }: { q?: string; cursor?: string }) 
           {items.map((v) => (
             <li key={v.id} className="flex flex-col gap-2 rounded-hand bg-surface p-4 shadow-card">
               <p className="font-bold text-text">{v.name}</p>
-              <p className="text-sm text-text-muted">
-                {v.venues.map((p) => p.name).join(', ')}
-              </p>
+              <p className="text-sm text-text-muted">{v.venues.map((p) => p.name).join(', ')}</p>
               <p className="text-sm text-text">
                 {t(`adminVenues.statusValue.${v.status}`)} ·{' '}
                 {v.contactEmail ?? t('adminVenues.contactNone')}

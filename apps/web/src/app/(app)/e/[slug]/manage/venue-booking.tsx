@@ -53,7 +53,9 @@ export function VenueBookingSection({
           />
           {reasonLine && <p className="text-text">{say(reasonLine)}</p>}
           {size && (
-            <p className="text-sm text-text-muted">{t('venueBooking.group', { size: say(size) })}</p>
+            <p className="text-sm text-text-muted">
+              {t('venueBooking.group', { size: say(size) })}
+            </p>
           )}
           {latest.venueNote && (
             <div className="flex flex-col gap-1">

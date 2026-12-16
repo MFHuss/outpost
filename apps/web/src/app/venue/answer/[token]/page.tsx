@@ -22,7 +22,8 @@ export const metadata: Metadata = {
   referrer: 'strict-origin',
 };
 
-type Loaded = { kind: 'view'; view: VenueLinkView } | { kind: 'not_valid' | 'slow_down' | 'failed' };
+type Loaded =
+  { kind: 'view'; view: VenueLinkView } | { kind: 'not_valid' | 'slow_down' | 'failed' };
 
 /** Reads the link. Only ever a view: opening the page never answers anything. */
 async function load(token: string): Promise<Loaded> {

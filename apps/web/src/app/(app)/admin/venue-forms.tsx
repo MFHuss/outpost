@@ -41,10 +41,7 @@ function Places({
             <li key={p.id} className="flex items-center justify-between gap-2">
               <input type="hidden" name="venueId" value={p.id} />
               <span className="text-text">{p.name}</span>
-              <Button
-                tone="quiet"
-                onPress={() => setPlaces(places.filter((x) => x.id !== p.id))}
-              >
+              <Button tone="quiet" onPress={() => setPlaces(places.filter((x) => x.id !== p.id))}>
                 {t('adminVenues.removePlace', { name: p.name })}
               </Button>
             </li>
@@ -111,7 +108,9 @@ function CheckFields({ required, errors }: { required: boolean; errors?: Record<
         <Text slot="description" className={help}>
           {t('adminVenues.checkNoteHelp')}
         </Text>
-        <FieldError className={err}>{errors?.checkNote ? tDynamic(errors.checkNote) : null}</FieldError>
+        <FieldError className={err}>
+          {errors?.checkNote ? tDynamic(errors.checkNote) : null}
+        </FieldError>
       </TextField>
     </>
   );
@@ -131,7 +130,13 @@ export function AddVendorForm() {
       <h3 id="add-vendor-title" className="text-lg font-bold text-text">
         {t('adminVenues.add')}
       </h3>
-      <TextField name="name" isRequired maxLength={120} isInvalid={!!fe?.name} className="flex flex-col gap-1.5">
+      <TextField
+        name="name"
+        isRequired
+        maxLength={120}
+        isInvalid={!!fe?.name}
+        className="flex flex-col gap-1.5"
+      >
         <Label className={labelCls}>{t('adminVenues.name')}</Label>
         <Input className={input} />
         <FieldError className={err}>{fe?.name ? tDynamic(fe.name) : null}</FieldError>
@@ -150,7 +155,9 @@ export function AddVendorForm() {
         <Text slot="description" className={help}>
           {t('adminVenues.contactHelp')}
         </Text>
-        <FieldError className={err}>{fe?.contactEmail ? tDynamic(fe.contactEmail) : null}</FieldError>
+        <FieldError className={err}>
+          {fe?.contactEmail ? tDynamic(fe.contactEmail) : null}
+        </FieldError>
       </TextField>
       <CheckFields required errors={fe} />
       <ActionFormError state={state} />
@@ -212,7 +219,9 @@ export function EditVendorForm({ vendor }: { vendor: Vendor }) {
         <Text slot="description" className={help}>
           {t('adminVenues.contactHelp')}
         </Text>
-        <FieldError className={err}>{fe?.contactEmail ? tDynamic(fe.contactEmail) : null}</FieldError>
+        <FieldError className={err}>
+          {fe?.contactEmail ? tDynamic(fe.contactEmail) : null}
+        </FieldError>
       </TextField>
       {contactChanged && contact.trim() && (
         <>

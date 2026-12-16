@@ -61,8 +61,7 @@ export function AskVenue({ eventId, slug }: { eventId: string; slug: string }) {
 
   const preview = state.preview;
   const stale =
-    !!preview &&
-    (state.previewFor?.note !== note || state.previewFor?.shareEmail !== shareEmail);
+    !!preview && (state.previewFor?.note !== note || state.previewFor?.shareEmail !== shareEmail);
   const noteError = state.fieldErrors?.note;
 
   return (
@@ -114,7 +113,9 @@ export function AskVenue({ eventId, slug }: { eventId: string; slug: string }) {
           {t('venueBooking.previewTitle')}
         </h4>
         <div aria-live="polite" className="flex flex-col gap-2">
-          {pending && !preview && <p className="text-text-muted">{t('venueBooking.previewLoading')}</p>}
+          {pending && !preview && (
+            <p className="text-text-muted">{t('venueBooking.previewLoading')}</p>
+          )}
           {preview && !stale && (
             <div className="flex flex-col gap-1 rounded-md border-2 border-dashed border-border-strong bg-surface-muted p-4 text-sm text-text">
               <p className="font-semibold">

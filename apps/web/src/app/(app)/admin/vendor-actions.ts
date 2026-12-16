@@ -36,7 +36,10 @@ function fieldErrors(issues: { path: PropertyKey[] }[]): VendorFormState {
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 
-export async function createVendor(_prev: VendorFormState, form: FormData): Promise<VendorFormState> {
+export async function createVendor(
+  _prev: VendorFormState,
+  form: FormData,
+): Promise<VendorFormState> {
   if (!(await staffConsoleIsOpen())) return { error: STAFF_LOCKED };
   const parsed = vendorCreateSchema.safeParse({
     name: text(form, 'name'),
@@ -61,7 +64,11 @@ export async function updateVendor(
   if (!(await staffConsoleIsOpen())) return { error: STAFF_LOCKED };
   const status = text(form, 'status');
   // Suspending closes every open request, so it needs its own tick.
-  if (status === 'suspended' && current.status !== 'suspended' && form.get('confirmSuspend') !== 'on') {
+  if (
+    status === 'suspended' &&
+    current.status !== 'suspended' &&
+    form.get('confirmSuspend') !== 'on'
+  ) {
     return { fieldErrors: { confirmSuspend: 'adminVenues.suspendNeedsConfirm' } };
   }
   const contact = text(form, 'contactEmail');
@@ -78,7 +85,10 @@ export async function updateVendor(
   });
   if (!parsed.success) return fieldErrors(parsed.error.issues);
   if (contactChanged && contact && (!parsed.data.checkMethod || !parsed.data.checkNote)) {
-    return { error: 'errors.api.check_required', fieldErrors: { checkNote: 'errors.api.check_required' } };
+    return {
+      error: 'errors.api.check_required',
+      fieldErrors: { checkNote: 'errors.api.check_required' },
+    };
   }
   const api = await serverApi();
   const { data, error } = await api.PATCH('/v1/admin/vendors/{id}', {

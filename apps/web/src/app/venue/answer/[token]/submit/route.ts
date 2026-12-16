@@ -43,8 +43,10 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ token:
   let done: VenueLinkDone;
   try {
     if (submit.op === 'answer') {
-      const { op: _op, ...body } = submit;
-      result = await api.POST('/v1/venue-links/answer', { body: { token, ...body } });
+      const { answer, reason, note } = submit;
+      result = await api.POST('/v1/venue-links/answer', {
+        body: { token, answer, reason, note },
+      });
       done = 'answered';
     } else if (submit.op === 'withdraw') {
       result = await api.POST('/v1/venue-links/withdraw', {

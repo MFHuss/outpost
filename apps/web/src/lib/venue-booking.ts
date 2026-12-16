@@ -24,7 +24,8 @@ export function venueBookingLine(b: VenueBooking, timeZone: string): Line {
   const at = (iso: string) => shortDateTime(iso, timeZone);
   switch (b.status) {
     case 'requested':
-      if (b.sentAt) return { key: 'venueBooking.sent', vars: { sent: at(b.sentAt), by: at(b.respondBy) } };
+      if (b.sentAt)
+        return { key: 'venueBooking.sent', vars: { sent: at(b.sentAt), by: at(b.respondBy) } };
       if (b.sendFailed) return { key: 'venueBooking.sendFailed', vars: { when: at(b.respondBy) } };
       return { key: 'venueBooking.notSent' };
     case 'held':
@@ -67,7 +68,9 @@ export function declineReasonLine(b: VenueBooking): Line | null {
 /** "9 to 13 people", or "9 people" when the two are the same. Hosts included. */
 export function groupSize(min: number, max: number): Line {
   const vars = { min: String(min), max: String(max) };
-  return min === max ? { key: 'venueBooking.sizeOne', vars } : { key: 'venueBooking.sizeRange', vars };
+  return min === max
+    ? { key: 'venueBooking.sizeOne', vars }
+    : { key: 'venueBooking.sizeRange', vars };
 }
 
 export type SectionMode =
