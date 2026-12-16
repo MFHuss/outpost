@@ -245,7 +245,8 @@ export class RecapAccess {
       height: r.media.height,
       uploader: named ? toPerson(r.uploader.profile, this.urls) : null,
       mine,
-      canRemove: mine || hostView,
+      // Nothing left to remove once she deleted it, kept only for a report (E002).
+      canRemove: !r.uploaderDeletedAt && (mine || hostView),
       takeDown: mine ? null : takeDownMode(r),
       canReport: !mine,
       audience: mine || hostView ? r.audience : null,

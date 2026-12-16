@@ -8208,7 +8208,7 @@
           },
           "canRemove": {
             "type": "boolean",
-            "description": "The uploader can delete it; a host or co-host can remove it."
+            "description": "The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it."
           },
           "takeDown": {
             "type": "string",
@@ -8414,7 +8414,7 @@
           },
           "canRemove": {
             "type": "boolean",
-            "description": "The uploader can delete it; a host or co-host can remove it."
+            "description": "The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it."
           },
           "takeDown": {
             "type": "string",
@@ -8557,7 +8557,7 @@
           },
           "canRemove": {
             "type": "boolean",
-            "description": "The uploader can delete it; a host or co-host can remove it."
+            "description": "The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it."
           },
           "takeDown": {
             "type": "string",

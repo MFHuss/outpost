@@ -2801,7 +2801,7 @@ export interface components {
             /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
             uploader?: components["schemas"]["PersonDto"] | null;
             mine: boolean;
-            /** @description The uploader can delete it; a host or co-host can remove it. */
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
             canRemove: boolean;
             /**
              * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
@@ -2872,7 +2872,7 @@ export interface components {
             /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
             uploader?: components["schemas"]["PersonDto"] | null;
             mine: boolean;
-            /** @description The uploader can delete it; a host or co-host can remove it. */
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
             canRemove: boolean;
             /**
              * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
@@ -2919,7 +2919,7 @@ export interface components {
             /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
             uploader?: components["schemas"]["PersonDto"] | null;
             mine: boolean;
-            /** @description The uploader can delete it; a host or co-host can remove it. */
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
             canRemove: boolean;
             /**
              * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
