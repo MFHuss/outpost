@@ -17,6 +17,7 @@ export class NewerWorkerNeeded extends Error {
  * How long a message left for a newer worker stays hidden before it is offered
  * again. With the queues' max_receive_count (5) it stays about ten minutes before
  * it reaches the dead-letter queue: long enough for a rolling deploy to start the
- * new workers (docs/runbooks/deploy.md).
+ * new workers (docs/architecture/data-model.md, "Rolling deploys and the queues").
+ * Putting messages back from the DLQ: docs/compliance/runbooks/dlq-redrive.md.
  */
 export const NEWER_WORKER_DELAY_SECONDS = 120;
