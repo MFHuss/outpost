@@ -7,7 +7,7 @@ export default async function OnboardingRouter() {
   const api = await serverApi();
   const { data, error, response } = await api.GET('/v1/me');
 
-  if (errorCode(error) === 'email_in_use_other_method') redirect('/?signIn=conflict');
+  if (errorCode(error) === 'email_in_use_other_method') redirect('/auth/conflict');
   if (response.status === 401) redirect('/auth/sign-in');
   if (!data) throw new Error(`GET /v1/me failed with ${response.status}`);
 

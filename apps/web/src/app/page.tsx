@@ -11,8 +11,9 @@ export default async function WelcomePage({
 }: {
   searchParams: Promise<{ signIn?: string }>;
 }) {
-  if (await hasSession()) redirect('/onboarding');
   const { signIn } = await searchParams;
+  // A conflict means the session can't be used; onboarding would send them back here.
+  if (signIn !== 'conflict' && (await hasSession())) redirect('/onboarding');
   const error =
     signIn === 'failed'
       ? t('signIn.failed')

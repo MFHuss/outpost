@@ -151,6 +151,43 @@ describe('sign-out', () => {
   });
 });
 
+describe('sign-in method conflict', () => {
+  const location = async () => {
+    const { GET } = await import('./auth/conflict/route');
+    try {
+      await GET();
+    } catch (e) {
+      // next/navigation's redirect() throws; the digest carries the target.
+      return String((e as { digest?: string }).digest).split(';')[2];
+    }
+    throw new Error('expected a redirect');
+  };
+
+  it('ends the unusable session before showing the reason', async () => {
+    jar.values.set('__Host-op_id', 'id');
+    jar.values.set('__Host-op_rt', 'rt');
+    respond = () =>
+      new Response(JSON.stringify({ code: 'email_in_use_other_method' }), {
+        status: 409,
+        headers: { 'content-type': 'application/json' },
+      });
+    expect(await location()).toBe('/?signIn=conflict');
+    expect(calls.map((c) => c.url)).toContain(`${AUTH}/oauth2/revoke`);
+    expect(jar.written.find((c) => c.name === '__Host-op_id')?.maxAge).toBe(0);
+  });
+
+  it('leaves a working session alone', async () => {
+    jar.values.set('__Host-op_rt', 'rt');
+    respond = () =>
+      new Response(JSON.stringify({ status: 'active' }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    expect(await location()).toBe('/onboarding');
+    expect(jar.written).toHaveLength(0);
+    expect(calls.map((c) => c.url)).not.toContain(`${AUTH}/oauth2/revoke`);
+  });
+});
+
 describe('JSON route handlers', () => {
   const json = { 'content-type': 'application/json' };
   const evil = { ...json, origin: 'https://evil.example' };
