@@ -6675,6 +6675,11 @@
                 "$ref": "#/components/schemas/PaymentActionDto"
               }
             ]
+          },
+          "offerExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Paid events, `waitlisted` only: a spot was offered to this person in the same request, and is theirs to take until then (screen 4.8). Nothing was charged."
           }
         },
         "required": [

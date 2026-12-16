@@ -13,6 +13,15 @@ export const OFFER_CUTOFF_MS = 3600_000;
 const MIN_OFFER_MS = 15 * 60_000;
 
 /**
+ * When an offer made at `now` would run out, or null when it is too close to the start to
+ * offer anything (the last hour, or an offer shorter than `MIN_OFFER_MS`).
+ */
+export function offerEndsAt(startsAt: Date, now: Date): Date | null {
+  const expires = Math.min(now.getTime() + OFFER_MS, startsAt.getTime() - OFFER_CUTOFF_MS);
+  return expires - now.getTime() < MIN_OFFER_MS ? null : new Date(expires);
+}
+
+/**
  * The waitlist for full paid events (screen 4.8; data-model.md, "Capacity and
  * concurrency"). People join it with a saved card. When a spot opens the next
  * person is offered it for a limited time, and the offered spot is held for
@@ -151,11 +160,15 @@ export class Waitlist {
    * "your offer ran out" otherwise. Every path that ends an offer comes here
    * (the expiry job, a join, a spot opening), with one clock (`now`). Returns
    * how many people were offered a spot.
+   *
+   * `taking` is someone on the list who is taking a free spot in this same
+   * request: they are offered it in their turn like anyone else (so the charge
+   * counts as a refill), but not told "a spot is yours" while they take it.
    */
   async spotOpened(
     tx: Tx,
     eventId: string,
-    opts: { now?: Date; end?: string[] } = {},
+    opts: { now?: Date; end?: string[]; taking?: string } = {},
   ): Promise<number> {
     const now = opts.now ?? new Date();
     const [event] = await tx.$queryRaw<
@@ -163,7 +176,7 @@ export class Waitlist {
     >`SELECT status, starts_at, committed_count, max_spots FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
     if (!event || !['open', 'confirmed'].includes(event.status)) return 0;
     const ended = await this.endRunOutOffers(tx, eventId, now, opts.end ?? []);
-    const offered = await this.offerFree(tx, eventId, event, now);
+    const offered = await this.offerFree(tx, eventId, event, now, opts.taking);
     for (const [i, id] of ended.entries()) {
       await this.engine.notice(
         tx,
@@ -180,10 +193,10 @@ export class Waitlist {
     eventId: string,
     event: { starts_at: Date; committed_count: number; max_spots: number },
     at: Date,
+    taking?: string,
   ): Promise<number> {
-    const now = at.getTime();
-    const expires = Math.min(now + OFFER_MS, event.starts_at.getTime() - OFFER_CUTOFF_MS);
-    if (expires - now < MIN_OFFER_MS) return 0;
+    const offerExpiresAt = offerEndsAt(event.starts_at, at);
+    if (!offerExpiresAt) return 0;
 
     const free = event.max_spots - event.committed_count - (await this.openOffers(tx, eventId));
     if (free <= 0) return 0;
@@ -194,13 +207,12 @@ export class Waitlist {
       take: free,
     });
     for (const p of next) {
-      const offerExpiresAt = new Date(expires);
       await tx.participation.update({ where: { id: p.id }, data: { offerExpiresAt } });
       await this.jobs.schedule(tx, 'pay_offer_expiry', p.id, offerExpiresAt, {
         eventId,
         payload: { participationId: p.id },
       });
-      await this.engine.notice(tx, p.id, 'waitlist_offer');
+      if (p.id !== taking) await this.engine.notice(tx, p.id, 'waitlist_offer');
     }
     return next.length;
   }

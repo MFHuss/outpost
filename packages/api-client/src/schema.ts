@@ -2349,6 +2349,11 @@ export interface components {
             paymentState?: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed";
             /** @description The card needs 3-D Secure; finish it, then refresh the payment. */
             action?: components["schemas"]["PaymentActionDto"];
+            /**
+             * Format: date-time
+             * @description Paid events, `waitlisted` only: a spot was offered to this person in the same request, and is theirs to take until then (screen 4.8). Nothing was charged.
+             */
+            offerExpiresAt?: string;
         };
         JoinEventDto: {
             note?: string;
