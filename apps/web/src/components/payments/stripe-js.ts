@@ -10,6 +10,7 @@
 export interface StripeCardElement {
   mount(el: HTMLElement): void;
   destroy(): void;
+  update(options: Record<string, unknown>): void;
   on(
     event: 'change',
     handler: (e: { complete: boolean; error?: { message: string } }) => void,

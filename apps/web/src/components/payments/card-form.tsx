@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { Label, Radio, RadioGroup } from 'react-aria-components';
 import { CreditCard } from '@phosphor-icons/react';
+import { tokens } from '@outpost/design-tokens';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { FormError } from '@/components/fields';
@@ -15,6 +16,26 @@ import {
   type FakeCard,
 } from '@/app/(app)/pay-actions';
 import { loadStripe, type StripeCardElement, type StripeJs } from './stripe-js';
+
+const role = tokens.role as Record<string, string>;
+
+/**
+ * Stripe's card field colours, from the page's CSS variables so the text stays
+ * readable in dark mode, with the light tokens as the fallback.
+ */
+export function cardStyle() {
+  const css = getComputedStyle(document.documentElement);
+  const read = (name: string) => css.getPropertyValue(`--color-${name}`).trim() || role[name]!;
+  return {
+    base: {
+      color: read('text'),
+      iconColor: read('text-muted'),
+      fontSize: '16px',
+      '::placeholder': { color: read('text-muted') },
+    },
+    invalid: { color: read('danger'), iconColor: read('danger') },
+  };
+}
 
 /** Which card provider the page is talking to, from GET /v1/payments/config. */
 export interface CardProvider {
@@ -88,18 +109,24 @@ export function CardForm({
   useEffect(() => {
     if (!useStripe || !mountRef.current) return;
     let card: StripeCardElement | undefined;
+    let scheme: MediaQueryList | undefined;
+    const restyle = () => card?.update({ style: cardStyle() });
     let gone = false;
     loadStripe(provider.publishableKey!)
       .then((js) => {
         if (gone || !mountRef.current) return;
-        card = js.elements().create('card', { hidePostalCode: false });
+        card = js.elements().create('card', { hidePostalCode: false, style: cardStyle() });
         card.mount(mountRef.current);
+        // The card fields sit in Stripe's frame, which page CSS can't reach.
+        scheme = matchMedia('(prefers-color-scheme: dark)');
+        scheme.addEventListener('change', restyle);
         card.on('change', (e) => setError(e.error?.message));
         stripe.current = { js, card };
       })
       .catch(() => setError(t('errors.generic')));
     return () => {
       gone = true;
+      scheme?.removeEventListener('change', restyle);
       card?.destroy();
     };
   }, [useStripe, provider.publishableKey]);
