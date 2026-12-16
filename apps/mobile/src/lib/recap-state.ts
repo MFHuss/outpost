@@ -184,9 +184,25 @@ export function removeConfirm(r: Pick<Recap, 'mine' | 'canRemove'>): {
       };
 }
 
+/** How often the photos screen's clock moves (for "Still checking" and the add panel). */
+export const CLOCK_TICK_MS = 5_000;
+
+/**
+ * When the wait started: the oldest of your photos still being checked, by the
+ * time the API says it was added. Null when nothing is being checked. (A phone
+ * clock that is far off moves the two minutes; the screen only polls less or more.)
+ */
+export function oldestChecking(items: Pick<Recap, 'state' | 'createdAt'>[]): number | null {
+  const times = items
+    .filter((r) => r.state === 'checking')
+    .map((r) => new Date(r.createdAt).getTime())
+    .filter((n) => Number.isFinite(n));
+  return times.length ? Math.min(...times) : null;
+}
+
 /**
  * Poll while any of your photos is being checked, for two minutes from when the
- * screen started waiting; after that say "Still checking" and stop.
+ * wait started; after that say "Still checking" and stop.
  */
 export function checkPoll(
   items: Pick<Recap, 'state'>[],

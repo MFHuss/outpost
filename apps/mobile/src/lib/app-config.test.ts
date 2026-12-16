@@ -34,4 +34,16 @@ describe('Android permissions', () => {
   it("keeps expo-secure-store's plugin, which writes the backup rules that leave its storage out", () => {
     expect(config.plugins).toContain('expo-secure-store');
   });
+
+  it('opens the photo library for recap photos, never the camera, microphone or media storage', () => {
+    const blocked = config.android?.blockedPermissions ?? [];
+    for (const p of ['CAMERA', 'RECORD_AUDIO', 'READ_MEDIA_IMAGES', 'READ_EXTERNAL_STORAGE'])
+      expect(blocked).toContain(`android.permission.${p}`);
+    const picker = config.plugins?.find((p) => Array.isArray(p) && p[0] === 'expo-image-picker');
+    expect(picker?.[1]).toMatchObject({ cameraPermission: false, microphonePermission: false });
+    // A plain sentence on what the photos are used for, with no em dash.
+    const text = (picker?.[1] as { photosPermission: string }).photosPermission;
+    expect(text).toMatch(/^Outpost opens your photos only/);
+    expect(text).not.toContain(String.fromCharCode(0x2014));
+  });
 });

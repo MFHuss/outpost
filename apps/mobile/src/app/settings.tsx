@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { t, type MessageKey } from '@outpost/i18n';
@@ -37,6 +37,7 @@ const PREFS: { key: string; label: MessageKey }[] = [
 /** Screens 9.2 privacy, 9.3 notifications, 9.7 blocked and muted, 9.8 account. Account deletion arrives with the retention work. */
 export default function Settings() {
   const qc = useQueryClient();
+  const router = useRouter();
   const me = useMe();
   const settings = useSettings();
   const setPref = useSetEmailPref();
@@ -124,6 +125,18 @@ export default function Settings() {
           )}
         </View>
       )}
+
+      <View style={styles.card}>
+        <Text variant="heading">{t('recap.yourPhotos')}</Text>
+        <Text variant="small" tone="muted">
+          {t('recap.yourPhotosEmpty')}
+        </Text>
+        <Button
+          tone="secondary"
+          label={t('recap.yourPhotos')}
+          onPress={() => router.push('/my-photos')}
+        />
+      </View>
 
       <View style={styles.card}>
         <Text variant="heading">{t('you.account')}</Text>

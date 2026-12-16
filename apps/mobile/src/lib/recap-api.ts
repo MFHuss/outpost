@@ -11,6 +11,7 @@ import {
 import { File } from 'expo-file-system';
 import type { Schemas } from '@outpost/api-client';
 import { api, ApiRequestError, unwrap } from './api';
+import { CHECK_POLL_MS, checkPoll, oldestChecking } from './recap-state';
 import type { Audience, UploadCalls } from './recap-upload';
 import { keys } from './queries';
 import { useSessionStatus } from './session';
@@ -30,7 +31,11 @@ export function refreshRecaps(qc: QueryClient) {
   ]);
 }
 
-export function useRecapGallery(eventId: string | undefined, enabled: boolean, pollMs?: number) {
+/**
+ * One event's photos. With `poll`, fetched again every 3 seconds while one of
+ * your photos is being checked, for two minutes (recap-state.ts, `checkPoll`).
+ */
+export function useRecapGallery(eventId: string | undefined, enabled: boolean, poll = false) {
   const signedIn = useSessionStatus() === 'signedIn';
   return useInfiniteQuery({
     queryKey: recapKeys.gallery(eventId ?? ''),
@@ -43,7 +48,11 @@ export function useRecapGallery(eventId: string | undefined, enabled: boolean, p
       ),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled: enabled && signedIn && !!eventId,
-    refetchInterval: pollMs,
+    refetchInterval: (query) => {
+      if (!poll) return false;
+      const items = query.state.data?.pages.flatMap((p) => p.items) ?? [];
+      return checkPoll(items, oldestChecking(items), Date.now()).poll ? CHECK_POLL_MS : false;
+    },
     retry: (count, error) => count < 2 && !(error instanceof ApiRequestError && error.status < 500),
   });
 }

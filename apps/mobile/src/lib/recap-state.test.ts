@@ -10,6 +10,7 @@ import {
   checkPoll,
   creditLine,
   imageFailure,
+  oldestChecking,
   REFETCH_GRACE_MS,
   removeConfirm,
   showsImage,
@@ -210,6 +211,19 @@ describe('checkPoll', () => {
   });
 });
 
+describe('oldestChecking', () => {
+  it('starts the wait at the oldest photo still being checked', () => {
+    expect(
+      oldestChecking([
+        { state: 'checking', createdAt: '2026-12-10T12:01:00Z' },
+        { state: 'checking', createdAt: '2026-12-10T12:00:00Z' },
+        { state: 'visible', createdAt: '2026-12-10T11:00:00Z' },
+      ]),
+    ).toBe(Date.parse('2026-12-10T12:00:00Z'));
+    expect(oldestChecking([{ state: 'visible', createdAt: '2026-12-10T11:00:00Z' }])).toBeNull();
+  });
+});
+
 describe('imageFailure', () => {
   it('fetches new links once before showing an error', () => {
     expect(imageFailure('r1', new Map(), 10_000)).toBe('refetch');
@@ -230,7 +244,7 @@ describe('copy', () => {
       'recap.stillChecking',
       'recap.permissionDenied',
     ] as const) {
-      expect(t(key)).not.toContain('—');
+      expect(t(key)).not.toContain(String.fromCharCode(0x2014));
     }
   });
 });

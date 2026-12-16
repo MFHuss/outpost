@@ -7,7 +7,9 @@ import { t, tDynamic } from '@outpost/i18n';
 import { PersonChip } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { Card, SectionTitle } from '@/components/card';
-import { Notice } from '@/components/notice';
+import { ErrorNotice, Notice } from '@/components/notice';
+import { ToggleRow } from '@/components/toggle-row';
+import { useSetPhotosAllowed } from '@/lib/recap-api';
 import { Screen } from '@/components/screen';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
@@ -186,6 +188,15 @@ export default function Manage() {
             )}
           </View>
 
+          {detail.photos.available && typeof detail.photos.allowed === 'boolean' && (
+            <PhotosSwitch
+              eventId={detail.id}
+              slug={slug}
+              allowed={detail.photos.allowed}
+              onChanged={() => void refresh()}
+            />
+          )}
+
           {detail.price && primaryHost && <PayoutSummary eventId={detail.id} />}
 
           {rows.length > 0 && (
@@ -225,6 +236,41 @@ export default function Manage() {
         </>
       }
     />
+  );
+}
+
+/**
+ * The host team's photos switch (ADR 0050). Turning it off hides the photos rather
+ * than deleting them, which the line under it says.
+ */
+function PhotosSwitch({
+  eventId,
+  slug,
+  allowed,
+  onChanged,
+}: {
+  eventId: string;
+  slug: string;
+  allowed: boolean;
+  onChanged: () => void;
+}) {
+  const set = useSetPhotosAllowed(slug);
+  const value = set.isPending && set.variables ? set.variables.allowed : allowed;
+  return (
+    <Card title={t('recap.title')}>
+      <ToggleRow
+        label={t('recap.hostSwitch')}
+        value={value}
+        disabled={set.isPending}
+        onChange={(on) => set.mutate({ eventId, allowed: on }, { onSuccess: onChanged })}
+      />
+      {!value && (
+        <Text variant="small" tone="muted">
+          {t('recap.hostSwitchOff')}
+        </Text>
+      )}
+      <ErrorNotice error={set.error} />
+    </Card>
   );
 }
 

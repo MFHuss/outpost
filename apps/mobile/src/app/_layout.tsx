@@ -15,6 +15,8 @@ import { config } from '@/lib/config';
 import { fontAssets } from '@/lib/fonts';
 import { pathFromPushData } from '@/lib/notification-text';
 import { stopDeviceSide } from '@/lib/push';
+// Registers its sign-out cleanup (uploads, prepared copies, the photo cache) at start-up.
+import '@/lib/recap-queue';
 import {
   justSignedIn,
   onSessionCleared,
@@ -122,6 +124,8 @@ export default function RootLayout() {
             <Stack.Screen name="c/[slug]/index" options={{ title: '' }} />
             <Stack.Screen name="c/[slug]/members" options={{ title: t('community.members') }} />
             <Stack.Screen name="e/[slug]/manage" options={{ title: t('manage.title') }} />
+            <Stack.Screen name="e/[slug]/photos" options={{ title: t('recap.title') }} />
+            <Stack.Screen name="my-photos" options={{ title: t('recap.yourPhotos') }} />
           </Stack.Protected>
           <Stack.Protected guard={!signedIn}>
             <Stack.Screen name="welcome" options={{ headerShown: false }} />
