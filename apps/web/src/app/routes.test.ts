@@ -213,3 +213,46 @@ describe('calendar download', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+// Mobile review MOB-12: universal links open the app for event pages only.
+describe('apple-app-site-association', () => {
+  afterEach(() => {
+    delete process.env.APPLE_TEAM_ID;
+    delete process.env.IOS_BUNDLE_ID;
+  });
+
+  async function fetchFile() {
+    const { GET } = await import('./.well-known/apple-app-site-association/route');
+    return GET();
+  }
+
+  it('is not served until the team ID and bundle ID are set and well formed', async () => {
+    expect((await fetchFile()).status).toBe(404);
+    process.env.APPLE_TEAM_ID = 'ABCDE12345';
+    expect((await fetchFile()).status).toBe(404);
+    process.env.IOS_BUNDLE_ID = 'app.outpost.mobile';
+    process.env.APPLE_TEAM_ID = 'not-a-team';
+    expect((await fetchFile()).status).toBe(404);
+  });
+
+  it('claims /e/* and nothing else, so /auth/callback stays on the web', async () => {
+    process.env.APPLE_TEAM_ID = 'ABCDE12345';
+    process.env.IOS_BUNDLE_ID = 'app.outpost.mobile';
+    const response = await fetchFile();
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(await response.json()).toEqual({
+      applinks: {
+        apps: [],
+        details: [
+          {
+            appIDs: ['ABCDE12345.app.outpost.mobile'],
+            appID: 'ABCDE12345.app.outpost.mobile',
+            paths: ['/e/*'],
+            components: [{ '/': '/e/*' }],
+          },
+        ],
+      },
+    });
+  });
+});

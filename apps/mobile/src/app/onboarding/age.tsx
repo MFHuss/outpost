@@ -9,6 +9,7 @@ import { OnboardingShell } from '@/components/onboarding-shell';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { api, errorCode, unwrap } from '@/lib/api';
+import { revokeRefreshToken } from '@/lib/auth';
 import { parseDob } from '@/lib/date-of-birth';
 import { keys } from '@/lib/queries';
 import { clearSession } from '@/lib/session';
@@ -41,8 +42,10 @@ export default function AgeStep() {
         api.POST('/v1/onboarding/date-of-birth', { body: { dateOfBirth: dob.value } }),
       );
       if (result.status === 'not_yet') {
-        // The account is gone; leave for the public screen first, then drop the session.
+        // The account is gone; leave for the public screen first, then end the refresh
+        // token at Cognito and drop the session, as the web does (MOB-6, WEB-3).
         router.replace('/not-yet');
+        await revokeRefreshToken();
         await clearSession();
         qc.clear();
         return;
