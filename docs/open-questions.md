@@ -135,7 +135,11 @@ Built while Fahad is travelling, so each open item below was built on the propos
   - an on-session payment with no answer is tried for 15 minutes, then the spot goes back;
   - leaving a confirmed event is free while the payment has failed or waits for 3-D Secure; it stays refused while a charge or capture is in flight;
   - when a capture fails after the event is over, the person is not told, only the host. OQ-21 (whether they count as attended) is still open.
-- [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): whether cancelling a PaymentIntent that is `processing` is refused, how long idempotency keys are kept, Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
+- [ ] **Defaults taken while fixing refunds, payouts and the waitlist (2026-12-16),** each described in [payments.md](architecture/payments.md):
+  - the host can't change the minimum once anyone has joined a paid event. The alternative is to allow lowering or raising it and ask everyone to agree again;
+  - someone who is suspended gives up their paid spots as if they had left, so after go/no-go the refund policy decides what they get back. The alternative is a full refund;
+  - a refund the bank refuses or returns is not retried; a person follows up, and the host's payout leaves that money out.
+- [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): that a refund returned by the bank arrives as `refund.failed` with a `refund_failure` balance line, whether cancelling a PaymentIntent that is `processing` is refused, how long idempotency keys are kept, Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)
 Details in [product/messaging-platform-integrations.md](product/messaging-platform-integrations.md) and [ADR 0047](adr/0047-links-first-messaging-integrations.md) (Accepted 2026-12-11).
