@@ -139,7 +139,15 @@ export class CardsService {
     const card = await this.prisma.$transaction(async (tx) => {
       const c = await this.own(tx, user, id);
       const inUse = await tx.participation.count({
-        where: { paymentMethodId: id, status: 'going', paymentState: { in: [...CARD_IN_USE] } },
+        where: {
+          paymentMethodId: id,
+          status: 'going',
+          paymentState: { in: [...CARD_IN_USE] },
+          // A spot on an event that is over no longer holds the card: one still
+          // `going` then had no captured payment (OQ-21), and the after-event
+          // job settles it with the hold it already has.
+          event: { status: { notIn: ['completed', 'paid_out'] } },
+        },
       });
       if (inUse) throw new ConflictException({ code: 'card_in_use' });
       await tx.paymentMethod.update({

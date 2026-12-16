@@ -8,7 +8,7 @@ import {
 import { ENV, type Env } from '../config/env.js';
 import type { Event, RefundPolicy } from '../generated/prisma/client.js';
 import type { Tx } from '../prisma/prisma.service.js';
-import { PaymentEngine } from './engine.js';
+import { isOver, PaymentEngine } from './engine.js';
 import { PaymentJobs } from './payment-jobs.js';
 import { Payouts } from './payouts.js';
 import { hostCancelRefunds, Refunds } from './refunds.js';
@@ -187,6 +187,11 @@ export class PaidEvents {
 
   /** Screen 5.11: who would be refunded, and how much, if the host cancels now. */
   async cancelImpact(tx: Tx, eventId: string) {
+    // An event that is over can't be cancelled; the spots still `going` on it
+    // are people whose payment was not captured when it ended (OQ-21), not
+    // spots a cancel would release.
+    const event = await tx.event.findUnique({ where: { id: eventId }, select: { status: true } });
+    if (event && isOver(event)) return { refunded: 0, refundCents: 0, released: 0 };
     // What `Refunds.hostCancelled` would write: everyone still going, the fees
     // kept for rejoiners, and the leavers waiting for a refill.
     const { refills, keptFees, charged } = await hostCancelRefunds(tx, eventId);
