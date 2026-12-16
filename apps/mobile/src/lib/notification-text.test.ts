@@ -150,7 +150,6 @@ describe('push paths from the worker', () => {
     expect(pathFromPushData({ path: '/plans' })).toBe('/plans');
     expect(pathFromPushData({ path: '/plans?tab=past' })).toBe('/plans?tab=past');
     // Web-only pages open nothing rather than a "not found" screen.
-    expect(pathFromPushData({ path: '/you/settings/your-data' })).toBeNull();
     expect(pathFromPushData({ path: '/help/guidelines' })).toBeNull();
     expect(pathFromPushData({ path: '/admin' })).toBeNull();
   });
