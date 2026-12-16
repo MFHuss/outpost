@@ -4,7 +4,12 @@ import type { MediaUrls } from '../media/media.js';
 import type { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { personSelect, toPerson, type PersonDto } from '../social/person.js';
 import { toTagDto } from '../taxonomy/taxonomy.js';
-import type { EventSummaryDto, ViewerDto, ViewerParticipationStatus } from './dto.js';
+import type {
+  EventSummaryDto,
+  PaymentStateValue,
+  ViewerDto,
+  ViewerParticipationStatus,
+} from './dto.js';
 
 const mediaSelect = { select: { id: true, mime: true, moderationStatus: true } } as const;
 
@@ -66,7 +71,13 @@ export function viewerFor(
   now = new Date(),
 ): ViewerDto {
   if (isManager(event, userId)) {
-    return { role: 'host', participationStatus: null, wasThere: false };
+    return {
+      role: 'host',
+      participationStatus: null,
+      wasThere: false,
+      primaryHost: event.hostUserId === userId,
+      paymentState: null,
+    };
   }
   const spot = typeof own === 'string' ? { status: own, paymentState: null } : (own ?? null);
   const status = VISIBLE_STATUSES.includes(spot?.status as ViewerParticipationStatus)
@@ -76,7 +87,23 @@ export function viewerFor(
     role: status ? 'participant' : 'none',
     participationStatus: status,
     wasThere: wasThere(event, spot, now),
+    primaryHost: false,
+    // Their own money only: the row is the viewer's (`own`), never someone else's.
+    paymentState:
+      event.allInPriceCents > 0 && status
+        ? ((spot?.paymentState as PaymentStateValue) ?? null)
+        : null,
   };
+}
+
+/**
+ * Spots someone could take now: capacity minus spots held minus offers still
+ * open for other people (data-model.md, "Capacity and concurrency"). 0 sends a
+ * paid join to the waitlist. The join (PaidCommit) and the event card (`spots.open`)
+ * both use this, so a card never shows a spot that is promised to someone else.
+ */
+export function openSpots(taken: number, max: number, offersForOthers: number): number {
+  return Math.max(max - taken - offersForOthers, 0);
 }
 
 /**
@@ -395,8 +422,12 @@ export function toSummary(
     urls: MediaUrls;
     friendsGoing?: PersonDto[];
     location?: { lat: number; lng: number } | null;
+    /** Open waitlist offers, and whether one of them is the viewer's own. */
+    offers?: { open: number; viewerHasOne: boolean };
   },
 ): EventSummaryDto {
+  const offered = extras.offers?.open ?? 0;
+  const offersForOthers = offered - (extras.offers?.viewerHasOne ? 1 : 0);
   const placeVisible = canSeeLocation(event, viewer);
   const area = event.privatePlace;
   return {
@@ -418,7 +449,13 @@ export function toSummary(
         ? (extras.location ?? null)
         : null,
     cityName: event.city.name,
-    spots: { taken: event.committedCount, min: event.minSpots, max: event.maxSpots },
+    spots: {
+      taken: event.committedCount,
+      min: event.minSpots,
+      max: event.maxSpots,
+      offered,
+      open: openSpots(event.committedCount, event.maxSpots, offersForOthers),
+    },
     price:
       event.allInPriceCents > 0
         ? {

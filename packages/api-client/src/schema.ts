@@ -1655,9 +1655,14 @@ export interface components {
             url: string | null;
         };
         SpotsDto: {
+            /** @description Spots people hold (committed). */
             taken: number;
             min: number;
             max: number;
+            /** @description Spots offered to people on the waitlist whose offer has not run out. Each is held for that person, so nobody else can take it. */
+            offered: number;
+            /** @description Spots this viewer could take now: max minus taken minus offers held for other people. 0 means joining puts them on the waitlist (paid) or the event is full (free). The same rule the join uses. */
+            open: number;
         };
         PriceDto: {
             /** @description What a person pays, fee included, in cents. */
@@ -1696,6 +1701,13 @@ export interface components {
             participationStatus?: "requested" | "going" | "waitlisted" | "declined" | "cancelled" | "attended" | null;
             /** @description The event has ended and the viewer was there: attended a free event, or held a spot on a paid one whose payment was captured (OQ-21). Opens the after-event panel. Always false for hosts, who go by role. */
             wasThere: boolean;
+            /** @description The viewer is the event's own host, not a co-host: the person paid for a paid event, and the only one who sees its money (cancel impact, payouts, payment states). */
+            primaryHost: boolean;
+            /**
+             * @description Paid events: the viewer's own payment state on their spot, for their plans and cards. Null for hosts, free events and people with no spot.
+             * @enum {string|null}
+             */
+            paymentState: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
         };
         EventSummaryDto: {
             /** Format: uuid */
@@ -1844,6 +1856,8 @@ export interface components {
             seriesId?: string | null;
             /** @description The after-event group chat link (ADR 0047). Null unless the viewer is a host, or attended and the event has ended. */
             chatLink: string | null;
+            /** @description Hosts and co-hosts only: who set the chat link (the person who saved the current link; re-saving the same link keeps them). Null for everyone else, when there is no link, or when the setter is not recorded. */
+            chatLinkSetBy: components["schemas"]["PersonDto"] | null;
             /** @enum {string} */
             repeat: "none" | "weekly" | "biweekly";
         };
@@ -1942,11 +1956,18 @@ export interface components {
             joinedAt: string;
             /** @description Who invited them (social-model.md). */
             invitedBy?: components["schemas"]["PersonDto"] | null;
+            /**
+             * @description Paid events, the event's own host only (viewer.primaryHost): where this person's payment stands. No card details and no decline reason. Null for co-hosts and on free events.
+             * @enum {string|null}
+             */
+            paymentState: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
         };
         ManageEventDto: {
             event: components["schemas"]["EventDetailDto"];
             requests: components["schemas"]["JoinRequestDto"][];
             attendees: components["schemas"]["AttendeeDto"][];
+            /** @description Didn't pay: after a paid event ends, the people who held a spot but whose payment was never captured (or was refunded), so they are not in attendees. The event's own host only; empty for co-hosts, before the end and on free events. */
+            unpaid: components["schemas"]["AttendeeDto"][];
             /** @description Fields that can no longer change because people have joined. */
             lockedFields: string[];
         };
@@ -1976,6 +1997,18 @@ export interface components {
              * @description Paid events: the saved card to use. Omitted: the default card.
              */
             paymentMethodId?: string;
+            /** @description Paid events: the screen showed "Join the waitlist". If a spot is free now, the join is refused with 409 `join_changed` and nothing is charged. */
+            expectWaitlist?: boolean;
+            /** @description Paid events: the amount the screen showed. If joining would now charge another amount, or put the person on the waitlist when expectWaitlist is not true, the join is refused with 409 `join_changed` and nothing is charged. */
+            expectedAmountCents?: number;
+        };
+        JoinChangedDto: {
+            /** @enum {string} */
+            code: "join_changed";
+            /** @description Joining now would put the person on the waitlist. */
+            waitlist: boolean;
+            /** @description What joining charges now (the same as joinPriceCents). */
+            amountCents: number;
         };
         SeriesDto: {
             /** Format: uuid */
@@ -3274,6 +3307,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParticipationResultDto"];
+                };
+            };
+            /** @description Paid events: joining no longer matches expectWaitlist / expectedAmountCents. Nothing was charged; show what is true now and ask again. Other 409 codes use the usual error body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinChangedDto"];
                 };
             };
         };
@@ -4955,7 +4997,10 @@ export interface operations {
     };
     PayoutsController_history: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description One event's payouts only (the manage screen). Still the viewer's own payouts: empty for a co-host. */
+                eventId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

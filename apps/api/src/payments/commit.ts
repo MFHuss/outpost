@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
+import { openSpots } from '../events/event-view.js';
 import type { PaymentState, User } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
@@ -34,6 +35,38 @@ export type PaidCommitResult =
       /** Short notice or a confirmed event: a hold or charge to place after the commit. */
       placeNow?: string;
     };
+
+/** What the screen showed when the person pressed join (JoinEventDto). */
+export interface JoinExpectation {
+  expectWaitlist?: boolean;
+  expectedAmountCents?: number;
+}
+
+/**
+ * Refuses a paid join that no longer matches what the person was shown: they
+ * pressed "Join the waitlist" and a spot is free now (joining would charge
+ * them), or they were shown an amount and joining now charges another one or
+ * puts them on the waitlist. 409 `join_changed` carries what is true now, so the
+ * screen can show it and ask again. Nothing is given or sent: the caller's
+ * transaction rolls back. A join with neither field (older clients) is not checked.
+ */
+export function assertExpected(
+  input: JoinExpectation,
+  now: { waitlist: boolean; amountCents: number },
+): void {
+  const { expectWaitlist, expectedAmountCents } = input;
+  if (expectWaitlist === undefined && expectedAmountCents === undefined) return;
+  const waitlistDiffers = now.waitlist !== (expectWaitlist === true);
+  const amountDiffers =
+    expectedAmountCents !== undefined && expectedAmountCents !== now.amountCents;
+  if (waitlistDiffers || amountDiffers) {
+    throw new ConflictException({
+      code: 'join_changed',
+      waitlist: now.waitlist,
+      amountCents: now.amountCents,
+    });
+  }
+}
 
 export type PaidJoinOutcome =
   | { status: 'waitlisted' }
@@ -72,7 +105,7 @@ export class PaidCommit {
     tx: Tx,
     event: PaidEventRow,
     user: User,
-    input: { paymentMethodId?: string },
+    input: JoinExpectation & { paymentMethodId?: string },
     ctx: {
       attendanceVisibility: 'friends' | 'quiet' | 'public';
       invitedByUserId: string | null;
@@ -93,7 +126,11 @@ export class PaidCommit {
     // Offers still open hold a spot each; the person holding one may take it.
     const offer = this.waitlist.hasOffer(existing);
     const held = await this.waitlist.openOffers(tx, event.id, existing?.id);
-    if (!offer && event.committed_count + held >= event.max_spots) {
+    const toWaitlist = !offer && openSpots(event.committed_count, event.max_spots, held) === 0;
+    // Before anything is written: a refusal here leaves the person as they were.
+    assertExpected(input, { waitlist: toWaitlist, amountCents });
+
+    if (toWaitlist) {
       if (existing?.status === 'waitlisted') {
         await tx.participation.update({
           where: { id: existing.id },

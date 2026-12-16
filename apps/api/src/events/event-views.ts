@@ -37,18 +37,29 @@ export class EventViews {
 
   async summaries(events: SummaryEvent[], user?: User): Promise<EventSummaryDto[]> {
     const ids = events.map((e) => e.id);
-    const [own, coords] = await Promise.all([
+    const now = new Date();
+    // Only paid events have a waitlist, so only they can have offers.
+    const paidIds = events.filter((e) => e.allInPriceCents > 0).map((e) => e.id);
+    const [own, coords, offerCounts] = await Promise.all([
       user && ids.length
         ? this.prisma.participation.findMany({
             where: { userId: user.id, eventId: { in: ids } },
-            select: { eventId: true, status: true, paymentState: true },
+            select: { eventId: true, status: true, paymentState: true, offerExpiresAt: true },
           })
         : [],
       this.coordinates([...new Set(events.map((e) => e.venueId).filter((v): v is string => !!v))]),
+      paidIds.length
+        ? this.prisma.participation.groupBy({
+            by: ['eventId'],
+            // The rule Waitlist.openOffers counts: waitlisted, offer not run out.
+            where: { eventId: { in: paidIds }, status: 'waitlisted', offerExpiresAt: { gt: now } },
+            _count: { _all: true },
+          })
+        : [],
     ]);
     const spots = new Map(own.map((r) => [r.eventId, r]));
+    const offers = new Map(offerCounts.map((r) => [r.eventId, r._count._all]));
     const byId = new Map(events.map((e) => [e.id, e]));
-    const now = new Date();
 
     const friendsByEvent = new Map<string, PersonDto[]>();
     if (user && ids.length) {
@@ -80,13 +91,19 @@ export class EventViews {
       }
     }
 
-    return events.map((e) =>
-      toSummary(e, viewerFor(e, user?.id, spots.get(e.id), now), {
+    return events.map((e) => {
+      const mine = spots.get(e.id);
+      return toSummary(e, viewerFor(e, user?.id, mine, now), {
         urls: this.urls,
         friendsGoing: friendsByEvent.get(e.id) ?? [],
         location: (e.venueId && coords.get(e.venueId)) || null,
-      }),
-    );
+        offers: {
+          open: offers.get(e.id) ?? 0,
+          viewerHasOne:
+            mine?.status === 'waitlisted' && !!mine.offerExpiresAt && mine.offerExpiresAt > now,
+        },
+      });
+    });
   }
 
   async summary(event: SummaryEvent, user?: User): Promise<EventSummaryDto> {

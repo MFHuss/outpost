@@ -1,6 +1,7 @@
 import {
   countsAsThere,
   countsAsThereWhere,
+  openSpots,
   stricterVisibility,
   viewerFor,
   wasThere,
@@ -104,16 +105,62 @@ describe('wasThere and countsAsThere', () => {
       role: 'participant',
       participationStatus: 'attended',
       wasThere: true,
+      primaryHost: false,
+      paymentState: 'captured',
     });
     expect(viewerFor(event, 'guest', unpaid, now)).toEqual({
       role: 'participant',
       participationStatus: 'going',
       wasThere: false,
+      primaryHost: false,
+      paymentState: 'capture_failed',
     });
     expect(viewerFor(event, 'cohost', paid, now).wasThere).toBe(false);
     expect(viewerFor(event, 'host', paid, now).role).toBe('host');
     // A bare status (the notifier) never claims a paid spot was there.
     expect(viewerFor(event, 'guest', 'attended', now).wasThere).toBe(false);
+  });
+
+  it('marks only the event host as primary, and gives hosts no payment state', () => {
+    const event = {
+      ...EVENTS.completed,
+      allInPriceCents: 1650,
+      hostUserId: 'host',
+      cohosts: [{ userId: 'cohost' }],
+    };
+    const own = { status: 'going', paymentState: 'held' };
+    expect(viewerFor(event, 'host', own, now)).toMatchObject({
+      primaryHost: true,
+      paymentState: null,
+    });
+    expect(viewerFor(event, 'cohost', own, now)).toMatchObject({
+      role: 'host',
+      primaryHost: false,
+      paymentState: null,
+    });
+    expect(viewerFor(event, undefined, null, now)).toMatchObject({
+      primaryHost: false,
+      paymentState: null,
+    });
+    // A free event has no payment state to show, whatever the row says.
+    expect(viewerFor({ ...event, allInPriceCents: 0 }, 'guest', own, now).paymentState).toBe(null);
+    // A row the viewer cannot see (approved, no_show) shows no state either.
+    expect(
+      viewerFor(event, 'guest', { status: 'no_show', paymentState: 'captured' }, now),
+    ).toMatchObject({ role: 'none', paymentState: null });
+  });
+});
+
+describe('openSpots', () => {
+  it('counts offers held for other people as taken', () => {
+    expect(openSpots(6, 8, 0)).toBe(2);
+    expect(openSpots(6, 8, 1)).toBe(1);
+    expect(openSpots(6, 8, 2)).toBe(0);
+  });
+
+  it('never goes below zero', () => {
+    expect(openSpots(8, 8, 1)).toBe(0);
+    expect(openSpots(9, 8, 0)).toBe(0);
   });
 });
 

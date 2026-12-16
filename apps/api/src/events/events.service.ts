@@ -13,7 +13,7 @@ import { likeLiteral } from '../common/like.js';
 import { eventSlug, inviteToken } from '../common/slug.js';
 import { MediaService } from '../media/media.js';
 import { SocialGraph } from '../social/graph.js';
-import { personSelect, toPerson } from '../social/person.js';
+import { personSelect, toPerson, type PersonDto } from '../social/person.js';
 import { MediaUrls } from '../media/media.js';
 import { Prisma, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -39,6 +39,7 @@ import {
   chatLinkSetter,
   canSeeLocation,
   countsAsThereWhere,
+  eventHasEnded,
   hasOpenInvite,
   hasPaymentHistory,
   isManager,
@@ -640,7 +641,16 @@ export class EventsService {
         )
           ? event.chatLink
           : null,
+      chatLinkSetBy:
+        manager && event.chatLink && event.chatLinkSetByUserId
+          ? await this.personById(event.chatLinkSetByUserId)
+          : null,
     };
+  }
+
+  private async personById(userId: string): Promise<PersonDto | null> {
+    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: personSelect });
+    return u ? toPerson(u.profile, this.urls) : null;
   }
 
   /**
@@ -724,7 +734,10 @@ export class EventsService {
   /** Screens 5.8 and 5.9. */
   async manage(user: User, id: string): Promise<ManageEventDto> {
     const row = await this.managedEvent(this.prisma, id, user);
-    const [event, participations] = await Promise.all([
+    // Money goes to the person paid and nobody else: co-hosts manage the list
+    // but see no payment states and no "didn't pay" section.
+    const seesMoney = row.hostUserId === user.id && row.allInPriceCents > 0;
+    const [event, participations, unpaidRows] = await Promise.all([
       this.detailById(id, user),
       this.prisma.participation.findMany({
         // Attendees by the list rule (countsAsThere): after the event that is the
@@ -733,9 +746,26 @@ export class EventsService {
         include: { user: { select: personSelect } },
         orderBy: { createdAt: 'asc' },
       }),
+      // After a paid event, the people the list rule leaves out because their
+      // payment was never captured (or was given back): held a spot, didn't pay.
+      seesMoney && eventHasEnded(row)
+        ? this.prisma.participation.findMany({
+            where: {
+              eventId: id,
+              status: { in: ['going', 'attended'] },
+              NOT: { paymentState: 'captured' },
+            },
+            include: { user: { select: personSelect } },
+            orderBy: { createdAt: 'asc' },
+          })
+        : Promise.resolve([]),
     ]);
     const inviterIds = [
-      ...new Set(participations.map((p) => p.invitedByUserId).filter((x): x is string => !!x)),
+      ...new Set(
+        [...participations, ...unpaidRows]
+          .map((p) => p.invitedByUserId)
+          .filter((x): x is string => !!x),
+      ),
     ];
     const inviters = new Map(
       (
@@ -746,6 +776,13 @@ export class EventsService {
       ).map((u) => [u.id, toPerson(u.profile, this.urls)]),
     );
     const person = (p: (typeof participations)[number]) => toPerson(p.user.profile, this.urls);
+    const attendee = (p: (typeof participations)[number]) => ({
+      participationId: p.id,
+      person: person(p),
+      joinedAt: (p.committedAt ?? p.createdAt).toISOString(),
+      invitedBy: p.invitedByUserId ? (inviters.get(p.invitedByUserId) ?? null) : null,
+      paymentState: seesMoney ? p.paymentState : null,
+    });
     return {
       event,
       requests: participations
@@ -756,14 +793,8 @@ export class EventsService {
           note: p.requestNote,
           requestedAt: (p.requestedAt ?? p.createdAt).toISOString(),
         })),
-      attendees: participations
-        .filter((p) => p.status !== 'requested')
-        .map((p) => ({
-          participationId: p.id,
-          person: person(p),
-          joinedAt: (p.committedAt ?? p.createdAt).toISOString(),
-          invitedBy: p.invitedByUserId ? (inviters.get(p.invitedByUserId) ?? null) : null,
-        })),
+      attendees: participations.filter((p) => p.status !== 'requested').map(attendee),
+      unpaid: unpaidRows.map(attendee),
       lockedFields: [],
     };
   }
