@@ -827,6 +827,130 @@ describe('event recaps (e2e)', () => {
     ).toBe(1);
   });
 
+  const deletePhoto = (who: Person, id: string) =>
+    request(server()).delete(`/v1/recaps/${id}`).set(who.auth).expect(204);
+  const recapGone = async (id: string) => (await prisma.recap.count({ where: { id } })) === 0;
+  /** Puts the photo's file in private storage, as the worker's check leaves it. */
+  async function stored(recapId: string) {
+    const { mediaId } = await prisma.recap.findUniqueOrThrow({ where: { id: recapId } });
+    bucket.private.set(mediaId, new Uint8Array([1]));
+    return mediaId;
+  }
+  /** Whether the file is still there once the worker has run the queued purges. */
+  async function fileKept(mediaId: string) {
+    await relay();
+    return bucket.private.has(mediaId);
+  }
+
+  it('counts an uploader’s deletion after a take-down: never restored, files gone when the report closes', async () => {
+    const host = await person('Maya');
+    const uploader = await person('Una');
+    const subject = await person('Gus');
+    const e = await pastEvent(host);
+    await went(e.id, uploader);
+    await went(e.id, subject);
+    const p = (await posted(uploader, e.id)).id;
+    const file = await stored(p);
+    await request(server()).post(`/v1/recaps/${p}/take-me-out`).set(subject.auth).expect(200);
+    const cover = await prisma.report.findFirstOrThrow({
+      where: { reporterId: subject.id, priority: TAKEDOWN_COVER_PRIORITY },
+    });
+    // The person who asked leaves; the cover report stays for staff.
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(subject.auth)
+      .send({ confirm: true })
+      .expect(204);
+
+    await deletePhoto(uploader, p);
+    const row = await prisma.recap.findUniqueOrThrow({ where: { id: p } });
+    expect(row.uploaderDeletedAt).not.toBeNull();
+    // The take-down's reason stays, so it still counts against her 10 while kept.
+    expect(row.removedReason).toBe('person_in_photo');
+    expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(9);
+    const mine = (await request(server()).get('/v1/me/recaps').set(uploader.auth).expect(200)).body
+      .items as { id: string; removedReason: string; url: string | null }[];
+    expect(mine.find((i) => i.id === p)).toMatchObject({ removedReason: 'uploader', url: null });
+    // Kept for staff while the report waits on it.
+    expect(await fileKept(file)).toBe(true);
+
+    const mod = await staff();
+    await act(mod, cover.id, { action: 'restore', recapId: p, confirmAbuse: true })
+      .expect(409)
+      .expect((r) => expect(r.body.code).toBe('recap_not_restorable'));
+    expect(await ids(host, e.id)).not.toContain(p);
+    // The report closes with staff's next action on it: the file goes then. The
+    // row stays, still counted, with no image for staff either.
+    await act(mod, cover.id, { action: 'dismiss', recapId: p }).expect(200);
+    expect((await prisma.report.findUniqueOrThrow({ where: { id: cover.id } })).status).not.toBe(
+      'open',
+    );
+    expect(await fileKept(file)).toBe(false);
+    expect(await recapGone(p)).toBe(false);
+    expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(9);
+    await request(server()).get(`/v1/admin/recaps/${p}/photo`).set(mod.auth).expect(404);
+  });
+
+  it('purges an uploader’s deleted photo once no open report waits on it, whichever photo closes the report', async () => {
+    const host = await person('Maya');
+    const uploader = await person('Una');
+    const subject = await person('Gus');
+    const e = await pastEvent(host);
+    await went(e.id, uploader);
+    await went(e.id, subject);
+    const [p, q, s] = [
+      (await posted(uploader, e.id)).id,
+      (await posted(uploader, e.id)).id,
+      (await posted(uploader, e.id)).id,
+    ];
+    for (const id of [p, q, s]) {
+      await request(server()).post(`/v1/recaps/${id}/take-me-out`).set(subject.auth).expect(200);
+    }
+    const cover = await prisma.report.findFirstOrThrow({
+      where: { reporterId: subject.id, priority: TAKEDOWN_COVER_PRIORITY },
+    });
+    expect(cover.targetId).toBe(p);
+    const mod = await staff();
+    await act(mod, cover.id, { action: 'restore', recapId: p, confirmAbuse: true }).expect(200);
+
+    const [qFile, sFile] = [await stored(q), await stored(s)];
+    // Staff are done with P (restored, so up again); the report stays open for Q
+    // and S only. Her deletion of P goes through at once, row and all.
+    await deletePhoto(uploader, p);
+    expect(await recapGone(p)).toBe(true);
+    // Q still waits on staff: kept until it doesn't.
+    await deletePhoto(uploader, q);
+    expect(await fileKept(qFile)).toBe(true);
+    // Staff close the report with an action on another photo: Q's file goes with
+    // it. Its row stays: others took it down, so it still counts.
+    await act(mod, cover.id, { action: 'dismiss' }).expect(200);
+    expect((await prisma.report.findUniqueOrThrow({ where: { id: cover.id } })).status).toBe(
+      'dismissed',
+    );
+    expect(await fileKept(qFile)).toBe(false);
+    expect(await recapGone(q)).toBe(false);
+    expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(8);
+    // S was never deleted by her: it stays down, file kept.
+    expect(await fileKept(sFile)).toBe(true);
+  });
+
+  it('deletes the files of a photo a host removed when its uploader deletes it, still counted', async () => {
+    const host = await person('Maya');
+    const uploader = await person('Una');
+    const e = await pastEvent(host);
+    await went(e.id, uploader);
+    const p = (await posted(uploader, e.id)).id;
+    const file = await stored(p);
+    await deletePhoto(host, p);
+    expect((await prisma.recap.findUniqueOrThrow({ where: { id: p } })).removedReason).toBe('host');
+    await deletePhoto(uploader, p);
+    expect(await fileKept(file)).toBe(false);
+    expect((await prisma.recap.findUniqueOrThrow({ where: { id: p } })).uploaderDeletedAt).not.toBe(
+      null,
+    );
+    expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(9);
+  });
+
   it('keeps a removed recap photo older than a day through housekeeping, whatever the sweep list says', async () => {
     const host = await person('Maya');
     const uploader = await person('Una');
@@ -942,32 +1066,28 @@ describe('event recaps (e2e)', () => {
       where: { id: mediaId },
       data: { createdAt: new Date(Date.now() - 2 * DAY) },
     });
-    // Storage that doesn't answer: a sweep that called it under the row's lock
-    // would hold the lock (and an uploader deleting a photo) until it did.
+    // A sweep that called storage under the row's lock would hold the lock (and an
+    // uploader deleting a photo) until storage answered. Storage here only notes
+    // what it is asked for, so the test needs no timer: housekeeping must not ask
+    // for this file at all. Other leftovers in the shared database may be asked for.
     const deletePrivate = bucket.deletePrivate;
-    let answer: () => void = () => {};
-    const stalled = new Promise<void>((r) => (answer = r));
+    const asked: string[] = [];
     bucket.deletePrivate = async (id: string) => {
-      await stalled;
-      return deletePrivate.call(bucket, id);
+      asked.push(id);
     };
-    let outcome: string;
     try {
-      const sweep = worker.get(Housekeeping).run();
-      outcome = await Promise.race([
-        sweep.then(() => 'done'),
-        new Promise<string>((r) => setTimeout(() => r('waiting on storage'), 3000)),
-      ]);
+      await worker.get(Housekeeping).run();
     } finally {
       bucket.deletePrivate = deletePrivate;
-      answer();
     }
-    expect(outcome).toBe('done');
+    expect(asked).not.toContain(mediaId);
     expect(await prisma.media.count({ where: { id: mediaId } })).toBe(0);
     // The file goes in the worker, from the purge queued with the row's deletion.
     await relay();
     expect(bucket.private.has(mediaId)).toBe(false);
-  });
+    // The whole hourly run over a shared database: a ceiling for a slow machine,
+    // not part of what is checked.
+  }, 60_000);
 
   it('refuses a photo with too many pixels, and lets a 50-megapixel one through', async () => {
     const guest = await person('Gus');

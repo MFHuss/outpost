@@ -19,6 +19,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { SocialGraph } from '../social/graph.js';
 import { RecapAccess, recapInclude, type RecapEvent } from './recap-access.js';
+import { awaitingStaff, purgeForUploader } from './recap-moderation.js';
 import {
   addClosesAt,
   communitySharingAllowed,
@@ -218,10 +219,11 @@ export class RecapsService {
 
   /**
    * The uploader deletes their photo; a host or co-host removes it. Anyone else
-   * gets a 404. The uploader's photo is purged, file and row, unless a report on
-   * it is open: then it is marked removed and the file kept until the report
-   * closes (moderation purges it then). A host's removal keeps the file, tells the
-   * uploader, and is audited.
+   * gets a 404. The uploader's photo is purged, file and row, unless an open
+   * report still waits on it: then the deletion is recorded and the file kept
+   * until no report waits on it (moderation purges it then), also when someone
+   * else took it down first. A host's removal keeps the file, tells the uploader,
+   * and is audited.
    */
   async remove(user: User, recapId: string): Promise<void> {
     const found = await this.prisma.recap.findUnique({
@@ -238,20 +240,29 @@ export class RecapsService {
       const r = await this.lockRecap(tx, recapId);
       if (!r) return;
       if (mine) {
-        // Someone else already took it down: nothing to do.
-        if (r.removedAt && r.removedReason !== 'uploader') return;
-        const open = await tx.report.count({
-          where: { targetType: 'recap', targetId: r.id, status: { in: [...OPEN_REPORT] } },
-        });
-        if (open) {
-          if (!r.removedAt) {
-            await tx.recap.update({
-              where: { id: r.id },
-              data: { removedAt: new Date(), removedReason: 'uploader', removedByUserId: null },
-            });
-          }
-        } else {
-          await this.mediaPurge.purge(tx, { id: r.mediaId });
+        // Counts even when someone else took it down first (E002): that removal's
+        // reason stays, and the deletion is recorded, so staff can't restore it.
+        // Kept whole while a report waits on it; then purged, or only its files
+        // if others took it down (the row still counts against her limit).
+        const awaiting = await awaitingStaff(tx, r.id, true);
+        if ((awaiting || r.removedAt) && !r.uploaderDeletedAt) {
+          const now = new Date();
+          await tx.recap.update({
+            where: { id: r.id },
+            data: {
+              uploaderDeletedAt: now,
+              ...(r.removedAt
+                ? {}
+                : { removedAt: now, removedReason: 'uploader', removedByUserId: null }),
+            },
+          });
+        }
+        if (!awaiting) {
+          await purgeForUploader(tx, this.mediaPurge, {
+            mediaId: r.mediaId,
+            mime: r.media.mime,
+            removedReason: r.removedReason,
+          });
         }
         reason = 'uploader';
         return;

@@ -655,6 +655,8 @@ describe('Data export (e2e)', () => {
         removedAt: new Date(),
         removedReason: 'host',
         removedByUserId: b.id,
+        // She deleted it after the host took it down (E002).
+        uploaderDeletedAt: new Date(),
       },
     });
     const bRecap = await prisma.recap.create({
