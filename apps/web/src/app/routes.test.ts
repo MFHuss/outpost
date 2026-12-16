@@ -145,6 +145,8 @@ describe('sign-in and callback', () => {
     expect(response.cookies.get('__Host-op_id')?.value).toBe(idToken);
     expect(response.cookies.get('__Host-op_rt')?.value).toBe('rt');
     expect(response.cookies.get(cookie.name)?.value).toBe('');
+    // A finished sign-in settles an earlier method conflict (E013).
+    expect(response.cookies.get('__Host-op_conflict')).toMatchObject({ value: '', maxAge: 0 });
   });
 
   it('keeps the page to come back to for one sign-in attempt, then an hour once signed in', async () => {
@@ -259,9 +261,26 @@ describe('sign-in method conflict', () => {
         status: 409,
         headers: { 'content-type': 'application/json' },
       });
-    expect(await location()).toBe('/?signIn=conflict');
+    // E013: Cognito's own session ends too, or Sign in hands back the same account.
+    const target = new URL((await location())!);
+    expect(`${target.origin}${target.pathname}`).toBe(`${AUTH}/logout`);
+    expect(target.searchParams.get('logout_uri')).toBe(APP);
     expect(calls.map((c) => c.url)).toContain(`${AUTH}/oauth2/revoke`);
     expect(jar.written.find((c) => c.name === '__Host-op_id')?.maxAge).toBe(0);
+    const notice = jar.written.find((c) => c.name === '__Host-op_conflict');
+    expect(notice).toMatchObject({ value: '1', maxAge: 600, secure: true });
+  });
+
+  it('asks for a new login on the next sign-in until one finishes (E013)', async () => {
+    const { GET } = await import('./auth/sign-in/route');
+    const authorize = (cookie?: string) => {
+      const response = GET(
+        new NextRequest(`${APP}/auth/sign-in`, { headers: cookie ? { cookie } : {} }),
+      );
+      return new URL(response.headers.get('location')!).searchParams.get('prompt');
+    };
+    expect(authorize()).toBeNull();
+    expect(authorize('__Host-op_conflict=1')).toBe('login');
   });
 
   it('leaves a working session alone', async () => {
