@@ -519,6 +519,20 @@ describe('Worker correctness (e2e)', () => {
     expect(queued.map((m) => m.payload)).toEqual([{ eventId: ev.id, when: '24h' }]);
   });
 
+  it('G010: a save from a profile, with no shared event, does not say they met', async () => {
+    const sam = await person('Sam Saver');
+    const alex = await person('Alex Saved');
+    await request(server())
+      .post(`/v1/people/${alex.username}/save`)
+      .set(sam.auth)
+      .send({})
+      .expect((r) => expect(r.status).toBeLessThan(300));
+    await relay();
+    const mail = emails.to(alex.email).at(-1);
+    expect(mail?.text).toContain('Sam Saver');
+    expect(mail?.text).not.toMatch(/meeting you|met you/i);
+  });
+
   it('G004: a paid event’s reminder waits for a go/no-go due at the same time, then goes once decided', async () => {
     const host = await person('Go No-Go Host');
     const ev = await event(host.auth);
