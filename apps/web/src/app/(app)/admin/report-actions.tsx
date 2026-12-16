@@ -21,13 +21,17 @@ export function ReportActions({
   reportId,
   targetType,
   canRestore,
+  restoreOnly = false,
 }: {
   reportId: string;
   targetType: 'user' | 'event' | 'community' | 'announcement';
   canRestore: boolean;
+  /** Already acted on: the only thing left to do is undo it. */
+  restoreOnly?: boolean;
 }) {
   const [note, setNote] = useState('');
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
+  const [confirming, setConfirming] = useState<'remove_content' | 'suspend'>();
   const [pending, start] = useTransition();
 
   const run = (action: Action) => {
@@ -36,6 +40,13 @@ export function ReportActions({
       setMessage({ text: t('admin.noteRequired'), error: true });
       return;
     }
+    // Taking something offline for everyone gets a second press.
+    if ((action === 'remove_content' || action === 'suspend') && confirming !== action) {
+      setMessage(undefined);
+      setConfirming(action);
+      return;
+    }
+    setConfirming(undefined);
     start(async () => {
       const res = await moderate(reportId, action, reason);
       setMessage(
@@ -58,27 +69,47 @@ export function ReportActions({
           {t('admin.noteHelp')}
         </Text>
       </TextField>
-      <div className="flex flex-wrap gap-2">
-        <Button tone="secondary" isDisabled={pending} onPress={() => run('dismiss')}>
-          {t('admin.dismiss')}
-        </Button>
-        <Button tone="secondary" isDisabled={pending} onPress={() => run('warn')}>
-          {t('admin.warn')}
-        </Button>
-        {targetType !== 'user' && (
-          <Button tone="secondary" isDisabled={pending} onPress={() => run('remove_content')}>
-            {t('admin.remove')}
-          </Button>
-        )}
-        <Button tone="secondary" isDisabled={pending} onPress={() => run('suspend')}>
-          {t('admin.suspend')}
-        </Button>
-        {canRestore && (
-          <Button tone="quiet" isDisabled={pending} onPress={() => run('restore')}>
-            {t('admin.restore')}
-          </Button>
-        )}
-      </div>
+      {confirming ? (
+        <div role="group" aria-labelledby={`${reportId}-confirm`} className="flex flex-col gap-2">
+          <p id={`${reportId}-confirm`} className="font-semibold text-text">
+            {confirming === 'suspend' ? t('admin.confirmSuspend') : t('admin.confirmRemove')}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button isDisabled={pending} onPress={() => run(confirming)}>
+              {t('admin.confirm')}
+            </Button>
+            <Button tone="secondary" onPress={() => setConfirming(undefined)}>
+              {t('admin.keep')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {!restoreOnly && (
+            <>
+              <Button tone="secondary" isDisabled={pending} onPress={() => run('dismiss')}>
+                {t('admin.dismiss')}
+              </Button>
+              <Button tone="secondary" isDisabled={pending} onPress={() => run('warn')}>
+                {t('admin.warn')}
+              </Button>
+              {targetType !== 'user' && (
+                <Button tone="secondary" isDisabled={pending} onPress={() => run('remove_content')}>
+                  {t('admin.remove')}
+                </Button>
+              )}
+              <Button tone="secondary" isDisabled={pending} onPress={() => run('suspend')}>
+                {t('admin.suspend')}
+              </Button>
+            </>
+          )}
+          {canRestore && (
+            <Button tone="quiet" isDisabled={pending} onPress={() => run('restore')}>
+              {t('admin.restore')}
+            </Button>
+          )}
+        </div>
+      )}
       {message && (
         <p
           role={message.error ? 'alert' : 'status'}
