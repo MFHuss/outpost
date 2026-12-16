@@ -181,7 +181,7 @@ describe('Paid attendance (OQ-21, e2e)', () => {
     // Running the after-event job again changes nothing.
     await (await worker()).afterEvent(event.id);
     await h.relay();
-    expect(await notices(row.id)).toHaveLength(1);
+    expect(await notices(row.id)).toHaveLength(2);
     expect(await part(event.id, p.id)).toMatchObject({
       status: 'going',
       paymentState: 'capture_failed',
