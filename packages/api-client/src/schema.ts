@@ -2108,6 +2108,19 @@ export interface components {
         };
         CancelEventDto: {
             reason?: string;
+            /** @description Paid events, the host: the people refunded that the cancel sheet showed (cancel-impact). If cancelling now refunds other people or another amount, the cancel is refused with 409 `cancel_changed` and nothing happens. Send it with expectedRefundCents, or neither (older clients, not checked): one alone is 400 `cancel_expectation_incomplete`. */
+            expectedRefunded?: number;
+            /** @description Paid events, the host: the refund total the cancel sheet showed. */
+            expectedRefundCents?: number;
+        };
+        CancelChangedDto: {
+            /** @enum {string} */
+            code: "cancel_changed";
+            /** @description People charged who would get everything back now. */
+            refunded: number;
+            refundCents: number;
+            /** @description People with a hold or a commitment, released at no charge. */
+            released: number;
         };
         EventChatLinkDto: {
             /**
@@ -2230,6 +2243,19 @@ export interface components {
             waitlist: boolean;
             /** @description What joining charges now (the same as joinPriceCents). */
             amountCents: number;
+        };
+        LeaveChangedDto: {
+            /** @enum {string} */
+            code: "leave_changed";
+            /** @description What was charged (0 before go/no-go). */
+            paidCents: number;
+            /** @description Given back by the refund policy. */
+            refundCents: number;
+            /** @description Given back instead if the spot is refilled from the waitlist. */
+            ifRefilledCents: number;
+            waitsForRefill: boolean;
+            /** Format: date-time */
+            waitEndsAt?: string | null;
         };
         SeriesDto: {
             /** Format: uuid */
@@ -2782,6 +2808,8 @@ export interface components {
             waitsForRefill: boolean;
             /** Format: date-time */
             waitEndsAt?: string | null;
+            /** @description A payment of this person, any attempt, is being checked again (pay_place_recheck): the sheet says we are still checking instead of "nothing is charged". Leaving is still allowed; what the check finds is cancelled or refunded in full. Not compared when leaving. */
+            paymentChecking: boolean;
         };
         CancelImpactDto: {
             /** @description People charged who would get everything back. */
@@ -3581,6 +3609,15 @@ export interface operations {
                     "application/json": components["schemas"]["EventDetailDto"];
                 };
             };
+            /** @description Paid events: cancelling now would refund other people or another amount than expectedRefunded / expectedRefundCents. Nothing changed; show these figures and ask again. Other 409 codes use the usual error body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelChangedDto"];
+                };
+            };
         };
     };
     EventsController_rotateInvite: {
@@ -3730,7 +3767,14 @@ export interface operations {
     };
     EventsController_leave: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Paid events: the refund if the spot is refilled, as the leave sheet showed. */
+                expectedIfRefilledCents?: number;
+                /** @description Paid events: the refund the leave sheet showed. */
+                expectedRefundCents?: number;
+                /** @description Paid events: what the leave sheet (cancel-preview) said was paid. Send the three expected* fields together, or none (older clients, not checked); some alone is 400 `leave_expectation_incomplete`. */
+                expectedPaidCents?: number;
+            };
             header?: never;
             path: {
                 id: string;
@@ -3745,6 +3789,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParticipationResultDto"];
+                };
+            };
+            /** @description Paid events: leaving now would charge or give back something other than the expected* figures. Nothing changed; show these figures and ask again. Other 409 codes (payment_in_progress) use the usual error body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangedDto"];
                 };
             };
         };

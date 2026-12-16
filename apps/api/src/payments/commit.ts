@@ -12,6 +12,13 @@ import type { PaymentState, User } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
 import { fromWaitlist, isOver, PaymentEngine } from './engine.js';
+import {
+  assertLeaveExpected,
+  FREE_LEAVE,
+  leaveExpectationSent,
+  noteWithoutFigures,
+  type LeaveExpectation,
+} from './leave-expectation.js';
 import { keptServiceFees, Refunds } from './refunds.js';
 import { holdWindowOpen } from './timeline.js';
 import { Waitlist } from './waitlist.js';
@@ -368,19 +375,24 @@ export class PaidCommit {
    * it's free: the hold (if any) is released and the spot offered on. After it,
    * the refund policy applies, unless the payment took nothing and none of it is
    * on its way (a declined card, an unfinished 3-D Secure step): that is free too.
+   * `expected` is what the leave sheet showed; leaving that would now do
+   * anything else is refused with nothing changed (`assertLeaveExpected`). A
+   * capture still on its way is refused as before (`payment_in_progress`).
    */
-  async leave(tx: Tx, eventStatus: string, participationId: string) {
+  async leave(tx: Tx, eventStatus: string, participationId: string, expected?: LeaveExpectation) {
+    noteWithoutFigures(this.logger, 'leave', eventStatus, leaveExpectationSent(expected ?? {}));
     if (
       eventStatus === 'open' ||
       (eventStatus === 'confirmed' && (await this.refunds.leavesForFree(tx, participationId)))
     ) {
+      assertLeaveExpected(expected, FREE_LEAVE);
       const part = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
       await this.engine.release(tx, participationId, { freeSpot: true });
       await this.engine.spotOpened(tx, part.eventId);
       return;
     }
     if (eventStatus !== 'confirmed') throw new ConflictException({ code: 'event_not_open' });
-    await this.refunds.attendeeCancelled(tx, participationId);
+    await this.refunds.attendeeCancelled(tx, participationId, expected);
   }
 
   leaveWaitlist(tx: Tx, participationId: string) {

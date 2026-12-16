@@ -8,6 +8,7 @@ import type { JoinEventInput } from '@outpost/validation';
 import type { User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
+import { leaveExpectationSent, type LeaveExpectation } from '../payments/leave-expectation.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type { ParticipationResultDto } from './dto.js';
 import { isOnList, standingInvite, stricterVisibility } from './event-view.js';
@@ -229,8 +230,16 @@ export class ParticipationService {
     return result;
   }
 
-  /** Free events: leave any time before the start. Paid events: screen 4.9 (payments). */
-  async leave(user: User, eventId: string): Promise<ParticipationResultDto> {
+  /**
+   * Free events: leave any time before the start. Paid events: screen 4.9 (payments).
+   * `expected` is what the paid leave sheet showed; it is checked under the event's lock.
+   */
+  async leave(
+    user: User,
+    eventId: string,
+    expected: LeaveExpectation = {},
+  ): Promise<ParticipationResultDto> {
+    leaveExpectationSent(expected);
     return this.prisma.$transaction(async (tx) => {
       const event = await this.lockEvent(tx, eventId);
       const p = await tx.participation.findUnique({
@@ -246,7 +255,7 @@ export class ParticipationService {
       }
       if (p.paymentState && p.status === 'going') {
         // Before go/no-go it's free; after it, the refund policy applies.
-        await this.paid.leave(tx, event.status, p.id);
+        await this.paid.leave(tx, event.status, p.id, expected);
         return { status: 'cancelled' };
       }
       if (p.status === 'going') {

@@ -922,6 +922,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Paid events: cancelling now would refund other people or another amount than expectedRefunded / expectedRefundCents. Nothing changed; show these figures and ask again. Other 409 codes use the usual error body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelChangedDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1199,6 +1209,33 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expectedIfRefilledCents",
+            "required": false,
+            "in": "query",
+            "description": "Paid events: the refund if the spot is refilled, as the leave sheet showed.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "expectedRefundCents",
+            "required": false,
+            "in": "query",
+            "description": "Paid events: the refund the leave sheet showed.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "expectedPaidCents",
+            "required": false,
+            "in": "query",
+            "description": "Paid events: what the leave sheet (cancel-preview) said was paid. Send the three expected* fields together, or none (older clients, not checked); some alone is 400 `leave_expectation_incomplete`.",
+            "schema": {
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -1208,6 +1245,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ParticipationResultDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Paid events: leaving now would charge or give back something other than the expected* figures. Nothing changed; show these figures and ask again. Other 409 codes (payment_in_progress) use the usual error body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveChangedDto"
                 }
               }
             }
@@ -5902,8 +5949,46 @@
           "reason": {
             "type": "string",
             "maxLength": 500
+          },
+          "expectedRefunded": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Paid events, the host: the people refunded that the cancel sheet showed (cancel-impact). If cancelling now refunds other people or another amount, the cancel is refused with 409 `cancel_changed` and nothing happens. Send it with expectedRefundCents, or neither (older clients, not checked): one alone is 400 `cancel_expectation_incomplete`."
+          },
+          "expectedRefundCents": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Paid events, the host: the refund total the cancel sheet showed."
           }
         }
+      },
+      "CancelChangedDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "cancel_changed"
+            ]
+          },
+          "refunded": {
+            "type": "number",
+            "description": "People charged who would get everything back now."
+          },
+          "refundCents": {
+            "type": "number"
+          },
+          "released": {
+            "type": "number",
+            "description": "People with a hold or a commitment, released at no charge."
+          }
+        },
+        "required": [
+          "code",
+          "refunded",
+          "refundCents",
+          "released"
+        ]
       },
       "EventChatLinkDto": {
         "type": "object",
@@ -6301,6 +6386,44 @@
           "code",
           "waitlist",
           "amountCents"
+        ]
+      },
+      "LeaveChangedDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "leave_changed"
+            ]
+          },
+          "paidCents": {
+            "type": "number",
+            "description": "What was charged (0 before go/no-go)."
+          },
+          "refundCents": {
+            "type": "number",
+            "description": "Given back by the refund policy."
+          },
+          "ifRefilledCents": {
+            "type": "number",
+            "description": "Given back instead if the spot is refilled from the waitlist."
+          },
+          "waitsForRefill": {
+            "type": "boolean"
+          },
+          "waitEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "paidCents",
+          "refundCents",
+          "ifRefilledCents",
+          "waitsForRefill"
         ]
       },
       "SeriesDto": {
@@ -8222,13 +8345,18 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "paymentChecking": {
+            "type": "boolean",
+            "description": "A payment of this person, any attempt, is being checked again (pay_place_recheck): the sheet says we are still checking instead of \"nothing is charged\". Leaving is still allowed; what the check finds is cancelled or refunded in full. Not compared when leaving."
           }
         },
         "required": [
           "paidCents",
           "refundCents",
           "ifRefilledCents",
-          "waitsForRefill"
+          "waitsForRefill",
+          "paymentChecking"
         ]
       },
       "CancelImpactDto": {

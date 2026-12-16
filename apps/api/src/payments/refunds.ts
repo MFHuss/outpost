@@ -4,6 +4,7 @@ import type { Payment, Refund } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { fromWaitlist, PaymentEngine } from './engine.js';
+import { assertLeaveExpected, type LeaveExpectation } from './leave-expectation.js';
 import { Ledger, refundPosting, refundReturnedPosting } from './ledger.js';
 import { PaymentJobs } from './payment-jobs.js';
 import {
@@ -352,9 +353,11 @@ export class Refunds {
   /**
    * Screen 4.9 after go/no-go, in the leave transaction (the event row is
    * locked): the spot goes back to the waitlist and the refund follows the
-   * policy, waiting for a refill when one would give more.
+   * policy, waiting for a refill when one would give more. `expected` is what
+   * the leave sheet showed: anything else is refused before a row is written
+   * (`assertLeaveExpected`).
    */
-  async attendeeCancelled(tx: Tx, participationId: string) {
+  async attendeeCancelled(tx: Tx, participationId: string, expected?: LeaveExpectation) {
     const part = await tx.participation.findUniqueOrThrow({
       where: { id: participationId },
       include: { event: true },
@@ -372,6 +375,7 @@ export class Refunds {
       serviceFeeCents: serviceFeeOf(payment),
       startsAt: part.event.startsAt,
     });
+    assertLeaveExpected(expected, { paidCents: payment.amountCents, ...outcome });
 
     await tx.participation.update({
       where: { id: part.id },

@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
 import {
+  afterLeave,
+  alreadyLeft,
   cancelCopy,
   canGiveUp,
   cardMode,
@@ -20,9 +22,54 @@ import {
   refundLines,
   changedNotice,
   joinChanged,
+  cancelChanged,
+  expectedLeave,
+  leaveChanged,
   stripeKey,
   webEventUrl,
+  withLeaveChanged,
 } from './paid-state';
+
+describe('the leave sheet and the host cancel send what they showed (D001, as the web)', () => {
+  it('sends all three leave figures from the preview on screen', () => {
+    const shown = {
+      paidCents: 0,
+      refundCents: 0,
+      ifRefilledCents: 0,
+      waitsForRefill: false,
+      waitEndsAt: null,
+    };
+    expect(expectedLeave(shown)).toEqual({
+      expectedPaidCents: 0,
+      expectedRefundCents: 0,
+      expectedIfRefilledCents: 0,
+    });
+  });
+
+  it('reads leave_changed as the new sheet, and nothing else', () => {
+    const now = {
+      paidCents: 1650,
+      refundCents: 0,
+      ifRefilledCents: 1500,
+      waitsForRefill: true,
+      waitEndsAt: '2026-12-17T02:00:00.000Z',
+    };
+    expect(leaveChanged({ code: 'leave_changed', ...now })).toEqual({
+      code: 'leave_changed',
+      ...now,
+    });
+    expect(leaveChanged({ code: 'payment_in_progress' })).toBeNull();
+    expect(leaveChanged({ code: 'leave_changed', paidCents: 1650 })).toBeNull();
+    expect(leaveChanged(undefined)).toBeNull();
+  });
+
+  it('reads cancel_changed as the new impact, and nothing else', () => {
+    const impact = { refunded: 20, refundCents: 33_000, released: 0 };
+    expect(cancelChanged({ code: 'cancel_changed', ...impact })).toEqual(impact);
+    expect(cancelChanged({ code: 'cancel_changed', refunded: 20 })).toBeNull();
+    expect(cancelChanged({ code: 'join_changed', waitlist: false, amountCents: 1 })).toBeNull();
+  });
+});
 
 type Mine = Schemas['MyPaymentDto'];
 
@@ -192,11 +239,28 @@ describe('cancelCopy', () => {
     refundCents: 1300,
     ifRefilledCents: 1500,
     waitsForRefill: false,
+    paymentChecking: false,
   };
 
   it('is free before anything was charged, or when there is no preview', () => {
     expect(cancelCopy(null)).toEqual({ kind: 'free' });
     expect(cancelCopy({ ...preview, paidCents: 0, refundCents: 0 })).toEqual({ kind: 'free' });
+  });
+
+  it('says "still checking", not "nothing is charged", while a payment is checked again', () => {
+    const free = { ...preview, paidCents: 0, refundCents: 0, paymentChecking: true };
+    expect(cancelCopy(free)).toEqual({ kind: 'checking' });
+    // A leave_changed answer keeps the flag of the preview it replaces.
+    const changed = {
+      code: 'leave_changed' as const,
+      paidCents: 0,
+      refundCents: 0,
+      ifRefilledCents: 0,
+      waitsForRefill: false,
+      waitEndsAt: null,
+    };
+    expect(cancelCopy(withLeaveChanged(free, changed))).toEqual({ kind: 'checking' });
+    expect(withLeaveChanged(undefined, changed)).not.toHaveProperty('code');
   });
 
   it('says what the policy gives back, and the refill bonus only with a deadline', () => {
@@ -386,6 +450,26 @@ describe('previewState', () => {
     expect(previewState(at({ dataUpdatedAt: 1200 }))).toBe('ready');
     expect(previewState(at({ isError: true }))).toBe('failed');
     expect(previewState(at({ isError: true, isFetching: true }))).toBe('loading');
+  });
+
+  it('after a refused leave (payment_in_progress) the old figures no longer enable Confirm', () => {
+    // The sheet was ready with figures read at 1200; the leave is refused at 5000.
+    const refused = afterLeave('refused', 5000);
+    expect(refused).toEqual({ reopenedAt: 5000, changed: false });
+    const openedAt = refused.reopenedAt ?? 1000;
+    expect(previewState(at({ openedAt, dataUpdatedAt: 1200 }))).toBe('loading');
+    expect(previewState(at({ openedAt, dataUpdatedAt: 5100 }))).toBe('ready');
+    // leave_changed brings the figures with it: nothing to wait for, and a line says so.
+    expect(afterLeave('changed', 5000)).toEqual({ reopenedAt: null, changed: true });
+    expect(afterLeave('done', 5000)).toEqual({ reopenedAt: null, changed: false });
+  });
+});
+
+describe('alreadyLeft', () => {
+  it('reads a leave answered not_participating as already done, and nothing else', () => {
+    expect(alreadyLeft({ code: 'not_participating' })).toBe(true);
+    expect(alreadyLeft({ code: 'payment_in_progress' })).toBe(false);
+    expect(alreadyLeft(undefined)).toBe(false);
   });
 });
 

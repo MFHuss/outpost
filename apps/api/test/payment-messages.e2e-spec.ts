@@ -400,6 +400,41 @@ describe('Payment messages (e2e)', () => {
       expect((await panel(a, event.id)).paymentChecking).toBe(false);
     });
 
+    for (const lost of [false, true]) {
+      it(`the leave preview says "still checking" while a payment is checked, and leaving still works (${lost ? 'hold placed' : 'nothing placed'})`, async () => {
+        const { event, a, pay } = await fixingCard(`Joy ${lost}`, lost);
+        const preview = await h
+          .api()
+          .get(`/v1/events/${event.id}/payment/cancel-preview`)
+          .set(a.auth)
+          .expect(200);
+        expect(preview.body).toMatchObject({ paidCents: 0, refundCents: 0, paymentChecking: true });
+        // The figures are compared as before; the checking flag is not one of them.
+        await h
+          .api()
+          .delete(`/v1/events/${event.id}/participation`)
+          .query({ expectedPaidCents: 0, expectedRefundCents: 0, expectedIfRefilledCents: 0 })
+          .set(a.auth)
+          .expect(200);
+        // What the check finds afterwards is not kept: a hold is cancelled, nothing is captured.
+        await h.deliverWebhooks();
+        await runJob('pay_place_recheck', pay.id);
+        await h.deliverWebhooks();
+        const after = await h.prisma.payment.findUniqueOrThrow({ where: { id: pay.id } });
+        expect(['canceled', 'failed']).toContain(after.status);
+      });
+    }
+
+    it('the leave preview stops saying "still checking" once the check has ended', async () => {
+      const { event, a, pay } = await fixingCard('Kit', false);
+      const read = async () =>
+        (await h.api().get(`/v1/events/${event.id}/payment/cancel-preview`).set(a.auth).expect(200))
+          .body as { paymentChecking: boolean };
+      expect((await read()).paymentChecking).toBe(true);
+      await runJob('pay_place_recheck', pay.id);
+      expect((await read()).paymentChecking).toBe(false);
+    });
+
     // Round 3, point 3.
     it('the waitlist closing says "still checking" too', async () => {
       const { event, pay, row } = await givenUp('Jo', 'before', false);

@@ -51,7 +51,8 @@ describe('cancel view', () => {
     expect(v.kind).toBe('paid');
     if (v.kind === 'paid') {
       expect(v.impact.key).toBe('pay.cancelImpact');
-      expect(v.impact.values).toEqual({ refunded: 2, amount: '$31.50', released: 1 });
+      // No count of holds: it is not checked when the cancel goes through, so it can be old.
+      expect(v.impact.values).toEqual({ refunded: 2, amount: '$31.50' });
     }
   });
   it('does not trust an impact fetched before this open, or while it refetches', () => {
@@ -68,10 +69,11 @@ describe('cancel view', () => {
     expect(impactQueryFor({ ...q, data: undefined, dataUpdatedAt: 0 }).status).toBe('pending');
     expect(impactQueryFor({ ...q, isError: true }).status).toBe('error');
   });
-  it('says nobody was charged when nothing is refunded', () => {
-    expect(impactLine({ refunded: 0, refundCents: 0, released: 2 }).key).toBe(
-      'pay.cancelImpactNone',
-    );
+  it('says nobody was charged when nothing is refunded, only while the event is open', () => {
+    const none = { refunded: 0, refundCents: 0, released: 2 };
+    expect(impactLine(none, 'open').key).toBe('pay.cancelImpactNone');
+    // Confirmed: a capture can still be on its way, so "nobody has been charged" may not hold.
+    expect(impactLine(none, 'confirmed').key).toBe('pay.cancelImpactNoneConfirmed');
   });
   it('gives a co-host no cancel button on a paid event, because the impact is the host only', () => {
     expect(cancelView({ ...base, primaryHost: false, impact: { status: 'error' } }).kind).toBe(

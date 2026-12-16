@@ -312,6 +312,8 @@ function CancelEvent({
   // When the card was last opened: an impact fetched before that is old and cannot enable Confirm.
   const [openedAt, setOpenedAt] = useState(0);
   const [reason, setReason] = useState('');
+  // The API refused the cancel because the refunds changed: the new ones are on the card now.
+  const [impactChanged, setImpactChanged] = useState(false);
   const live = isLive(status);
   const impact = useCancelImpact(eventId, open && live && paid && primaryHost);
   const cancel = useCancelEvent(eventId, slug);
@@ -332,6 +334,7 @@ function CancelEvent({
         label={t('manage.cancelEvent')}
         onPress={() => {
           setOpenedAt(Date.now());
+          setImpactChanged(false);
           setOpen(true);
         }}
       />
@@ -344,6 +347,11 @@ function CancelEvent({
       {view.kind === 'impactLoading' && <CardSkeletons count={1} />}
       {view.kind === 'impactFailed' && <ErrorState onRetry={() => void impact.refetch()} />}
       {view.kind === 'paid' && <Text variant="bodyStrong">{say(view.impact)}</Text>}
+      {impactChanged && view.kind === 'paid' && (
+        <Text variant="smallStrong" accessibilityRole="alert">
+          {t('pay.cancelImpactChanged')}
+        </Text>
+      )}
       <Notice tone="danger" message={cancel.error ? tDynamic(errorKey(cancel.error)) : null} />
       <TextField
         label={t('manage.cancelReasonLabel')}
@@ -357,7 +365,18 @@ function CancelEvent({
           label={t('manage.cancelConfirm')}
           loading={cancel.isPending}
           disabled={view.kind !== 'free' && view.kind !== 'paid'}
-          onPress={() => cancel.mutate(reason, { onSuccess: onDone })}
+          onPress={() =>
+            cancel.mutate(
+              // The refunds on the sheet go with the cancel; the API refuses it if they changed.
+              { reason, shown: view.kind === 'paid' ? impact.data : undefined },
+              {
+                onSuccess: (res) => {
+                  setImpactChanged('impactChanged' in res);
+                  if ('event' in res) onDone();
+                },
+              },
+            )
+          }
         />
         <Button tone="secondary" label={t('manage.cancelKeep')} onPress={() => setOpen(false)} />
       </View>
