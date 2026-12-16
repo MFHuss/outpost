@@ -297,9 +297,12 @@ export class EventsService {
       if (maxSpots < event.committedCount) {
         throw new ConflictException({ code: 'max_below_taken', taken: event.committedCount });
       }
+      // Only a new start needs the lead time: the form sends the start with every
+      // save, and a host fixing the details just before (or during) the event
+      // must not be told to move it (B029).
       if (
         event.status !== 'draft' &&
-        input.startsAt &&
+        startsAt.getTime() !== event.startsAt.getTime() &&
         startsAt.getTime() < Date.now() + MIN_LEAD_MS
       ) {
         throw new BadRequestException({ code: 'starts_too_soon' });

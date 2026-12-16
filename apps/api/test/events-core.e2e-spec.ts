@@ -421,6 +421,27 @@ describe('Events core (e2e)', () => {
     ).toBe('quiet');
   });
 
+  it('lets a host fix the details just before the start without moving it', async () => {
+    const host = await person('Jess');
+    const e = await published(host.auth);
+    const soon = new Date(Math.floor((Date.now() + 10 * 60_000) / 60_000) * 60_000);
+    await prisma.event.update({
+      where: { id: e.id },
+      data: { startsAt: soon, endsAt: new Date(soon.getTime() + 120 * 60_000) },
+    });
+    await request(server())
+      .patch(`/v1/events/${e.id}`)
+      .set(host.auth)
+      .send({ startsAt: soon.toISOString(), description: "We're at the north entrance." })
+      .expect(200);
+    const { body } = await request(server())
+      .patch(`/v1/events/${e.id}`)
+      .set(host.auth)
+      .send({ startsAt: new Date(soon.getTime() + 60_000).toISOString() })
+      .expect(400);
+    expect(body.code).toBe('starts_too_soon');
+  });
+
   // -------------------------------------------------------------------------
   // Hidden venues in near-me search
   // -------------------------------------------------------------------------
