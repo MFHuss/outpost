@@ -183,17 +183,30 @@ export class PaymentNotices {
           }).format(part.offerExpiresAt)
         : '',
     };
-    const opens = copy.to === 'host' || (await this.mayOpenPage(part));
+    // A page staff removed answers 404 to everyone else, its host included, and
+    // its title is not shown again (ADR 0056).
+    const removed = event.removedAt !== null;
+    const opens = !removed && (copy.to === 'host' || (await this.mayOpenPage(part)));
     const path = opens ? copy.path(event.slug) : '/plans';
     const url = new URL(path, this.env.APP_URL).toString();
-    await this.notifications.create(this.prisma, userId, copy.kind, {
-      eventSlug: opens ? event.slug : undefined,
-      eventTitle: event.title,
-      startsAt: event.startsAt.toISOString(),
-      personName: copy.to === 'host' ? vars.name : undefined,
-      // So account deletion can find the row that names this guest (B109).
-      personUsername: copy.to === 'host' ? (part.user.profile?.username ?? '') : undefined,
-    });
+    await this.notifications.create(
+      this.prisma,
+      userId,
+      copy.kind,
+      removed
+        ? { eventRemoved: true }
+        : {
+            eventSlug: opens ? event.slug : undefined,
+            eventTitle: event.title,
+            startsAt: event.startsAt.toISOString(),
+            personName: copy.to === 'host' ? vars.name : undefined,
+            // So account deletion can find the row that names this guest (B109).
+            personUsername: copy.to === 'host' ? (part.user.profile?.username ?? '') : undefined,
+            personId: copy.to === 'host' ? part.userId : undefined,
+            // Stored only: hides the title if staff remove the event later.
+            eventId: event.id,
+          },
+    );
     // A lock screen can be read by anyone: an event with a sensitive tag gets generic
     // text, with the same path so a tap still opens it (MOB-7, OQ-15). The inbox row
     // and the email keep the full text.

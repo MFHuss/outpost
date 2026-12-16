@@ -5652,6 +5652,9 @@
               "24h",
               "2h"
             ]
+          },
+          "eventRemoved": {
+            "type": "boolean"
           }
         }
       },

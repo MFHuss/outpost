@@ -23,7 +23,9 @@ Personal information Outpost collects, why, and where it goes. The privacy notic
 
 | Data | Purpose | Source | Level | Stored in | Shared with |
 |---|---|---|---|---|---|
-| Email address | Sign-in, transactional email | The person | Confidential | Cognito, RDS; only a SHA-256 hash survives account deletion, for block tombstones | AWS (SES), Google or Apple if used to sign in |
+| Email address | Sign-in, transactional email | The person | Confidential | Cognito, RDS. After account deletion, SHA-256 hashes of it survive in block tombstones and in the audit rows of staff lookups by email (see below) | AWS (SES), Google or Apple if used to sign in |
+| Sign-in subject (identity provider user id) | Linking a sign-in to the account | Cognito | Confidential | RDS; after account deletion an unsalted SHA-256 hash stays in `removed_identities` so tokens issued before the deletion cannot recreate the account ([`removed-identity.ts`](../../../apps/api/src/identity/removed-identity.ts)). A pseudonym: anyone holding the subject can link it | None |
+| Staff user lookups | Accountability for staff searching people | Staff | Restricted | RDS `audit_log` (`admin.user_lookup`): the ids of the accounts found, plus a SHA-256 hash of the email searched for, or the username as typed. Anything containing an email address is stored as a hash | None |
 | Name, username, photo, bio | Profile shown to others | The person | Public or Confidential (by setting) | RDS, S3 | AWS (Rekognition moderates photos) |
 | Date of birth | The 18+ gate only ([ADR 0011](../../adr/0011-age-gate-in-the-api.md)) | The person | Confidential | RDS | None |
 | Interests (public tags) | Recommendations, Explore | The person | Confidential | RDS | None |
@@ -52,7 +54,8 @@ Periods marked **proposed** wait for OQ-5 ([open questions](../../open-questions
 | Unfinished photo uploads | 7 days in S3; rejected ones 1 day | S3 lifecycle and job | In place |
 | Deleted photo versions | 30 days | S3 lifecycle | In place |
 | Reports and moderation actions after the reported or reporting account is deleted | **Proposed:** 2 years, for repeat-offender checks | Job | Proposed |
-| App audit log | **Proposed:** 2 years | Job (SOC-APP-07) | Proposed |
+| Removed sign-in hashes (`removed_identities`) | 15 days after the deletion, the longest a token issued before it can still be refreshed (as of 2026-12-16; awaiting confirmation with OQ-5) | Job ([`housekeeping.ts`](../../../apps/api/src/worker/housekeeping.ts)) | In place, period awaiting OQ-5 |
+| App audit log | **Proposed:** 2 years. Includes staff lookups (email hash and the user ids found), which outlive the account they name until then; nothing deletes them today | Job (SOC-APP-07) | Proposed (OQ-5) |
 | Financial records (payments, refunds, payouts) | **Proposed:** 6 years after the tax year, pseudonymised after account deletion (CRA requirement UNVERIFIED; confirm with the accountant) | Job | Proposed |
 | Application, VPC flow and WAF logs | 90 days in staging and prod; 14 in dev | CloudWatch retention (Terraform) | In place |
 | CloudTrail logs | 365 days, locked | S3 Object Lock and lifecycle | In place |

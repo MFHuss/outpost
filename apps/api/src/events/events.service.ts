@@ -901,7 +901,7 @@ export class EventsService {
       throw new NotFoundException({ code: 'series_not_found' });
     }
     const upcoming = await this.prisma.event.findMany({
-      where: { seriesId, endsAt: { gte: new Date() } },
+      where: { seriesId, endsAt: { gte: new Date() }, removedAt: null },
       include: summaryInclude,
       orderBy: { startsAt: 'asc' },
     });

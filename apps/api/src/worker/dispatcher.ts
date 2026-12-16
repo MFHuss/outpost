@@ -70,6 +70,7 @@ export class Dispatcher {
       'notifications.participation_joined': ({ participationId }) =>
         notifier.participationJoined(participationId),
       'notifications.event_cancelled': ({ eventId }) => notifier.eventCancelled(eventId),
+      'notifications.event_removed': (notice) => notifier.eventRemoved(notice),
       'notifications.event_changed': ({ eventId }) => notifier.eventChanged(eventId),
       'notifications.reminder': ({ eventId, when }) => notifier.reminder(eventId, when),
       'notifications.after_event': ({ eventId }) => notifier.afterEvent(eventId),

@@ -2031,6 +2031,7 @@ export interface components {
             personName?: string;
             /** @enum {string} */
             when?: "24h" | "2h";
+            eventRemoved?: boolean;
         };
         NotificationDto: {
             /** Format: uuid */

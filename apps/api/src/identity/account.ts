@@ -297,12 +297,20 @@ export class AccountService {
       await tx.userSettings.deleteMany({ where: { userId: user.id } });
       await tx.notification.deleteMany({ where: { userId: user.id } });
       // Other people's inbox rows that name the person ("Sam saved you") go too:
-      // they would keep showing the name after the profile is gone (B109).
+      // they would keep showing the name after the profile is gone (B109). Rows
+      // carry the person's id since 2026-12-16, which survives a username change.
+      // Older rows, with no id, are matched by the current username: one written
+      // under a previous username stays. A row with an id is matched only by it,
+      // so it never goes because someone else later took that username.
       const profile = await tx.profile.findUnique({ where: { userId: user.id } });
+      await tx.notification.deleteMany({
+        where: { payload: { path: ['personId'], equals: user.id } },
+      });
       if (profile) {
-        await tx.notification.deleteMany({
-          where: { payload: { path: ['personUsername'], equals: profile.username } },
-        });
+        await tx.$executeRaw`
+          DELETE FROM notifications
+          WHERE payload->>'personUsername' = ${profile.username}
+            AND payload->>'personId' IS NULL`;
       }
       await tx.notificationDelivery.deleteMany({ where: { userId: user.id } });
       await tx.userRole.deleteMany({ where: { userId: user.id } });

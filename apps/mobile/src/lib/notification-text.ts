@@ -10,6 +10,8 @@ export function notificationText(n: Notification): string {
   const title = p.eventTitle ?? '';
   const name = p.personName ?? '';
   const community = p.communityName ?? '';
+  // A removed event is named by nothing but this (ADR 0056).
+  if (p.eventRemoved) return t('inbox.eventRemoved');
   switch (n.kind) {
     case 'join_request':
       return t('inbox.joinRequest', { name, title });
