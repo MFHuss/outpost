@@ -13,6 +13,7 @@ import {
   joinAmountCents,
   historyLines,
   goNoGoNote,
+  onboardingRequired,
   paidKind,
   paidSpotsMode,
   previewState,
@@ -312,6 +313,14 @@ describe('join_changed', () => {
   });
 });
 
+describe('the panel sends an unfinished onboarding to onboarding', () => {
+  it('checks the refusal and returns to the event, not an error with a useless retry', () => {
+    const source = readFileSync(new URL('../components/paid-panel.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('onboardingRequired(mineQuery.error, cardsQuery.error)');
+    expect(source).toContain('setPendingPath(returnPath)');
+  });
+});
+
 describe('the panel uses the amount helper', () => {
   const panel = readFileSync(new URL('../components/paid-panel.tsx', import.meta.url), 'utf8');
   const state = readFileSync(new URL('./paid-state.ts', import.meta.url), 'utf8');
@@ -373,6 +382,16 @@ describe('webEventUrl', () => {
 
   it('gives no link for a local http origin', () => {
     expect(webEventUrl('http://localhost:3000', event)).toBeNull();
+  });
+});
+
+describe('onboardingRequired', () => {
+  it('is true for the API refusal of someone who has not finished onboarding', () => {
+    expect(onboardingRequired(null, { code: 'onboarding_required' })).toBe(true);
+  });
+  it('is false for other errors and for none', () => {
+    expect(onboardingRequired()).toBe(false);
+    expect(onboardingRequired(null, undefined, new Error('x'), { code: 'forbidden' })).toBe(false);
   });
 });
 

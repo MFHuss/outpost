@@ -269,6 +269,20 @@ export function webEventUrl(
 }
 
 /**
+ * True when any of these request errors is the API's `onboarding_required`: the person is
+ * signed in but has not finished onboarding, so a retry can never work. The panel sends them
+ * to onboarding and back, as a free event's join does.
+ */
+export function onboardingRequired(...errors: unknown[]): boolean {
+  return errors.some(
+    (e) =>
+      typeof e === 'object' &&
+      e !== null &&
+      (e as { code?: unknown }).code === 'onboarding_required',
+  );
+}
+
+/**
  * While the event is still open, a person who has committed is waiting to hear whether it
  * happens, and that is when they find out whether they are charged: so the go/no-go time and
  * the minimum stay on screen. Once the event is confirmed or over there is nothing to wait for.
