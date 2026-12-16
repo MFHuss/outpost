@@ -17,7 +17,7 @@ import { PaidEvents } from '../payments/paid-events.js';
 import { personRemovalTx } from '../payments/settle-tx.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { JobScheduler } from '../platform/jobs.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { emailHash } from './email-hash.js';
 import { recordRemovedIdentity } from './removed-identity.js';
 
@@ -72,7 +72,8 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'events.host_user_id': 'Past hosted events stay for their guests, shown as "Former member".',
     'participations.user_id':
       'Past attendance stays for hosts and counts, anonymised; notes are cleared.',
-    'communities.created_by': 'Communities are shared; one solely owned is archived.',
+    'communities.created_by':
+      'Communities are shared. One they run with other active hosts stays, and the longest-standing active host becomes owner if no other owner is left (OQ-40); one they ran alone is archived.',
     'venues.created_by': 'Venues are shared places, not personal data.',
     'user_roles.granted_by': 'Who granted a role to someone else is a staff record.',
     'audit_log.actor_id': 'Append-only audit log (ADR 0019).',
@@ -88,6 +89,12 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'payment_accounts.user_id': 'A host payout account; its transfers are financial records.',
     'vendors.checked_by_user_id': "Who checked a venue's contact is a staff record.",
   } as Record<string, string>,
+  /**
+   * Tables with no user-id column, matched by the account's email instead, so the
+   * schema check above can't see them. Each is cleared in the same transaction,
+   * before the email is replaced.
+   */
+  clearedByEmail: ['age_waitlist.email'],
 };
 
 class PushTokenBody {
@@ -106,7 +113,10 @@ class DeleteAccountBody {
  * - purged: profile, interests (public and private), consents, saves, friendships,
  *   crews, blocks, mutes, push tokens, settings, roles, community memberships and
  *   announcements, cohost rows, invites both ways, recurring series, photos (rows
- *   here, files and CDN copies through `platform.media_purge`);
+ *   here, files and CDN copies through `platform.media_purge`), and the under-18
+ *   waitlist entry under their email;
+ * - communities: one they ran alone is archived; one other active hosts still run
+ *   stays, with a new owner if needed (leaveCommunities, ADR 0019, OQ-40);
  * - anonymised: past participations stay, shown as "Former member", without
  *   their request notes or private feedback notes;
  * - kept: the users row (status deleted, email and sub replaced), past hosted
@@ -255,17 +265,7 @@ export class AccountService {
         });
       }
 
-      // Communities they alone own are archived; other memberships end.
-      const owned = await tx.communityMember.findMany({
-        where: { userId: user.id, role: 'owner', status: 'active' },
-      });
-      for (const m of owned) {
-        const owners = await tx.communityMember.count({
-          where: { communityId: m.communityId, role: 'owner', status: 'active' },
-        });
-        if (owners <= 1)
-          await tx.community.update({ where: { id: m.communityId }, data: { status: 'archived' } });
-      }
+      await this.leaveCommunities(tx, user.id);
       await tx.communityMember.deleteMany({ where: { userId: user.id } });
       await tx.communityAnnouncement.deleteMany({ where: { authorId: user.id } });
 
@@ -349,6 +349,10 @@ export class AccountService {
       // Photo rows go now; the files and their CDN copies follow in the worker (T06).
       await this.mediaPurge.purge(tx, { ownerId: user.id });
 
+      // The under-18 waitlist entry under their address (G011): it has no user id,
+      // so it is matched by email, before the address is replaced just below. Both
+      // columns are citext, so this matches the way the export does.
+      await tx.ageWaitlistEntry.deleteMany({ where: { email: user.email } });
       // A token from before now can't recreate the account (B009).
       await recordRemovedIdentity(tx, user.cognitoSub, now);
       await tx.user.update({
@@ -402,6 +406,65 @@ export class AccountService {
     }, limits);
     // After the commit: a rolled-back deletion must not be counted.
     this.securityEvents.emit(SECURITY_EVENTS.accountDeleted, { userId: user.id });
+  }
+
+  /**
+   * What happens to the communities they run (ADR 0019; G006). Only a community
+   * they ran alone is archived. If another active owner remains, nothing changes.
+   * If only hosts remain, the longest-standing active host (earliest membership;
+   * there is no "host since" date) becomes the owner (OQ-40). A suspended or
+   * deleted account doesn't count as a host. Their memberships are deleted by
+   * the caller afterwards.
+   *
+   * Every community they own or host is locked first, by id, after the event rows
+   * (lock order: event rows, then community rows). So when two of its hosts close
+   * their accounts at once, the second waits and then reads its role again: it
+   * may just have been made owner, and then it is the one deciding.
+   */
+  private async leaveCommunities(tx: Tx, userId: string): Promise<void> {
+    const runs = await tx.communityMember.findMany({
+      where: { userId, role: { in: ['owner', 'host'] }, status: 'active' },
+      select: { communityId: true },
+    });
+    const ids = [...new Set(runs.map((r) => r.communityId))].sort();
+    if (ids.length === 0) return;
+    await tx.$queryRaw`SELECT id FROM communities WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+    const owned = await tx.communityMember.findMany({
+      where: { userId, role: 'owner', status: 'active', communityId: { in: ids } },
+      select: { communityId: true },
+      orderBy: { communityId: 'asc' },
+    });
+    for (const { communityId } of owned) {
+      const others = { communityId, status: 'active' as const, userId: { not: userId } };
+      const otherOwner = await tx.communityMember.findFirst({
+        where: { ...others, role: 'owner', user: { status: 'active' } },
+        select: { userId: true },
+      });
+      if (otherOwner) continue;
+      const next = await tx.communityMember.findFirst({
+        where: { ...others, role: 'host', user: { status: 'active' } },
+        orderBy: [{ joinedAt: 'asc' }, { userId: 'asc' }],
+        select: { userId: true },
+      });
+      if (!next) {
+        await tx.community.update({ where: { id: communityId }, data: { status: 'archived' } });
+        continue;
+      }
+      await tx.communityMember.update({
+        where: { communityId_userId: { communityId, userId: next.userId } },
+        data: { role: 'owner' },
+      });
+      // The audit entry role changes use (cli/grant-role.ts), on the new owner. No
+      // actor: the change follows from a deletion, not from anyone's choice.
+      await tx.auditLogEntry.create({
+        data: {
+          action: 'role.granted',
+          subjectType: 'user',
+          subjectId: next.userId,
+          metadata: { role: 'community_owner', communityId, via: 'account_deletion' },
+        },
+      });
+    }
   }
 
   async registerPushToken(user: User, token: string, platform: 'ios' | 'android') {

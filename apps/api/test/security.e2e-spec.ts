@@ -1047,6 +1047,87 @@ describe('Security review fixes (e2e)', () => {
     );
   });
 
+  it('G006: deleting the owner hands a community other hosts run to the longest-standing active host', async () => {
+    const owner = await person('Owner Leaving');
+    const suspended = await person('Suspended Host');
+    const host = await person('Staying Host');
+    const later = await person('Later Host');
+    async function community(name: string) {
+      const { body } = await request(server())
+        .post('/v1/communities')
+        .set(owner.auth)
+        .send({
+          name: `${name} ${randomUUID().slice(0, 6)}`,
+          description: 'We meet most weeks in Inglewood.',
+          tagIds: [tagIds['board-games']],
+          joinPolicy: 'open',
+          memberListVisibility: 'public',
+        })
+        .expect(201);
+      return body as { id: string };
+    }
+    const shared = await community('Inglewood Board Games');
+    const alone = await community('Bridgeland Chess');
+    const t = Date.now() - 30 * DAY;
+    // The suspended host joined first, so they would be picked if they counted.
+    await prisma.communityMember.createMany({
+      data: [
+        { communityId: shared.id, userId: suspended.id, role: 'host', joinedAt: new Date(t) },
+        { communityId: shared.id, userId: host.id, role: 'host', joinedAt: new Date(t + DAY) },
+        { communityId: shared.id, userId: later.id, role: 'host', joinedAt: new Date(t + 2 * DAY) },
+      ],
+    });
+    await prisma.user.update({ where: { id: suspended.id }, data: { status: 'suspended' } });
+
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(owner.auth)
+      .send({ confirm: true })
+      .expect(204);
+
+    expect((await prisma.community.findUniqueOrThrow({ where: { id: shared.id } })).status).toBe(
+      'active',
+    );
+    expect((await prisma.community.findUniqueOrThrow({ where: { id: alone.id } })).status).toBe(
+      'archived',
+    );
+    const roles = await prisma.communityMember.findMany({
+      where: { communityId: shared.id },
+      select: { userId: true, role: true },
+    });
+    expect(new Map(roles.map((r) => [r.userId, r.role]))).toEqual(
+      new Map([
+        [suspended.id, 'host'],
+        [host.id, 'owner'],
+        [later.id, 'host'],
+      ]),
+    );
+    const audit = await prisma.auditLogEntry.findMany({
+      where: { subjectType: 'user', subjectId: host.id, action: 'role.granted' },
+    });
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.metadata).toMatchObject({ role: 'community_owner', communityId: shared.id });
+  });
+
+  it('G011: deleting an account removes the under-18 waitlist entry under its email', async () => {
+    const email = `${randomUUID()}@example.com`;
+    // The waitlist was joined at 17, written differently; both columns are citext.
+    await prisma.ageWaitlistEntry.create({
+      data: { email: email.toUpperCase(), policyVersion: 'test' },
+    });
+    const other = await prisma.ageWaitlistEntry.create({
+      data: { email: `${randomUUID()}@example.com`, policyVersion: 'test' },
+    });
+    const leaver = await person('Waitlisted Once', email);
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(leaver.auth)
+      .send({ confirm: true })
+      .expect(204);
+    expect(await prisma.ageWaitlistEntry.count({ where: { email } })).toBe(0);
+    expect(await prisma.ageWaitlistEntry.count({ where: { id: other.id } })).toBe(1);
+  });
+
   it('T07: a block survives the blocked person deleting their account and signing up again', async () => {
     const email = `${randomUUID()}@example.com`;
     const pest = await person('Pest', email);

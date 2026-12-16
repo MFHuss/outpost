@@ -519,6 +519,40 @@ describe('Worker correctness (e2e)', () => {
     expect(queued.map((m) => m.payload)).toEqual([{ eventId: ev.id, when: '24h' }]);
   });
 
+  it('G004: a paid event’s reminder waits for a go/no-go due at the same time, then goes once decided', async () => {
+    const host = await person('Go No-Go Host');
+    const ev = await event(host.auth);
+    const job = await prisma.scheduledJob.findFirstOrThrow({
+      where: { eventId: ev.id, kind: 'reminder_24h' },
+    });
+    // A paid event whose host picked 24 hours for go/no-go: due with the reminder.
+    await prisma.event.update({
+      where: { id: ev.id },
+      data: { allInPriceCents: 2500, goNoGoAt: job.runAt },
+    });
+    const runner = worker.get(JobRunner);
+    const queued = () =>
+      prisma.outboxMessage.count({
+        where: { messageType: 'notifications.reminder', aggregateId: ev.id },
+      });
+
+    // Undecided, and later still undecided: it waits, with no attempt counted.
+    expect(await runner.run(job.id, job.runAt)).toBe('skipped');
+    const waiting = await prisma.scheduledJob.findUniqueOrThrow({ where: { id: job.id } });
+    expect(waiting.status).toBe('scheduled');
+    expect(waiting.attempts).toBe(job.attempts);
+    expect(waiting.runAt.getTime()).toBeGreaterThan(job.runAt.getTime());
+    const late = new Date(job.runAt.getTime() + 30 * 60_000);
+    expect(await runner.run(job.id, late)).toBe('skipped');
+    expect(await queued()).toBe(0);
+
+    // Decided: the reminder goes.
+    await prisma.event.update({ where: { id: ev.id }, data: { status: 'confirmed' } });
+    const again = await prisma.scheduledJob.findUniqueOrThrow({ where: { id: job.id } });
+    expect(await runner.run(job.id, again.runAt)).toBe('done');
+    expect(await queued()).toBe(1);
+  });
+
   it('B080: one failed email reaches everyone else, and the retry sends only what is missing', async () => {
     const host = await person('Fan-out Host');
     const guests = [await person('First'), await person('Second'), await person('Third')];

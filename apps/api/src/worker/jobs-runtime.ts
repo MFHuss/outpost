@@ -12,7 +12,7 @@ import type { Envelope } from '../outbox/messages.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import type { JobKind } from '../platform/jobs.js';
 import { isPaymentJob } from '../payments/payment-jobs.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { isVendorJob } from '../vendors/vendor-jobs.js';
 
 // ---------------------------------------------------------------------------
@@ -114,6 +114,17 @@ export class JobRunner {
       // notifications queue retries a failed send for whoever wasn't reached,
       // and the delivery keys skip whoever was (B031, B080).
       if (j.eventId && (j.kind === 'reminder_24h' || j.kind === 'reminder_2h')) {
+        // A paid event whose go/no-go is due and not yet decided (G004): the
+        // reminder waits for the decision, so nobody gets "Tomorrow: X" and then
+        // "Not happening: X". The job stays scheduled for later; no attempt is
+        // counted, so a late decision only delays it. Free events have no go/no-go.
+        if (await this.awaitsGoNoGo(tx, j.eventId, now)) {
+          await tx.scheduledJob.update({
+            where: { id: j.id },
+            data: { runAt: new Date(now.getTime() + REMINDER_WAIT_MS) },
+          });
+          return null;
+        }
         await this.outbox.add(
           tx,
           'notifications.reminder',
@@ -140,7 +151,29 @@ export class JobRunner {
     if (job && seen.uncaptured) this.logger.warn(seen.uncaptured, 'event_completed_uncaptured');
     return job ? 'done' : 'skipped';
   }
+
+  /**
+   * True while a paid event is still open with its go/no-go due within the
+   * trigger margin, or overdue. Once the event has started the reminder goes its
+   * own way (Notifier.reminder sends nothing after the start).
+   */
+  private async awaitsGoNoGo(tx: Tx, eventId: string, now: Date): Promise<boolean> {
+    const e = await tx.event.findUnique({
+      where: { id: eventId },
+      select: { status: true, allInPriceCents: true, goNoGoAt: true, startsAt: true },
+    });
+    return (
+      !!e?.goNoGoAt &&
+      e.allInPriceCents > 0 &&
+      e.status === 'open' &&
+      e.goNoGoAt.getTime() <= now.getTime() + 60_000 &&
+      e.startsAt.getTime() > now.getTime()
+    );
+  }
 }
+
+/** How long a reminder waits before it looks at an undecided go/no-go again. */
+export const REMINDER_WAIT_MS = 60_000;
 
 // ---------------------------------------------------------------------------
 // Keeping EventBridge Scheduler in step
