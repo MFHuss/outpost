@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useState, useTransition } from 'react';
+import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
 import { Form, TextArea, TextField, Label, FieldError } from 'react-aria-components';
 import { CalendarPlus, CheckCircle } from '@phosphor-icons/react';
 import { t, tDynamic } from '@outpost/i18n';
@@ -87,10 +87,23 @@ export function JoinPanel(props: JoinPanelProps) {
     }
   }, [pending, setTearing]);
 
+  // The button pressed is replaced by the result, so focus would fall to the page
+  // and nothing would be said. Move it to the result when the status changes here.
+  const result = useRef<HTMLParagraphElement>(null);
+  const shown = useRef(props.status);
+  useEffect(() => {
+    if (shown.current !== props.status) result.current?.focus();
+    shown.current = props.status;
+  }, [props.status]);
+
   if (props.status === 'going') {
     return (
       <div className="flex flex-col gap-3">
-        <p className="flex items-center gap-2 text-lg font-bold text-success">
+        <p
+          ref={result}
+          tabIndex={-1}
+          className="flex items-center gap-2 text-lg font-bold text-success"
+        >
           <CheckCircle aria-hidden weight="fill" className="size-6" />
           {t('event.youreIn')}
         </p>
@@ -115,6 +128,8 @@ export function JoinPanel(props: JoinPanelProps) {
     return (
       <div className="flex flex-col gap-3">
         <p
+          ref={result}
+          tabIndex={-1}
           role="status"
           className="rounded-hand bg-surface-muted px-4 py-3 shadow-card text-sm font-medium text-text"
         >
