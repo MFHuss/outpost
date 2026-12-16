@@ -108,7 +108,19 @@ describe('sign-in and callback', () => {
     });
     expect(ok.headers.get('referrer-policy')).toBe('no-referrer');
 
-    expect((await form('https://evil.example', '/e/x')).status).toBe(403);
+    // A post we can't place still signs in, plainly: no dead-end JSON, and no page saved.
+    const noHeaders = await POST(
+      post(
+        '/auth/sign-in',
+        { 'content-type': 'application/x-www-form-urlencoded' },
+        new URLSearchParams({ next: '/e/x' }).toString(),
+      ),
+    );
+    for (const res of [noHeaders, await form('https://evil.example', '/e/x')]) {
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toMatch(new RegExp(`^${AUTH}/`));
+      expect(res.cookies.get('__Host-op_next')).toBeUndefined();
+    }
     for (const next of ['https://evil.example', '//evil.example', '/\\evil.example']) {
       expect((await form(APP, next)).cookies.get('__Host-op_next')).toBeUndefined();
     }
@@ -133,6 +145,28 @@ describe('sign-in and callback', () => {
     expect(response.cookies.get('__Host-op_id')?.value).toBe(idToken);
     expect(response.cookies.get('__Host-op_rt')?.value).toBe('rt');
     expect(response.cookies.get(cookie.name)?.value).toBe('');
+  });
+
+  it('keeps the page to come back to for one sign-in attempt, then an hour once signed in', async () => {
+    const { GET } = await import('./auth/sign-in/route');
+    const started = GET(new NextRequest(`${APP}/auth/sign-in?next=/e/thursday-pickleball`));
+    // A shared computer: someone who gives up leaves it for minutes, not an hour.
+    expect(started.cookies.get('__Host-op_next')?.maxAge).toBe(10 * 60);
+
+    const { state, nonce, cookie } = await startSignIn();
+    respond = () => Response.json({ id_token: signedIdToken({ nonce }), refresh_token: 'rt' });
+    const { GET: callbackGet } = await import('./auth/callback/route');
+    const response = await callbackGet(
+      new NextRequest(`${APP}/auth/callback?code=c0de&state=${state}`, {
+        headers: {
+          cookie: `${cookie.name}=${encodeURIComponent(cookie.value)}; __Host-op_next=/e/thursday-pickleball`,
+        },
+      }),
+    );
+    expect(response.cookies.get('__Host-op_next')).toMatchObject({
+      value: '/e/thursday-pickleball',
+      maxAge: 60 * 60,
+    });
   });
 
   it.each([

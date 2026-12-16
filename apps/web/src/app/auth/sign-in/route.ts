@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { authorizeUrl, createPkce, type IdentityProvider } from '@/lib/cognito';
 import { env } from '@/lib/env';
-import { rejectCrossOrigin } from '@/lib/route-guard';
+import { isSameOrigin } from '@/lib/same-origin';
 import { nextPathCookie, oauthCookieName, oauthStateCookie, safeNextPath } from '@/lib/session';
 
 const PROVIDERS: Record<string, IdentityProvider> = { google: 'Google', apple: 'SignInWithApple' };
@@ -22,11 +22,12 @@ export function GET(request: NextRequest) {
 
 /**
  * The Sign in buttons post the way back in the form body, so a path with an invite token in it
- * never sits in a URL (request logs, history). From this site only.
+ * never sits in a URL (request logs, history). The way back is taken from this site only: a post
+ * we can't place (another site, or a browser that sent neither Origin nor Sec-Fetch-Site) still
+ * starts a plain sign-in, like the GET, rather than a dead end, but saves no page.
  */
 export async function POST(request: NextRequest) {
-  const refused = rejectCrossOrigin(request);
-  if (refused) return refused;
+  if (!isSameOrigin(request.headers, env().APP_URL)) return start(null, null, false, 303);
   const form = await request.formData().catch(() => null);
   const field = (name: string) => {
     const value = form?.get(name);

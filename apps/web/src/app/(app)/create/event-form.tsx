@@ -334,7 +334,8 @@ function PriceSection({
                 className="font-semibold text-accent-pressed underline underline-offset-4"
               >
                 {t('pay.setUpPayouts')}
-              </a>{' '}
+              </a>
+              {/* The link is its own sentence: "Set up payouts. It opens in a new tab." */}.{' '}
               {t('pay.payoutsNewTab')}
             </p>
           )}

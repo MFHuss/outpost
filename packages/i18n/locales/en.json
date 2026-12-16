@@ -1550,7 +1550,7 @@
     "payoutAfter": "You're paid after the event, once the 7-day dispute window has passed.",
     "payoutNeeded": "Set up payouts before you publish a paid event.",
     "setUpPayouts": "Set up payouts",
-    "payoutsNewTab": "It opens in a new tab, so what you've typed here stays. Come back to this tab to publish, or save a draft.",
+    "payoutsNewTab": "It opens in a new tab. Save a draft first, so what you've typed here is kept even if this tab closes.",
     "lockedAfterPublish": "The price, refund policy and go/no-go time can't change once it's published, and the minimum can't change once someone has joined.",
     "cancelImpact": "Refunded in full: {{refunded}} people, {{amount}} in all. Card holds released: {{released}}.",
     "cancelImpact_one": "Refunded in full: 1 person, {{amount}}. Card holds released: {{released}}.",
