@@ -56,3 +56,4 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0055](0055-shallow-liveness-check-for-the-load-balancer.md) | The load balancer checks liveness only; readiness keeps the database check | Accepted (refines 0043) |
 | [0056](0056-removing-a-reported-event.md) | What "Remove" does to a reported event and its series | Proposed (refines 0019) |
 | [0058](0058-visitor-address-behind-the-web-server.md) | The visitor's address behind the web server, signed with a shared secret | Proposed |
+| [0059](0059-photo-reports-in-the-app.md) | Reports on photos are filed in the app | Proposed (changes 0021 in part) |
