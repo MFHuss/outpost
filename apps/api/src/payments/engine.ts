@@ -462,23 +462,23 @@ export class PaymentEngine {
     // it to be cancelled, and "it didn't go through" would not be true (review
     // of #106, point 3).
     const held = payments.filter((p) => p.status === 'held');
-    // A hold that landed on a row already cancelled here (found by a recheck or
-    // a webhook): the row stays `canceled`, and `apply` queued a cancel for it
-    // at the provider after the row was cancelled, marked `held`. The outbox
-    // keeps that. A late `requires_action` is cancelled unmarked: no hold
-    // exists, so "you weren't charged" stays the answer.
+    // A hold that landed with no spot behind it and is already cancelled: on a
+    // row cancelled here (found by a recheck or a webhook), on an earlier
+    // attempt, or on a spot that was gone. `apply` marks each such cancel
+    // `held`, and the outbox keeps it after the cancel has run. Cancels of
+    // holds that never landed are unmarked (a late `requires_action`, a
+    // release of an open payment), so "you weren't charged" stays their answer.
     let cancelling = false;
     if (!refunded) {
       const late = await tx.payment.findMany({
-        where: { id: { in: [...open] }, status: 'canceled', canceledAt: { not: null } },
-        select: { id: true, canceledAt: true },
+        where: { id: { in: [...open] }, status: 'canceled' },
+        select: { id: true },
       });
       for (const p of late) {
         const asked = await tx.outboxMessage.count({
           where: {
             messageType: 'payments.cancel',
             aggregateId: p.id,
-            createdAt: { gt: p.canceledAt! },
             payload: { path: ['held'], equals: true },
           },
         });
@@ -973,11 +973,12 @@ export class PaymentEngine {
         // An earlier attempt. It says nothing about the spot, which the current
         // payment looks after.
         if (next === 'held') {
+          // `held`: it landed, so the answer must not say it didn't (`answerCheck`).
           await this.outbox.add(
             tx,
             'payments.cancel',
             { type: 'payment', id: p.id },
-            { paymentId: p.id },
+            { paymentId: p.id, held: true },
           );
         }
         // Found after we had given up on it: refunded, as no spot stands behind it.
@@ -996,7 +997,7 @@ export class PaymentEngine {
               tx,
               'payments.cancel',
               { type: 'payment', id: p.id },
-              { paymentId: p.id },
+              { paymentId: p.id, held: true },
             );
           } else if (
             ['committed', 'hold_pending', 'hold_failed'].includes(part.paymentState ?? '')
