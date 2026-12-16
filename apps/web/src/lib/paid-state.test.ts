@@ -8,8 +8,63 @@ import {
   goNoGoNote,
   joinAmountCents,
   changedNotice,
+  cancelChanged,
+  expectedLeave,
+  leaveChanged,
   refundLines,
+  shownImpact,
+  withAdded,
 } from './paid-state';
+
+describe('a card added after a decline is the one chosen', () => {
+  const declined = { id: 'declined', isDefault: true };
+  const fresh = { id: 'fresh', isDefault: false };
+
+  it('is listed and chosen before the page is read again', () => {
+    // Without it the new card is not in the list yet, so the declined one would be tried again.
+    expect(chosenCard([declined], 'fresh', 'declined')).toBe('declined');
+    expect(chosenCard(withAdded([declined], [fresh]), 'fresh', 'declined')).toBe('fresh');
+  });
+
+  it('is listed once when the reloaded list has it too', () => {
+    expect(withAdded([declined, fresh], [fresh])).toEqual([declined, fresh]);
+  });
+});
+
+describe('the leave sheet and the host cancel send what they showed (D001)', () => {
+  it('sends all three leave figures', () => {
+    expect(expectedLeave({ paidCents: 1650, refundCents: 0, ifRefilledCents: 1500 })).toEqual({
+      expectedPaidCents: 1650,
+      expectedRefundCents: 0,
+      expectedIfRefilledCents: 1500,
+    });
+  });
+
+  it('reads leave_changed and cancel_changed, and nothing else', () => {
+    const now = { paidCents: 1650, refundCents: 0, ifRefilledCents: 1500, waitsForRefill: true };
+    expect(leaveChanged({ code: 'leave_changed', ...now })).toEqual({
+      code: 'leave_changed',
+      ...now,
+      waitEndsAt: null,
+    });
+    expect(leaveChanged({ code: 'payment_in_progress' })).toBeNull();
+    expect(leaveChanged({ code: 'leave_changed', paidCents: 1650 })).toBeNull();
+    const impact = { refunded: 20, refundCents: 33_000, released: 0 };
+    expect(cancelChanged({ code: 'cancel_changed', ...impact })).toEqual(impact);
+    expect(cancelChanged({ code: 'event_not_cancellable' })).toBeNull();
+  });
+
+  it('reads the refunds the cancel sheet showed from its hidden fields', () => {
+    const form = new FormData();
+    expect(shownImpact(form)).toBeNull();
+    form.set('expectedRefunded', '12');
+    expect(shownImpact(form)).toBeNull();
+    form.set('expectedRefundCents', '19800');
+    expect(shownImpact(form)).toEqual({ expectedRefunded: 12, expectedRefundCents: 19_800 });
+    form.set('expectedRefundCents', '-5');
+    expect(shownImpact(form)).toBeNull();
+  });
+});
 
 const price = { allInCents: 1500 };
 const open = { open: 5 };

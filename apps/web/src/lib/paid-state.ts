@@ -20,6 +20,15 @@ export function chosenCard(
   return has(picked) ?? has(lastUsed) ?? cards.find((c) => c.isDefault)?.id ?? cards[0]?.id;
 }
 
+/**
+ * The saved cards with any just added on this page. A card saved after a decline is listed (and
+ * so can be chosen) at once, not only once the page has been read again: until then `chosenCard`
+ * would drop it and fall back to the card that was just declined.
+ */
+export function withAdded<C extends { id: string }>(cards: readonly C[], added: readonly C[]): C[] {
+  return [...cards, ...added.filter((a) => !cards.some((c) => c.id === a.id))];
+}
+
 /** What the button charges. Going: the price frozen at commit. Otherwise what joining charges now. */
 export function joinAmountCents(
   mine: Pick<Mine, 'status' | 'amountCents' | 'joinPriceCents'>,
@@ -73,6 +82,71 @@ export function changedNotice(
   if (shown.waitlist && !now.waitlist) return { key: 'pay.spotOpened' };
   if (!shown.waitlist && now.waitlist) return { key: 'pay.spotTaken' };
   return { key: 'pay.amountChanged', amountCents: now.amountCents };
+}
+
+/** What the leave sheet showed (the cancel preview's figures), sent with "Give up my spot". */
+export type ShownLeave = Pick<
+  Schemas['CancelPreviewDto'],
+  'paidCents' | 'refundCents' | 'ifRefilledCents'
+>;
+
+/** The leave request's query: all three figures, so the API checks every one of them. */
+export function expectedLeave(shown: ShownLeave) {
+  return {
+    expectedPaidCents: shown.paidCents,
+    expectedRefundCents: shown.refundCents,
+    expectedIfRefilledCents: shown.ifRefilledCents,
+  };
+}
+
+/**
+ * The API's 409 `leave_changed`: nothing changed, and this is what leaving does now (the same
+ * shape as the cancel preview). Null for any other answer.
+ */
+export function leaveChanged(error: unknown): Schemas['LeaveChangedDto'] | null {
+  const e = error as Partial<Schemas['LeaveChangedDto']> | undefined;
+  return e?.code === 'leave_changed' &&
+    typeof e.paidCents === 'number' &&
+    typeof e.refundCents === 'number' &&
+    typeof e.ifRefilledCents === 'number' &&
+    typeof e.waitsForRefill === 'boolean'
+    ? {
+        code: 'leave_changed',
+        paidCents: e.paidCents,
+        refundCents: e.refundCents,
+        ifRefilledCents: e.ifRefilledCents,
+        waitsForRefill: e.waitsForRefill,
+        waitEndsAt: e.waitEndsAt ?? null,
+      }
+    : null;
+}
+
+/**
+ * The refunds the host's cancel sheet showed, from its hidden fields, as the cancel request's
+ * expectation. Null when the sheet showed none (a free event, a draft, a co-host).
+ */
+export function shownImpact(formData: FormData) {
+  const read = (name: string) => {
+    const raw = formData.get(name);
+    const n = typeof raw === 'string' && raw !== '' ? Number(raw) : NaN;
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  };
+  const refunded = read('expectedRefunded');
+  const refundCents = read('expectedRefundCents');
+  return refunded === null || refundCents === null
+    ? null
+    : { expectedRefunded: refunded, expectedRefundCents: refundCents };
+}
+
+/** The API's 409 `cancel_changed` on the host's cancel: the refunds cancelling gives now. */
+export function cancelChanged(error: unknown): Schemas['CancelImpactDto'] | null {
+  const e = error as Partial<Schemas['CancelChangedDto']> | undefined;
+  return e?.code === 'cancel_changed' &&
+    typeof e.refunded === 'number' &&
+    typeof e.refundCents === 'number' &&
+    typeof e.released === 'number'
+    ? { refunded: e.refunded, refundCents: e.refundCents, released: e.released }
+    : null;
 }
 
 /**

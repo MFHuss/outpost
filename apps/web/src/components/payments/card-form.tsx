@@ -99,7 +99,7 @@ export function CardForm({
   onCancel,
 }: {
   provider: CardProvider;
-  onSaved: (cardId?: string) => void;
+  onSaved: (cardId?: string, card?: SavedCard) => void;
   onCancel?: () => void;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -146,7 +146,7 @@ export function CardForm({
       }
       const saved = await saveCard(setup.setupIntentId);
       if (saved.error) return setError(tDynamic(saved.error));
-      onSaved(saved.cardId);
+      onSaved(saved.cardId, saved.card);
     });
 
   return (
