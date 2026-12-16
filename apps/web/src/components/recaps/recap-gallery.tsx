@@ -245,7 +245,9 @@ export function RecapGallery({
     if (!keep) setItems((list) => list.filter((r) => r.id !== id));
     setStatus(message);
     // The photo (and its button) may be gone: focus goes to what happened, not the page.
-    if (!keep) requestAnimationFrame(() => statusRef.current?.focus());
+    // Two frames: the viewer gives focus back to its opener in a frame of its own first.
+    if (!keep)
+      requestAnimationFrame(() => requestAnimationFrame(() => statusRef.current?.focus()));
     if (!keep) void refresh();
   };
 

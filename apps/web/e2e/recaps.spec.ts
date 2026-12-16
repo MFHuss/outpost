@@ -192,7 +192,8 @@ test.describe('event photos', () => {
     pageFor,
   }) => {
     const sam = await A.person('Sam');
-    const ev = await pastEvent(me, [sam]);
+    const jo = await A.person('Jo');
+    const ev = await pastEvent(me, [sam, jo]);
     await addPhoto(sam, ev.id);
 
     await page.goto(`/e/${ev.slug}/manage`);
@@ -204,19 +205,20 @@ test.describe('event photos', () => {
     await expect(page.getByText(t('recap.hostSwitchOff'))).toBeVisible();
     await checkA11yLightDark(page, 'recaps-host-switch-off');
 
-    const samPage = await pageFor(sam);
-    await samPage.goto(`/e/${ev.slug}`);
-    await expect(photosRegion(samPage)).toHaveCount(0);
-    await expectNoPhotoLink(samPage);
-    await samPage.goto(`/e/${ev.slug}/photos`);
-    await expect(samPage.getByText(t('errors.api.photos_off'))).toBeVisible();
-    await expectNoPhotoLink(samPage);
+    // Another guest (not the uploader, who keeps his own photos in every state).
+    const joPage = await pageFor(jo);
+    await joPage.goto(`/e/${ev.slug}`);
+    await expect(photosRegion(joPage)).toHaveCount(0);
+    await expectNoPhotoLink(joPage);
+    await joPage.goto(`/e/${ev.slug}/photos`);
+    await expect(joPage.getByText(t('errors.api.photos_off'))).toBeVisible();
+    await expectNoPhotoLink(joPage);
 
     await page.reload();
     await page.getByText(t('recap.hostSwitch'), { exact: true }).click();
     await expect(page.getByRole('switch', { name: t('recap.hostSwitch') })).toBeChecked();
-    await samPage.goto(`/e/${ev.slug}`);
-    await expect(photosRegion(samPage).locator(`img[src*="${PHOTO_LINK}"]`)).toHaveCount(1);
+    await joPage.goto(`/e/${ev.slug}`);
+    await expect(photosRegion(joPage).locator(`img[src*="${PHOTO_LINK}"]`)).toHaveCount(1);
   });
 
   test('someone who was not there and a signed-out visitor get no photo and no photo link', async ({
