@@ -309,8 +309,10 @@ export class Notifier {
     if (kind) {
       await this.once(opts.userId, key, async () => {
         await this.notifications.create(this.prisma, opts.userId, kind, {
-          // Without the page, the inbox item opens nothing.
+          // Without the page, the inbox item opens nothing. The id is always kept,
+          // so the title is hidden if staff remove the event (ADR 0056), slug or not.
           ...(access.page && { eventSlug: event.slug }),
+          eventId: event.id,
           eventTitle: event.title,
           startsAt: event.startsAt.toISOString(),
           ...opts.extra,

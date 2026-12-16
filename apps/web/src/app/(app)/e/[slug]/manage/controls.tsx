@@ -248,6 +248,12 @@ export function SeriesEdit({
       {state.done && (
         <p role="status" className="text-sm font-semibold text-success">
           {t('manage.seriesSaved')}
+          {state.keptTime?.length
+            ? ` ${t('manage.seriesTimeKept', {
+                count: state.keptTime.length,
+                dates: new Intl.ListFormat('en-CA', { type: 'conjunction' }).format(state.keptTime),
+              })}`
+            : null}
         </p>
       )}
       <input type="hidden" name="venueId" value={pickedVenue?.id ?? ''} />

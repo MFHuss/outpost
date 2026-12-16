@@ -2190,6 +2190,8 @@ export interface components {
             repeat: "weekly" | "biweekly";
             paused: boolean;
             upcoming: components["schemas"]["EventSummaryDto"][];
+            /** @description After a series edit only: dates that kept their start time because the new time would start them too soon (in under 15 minutes, or already past). Every other change was applied to them. */
+            startTimeKept?: string[];
         };
         SeriesUpdateDto: {
             title?: string;
