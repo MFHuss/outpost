@@ -34,3 +34,21 @@ export function showsNoChargeNotice(
 ): boolean {
   return event.status === 'open' && isJoinableNow(event, now);
 }
+
+/** Which banner key the event page shows at the top, or null when there is nothing to say. */
+export function eventBannerKey(
+  status: string,
+  started: boolean,
+):
+  | 'event.cancelled'
+  | 'event.completed'
+  | 'event.notHappening'
+  | 'event.draft'
+  | 'event.started'
+  | null {
+  if (status === 'cancelled_by_host') return 'event.cancelled';
+  if (isOverStatus(status)) return 'event.completed';
+  if (status === 'not_happening') return 'event.notHappening';
+  if (status === 'draft') return 'event.draft';
+  return (status === 'open' || status === 'confirmed') && started ? 'event.started' : null;
+}

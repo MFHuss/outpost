@@ -52,11 +52,13 @@ export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
       ? t('event.cancelled')
       : event.status === 'completed' || event.status === 'paid_out'
         ? t('event.completed')
-        : event.status === 'draft'
-          ? t('event.draft')
-          : live && started
-            ? t('event.started')
-            : null;
+        : event.status === 'not_happening'
+          ? t('event.notHappening')
+          : event.status === 'draft'
+            ? t('event.draft')
+            : live && started
+              ? t('event.started')
+              : null;
 
   let panel: JoinPanelState;
   if (hosting) panel = { kind: 'hosting' };
