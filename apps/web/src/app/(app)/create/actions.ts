@@ -22,6 +22,10 @@ function startsAtFrom(date: string, time: string): string | undefined {
   ).toISOString();
 }
 
+function sameInstant(a: string | undefined, b: string) {
+  return a !== undefined && Date.parse(a) === Date.parse(b);
+}
+
 function readForm(formData: FormData) {
   const get = (k: string) => (formData.get(k) as string | null) ?? '';
   return {
@@ -108,6 +112,8 @@ export async function updateEvent(
     communityId: string | null;
     /** The saved private place, to send it only when it changed (a change tells guests). */
     privateKey: string | null;
+    /** The saved start. A paid event's start is locked once published, so send it only when it moved. */
+    startsAt: string;
   },
   _prev: EventFormState,
   formData: FormData,
@@ -117,6 +123,7 @@ export async function updateEvent(
     ...form,
     coverMediaId: form.coverMediaId === ids.coverMediaId ? undefined : form.coverMediaId,
     communityId: form.communityId === ids.communityId ? undefined : form.communityId,
+    startsAt: sameInstant(form.startsAt, ids.startsAt) ? undefined : form.startsAt,
   };
   // The update schema has no `repeat` and drops it.
   const key = input.privatePlace
