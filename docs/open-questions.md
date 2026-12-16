@@ -44,7 +44,7 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 - [ ] **Founding-host release:** pull report, block and operator suspend into M3 so real events are not run without them? ([build-plan.md](build-plan.md#founding-host-release-proposed))
 - [ ] Scope cuts: crews, "open to plans" and related communities **stay in the first build** (Fahad, 2026-12-11; all three are built). Custom map tiles are settled by [ADR 0024](adr/0024-self-hosted-map-tiles.md). Still open: Rive animations.
 - [ ] Rule for a capture that fails after an event is confirmed: confirm the proposal in [payments.md](architecture/payments.md#key-rules).
-- [ ] Redact the career-motive sentences in ADRs 0001 and 0005 before the first push?
+- [ ] Wording in accepted ADRs 0001, 0005, 0007, 0008 and 0015: clean it up as an exception to the rule that accepted ADRs aren't rewritten, or leave it? The other public docs were checked and reworded on 2026-12-16.
 
 ## From the first build (2026-09-30)
 - [ ] **Mobile in M1?** The build plan's M1 row says web and mobile; ADR 0010 says mobile waits for M3b. The code follows ADR 0010. Pick one and fix the other doc.
