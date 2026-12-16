@@ -3,6 +3,7 @@ import { t } from '@outpost/i18n';
 import { EventCard, type EventCardProps } from './event-card';
 import { eventDay } from '@/lib/format';
 import { isJoinableNow, isOverStatus, showsNoChargeNotice } from '@/lib/event-status';
+import { isFinal, myPaymentKey } from '@/lib/payment-words';
 
 type Summary = Schemas['EventSummaryDto'];
 
@@ -29,6 +30,12 @@ export function badgeFor(e: Summary, now = new Date()): EventCardProps['badge'] 
   return { label: t('plans.requested'), tone: 'muted' };
 }
 
+/** The viewer's own payment, when there is something to say (the API sends null for hosts). */
+export function paymentNote(e: Summary, now = new Date()): string | null {
+  const key = myPaymentKey(e.viewer.paymentState, isFinal(e, now));
+  return key ? t(key) : null;
+}
+
 export function EventSummaryCard({ event }: { event: Summary }) {
   return (
     <EventCard
@@ -47,6 +54,7 @@ export function EventSummaryCard({ event }: { event: Summary }) {
       badge={badgeFor(event)}
       closed={!isJoinableNow(event)}
       chargeNotice={showsNoChargeNotice(event)}
+      paymentNote={paymentNote(event)}
       coverUrl={event.coverUrl}
       community={event.community?.name}
       friendsGoing={event.friendsGoing.map((p) => ({

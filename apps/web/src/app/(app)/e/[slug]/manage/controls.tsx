@@ -121,18 +121,33 @@ export function ChatLinkForm({
   eventId,
   slug,
   current,
+  setBy,
 }: {
   eventId: string;
   slug: string;
   current: string | null;
+  /** Who set the stored link (hosts and co-hosts see it); null when none is recorded. */
+  setBy: { displayName: string } | null;
 }) {
   const [state, action, pending] = useActionState(setChatLink.bind(null, { eventId, slug }), {});
   const [value, setValue] = useState(current ?? '');
+  // Who set the link: the page's value, replaced by the server's answer after a save, and by
+  // the page's again whenever a refresh brings a different one.
+  const propSetter = current ? (setBy?.displayName ?? null) : null;
+  const [setter, setSetter] = useState(propSetter);
+  const [seenProp, setSeenProp] = useState(propSetter);
+  if (seenProp !== propSetter) {
+    setSeenProp(propSetter);
+    setSetter(propSetter);
+  }
   // After a save, the field shows the link the server stored, not what was typed.
   const [seenState, setSeenState] = useState(state);
   if (seenState !== state) {
     setSeenState(state);
-    if (state.done && state.chatLink !== undefined) setValue(state.chatLink ?? '');
+    if (state.done && state.chatLink !== undefined) {
+      setValue(state.chatLink ?? '');
+      setSetter(state.chatLink ? (state.chatLinkSetBy?.displayName ?? null) : null);
+    }
   }
   return (
     <ActionForm action={action} state={state} className="flex flex-col gap-3">
@@ -151,6 +166,11 @@ export function ChatLinkForm({
           className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
         />
         <Text slot="description" className="flex flex-col gap-1 text-sm text-text-muted">
+          {setter && (
+            <span className="font-semibold text-text">
+              {t('chatLink.setBy', { name: setter })}
+            </span>
+          )}
           <span>{t('chatLink.hostWho')}</span>
           <span className="font-semibold text-text">{t('chatLink.hostPhones')}</span>
           <span>{t('chatLink.hostHelp')}</span>
