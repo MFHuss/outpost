@@ -1,7 +1,14 @@
 // Payments when the provider is down for longer than the queue retries a
 // message (bug hunt three, D003), and go/no-go's other loose ends (D021).
-import { DAY, HOUR, PaymentsHarness, type Person } from './support/payments-harness.js';
+import { randomBytes } from 'node:crypto';
+import type { Person } from './support/payments-harness.js';
 
+// A private home address is stored encrypted (D021 below). Set before the
+// harness loads the app modules, which read the environment.
+process.env.FIELD_ENCRYPTION = 'local';
+process.env.LOCAL_FIELD_KEY = randomBytes(32).toString('base64');
+
+const { DAY, HOUR, PaymentsHarness } = await import('./support/payments-harness.js');
 const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
 const { PAYMENT_PROVIDER, ProviderUnknownOutcome } =
   await import('../src/payments/provider/types.js');
