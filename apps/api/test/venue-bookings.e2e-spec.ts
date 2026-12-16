@@ -8,6 +8,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { vi } from 'vitest';
 import { wallTimeIn } from '@outpost/validation';
 import type { Email } from '../src/notifications/email.js';
+import type { PushSender } from '../src/notifications/push.js';
 import type { Person } from './support/payments-harness.js';
 
 // Every log line the API and the worker write in this file, at info and as JSON,
@@ -41,6 +42,7 @@ const realWrite = fs.write as unknown as Write;
 
 const { DAY, PaymentsHarness } = await import('./support/payments-harness.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
+const { PUSH_SENDER } = await import('../src/notifications/push.js');
 const { ENV } = await import('../src/config/env.js');
 const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
 const { VendorBookings } = await import('../src/vendors/vendor-bookings.js');
@@ -1710,6 +1712,46 @@ describe('venue booking requests (e2e)', () => {
     await withMessage(randomUUID(), () => vendors.hostNotice(b.id, 'no'));
     expect(told()).toBe(2);
     expect(await inbox()).toBe(before + 1);
+  });
+
+  // D033: the inbox item, push and email shared one delivery key.
+  it('a host notice whose email fails is sent again without a second inbox item or push', async () => {
+    const v = await place();
+    const host = await h.person('Tomasz');
+    const hostEmail = await emailOf(host);
+    const e = await freeEvent(host, v.venueId);
+    const token = await asked(host, e.id, v.contact);
+    await link('answer', { token, answer: 'no' }).expect(200);
+    await relay();
+    const b = await bookingOf(e.id);
+    const vendors = await h.worker.resolve(VendorsWorker);
+    const push = h.worker.get<PushSender>(PUSH_SENDER);
+    let pushes = 0;
+    const realPush = push.send.bind(push);
+    push.send = async (userId, message) => {
+      if (userId === host.id) pushes += 1;
+      return realPush(userId, message);
+    };
+    const pushed = () => pushes;
+    const inbox = () =>
+      h.prisma.notification.count({ where: { userId: host.id, kind: 'venue_booking' } });
+    const told = () => to(hostEmail).filter((m) => m.text.includes("can't host")).length;
+    const [inboxBefore, pushBefore, toldBefore] = [await inbox(), pushed(), told()];
+    // One message: the first run fails at the email, the second (the queue's
+    // retry) sends it.
+    const messageId = randomUUID();
+    failTimes.set(hostEmail, 1);
+    await expect(withMessage(messageId, () => vendors.hostNotice(b.id, 'no'))).rejects.toThrow(
+      'Message rejected',
+    );
+    try {
+      await withMessage(messageId, () => vendors.hostNotice(b.id, 'no'));
+    } finally {
+      push.send = realPush;
+    }
+    expect(told()).toBe(toldBefore + 1);
+    expect(await inbox()).toBe(inboxBefore + 1);
+    expect(pushed()).toBe(pushBefore + 1);
   });
 
   // -------------------------------------------------------------------------
