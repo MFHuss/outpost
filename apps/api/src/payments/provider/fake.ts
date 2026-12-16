@@ -241,6 +241,14 @@ export class FakePaymentProvider implements PaymentProvider {
     return this.view(pi);
   }
 
+  /**
+   * Moves an unfinished intent without an event: to `processing` (the bank is
+   * still deciding) or back to `requires_action` (it asks the person again).
+   */
+  moveTo(paymentIntentId: string, status: 'processing' | 'requires_action') {
+    this.pi(paymentIntentId).status = status;
+  }
+
   /** Lets a hold lapse, as Stripe does after capture_before. */
   expireHold(paymentIntentId: string) {
     const pi = this.pi(paymentIntentId);
@@ -550,9 +558,10 @@ export class FakePaymentProvider implements PaymentProvider {
     return this.once('cancelPayment', key, { id }, () => {
       const pi = this.pi(id);
       if (pi.status === 'canceled') return this.view(pi);
-      if (pi.status === 'succeeded') {
+      // Refused while processing too (Stripe allows it only in rare cases, UNVERIFIED).
+      if (pi.status === 'succeeded' || pi.status === 'processing') {
         throw new ProviderError(
-          'A succeeded PaymentIntent cannot be canceled',
+          `A PaymentIntent with a status of ${pi.status} cannot be canceled`,
           'payment_intent_unexpected_state',
         );
       }

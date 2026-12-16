@@ -1,0 +1,81 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import type { Schemas } from '@outpost/api-client';
+import { errorKey, serverApi } from '@/lib/api';
+import { STAFF_LOCKED, staffConsoleIsOpen } from '@/lib/staff-guard';
+
+// Staff console actions (screen 11.6). Only the admin page imports this file,
+// and each action still checks that the console is unlocked itself (ADR 0054):
+// the proxy locks by URL path, and an action can be posted to any page that
+// has it. The API checks roles and sign-in age again on every call.
+
+export interface Result {
+  error?: string;
+  done?: boolean;
+  message?: string;
+}
+
+type LookupResult = Result & { users?: Schemas['AdminUserDto'][] };
+
+const ok = (message?: string): Result => ({ done: true, message });
+const fail = (error: unknown): Result => ({ error: errorKey(error) });
+const locked = (): Result => ({ error: STAFF_LOCKED });
+
+export async function moderate(
+  reportId: string,
+  action: 'dismiss' | 'warn' | 'remove_content' | 'suspend' | 'restore',
+  reason: string,
+): Promise<Result> {
+  if (!(await staffConsoleIsOpen())) return locked();
+  const api = await serverApi();
+  const { error, response } = await api.POST('/v1/admin/reports/{id}/actions', {
+    params: { path: { id: reportId } },
+    body: { action, reason },
+  });
+  if (!response.ok) return fail(error);
+  revalidatePath('/admin');
+  return ok('admin.done');
+}
+
+export async function setUserSuspended(
+  userId: string,
+  suspend: boolean,
+  reason: string,
+): Promise<Result> {
+  if (!(await staffConsoleIsOpen())) return locked();
+  const api = await serverApi();
+  const path = { id: userId };
+  const { error, response } = suspend
+    ? await api.POST('/v1/admin/users/{id}/suspend', { params: { path }, body: { reason } })
+    : await api.POST('/v1/admin/users/{id}/restore', { params: { path }, body: { reason } });
+  if (!response.ok) return fail(error);
+  revalidatePath('/admin');
+  return ok('admin.done');
+}
+
+export async function decideTagRequest(id: string, approve: boolean): Promise<Result> {
+  if (!(await staffConsoleIsOpen())) return locked();
+  const api = await serverApi();
+  const { error, response } = await api.POST('/v1/admin/tag-requests/{id}', {
+    params: { path: { id } },
+    body: { approve },
+  });
+  if (!response.ok) return fail(error);
+  revalidatePath('/admin');
+  return ok('admin.done');
+}
+
+/**
+ * Audited user lookup. A server action rather than a ?q= link, so the email
+ * searched for never lands in a URL, browser history or access logs.
+ */
+export async function lookupUser(_prev: LookupResult, formData: FormData): Promise<LookupResult> {
+  if (!(await staffConsoleIsOpen())) return locked();
+  const q = String(formData.get('q') ?? '').trim();
+  if (!q) return {};
+  const api = await serverApi();
+  const { data, error } = await api.GET('/v1/admin/users', { params: { query: { q } } });
+  if (!data) return fail(error);
+  return { done: true, users: data };
+}
