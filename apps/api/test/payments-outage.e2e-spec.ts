@@ -1,6 +1,8 @@
 // Payments when the provider is down for longer than the queue retries a
 // message (bug hunt three, D003), and go/no-go's other loose ends (D021).
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import type { EmailSender } from '../src/notifications/email.js';
+import type { PushSender } from '../src/notifications/push.js';
 import type { Person } from './support/payments-harness.js';
 
 // A private home address is stored encrypted (D021 below). Set before the
@@ -10,6 +12,10 @@ process.env.LOCAL_FIELD_KEY = randomBytes(32).toString('base64');
 
 const { DAY, HOUR, PaymentsHarness } = await import('./support/payments-harness.js');
 const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
+const { PaymentNotices } = await import('../src/payments/notices.js');
+const { EMAIL_SENDER } = await import('../src/notifications/email.js');
+const { PUSH_SENDER } = await import('../src/notifications/push.js');
+const { withMessage } = await import('../src/worker/message-context.js');
 const { PAYMENT_PROVIDER, ProviderUnknownOutcome } =
   await import('../src/payments/provider/types.js');
 
@@ -243,6 +249,43 @@ describe('M3 payments: provider outage (e2e)', () => {
       expect((await job('pay_refund_retry', refund.id))?.status).toBe('done');
       expect(keyed('refundPayment', refund.idempotencyKey)).toBe(0);
     });
+  });
+
+  // D015: a payment notice whose email failed repeated its inbox row and push on the retry.
+  it('a payment notice whose email fails is sent again without a second inbox row or push', async () => {
+    const event = await paidEvent(await host(), 10 * DAY, { minSpots: 2 });
+    const p = await joined(event.id, 'Ines');
+    const row = await part(event.id, p.id);
+    const { email: address } = await h.prisma.user.findUniqueOrThrow({ where: { id: p.id } });
+    const emails = h.worker.get<EmailSender>(EMAIL_SENDER);
+    const push = h.worker.get<PushSender>(PUSH_SENDER);
+    const [realEmail, realPush] = [emails.send.bind(emails), push.send.bind(push)];
+    let [emailFails, pushes, sent] = [1, 0, 0];
+    emails.send = async (e) => {
+      if (e.to === address && emailFails-- > 0) throw new Error('Throttling: rate exceeded');
+      if (e.to === address) sent += 1;
+      return realEmail(e);
+    };
+    push.send = async (userId, message) => {
+      if (userId === p.id) pushes += 1;
+      return realPush(userId, message);
+    };
+    const inbox = () => h.prisma.notification.count({ where: { userId: p.id } });
+    const before = await inbox();
+    const notices = await h.worker.resolve(PaymentNotices);
+    const messageId = randomUUID();
+    try {
+      await expect(
+        withMessage(messageId, () => notices.send(row.id, 'hold_fix_expired')),
+      ).rejects.toThrow('Throttling');
+      await withMessage(messageId, () => notices.send(row.id, 'hold_fix_expired'));
+    } finally {
+      emails.send = realEmail;
+      push.send = realPush;
+    }
+    expect(await inbox()).toBe(before + 1);
+    expect(pushes).toBe(1);
+    expect(sent).toBe(1);
   });
 
   // D021: "deleted if the event is cancelled" held for a host cancel only.

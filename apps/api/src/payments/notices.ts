@@ -11,6 +11,7 @@ import {
 } from '../notifications/notifications.service.js';
 import type { PaymentNotice } from '../outbox/messages.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { deliverOnce } from '../worker/delivery-keys.js';
 
 /** CAD amounts in emails: "$22.00". */
 export function money(cents: number, currency = 'CAD'): string {
@@ -196,50 +197,64 @@ export class PaymentNotices {
     const opens = !removed && (copy.to === 'host' || (await this.mayOpenPage(part)));
     const path = opens ? copy.path(event.slug) : '/plans';
     const url = new URL(path, this.env.APP_URL).toString();
-    await this.notifications.create(
-      this.prisma,
-      userId,
-      copy.kind,
-      removed
-        ? { eventRemoved: true }
-        : {
-            eventSlug: opens ? event.slug : undefined,
-            eventTitle: event.title,
-            startsAt: event.startsAt.toISOString(),
-            personName: copy.to === 'host' ? vars.name : undefined,
-            // So account deletion can find the row that names this guest (B109).
-            personUsername: copy.to === 'host' ? (part.user.profile?.username ?? '') : undefined,
-            personId: copy.to === 'host' ? part.userId : undefined,
-            // Stored only: hides the title if staff remove the event later.
-            eventId: event.id,
-          },
-    );
+    // Each step at most once per message (delivery-keys.ts): a retry after the
+    // email failed sends the email, not a second inbox row or push.
+    const key = `payment:${notice}`;
+    await deliverOnce(this.prisma, userId, key, async () => {
+      await this.notifications.create(
+        this.prisma,
+        userId,
+        copy.kind,
+        removed
+          ? { eventRemoved: true }
+          : {
+              eventSlug: opens ? event.slug : undefined,
+              eventTitle: event.title,
+              startsAt: event.startsAt.toISOString(),
+              personName: copy.to === 'host' ? vars.name : undefined,
+              // So account deletion can find the row that names this guest (B109).
+              personUsername: copy.to === 'host' ? (part.user.profile?.username ?? '') : undefined,
+              personId: copy.to === 'host' ? part.userId : undefined,
+              // Stored only: hides the title if staff remove the event later.
+              eventId: event.id,
+            },
+      );
+    });
     // A lock screen can be read by anyone: an event with a sensitive tag gets generic
     // text, with the same path so a tap still opens it (MOB-7, OQ-15). The inbox row
     // and the email keep the full text.
-    await this.push.send(
-      userId,
-      (await eventHasSensitiveTag(this.prisma, event.id))
-        ? genericEventPush(path)
-        : { title: t(copy.subject, vars), body: t(copy.body, vars), path },
-    );
+    await deliverOnce(this.prisma, userId, `${key}:push`, async () => {
+      await this.push.send(
+        userId,
+        (await eventHasSensitiveTag(this.prisma, event.id))
+          ? genericEventPush(path)
+          : { title: t(copy.subject, vars), body: t(copy.body, vars), path },
+      );
+    });
     const settingsUrl = new URL('/you/settings', this.env.APP_URL).toString();
-    await this.email.send(
-      opens
-        ? eventEmail({
-            to: user.email,
-            subjectKey: copy.subject,
-            bodyKeys: [{ key: copy.body, vars }],
-            event: { title: event.title, startsAt: event.startsAt, timezone: event.timezone, url },
-            settingsUrl,
-          })
-        : plainEmail({
-            to: user.email,
-            subject: t(copy.subject, vars),
-            paragraphs: [t(copy.body, vars)],
-            link: { label: t('email.viewPlans'), url },
-            settingsUrl,
-          }),
+    await deliverOnce(this.prisma, userId, `${key}:email`, () =>
+      this.email.send(
+        opens
+          ? eventEmail({
+              to: user.email,
+              subjectKey: copy.subject,
+              bodyKeys: [{ key: copy.body, vars }],
+              event: {
+                title: event.title,
+                startsAt: event.startsAt,
+                timezone: event.timezone,
+                url,
+              },
+              settingsUrl,
+            })
+          : plainEmail({
+              to: user.email,
+              subject: t(copy.subject, vars),
+              paragraphs: [t(copy.body, vars)],
+              link: { label: t('email.viewPlans'), url },
+              settingsUrl,
+            }),
+      ),
     );
   }
 
