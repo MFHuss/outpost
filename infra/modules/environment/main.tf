@@ -189,7 +189,7 @@ resource "aws_sns_topic" "alerts" {
 }
 
 resource "aws_sns_topic_subscription" "alerts_email" {
-  count = var.alert_email == null ? 0 : 1
+  count = nonsensitive(var.alert_email != null) ? 1 : 0 # only whether it is set, never the address
 
   topic_arn = aws_sns_topic.alerts.arn
   protocol  = "email"
@@ -350,8 +350,8 @@ locals {
       MEDIA_CDN_DISTRIBUTION_ID = module.media.cdn_distribution_id
     } : {},
     var.app_url != null ? { APP_URL = var.app_url } : {},
-    var.email_from != null ? { EMAIL_FROM = var.email_from } : {},
-    var.ops_email != null ? { OPS_EMAIL = var.ops_email } : {},
+    nonsensitive(var.email_from != null) ? { EMAIL_FROM = var.email_from } : {},
+    nonsensitive(var.ops_email != null) ? { OPS_EMAIL = var.ops_email } : {},
     local.queue_url_env,
     local.queue_arn_env,
   )
@@ -530,7 +530,7 @@ data "aws_iam_policy_document" "worker" {
   # Transactional email ("You're in", reminders) and report alerts to
   # OPS_EMAIL, all from one verified sender.
   dynamic "statement" {
-    for_each = var.email_from != null ? [var.email_from] : []
+    for_each = nonsensitive(var.email_from != null) ? [var.email_from] : []
     content {
       sid       = "SendEmail"
       actions   = ["ses:SendEmail", "ses:SendRawEmail"]
