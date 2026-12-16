@@ -187,7 +187,12 @@ describe('movedToAnotherDate', () => {
   it('a move a little later the same evening keeps the date', () => {
     expect(movedToAnotherDate(booking, to('2027-01-17T02:30:00Z'))).toBe(false);
   });
-  it('a start at or after the agreed end, or on another day, is another date', () => {
+  it('a delay past midnight inside the agreed time keeps the date', () => {
+    // 11:30 p.m. to 2:00 a.m. in Calgary, delayed at 11:40 p.m. to 12:05 a.m.
+    const late = { startsAt: at('2027-01-17T06:30:00Z'), endsAt: at('2027-01-17T09:00:00Z') };
+    expect(movedToAnotherDate(late, to('2027-01-17T07:05:00Z'))).toBe(false);
+  });
+  it('a start at or after the agreed end is another date', () => {
     expect(movedToAnotherDate(booking, to('2027-01-17T04:30:00Z'))).toBe(true);
     expect(movedToAnotherDate(booking, to('2027-01-17T03:00:00Z'))).toBe(false);
     expect(movedToAnotherDate(booking, to('2027-01-18T02:00:00Z'))).toBe(true);

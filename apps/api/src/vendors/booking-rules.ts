@@ -58,16 +58,11 @@ export function isPast(booking: { startsAt: Date }, now: Date): boolean {
 
 /**
  * Whether a started event's new start is a different date from the one the venue
- * agreed to: at or after the agreed end, or on another day in the event's time
- * zone. A move a little later the same evening is not.
+ * agreed to: at or after the agreed end. A delay inside the agreed time, even one
+ * past midnight, is not; every real move to another day starts after that end.
  */
-export function movedToAnotherDate(
-  booking: { startsAt: Date; endsAt: Date },
-  event: { startsAt: Date; timezone: string },
-): boolean {
-  if (event.startsAt.getTime() >= booking.endsAt.getTime()) return true;
-  const day = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: event.timezone });
-  return day(event.startsAt) !== day(booking.startsAt);
+export function movedToAnotherDate(booking: { endsAt: Date }, event: { startsAt: Date }): boolean {
+  return event.startsAt.getTime() >= booking.endsAt.getTime();
 }
 
 /** The database form of `isActive(status) && !isPast(booking, now)`. */
