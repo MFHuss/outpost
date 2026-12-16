@@ -80,6 +80,9 @@ export const UNSEEN_RECHECK_MS = DAY_MS;
 const FINAL_WAIT_MS = 3_600_000;
 export const FINAL_WAITS = 24;
 
+/** How often `syncAccount` reads the account again when another sync wrote in between. */
+const SYNC_TRIES = 5;
+
 /** What the host's payout history shows: the outcome-unknown states read as the one before. */
 export function publicStatus(s: TransferStatus): 'pending' | 'paid' | 'failed' | 'reversed' {
   if (s === 'sending') return 'pending';
@@ -233,25 +236,33 @@ export class Payouts {
   /** Back from onboarding: read the account again rather than wait for the webhook. */
   async refresh(user: User) {
     const account = await this.prisma.paymentAccount.findUnique({ where: { userId: user.id } });
-    if (account && this.provider) {
-      await this.sync(
-        account.providerAccountId,
-        await this.provider.retrieveConnectedAccount(account.providerAccountId),
-      );
-    }
+    if (account && this.provider) await this.syncAccount(account.providerAccountId);
     return this.view(user);
   }
 
-  /** From `account.updated` or a refresh. */
-  async sync(providerAccountId: string, a: ConnectedAccount) {
-    await this.prisma.paymentAccount.updateMany({
-      where: { providerAccountId },
-      data: {
-        status: accountStatus(a),
-        detailsSubmitted: a.detailsSubmitted,
-        payoutsEnabled: a.payoutsEnabled,
-      },
-    });
+  /**
+   * Records what the provider says about a payout account now: on
+   * `account.updated`, a refresh, or before a final payout waits for it. Two of
+   * these can run at once, and the one that read first may write last, so the
+   * answer is written only over the row it was read against (`updatedAt`);
+   * otherwise the provider is asked again. The last try writes regardless.
+   */
+  async syncAccount(providerAccountId: string) {
+    const provider = this.requireProvider();
+    for (let triesLeft = SYNC_TRIES - 1; ; triesLeft--) {
+      const row = await this.prisma.paymentAccount.findUnique({ where: { providerAccountId } });
+      if (!row) return; // Not ours (another integration on the account).
+      const a = await provider.retrieveConnectedAccount(providerAccountId);
+      const { count } = await this.prisma.paymentAccount.updateMany({
+        where: { id: row.id, ...(triesLeft > 0 && { updatedAt: row.updatedAt }) },
+        data: {
+          status: accountStatus(a),
+          detailsSubmitted: a.detailsSubmitted,
+          payoutsEnabled: a.payoutsEnabled,
+        },
+      });
+      if (count || triesLeft <= 0) return;
+    }
   }
 
   /** Screen 9.6: payout history. */
@@ -325,6 +336,28 @@ export class Payouts {
     return -(sum._sum.amountCents ?? 0);
   }
 
+  /**
+   * The host's part of refunds attendees are owed but do not have: on their way
+   * (`pending`), waiting for a refill, or refused or returned (`failed`, which a
+   * person follows up). None of these is in the ledger, so the event's
+   * `host_payable` balance still counts the money as the host's. Never more than
+   * is left of a payment. The caller holds the event's lock, like every refund.
+   */
+  private async refundsOwed(tx: Tx, eventId: string) {
+    const [row] = await tx.$queryRaw<{ owed: bigint }[]>`
+      SELECT COALESCE(SUM(LEAST(x.open, GREATEST(x.host_part - x.done, 0))), 0)::bigint AS owed
+      FROM (
+        SELECT p.amount_cents - p.service_fee_cents AS host_part,
+          COALESCE(SUM(r.amount_cents - r.fee_cents)
+            FILTER (WHERE r.status IN ('pending', 'awaiting_refill', 'failed')), 0) AS open,
+          COALESCE(SUM(r.amount_cents - r.fee_cents)
+            FILTER (WHERE r.status = 'succeeded'), 0) AS done
+        FROM payments p JOIN refunds r ON r.payment_id = p.id
+        WHERE p.event_id = ${eventId}::uuid
+        GROUP BY p.id) x`;
+    return Number(row?.owed ?? 0);
+  }
+
   /** Early part (trusted hosts): a share of what's owed, capped, once funds are available. */
   async early(eventId: string) {
     const transferId = await this.prisma.$transaction(async (tx) => {
@@ -339,7 +372,7 @@ export class Payouts {
       const account = await tx.paymentAccount.findUnique({ where: { userId: event.hostUserId } });
       if (!account || !(await this.isTrusted(tx, account))) return null;
       const amount = earlyAmount(
-        await this.owed(tx, eventId),
+        (await this.owed(tx, eventId)) - (await this.refundsOwed(tx, eventId)),
         this.env.PAYOUT_EARLY_SHARE_BPS,
         this.env.PAYOUT_EARLY_CAP_CENTS,
       );
@@ -354,6 +387,7 @@ export class Payouts {
    * less any debt the host has from another event, then the event is paid out.
    */
   async final(eventId: string, opts: { earlyWaits?: number } = {}) {
+    await this.checkClosedAccount(eventId);
     const transferId = await this.prisma.$transaction(async (tx) => {
       // One final payout at a time per host, so two of their events cannot both
       // net the same debt. Lock order: the host, then the event.
@@ -398,6 +432,13 @@ export class Payouts {
       }
 
       let owed = await this.owed(tx, eventId);
+      const withheld = await this.refundsOwed(tx, eventId);
+      if (withheld > 0) {
+        // Attendees' money, not the host's. It stays on the event's ledger
+        // account until the refund goes through or a person settles it.
+        this.logger.error({ eventId, withheldCents: withheld }, 'payout_withheld_for_refunds');
+        owed -= withheld;
+      }
       owed -= await this.net(tx, event.hostUserId, eventId, owed);
       const account = await tx.paymentAccount.findUnique({ where: { userId: event.hostUserId } });
       if (owed <= 0) {
@@ -427,6 +468,23 @@ export class Payouts {
       return (await this.newTransfer(tx, eventId, account.id, 'final', owed, event.currency)).id;
     });
     if (transferId) await this.send(transferId);
+  }
+
+  /**
+   * An account our row says can't take payouts is read again before the final
+   * payout waits another day for it: the event that opened it may have been lost.
+   * A provider that doesn't answer is no reason to stop; the payout then waits.
+   */
+  private async checkClosedAccount(eventId: string) {
+    const account = await this.prisma.paymentAccount.findFirst({
+      where: { payoutsEnabled: false, user: { hostedEvents: { some: { id: eventId } } } },
+    });
+    if (!account || !this.provider) return;
+    try {
+      await this.syncAccount(account.providerAccountId);
+    } catch (error) {
+      this.logger.warn({ err: error, eventId }, 'Payout account could not be read');
+    }
   }
 
   /**
@@ -702,8 +760,8 @@ export class Payouts {
   /**
    * What the host still owes on a cancelled event, as a reversal may take it:
    * the event's `host_payable` balance, plus the host's part of refunds written
-   * but not yet posted (they post when the provider answers, maybe after this
-   * runs), less what other reversals in flight already cover. Netting has
+   * but not posted (`refundsOwed`: they post when the provider answers, maybe
+   * after this runs, or were refused), less what other reversals in flight already cover. Netting has
    * already moved its share out of the balance. The caller holds the host's lock.
    */
   private async openDebt(tx: Tx, eventId: string, exceptTransferId: string) {
@@ -711,13 +769,10 @@ export class Payouts {
       SELECT
         COALESCE((SELECT SUM(amount_cents) FROM ledger_entries
                   WHERE account = ${ACCOUNTS.hostPayable(eventId)}), 0)
-      + COALESCE((SELECT SUM(r.amount_cents - r.fee_cents) FROM refunds r
-                  JOIN payments p ON p.id = r.payment_id
-                  WHERE p.event_id = ${eventId}::uuid AND r.status = 'pending'), 0)
       - COALESCE((SELECT SUM(reversal_cents) FROM transfers
                   WHERE event_id = ${eventId}::uuid AND status = 'reversing'
                     AND id <> ${exceptTransferId}::uuid), 0) AS debt`;
-    return Number(row?.debt ?? 0);
+    return Number(row?.debt ?? 0) + (await this.refundsOwed(tx, eventId));
   }
 
   private async lockHost(tx: Tx, eventId: string) {

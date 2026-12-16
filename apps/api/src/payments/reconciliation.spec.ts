@@ -88,6 +88,23 @@ describe('reconciliation compare', () => {
     });
   });
 
+  it('matches a refund the bank returned with the adjustment that reversed it', () => {
+    const entries: [string, number][] = [
+      ['platform_clearing', 1500],
+      ['host_payable:e1', -1500],
+    ];
+    const returned = line('refund_failure', 're_1', 1500);
+    expect(
+      compare({ start, end }, [returned], [tx('adjustment', 're_1', entries)]).differences,
+    ).toEqual([]);
+    expect(compare({ start, end }, [returned], []).differences).toMatchObject([
+      { kind: 'missing_in_ledger', what: 'refund', externalId: 're_1' },
+    ]);
+    expect(
+      compare({ start, end }, [], [tx('adjustment', 're_1', entries)]).differences,
+    ).toMatchObject([{ kind: 'missing_at_provider', what: 'refund', externalId: 're_1' }]);
+  });
+
   it('reports what is missing on either side, and amounts that differ', () => {
     const r = compare(
       { start, end },
