@@ -16,6 +16,14 @@ import { HEARTBEAT_SECONDS, type Dispatcher } from './dispatcher.js';
 export const QUEUE_VISIBILITY_TIMEOUT_SECONDS = 60;
 
 /**
+ * How long messages received in a batch, and not started yet, are kept hidden
+ * behind the ones ahead of them before they go back on the queue for another
+ * worker (runBatch). The message being handled is kept hidden for as long as
+ * its handler runs, as its claim is.
+ */
+export const BATCH_HOLD_SECONDS = 5 * 60;
+
+/**
  * Long-polls one queue. A message is deleted only after its handler succeeds;
  * failures become visible again and, after the redrive limit, move to the DLQ.
  */
@@ -58,31 +66,60 @@ export class SqsConsumer {
           }),
           { abortSignal: this.abort.signal },
         );
-        // Every message's visibility runs from this receive, not from when its
-        // turn comes: the whole batch is kept hidden until each one is done, or
-        // one waiting behind slow messages would be offered to another worker
-        // while it is still to be handled here (C007).
-        const pending = new Set(Messages);
-        const keep = setInterval(() => void this.keepHidden(pending), HEARTBEAT_SECONDS * 1000);
-        try {
-          // In order: FIFO batches hold one group's messages in sequence.
-          for (const [i, message] of Messages.entries()) {
-            if (!this.running) {
-              clearInterval(keep);
-              await this.release(Messages.slice(i));
-              break;
-            }
-            await this.handle(message);
-            pending.delete(message);
-          }
-        } finally {
-          clearInterval(keep);
-        }
+        await this.runBatch(Messages);
       } catch (error) {
         if (!this.running) break;
         this.logger.error({ err: error, queueUrl: this.queueUrl }, 'SQS receive failed');
         await new Promise((r) => setTimeout(r, 5_000));
       }
+    }
+  }
+
+  /**
+   * Handles one received batch in order (FIFO batches hold one group's messages
+   * in sequence). Every message's visibility runs from the receive, not from
+   * when its turn comes, so the batch is kept hidden from the receive on: one
+   * waiting behind slow messages is not offered to another worker while it is
+   * still to be handled here (C007).
+   *
+   * Messages still waiting are held for at most BATCH_HOLD_SECONDS: after that,
+   * or when the consumer stops, they go back on the queue and are not handled
+   * here, so a hung handler keeps only its own message. All visibility changes
+   * run one after another, so a renewal already under way can't hide a message
+   * again after it was released.
+   */
+  async runBatch(messages: Message[]): Promise<void> {
+    const receivedAt = Date.now();
+    const waiting = new Set(messages);
+    let current: Message | undefined;
+    let changes: Promise<void> = Promise.resolve();
+    const beat = () => {
+      changes = changes.then(async () => {
+        if (Date.now() - receivedAt >= BATCH_HOLD_SECONDS * 1000) {
+          const rest = [...waiting];
+          waiting.clear();
+          await this.release(rest);
+        }
+        const held = [...(current ? [current] : []), ...waiting];
+        await this.keepHidden(held);
+      });
+    };
+    const keep = setInterval(beat, HEARTBEAT_SECONDS * 1000);
+    try {
+      for (const message of messages) {
+        if (!this.running || !waiting.has(message)) break;
+        waiting.delete(message);
+        current = message;
+        await this.handle(message);
+        current = undefined;
+      }
+    } finally {
+      clearInterval(keep);
+      // A renewal under way finishes before anything left is released.
+      await changes;
+      const rest = [...waiting];
+      waiting.clear();
+      await this.release(rest);
     }
   }
 
@@ -134,8 +171,8 @@ export class SqsConsumer {
    * failure is logged and left for the next beat; the claim in processed_messages
    * still stops a second worker from handling it at the same time.
    */
-  private async keepHidden(messages: Set<Message>): Promise<void> {
-    for (const message of [...messages]) {
+  private async keepHidden(messages: Message[]): Promise<void> {
+    for (const message of messages) {
       try {
         await this.setVisibility(message, QUEUE_VISIBILITY_TIMEOUT_SECONDS);
       } catch (error) {

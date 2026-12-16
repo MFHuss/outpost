@@ -5,7 +5,11 @@ import type { PinoLogger } from 'nestjs-pino';
 import { parseEnvelope } from '../outbox/messages.js';
 import { CLAIM_TIMEOUT_SECONDS, Dispatcher, HEARTBEAT_SECONDS } from './dispatcher.js';
 import { backoffSeconds, MAX_BACKOFF_SECONDS } from './outbox-relay.js';
-import { QUEUE_VISIBILITY_TIMEOUT_SECONDS, SqsConsumer } from './sqs-consumer.js';
+import {
+  BATCH_HOLD_SECONDS,
+  QUEUE_VISIBILITY_TIMEOUT_SECONDS,
+  SqsConsumer,
+} from './sqs-consumer.js';
 
 // Security review WRK-11: a malformed message is dropped once, not retried
 // until the dead-letter queue, and never reaches a handler.
@@ -201,6 +205,110 @@ describe('claim lease and queue redelivery', () => {
       const before = visibility.length;
       await vi.advanceTimersByTimeAsync(HEARTBEAT_SECONDS * 3 * 1000);
       expect(visibility).toHaveLength(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** A consumer over one batch whose handlers wait until the test finishes them. */
+  function batchRig(ids: string[]) {
+    const visibility: { handle: unknown; seconds: unknown }[] = [];
+    const finish: (() => void)[] = [];
+    const dispatched: string[] = [];
+    let block: ((handle: unknown, seconds: unknown) => Promise<void> | undefined) | undefined;
+    const client = {
+      send: async (cmd: { constructor: { name: string }; input: Record<string, unknown> }) => {
+        if (cmd.constructor.name === 'ChangeMessageVisibilityCommand') {
+          const { ReceiptHandle, VisibilityTimeout } = cmd.input;
+          await block?.(ReceiptHandle, VisibilityTimeout);
+          visibility.push({ handle: ReceiptHandle, seconds: VisibilityTimeout });
+        }
+        return {};
+      },
+    };
+    const dispatcher = {
+      dispatch: (e: { id: string }) => {
+        dispatched.push(e.id);
+        return new Promise<void>((r) => finish.push(r));
+      },
+    };
+    const c = new SqsConsumer(
+      client as never,
+      'https://sqs.example/queue',
+      dispatcher as unknown as Dispatcher,
+      { error: () => {} } as unknown as PinoLogger,
+    );
+    const messages = ids.map((id) => ({
+      MessageId: id,
+      ReceiptHandle: `r-${id}`,
+      Body: JSON.stringify({ ...good, id }),
+    }));
+    const last = (handle: string) => visibility.filter((v) => v.handle === handle).at(-1)?.seconds;
+    return {
+      c,
+      messages,
+      visibility,
+      finish,
+      dispatched,
+      last,
+      setBlock: (b: typeof block) => (block = b),
+    };
+  }
+  const ids = [
+    '01939a5e-0000-7000-8000-0000000000a1',
+    '01939a5e-0000-7000-8000-0000000000a2',
+    '01939a5e-0000-7000-8000-0000000000a3',
+  ];
+
+  // C007 review: a hung handler must not keep the rest of its batch hidden for good.
+  it('puts messages still waiting back on the queue after the batch hold, and skips them', async () => {
+    vi.useFakeTimers();
+    try {
+      const rig = batchRig(ids.slice(0, 2));
+      (rig.c as unknown as { running: boolean }).running = true;
+      const done = rig.c.runBatch(rig.messages as Message[]);
+      await vi.advanceTimersByTimeAsync((BATCH_HOLD_SECONDS + HEARTBEAT_SECONDS) * 1000);
+      expect(rig.last('r-' + ids[1])).toBe(0);
+      const after = rig.visibility.length;
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_SECONDS * 2 * 1000);
+      // Only the message being handled is still kept hidden.
+      expect(rig.visibility.slice(after).every((v) => v.handle === 'r-' + ids[0])).toBe(true);
+      expect(rig.last('r-' + ids[0])).toBe(QUEUE_VISIBILITY_TIMEOUT_SECONDS);
+      rig.finish[0]!();
+      await done;
+      expect(rig.dispatched).toEqual([ids[0]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never hides a message again after releasing it, even with a renewal under way', async () => {
+    vi.useFakeTimers();
+    try {
+      const rig = batchRig(ids);
+      (rig.c as unknown as { running: boolean }).running = true;
+      const done = rig.c.runBatch(rig.messages as Message[]);
+      // The first renewal stalls on the message being handled.
+      let unblock!: () => void;
+      rig.setBlock((handle, seconds) =>
+        handle === 'r-' + ids[0] && seconds === QUEUE_VISIBILITY_TIMEOUT_SECONDS
+          ? new Promise<void>((r) => (unblock = r))
+          : undefined,
+      );
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_SECONDS * 1000);
+      expect(unblock).toBeDefined();
+      rig.setBlock(undefined);
+      // Told to stop while that renewal hangs; the handler then finishes.
+      (rig.c as unknown as { running: boolean }).running = false;
+      rig.finish[0]!();
+      await vi.advanceTimersByTimeAsync(1);
+      unblock();
+      await done;
+      // Whatever the stalled renewal still had to send has been sent by now.
+      await vi.advanceTimersByTimeAsync(1);
+      expect(rig.last('r-' + ids[1])).toBe(0);
+      expect(rig.last('r-' + ids[2])).toBe(0);
+      expect(rig.dispatched).toEqual([ids[0]]);
     } finally {
       vi.useRealTimers();
     }

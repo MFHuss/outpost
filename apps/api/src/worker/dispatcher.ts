@@ -23,7 +23,10 @@ type Handlers = { [T in OutboxMessageType]: (payload: OutboxMessages[T]) => Prom
  * still on a message renews its claim every HEARTBEAT_SECONDS.
  */
 export const CLAIM_TIMEOUT_SECONDS = 45;
-/** How often a running handler renews its claim (and its queue visibility). */
+/**
+ * How often a running handler renews its claim. The SQS consumer keeps the
+ * queue visibility of its whole batch on the same beat (SqsConsumer.runBatch).
+ */
 export const HEARTBEAT_SECONDS = 15;
 
 /** Another worker is handling this message now; let the queue offer it again later. */
