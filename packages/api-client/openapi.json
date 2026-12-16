@@ -3957,6 +3957,364 @@
           "payments"
         ]
       }
+    },
+    "/v1/events/{id}/venue-booking/preview": {
+      "post": {
+        "operationId": "VenueBookingController_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VenueBookingAskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueBookingPreviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "venues"
+        ]
+      }
+    },
+    "/v1/events/{id}/venue-booking": {
+      "post": {
+        "operationId": "VenueBookingController_ask",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VenueBookingAskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueBookingDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "venues"
+        ]
+      },
+      "delete": {
+        "operationId": "VenueBookingController_withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "venues"
+        ]
+      }
+    },
+    "/v1/venue-links/view": {
+      "post": {
+        "operationId": "VenueLinksController_view",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VenueLinkTokenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueLinkViewDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "venues"
+        ]
+      }
+    },
+    "/v1/venue-links/answer": {
+      "post": {
+        "operationId": "VenueLinksController_answer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VenueLinkAnswerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueLinkViewDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "venues"
+        ]
+      }
+    },
+    "/v1/venue-links/withdraw": {
+      "post": {
+        "operationId": "VenueLinksController_withdraw",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VenueLinkWithdrawDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueLinkViewDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "venues"
+        ]
+      }
+    },
+    "/v1/venue-links/flag": {
+      "post": {
+        "operationId": "VenueLinksController_flag",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VenueLinkFlagDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueLinkViewDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "venues"
+        ]
+      }
+    },
+    "/v1/admin/vendors": {
+      "get": {
+        "operationId": "VendorAdminController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "VendorAdminController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VendorCreateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorAdminDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/vendors/{id}": {
+      "patch": {
+        "operationId": "VendorAdminController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VendorUpdateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorAdminDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
     }
   },
   "info": {
@@ -5059,6 +5417,10 @@
               "weekly",
               "biweekly"
             ]
+          },
+          "venueConfirmed": {
+            "type": "boolean",
+            "description": "The venue confirmed a booking for this event (ADR 0049). False unless the viewer can see the place."
           }
         },
         "required": [
@@ -5098,7 +5460,8 @@
           "joinNeedsInvite",
           "attendanceVisibility",
           "chatLink",
-          "repeat"
+          "repeat",
+          "venueConfirmed"
         ]
       },
       "PrivatePlaceInputDto": {
@@ -5389,6 +5752,136 @@
           "joinedAt"
         ]
       },
+      "VenueBookingDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "held",
+              "confirmed",
+              "declined",
+              "expired",
+              "cancelled",
+              "cancelled_by_venue"
+            ]
+          },
+          "endedReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why it ended: host_withdrew, host_cancelled, removed_by_staff, host_suspended, account_deleted, not_happening, place_changed, changed_too_late, no_answer, not_sent, wrong_contact, vendor_suspended."
+          },
+          "venueName": {
+            "type": "string"
+          },
+          "askedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "sendFailed": {
+            "type": "boolean",
+            "description": "Sending failed and has not worked yet; the worker keeps trying."
+          },
+          "respondBy": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "declineReason": {
+            "type": "string",
+            "enum": [
+              "fully_booked",
+              "too_big",
+              "closed",
+              "other"
+            ],
+            "nullable": true
+          },
+          "venueNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "Plain text. Never render links in it."
+          },
+          "partyMin": {
+            "type": "number",
+            "description": "Hosts included."
+          },
+          "partyMax": {
+            "type": "number",
+            "description": "Hosts included."
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "venueCanBeEmailed": {
+            "type": "boolean",
+            "description": "False when the venue has opted out or has no usable address."
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "endedReason",
+          "venueName",
+          "askedAt",
+          "sentAt",
+          "sendFailed",
+          "respondBy",
+          "answeredAt",
+          "declineReason",
+          "venueNote",
+          "partyMin",
+          "partyMax",
+          "startsAt",
+          "revision",
+          "venueCanBeEmailed"
+        ]
+      },
+      "ManageVenueBookingDto": {
+        "type": "object",
+        "properties": {
+          "canAsk": {
+            "type": "boolean"
+          },
+          "cannotAskReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "venue_requests_off, only_host_asks_venue, event_not_open, event_started, venue_already_asked, venue_not_available or too_late_to_ask."
+          },
+          "latest": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VenueBookingDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "canAsk",
+          "cannotAskReason",
+          "latest"
+        ]
+      },
       "ManageEventDto": {
         "type": "object",
         "properties": {
@@ -5413,6 +5906,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "venueBooking": {
+            "nullable": true,
+            "description": "Asking the venue (ADR 0049). Null for private places and drafts.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ManageVenueBookingDto"
+              }
+            ]
           }
         },
         "required": [
@@ -5702,7 +6205,8 @@
               "payment_host_shortfall",
               "payment_refunded",
               "waitlist_offer",
-              "waitlist_offer_expired"
+              "waitlist_offer_expired",
+              "venue_booking"
             ]
           },
           "payload": {
@@ -7570,6 +8074,430 @@
           "status",
           "createdAt"
         ]
+      },
+      "VenueBookingAskDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 280,
+            "description": "One line, no links."
+          },
+          "shareEmail": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "shareEmail"
+        ]
+      },
+      "VenueBookingPreviewDto": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "respondBy": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "venueName": {
+            "type": "string"
+          },
+          "warnings": {
+            "description": "goes_ahead_without_venue for a paid event.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "subject",
+          "lines",
+          "respondBy",
+          "venueName",
+          "warnings"
+        ]
+      },
+      "VenueLinkTokenDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "VenueLinkRequestDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Empty when staff removed the event: show \"An event\"."
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "partyMin": {
+            "type": "number"
+          },
+          "partyMax": {
+            "type": "number"
+          },
+          "peopleSoFar": {
+            "type": "number",
+            "description": "People in so far, hosts included. Never final."
+          },
+          "hostName": {
+            "type": "string"
+          },
+          "hostNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "hostEmail": {
+            "type": "string",
+            "nullable": true,
+            "description": "Only when the host shared it."
+          },
+          "paid": {
+            "type": "boolean"
+          },
+          "respondBy": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "title",
+          "startsAt",
+          "endsAt",
+          "timezone",
+          "partyMin",
+          "partyMax",
+          "peopleSoFar",
+          "hostName",
+          "hostNote",
+          "hostEmail",
+          "paid",
+          "respondBy"
+        ]
+      },
+      "VenueLinkViewDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted",
+              "declined",
+              "withdrawable",
+              "withdrawn",
+              "changed",
+              "expired",
+              "closed"
+            ]
+          },
+          "venueName": {
+            "type": "string"
+          },
+          "request": {
+            "nullable": true,
+            "description": "Only for open, accepted and withdrawable.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VenueLinkRequestDto"
+              }
+            ]
+          },
+          "answeredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "canWithdraw": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "state",
+          "venueName",
+          "request",
+          "answeredAt",
+          "canWithdraw"
+        ]
+      },
+      "VenueLinkAnswerDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "answer": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "fully_booked",
+              "too_big",
+              "closed",
+              "other"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 280
+          }
+        },
+        "required": [
+          "token",
+          "answer"
+        ]
+      },
+      "VenueLinkWithdrawDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 280
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "VenueLinkFlagDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "not_us",
+              "bad_request",
+              "stop_emails"
+            ]
+          }
+        },
+        "required": [
+          "token",
+          "kind"
+        ]
+      },
+      "VendorVenueDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "VendorAdminDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "suspended"
+            ]
+          },
+          "contactEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "checkMethod": {
+            "type": "string",
+            "enum": [
+              "phone_callback",
+              "in_person",
+              "published_email"
+            ]
+          },
+          "checkNote": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "venues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VendorVenueDto"
+            }
+          },
+          "flags": {
+            "type": "number"
+          },
+          "lastSendFailureAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "optedOut": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "contactEmail",
+          "checkMethod",
+          "checkNote",
+          "checkedAt",
+          "venues",
+          "flags",
+          "lastSendFailureAt",
+          "optedOut"
+        ]
+      },
+      "VendorPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VendorAdminDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "VendorCreateDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "venueIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contactEmail": {
+            "type": "string",
+            "description": "Checked by a route staff found themselves, never one a host gave."
+          },
+          "checkMethod": {
+            "type": "string",
+            "enum": [
+              "phone_callback",
+              "in_person",
+              "published_email"
+            ]
+          },
+          "checkNote": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "name",
+          "venueIds",
+          "contactEmail",
+          "checkMethod",
+          "checkNote"
+        ]
+      },
+      "VendorUpdateDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "venueIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contactEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "checkMethod": {
+            "type": "string",
+            "enum": [
+              "phone_callback",
+              "in_person",
+              "published_email"
+            ]
+          },
+          "checkNote": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "suspended"
+            ]
+          }
+        }
       }
     }
   }

@@ -409,6 +409,8 @@ describe('Security review fixes (e2e)', () => {
       'city_id',
       'home_city_id',
       'venue_id',
+      'vendor_id',
+      'booking_id',
       'community_id',
       'crew_id',
       'consent_id',
@@ -491,6 +493,16 @@ describe('Security review fixes (e2e)', () => {
     await prisma.communityAnnouncement.create({
       data: { communityId: c.id, authorId: leaver.id, body: 'See you Thursday.' },
     });
+    // A venue that muted the person's requests (ADR 0049).
+    const vendor = await prisma.vendor.create({
+      data: {
+        name: 'Bridgeland Community Hall',
+        checkMethod: 'phone_callback',
+        checkedAt: new Date(),
+        checkNote: 'Called the number on the hall website.',
+      },
+    });
+    await prisma.vendorMutedHost.create({ data: { vendorId: vendor.id, userId: leaver.id } });
     await relay();
 
     await request(server())

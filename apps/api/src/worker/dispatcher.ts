@@ -7,6 +7,7 @@ import { PaymentNotices } from '../payments/notices.js';
 import { PaymentsWorker } from '../payments/payments-worker.js';
 import { WebhookProcessor } from '../payments/webhooks.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { VendorsWorker } from '../vendors/vendors-worker.js';
 import { IdentityRemoval } from './identity-admin.js';
 import { withMessage } from './message-context.js';
 import { JobRunner, SCHEDULE_SYNC, type ScheduleSync } from './jobs-runtime.js';
@@ -63,8 +64,10 @@ export class Dispatcher {
     webhooks: WebhookProcessor,
     payments: PaymentsWorker,
     paymentNotices: PaymentNotices,
+    vendors: VendorsWorker,
   ) {
     this.handlers = {
+      ...vendors.handlers(),
       'identity.user_rejected_underage': (payload) => identity.remove('underage', payload),
       'notifications.participation_requested': ({ participationId }) =>
         notifier.participationRequested(participationId),
