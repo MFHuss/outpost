@@ -312,6 +312,7 @@
       "removed_from_community": "The hosts removed you from this community.",
       "use_suspend_for_people": "To act on a person, warn or suspend them.",
       "report_not_found": "That report is gone. Refresh the page.",
+      "report_already_handled": "This report has already been handled, and that action does not go further than what was done. Refresh the page to see it.",
       "person_not_found": "That account no longer exists.",
       "tag_exists": "A tag with that name already exists.",
       "tag_request_not_found": "Someone already decided this request.",
@@ -470,6 +471,7 @@
       "guestSubject": "An event you joined was removed",
       "guestBody": "Outpost removed an event you joined because it broke our community guidelines, so it won't go ahead. Your plans that are off: {{dates}}.",
       "guestPastBody": "Outpost removed an event you joined on {{when}} because it broke our community guidelines. It had already taken place, so your plans don't change.",
+      "guestCancelledBody": "Outpost removed an event you joined on {{when}} because it broke our community guidelines. It had already been cancelled, so your plans don't change.",
       "calendarSummary": "Cancelled: an event on Outpost"
     },
     "eventChanged": {
@@ -1166,7 +1168,7 @@
     "actioned": "Acted on",
     "empty": "No open reports.",
     "noActioned": "No reports have been acted on yet.",
-    "actionedHelp": "Reports a moderator acted on. Restore puts removed or suspended content back.",
+    "actionedHelp": "Reports a moderator acted on. Restore puts removed or suspended content back. A stricter action than the one taken is still allowed.",
     "confirmRemove": "Take this offline for everyone? You can restore it from Acted on.",
     "confirmSuspend": "Suspend this person? They can't use Outpost until restored.",
     "confirm": "Yes, go ahead",
