@@ -28,7 +28,7 @@ export const RDS_CA_BUNDLE = '/opt/rds/global-bundle.pem';
  * ignores SSL_CERT_FILE. UNVERIFIED against real RDS.
  */
 export function migrateDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
-  if (env.DATABASE_URL) return env.DATABASE_URL;
+  if (env.DATABASE_URL) return withMigrationTimeouts(env.DATABASE_URL);
   const { DB_HOST, DB_PORT = '5432', DB_NAME, DB_USER, DB_PASSWORD } = env;
   if (!DB_HOST || !DB_NAME || !DB_USER || !DB_PASSWORD) {
     // `prisma generate` needs no database, so don't fail here.
@@ -36,10 +36,30 @@ export function migrateDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string
   }
   // Read by the schema engine, which this process starts (see above).
   env.SSL_CERT_FILE ??= RDS_CA_BUNDLE;
-  return (
+  return withMigrationTimeouts(
     `postgresql://${encodeURIComponent(DB_USER)}:${encodeURIComponent(DB_PASSWORD)}` +
-    `@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=require&sslaccept=strict`
+      `@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=require&sslaccept=strict`,
   );
+}
+
+/**
+ * Timeouts for every session the migrate task opens (F014). A migration that
+ * alters a busy table (`ALTER TABLE events ...`) waits for its lock behind any
+ * open transaction, and every later query on that table queues behind it: the
+ * site freezes for as long as the longest transaction. With `lock_timeout` the
+ * migration gives up after 5 s instead and the deploy stops before any new
+ * task starts (docs/architecture/data-model.md, "When a migration times out").
+ * `statement_timeout` caps one statement; anything longer, such as an index on
+ * a large table, is run by hand. A URL that already sets `options` is kept as
+ * it is, so an operator can run one migration with other limits.
+ */
+export const MIGRATION_LOCK_TIMEOUT = '5s';
+export const MIGRATION_STATEMENT_TIMEOUT = '5min';
+
+function withMigrationTimeouts(url: string): string {
+  if (/[?&]options=/.test(url)) return url;
+  const options = `-c lock_timeout=${MIGRATION_LOCK_TIMEOUT} -c statement_timeout=${MIGRATION_STATEMENT_TIMEOUT}`;
+  return `${url}${url.includes('?') ? '&' : '?'}options=${encodeURIComponent(options)}`;
 }
 
 export default defineConfig({

@@ -9,6 +9,7 @@ import type { OutboxMessages, VenueFlagKind, VenueHostNotice } from '../outbox/m
 import { JOB_EARLY_MS } from '../payments/payment-jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { currentMessageId } from '../worker/message-context.js';
+import { NewerWorkerNeeded } from '../worker/newer-worker.js';
 import { Notifier } from '../worker/notifier.js';
 import { goNoGoFor, nudgeAt, stillSendable } from './booking-rules.js';
 import { connectorFor } from './connectors/registry.js';
@@ -145,6 +146,9 @@ export class VendorsWorker {
         return this.run(ref, (c, b) => c.notify!(b, 'renamed'));
       case 'vendor_request_expire':
         return this.expire(bookingId);
+      default:
+        // A kind added by a newer build (F005): left on the queue for a worker on it.
+        throw new NewerWorkerNeeded(`vendor job kind ${job.kind as string}`);
     }
   }
 

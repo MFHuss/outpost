@@ -28,8 +28,9 @@ import {
   standingInvite,
   viewerFor,
 } from '../events/event-view.js';
+import { createHash } from 'node:crypto';
 import { deliverOnce } from './delivery-keys.js';
-import { currentMessageId } from './message-context.js';
+import { currentMessageId, withMessage } from './message-context.js';
 
 type Pref =
   | 'join_requests'
@@ -49,6 +50,28 @@ const eventWithPlace = {
 
 /** A host hears about requests from one person for one event or community at most once in this time. */
 export const REQUEST_NOTICE_GAP_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Members told about a new community event per message (F006). The rest go in
+ * the next part, a message at the back of the queue, so payment, waitlist and
+ * join notices take turns with a large community's fan-out.
+ */
+export const COMMUNITY_EVENT_PAGE = 200;
+
+/**
+ * The id of the part that follows the one starting after `start` (the first
+ * message: its own id). The same however often it is worked out, so a part
+ * handled again adds no second copy of the next one: the outbox skips the row,
+ * and the dispatcher a message already done. A version 8 (custom) UUID from a
+ * SHA-256 of the two.
+ */
+export function communityEventPartId(origin: string, start: string): string {
+  const h = createHash('sha256').update(`${origin}:${start}`).digest('hex').split('');
+  h[12] = '8';
+  h[16] = ((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16);
+  const s = h.join('');
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20, 32)}`;
+}
 
 type EventRow = NonNullable<Awaited<ReturnType<Notifier['loadEvent']>>>;
 
@@ -787,17 +810,112 @@ export class Notifier {
     });
   }
 
-  /** New event from a community you follow: inbox and push, never email (screen-inventory.md, 13). */
-  async communityEvent(eventId: string) {
+  /** COMMUNITY_EVENT_PAGE; a test sets a smaller page. */
+  communityEventPage = COMMUNITY_EVENT_PAGE;
+
+  /**
+   * New event from a community you follow: inbox and push, never email
+   * (screen-inventory.md, 13). One page of members per message, in user id
+   * order (F006). The next part is queued before this page is sent, so a
+   * recipient who keeps failing holds up only this page. Every part keys its
+   * deliveries on the first message's id (`origin`), so nobody hears twice
+   * whichever part runs again. Every part re-reads the event, so the rest stop
+   * once it is cancelled, removed or over. Outside a message (a test) everyone
+   * is told at once.
+   */
+  async communityEvent(eventId: string, part?: { origin: string; after: string }) {
     // Re-read at delivery: the event may have been cancelled or made invite-only since.
     const event = await this.loadUpcoming(eventId);
     if (!event || !event.communityId || event.visibility === 'invite_link') return;
     const community = await this.prisma.community.findUnique({ where: { id: event.communityId } });
     if (!community || community.status !== 'active') return;
-    const members = await this.prisma.communityMember.findMany({
-      where: { communityId: community.id, status: 'active', userId: { not: event.hostUserId } },
+    const origin = part?.origin ?? currentMessageId();
+    const members = origin
+      ? await this.communityPage(eventId, event.hostUserId, community.id, origin, part?.after)
+      : await this.communityMembers(community.id, event.hostUserId);
+    const send = () => this.tellMembers(event, community, members);
+    await (origin ? withMessage(origin, send) : send());
+  }
+
+  /** Active members but the host, in user id order, after `after` and up to `upTo`. */
+  private communityMembers(
+    communityId: string,
+    hostUserId: string,
+    range: { after?: string; upTo?: string; take?: number } = {},
+  ) {
+    return this.prisma.communityMember.findMany({
+      where: {
+        communityId,
+        status: 'active',
+        userId: {
+          not: hostUserId,
+          ...(range.after && { gt: range.after }),
+          ...(range.upTo && { lte: range.upTo }),
+        },
+      },
+      orderBy: { userId: 'asc' },
+      ...(range.take && { take: range.take }),
     });
-    await this.each(members, (m) =>
+  }
+
+  /**
+   * This part's page, queueing the next part first when there are more. The
+   * next part's id comes from where this one starts, not where it ends: run
+   * again after a failure, with someone gone from the community since, this
+   * part finds the next one it queued and ends where that one starts, so there
+   * is one chain of parts and nobody falls between two pages.
+   */
+  private async communityPage(
+    eventId: string,
+    hostUserId: string,
+    communityId: string,
+    origin: string,
+    after: string | undefined,
+  ) {
+    const nextId = communityEventPartId(origin, after ?? origin);
+    const queued = async () => {
+      const row = await this.prisma.outboxMessage.findUnique({ where: { id: nextId } });
+      return (row?.payload as OutboxMessages['notifications.community_event_part'] | undefined)
+        ?.after;
+    };
+    let upTo = await queued();
+    if (!upTo) {
+      const page = await this.communityMembers(communityId, hostUserId, {
+        after,
+        take: this.communityEventPage,
+      });
+      const last = page.at(-1);
+      if (!last || page.length < this.communityEventPage) return page;
+      const next: OutboxMessages['notifications.community_event_part'] = {
+        eventId,
+        origin,
+        after: last.userId,
+      };
+      const { count } = await this.prisma.outboxMessage.createMany({
+        data: [
+          {
+            id: nextId,
+            messageType: 'notifications.community_event_part',
+            aggregateType: 'event',
+            aggregateId: eventId,
+            payload: next,
+          },
+        ],
+        skipDuplicates: true,
+      });
+      if (count === 1) return page;
+      // Queued by another run of this part in between: end where it starts.
+      upTo = (await queued()) ?? last.userId;
+    }
+    return this.communityMembers(communityId, hostUserId, { after, upTo });
+  }
+
+  private tellMembers(
+    event: EventRow,
+    community: { name: string; slug: string },
+    members: { userId: string }[],
+  ) {
+    return this.each(members, (m) =>
       this.notify({
         userId: m.userId,
         kind: 'community_event',
