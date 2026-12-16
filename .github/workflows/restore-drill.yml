@@ -1,5 +1,8 @@
 # Database restore drill (ADR 0042): restores an environment's database to a
-# throwaway instance, checks it, times it, and deletes it. The report is the
+# throwaway instance, checks it, times it, and deletes it. The data check
+# (SOC-APP-10) runs `node dist/cli/restore-check.js` against the copy as a
+# one-off ECS task in the environment's migrate task definition, so the
+# report carries the schema version and row counts for the main tables. The report is the
 # evidence that backups restore (docs/compliance/policies/backup-and-restore.md).
 #
 # Inert until configured:
@@ -82,8 +85,12 @@ jobs:
           role-session-name: restore-drill-${{ github.run_id }}
           mask-aws-account-id: true # logs of a public repository are public
           role-duration-seconds: 7200
-      - name: Restore, check and delete
+      # One step on purpose: the script deletes the copy on exit, so the data
+      # check has to run inside it, between the restore and the delete.
+      - name: Restore, check (instance and data) and delete
         if: steps.config.outputs.ready == 'true'
+        env:
+          DATA_CHECK: 'true'
         run: |
           OUT_DIR=restore-drill-out bash scripts/compliance/restore-drill.sh "$ENVIRONMENT"
           cat restore-drill-out/restore-drill.md >> "$GITHUB_STEP_SUMMARY"

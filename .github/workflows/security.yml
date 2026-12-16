@@ -92,6 +92,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: shellcheck
         run: shellcheck --severity=warning scripts/compliance/*.sh scripts/github/*.sh scripts/deploy/*.sh
+      - name: Restore drill (dry run against a fake aws)
+        run: bash scripts/compliance/test-restore-drill.sh
       - name: Rulesets are valid JSON with the expected rules
         run: |
           for f in .github/rulesets/*.json; do jq -e '.name and .target and (.rules | length > 0)' "$f" > /dev/null; done

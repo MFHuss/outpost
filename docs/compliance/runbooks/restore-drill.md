@@ -10,19 +10,18 @@ Run [`restore-drill.yml`](../../../.github/workflows/restore-drill.yml) for the 
 2. restores that point in time to `outpost-<env>-drill-<yyyymmddhhmm>`, not public, single AZ;
 3. waits until it is available (up to 2 hours) and records how long that took;
 4. checks it is available, encrypted with the same KMS key as the source, not public, running Postgres, and that the source keeps at least 14 days of backups with deletion protection on;
-5. deletes the drill instance (also if any step fails) and writes `restore-drill.md` and `.json`.
+5. runs the data check (below);
+6. deletes the drill instance (also if any step fails) and writes `restore-drill.md` and `.json`.
 
-The workflow fails if any check fails. Download the artifact.
+The workflow fails if any check fails, including a data check that did not run. Download the artifact.
 
-By hand, with credentials for the restore drill role: `scripts/compliance/restore-drill.sh staging`.
+By hand, with credentials for the restore drill role: `scripts/compliance/restore-drill.sh staging` (`DATA_CHECK=false` skips the data check, and the drill then fails).
 
-## 2. Data check (manual until SOC-APP-10)
+## 2. Data check (scripted, SOC-APP-10)
 
-Once a quarter, before the drill instance is deleted (set `MAX_WAIT_SECONDS` and add a pause, or run the steps by hand with the same commands):
+The script runs the migrate task definition once on ECS with `DB_HOST` set to the drill instance and the command `node dist/cli/restore-check.js`. The check compares the newest applied migration with the newest one in the image, fails on an unfinished migration, and prints row counts for the main tables (never row contents). The script reads that one line from the task log and adds the schema version and counts to the report.
 
-1. Run a one-off ECS task with the migrate task definition, overriding `DB_HOST` to the drill instance's address and the command to `node -e` a short script that prints `SELECT max(finished_at) FROM _prisma_migrations` and row counts for `users`, `events`, `participations` and `audit_log`. Never print row contents.
-2. Compare with the same counts from the source (they should be equal or slightly lower).
-3. Delete the drill instance.
+By hand: compare the counts with the source's (they should be equal or slightly lower). The counts appear in the run summary and the artifact, which anyone can read in a public repository.
 
 ## 3. Record
 
@@ -33,7 +32,7 @@ Restore drill: <env>, <date>
 Workflow run: <url>
 Restore point: <time>     Time to available: <minutes>     RTO target: 4 hours   Met: yes/no
 Scripted checks: all pass / failures: ...
-Data check: done / not this quarter     Schema version matches: yes/no     Counts within expected: yes/no
+Data check: ran / did not run     Schema version matches: yes/no     Counts within expected: yes/no
 Problems and tickets:
 Signed: <name>
 ```

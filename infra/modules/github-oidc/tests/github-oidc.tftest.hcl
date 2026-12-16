@@ -150,6 +150,36 @@ run "assurance_roles_are_scoped" {
   }
 
   assert {
+    condition = one([for s in jsondecode(aws_iam_role_policy.restore_drill[0].policy).Statement : s if s.Sid == "RunDataCheckTask"]) == {
+      Sid       = "RunDataCheckTask"
+      Effect    = "Allow"
+      Action    = ["ecs:RunTask"]
+      Resource  = "arn:aws:ecs:ca-west-1:123456789012:task-definition/outpost-prod-migrate:*"
+      Condition = { ArnEquals = { "ecs:cluster" = "arn:aws:ecs:ca-west-1:123456789012:cluster/outpost-prod" } }
+    }
+    error_message = "The data check may run only the migrate task definition, only in the environment's cluster."
+  }
+
+  assert {
+    condition = one([for s in jsondecode(aws_iam_role_policy.restore_drill[0].policy).Statement : s if s.Sid == "PassDataCheckTaskRoles"]) == {
+      Sid       = "PassDataCheckTaskRoles"
+      Effect    = "Allow"
+      Action    = ["iam:PassRole"]
+      Resource  = ["arn:aws:iam::123456789012:role/outpost-prod-migrate-execution", "arn:aws:iam::123456789012:role/outpost-prod-migrate-task"]
+      Condition = { StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } }
+    }
+    error_message = "The restore drill role may pass only the migrate task's two roles, and only to ECS tasks."
+  }
+
+  assert {
+    condition = alltrue([
+      for a in flatten([for s in jsondecode(aws_iam_role_policy.restore_drill[0].policy).Statement : s.Action]) :
+      !startswith(a, "secretsmanager:") && !strcontains(a, "*")
+    ])
+    error_message = "The restore drill role must not read secrets itself, and must not use action wildcards."
+  }
+
+  assert {
     condition     = aws_iam_role_policy_attachment.evidence[0].policy_arn == "arn:aws:iam::aws:policy/SecurityAudit"
     error_message = "The evidence role must be read-only (SecurityAudit)."
   }

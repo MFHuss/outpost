@@ -13,10 +13,15 @@
 # ./restore-drill-out). The report holds no ARNs or account IDs, because the
 # Actions artifacts of a public repository are readable by anyone.
 #
-# What it does not do: connect to the copy and query it. The instance is in
-# private subnets and the master password lives in Secrets Manager. The first
-# drill of each quarter includes a manual data check (see the policy); a
-# scripted one is ticket SOC-APP-10 in docs/compliance/gaps.md.
+# Data check (SOC-APP-10): once the copy is available, the script runs the
+# environment's migrate task definition once on ECS with DB_HOST pointed at
+# the copy and the command `node dist/cli/restore-check.js`. That task can
+# reach the database and gets the master credentials from Secrets Manager at
+# start, so the drill role itself never reads the secret. The check reports
+# the schema version and row counts for the main tables (never row contents);
+# the script reads that one line from the task log and adds it to the report.
+# DATA_CHECK=false skips it (for example from a laptop without ECS access);
+# the report then shows the check as not run, which fails the drill.
 set -euo pipefail
 
 ENVIRONMENT="${1:?usage: restore-drill.sh <dev|staging|prod>}"
@@ -26,6 +31,8 @@ SOURCE="outpost-$ENVIRONMENT"
 DRILL="$SOURCE-drill-$(date -u +%Y%m%d%H%M)"
 OUT_DIR="${OUT_DIR:-restore-drill-out}"
 MAX_WAIT_SECONDS="${MAX_WAIT_SECONDS:-7200}"
+DATA_CHECK="${DATA_CHECK:-true}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$OUT_DIR"
 
 log() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
@@ -82,6 +89,39 @@ duration=$((finished - started))
 
 drill_json=$(aws rds describe-db-instances --db-instance-identifier "$DRILL" --query 'DBInstances[0]' --output json 2> /dev/null || echo '{}')
 
+# Runs restore-check against the copy as a one-off ECS task (names follow
+# infra/modules/environment: cluster outpost-<env>, task family
+# outpost-<env>-migrate, container app, log group /ecs/outpost-<env>-migrate;
+# the network settings are the worker service's, which the migrate task uses
+# too). Prints the check's JSON, or nothing when it could not run.
+data_check() {
+  local host network task_json out stream line
+  host=$(jq -r '.Endpoint.Address // empty' <<< "$drill_json")
+  [ -n "$host" ] || { log "Data check: the copy has no endpoint"; return 0; }
+  network=$(aws ecs describe-services --cluster "$SOURCE" --services "$SOURCE-worker" \
+    --query 'services[0].networkConfiguration.awsvpcConfiguration' --output json) || return 0
+  task_json=$(jq -c --arg cluster "$SOURCE" '{cluster: $cluster,
+      task_definition_family: ($cluster + "-migrate"), container_name: "app",
+      log_group_name: ("/ecs/" + $cluster + "-migrate"),
+      subnet_ids: .subnets, security_group_ids: .securityGroups,
+      assign_public_ip: (.assignPublicIp == "ENABLED")}' <<< "$network")
+  log "Data check: running restore-check against $DRILL"
+  # The task log is not printed (public repository); only the RESTORE_CHECK line is read.
+  out=$(TIMEOUT_SECONDS=900 PRINT_TASK_LOGS=false bash "$SCRIPT_DIR/../deploy/run-one-off-task.sh" \
+    "$task_json" DB_HOST="$host" -- node dist/cli/restore-check.js 2>&1) || log "Data check: the task did not pass"
+  stream=$(sed -n 's/^Logs: CloudWatch log group .*, stream //p' <<< "$out" | tail -1)
+  [ -n "$stream" ] || { log "Data check: the task did not start"; return 0; }
+  line=$(aws logs get-log-events --log-group-name "/ecs/$SOURCE-migrate" --log-stream-name "$stream" \
+    --start-from-head --output json | jq -r '[.events[].message | select(startswith("RESTORE_CHECK "))] | last // empty')
+  [ -n "$line" ] && jq -c . <<< "${line#RESTORE_CHECK }"
+}
+
+data_json='null'
+if [ "$DATA_CHECK" = true ] && [ "$status" = available ]; then
+  data_json=$(data_check || true)
+  [ -n "$data_json" ] || data_json='null'
+fi
+
 check() { # name, pass(true/false)
   printf '{"check":"%s","pass":%s}' "$1" "$2"
 }
@@ -93,6 +133,8 @@ checks=(
   "$(check 'engine is postgres' "$(jq '.Engine == "postgres"' <<< "$drill_json")")"
   "$(check 'source keeps at least 14 days of backups outside dev' "$([ "$ENVIRONMENT" = dev ] || [ "$src_retention" -ge 14 ] && echo true || echo false)")"
   "$(check 'source has deletion protection outside dev' "$([ "$ENVIRONMENT" = dev ] || [ "$src_deletion_protection" = true ] && echo true || echo false)")"
+  "$(check 'data check ran (restore-check)' "$(jq '. != null' <<< "$data_json")")"
+  "$(check 'schema matches the latest migration' "$(jq '.schemaMatches == true' <<< "$data_json")")"
 )
 
 report=$(jq -n \
@@ -106,11 +148,12 @@ report=$(jq -n \
   --arg instance_class "$instance_class" \
   --argjson backup_retention_days "$src_retention" \
   --argjson checks "[$(IFS=,; echo "${checks[*]}")]" \
+  --argjson data "$data_json" \
   --arg run_url "${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}" \
   '{environment:$environment, source:$source, drill_instance:$drill, started_at:$started_at,
     restore_point:$restore_point, restore_seconds:$restore_seconds, engine_version:$engine_version,
     instance_class:$instance_class, source_backup_retention_days:$backup_retention_days,
-    checks:$checks, passed:([$checks[].pass] | all), run:$run_url}')
+    checks:$checks, data_check:$data, passed:([$checks[].pass] | all), run:$run_url}')
 echo "$report" > "$OUT_DIR/restore-drill.json"
 
 {
@@ -127,6 +170,14 @@ echo "$report" > "$OUT_DIR/restore-drill.json"
   echo "| Check | Result |"
   echo "| --- | --- |"
   jq -r '.checks[] | "| \(.check) | \(if .pass then "pass" else "FAIL" end) |"' <<< "$report"
+  if [ "$data_json" != null ]; then
+    echo
+    echo "Schema: \`$(jq -r '.appliedMigration // "none"' <<< "$data_json")\` (expected \`$(jq -r '.expectedMigration // "none"' <<< "$data_json")\`)"
+    echo
+    echo "| Table | Rows |"
+    echo "| --- | --- |"
+    jq -r '.counts | to_entries[] | "| \(.key) | \(.value) |"' <<< "$data_json"
+  fi
 } > "$OUT_DIR/restore-drill.md"
 cat "$OUT_DIR/restore-drill.md"
 
