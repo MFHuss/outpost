@@ -60,6 +60,8 @@ describe('venue booking requests (e2e)', () => {
   const contacts: string[] = [];
   /** Sends to these addresses fail, the way SES rejects a message. */
   const failFor = new Set<string>();
+  /** Sends to these addresses fail this many more times, then work. */
+  const failTimes = new Map<string, number>();
   /** Runs once while the next email to that address is being sent. */
   const duringSend = new Map<string, () => Promise<void>>();
   let staff: Person;
@@ -70,6 +72,11 @@ describe('venue booking requests (e2e)', () => {
     const emails = h.worker.get(EMAIL_SENDER);
     emails.send = async (e: Email) => {
       if (failFor.has(e.to)) throw new Error(`Message rejected: ${e.to}`);
+      const left = failTimes.get(e.to) ?? 0;
+      if (left > 0) {
+        failTimes.set(e.to, left - 1);
+        throw new Error(`Message rejected: ${e.to}`);
+      }
       const during = duringSend.get(e.to);
       if (during) {
         duringSend.delete(e.to);
@@ -539,6 +546,42 @@ describe('venue booking requests (e2e)', () => {
     expect(notices.every((m) => !m.text.includes('Board games'))).toBe(true);
   });
 
+  it('a series edit while the venue answers on its dates: both finish, nothing is lost', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const first = await freeEvent(host, v.venueId, { repeat: 'weekly' });
+    await relay();
+    const dates = await h.prisma.event.findMany({
+      where: { seriesId: first.seriesId!, startsAt: { gt: new Date() } },
+      orderBy: { startsAt: 'asc' },
+      take: 2,
+    });
+    expect(dates.length).toBe(2);
+    const tokens: string[] = [];
+    for (const d of dates) tokens.push(await asked(host, d.id, v.contact));
+
+    // The series edit locks every date, then the bookings; each answer locks its
+    // date, then its booking. Run them together a few times.
+    const titles = ['Board games at the hall', 'Board games and chili night'];
+    for (const [i, title] of titles.entries()) {
+      const calls = [
+        api().patch(`/v1/series/${first.seriesId}`).set(host.auth).send({ title }),
+        ...(i === 0
+          ? tokens.map((token) => link('answer', { token, answer: 'yes' }))
+          : tokens.map((token) => link('view', { token }))),
+      ];
+      const results = await Promise.all(calls);
+      expect(results.map((r) => r.status)).toEqual(results.map(() => 200));
+    }
+    for (const d of dates) {
+      expect(await bookingOf(d.id)).toMatchObject({
+        status: 'confirmed',
+        eventTitle: 'Board games and chili night',
+      });
+    }
+    await relay();
+  });
+
   it('removing a series later leaves a date that already happened as booked', async () => {
     const v = await place();
     const host = await h.person('Priya');
@@ -593,6 +636,16 @@ describe('venue booking requests (e2e)', () => {
         .slice(before)
         .map((m) => m.subject),
     ).toEqual([expect.stringMatching(/^Cancelled: the group on /)]);
+
+    // A host notice about a removed event names no title (ADR 0056).
+    const hostEmail = await emailOf(host);
+    const hostBefore = to(hostEmail).length;
+    const vendors = await h.worker.resolve(VendorsWorker);
+    const removedId = (await bookingOf(next!.id)).id;
+    await withMessage(randomUUID(), () => vendors.hostNotice(removedId, 'closed_by_staff'));
+    const notice = to(hostEmail).slice(hostBefore);
+    expect(notice.length).toBe(1);
+    expect(notice[0]!.subject + notice[0]!.text).not.toContain('Board games');
   });
 
   it('a suspended host and a deleted account end their requests', async () => {
@@ -912,27 +965,14 @@ describe('venue booking requests (e2e)', () => {
     const v = await place();
     const host = await h.person('Priya');
     const hostEmail = await emailOf(host);
-    failFor.add(v.contact);
 
-    // Fails, is retried and fails again, then goes through once the address works.
+    // Fails twice, is retried by the relay (the harness skips the backoff), then
+    // goes through, once.
+    failTimes.set(v.contact, 2);
     const recovers = await freeEvent(host, v.venueId);
     await ask(host, recovers.id).expect(201);
     await relay();
-    const failed = await bookingOf(recovers.id);
-    expect(failed).toMatchObject({ status: 'requested', sentAt: null });
-    expect(failed.sendFailedAt).not.toBeNull();
-    // The relay keeps the error for operators; the address in it is blanked.
-    const stored = await h.prisma.outboxMessage.findFirstOrThrow({
-      where: { aggregateId: failed.id, messageType: 'vendors.send_request' },
-    });
-    expect(stored.lastError).toContain('Message rejected');
-    expect(stored.lastError).not.toContain(v.contact);
-    const manage = await api().get(`/v1/events/${recovers.id}/manage`).set(host.auth).expect(200);
-    expect(manage.body.venueBooking.latest).toMatchObject({ sendFailed: true, sentAt: null });
-    await relay();
-    expect(to(v.contact)).toEqual([]);
-    failFor.delete(v.contact);
-    await relay();
+    expect(failTimes.get(v.contact)).toBe(0);
     expect(to(v.contact).length).toBe(1);
     const sentNow = await bookingOf(recovers.id);
     expect(sentNow.sentAt).not.toBeNull();
@@ -940,14 +980,24 @@ describe('venue booking requests (e2e)', () => {
     await relay();
     expect(to(v.contact).length).toBe(1);
 
-    // Never goes through: at the deadline it ends as not_sent, and the host is told.
+    // Never goes through: the relay gives up, the host sees it failed, and at the
+    // deadline it ends as not_sent and the host is told.
     failFor.add(v.contact);
     const never = await freeEvent(host, v.venueId);
     await ask(host, never.id).expect(201);
     await relay();
-    await relay();
     const b = await bookingOf(never.id);
-    expect(b.sentAt).toBeNull();
+    expect(b).toMatchObject({ status: 'requested', sentAt: null });
+    expect(b.sendFailedAt).not.toBeNull();
+    // The relay keeps the error for operators; the address in it is blanked.
+    const stored = await h.prisma.outboxMessage.findFirstOrThrow({
+      where: { aggregateId: b.id, messageType: 'vendors.send_request' },
+    });
+    expect(stored.attempts).toBeGreaterThan(1);
+    expect(stored.lastError).toContain('Message rejected');
+    expect(stored.lastError).not.toContain(v.contact);
+    const manage = await api().get(`/v1/events/${never.id}/manage`).set(host.auth).expect(200);
+    expect(manage.body.venueBooking.latest).toMatchObject({ sendFailed: true, sentAt: null });
     const past = new Date(Date.now() - 60_000);
     await h.prisma.vendorBooking.update({ where: { id: b.id }, data: { respondBy: past } });
     await h.prisma.scheduledJob.update({

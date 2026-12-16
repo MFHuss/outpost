@@ -869,12 +869,15 @@ export class Notifier {
     const { event } = b;
     const host = await this.activeRecipient(event.hostUserId);
     if (!host) return;
-    const vars = { venue: b.vendor.name, title: event.title };
+    // Staff removed the event: none of its text goes out (ADR 0056).
+    const removed = !!event.removedAt;
+    const title = removed ? t('venueEmail.anEvent') : event.title;
+    const vars = { venue: b.vendor.name, title };
     const path = `/e/${event.slug}/manage`;
     await this.once(host.id, 'venue_booking', async () => {
       await this.notifications.create(this.prisma, host.id, 'venue_booking', {
         eventSlug: event.slug,
-        eventTitle: event.title,
+        ...(removed ? { eventId: event.id } : { eventTitle: event.title }),
         startsAt: event.startsAt.toISOString(),
         venueName: b.vendor.name,
         venueNotice: notice,
@@ -882,7 +885,7 @@ export class Notifier {
       if (!(await this.wants(host.id, 'event_changes'))) return;
       await this.push.send(
         host.id,
-        (await eventHasSensitiveTag(this.prisma, event.id))
+        removed || (await eventHasSensitiveTag(this.prisma, event.id))
           ? genericEventPush(path)
           : { title: t('venueNotice.subject', vars), body: t(`venueNotice.${notice}`, vars), path },
       );
@@ -892,7 +895,7 @@ export class Notifier {
           subjectKey: 'venueNotice.subject',
           bodyKeys: [{ key: `venueNotice.${notice}`, vars }],
           event: {
-            title: event.title,
+            title,
             startsAt: event.startsAt,
             timezone: event.timezone,
             url: this.url(path),
