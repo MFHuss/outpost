@@ -475,6 +475,7 @@
     "all": "Everything",
     "results_one": "{{count}} event",
     "results_other": "{{count}} events",
+    "allEvents": "All events",
     "empty": "Nothing matches those filters yet.",
     "emptyCity": "Here's everything on. It's early days, and more gets added every week.",
     "clear": "Clear filters",
@@ -802,6 +803,8 @@
   "community": {
     "explore": "Communities",
     "exploreBody": "Groups that meet regularly. Follow one to see its events on Home.",
+    "results_one": "{{count}} community",
+    "results_other": "{{count}} communities",
     "none": "No communities match yet.",
     "new": "Start a community",
     "create": "Create community",
