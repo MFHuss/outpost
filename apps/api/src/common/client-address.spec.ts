@@ -75,9 +75,7 @@ describe('verifiedVisitor (ADR 0058)', () => {
     // Replayed on another route or with another method.
     const h = header('203.0.113.7');
     expect(verifiedVisitor(h, { method: 'GET', path: '/v1/me' }, SECRET, NOW)).toBeUndefined();
-    expect(verifiedVisitor(h, { method: 'POST', path: '/v1/events' }, SECRET, NOW)).toBe(
-      undefined,
-    );
+    expect(verifiedVisitor(h, { method: 'POST', path: '/v1/events' }, SECRET, NOW)).toBe(undefined);
     // Signature of the right length but one character off.
     const sig = h.split(';')[3]!;
     const flipped = `${sig.slice(0, -1)}${sig.endsWith('A') ? 'B' : 'A'}`;
@@ -85,15 +83,15 @@ describe('verifiedVisitor (ADR 0058)', () => {
   });
 
   it('ignores an old or future timestamp beyond five minutes, allows clock skew within', () => {
-    expect(verifiedVisitor(header('203.0.113.7', { timestamp: NOW_S - 301 }), at, SECRET, NOW)).toBe(
-      undefined,
-    );
-    expect(verifiedVisitor(header('203.0.113.7', { timestamp: NOW_S + 301 }), at, SECRET, NOW)).toBe(
-      undefined,
-    );
-    expect(verifiedVisitor(header('203.0.113.7', { timestamp: NOW_S - 299 }), at, SECRET, NOW)).toBe(
-      '203.0.113.7',
-    );
+    expect(
+      verifiedVisitor(header('203.0.113.7', { timestamp: NOW_S - 301 }), at, SECRET, NOW),
+    ).toBe(undefined);
+    expect(
+      verifiedVisitor(header('203.0.113.7', { timestamp: NOW_S + 301 }), at, SECRET, NOW),
+    ).toBe(undefined);
+    expect(
+      verifiedVisitor(header('203.0.113.7', { timestamp: NOW_S - 299 }), at, SECRET, NOW),
+    ).toBe('203.0.113.7');
     expect(verifiedVisitor(header('203.0.113.7', { timestamp: NOW_S + 60 }), at, SECRET, NOW)).toBe(
       '203.0.113.7',
     );

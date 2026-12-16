@@ -1,18 +1,48 @@
 import 'server-only';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { createApiClient, type ApiError } from '@outpost/api-client';
 import { env } from './env';
 import { bearerToken, cookieNames, secondsUntilExpiry } from './session';
+import { platformVisitorAddress, VISITOR_HEADER, visitorHeaderValue } from './visitor';
 
 /** API client for server components and server actions, signed in as the current user. */
 export async function serverApi() {
-  const { API_URL, APP_URL, API_TOKEN_USE } = env();
+  const { API_URL, APP_URL, API_TOKEN_USE, VISITOR_ADDRESS_SECRET } = env();
   const token = bearerToken(await cookies(), APP_URL, API_TOKEN_USE);
-  return createApiClient({
+  const client = createApiClient({
     baseUrl: API_URL,
     getToken: () => token,
     fetch: (input) => fetch(input, { cache: 'no-store' }),
   });
+  // Who the call is for, so the API's limits count this visitor (ADR 0058).
+  // Read per request, after cookies(): pages that call the API are never
+  // rendered at build time or shared between visitors.
+  const visitor = VISITOR_ADDRESS_SECRET ? platformVisitorAddress(await headers()) : undefined;
+  if (visitor) {
+    client.use({
+      onRequest({ request }) {
+        const value = visitorHeaderValue(VISITOR_ADDRESS_SECRET, visitor, request);
+        if (value) request.headers.set(VISITOR_HEADER, value);
+        return request;
+      },
+    });
+  }
+  return client;
+}
+
+/** Headers for a direct `fetch` to the API (outside `serverApi`): the signed visitor address, if any. */
+export async function visitorHeaders(request: {
+  method: string;
+  url: string;
+}): Promise<Record<string, string>> {
+  const { VISITOR_ADDRESS_SECRET } = env();
+  if (!VISITOR_ADDRESS_SECRET) return {};
+  const value = visitorHeaderValue(
+    VISITOR_ADDRESS_SECRET,
+    platformVisitorAddress(await headers()),
+    request,
+  );
+  return value ? { [VISITOR_HEADER]: value } : {};
 }
 
 export function errorCode(error: unknown): string | undefined {
