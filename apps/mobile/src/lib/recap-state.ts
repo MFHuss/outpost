@@ -78,9 +78,13 @@ export function altLine(r: Pick<Recap, 'uploader'>, title: string): Line {
     : { key: 'recap.alt', values: { title } };
 }
 
-/** "Seen by ..." on the uploader's own photos and, for hosts, on everyone's. */
-export function audienceLine(r: Pick<Recap, 'audience' | 'communityFrom'>): Line | null {
+/**
+ * "Seen by ..." on the uploader's own photos and, for hosts, on everyone's. Not on
+ * a photo that is removed, held or rejected: nobody else sees it then (as the web).
+ */
+export function audienceLine(r: Pick<Recap, 'audience' | 'communityFrom' | 'state'>): Line | null {
   if (r.audience === null) return null;
+  if (r.state === 'removed' || r.state === 'held' || r.state === 'rejected') return null;
   return r.communityFrom
     ? { key: 'recap.seenByCommunity', values: { name: r.communityFrom.name } }
     : { key: 'recap.seenByGuests' };

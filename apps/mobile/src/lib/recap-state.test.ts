@@ -86,13 +86,14 @@ describe('names', () => {
 
 describe('audienceLine', () => {
   it('says who sees it, for the uploader and hosts only', () => {
-    expect(audienceLine({ audience: null, communityFrom: null })).toBeNull();
-    expect(say(audienceLine({ audience: 'guests', communityFrom: null }))).toBe(
+    expect(audienceLine({ state: 'visible', audience: null, communityFrom: null })).toBeNull();
+    expect(say(audienceLine({ state: 'visible', audience: 'guests', communityFrom: null }))).toBe(
       'Seen by people who were there',
     );
     expect(
       say(
         audienceLine({
+          state: 'visible',
           audience: 'community',
           communityFrom: { slug: 'yyc-runners', name: 'YYC Runners' },
         }),
@@ -100,10 +101,19 @@ describe('audienceLine', () => {
     ).toBe('Seen by people who were there and members of YYC Runners');
   });
 
+  it('says nothing on a photo nobody else sees: removed, held or rejected', () => {
+    for (const state of ['removed', 'held', 'rejected'] as const) {
+      expect(audienceLine({ state, audience: 'guests', communityFrom: null })).toBeNull();
+    }
+    expect(
+      audienceLine({ state: 'checking', audience: 'guests', communityFrom: null }),
+    ).not.toBeNull();
+  });
+
   it('falls back to guests when sharing is no longer allowed', () => {
-    expect(say(audienceLine({ audience: 'community', communityFrom: null }))).toBe(
-      'Seen by people who were there',
-    );
+    expect(
+      say(audienceLine({ state: 'visible', audience: 'community', communityFrom: null })),
+    ).toBe('Seen by people who were there');
   });
 });
 
