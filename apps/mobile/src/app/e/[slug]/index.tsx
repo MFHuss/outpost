@@ -269,6 +269,11 @@ export default function EventPage() {
                   ))}
                 </View>
               )}
+              {s.moreCount > 0 && (
+                <Text variant="small" tone="muted">
+                  {t('event.goingMore', { count: s.moreCount })}
+                </Text>
+              )}
               {s.quietCount > 0 && event.going.named.length > 0 && (
                 <Text variant="small" tone="muted">
                   {t('event.goingQuietly', { count: s.quietCount })}

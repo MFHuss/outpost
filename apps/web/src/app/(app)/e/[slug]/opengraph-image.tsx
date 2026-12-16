@@ -17,7 +17,8 @@ const role = (name: string) => (tokens.role as Record<string, string>)[name]!;
  */
 export default async function Image({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const event = await getEvent(slug);
+  // A failed read gets the plain brand card, as a private event does: never a broken image.
+  const event = await getEvent(slug).catch(() => null);
 
   return new ImageResponse(
     <div

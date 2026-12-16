@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { LinkButton } from '@/components/link-button';
 import { currentMe, serverApi } from '@/lib/api';
+import { listOrLeave } from '@/lib/found-or-throw';
 import { CrewEditor } from './crew-editor';
 import { PageTitle } from '@/components/board';
 
@@ -14,11 +15,10 @@ export default async function CrewPage({ params }: { params: Promise<{ id: strin
   const me = await currentMe();
   if (!me) redirect('/onboarding');
   const api = await serverApi();
-  const [{ data: crews }, { data: people }] = await Promise.all([
-    api.GET('/v1/me/crews'),
-    api.GET('/v1/me/people'),
-  ]);
-  const crew = crews?.find((c) => c.id === id);
+  const [crews, people] = await Promise.all([api.GET('/v1/me/crews'), api.GET('/v1/me/people')]);
+  const back = `/you/crews/${encodeURIComponent(id)}`;
+  const crew = listOrLeave(crews, 'your crews', back).find((c) => c.id === id);
+  const friends = listOrLeave(people, 'your people', back).friends;
 
   if (!crew) {
     return (
@@ -43,7 +43,7 @@ export default async function CrewPage({ params }: { params: Promise<{ id: strin
         <PageTitle>{crew.name}</PageTitle>
         <p className="text-text-muted">{t('crews.members', { count: crew.members.length })}</p>
       </div>
-      <CrewEditor crew={crew} friends={people?.friends ?? []} />
+      <CrewEditor crew={crew} friends={friends} />
     </div>
   );
 }

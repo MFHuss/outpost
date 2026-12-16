@@ -1,6 +1,7 @@
 import { t } from '@outpost/i18n';
-import { serverApi } from '@/lib/api';
+import { serverApi, viewerKind } from '@/lib/api';
 import { redirectIfSuspended } from '@/lib/suspended';
+import { FinishSetupFirst } from '../finish-setup-first';
 import { paymentsSetup } from '@/lib/payments';
 import { createEvent } from './actions';
 import { EventForm } from './event-form';
@@ -16,6 +17,14 @@ export default async function CreatePage({
   searchParams: Promise<{ community?: string }>;
 }) {
   const { community } = await searchParams;
+  if ((await viewerKind()) === 'settingUp') {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageTitle>{t('create.title')}</PageTitle>
+        <FinishSetupFirst back={{ to: '/create', community }} />
+      </div>
+    );
+  }
   const api = await serverApi();
   const [{ data: tags }, { data: hosting, error: hostingError }, payments] = await Promise.all([
     api.GET('/v1/tags'),

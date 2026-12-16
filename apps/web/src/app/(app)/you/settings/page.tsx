@@ -111,7 +111,8 @@ export default async function SettingsPage() {
       </Card>
 
       <Card title={t('you.notificationsTitle')} body={t('you.notificationsBody')}>
-        <EmailPrefs prefs={settings?.notificationPrefs ?? {}} />
+        {/* A person with no saved choices gets {} (every email on); a failed read gets nothing. */}
+        <EmailPrefs prefs={settings ? (settings.notificationPrefs ?? {}) : undefined} />
       </Card>
 
       <Card title={t('people.blockedAndMuted')} body={t('people.blockedAndMutedBody')}>
