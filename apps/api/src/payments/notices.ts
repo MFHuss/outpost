@@ -48,6 +48,13 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
+  charged_after: {
+    kind: 'payment_happening',
+    subject: 'email.payment.chargedAfter.subject',
+    body: 'email.payment.chargedAfter.body',
+    to: 'attendee',
+    path: (s) => `/e/${s}`,
+  },
   not_happening: {
     kind: 'payment_not_happening',
     subject: 'email.payment.notHappening.subject',
@@ -66,6 +73,14 @@ const COPY: Record<PaymentNotice, NoticeCopy> = {
     kind: 'payment_host_shortfall',
     subject: 'email.payment.hostShortfall.subject',
     body: 'email.payment.hostShortfall.body',
+    to: 'host',
+    path: (s) => `/e/${s}/manage`,
+  },
+  // The event is already over: no spot was released, the host is just not paid for it.
+  capture_failed_host_after: {
+    kind: 'payment_host_shortfall',
+    subject: 'email.payment.hostShortfall.subject',
+    body: 'email.payment.hostShortfallAfter.body',
     to: 'host',
     path: (s) => `/e/${s}/manage`,
   },

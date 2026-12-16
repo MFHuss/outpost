@@ -439,6 +439,10 @@
         "subject": "It's happening: {{title}}",
         "body": "Enough people are in, so {{title}} is on. Your card was charged {{amount}}."
       },
+      "chargedAfter": {
+        "subject": "Your card was charged: {{title}}",
+        "body": "Your card was charged {{amount}} for {{title}}. The charge went through late, after the event."
+      },
       "notHappening": {
         "subject": "Not happening: {{title}}",
         "body": "Not enough people joined {{title}} this time. Nobody was charged, and the hold on your card is released."
@@ -450,6 +454,9 @@
       "hostShortfall": {
         "subject": "A payment didn't go through: {{title}}",
         "body": "{{name}}'s card couldn't be charged for {{title}}, so their spot was released. If anyone is on the waitlist, we'll offer it to them."
+      },
+      "hostShortfallAfter": {
+        "body": "{{name}}'s card couldn't be charged for {{title}}, and the event is already over. That spot isn't part of your payout."
       },
       "refunded": {
         "subject": "Refund on its way: {{title}}",
@@ -650,7 +657,7 @@
     "paymentSpotReleased": "Your spot at {{title}} was released. Nothing was charged.",
     "paymentHappening": "{{title}} is happening. Your card was charged.",
     "paymentNotHappening": "{{title}} isn't happening. Nobody was charged.",
-    "paymentHostShortfall": "A card couldn't be charged for {{title}}, so that spot was released.",
+    "paymentHostShortfall": "A card couldn't be charged for {{title}}, so that spot isn't part of your payout.",
     "paymentRefunded": "Your refund for {{title}} is on its way.",
     "waitlistOffer": "A spot opened at {{title}}. It's yours for 2 hours.",
     "waitlistOfferExpired": "The spot at {{title}} went to the next person on the waitlist."
@@ -1176,7 +1183,7 @@
     "refundWaiting": "If someone takes your spot from the waitlist, you get money back.",
     "refunded": "Refunded {{amount}}. Banks usually take 5 to 10 business days to show it.",
     "cancelTitle": "Give up your spot?",
-    "cancelFree": "It's before the go/no-go time, so nothing is charged and any hold is released.",
+    "cancelFree": "Nothing is charged, and any hold on your card is released.",
     "cancelRefund": "You paid {{paid}}. You get {{refund}} back.",
     "cancelNoRefund": "You paid {{paid}}. The host's refund policy gives nothing back now.",
     "cancelRefill": "If someone on the waitlist takes your spot by {{when}}, you get {{refill}} back instead.",
