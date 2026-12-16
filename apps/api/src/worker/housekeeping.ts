@@ -4,6 +4,7 @@ import { exportAudit } from '../data-rights/data-export.service.js';
 import { EXPORT_BUILD_STALE_MS, EXPORT_PURGE_RETRY_MS } from '../data-rights/export-state.js';
 import { EXPORT_STORAGE, type ExportStorage } from '../data-rights/export-storage.js';
 import { REMOVED_IDENTITY_RETENTION_DAYS } from '../identity/removed-identity.js';
+import { MediaPurgeQueue, UNUSED_PHOTO_GRACE_MS } from '../media/purge.js';
 import { MEDIA_STORAGE, MediaStorage } from '../media/storage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { VendorSweeper } from '../vendors/vendor-sweeper.js';
@@ -22,6 +23,7 @@ const MEDIA_PAGES = 20;
  * payloads such as Cognito usernames (security review WRK-14). Each run logs how
  * many failed rows there are (`failedOutbox`), for an alarm on the log.
  * Photos still `pending` after a day are rejected (security review WRK-8).
+ * Approved photos that nothing shows, uploaded over a day ago, are purged.
  * Webhook rows never processed after 90 days are counted (`staleWebhooks`)
  * like the failed outbox rows. How long processed webhook rows are kept is
  * still open (open-questions.md), so none are deleted yet.
@@ -34,6 +36,7 @@ export class Housekeeping {
     private readonly logger: PinoLogger,
     @Inject(EXPORT_STORAGE) private readonly exportStorage: ExportStorage,
     private readonly vendorSweeper: VendorSweeper,
+    private readonly mediaPurge: MediaPurgeQueue,
   ) {
     logger.setContext(Housekeeping.name);
   }
@@ -109,6 +112,13 @@ export class Housekeeping {
       if (stale.length < MEDIA_BATCH) break;
       after = stale.at(-1)!.id;
     }
+    // Approved photos nothing shows any more, uploaded over a day ago: one whose
+    // purge was skipped while another change held it (MediaPurgeQueue.purgeIfUnused).
+    const unusedMedia = await this.mediaPurge.purgeUnused(
+      this.prisma,
+      new Date(now.getTime() - UNUSED_PHOTO_GRACE_MS),
+      { batch: MEDIA_BATCH, pages: MEDIA_PAGES },
+    );
     await this.vendorSweeper.run(now);
 
     const exports = await this.sweepExports(now);
@@ -126,6 +136,7 @@ export class Housekeeping {
         removedIdentities: removedIdentities.count,
         media: media.count,
         stuckMedia: stuck.count,
+        unusedMedia,
       },
       'Housekeeping done',
     );

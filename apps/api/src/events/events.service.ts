@@ -547,6 +547,8 @@ export class EventsService {
       const event = await this.managedEvent(tx, id, user);
       if (event.status === 'draft') {
         await tx.event.delete({ where: { id } });
+        // Its cover goes with it, unless another event or a series still shows it.
+        await this.mediaPurge.purgeIfUnused(tx, event.coverMediaId);
         return;
       }
       if (!['open', 'confirmed'].includes(event.status)) {

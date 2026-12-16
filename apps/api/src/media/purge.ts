@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { ENV, type Env } from '../config/env.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
-import type { Tx } from '../prisma/prisma.service.js';
+import type { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { extensionFor, MEDIA_STORAGE, MediaStorage } from './storage.js';
 
 export interface PurgeItem {
@@ -14,6 +14,43 @@ export interface PurgeItem {
 
 /** One message per this many photos, to stay well inside the SQS message size. */
 const PURGE_BATCH = 200;
+
+/**
+ * The ONE list of places a photo is shown. A new kind of use (a recap, say) is
+ * added here, or an edit elsewhere and housekeeping purge its photo out from
+ * under it. Each entry counts what still shows the photo: a removed event, a
+ * suspended community and an ended series' template (moderation clears it) no
+ * longer count. `unusedFilter` below is a first cut of the same list.
+ * A photo staff took down goes whatever this says (`MediaPurgeQueue.takeDown`).
+ */
+const PHOTO_USES: ((tx: Tx, mediaId: string) => Promise<number>)[] = [
+  (tx, mediaId) => tx.profile.count({ where: { avatarMediaId: mediaId } }),
+  (tx, mediaId) => tx.event.count({ where: { coverMediaId: mediaId, removedAt: null } }),
+  (tx, mediaId) =>
+    tx.community.count({ where: { coverMediaId: mediaId, status: { not: 'suspended' } } }),
+  // The dates of a series copy the cover from the template, kept as JSON.
+  (tx, mediaId) =>
+    tx.eventSeries.count({ where: { template: { path: ['coverMediaId'], equals: mediaId } } }),
+];
+
+/**
+ * Photos that no profile, live event or open community shows, for housekeeping
+ * to look at. Only a first cut: series templates (JSON) cannot be put in a
+ * relation filter, so every photo it finds is checked against PHOTO_USES
+ * before it goes. A use missing here costs a wasted check, never a photo.
+ */
+const unusedFilter: Prisma.MediaWhereInput = {
+  profileAvatars: { none: {} },
+  eventCovers: { none: { removedAt: null } },
+  communityCovers: { none: { status: { not: 'suspended' } } },
+};
+
+/**
+ * How long an approved photo nothing uses is kept before housekeeping purges
+ * it: the day an unfinished upload is kept (housekeeping.ts), so a photo
+ * uploaded for a form the person has not sent yet is not taken from them.
+ */
+export const UNUSED_PHOTO_GRACE_MS = 86_400_000;
 
 /**
  * API side of erasing photos (security review T06, WRK-1). In the caller's
@@ -41,27 +78,10 @@ export class MediaPurgeQueue {
     return rows.length;
   }
 
-  /**
-   * Whether anything still shows this photo. The ONE list of places a photo is
-   * attached: a new kind of use (a recap, say) is added here, or its photo is
-   * purged out from under it. A removed event, a suspended community and an
-   * ended series' template (moderation clears it) no longer count.
-   */
-  async inUse(tx: Tx, mediaId: string, except: { eventIds?: string[] } = {}): Promise<boolean> {
-    const [avatars, events, communities, series] = await Promise.all([
-      tx.profile.count({ where: { avatarMediaId: mediaId } }),
-      tx.event.count({
-        where: {
-          coverMediaId: mediaId,
-          removedAt: null,
-          id: { notIn: except.eventIds ?? [] },
-        },
-      }),
-      tx.community.count({ where: { coverMediaId: mediaId, status: { not: 'suspended' } } }),
-      // The dates of a series copy the cover from the template, kept as JSON.
-      tx.eventSeries.count({ where: { template: { path: ['coverMediaId'], equals: mediaId } } }),
-    ]);
-    return avatars + events + communities + series > 0;
+  /** Whether anything on PHOTO_USES still shows this photo. */
+  async inUse(tx: Tx, mediaId: string): Promise<boolean> {
+    const counts = await Promise.all(PHOTO_USES.map((count) => count(tx, mediaId)));
+    return counts.some((n) => n > 0);
   }
 
   /**
@@ -70,19 +90,73 @@ export class MediaPurgeQueue {
    * something else still uses it. The photo's row is locked first, skipping a row
    * someone else holds: a photo being attached holds it (`MediaService.assertAttachable`,
    * FOR SHARE), so it is left alone rather than purged under them, and a second
-   * purge of the same photo finds the row gone and does nothing.
+   * purge of the same photo finds the row gone and does nothing. Skipping, not
+   * waiting, so two edits swapping photos can never wait on each other. A photo
+   * skipped here and then left unused (two events dropping it at once, an
+   * attach that failed after its check) is found later by housekeeping
+   * (`purgeUnused`).
    */
-  async purgeIfUnused(
-    tx: Tx,
-    mediaId: string | null | undefined,
-    except: { eventIds?: string[] } = {},
-  ): Promise<number> {
+  async purgeIfUnused(tx: Tx, mediaId: string | null | undefined): Promise<number> {
     if (!mediaId) return 0;
     const locked = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM media WHERE id = ${mediaId}::uuid FOR UPDATE SKIP LOCKED`;
     if (!locked.length) return 0;
-    if (await this.inUse(tx, mediaId, except)) return 0;
+    if (await this.inUse(tx, mediaId)) return 0;
     return this.purge(tx, { id: mediaId });
+  }
+
+  /**
+   * Staff took down what showed these photos (moderation). Each one goes from
+   * everywhere it is shown, whatever else uses it, so a photo staff removed
+   * never stays public: the events, communities and profiles still pointing at
+   * it lose it when its row goes (ON DELETE SET NULL), and a series template
+   * that still names it copies nothing (the materializer drops a cover whose
+   * row is gone). Unlike `purgeIfUnused` it waits for a transaction attaching
+   * the photo at that moment rather than skipping it: that attach then loses it
+   * the same way, or, if this goes first, finds it gone (`assertAttachable`).
+   * Locked in id order, so two takedowns never wait on each other in a circle.
+   */
+  async takeDown(tx: Tx, mediaIds: Iterable<string | null | undefined>): Promise<number> {
+    const ids = [...new Set([...mediaIds].filter((id): id is string => !!id))].sort();
+    for (const id of ids) {
+      await tx.$queryRaw`SELECT id FROM media WHERE id = ${id}::uuid FOR UPDATE`;
+    }
+    return ids.length ? this.purge(tx, { id: { in: ids } }) : 0;
+  }
+
+  /**
+   * Housekeeping: purges approved photos that nothing on PHOTO_USES shows and
+   * that were uploaded before `before` (see UNUSED_PHOTO_GRACE_MS). It catches
+   * what `purgeIfUnused` skipped, and anything a path forgot. Each photo in its
+   * own short transaction through `purgeIfUnused`, so one being attached right
+   * now is left for the next run. At most `pages` pages of `batch` a run.
+   */
+  async purgeUnused(
+    prisma: PrismaService,
+    before: Date,
+    { batch, pages }: { batch: number; pages: number },
+  ): Promise<number> {
+    let purged = 0;
+    let after: string | undefined;
+    for (let page = 0; page < pages; page++) {
+      const rows = await prisma.media.findMany({
+        where: {
+          ...unusedFilter,
+          moderationStatus: 'approved',
+          createdAt: { lt: before },
+          ...(after && { id: { gt: after } }),
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+        take: batch,
+      });
+      for (const { id } of rows) {
+        purged += await prisma.$transaction((tx) => this.purgeIfUnused(tx, id));
+      }
+      if (rows.length < batch) break;
+      after = rows.at(-1)!.id;
+    }
+    return purged;
   }
 }
 

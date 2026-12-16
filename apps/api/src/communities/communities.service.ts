@@ -160,9 +160,20 @@ export class CommunitiesService {
     const { community } = await this.hostedCommunity(slug, user);
     await this.checkTags(input.tagIds);
     await this.prisma.$transaction(async (tx) => {
+      // The cover being left, read under the community's row lock (taken before
+      // the photo's, as a suspension does), so two edits don't both think they
+      // replaced the same one, and an edit can't land on a community just suspended.
+      await tx.$queryRaw`SELECT id FROM communities WHERE id = ${community.id}::uuid FOR UPDATE`;
+      const current = await tx.community.findUniqueOrThrow({
+        where: { id: community.id },
+        select: { status: true, coverMediaId: true },
+      });
+      if (current.status !== 'active') {
+        throw new NotFoundException({ code: 'community_not_found' });
+      }
       // An unchanged cover is not checked again: a co-host may not own it (as for events).
       const changed =
-        input.coverMediaId !== undefined && input.coverMediaId !== community.coverMediaId;
+        input.coverMediaId !== undefined && input.coverMediaId !== current.coverMediaId;
       if (changed && input.coverMediaId) {
         await this.media.assertAttachable(tx, user.id, input.coverMediaId, 'community_cover');
       }
@@ -182,7 +193,7 @@ export class CommunitiesService {
         },
       });
       // Removed or replaced: the old cover leaves the bucket and the CDN.
-      if (changed) await this.mediaPurge.purgeIfUnused(tx, community.coverMediaId);
+      if (changed) await this.mediaPurge.purgeIfUnused(tx, current.coverMediaId);
     });
     return this.detail(slug, user);
   }

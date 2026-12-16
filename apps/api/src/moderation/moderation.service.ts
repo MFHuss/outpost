@@ -424,15 +424,6 @@ export class ModerationService {
   }
 
   /**
-   * Removed content takes its cover photo with it, off the bucket and the CDN
-   * (T06, WRK-1), unless something else (a series shares one cover) still uses
-   * the same photo.
-   */
-  private async purgeCover(tx: Tx, mediaId: string | null, except: { eventIds?: string[] }) {
-    await this.mediaPurge.purgeIfUnused(tx, mediaId, except);
-  }
-
-  /**
    * Removing an event takes it down whatever its status (B034, ADR 0056): it is
    * marked removed, which hides it from everyone but staff, and its text stays in
    * the row as the evidence. An event still to come is cancelled as well. The dates
@@ -524,7 +515,10 @@ export class ModerationService {
     if (notice) {
       await this.outbox.add(tx, 'notifications.event_removed', { type: 'event', id }, notice);
     }
-    for (const cover of covers) await this.purgeCover(tx, cover, { eventIds: ids });
+    // Removed content takes its cover photo with it, off the bucket and the CDN
+    // (T06, WRK-1), from every page that shows it, the host's other events
+    // included: nothing says whether the photo was the problem (open-questions.md).
+    await this.mediaPurge.takeDown(tx, covers);
     return ids;
   }
 
@@ -614,7 +608,8 @@ export class ModerationService {
       return (await this.removeEvent(tx, id)) ?? [];
     } else if (type === 'community') {
       const c = await tx.community.update({ where: { id }, data: { status: 'suspended' } });
-      await this.purgeCover(tx, c.coverMediaId, {});
+      // As for an event: the cover goes from the owner's other communities too.
+      await this.mediaPurge.takeDown(tx, [c.coverMediaId]);
     } else if (type === 'announcement') {
       await tx.communityAnnouncement.update({ where: { id }, data: { deletedAt: new Date() } });
     } else {

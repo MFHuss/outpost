@@ -154,16 +154,19 @@ export class IdentityService {
     if (!existing) throw new NotFoundException({ code: 'profile_not_set_up' });
     const blankToNull = (v: string | undefined) => (v === undefined ? undefined : v || null);
     return this.prisma.$transaction(async (tx) => {
-      if (input.avatarMediaId) {
-        await this.media.assertAttachable(tx, user.id, input.avatarMediaId, 'avatar');
-      }
       // The photo being left, read under the profile's row lock so two saves
-      // don't both think they replaced the same one.
+      // don't both think they replaced the same one. The profile is locked
+      // before the photo, the order account deletion takes them (profile row,
+      // then the person's photos), so the two can't wait on each other.
       await tx.$queryRaw`SELECT user_id FROM profiles WHERE user_id = ${user.id}::uuid FOR UPDATE`;
-      const before = await tx.profile.findUniqueOrThrow({
+      const before = await tx.profile.findUnique({
         where: { userId: user.id },
         select: { avatarMediaId: true },
       });
+      if (!before) throw new NotFoundException({ code: 'profile_not_set_up' });
+      if (input.avatarMediaId) {
+        await this.media.assertAttachable(tx, user.id, input.avatarMediaId, 'avatar');
+      }
       const updated = await tx.profile.update({
         where: { userId: user.id },
         data: {
