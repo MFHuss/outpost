@@ -25,6 +25,7 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 | `DELETE /v1/events/:id/participation` | signed in (active account) |
 | `DELETE /v1/events/:id/venue-booking` | signed in (active account) |
 | `DELETE /v1/me/crews/:id` | signed in (active account) |
+| `DELETE /v1/me/blocks/:id` | signed in (active account) |
 | `DELETE /v1/me/crews/:id/members/:username` | signed in (active account) |
 | `DELETE /v1/me/open-to-plans` | signed in (active account) |
 | `DELETE /v1/me/payment-methods/:id` | signed in (active account) |

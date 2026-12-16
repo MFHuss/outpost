@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { likeLiteral } from '../common/like.js';
 import type { CommunityInput, CommunityUpdate } from '@outpost/validation';
-import { chatLinkType } from '@outpost/validation';
+import { chatLinkType, startOfLocalDay } from '@outpost/validation';
 import { eventSlug } from '../common/slug.js';
 import { EventsService } from '../events/events.service.js';
 import { summaryInclude } from '../events/event-view.js';
@@ -40,13 +40,26 @@ const isHost = (m: CommunityMember | null | undefined) =>
   !!m && m.status === 'active' && (m.role === 'owner' || m.role === 'host');
 
 /**
- * A declined request is kept, so the person can ask again only this long after
- * the decline; a host can let them in before then (open-questions.md, D006).
+ * A declined request is kept, so the person can ask again only this many days
+ * after the decline; until then a host can still let them in (open-questions.md,
+ * D006).
  */
-export const ASK_AGAIN_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+export const ASK_AGAIN_AFTER_DAYS = 30;
 
-/** When someone whose request was declined may ask again (a declined row keeps the time in joinedAt). */
-const askAgainFrom = (m: CommunityMember) => new Date(m.joinedAt.getTime() + ASK_AGAIN_AFTER_MS);
+/**
+ * When someone whose request was declined may ask again: from midnight of the
+ * 30th day after the decline, in the community's time zone, so the date the
+ * page shows holds for the whole day. A declined row keeps the decline time in
+ * joinedAt.
+ */
+export const askAgainFrom = (m: Pick<CommunityMember, 'joinedAt'>, timeZone: string) =>
+  startOfLocalDay(m.joinedAt, timeZone, ASK_AGAIN_AFTER_DAYS);
+
+/** A decline that still holds (the person can't ask again, a host can still let them in). */
+const declineHolds = (m: CommunityMember, timeZone: string, now = new Date()) =>
+  m.status === 'declined' && askAgainFrom(m, timeZone) > now;
+
+const DEFAULT_ZONE = 'America/Edmonton';
 
 @Injectable()
 export class CommunitiesService {
@@ -73,9 +86,26 @@ export class CommunitiesService {
     });
   }
 
-  private viewerOf(m: CommunityMember | null): CommunityViewerDto {
-    if (m?.status === 'declined' && askAgainFrom(m) > new Date()) {
-      return { role: 'none', privateFollow: false, askAgainFrom: askAgainFrom(m).toISOString() };
+  /** The time zone of each community's city, for dates shown to its members. */
+  private async zones(cityIds: string[]) {
+    const cities = await this.prisma.city.findMany({
+      where: { id: { in: [...new Set(cityIds)] } },
+      select: { id: true, timezone: true },
+    });
+    return new Map(cities.map((c) => [c.id, c.timezone]));
+  }
+
+  private async zone(cityId: string) {
+    return (await this.zones([cityId])).get(cityId) ?? DEFAULT_ZONE;
+  }
+
+  private viewerOf(m: CommunityMember | null, timeZone = DEFAULT_ZONE): CommunityViewerDto {
+    if (m && declineHolds(m, timeZone)) {
+      return {
+        role: 'none',
+        privateFollow: false,
+        askAgainFrom: askAgainFrom(m, timeZone).toISOString(),
+      };
     }
     if (!m || m.status === 'removed' || m.status === 'declined') {
       return { role: 'none', privateFollow: false };
@@ -108,6 +138,9 @@ export class CommunitiesService {
         })
       : [];
     const byId = new Map(mine.map((m) => [m.communityId, m]));
+    const zones = mine.some((m) => m.status === 'declined')
+      ? await this.zones(rows.map((c) => c.cityId))
+      : new Map<string, string>();
     return rows.map((c) => ({
       id: c.id,
       slug: c.slug,
@@ -127,7 +160,7 @@ export class CommunitiesService {
               .filter((f) => f.communityId === c.id && !blocked.has(f.userId))
               .map((f) => toPerson(f.user.profile, this.urls))
           : [],
-      viewer: this.viewerOf(byId.get(c.id) ?? null),
+      viewer: this.viewerOf(byId.get(c.id) ?? null, zones.get(c.cityId)),
     }));
   }
 
@@ -326,7 +359,8 @@ export class CommunitiesService {
             where: {
               communityId: c.id,
               status: 'declined',
-              joinedAt: { gt: new Date(Date.now() - ASK_AGAIN_AFTER_MS) },
+              // A little more than the window; declineHolds below is exact.
+              joinedAt: { gt: new Date(Date.now() - (ASK_AGAIN_AFTER_DAYS + 2) * 86_400_000) },
               user: { status: 'active' },
             },
             include: { user: { select: personSelect } },
@@ -335,7 +369,14 @@ export class CommunitiesService {
           }),
         ])
       : [[], []];
-    const declined = declinedRows.map((p) => toPerson(p.user.profile, this.urls));
+    // Only declines that still hold, and nobody in a block either way with this
+    // host: they couldn't let them in (decide), so they aren't offered it.
+    const [timeZone, hidden] = declinedRows.length
+      ? await Promise.all([this.zone(c.cityId), this.graph.blockedIds(user.id)])
+      : [DEFAULT_ZONE, new Set<string>()];
+    const declined = declinedRows
+      .filter((p) => declineHolds(p, timeZone) && !hidden.has(p.userId))
+      .map((p) => toPerson(p.user.profile, this.urls));
     if (!this.listVisibleTo(c.memberListVisibility, member, host)) {
       return {
         visible: false,
@@ -453,7 +494,7 @@ export class CommunitiesService {
     if (
       c.joinPolicy !== 'open' &&
       existing?.status === 'declined' &&
-      askAgainFrom(existing) > new Date()
+      declineHolds(existing, await this.zone(c.cityId))
     ) {
       throw new ConflictException({ code: 'community_request_declined' });
     }
@@ -516,6 +557,17 @@ export class CommunitiesService {
     // A host can still let in someone they declined (D006); a decline needs a request.
     if (!(m.status === 'pending' || (approve && m.status === 'declined'))) {
       throw new ConflictException({ code: 'request_already_decided' });
+    }
+    if (m.status === 'declined') {
+      // Only while the decline holds: after that they can ask again themselves.
+      if (!declineHolds(m, await this.zone(community.cityId))) {
+        throw new ConflictException({ code: 'request_already_decided' });
+      }
+      // Not across a block made since, either way. Answered as for a name with no
+      // request, which is how the host's list already shows it (members()).
+      if (await this.graph.isBlocked(user.id, m.userId)) {
+        throw new NotFoundException({ code: 'not_a_member' });
+      }
     }
     await this.prisma.$transaction(async (tx) => {
       if (approve) {

@@ -176,6 +176,7 @@ export default async function NotificationsPage({
                       confirm={t('people.blockConfirm', { name: n.payload.personName ?? '' })}
                       confirmLabel={t('people.block')}
                       cancelLabel={t('common.cancel')}
+                      doneText={t('people.blocked', { name: n.payload.personName ?? '' })}
                     >
                       {t('people.blockPerson', { name: n.payload.personName ?? '' })}
                     </ActionButton>

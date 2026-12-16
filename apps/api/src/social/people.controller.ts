@@ -121,6 +121,15 @@ export class PeopleController {
     return { value: (await this.people.unblock(user, username)).blocked };
   }
 
+  /** Unblock from a blocked-list entry shown without a name (MyPeopleDto.blockedUnavailable). */
+  @Delete('me/blocks/:id')
+  async unblockById(
+    @CurrentUser() user: User,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<FlagDto> {
+    return { value: (await this.people.unblockById(user, id)).blocked };
+  }
+
   @Post('people/:username/mute-invites')
   @HttpCode(200)
   async mute(@CurrentUser() user: User, @Param('username') username: string): Promise<FlagDto> {

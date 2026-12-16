@@ -38,8 +38,23 @@ export class PeopleService {
     private readonly participation: ParticipationService,
   ) {}
 
-  /** Finds an active person by username, whatever they did about the viewer. */
-  private async anyone(username: string) {
+  /**
+   * Any account behind a username, whatever its state and whatever it did about
+   * the viewer; null for a name nobody holds (unknown, or freed by a deletion).
+   * For block, unblock and mute only: their answer is the same in every case, so
+   * it never tells the viewer they were blocked or that an account is suspended
+   * (D002 review).
+   */
+  private async account(username: string) {
+    const profile = await this.prisma.profile.findUnique({
+      where: { username },
+      select: { userId: true, user: { select: { status: true, email: true } } },
+    });
+    return profile && profile.user.status !== 'deleted' ? profile : null;
+  }
+
+  /** Finds an active person by username, never someone who blocked the viewer. */
+  private async target(viewer: User, username: string) {
     const profile = await this.prisma.profile.findUnique({
       where: { username },
       include: { user: true, avatarMedia: true },
@@ -47,12 +62,6 @@ export class PeopleService {
     if (!profile || profile.user.status !== 'active') {
       throw new NotFoundException({ code: 'person_not_found' });
     }
-    return profile;
-  }
-
-  /** Finds an active person by username, never someone who blocked the viewer. */
-  private async target(viewer: User, username: string) {
-    const profile = await this.anyone(username);
     const blockedByThem = await this.prisma.block.findUnique({
       where: { blockerId_blockedId: { blockerId: profile.userId, blockedId: viewer.id } },
     });
@@ -270,11 +279,14 @@ export class PeopleService {
 
   /**
    * Screen 10.2. Works whoever blocked first (D002): someone who blocked you
-   * must not be able to stop you blocking them. A block is silent, so this
-   * tells the viewer nothing about the other person's choices.
+   * must not be able to stop you blocking them. The answer is the same for an
+   * active account, one that blocked you, a suspended one and a name nobody
+   * holds, and the block is stored for every account that exists, so neither
+   * this answer nor the blocked list tells those apart (see myPeople).
    */
   async block(viewer: User, username: string) {
-    const p = await this.anyone(username);
+    const p = await this.account(username);
+    if (!p) return { blocked: true };
     if (p.userId === viewer.id) throw new BadRequestException({ code: 'cannot_block_self' });
     await this.prisma.$transaction(async (tx) => {
       await tx.block.createMany({
@@ -340,28 +352,45 @@ export class PeopleService {
     }
   }
 
+  /** Same answer whatever the account's state, like block. */
   async unblock(viewer: User, username: string) {
-    const profile = await this.prisma.profile.findUnique({
-      where: { username },
-      include: { user: { select: { email: true } } },
-    });
-    if (!profile) throw new NotFoundException({ code: 'person_not_found' });
-    await this.prisma.$transaction([
-      this.prisma.block.deleteMany({
-        where: { blockerId: viewer.id, blockedId: profile.userId },
-      }),
-      // A block carried over from their deleted account (WRK-15) is lifted too,
-      // or it would come back if they deleted this one and signed up again (D025).
-      this.prisma.blockTombstone.deleteMany({
-        where: { blockerId: viewer.id, blockedEmailHash: emailHash(profile.user.email) },
-      }),
-    ]);
+    const p = await this.account(username);
+    if (p) await this.lift(viewer, p.userId);
     return { blocked: false };
   }
 
-  /** Like block, this works whoever blocked whom (D002). */
+  /**
+   * Unblock from a blocked-list entry that shows no name (myPeople): the entry
+   * carries only the user id. An id the viewer did not block changes nothing.
+   */
+  async unblockById(viewer: User, userId: string) {
+    await this.lift(viewer, userId);
+    return { blocked: false };
+  }
+
+  private async lift(viewer: User, blockedId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: blockedId },
+      select: { email: true },
+    });
+    await this.prisma.$transaction([
+      this.prisma.block.deleteMany({ where: { blockerId: viewer.id, blockedId } }),
+      // A block carried over from their deleted account (WRK-15) is lifted too,
+      // or it would come back if they deleted this one and signed up again (D025).
+      ...(user
+        ? [
+            this.prisma.blockTombstone.deleteMany({
+              where: { blockerId: viewer.id, blockedEmailHash: emailHash(user.email) },
+            }),
+          ]
+        : []),
+    ]);
+  }
+
+  /** Like block: works whoever blocked whom (D002), same answer in every case. */
   async muteInvites(viewer: User, username: string, mute: boolean) {
-    const p = await this.anyone(username);
+    const p = await this.account(username);
+    if (!p || p.userId === viewer.id) return { muted: mute };
     if (mute) {
       await this.prisma.inviteMute.createMany({
         data: [{ userId: viewer.id, mutedUserId: p.userId }],
@@ -404,10 +433,23 @@ export class PeopleService {
         })
       ).map((e) => [e.id, e]),
     );
-    const blockedProfiles = await this.prisma.user.findMany({
-      where: { id: { in: blocks.map((b) => b.blockedId) } },
-      select: personSelect,
-    });
+    const blockedIds = blocks.map((b) => b.blockedId);
+    const [blockedProfiles, blockedMe] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: blockedIds } },
+        select: { id: true, status: true, ...personSelect },
+      }),
+      this.prisma.block.findMany({
+        where: { blockerId: { in: blockedIds }, blockedId: viewer.id },
+        select: { blockerId: true },
+      }),
+    ]);
+    // Someone whose profile the viewer can't open (they blocked the viewer, or
+    // the account is suspended) is one entry without a name or photo, the same
+    // in both cases, so the list never says which (D002 review).
+    const theyBlocked = new Set(blockedMe.map((b) => b.blockerId));
+    const opens = (u: { id: string; status: string }) =>
+      u.status === 'active' && !theyBlocked.has(u.id);
     const friends = await this.prisma.user.findMany({
       where: { id: { in: [...friendIds] }, status: 'active' },
       select: personSelect,
@@ -429,7 +471,8 @@ export class PeopleService {
       savedMe: theirs
         .filter((t) => !friendIds.has(t.saverId) && t.saver.status === 'active')
         .map((t) => toPerson(t.saver.profile, this.urls)),
-      blocked: blockedProfiles.map((u) => toPerson(u.profile, this.urls)),
+      blocked: blockedProfiles.filter(opens).map((u) => toPerson(u.profile, this.urls)),
+      blockedUnavailable: blockedProfiles.filter((u) => !opens(u)).map((u) => u.id),
       mutedInviters: mutes.length,
     };
   }

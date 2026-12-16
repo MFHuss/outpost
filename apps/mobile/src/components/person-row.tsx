@@ -40,6 +40,18 @@ export function PersonRow({
   );
 }
 
+/** A row with no name, photo or link: an account the viewer can't open (D002). */
+export function UnnamedRow({ label, children }: { label: string; children?: ReactNode }) {
+  return (
+    <View style={styles.row}>
+      <Text tone="muted" style={styles.names}>
+        {label}
+      </Text>
+      {children}
+    </View>
+  );
+}
+
 /** Rows with a hairline between them, inside a card. */
 export function PeopleList({ children }: { children: ReactNode }) {
   return <View style={styles.list}>{children}</View>;
