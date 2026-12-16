@@ -4,6 +4,19 @@ import { SpotsBar } from './spots-bar';
 
 const full = { taken: 8, min: 4, max: 8 };
 
+describe('SpotsBar for assistive tech', () => {
+  it('reads the status, not a percentage', () => {
+    const html = renderToStaticMarkup(<SpotsBar taken={6} min={8} max={10} mode="threshold" />);
+    expect(html).toContain('aria-valuetext="It happens if 2 more join"');
+    expect(html).not.toMatch(/aria-valuetext="\d+%"/);
+  });
+
+  it('falls back to the numbers when closed', () => {
+    const html = renderToStaticMarkup(<SpotsBar taken={6} min={4} max={8} closed />);
+    expect(html).toMatch(/aria-valuetext="6 of 8/);
+  });
+});
+
 describe('SpotsBar when full', () => {
   it('offers no waitlist for a free event, which has none', () => {
     const html = renderToStaticMarkup(<SpotsBar {...full} mode="free" />);
