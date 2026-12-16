@@ -20,7 +20,7 @@ import {
 } from '@nestjs/swagger';
 import { singleLine, text } from '@outpost/validation';
 import { z } from 'zod';
-import { CurrentUser } from '../auth/decorators.js';
+import { CurrentUser, ProfileRequired } from '../auth/decorators.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import type { User } from '../generated/prisma/client.js';
 import {
@@ -94,6 +94,7 @@ export class PeopleController {
 
   @LimitPerMinute(30)
   @Post('people/:username/save')
+  @ProfileRequired()
   @HttpCode(200)
   @ApiOkResponse({ type: SaveResultDto })
   save(

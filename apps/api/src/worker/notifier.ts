@@ -658,12 +658,12 @@ export class Notifier {
   /**
    * Whether this person was already told about the other one this way. Saving,
    * unsaving and saving again would otherwise notify a stranger every time
-   * (T11, API-7): each kind goes out once per pair.
+   * (T11, API-7): each kind goes out once per pair. Keyed on the person's id,
+   * which every such notice carries: a username can be empty or change (F002).
    */
-  private async alreadyTold(userId: string, kind: NotificationKind, aboutUsername: string) {
-    if (!aboutUsername) return false;
+  private async alreadyTold(userId: string, kind: NotificationKind, aboutId: string) {
     const n = await this.prisma.notification.count({
-      where: { userId, kind, payload: { path: ['personUsername'], equals: aboutUsername } },
+      where: { userId, kind, payload: { path: ['personId'], equals: aboutId } },
     });
     return n > 0;
   }
@@ -672,8 +672,8 @@ export class Notifier {
    * Told by an earlier message, not by an earlier try of this one: a retry
    * after the email failed must still send it (B134).
    */
-  private async toldBefore(userId: string, kind: NotificationKind, aboutUsername: string) {
-    if (!(await this.alreadyTold(userId, kind, aboutUsername))) return false;
+  private async toldBefore(userId: string, kind: NotificationKind, aboutId: string) {
+    if (!(await this.alreadyTold(userId, kind, aboutId))) return false;
     return !(await this.deliveredByThisMessage(userId, kind));
   }
 
@@ -713,7 +713,7 @@ export class Notifier {
     // error, say) neither stops nor repeats telling the other.
     await this.each([savedId, saverId], async (userId) => {
       if (userId === savedId) {
-        if (await this.toldBefore(savedId, kind, saver.username)) return;
+        if (await this.toldBefore(savedId, kind, saverId)) return;
         await this.notifyPlain({
           userId: savedId,
           kind,
@@ -729,7 +729,7 @@ export class Notifier {
       }
       if (!friends) return;
       const saved = await this.personName(savedId);
-      if (await this.toldBefore(saverId, 'new_friend', saved.username)) return;
+      if (await this.toldBefore(saverId, 'new_friend', savedId)) return;
       if (!(await this.activeRecipient(saverId)) || (await this.blockedBetween(saverId, savedId))) {
         return;
       }
