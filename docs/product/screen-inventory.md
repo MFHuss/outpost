@@ -69,7 +69,7 @@ The web app mirrors this with a left sidebar on desktop and the same bottom tabs
 | 4.11 | Share sheet | 📱🌐 | M2 | WhatsApp, Telegram, the system share sheet, copy link; preview of the link card. Community hosts also get "Share this week on WhatsApp" | — |
 | 4.12 | Who's going | 📱🌐 | M2 | Attendee list, respecting visibility (quiet attendees counted, not named) | — |
 | 4.13 | After the event | 📱🌐 | M4 | "Would you go again?", save people you met, add recap photos | skipped |
-| 4.14 | Recap gallery / upload | 📱🌐 | M4+ | Photos from the host team and people who were there ([ADR 0050](../adr/0050-event-recap-photos.md)); add a photo (guests or community); "I'm in this photo" take-down with a confirm that says whether it comes down now or after review; uploader and host delete. API and web screens built 2026-12-16 (#114); the mobile screens are not merged yet (#115) | checking, rejected (too many pixels has its own message), held, removed (reason shown to the uploader), visible; adding closed or capped; take-down limit reached (points to Report) |
+| 4.14 | Recap gallery / upload | 📱🌐 | M4+ | Photos from the host team and people who were there ([ADR 0050](../adr/0050-event-recap-photos.md)); add a photo (guests or community); "I'm in this photo" take-down with a confirm that says whether it comes down now or after review; uploader and host delete. API, web (#114) and mobile screens (#115) built 2026-12-16 | checking, rejected (too many pixels has its own message), held, removed (reason shown to the uploader), visible; adding closed or capped; take-down limit reached (points to Report) |
 
 ## 5. Hosting (create and manage)
 

@@ -163,4 +163,39 @@ describe('push paths from the worker', () => {
     expect(pathFromPushData({ path: '/help/guidelines' })).toBeNull();
     expect(pathFromPushData({ path: '/admin' })).toBeNull();
   });
+
+  it('opens the recap screens (ADR 0050)', () => {
+    expect(pathFromPushData({ path: '/e/pottery-night/photos' })).toBe('/e/pottery-night/photos');
+    expect(pathFromPushData({ path: '/you/photos' })).toBe('/my-photos');
+    expect(pathFromPushData({ path: '/e/pottery-night/photos/extra' })).toBeNull();
+  });
+});
+
+describe('recap notices', () => {
+  it('words new photos and each removal, never naming who asked', () => {
+    expect(notificationText(n('recap_photos'))).toBe(
+      "New photos from Pottery night. If you're in one and don't want to be, you can ask for it to come down.",
+    );
+    expect(notificationText(n('recap_removed', { reason: 'host' }))).toBe(
+      'The host of Pottery night removed a photo you added.',
+    );
+    expect(notificationText(n('recap_removed', { reason: 'person_in_photo' }))).toBe(
+      'Someone in a photo you added from Pottery night asked for it to come down.',
+    );
+    expect(notificationText(n('recap_removed', { reason: 'moderator' }))).toBe(
+      'Outpost removed a photo you added from Pottery night.',
+    );
+  });
+
+  it('opens the gallery for new photos and your photos for a removal', () => {
+    expect(notificationPath(n('recap_photos'))).toBe('/e/pottery-night/photos');
+    expect(notificationPath(n('recap_photos', { eventSlug: undefined }))).toBeNull();
+    expect(notificationPath(n('recap_removed', { reason: 'host' }))).toBe('/my-photos');
+  });
+
+  it('says nothing about a removed event but that it was removed', () => {
+    expect(notificationText(n('recap_photos', { eventRemoved: true }))).toBe(
+      notificationText(n('after_event', { eventRemoved: true })),
+    );
+  });
 });

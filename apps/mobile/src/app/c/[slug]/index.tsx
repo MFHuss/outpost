@@ -21,6 +21,7 @@ import { Checkbox } from '@/components/checkbox';
 import { Tag } from '@/components/chip';
 import { CommunityList } from '@/components/community-card';
 import { ConfirmButton } from '@/components/confirm-button';
+import { CommunityRecaps } from '@/components/recap-card';
 import { EventList } from '@/components/event-card';
 import { ErrorNotice } from '@/components/notice';
 import { PersonChip } from '@/components/avatar';
@@ -246,6 +247,9 @@ function Community({
           )}
         </View>
       )}
+
+      {/* ADR 0050: members only; the API answers 403 to anyone else, and the section stays hidden. */}
+      {signedIn && active && (role === 'member' || hosting) && <CommunityRecaps slug={c.slug} />}
 
       {related.data && related.data.length > 0 && (
         <View style={styles.gap}>

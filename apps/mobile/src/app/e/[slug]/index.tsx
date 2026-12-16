@@ -21,6 +21,7 @@ import { InvitePanel } from '@/components/invite-panel';
 import { FilterChip } from '@/components/chip';
 import { JoinPanel } from '@/components/join-panel';
 import { PaidPanel, PriceBlock } from '@/components/paid-panel';
+import { RecapCard } from '@/components/recap-card';
 import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
@@ -226,6 +227,15 @@ export default function EventPage() {
       </TearOffProvider>
 
       {social.wasThere && <AfterEvent eventId={event.id} />}
+      {/* ADR 0050: only people who were there and the host team, once the event is over. */}
+      {signedIn && event.photos.canSee && (
+        <RecapCard
+          eventId={event.id}
+          slug={slug}
+          title={event.title}
+          canAdd={event.photos.canAdd}
+        />
+      )}
       {/* ADR 0047: the API returns it only to the hosts and, after the event, to people who attended. */}
       {event.chatLink ? <ChatLinkButton link={event.chatLink} host={s.hosting} /> : null}
 

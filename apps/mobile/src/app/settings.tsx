@@ -128,6 +128,18 @@ export default function Settings() {
       )}
 
       <View style={styles.card}>
+        <Text variant="heading">{t('recap.yourPhotos')}</Text>
+        <Text variant="small" tone="muted">
+          {t('recap.yourPhotosSettingsHelp')}
+        </Text>
+        <Button
+          tone="secondary"
+          label={t('recap.yourPhotos')}
+          onPress={() => router.push('/my-photos')}
+        />
+      </View>
+
+      <View style={styles.card}>
         <Text variant="heading">{t('you.account')}</Text>
         <Text>
           <Text variant="small" tone="muted">
