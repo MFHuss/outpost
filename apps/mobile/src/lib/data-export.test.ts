@@ -179,6 +179,7 @@ describe('readyAnnouncement', () => {
   });
 
   it('is the same text on every poll, so a refresh that finds nothing new says nothing', () => {
-    expect(readyAnnouncement('building', true)).toBe(readyAnnouncement('building', true));
+    expect(readyAnnouncement('building', true)).toBe('');
+    expect(readyAnnouncement('ready', true)).toBe(readyAnnouncement('ready', true));
   });
 });

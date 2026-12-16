@@ -60,6 +60,8 @@ test.describe('your data', () => {
     await page.getByRole('button', { name: t('yourData.delete') }).click();
     await page.getByRole('button', { name: t('yourData.delete') }).click();
     await expect(page.getByText(t('yourData.oneADay'))).toBeVisible();
+    // Focus lands on the line that says the copy is gone, not on the page.
+    await expect(page.getByText(t('yourData.deleted'))).toBeFocused();
     await expect(page.getByRole('button', { name: t('yourData.request') })).toHaveCount(0);
     await checkA11yLightDark(page, 'your-data-used-today');
   });

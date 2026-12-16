@@ -114,7 +114,6 @@ export function idleLines(s: Extract<ExportScreen, { kind: 'idle' }>): IdleLine[
  * does, so a poll that finds nothing new announces nothing.
  */
 export function readyAnnouncement(kind: ExportScreen['kind'], sawBuilding: boolean): string {
-  if (kind === 'building') return t('yourData.building');
   if (kind === 'ready' && sawBuilding) return t('yourData.readyAnnounce');
   return '';
 }

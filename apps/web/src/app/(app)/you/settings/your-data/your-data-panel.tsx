@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { t, tDynamic } from '@outpost/i18n';
 import { ActionButton } from '@/components/action-button';
 import { Button } from '@/components/button';
@@ -43,7 +43,9 @@ function Building() {
   }, [router, gaveUp]);
   return (
     <>
-      <p className="text-text">{t('yourData.building')}</p>
+      <p role="status" className="text-text">
+        {t('yourData.building')}
+      </p>
       {gaveUp && (
         <div>
           <Button
@@ -156,6 +158,25 @@ export function YourDataPanel({
   );
 }
 
+/**
+ * Says the copy is gone and takes focus when it appears (the delete button that had focus
+ * is gone). The list hook also lands here when the screen changes first.
+ */
+function DeletedNote() {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body || active.getAttribute('tabindex') === '-1') {
+      ref.current?.focus();
+    }
+  }, []);
+  return (
+    <p ref={ref} data-list-empty tabIndex={-1} className="text-text outline-none">
+      {t('yourData.deleted')}
+    </p>
+  );
+}
+
 function Body({
   screen,
   privateAddressCount,
@@ -210,11 +231,7 @@ function Body({
     case 'idle':
       return (
         <>
-          {deleted && (
-            <p data-list-empty tabIndex={-1} className="text-text outline-none">
-              {t('yourData.deleted')}
-            </p>
-          )}
+          {deleted && <DeletedNote />}
           {idleLines(screen).map((line) => (
             <p
               key={line.key}
