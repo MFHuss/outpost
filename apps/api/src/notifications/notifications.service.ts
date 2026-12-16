@@ -26,7 +26,9 @@ export type NotificationKind =
   | 'payment_host_shortfall'
   | 'payment_refunded'
   | 'waitlist_offer'
-  | 'waitlist_offer_expired';
+  | 'waitlist_offer_expired'
+  // Venue requests (ADR 0049); opens /e/<slug>/manage
+  | 'venue_booking';
 
 export interface NotificationPayload {
   eventSlug?: string;
@@ -37,6 +39,9 @@ export interface NotificationPayload {
   communitySlug?: string;
   communityName?: string;
   when?: '24h' | '2h';
+  /** venue_booking only. */
+  venueName?: string;
+  venueNotice?: string;
 }
 
 const PAGE = 30;

@@ -42,6 +42,14 @@ export const SECURITY_EVENTS = {
   dataExported: 'data.exported',
   /** A host set, changed or cleared an event's group chat link (ADR 0047). */
   chatLinkChanged: 'event.chat_link_changed',
+  /** A venue answered or withdrew through its signed link (ADR 0049). */
+  vendorBookingAnswered: 'vendor.booking_answered',
+  /** A venue link was refused: unknown, changed, too late or closed. */
+  vendorLinkRefused: 'vendor.link_refused',
+  /** A venue flagged a request (not us, not OK, stop emails). */
+  vendorFlagged: 'vendor.flagged',
+  /** Staff set or changed a venue's contact address (never logged itself). */
+  vendorContactChanged: 'vendor.contact_changed',
 } as const;
 
 export type SecurityEventName = (typeof SECURITY_EVENTS)[keyof typeof SECURITY_EVENTS];
@@ -56,6 +64,10 @@ export const SECURITY_EVENT_LEVEL: Record<SecurityEventName, 'info' | 'warn'> = 
   'account.deleted': 'info',
   'data.exported': 'info',
   'event.chat_link_changed': 'info',
+  'vendor.booking_answered': 'info',
+  'vendor.link_refused': 'warn',
+  'vendor.flagged': 'warn',
+  'vendor.contact_changed': 'info',
 };
 
 /** Fields allowed on a security event: identifiers and routes only, never contact details. */
@@ -71,6 +83,8 @@ export interface SecurityEventFields {
   /** A chat link's registry key and host name, never the link itself (it is an invite). */
   linkType?: string;
   linkHost?: string;
+  vendorId?: string;
+  bookingId?: string;
 }
 
 interface LevelLogger {
