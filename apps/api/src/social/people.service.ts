@@ -7,7 +7,12 @@ import {
 } from '@nestjs/common';
 import { EventsService } from '../events/events.service.js';
 import { ParticipationService } from '../events/participation.service.js';
-import { eventHasEnded, summaryInclude } from '../events/event-view.js';
+import {
+  countsAsThere,
+  countsAsThereWhere,
+  eventHasEnded,
+  summaryInclude,
+} from '../events/event-view.js';
 import type { AttendanceVisibility, User } from '../generated/prisma/client.js';
 import { MediaUrls } from '../media/media.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -211,7 +216,7 @@ export class PeopleService {
   private async assertMetAt(viewerId: string, otherId: string, eventId: string) {
     const event = await this.prisma.event.findUnique({
       where: { id: eventId },
-      select: { hostUserId: true, status: true, endsAt: true },
+      select: { hostUserId: true, status: true, endsAt: true, allInPriceCents: true },
     });
     const notMet = new BadRequestException({ code: 'not_at_same_event' });
     if (!event || !eventHasEnded(event)) throw notMet;
@@ -222,7 +227,8 @@ export class PeopleService {
         where: {
           eventId,
           userId,
-          status: { in: ['going', 'attended'] },
+          // On a paid event, only people whose payment was captured (OQ-21).
+          ...countsAsThereWhere(event),
           ...(quietCounts ? {} : { attendanceVisibility: { not: 'quiet' as const } }),
         },
       })) > 0;
@@ -544,7 +550,8 @@ export class PeopleService {
       include: { feedback: true },
     });
     const isHost = event.hostUserId === viewer.id;
-    if (!isHost && (!mine || !['going', 'attended'].includes(mine.status))) {
+    // After a paid event, someone whose payment never went through was not there (OQ-21).
+    if (!isHost && !countsAsThere(event, mine)) {
       throw new ForbiddenException({ code: 'not_at_event' });
     }
     // Before the event ends there is nobody to "save as met" yet (T02, API-2):
@@ -556,7 +563,7 @@ export class PeopleService {
       this.prisma.participation.findMany({
         where: {
           eventId,
-          status: { in: ['going', 'attended'] },
+          ...countsAsThereWhere(event),
           userId: { not: viewer.id },
           // People who went quietly stay hidden from other guests (OQ-2, proposed:
           // never shown). Hosts see everyone, as on the manage page.
@@ -589,9 +596,9 @@ export class PeopleService {
   async feedback(viewer: User, eventId: string, wouldGoAgain: boolean, note?: string) {
     const mine = await this.prisma.participation.findUnique({
       where: { eventId_userId: { eventId, userId: viewer.id } },
-      include: { event: { select: { endsAt: true, status: true } } },
+      include: { event: { select: { endsAt: true, status: true, allInPriceCents: true } } },
     });
-    if (!mine || !['going', 'attended'].includes(mine.status)) {
+    if (!mine || !countsAsThere(mine.event, mine)) {
       throw new ForbiddenException({ code: 'not_at_event' });
     }
     if (!eventHasEnded(mine.event)) throw new ConflictException({ code: 'event_not_over' });

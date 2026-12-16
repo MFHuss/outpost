@@ -24,10 +24,26 @@ export class JobRunner {
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
-  ) {}
+    private readonly logger: PinoLogger,
+  ) {
+    logger.setContext(JobRunner.name);
+  }
 
   async run(jobId: string, now = new Date()): Promise<'done' | 'skipped'> {
+    // Read without a lock, only to know which locks to take.
+    const ref = await this.prisma.scheduledJob.findUnique({
+      where: { id: jobId },
+      select: { kind: true, eventId: true },
+    });
+    const completes = (ref?.kind as JobKind) === 'event_complete' && !!ref?.eventId;
+    const seen: { uncaptured?: { eventId: string; count: number } } = {};
     const job = await this.prisma.$transaction(async (tx) => {
+      // Completion takes the event's lock before the job's: cancelling an event
+      // locks the event and then cancels its jobs, and every payment result is
+      // recorded under the event's lock, so this order can't deadlock with them.
+      if (completes) {
+        await tx.$queryRaw`SELECT id FROM events WHERE id = ${ref?.eventId}::uuid FOR UPDATE`;
+      }
       await tx.$queryRaw`SELECT id FROM scheduled_jobs WHERE id = ${jobId}::uuid FOR UPDATE`;
       const j = await tx.scheduledJob.findUnique({ where: { id: jobId } });
       // Cancelled, already run, or moved later since this trigger was set.
@@ -44,15 +60,33 @@ export class JobRunner {
       }
 
       if ((j.kind as JobKind) === 'event_complete' && j.eventId) {
+        // Never expected: the row changed between the two reads.
+        if (!completes || j.eventId !== ref?.eventId) {
+          await tx.$queryRaw`SELECT id FROM events WHERE id = ${j.eventId}::uuid FOR UPDATE`;
+        }
         const event = await tx.event.findUnique({ where: { id: j.eventId } });
         if (event && ['open', 'confirmed'].includes(event.status)) {
           await tx.event.update({ where: { id: event.id }, data: { status: 'completed' } });
-          // Free events: everyone still going is counted as having attended.
-          // No-show tracking is an open question, so nobody is marked absent.
+          // Everyone still going is counted as having attended; on a paid event
+          // only once their payment is captured (OQ-21). The others stay `going`
+          // until their payment ends: a late capture marks them attended
+          // (PaymentEngine.apply) and `pay_after_event` settles the rest. No-show
+          // tracking is an open question, so nobody is marked absent.
+          const paid = event.allInPriceCents > 0;
           await tx.participation.updateMany({
-            where: { eventId: event.id, status: 'going' },
+            where: {
+              eventId: event.id,
+              status: 'going',
+              ...(paid && { paymentState: 'captured' }),
+            },
             data: { status: 'attended' },
           });
+          if (paid) {
+            const count = await tx.participation.count({
+              where: { eventId: event.id, status: 'going' },
+            });
+            if (count) seen.uncaptured = { eventId: event.id, count };
+          }
           if (event.seriesId) {
             await this.outbox.add(
               tx,
@@ -90,6 +124,9 @@ export class JobRunner {
       });
       return j;
     });
+    // Seen after commit: people whose payment had not been captured when the
+    // event ended. `pay_after_event` settles them; this is the trail.
+    if (job && seen.uncaptured) this.logger.warn(seen.uncaptured, 'event_completed_uncaptured');
     return job ? 'done' : 'skipped';
   }
 }

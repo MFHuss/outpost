@@ -12,7 +12,10 @@ import {
 
 type Detail = Schemas['EventDetailDto'];
 
-function event(overrides: Partial<Detail> = {}): Detail {
+function event(
+  overrides: Partial<Omit<Detail, 'viewer'>> & { viewer?: Partial<Detail['viewer']> } = {},
+): Detail {
+  const { viewer, ...rest } = overrides;
   return {
     id: 'e1',
     slug: 'thursday-pickup-soccer-ab12',
@@ -30,7 +33,6 @@ function event(overrides: Partial<Detail> = {}): Detail {
     tags: [],
     host: { displayName: 'Priya', username: 'priya' },
     recurring: false,
-    viewer: { role: 'none', participationStatus: null },
     description: '',
     place: null,
     locationReveal: 'public',
@@ -40,7 +42,8 @@ function event(overrides: Partial<Detail> = {}): Detail {
     pendingRequests: 0,
     venueId: null,
     repeat: 'none',
-    ...overrides,
+    ...rest,
+    viewer: { role: 'none', participationStatus: null, wasThere: false, ...viewer },
   } as Detail;
 }
 
@@ -194,26 +197,38 @@ describe('socialState', () => {
     expect(socialState(host, true, past).canInvite).toBe(false);
   });
 
-  it('the after-event panel is for people who were there, once it is over', () => {
-    const going = event({ viewer: { role: 'none', participationStatus: 'going' } });
-    expect(socialState(going, true, now).wasThere).toBe(false);
-    expect(socialState(going, true, past).wasThere).toBe(true);
-    const attended = event({
+  it('the after-event panel is for people the API says were there (OQ-21)', () => {
+    const there = event({
       status: 'completed',
-      viewer: { role: 'none', participationStatus: 'attended' },
+      viewer: { role: 'none', participationStatus: 'attended', wasThere: true },
     });
-    expect(socialState(attended, true, now).wasThere).toBe(true);
-    const declined = event({
+    expect(socialState(there, true, now).wasThere).toBe(true);
+    expect(socialState(there, false, now).wasThere).toBe(false);
+    // A paid spot still `going` on a finished event: the payment was never captured.
+    const unpaid = event({
       status: 'completed',
-      viewer: { role: 'none', participationStatus: 'declined' },
+      price: {
+        allInCents: 1650,
+        priceCents: 1500,
+        serviceFeeCents: 150,
+        refundPolicy: 'full_until_48h',
+        currency: 'CAD',
+        goNoGoAt: null,
+      },
+      viewer: { role: 'none', participationStatus: 'going', wasThere: false },
     });
-    expect(socialState(declined, true, now).wasThere).toBe(false);
-    // A paid event stays "there" after the host is paid out.
-    const paidOut = event({
-      status: 'paid_out',
-      viewer: { role: 'none', participationStatus: 'attended' },
+    expect(socialState(unpaid, true, now).wasThere).toBe(false);
+    expect(socialState(unpaid, true, past).wasThere).toBe(false);
+  });
+
+  it('a spot still going on a finished event says nothing about being in', () => {
+    const unpaid = event({
+      status: 'completed',
+      viewer: { role: 'participant', participationStatus: 'going' },
     });
-    expect(socialState(paidOut, true, now).wasThere).toBe(true);
+    expect(badgeFor(unpaid)).toBeNull();
+    const live = event({ viewer: { role: 'participant', participationStatus: 'going' } });
+    expect(badgeFor(live)?.label).toBe("You're in");
   });
 
   it('going quietly is for guests who are in, before it ends', () => {
