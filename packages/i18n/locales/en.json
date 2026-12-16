@@ -378,7 +378,9 @@
       "hostSubject": "Outpost removed your event",
       "hostBody": "We removed your event on {{when}} because it broke our community guidelines. If it repeats, every date was removed. Dates still to come are cancelled, and the people who joined have been told.",
       "guestSubject": "An event you joined was removed",
-      "guestBody": "Outpost removed the event you joined on {{when}} because it broke our community guidelines. If it was still to come, it's cancelled."
+      "guestBody": "Outpost removed an event you joined because it broke our community guidelines, so it won't go ahead. Your plans that are off: {{dates}}.",
+      "guestPastBody": "Outpost removed an event you joined on {{when}} because it broke our community guidelines. It had already taken place, so your plans don't change.",
+      "calendarSummary": "Cancelled: an event on Outpost"
     },
     "eventChanged": {
       "subject": "Changed: {{title}}",

@@ -21,9 +21,24 @@ export interface OutboxMessages {
   'notifications.event_cancelled': { eventId: string };
   /**
    * A moderator removed the event (and its series, ADR 0056): tell its hosts and
-   * guests once, without its text.
+   * guests once, without its text. Who hears and what about is fixed at removal,
+   * before places are released, so a restore in between changes nothing.
    */
-  'notifications.event_removed': { eventId: string };
+  'notifications.event_removed': {
+    /** The reported date. */
+    eventId: string;
+    timezone: string;
+    /** When the reported date starts, for the hosts' notice. */
+    startsAt: string;
+    hosts: string[];
+    guests: {
+      userId: string;
+      /** Dates still to come they held, waited for or asked for, now cancelled. */
+      upcoming: { eventId: string; startsAt: string; endsAt: string; calendar: boolean }[];
+      /** The latest date already over that they went to, if any. */
+      lastPast: string | null;
+    }[];
+  };
   /** Time or place changed after people joined. */
   'notifications.event_changed': { eventId: string; changed: ('time' | 'venue')[] };
 
@@ -121,7 +136,26 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   }),
   'notifications.participation_joined': z.object({ participationId: id }),
   'notifications.event_cancelled': z.object({ eventId: id }),
-  'notifications.event_removed': z.object({ eventId: id }),
+  'notifications.event_removed': z.object({
+    eventId: id,
+    timezone: z.string().min(1),
+    startsAt: z.iso.datetime(),
+    hosts: z.array(id),
+    guests: z.array(
+      z.object({
+        userId: id,
+        upcoming: z.array(
+          z.object({
+            eventId: id,
+            startsAt: z.iso.datetime(),
+            endsAt: z.iso.datetime(),
+            calendar: z.boolean(),
+          }),
+        ),
+        lastPast: z.iso.datetime().nullable(),
+      }),
+    ),
+  }),
   'notifications.event_changed': z.object({
     eventId: id,
     changed: z.array(z.enum(['time', 'venue'])),

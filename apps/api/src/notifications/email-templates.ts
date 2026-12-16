@@ -81,6 +81,7 @@ export function plainEmail(opts: {
   paragraphs: string[];
   link: { label: string; url: string };
   settingsUrl: string;
+  attachments?: Email['attachments'];
 }): Email {
   const footer = t('email.footer', { settingsUrl: opts.settingsUrl });
   const text = [...opts.paragraphs, '', `${opts.link.label}: ${opts.link.url}`, '', footer].join(
@@ -93,7 +94,13 @@ ${opts.paragraphs.map((p) => `<p style="font-size:16px;line-height:1.5;margin:0 
 <p style="margin:20px 0 28px"><a href="${escapeHtml(opts.link.url)}" style="display:inline-block;background:#C84A26;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:999px">${escapeHtml(opts.link.label)}</a></p>
 <p style="font-size:13px;color:#7A4030;line-height:1.5">${escapeHtml(footer)}</p>
 </div></body></html>`;
-  return { to: opts.to, subject: opts.subject, text, html };
+  return {
+    to: opts.to,
+    subject: opts.subject,
+    text,
+    html,
+    ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
+  };
 }
 
 /**

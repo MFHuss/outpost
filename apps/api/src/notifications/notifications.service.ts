@@ -45,10 +45,11 @@ export interface NotificationPayload {
 }
 
 /**
- * Stored only: the user id of the person a row names, so deleting their account
- * finds the row after a username change (B109). Never sent to the app.
+ * What a row stores. `personId` is the user id of the person it names, passed by
+ * the caller, so deleting their account finds the row after a username change
+ * (B109). It is never sent to the app.
  */
-interface StoredPayload extends NotificationPayload {
+export interface StoredPayload extends NotificationPayload {
   personId?: string;
 }
 
@@ -58,22 +59,14 @@ const PAGE = 30;
 export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(
+  create(
     client: Tx | PrismaService,
     userId: string,
     kind: NotificationKind,
-    payload: NotificationPayload,
+    payload: StoredPayload,
   ) {
-    const stored: StoredPayload = { ...payload };
-    if (payload.personUsername) {
-      const named = await client.profile.findUnique({
-        where: { username: payload.personUsername },
-        select: { userId: true },
-      });
-      if (named) stored.personId = named.userId;
-    }
     return client.notification.create({
-      data: { userId, kind, payload: stored as unknown as Prisma.InputJsonValue },
+      data: { userId, kind, payload: payload as unknown as Prisma.InputJsonValue },
     });
   }
 

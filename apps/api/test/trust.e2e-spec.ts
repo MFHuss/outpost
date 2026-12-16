@@ -23,6 +23,12 @@ const { Housekeeping } = await import('../src/worker/housekeeping.js');
 const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { subHash } = await import('../src/identity/removed-identity.js');
 const { SeriesMaterializer } = await import('../src/events/series-materializer.js');
+const { EMAIL_SENDER } = await import('../src/notifications/email.js');
+type Email = import('../src/notifications/email.js').Email;
+
+/** Keeps what the worker would mail, for the tests to read. */
+const mailbox: Email[] = [];
+const mailTo = (to: string) => mailbox.filter((m) => m.to === to);
 
 const DAY = 86_400_000;
 type Auth = Record<string, string>;
@@ -158,6 +164,8 @@ describe('Trust fixes (e2e)', () => {
     worker = await Test.createTestingModule({ imports: [WorkerModule] })
       .overrideProvider(MEDIA_STORAGE)
       .useValue(storage)
+      .overrideProvider(EMAIL_SENDER)
+      .useValue({ send: async (m: Email) => void mailbox.push(m) })
       .compile();
     await worker.init();
     prisma = app.get(PrismaService);
@@ -323,8 +331,29 @@ describe('Trust fixes (e2e)', () => {
       orderBy: { startsAt: 'asc' },
     });
     expect(dates.length).toBeGreaterThan(2);
+    const second = await person('Series Reporter Two');
+    const onOtherDate = await report(second, 'event', dates[2]!.id);
 
     await act(mod, await report(reporter, 'event', dates[1]!.id), 'remove_content').expect(200);
+    // The report on another date of the series was closed with it.
+    expect((await prisma.report.findUniqueOrThrow({ where: { id: onOtherDate } })).status).toBe(
+      'actioned',
+    );
+    const notices = () =>
+      prisma.outboxMessage.count({
+        where: {
+          messageType: 'notifications.event_removed',
+          aggregateId: { in: dates.map((d) => d.id) },
+        },
+      });
+    expect(await notices()).toBe(1);
+    const marked = await prisma.event.findMany({ where: { seriesId: seriesId! } });
+    // Remove on that other report again: nothing new to take down, nobody told twice.
+    await act(mod, onOtherDate, 'remove_content').expect(200);
+    expect(await notices()).toBe(1);
+    for (const e of await prisma.event.findMany({ where: { seriesId: seriesId! } })) {
+      expect(e.removedAt).toEqual(marked.find((m) => m.id === e.id)!.removedAt);
+    }
 
     const after = await prisma.event.findMany({ where: { seriesId: seriesId! } });
     expect(after).toHaveLength(dates.length);
@@ -350,6 +379,81 @@ describe('Trust fixes (e2e)', () => {
     expect(await worker.get(SeriesMaterializer).materialize(seriesId!)).toBe(0);
   });
 
+  it('B034: everyone whose place ended hears it, with every date and a plain calendar cancel, even after a quick restore', async () => {
+    const host = await person('Notice Host');
+    const reporter = await person('Notice Reporter');
+    const mod = await moderator('Notice Mod');
+    const going = await person('Notice Going');
+    const waiting = await person('Notice Waiting');
+    const went = await person('Notice Went');
+    const first = await event(host.auth, { repeat: 'weekly' });
+    await relay();
+    const { seriesId } = await prisma.event.findUniqueOrThrow({ where: { id: first.id } });
+    const dates = await prisma.event.findMany({
+      where: { seriesId: seriesId! },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(dates.length).toBeGreaterThan(2);
+    // The first date is over; one guest went to it.
+    await prisma.event.update({
+      where: { id: dates[0]!.id },
+      data: {
+        status: 'completed',
+        startsAt: new Date(Date.now() - 2 * DAY),
+        endsAt: new Date(Date.now() - 2 * DAY + 7_200_000),
+      },
+    });
+    await prisma.participation.create({
+      data: { eventId: dates[0]!.id, userId: went.id, status: 'attended' },
+    });
+    for (const d of [dates[1]!, dates[2]!]) {
+      await request(server())
+        .post(`/v1/events/${d.id}/participation`)
+        .set(going.auth)
+        .send({})
+        .expect(200);
+    }
+    // Waiting for a place: a paid event's cancel moves them off the list before
+    // the worker runs, so they must be picked up at removal.
+    await prisma.participation.create({
+      data: {
+        eventId: dates[1]!.id,
+        userId: waiting.id,
+        status: 'waitlisted',
+        waitlistPosition: 1,
+      },
+    });
+    await relay();
+    mailbox.length = 0;
+
+    const r = await report(reporter, 'event', dates[1]!.id);
+    await act(mod, r, 'remove_content').expect(200);
+    // Restored before the worker gets to the notice: the dates stay cancelled.
+    const other = await moderator('Notice Mod Two');
+    await act(other, r, 'restore').expect(200);
+    await relay();
+
+    const [mail, ...more] = mailTo(going.email);
+    expect(more).toHaveLength(0);
+    expect(mail!.text).not.toContain(first.title);
+    const ics = mail!.attachments!.map((a) => String(a.content));
+    expect(ics).toHaveLength(2);
+    for (const [i, d] of [dates[1]!, dates[2]!].entries()) {
+      expect(ics[i]).toContain(`UID:${d.id}@outpost`);
+      expect(ics[i]).toContain('METHOD:CANCEL');
+      expect(ics[i]).not.toContain(first.title);
+      expect(ics[i]).not.toContain('LOCATION');
+    }
+    expect(mailTo(went.email)[0]!.text).toContain('already taken place');
+    expect(mailTo(went.email)[0]!.attachments ?? []).toHaveLength(0);
+    expect(
+      await prisma.notification.count({
+        where: { userId: waiting.id, payload: { path: ['eventRemoved'], equals: true } },
+      }),
+    ).toBe(1);
+    expect(mailTo(host.email)).toHaveLength(1);
+  });
+
   // B083 ---------------------------------------------------------------------------
 
   it('B083: a moderator cannot act on a report about themselves or their own content', async () => {
@@ -360,14 +464,15 @@ describe('Trust fixes (e2e)', () => {
     const aboutMo = await report(reporter, 'user', mo.id);
     const aboutEvent = await report(reporter, 'event', own.id);
     for (const r of [aboutMo, aboutEvent]) {
-      await act(mo, r, 'dismiss').expect(403, { code: 'cannot_act_on_own_report' });
-      await act(mo, r, 'restore').expect(403, { code: 'cannot_act_on_own_report' });
+      for (const action of ['dismiss', 'restore', 'remove_content', 'warn', 'suspend']) {
+        await act(mo, r, action).expect(403, { code: 'cannot_act_on_own_report' });
+      }
     }
     expect((await prisma.report.findUniqueOrThrow({ where: { id: aboutMo } })).status).toBe('open');
     await act(other, aboutMo, 'dismiss').expect(200);
   });
 
-  it('B083: a co-host or community host who moderates cannot act on reports about it', async () => {
+  it('B083: a co-host or community host who moderates cannot dismiss or restore reports about it', async () => {
     const host = await person('Cohost Owner');
     const cohost = await moderator('Cohost Mod');
     const communityHost = await moderator('Community Host Mod');
@@ -394,8 +499,19 @@ describe('Trust fixes (e2e)', () => {
         code: 'cannot_act_on_own_report',
       });
     }
-    await act(other, aboutEvent, 'dismiss').expect(200);
-    await act(other, aboutCommunity, 'dismiss').expect(200);
+    // Taking it down is allowed: when they are the only staff, abuse can still go.
+    await act(communityHost, aboutCommunity, 'warn').expect(200);
+    await act(communityHost, aboutCommunity, 'remove_content').expect(200);
+    expect((await prisma.community.findUniqueOrThrow({ where: { id: community.id } })).status).toBe(
+      'suspended',
+    );
+    await act(cohost, aboutEvent, 'remove_content').expect(200);
+    expect(
+      (await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).removedAt,
+    ).not.toBeNull();
+    // Undoing it is for someone else.
+    await act(communityHost, aboutCommunity, 'restore').expect(403);
+    await act(other, aboutCommunity, 'restore').expect(200);
   });
 
   // B095, B135 --------------------------------------------------------------------
@@ -464,6 +580,34 @@ describe('Trust fixes (e2e)', () => {
     expect(storage.deleted).toContain(id);
   });
 
+  it('B135: rows that keep failing do not hold back the photos after them', async () => {
+    const owner = await person('Paged Photos');
+    // A full page (500) of old rows whose files cannot be deleted, then one more.
+    const stuck = Array.from({ length: 500 }, () => uuidv7());
+    const later = uuidv7();
+    await prisma.media.createMany({
+      data: [...stuck, later].map((id) => ({
+        id,
+        ownerId: owner.id,
+        purpose: 'avatar' as const,
+        mime: 'image/jpeg',
+        byteSize: 1000,
+        s3Key: `uploads/${id}`,
+        moderationStatus: 'rejected' as const,
+      })),
+    });
+    await prisma.$executeRaw`UPDATE media SET updated_at = now() - interval '31 days' WHERE owner_id = ${owner.id}::uuid`;
+    for (const id of stuck) storage.failing.add(id);
+    try {
+      await worker.get(Housekeeping).run();
+    } finally {
+      for (const id of stuck) storage.failing.delete(id);
+    }
+    expect(await prisma.media.count({ where: { id: later } })).toBe(0);
+    expect(await prisma.media.count({ where: { id: { in: stuck } } })).toBe(500);
+    await prisma.media.deleteMany({ where: { id: { in: stuck } } });
+  });
+
   // B109 ---------------------------------------------------------------------------
 
   it("B109: deleting an account removes other people's inbox rows that name the person", async () => {
@@ -520,6 +664,34 @@ describe('Trust fixes (e2e)', () => {
       .send({ confirm: true })
       .expect(204);
     expect(await rows()).toBe(0);
+  });
+
+  it('B109: deleting an account leaves rows about someone who used the username before', async () => {
+    const alex = await person('Alex Before');
+    const lee = await person('Lee Watching');
+    await request(server())
+      .post(`/v1/people/${lee.username}/save`)
+      .set(alex.auth)
+      .send({})
+      .expect(200);
+    await relay();
+    const aboutAlex = () =>
+      prisma.notification.count({ where: { userId: lee.id, kind: 'saved_you' } });
+    expect(await aboutAlex()).toBe(1);
+    // Alex moves on to a new username; Bo takes the old one, then leaves.
+    const old = alex.username;
+    await prisma.profile.update({
+      where: { userId: alex.id },
+      data: { username: `n${randomUUID().replace(/-/g, '').slice(0, 12)}` },
+    });
+    const bo = await person('Bo Later');
+    await prisma.profile.update({ where: { userId: bo.id }, data: { username: old } });
+    await request(server())
+      .post('/v1/me/delete-account')
+      .set(bo.auth)
+      .send({ confirm: true })
+      .expect(204);
+    expect(await aboutAlex()).toBe(1);
   });
 
   // B111 ---------------------------------------------------------------------------

@@ -2,7 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { MessageKey } from '@outpost/i18n';
 import { buildIcs } from '../common/ics.js';
 import { ENV, type Env } from '../config/env.js';
-import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
+import { EMAIL_SENDER, type Email, type EmailSender } from '../notifications/email.js';
+import type { OutboxMessages } from '../outbox/messages.js';
 import { eventEmail, formatWhen, plainEmail } from '../notifications/email-templates.js';
 import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
 import { eventHasSensitiveTag, genericEventPush } from '../notifications/push-text.js';
@@ -178,6 +179,8 @@ export class Notifier {
     extra?: {
       personName?: string;
       personUsername?: string;
+      /** The user id of the person named, for account deletion (B109). */
+      personId?: string;
       when?: '24h' | '2h';
       communitySlug?: string;
       communityName?: string;
@@ -264,8 +267,12 @@ export class Notifier {
           : []),
       ],
       withPlace: true,
-      // The username too, so account deletion can find this row (B109).
-      extra: { personName: name, personUsername: p.user.profile?.username ?? '' },
+      // The id too, so account deletion can find this row (B109).
+      extra: {
+        personName: name,
+        personUsername: p.user.profile?.username ?? '',
+        personId: p.userId,
+      },
       aboutUserId: p.userId,
     });
   }
@@ -341,44 +348,54 @@ export class Notifier {
    * hosts and guests hear it once, in plain words: the date, not the title or a
    * link, since the event is hidden from them now.
    */
-  async eventRemoved(eventId: string) {
-    const event = await this.prisma.event.findUnique({ where: { id: eventId } });
-    if (!event?.removedAt) return;
-    const dates = await this.prisma.event.findMany({
-      where: event.seriesId
-        ? { seriesId: event.seriesId, removedAt: event.removedAt }
-        : { id: eventId },
-      include: { cohosts: true },
-      orderBy: { startsAt: 'asc' },
-    });
-    const hosts = new Set([
-      event.hostUserId,
-      ...dates.flatMap((d) => d.cohosts.map((c) => c.userId)),
-    ]);
-    const guests = new Map<string, Date>();
-    for (const p of await this.prisma.participation.findMany({
-      where: {
-        eventId: { in: dates.map((d) => d.id) },
-        status: { in: ['going', 'requested', 'attended'] },
-      },
-      include: { event: { select: { startsAt: true } } },
-      orderBy: { event: { startsAt: 'asc' } },
-    })) {
-      if (!hosts.has(p.userId) && !guests.has(p.userId)) guests.set(p.userId, p.event.startsAt);
-    }
-    const tell = (userId: string, startsAt: Date, host: boolean) =>
-      this.notifyPlain({
+  async eventRemoved(notice: OutboxMessages['notifications.event_removed']) {
+    // Everything comes from the message, fixed at removal: a restore since then
+    // leaves the cancelled dates cancelled, so the people are told regardless.
+    const when = (iso: string) => formatWhen(new Date(iso), notice.timezone);
+    const base = {
+      kind: 'event_cancelled' as const,
+      payload: { eventRemoved: true },
+      link: { path: '/help/guidelines', labelKey: 'email.viewGuidelines' as const },
+    };
+    for (const userId of notice.hosts) {
+      await this.notifyPlain({
+        ...base,
         userId,
-        kind: 'event_cancelled',
-        pref: host ? 'always' : 'event_changes',
-        payload: { eventRemoved: true },
-        subjectKey: host ? 'email.eventRemoved.hostSubject' : 'email.eventRemoved.guestSubject',
-        bodyKey: host ? 'email.eventRemoved.hostBody' : 'email.eventRemoved.guestBody',
-        vars: { when: formatWhen(startsAt, event.timezone) },
-        link: { path: '/help/guidelines', labelKey: 'email.viewGuidelines' },
+        pref: 'always',
+        subjectKey: 'email.eventRemoved.hostSubject',
+        bodyKey: 'email.eventRemoved.hostBody',
+        vars: { when: when(notice.startsAt) },
       });
-    for (const userId of hosts) await tell(userId, event.startsAt, true);
-    for (const [userId, startsAt] of guests) await tell(userId, startsAt, false);
+    }
+    for (const g of notice.guests) {
+      const upcoming = g.upcoming.length > 0;
+      await this.notifyPlain({
+        ...base,
+        userId: g.userId,
+        pref: 'event_changes',
+        subjectKey: 'email.eventRemoved.guestSubject',
+        bodyKey: upcoming ? 'email.eventRemoved.guestBody' : 'email.eventRemoved.guestPastBody',
+        vars: upcoming
+          ? { dates: g.upcoming.map((d) => when(d.startsAt)).join('; ') }
+          : { when: when(g.lastPast ?? notice.startsAt) },
+        // A cancel for each calendar entry, matched by its UID, naming neither the
+        // event nor the place.
+        attachments: g.upcoming
+          .filter((d) => d.calendar)
+          .map((d) => ({
+            filename: 'cancelled.ics',
+            contentType: 'text/calendar; method=CANCEL',
+            content: buildIcs({
+              uid: `${d.eventId}@outpost`,
+              title: t('email.eventRemoved.calendarSummary'),
+              startsAt: new Date(d.startsAt),
+              endsAt: new Date(d.endsAt),
+              sequence: Math.floor(Date.now() / 1000),
+              cancelled: true,
+            }),
+          })),
+      });
+    }
   }
 
   async eventChanged(eventId: string) {
@@ -427,6 +444,7 @@ export class Notifier {
     payload: {
       personName?: string;
       personUsername?: string;
+      personId?: string;
       communitySlug?: string;
       communityName?: string;
       eventSlug?: string;
@@ -438,6 +456,7 @@ export class Notifier {
     vars: Record<string, string>;
     link: { path: string; labelKey: MessageKey };
     email?: boolean;
+    attachments?: Email['attachments'];
     /** The person this is about, if any: nothing is sent across a block. */
     aboutUserId?: string;
   }) {
@@ -460,6 +479,7 @@ export class Notifier {
           paragraphs: [t(opts.bodyKey, opts.vars)],
           link: { label: t(opts.link.labelKey), url: this.url(opts.link.path) },
           settingsUrl: this.url('/you/settings'),
+          attachments: opts.attachments,
         }),
       );
     });
@@ -493,7 +513,7 @@ export class Notifier {
       userId: savedId,
       kind: friends ? 'new_friend' : 'saved_you',
       pref: 'social',
-      payload: { personName: saver.name, personUsername: saver.username },
+      payload: { personName: saver.name, personUsername: saver.username, personId: saverId },
       subjectKey: friends ? 'email.newFriend.subject' : 'email.savedYou.subject',
       bodyKey: friends ? 'email.newFriend.body' : 'email.savedYou.body',
       vars: { name: saver.name },
@@ -510,6 +530,7 @@ export class Notifier {
       await this.notifications.create(this.prisma, saverId, 'new_friend', {
         personName: saved.name,
         personUsername: saved.username,
+        personId: savedId,
       });
     }
   }
@@ -531,7 +552,11 @@ export class Notifier {
       subjectKey: 'email.invited.subject',
       bodyKeys: [{ key: 'email.invited.body', vars: { name: from.name } }],
       withPlace: event.locationReveal === 'public',
-      extra: { personName: from.name, personUsername: from.username },
+      extra: {
+        personName: from.name,
+        personUsername: from.username,
+        personId: invite.fromUserId,
+      },
       aboutUserId: invite.fromUserId,
     });
   }
@@ -585,6 +610,7 @@ export class Notifier {
         payload: {
           personName: who.name,
           personUsername: who.username,
+          personId: userId,
           communitySlug: community.slug,
           communityName: community.name,
         },

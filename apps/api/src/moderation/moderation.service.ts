@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type {
   ModerationActionKind,
+  ParticipationStatus,
   Prisma,
   ReportReason,
   ReportTarget,
@@ -15,6 +16,7 @@ import type {
 } from '../generated/prisma/client.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import type { OutboxMessages } from '../outbox/messages.js';
 import { PaidEvents } from '../payments/paid-events.js';
 import { lockEvents } from '../events/event-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
@@ -33,6 +35,21 @@ export function priorityFor(reason: ReportReason): number {
 
 /** Daily cap per reporter, so the queue can't be flooded by one account. */
 const REPORTS_PER_DAY = 20;
+
+/** On a date still to come: in, paying, waiting or asking. Their place ends with it. */
+const HOLDS_A_PLACE: ParticipationStatus[] = [
+  'requested',
+  'approved',
+  'waitlisted',
+  'committed',
+  'hold_pending',
+  'held',
+  'hold_failed',
+  'captured',
+  'going',
+];
+/** On a date already over: they were there, or were meant to be. */
+const WENT: ParticipationStatus[] = ['going', 'attended', 'captured'];
 
 @Injectable()
 export class ModerationService {
@@ -266,15 +283,22 @@ export class ModerationService {
     const report = await this.prisma.report.findUnique({ where: { id: reportId } });
     if (!report) throw new NotFoundException({ code: 'report_not_found' });
     const { targetType, targetId } = report;
-    // Nobody rules on a report about themselves or content they run, as owner,
-    // co-host or community host: another moderator does (B083).
+    // Nobody rules on a report about themselves or their own content: another
+    // moderator does (B083). Someone who runs the content without being its
+    // author (a co-host, a community owner or host) may take it down, warn or
+    // suspend, so abuse in their community can still go when nobody else is on
+    // staff, but may not dismiss or restore it (ADR 0056).
+    if ((await this.ownerOf(targetType, targetId)) === actor.id) {
+      throw new ForbiddenException({ code: 'cannot_act_on_own_report' });
+    }
     if (
-      (await this.ownerOf(targetType, targetId)) === actor.id ||
+      (input.action === 'dismiss' || input.action === 'restore') &&
       (await this.runs(targetType, targetId, actor.id))
     ) {
       throw new ForbiddenException({ code: 'cannot_act_on_own_report' });
     }
     await this.prisma.$transaction(async (tx) => {
+      let alsoTaken: string[] = [];
       switch (input.action) {
         case 'dismiss':
           break;
@@ -290,7 +314,7 @@ export class ModerationService {
           break;
         }
         case 'remove_content':
-          await this.removeContent(tx, targetType, targetId, input.reason);
+          alsoTaken = await this.removeContent(tx, targetType, targetId, input.reason);
           break;
         case 'suspend': {
           const owner = await this.ownerOf(targetType, targetId);
@@ -305,9 +329,14 @@ export class ModerationService {
           break;
       }
       await this.record(tx, actor, { reportId, targetType, targetId, ...input });
-      // Every open report on the same target is resolved together.
+      // Every open report on the same target is resolved together, and on the
+      // other dates of a series a removal took down with it.
       await tx.report.updateMany({
-        where: { targetType, targetId, status: { in: ['open', 'in_review'] } },
+        where: {
+          targetType,
+          targetId: { in: [targetId, ...alsoTaken] },
+          status: { in: ['open', 'in_review'] },
+        },
         data: {
           status: input.action === 'dismiss' ? 'dismissed' : 'actioned',
           resolvedAt: new Date(),
@@ -379,13 +408,26 @@ export class ModerationService {
 
     const removedAt = new Date();
     const ids = [...locked.keys()];
+    const dates = await tx.event.findMany({
+      where: { id: { in: ids } },
+      include: { cohosts: { select: { userId: true } } },
+    });
+    // A date removed before (another report on the same series) keeps its mark
+    // and its people are not told again.
+    const fresh = dates.filter((d) => !d.removedAt);
+    const cancelling = new Set(
+      fresh
+        .filter((d) => ['open', 'confirmed', 'draft'].includes(locked.get(d.id)!))
+        .map((d) => d.id),
+    );
+    const notice = await this.removalNotice(tx, id, fresh, cancelling);
     const covers = new Set<string>();
-    for (const eventId of ids) {
-      const e = await tx.event.findUniqueOrThrow({ where: { id: eventId } });
+    for (const e of fresh) {
+      const eventId = e.id;
       if (e.coverMediaId) covers.add(e.coverMediaId);
       // The chat link goes whatever the status, past events included (ADR 0047).
       const removed = { removedAt, chatLink: null, chatLinkSetByUserId: null };
-      if (!['open', 'confirmed', 'draft'].includes(locked.get(eventId)!)) {
+      if (!cancelling.has(eventId)) {
         await tx.event.update({ where: { id: eventId }, data: removed });
         continue;
       }
@@ -404,20 +446,88 @@ export class ModerationService {
       await tx.eventPrivatePlace.deleteMany({ where: { eventId } });
       await this.jobs.cancelEventJobs(tx, eventId);
     }
-    // One notice for the whole removal, to the hosts and guests of every date,
-    // in place of a cancellation notice per date that would repeat its title.
-    await this.outbox.add(
-      tx,
-      'notifications.event_removed',
-      { type: 'event', id },
-      { eventId: id },
-    );
+    // One notice for the whole removal, to the hosts and guests of the dates it
+    // took down, in place of a cancellation notice per date that would repeat its
+    // title. What it says is fixed now: a restore before the worker runs leaves
+    // the dates cancelled, so the people must still hear it.
+    if (notice) {
+      await this.outbox.add(tx, 'notifications.event_removed', { type: 'event', id }, notice);
+    }
     for (const cover of covers) await this.purgeCover(tx, cover, { eventIds: ids });
+    return ids;
   }
 
-  private async removeContent(tx: Tx, type: ReportTarget, id: string, reason: string) {
+  /**
+   * Who hears about a removal and what about, read before any hold is released
+   * or any place given up (B034): the hosts and co-hosts, and everyone holding,
+   * waiting for or asking for a spot on a date being cancelled, plus who went to
+   * a date already over. Hosts are not told as guests.
+   */
+  private async removalNotice(
+    tx: Tx,
+    reportedId: string,
+    fresh: {
+      id: string;
+      hostUserId: string;
+      startsAt: Date;
+      endsAt: Date;
+      timezone: string;
+      cohosts: { userId: string }[];
+    }[],
+    cancelling: Set<string>,
+  ): Promise<OutboxMessages['notifications.event_removed'] | null> {
+    if (!fresh.length) return null;
+    const reported = fresh.find((d) => d.id === reportedId) ?? fresh[0]!;
+    const hosts = new Set(fresh.flatMap((d) => [d.hostUserId, ...d.cohosts.map((c) => c.userId)]));
+    const byId = new Map(fresh.map((d) => [d.id, d]));
+    const parts = await tx.participation.findMany({
+      where: { eventId: { in: [...byId.keys()] }, userId: { notIn: [...hosts] } },
+      select: { userId: true, eventId: true, status: true },
+    });
+    const guests = new Map<
+      string,
+      OutboxMessages['notifications.event_removed']['guests'][number]
+    >();
+    for (const p of parts) {
+      const d = byId.get(p.eventId)!;
+      const upcoming = cancelling.has(d.id) && HOLDS_A_PLACE.includes(p.status);
+      const went = !cancelling.has(d.id) && WENT.includes(p.status);
+      if (!upcoming && !went) continue;
+      const g = guests.get(p.userId) ?? { userId: p.userId, upcoming: [], lastPast: null };
+      if (upcoming) {
+        g.upcoming.push({
+          eventId: d.id,
+          startsAt: d.startsAt.toISOString(),
+          endsAt: d.endsAt.toISOString(),
+          // Only "going" got a calendar file ("You're in"), as with a host's cancel.
+          calendar: p.status === 'going',
+        });
+      } else if (!g.lastPast || d.startsAt.toISOString() > g.lastPast) {
+        g.lastPast = d.startsAt.toISOString();
+      }
+      guests.set(p.userId, g);
+    }
+    for (const g of guests.values())
+      g.upcoming.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    return {
+      eventId: reportedId,
+      timezone: reported.timezone,
+      startsAt: reported.startsAt.toISOString(),
+      hosts: [...hosts],
+      guests: [...guests.values()],
+    };
+  }
+
+  /** Returns the other targets the removal took down with it (the dates of a series). */
+  private async removeContent(
+    tx: Tx,
+    type: ReportTarget,
+    id: string,
+    reason: string,
+  ): Promise<string[]> {
+    void reason;
     if (type === 'event') {
-      await this.removeEvent(tx, id);
+      return (await this.removeEvent(tx, id)) ?? [];
     } else if (type === 'community') {
       const c = await tx.community.update({ where: { id }, data: { status: 'suspended' } });
       await this.purgeCover(tx, c.coverMediaId, {});
@@ -426,7 +536,7 @@ export class ModerationService {
     } else {
       throw new BadRequestException({ code: 'use_suspend_for_people' });
     }
-    void reason;
+    return [];
   }
 
   /**
