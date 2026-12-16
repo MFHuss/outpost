@@ -48,3 +48,4 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0046](0046-base-images-pinned-by-digest.md) | Base images pinned by digest, upgraded and trimmed at build | Accepted |
 | [0047](0047-links-first-messaging-integrations.md) | Messaging platforms are integrated by links, not by bots | Accepted (refines 0013) |
 | [0048](0048-transfer-outcome-unknown-and-sweeper.md) | Transfers whose outcome is unknown, reversals capped at the open debt, and a sweeper | Proposed (refines 0033) |
+| [0053](0053-web-browser-tests-playwright.md) | Web browser tests with Playwright against the real stack | Proposed |

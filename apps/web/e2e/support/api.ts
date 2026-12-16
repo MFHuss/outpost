@@ -222,3 +222,19 @@ export const runJobs = (kind: string, match: string) =>
   control<{ ran: string[] }>('run-jobs', { kind, match });
 
 export const drain = () => control('drain');
+
+/** A community made through the API. Returns its slug. */
+export async function community(host: Person, name: string, tag = 'running') {
+  const c = await api<{ slug: string; id: string }>('/v1/communities', {
+    token: host.token,
+    method: 'POST',
+    body: {
+      name,
+      description: 'Easy 5k loops along the Bow, every Saturday morning.',
+      tagIds: await tagIds([tag]),
+      joinPolicy: 'open',
+      memberListVisibility: 'public',
+    },
+  });
+  return c;
+}

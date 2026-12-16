@@ -36,12 +36,15 @@ export async function checkA11y(page: Page, label: string) {
   const blocking = results.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .filter((v) => !AXE_ALLOWLIST.some((a) => a.rule === v.id && a.pages.includes(label)));
-  expect(
-    blocking.map(
-      (v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
-    ),
-    `axe on ${label}`,
-  ).toEqual([]);
+  // Soft, so one run lists every page's violations.
+  expect
+    .soft(
+      blocking.map(
+        (v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      ),
+      `axe on ${label}`,
+    )
+    .toEqual([]);
 }
 
 interface Fixtures {
