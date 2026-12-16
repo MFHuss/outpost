@@ -241,6 +241,8 @@ Details in [ADR 0049](adr/0049-venue-booking-requests.md) (Proposed). `VENUE_REQ
 - [ ] Rename emails are capped at 3 a day per date and per series (as before) and now 5 a day per host and vendor, that is one contact address (2026-12-16 follow-up, a default). A capped rename waits for the window to free and then sends the latest name.
 - [ ] `containsLink` is strict on purpose, so a note such as "snacks.Me" (a missing space after a full stop) is refused as a link. If the message a host sees does not make that cause clear, its wording could say so (2026-12-16, not changed yet).
 - [ ] `linkFlag` ("stop emails" and "not us") hashes the contact address of every vendor to find the ones sharing it, which gets slower as vendors grow. A stored hash column on `vendors` would fix it; that needs a migration, so it waits (2026-12-16).
+- [ ] The receipt after a no stays (it carries the footer links), and the answer page now says a no is followed by one email (2026-12-16 follow-up, a default; the other way was to stop sending it).
+- [ ] The venue's own page says how a request ended (`ended` on the link view): its no, its flag, its withdrawal, no answer in time, or "called off" for everything on Outpost's side, which never says whether the host, their account or staff ended it. A decline made by "Something wrong?" is stored with `endedReason = venue_flagged`; the host's API view and data export show it as a plain no with no reason, as before (2026-12-16, a default).
 
 ## From the visitor address behind the web server (B091, 2026-12-16)
 Details in [ADR 0058](adr/0058-visitor-address-behind-the-web-server.md) (Proposed). Nothing changes until `VISITOR_ADDRESS_SECRET` is set on both sides.

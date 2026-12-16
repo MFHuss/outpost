@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { CurrentUser } from '../auth/decorators.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import type { User } from '../generated/prisma/client.js';
+import { VENUE_HOST_NOTICES, type VenueHostNotice } from '../outbox/messages.js';
 import { NotificationsService, type NotificationKind } from './notifications.service.js';
 
 const KINDS = [
@@ -52,6 +53,11 @@ class NotificationPayloadDto {
   @ApiPropertyOptional({ format: 'date-time' }) startsAt?: string;
   @ApiPropertyOptional() personName?: string;
   @ApiPropertyOptional({ enum: ['24h', '2h'] }) when?: '24h' | '2h';
+  /** venue_booking only: the venue's name as staff saved it. Plain text. */
+  @ApiPropertyOptional({ description: 'venue_booking only. Plain text.' }) venueName?: string;
+  /** venue_booking only: what happened to the request. */
+  @ApiPropertyOptional({ enum: VENUE_HOST_NOTICES, description: 'venue_booking only.' })
+  venueNotice?: VenueHostNotice;
   /** The event was removed by Outpost (ADR 0056); the row has no title or link. */
   @ApiPropertyOptional() eventRemoved?: boolean;
   /**

@@ -2,6 +2,7 @@
 
 import { useActionState, useId, useState } from 'react';
 import { sameAddress } from '@/lib/vendor-contact';
+import { isolate } from '@/lib/venue-link';
 import { FieldError, Input, Label, Text, TextArea, TextField } from 'react-aria-components';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
@@ -42,9 +43,9 @@ function Places({
           {places.map((p) => (
             <li key={p.id} className="flex items-center justify-between gap-2">
               <input type="hidden" name="venueId" value={p.id} />
-              <span className="text-text">{p.name}</span>
+              <span className="text-text">{isolate(p.name)}</span>
               <Button tone="quiet" onPress={() => setPlaces(places.filter((x) => x.id !== p.id))}>
-                {t('adminVenues.removePlace', { name: p.name })}
+                {t('adminVenues.removePlace', { name: isolate(p.name) })}
               </Button>
             </li>
           ))}

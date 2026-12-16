@@ -9,6 +9,7 @@ vi.mock('@/lib/public-api', () => ({
 }));
 
 const { default: Page, metadata } = await import('./page');
+const { shortDateTime } = await import('@/lib/format');
 
 const TOKEN = 'k'.repeat(43);
 const request = {
@@ -23,6 +24,7 @@ const request = {
   hostNote: 'We can bring our own games. www.example.com',
   hostEmail: null as string | null,
   paid: false,
+  goNoGoAt: null as string | null,
   respondBy: '2027-01-16T02:00:00.000Z',
 };
 const view = (over: Record<string, unknown> = {}) => ({
@@ -74,6 +76,29 @@ describe('venue answer page', () => {
     // The host's note is text, never a link.
     expect(page).not.toContain('href="www.example.com"');
     expect(page).not.toContain('<a ');
+  });
+
+  it('says when a paid event decides only where the API gives that time', async () => {
+    const goNoGoAt = '2027-01-15T19:00:00.000Z';
+    reply(view({ request: { ...request, paid: true, goNoGoAt } }));
+    const when = shortDateTime(goNoGoAt, 'America/Edmonton');
+    expect(await html()).toContain(t('venueAnswer.paidBy', { when }));
+    reply(view({ request: { ...request, paid: true, goNoGoAt: null } }));
+    const page = await html();
+    expect(page).toContain(t('venueAnswer.paid'));
+    expect(page).not.toContain(when);
+  });
+
+  it('tells the venue a no is followed by one email, as the API sends a receipt', async () => {
+    reply(view());
+    const page = await html();
+    const after = t('venueAnswer.afterAnswer', { host: 'Priya' });
+    const noPart = after.slice(after.indexOf('If you say no'));
+    expect(noPart).toMatch(/email/);
+    // Never that a no is the end: the host may ask the same venue once more
+    // (LIMITS.perEventAndVendor in the API).
+    expect(noPart).not.toMatch(/nothing (else|more)|that's it|won't hear/i);
+    expect(page).toContain(noPart.replace('Priya', '⁨Priya⁩'));
   });
 
   it('shows the host address only when the host shared it', async () => {

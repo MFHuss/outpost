@@ -3,6 +3,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
+import { visitorHeaders } from '@/lib/api';
 import { env } from '@/lib/env';
 import { cookieNames, idTokenCookie, nextPathCookie, safeNextPath } from '@/lib/session';
 
@@ -21,9 +22,14 @@ export async function localSignIn(
   const email = z.email().safeParse(formData.get('email'));
   if (!email.success) return { error: 'errors.email.invalid' };
 
-  const res = await fetch(new URL('/local-auth/token', API_URL), {
+  const url = new URL('/local-auth/token', API_URL);
+  const res = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    // Development only, but signed like every other server-side call (ADR 0058).
+    headers: {
+      'content-type': 'application/json',
+      ...(await visitorHeaders({ method: 'POST', url: url.href })),
+    },
     body: JSON.stringify({ email: email.data }),
     cache: 'no-store',
   });

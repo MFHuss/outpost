@@ -6441,6 +6441,23 @@
               "2h"
             ]
           },
+          "venueName": {
+            "type": "string",
+            "description": "venue_booking only. Plain text."
+          },
+          "venueNotice": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "expired",
+              "not_sent",
+              "withdrawn",
+              "cannot_reask",
+              "closed_by_staff"
+            ],
+            "description": "venue_booking only."
+          },
           "eventRemoved": {
             "type": "boolean"
           },
@@ -8607,6 +8624,12 @@
           "paid": {
             "type": "boolean"
           },
+          "goNoGoAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When a paid event decides whether it goes ahead. Null when there is no such time."
+          },
           "respondBy": {
             "type": "string",
             "format": "date-time"
@@ -8624,6 +8647,7 @@
           "hostNote",
           "hostEmail",
           "paid",
+          "goNoGoAt",
           "respondBy"
         ]
       },
@@ -8663,6 +8687,19 @@
           },
           "canWithdraw": {
             "type": "boolean"
+          },
+          "ended": {
+            "type": "string",
+            "enum": [
+              "said_no",
+              "flagged",
+              "emails_stopped",
+              "withdrew",
+              "no_answer",
+              "called_off"
+            ],
+            "nullable": true,
+            "description": "How the request ended, as the venue may know it. said_no: the venue said no. flagged: the venue said this request is not OK, or that it is not this venue. emails_stopped: the address asked for no more email, which closed the request. withdrew: the venue said it can't host after all. no_answer: the time to answer passed. called_off: it ended on Outpost's side (never says how). Null while it is still going, or for an older link."
           }
         },
         "required": [
@@ -8670,7 +8707,8 @@
           "venueName",
           "request",
           "answeredAt",
-          "canWithdraw"
+          "canWithdraw",
+          "ended"
         ]
       },
       "VenueLinkAnswerDto": {

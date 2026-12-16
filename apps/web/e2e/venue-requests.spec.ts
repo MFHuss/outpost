@@ -12,9 +12,12 @@ import {
   makeCohost,
   testVenue,
   venueLink,
+  venueRequests,
 } from './support/venues';
 
 const manage = (slug: string) => `/e/${slug}/manage`;
+/** The page's `isolate()`: a name from others, as it appears inside one of our sentences. */
+const isolated = (s: string) => `⁨${s}⁩`;
 const venueSection = (page: Page) => page.getByRole('region', { name: t('venueBooking.title') });
 
 /** The venue's browser: nobody signed in, like someone opening our email at work. */
@@ -92,7 +95,8 @@ test.describe('venue requests', () => {
 
     // The venue's old link now says it is over, with nothing to press.
     await v.goto(url);
-    await expect(v.getByRole('heading', { level: 1 })).toHaveText(t('venueAnswer.closed'));
+    // It says the request was called off, never by whom.
+    await expect(v.getByRole('heading', { level: 1 })).toHaveText(t('venueAnswer.calledOff'));
     await expect(v.getByRole('button', { name: t('venueAnswer.yes') })).toHaveCount(0);
     await venuePage.ctx.close();
   });
@@ -118,9 +122,8 @@ test.describe('venue requests', () => {
       .fill('Try us for a weeknight in January.');
     await v.getByRole('button', { name: t('venueAnswer.no') }).click();
     await expect(v.getByRole('status')).toHaveText(t('venueAnswer.answered'));
-    await expect(v.getByRole('heading', { level: 1 })).toHaveText(
-      /^This request was turned down on /,
-    );
+    // Its own no, not a line it would share with a flag.
+    await expect(v.getByRole('heading', { level: 1 })).toHaveText(/^You said no on /);
     await ctx.close();
 
     await page.goto(manage(ev.slug));
@@ -203,6 +206,21 @@ test.describe('venue requests', () => {
     await expect(section.getByRole('button', { name: t('venueBooking.withdraw') })).toHaveCount(0);
     await expect(section.getByRole('button', { name: t('venueBooking.ask') })).toHaveCount(0);
 
+    // With the setting off the API says venue_requests_off, not only_host_asks_venue,
+    // to everyone. A page that told co-hosts apart by that reason showed them the
+    // host's controls; only the viewer's own role may decide it. The stack gives
+    // that answer for this event only, so tests running alongside keep the setting.
+    await venueRequests(ev.id, false);
+    try {
+      await c.reload();
+      const off = venueSection(c);
+      await expect(off.getByText(t('venueBooking.onlyHost'))).toBeVisible();
+      await expect(off.getByRole('button', { name: t('venueBooking.withdraw') })).toHaveCount(0);
+      await expect(off.getByRole('button', { name: t('venueBooking.ask') })).toHaveCount(0);
+    } finally {
+      await venueRequests(ev.id, true);
+    }
+
     const stranger = await person('Lee');
     const s = await pageFor(stranger);
     await s.goto(manage(ev.slug));
@@ -237,7 +255,10 @@ test.describe('venue requests', () => {
     await page.getByRole('option', { name: venue.place }).click();
     await form.getByRole('button', { name: t('adminVenues.addPlace') }).click();
     await expect(
-      form.getByRole('button', { name: t('adminVenues.removePlace', { name: venue.place }) }),
+      // Names from others sit in a first-strong isolate inside our sentences.
+      form.getByRole('button', {
+        name: t('adminVenues.removePlace', { name: isolated(venue.place) }),
+      }),
     ).toBeVisible();
     // The picker starts empty again for the next place.
     await expect(picker).toHaveValue('');
@@ -263,7 +284,7 @@ test.describe('venue requests', () => {
     await expect(
       item.getByText(new RegExp(`^${t('adminVenues.statusValue.active')} · hall-`)),
     ).toBeVisible();
-    await item.getByText(t('adminVenues.edit', { name })).click();
+    await item.getByText(t('adminVenues.edit', { name: isolated(name) })).click();
     await item.getByRole('combobox', { name: t('adminVenues.status') }).selectOption('suspended');
     await item.getByRole('checkbox', { name: t('adminVenues.suspendConfirm') }).check();
     await item.getByRole('button', { name: t('adminVenues.save') }).click();

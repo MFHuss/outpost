@@ -85,4 +85,29 @@ describe('NotificationsPage', () => {
     expect(page).toContain('About the venue for Board games and chili');
     expect(page).toContain('href="/e/board-games-k3m9qa/manage"');
   });
+
+  it('names the venue and what happened when the row carries them', async () => {
+    answer(
+      {
+        items: [
+          {
+            id: 'v2',
+            kind: 'venue_booking',
+            read: false,
+            createdAt: '2027-01-14T02:00:00.000Z',
+            payload: {
+              eventSlug: 'board-games-k3m9qa',
+              eventTitle: 'Board games and chili',
+              venueName: "Vern's Hall",
+              venueNotice: 'no',
+            },
+          },
+        ],
+      },
+      1,
+    );
+    const page = (await html()).replace(/&#x27;/g, "'");
+    expect(page).toContain("⁨Vern's Hall⁩");
+    expect(page).not.toContain('About the venue for');
+  });
 });
