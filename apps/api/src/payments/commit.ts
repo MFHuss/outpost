@@ -294,6 +294,18 @@ export class PaidCommit {
   }
 
   /**
+   * The person was suspended: their spots on paid events that haven't started go,
+   * exactly as if they had deleted their account (`leaveOnAccountDeletion`).
+   * Otherwise they would count towards the minimum and be charged for something
+   * they cannot open. The caller has locked the events and set the status, so a
+   * freed spot is not offered back to them.
+   */
+  async leaveOnSuspension(tx: Tx, participationId: string) {
+    this.logger.info({ participationId }, 'paid_spot_account_suspended');
+    await this.leaveOnAccountDeletion(tx, participationId);
+  }
+
+  /**
    * The person deleted their account (screen 9.8) while going to, or waiting
    * for, a paid event that hasn't started. This cannot be refused, so unlike
    * leaving it works at any point. Takes the event's row lock itself.
