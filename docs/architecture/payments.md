@@ -1,6 +1,6 @@
 # Payments design
 
-*Last updated 2026-12-16. Status: **built and tested against the fake provider; not yet run against Stripe**, whose account does not exist yet. The Stripe facts below are **UNVERIFIED** unless a line says otherwise; check them in test mode.*
+*Last updated 2026-12-16. Status: **built and tested against the in-memory fake provider and stripe-mock; never run against live Stripe**, whose account does not exist yet. Nothing is deployed. The code is in `apps/api/src/payments`; the end-to-end tests are `apps/api/test/payments-*.e2e-spec.ts`. Stripe facts not marked as checked are **UNVERIFIED**; check them in test mode.*
 
 ## The promise
 
@@ -48,7 +48,7 @@ sequenceDiagram
 - **Holds are placed at most 3 days before capture.** Verified 2026-09-29 against [Stripe's docs](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method): the shortest window is Visa merchant-initiated at 4 days 18 hours; all others are 7 days. Store Stripe's `capture_before` value; never compute expiry locally.
 - **The minimum is checked against successful holds,** not commits. A person whose card failed does not count.
 - **Go/no-go cannot be moved once the hold window opens,** in either direction. Moving it later could push capture past a hold's expiry.
-- **A capture that fails after the event is confirmed** does not undo the confirmation. That person's spot is released and offered to the waitlist, and the host sees the shortfall. (Proposed 2026-09-29; confirm before M3.)
+- **A capture that fails after the event is confirmed** does not undo the confirmation. That person's spot is released and offered to the waitlist, and the host sees the shortfall. Built this way (`PaymentEngine.captureFailed` in `engine.ts`); still recorded as an assumption, not a decision.
 - **Short-notice events** (go/no-go less than 3 days away) place the hold at commit time, while the customer is present. That also handles 3-D Secure. A decline then gives the spot back straight away (the person gets a 402 and can try another card), unlike an off-session failure, which keeps the spot for 24 hours with a "fix your card" notice. The payment row's idempotency key says which it was: `hold_now:<id>` for a hold placed on-session, `charge:<id>` for a charge (always on-session), `hold:<id>` for one placed by the hold window. A failure on an on-session row (from the request's own answer, the webhook recorded before it, a 3-D Secure step that fails later, or a refresh) moves the spot to "fix your card" with no notice and a short deadline: 5 minutes, never past go/no-go, or the deadline already set when the row is a new card for a failed hold. So the spot always comes free, even if the request dies, and the waitlist gets its offer; a request still running sees it and gives the spot back at once with its 402. During those minutes the app shows the "fix your card" state, which is true: the person can try another card (decided 2026-12-12 after the second review of #51; no new column). That window is only offered while it can be used (follow-up to #51, 2026-12-12). On a confirmed event go/no-go has passed, so the 5 minutes count from the failure, never past the start, and a new card there is a new charge; capping the deadline at go/no-go, as before, wrote a time already past, so the app showed "Update it by" that time and `fixCard` answered `fix_window_closed`. When less than 2 minutes would be left (go/no-go or the start is due, or go/no-go has passed and its job has not run), no window is offered: recording the failure gives the spot back in the same transaction and the waitlist gets its offer (an off-session failure then sends the "spot released" notice). So no job can release the spot between the failure being recorded and a running request's answer, and the request answers 402 whoever gave the spot back. Releasing at once on every confirmed event was considered and not taken: a charge first answered as declined that the provider then reports as succeeded would lose the spot it paid for and be refunded (`payments-order.e2e-spec.ts`).
 - **A 3-D Secure step that is never finished** (added 2026-12-12, follow-up to #51). Nothing reports it: the provider sends no event for a step the person closed. So when an on-session payment asks for 3-D Secure, a `pay_action_timeout` job is booked 15 minutes ahead (`ACTION_TIMEOUT_MS`), never past the event's start. If the payment still waits then, the provider is asked first and the intent is cancelled there (outside any transaction). Recording the cancel gives the spot back and offers it to the waitlist, with the "spot released" notice, since the person has left the page; a new card for a failed hold goes back to "fix your card" until its deadline instead. If the provider says the payment went through meanwhile (or refuses the cancel because it did), that is recorded and the person keeps the spot; one still processing is left to its own event and looked at again later. A success reported after the spot went back is recorded and refunded in full (reason `no_spot`), like any capture with no spot behind it. Without this, a late joiner or a waitlist offer on a confirmed event stayed `hold_pending` until the event completed and the next person waiting was never offered the spot. Stripe allows cancelling an intent in `requires_action` (UNVERIFIED).
 - **An on-session payment with no answer is placed again** (added 2026-12-16). The request itself places these holds and charges, so when the call fails without an answer (a timeout, a 5xx, the API stopped) no queue message retries it. A `pay_place_retry` job is booked in the same transaction as the payment row: every 2 minutes it makes the same call under the same key, and books the next try before it calls. After 15 minutes, or once the event has started, it stops placing and asks the provider what became of the calls it made (`PaymentEngine.giveUp`, by customer and our payment id):
@@ -122,7 +122,7 @@ Canada's Competition Act (amended 2024) prohibits **drip pricing**. The price sh
 
 ## Internal ledger
 
-A double-entry `ledger_entries` table, append-only:
+Double entry, append-only ([ADR 0031](../adr/0031-payments-ledger.md)): each `ledger_transactions` row has `ledger_entries` that sum to zero, and the database refuses an unbalanced transaction and any update or delete. The accounts are in `ACCOUNTS` in `apps/api/src/payments/ledger.ts`:
 
 | Account (`ledger.ts`) | |
 |---|---|
@@ -133,7 +133,7 @@ A double-entry `ledger_entries` table, append-only:
 | `dispute_losses` | lost disputes (not posted yet) |
 | `outside_provider` | money Outpost paid from outside Stripe's balance, for a refund settled by hand |
 
-Every capture, refund, transfer and dispute writes balanced entries. A nightly **reconciliation job** compares the ledger with Stripe balance transactions and alerts on any difference.
+Every capture, fee, refund, transfer and transfer recovery writes balanced entries. A nightly **reconciliation job** compares the ledger with Stripe's balance history and logs `payments_reconciliation_mismatch` at error level on any difference ([ADR 0032](../adr/0032-nightly-payments-reconciliation.md)).
 
 ## State machines
 
@@ -174,6 +174,8 @@ A `pending` refund the app gave up on after an outage is settled the same way on
 - **The host's side does not change.** The host is owed their price for each payment that was not refunded, and early and final payouts read the ledger, so they need no special handling. Usually that is once per spot. It is not after a late leave with no refund (refund policy `none`, or the refill wait ended) followed by a rejoin: the host keeps the first price and is owed the rejoin's price too, as when anyone else takes the spot that person gave up (corrected 2026-12-12 after the review of #49).
 
 ## Webhooks handled (Stripe)
+
+As registered in `apps/api/src/payments/payment-webhooks.ts` (as of 2026-12-16):
 
 - `setup_intent.succeeded`
 - `payment_intent.amount_capturable_updated`
