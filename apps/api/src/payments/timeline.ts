@@ -27,7 +27,11 @@ export function holdWindowOpen(goNoGo: Date, now = new Date()): boolean {
   return now.getTime() >= holdWindowOpensAt(goNoGo).getTime();
 }
 
-/** Until when a person whose hold failed can fix their card: 24 hours, but never past go/no-go. */
+/**
+ * Until when a person whose hold failed can fix their card: 24 hours, but never
+ * past go/no-go. After go/no-go this is already in the past; the engine then
+ * releases the spot instead of offering a window (`PaymentEngine.holdFailed`).
+ */
 export function holdFixDeadline(goNoGo: Date, now = new Date(), maxMs = HOLD_FIX_MS): Date {
   return new Date(Math.min(now.getTime() + maxMs, goNoGo.getTime()));
 }

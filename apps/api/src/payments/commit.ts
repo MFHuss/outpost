@@ -177,23 +177,30 @@ export class PaidCommit {
     if (payment.status === 'failed') {
       // Checked again under the lock: a `failed` row can still become `captured`
       // (the provider's webhook reports the charge went through after all), and
-      // then the person keeps the spot they paid for. A failure webhook recorded
-      // first moves an on-session row to `hold_failed` with a short deadline and
-      // no notice (review of #51); this is the same decline, and the person is
-      // here, so the spot goes back now (review of #49).
-      const released = await this.prisma.$transaction(async (tx) => {
+      // then the person keeps the spot they paid for. Otherwise this is a
+      // decline, and the answer is 402 whoever gave the spot back:
+      // - still in "fix your card" (recording the failure, here or from a
+      //   webhook recorded first, left a short deadline, review of #51): the
+      //   person is here, so the spot goes back now (review of #49);
+      // - already released: recording the failure did it (the deadline would
+      //   have been too close to offer), in the same transaction, so no job
+      //   ran in between and no other notice was sent.
+      const declined = await this.prisma.$transaction(async (tx) => {
         const p = await this.engine.lockPayment(tx, payment.id);
-        const declined =
-          p.status === 'failed' &&
-          p.current &&
-          p.participation.status === 'going' &&
-          ['hold_pending', 'hold_failed'].includes(p.participation.paymentState ?? '');
-        if (!declined) return false;
+        if (p.status !== 'failed' || !p.current) return false;
+        const part = p.participation;
+        if (part.status === 'cancelled' && part.paymentState === 'released') return true;
+        if (
+          part.status !== 'going' ||
+          !['hold_pending', 'hold_failed'].includes(part.paymentState ?? '')
+        ) {
+          return false;
+        }
         await this.engine.release(tx, payment.participationId, { freeSpot: true });
         await this.engine.spotOpened(tx, payment.eventId);
         return true;
       });
-      if (!released) return this.outcome(payment.participationId);
+      if (!declined) return this.outcome(payment.participationId);
       throw new HttpException(
         { code: 'card_declined', reason: payment.failureCode ?? 'card_declined' },
         HttpStatus.PAYMENT_REQUIRED,
