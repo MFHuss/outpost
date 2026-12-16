@@ -1128,7 +1128,7 @@ describe('Trust fixes (e2e)', () => {
     );
     const log = await prisma.auditLogEntry.findMany({
       where: { subjectType: 'event', subjectId: e.id, action: { startsWith: 'moderation.' } },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      orderBy: [{ at: 'asc' }, { id: 'asc' }],
     });
     expect(log.map((l) => [l.action, l.metadata])).toEqual([
       ['moderation.suspend', expect.objectContaining({ suspendedUserId: host.id })],
