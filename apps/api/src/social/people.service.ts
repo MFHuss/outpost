@@ -13,7 +13,7 @@ import {
   eventHasEnded,
   summaryInclude,
 } from '../events/event-view.js';
-import type { AttendanceVisibility, User } from '../generated/prisma/client.js';
+import type { AttendanceVisibility, TagCategory, User } from '../generated/prisma/client.js';
 import { MediaUrls } from '../media/media.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -522,6 +522,26 @@ export class PeopleService {
           SET quiet_by_tag_category = quiet_by_tag_category || ${JSON.stringify(input.quietByTagCategory)}::jsonb,
               updated_at = now()
           WHERE user_id = ${viewer.id}::uuid`;
+        // Turning a category on also covers events already joined: every place
+        // still to come on an event in that category goes quiet now, as it would
+        // have on joining. Turning one off changes nothing already set (OQ-25).
+        const turnedOn = Object.entries(input.quietByTagCategory)
+          .filter(([, on]) => on)
+          .map(([category]) => category as TagCategory);
+        if (turnedOn.length) {
+          await tx.participation.updateMany({
+            where: {
+              userId: viewer.id,
+              status: { in: ['going', 'requested', 'waitlisted'] },
+              attendanceVisibility: { not: 'quiet' },
+              event: {
+                endsAt: { gt: new Date() },
+                tags: { some: { tag: { category: { in: turnedOn } } } },
+              },
+            },
+            data: { attendanceVisibility: 'quiet' },
+          });
+        }
       }
     });
     return this.privacy(viewer);
