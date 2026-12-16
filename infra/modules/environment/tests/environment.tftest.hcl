@@ -693,8 +693,8 @@ run "payment_alarms_are_wired" {
   command = plan
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.payments) == 10 && length(aws_cloudwatch_log_metric_filter.payments) == 20
-    error_message = "Expected ten payment alarms, each fed by a filter on the API and the worker log groups."
+    condition     = length(aws_cloudwatch_metric_alarm.payments) == 12 && length(aws_cloudwatch_log_metric_filter.payments) == 24
+    error_message = "Expected twelve payment alarms, each fed by a filter on the API and the worker log groups."
   }
 
   assert {
