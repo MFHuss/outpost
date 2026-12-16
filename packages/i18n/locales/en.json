@@ -703,6 +703,11 @@
     "genericTitle": "Outpost",
     "genericEventBody": "You have an update about an event."
   },
+  "buildProblem": {
+    "title": "This copy of Outpost can't start",
+    "body": "It was built without the settings it needs to sign you in safely. Install Outpost again from the App Store or Google Play.",
+    "code": "Code: {{code}}"
+  },
   "suspended": {
     "title": "Your account is suspended",
     "body": "You can't use Outpost while your account is suspended.",

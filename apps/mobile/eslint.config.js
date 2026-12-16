@@ -1,5 +1,6 @@
 // Expo's flat config (React, React Hooks, TypeScript, import rules) plus the
-// repo's shared rules for unused variables and console use.
+// repo's shared rules for unused variables and console use. App code under src may not
+// call console at all (see the block below).
 const { defineConfig, globalIgnores } = require('eslint/config');
 const expoConfig = require('eslint-config-expo/flat');
 
@@ -14,6 +15,20 @@ module.exports = defineConfig([
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
       'no-console': ['warn', { allow: ['warn', 'error'] }],
+    },
+  },
+  {
+    // Release builds send console output to the device log, so app code logs through
+    // src/lib/log.ts, which drops error objects outside __DEV__ (mobile review MOB-11).
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    ignores: ['src/**/*.test.ts', 'src/lib/log.ts'],
+    // A restricted object rather than no-console, whose shared allow-list for warn and
+    // error would carry over into this block.
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        { object: 'console', message: 'Log through logWarning or logError in src/lib/log.ts.' },
+      ],
     },
   },
 ]);
