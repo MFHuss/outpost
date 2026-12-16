@@ -18,6 +18,9 @@ const MEDIA_PAGES = 20;
  * payloads such as Cognito usernames (security review WRK-14). Each run logs how
  * many failed rows there are (`failedOutbox`), for an alarm on the log.
  * Photos still `pending` after a day are rejected (security review WRK-8).
+ * Webhook rows never processed after 90 days are counted (`staleWebhooks`)
+ * like the failed outbox rows. How long processed webhook rows are kept is
+ * still open (open-questions.md), so none are deleted yet.
  */
 @Injectable()
 export class Housekeeping {
@@ -50,6 +53,12 @@ export class Housekeeping {
     });
     if (failedOutbox) {
       this.logger.warn({ failedOutbox }, 'Outbox rows gave up and need a look');
+    }
+    const staleWebhooks = await this.prisma.webhookInbox.count({
+      where: { receivedAt: { lt: ago(90) }, processedAt: null },
+    });
+    if (staleWebhooks) {
+      this.logger.warn({ staleWebhooks }, 'Webhooks never processed in 90 days need a look');
     }
 
     // Photos the worker never finished checking (moderation kept failing):
@@ -103,6 +112,7 @@ export class Housekeeping {
         processed: processed.count,
         deliveries: deliveries.count,
         notifications: notifications.count,
+        staleWebhooks,
         removedIdentities: removedIdentities.count,
         media: media.count,
         stuckMedia: stuck.count,

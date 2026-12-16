@@ -29,6 +29,10 @@ type Email = import('../src/notifications/email.js').Email;
 /** Keeps what the worker would mail, for the tests to read. */
 const mailbox: Email[] = [];
 const mailTo = (to: string) => mailbox.filter((m) => m.to === to);
+/** Addresses whose next email fails once, as a throttled mail service would. */
+const bounceOnce = new Set<string>();
+const { Dispatcher } = await import('../src/worker/dispatcher.js');
+const { PaymentNotices } = await import('../src/payments/notices.js');
 
 const DAY = 86_400_000;
 type Auth = Record<string, string>;
@@ -165,7 +169,12 @@ describe('Trust fixes (e2e)', () => {
       .overrideProvider(MEDIA_STORAGE)
       .useValue(storage)
       .overrideProvider(EMAIL_SENDER)
-      .useValue({ send: async (m: Email) => void mailbox.push(m) })
+      .useValue({
+        send: async (m: Email) => {
+          if (bounceOnce.delete(m.to)) throw new Error('mail service throttled');
+          mailbox.push(m);
+        },
+      })
       .compile();
     await worker.init();
     prisma = app.get(PrismaService);
@@ -451,6 +460,87 @@ describe('Trust fixes (e2e)', () => {
         where: { userId: waiting.id, payload: { path: ['eventRemoved'], equals: true } },
       }),
     ).toBe(1);
+    expect(mailTo(host.email)).toHaveLength(1);
+  });
+
+  it('B034: a removal notice handled twice, one person failing the first time, tells everyone once', async () => {
+    const host = await person('Retry Host');
+    const first = await person('Retry Guest One');
+    const second = await person('Retry Guest Two');
+    const starts = new Date(Date.now() + 5 * DAY);
+    const date = (eventId: string, i: number) => ({
+      eventId,
+      startsAt: new Date(starts.getTime() + i * 7 * DAY).toISOString(),
+      endsAt: new Date(starts.getTime() + i * 7 * DAY + 7_200_000).toISOString(),
+      calendar: true,
+    });
+    const envelope = {
+      id: uuidv7(),
+      type: 'notifications.event_removed' as const,
+      aggregateType: 'event',
+      aggregateId: randomUUID(),
+      payload: {
+        eventId: randomUUID(),
+        timezone: 'America/Edmonton',
+        startsAt: starts.toISOString(),
+        hosts: [host.id],
+        guests: [
+          // Two dates for one person still make one notice.
+          {
+            userId: first.id,
+            upcoming: [date(randomUUID(), 0), date(randomUUID(), 1)],
+            lastPast: null,
+          },
+          { userId: second.id, upcoming: [date(randomUUID(), 0)], lastPast: null },
+        ],
+      },
+      createdAt: new Date().toISOString(),
+    };
+    mailbox.length = 0;
+    bounceOnce.add(first.email);
+    const dispatcher = worker.get(Dispatcher);
+    await expect(dispatcher.dispatch(envelope)).rejects.toThrow('throttled');
+    // The person after the failing one was still told on the first try.
+    expect(mailTo(second.email)).toHaveLength(1);
+    await dispatcher.dispatch(envelope);
+    for (const p of [host, first, second]) {
+      expect(mailTo(p.email)).toHaveLength(1);
+      expect(
+        await prisma.notification.count({
+          where: { userId: p.id, payload: { path: ['eventRemoved'], equals: true } },
+        }),
+      ).toBe(1);
+    }
+    expect(mailTo(first.email)[0]!.attachments).toHaveLength(2);
+  });
+
+  it('B034: payment notices about a removed event carry no title and link to plans', async () => {
+    const host = await person('Paid Removed Host');
+    const guest = await person('Paid Removed Guest');
+    const reporter = await person('Paid Removed Reporter');
+    const mod = await moderator('Paid Removed Mod');
+    const e = await event(host.auth);
+    const part = await prisma.participation.create({
+      data: { eventId: e.id, userId: guest.id, status: 'waitlisted', waitlistPosition: 1 },
+    });
+    const notices = worker.get(PaymentNotices);
+    // Sent before the removal, with no slug (it links to plans): hidden afterwards.
+    await notices.send(part.id, 'waitlist_offer_expired');
+    await act(mod, await report(reporter, 'event', e.id), 'remove_content').expect(200);
+    mailbox.length = 0;
+    // Sent after it, for the host and the guest.
+    await notices.send(part.id, 'waitlist_event_cancelled');
+    await notices.send(part.id, 'capture_failed_host');
+    for (const p of [guest, host]) {
+      const { body } = await request(server()).get('/v1/notifications').set(p.auth).expect(200);
+      expect(JSON.stringify(body)).not.toContain(e.title);
+      expect(JSON.stringify(body)).not.toContain(e.slug);
+      expect(JSON.stringify(body)).not.toContain(e.id);
+    }
+    for (const m of [...mailTo(guest.email), ...mailTo(host.email)]) {
+      expect(m.text).not.toContain(`/e/${e.slug}`);
+      expect(m.text).toContain('/plans');
+    }
     expect(mailTo(host.email)).toHaveLength(1);
   });
 

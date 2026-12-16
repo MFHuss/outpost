@@ -90,22 +90,46 @@ export class InvitesService {
     });
   }
 
-  /** Screen 4.10: friends, with whether each can still be invited. */
+  /**
+   * Screen 4.10: friends, with whether each can still be invited. "Going" is shown
+   * only where the event page would name the friend to this viewer: going quietly
+   * stays hidden, and a pending request is not "going". Hosts and co-hosts see
+   * everyone going, as on the manage page. Hidden friends show as can_invite and
+   * invite() skips them quietly, as it does for mutes.
+   */
   async invitable(user: User, eventId: string): Promise<InvitableDto[]> {
-    await this.assertCanInvite(user, eventId);
-    const friendIds = [...(await this.graph.friendIds(user.id))];
-    const [friends, invites, participations] = await Promise.all([
+    const event = await this.assertCanInvite(user, eventId);
+    const manager = event.hostUserId === user.id || event.cohosts.some((c) => c.userId === user.id);
+    const friendSet = await this.graph.friendIds(user.id);
+    const friendIds = [...friendSet];
+    const [friends, invites, participations, blocked] = await Promise.all([
       this.prisma.user.findMany({
         where: { id: { in: friendIds }, status: 'active' },
         select: { id: true, ...personSelect },
       }),
       this.prisma.eventInvite.findMany({ where: { eventId, fromUserId: user.id } }),
       this.prisma.participation.findMany({
-        where: { eventId, userId: { in: friendIds }, status: { in: ['going', 'requested'] } },
+        where: { eventId, userId: { in: friendIds }, status: 'going' },
+        select: { userId: true, attendanceVisibility: true },
       }),
+      this.graph.blockedIds(user.id),
     ]);
     const invited = new Set(invites.map((i) => i.toUserId));
-    const going = new Set(participations.map((p) => p.userId));
+    const going = new Set(
+      participations
+        .filter(
+          (p) =>
+            manager ||
+            this.graph.canSeeAttendance(
+              p.attendanceVisibility,
+              p.userId,
+              user.id,
+              friendSet,
+              blocked,
+            ),
+        )
+        .map((p) => p.userId),
+    );
     // Mutes are deliberately not looked at here: the person who muted you is
     // shown like any friend, and invite() skips them quietly (T10, API-6).
     return friends
@@ -125,7 +149,7 @@ export class InvitesService {
     eventId: string,
     input: { usernames?: string[]; crewId?: string },
   ): Promise<InviteResultDto> {
-    await this.assertCanInvite(user, eventId);
+    const event = await this.assertCanInvite(user, eventId);
     let targets: string[] = [];
     if (input.usernames?.length) {
       const profiles = await this.prisma.profile.findMany({
@@ -144,9 +168,10 @@ export class InvitesService {
     }
     targets = [...new Set(targets)].filter((id) => id !== user.id);
 
-    const [friends, blocked, mutes, already] = await Promise.all([
+    const [friends, blocked, hostBlocked, mutes, already] = await Promise.all([
       this.graph.friendIds(user.id),
       this.graph.blockedIds(user.id),
+      this.graph.blockedIds(event.hostUserId),
       this.prisma.inviteMute.findMany({ where: { userId: { in: targets }, mutedUserId: user.id } }),
       this.prisma.participation.findMany({
         where: { eventId, userId: { in: targets }, status: { in: ['going', 'requested'] } },
@@ -155,8 +180,17 @@ export class InvitesService {
     const muted = new Set(mutes.map((m) => m.userId));
     const onList = new Set(already.map((p) => p.userId));
     // Friends only, never blocked or muted, never someone already on the list.
+    // Someone with a block either way with the host is skipped like a mute: no
+    // invite is made (the notifier would never deliver it), and they count in
+    // `skipped` with the mutes and people already going, so the number is true
+    // without saying which reason applied.
     const eligible = targets.filter(
-      (id) => friends.has(id) && !blocked.has(id) && !muted.has(id) && !onList.has(id),
+      (id) =>
+        friends.has(id) &&
+        !blocked.has(id) &&
+        !hostBlocked.has(id) &&
+        !muted.has(id) &&
+        !onList.has(id),
     );
 
     let sent = 0;

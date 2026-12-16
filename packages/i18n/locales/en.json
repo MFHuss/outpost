@@ -341,6 +341,7 @@
   "email": {
     "footer": "You're getting this because of your plans on Outpost. Choose which emails you get: {{settingsUrl}}",
     "viewEvent": "See the event",
+    "viewPlans": "See your plans",
     "breachNotice": {
       "subject": "Something happened to your Outpost information",
       "greeting": "Hi {{name}},",

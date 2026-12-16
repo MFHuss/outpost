@@ -121,8 +121,10 @@ describe('M4 social and safety (e2e)', () => {
       const left = await prisma.scheduledJob.count({
         where: { eventId, status: 'scheduled', runAt: { lte: now } },
       });
-      if (!left) return;
+      if (!left) break;
     }
+    // Reminders and after-event notices are outbox messages the jobs queue.
+    await relay();
   }
 
   beforeAll(async () => {
@@ -887,7 +889,49 @@ describe('M4 social and safety (e2e)', () => {
         .send({})
         .expect(200);
     }
+    // The database is shared with other files (and a second pass), so make this event
+    // the strict leader whatever they left behind: top it up directly in the database
+    // to one more commit than the busiest other upcoming event.
+    const rivals = await prisma.participation.groupBy({
+      by: ['eventId'],
+      where: {
+        eventId: { not: e.id },
+        status: { in: ['going', 'attended'] },
+        committedAt: { gte: new Date(Date.now() - 7 * DAY) },
+        event: {
+          status: { in: ['open', 'confirmed'] },
+          visibility: { in: ['open', 'approval'] },
+          startsAt: { gte: new Date() },
+        },
+      },
+      _count: { _all: true },
+      orderBy: { _count: { eventId: 'desc' } },
+      take: 1,
+    });
+    const target = (rivals[0]?._count._all ?? 0) + 1;
+    const extra = Math.max(0, target - 3);
+    const tag = randomUUID();
+    await prisma.user.createMany({
+      data: Array.from({ length: extra }, (_, i) => ({
+        cognitoSub: `popular-${tag}-${i}`,
+        email: `popular-${tag}-${i}@example.com`,
+        status: 'active' as const,
+      })),
+    });
+    const fillers = await prisma.user.findMany({
+      where: { cognitoSub: { startsWith: `popular-${tag}-` } },
+      select: { id: true },
+    });
+    await prisma.participation.createMany({
+      data: fillers.map((u) => ({
+        eventId: e.id,
+        userId: u.id,
+        status: 'going' as const,
+        committedAt: new Date(),
+      })),
+    });
     const popular = await request(server()).get('/v1/explore/popular').expect(200);
-    expect(popular.body.map((x: { id: string }) => x.id)).toContain(e.id);
+    const ids = popular.body.map((x: { id: string }) => x.id);
+    expect(ids[0]).toBe(e.id);
   });
 });

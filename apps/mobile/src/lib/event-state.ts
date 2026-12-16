@@ -42,7 +42,8 @@ export function showsNoChargeNotice(
 export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
   const live = event.status === 'open' || event.status === 'confirmed';
   const started = new Date(event.startsAt) <= now;
-  const joinable = live && !started;
+  // joinNeedsInvite: in to read their payment history only; joining again needs the link.
+  const joinable = live && !started && !event.joinNeedsInvite;
   const hosting = event.viewer.role === 'host';
   const status = event.viewer.participationStatus ?? null;
   const calledOff = isCalledOff(event.status);
@@ -148,7 +149,8 @@ export function eventShareUrl(
 export function socialState(event: Detail, signedIn: boolean, now = new Date()) {
   const live = event.status === 'open' || event.status === 'confirmed';
   const started = new Date(event.startsAt) <= now;
-  const joinable = live && !started;
+  // joinNeedsInvite: in to read their payment history only; joining again needs the link.
+  const joinable = live && !started && !event.joinNeedsInvite;
   const hosting = event.viewer.role === 'host';
   const status = event.viewer.participationStatus ?? null;
   const going = status === 'going' && !isCalledOff(event.status);

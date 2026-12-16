@@ -51,6 +51,11 @@ export interface NotificationPayload {
  */
 export interface StoredPayload extends NotificationPayload {
   personId?: string;
+  /**
+   * The event a row is about, for rows that carry no slug (a payment notice
+   * linking to plans), so its title is hidden if staff remove it. Never sent.
+   */
+  eventId?: string;
 }
 
 const PAGE = 30;
@@ -78,17 +83,24 @@ export class NotificationsService {
     });
     const items = rows.slice(0, PAGE);
     const payloads = items.map((n) => n.payload as unknown as StoredPayload);
-    const slugs = [...new Set(payloads.map((p) => p.eventSlug).filter((s): s is string => !!s))];
-    const removed = new Set(
-      (
-        await this.prisma.event.findMany({
-          where: { slug: { in: slugs }, removedAt: { not: null } },
-          select: { slug: true },
-        })
-      ).map((e) => e.slug),
-    );
-    const shown = ({ personId: _id, ...p }: StoredPayload): NotificationPayload =>
-      p.eventSlug && removed.has(p.eventSlug) ? { eventRemoved: true } : p;
+    const present = (xs: (string | undefined)[]) => [
+      ...new Set(xs.filter((s): s is string => !!s)),
+    ];
+    const gone = await this.prisma.event.findMany({
+      where: {
+        OR: [
+          { slug: { in: present(payloads.map((p) => p.eventSlug)) } },
+          { id: { in: present(payloads.map((p) => p.eventId)) } },
+        ],
+        removedAt: { not: null },
+      },
+      select: { slug: true, id: true },
+    });
+    const removed = new Set(gone.flatMap((e) => [e.slug, e.id]));
+    const shown = ({ personId: _p, eventId, ...p }: StoredPayload): NotificationPayload =>
+      (p.eventSlug && removed.has(p.eventSlug)) || (eventId && removed.has(eventId))
+        ? { eventRemoved: true }
+        : p;
     return {
       items: items.map((n, i) => ({
         id: n.id,

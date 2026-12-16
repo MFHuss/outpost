@@ -3,6 +3,7 @@ import { addLocalDays } from '@outpost/validation';
 import { eventSlug, inviteToken } from '../common/slug.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { hostsCommunity } from './community-host.js';
 import type { SeriesTemplate } from './events.service.js';
 import { repeatFromRrule } from './event-view.js';
 
@@ -37,7 +38,31 @@ export class SeriesMaterializer {
       });
       if (!published) return 0;
 
-      const template = series.template as unknown as SeriesTemplate;
+      // Templates saved before every field was required may lack the last three.
+      const template = series.template as unknown as Omit<
+        SeriesTemplate,
+        'communityId' | 'coverMediaId' | 'guestsCanInvite'
+      > &
+        Partial<SeriesTemplate>;
+      // Checked again for every run, as create and publish check them: the host
+      // may have stepped down or the community closed since (B015), and the cover
+      // may have been removed or rejected (a dangling id would fail every run).
+      let communityId = template.communityId ?? null;
+      if (communityId && !(await hostsCommunity(tx, communityId, series.hostUserId))) {
+        communityId = null;
+      }
+      let coverMediaId = template.coverMediaId ?? null;
+      if (coverMediaId) {
+        const media = await tx.media.findUnique({ where: { id: coverMediaId } });
+        if (
+          !media ||
+          media.ownerId !== series.hostUserId ||
+          media.purpose !== 'event_cover' ||
+          !['pending', 'approved'].includes(media.moderationStatus)
+        ) {
+          coverMediaId = null;
+        }
+      }
       const stepDays = repeatFromRrule(series.rrule) === 'biweekly' ? 14 : 7;
       const horizon = new Date(now.getTime() + SERIES_HORIZON_DAYS * 24 * 3600_000);
       const until =
@@ -72,8 +97,8 @@ export class SeriesMaterializer {
             visibility: template.visibility,
             inviteLinkToken: inviteToken(),
             guestsCanInvite: template.guestsCanInvite ?? template.visibility === 'open',
-            communityId: template.communityId ?? null,
-            coverMediaId: template.coverMediaId ?? null,
+            communityId,
+            coverMediaId,
             status: 'open',
             publishedAt: now,
             tags: { create: template.tagIds.map((tagId) => ({ tagId })) },

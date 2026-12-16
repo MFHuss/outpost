@@ -19,6 +19,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import type { OutboxMessages } from '../outbox/messages.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
+import { personRemovalTx } from '../payments/settle-tx.js';
 import { lockEvents } from '../events/event-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
@@ -290,15 +291,18 @@ export class ModerationService {
     // author (a co-host, a community owner or host) may take it down, warn or
     // suspend, so abuse in their community can still go when nobody else is on
     // staff, but may not dismiss or restore it (ADR 0056).
-    if ((await this.ownerOf(targetType, targetId)) === actor.id) {
-      throw new ForbiddenException({ code: 'cannot_act_on_own_report' });
-    }
+    const ownerId = await this.ownerOf(targetType, targetId);
+    if (ownerId === actor.id) throw new ForbiddenException({ code: 'cannot_act_on_own_report' });
     if (
       (input.action === 'dismiss' || input.action === 'restore') &&
       (await this.runs(targetType, targetId, actor.id))
     ) {
       throw new ForbiddenException({ code: 'cannot_act_on_own_report' });
     }
+    const limits =
+      input.action === 'suspend' && ownerId
+        ? await personRemovalTx(this.prisma, ownerId)
+        : undefined;
     await this.prisma.$transaction(async (tx) => {
       let alsoTaken: string[] = [];
       switch (input.action) {
@@ -345,7 +349,7 @@ export class ModerationService {
           assignedTo: actor.id,
         },
       });
-    });
+    }, limits);
     return { done: true };
   }
 
@@ -724,6 +728,7 @@ export class ModerationService {
   async setUserStatus(actor: User, userId: string, suspend: boolean, reason: string) {
     const u = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!u || u.status === 'deleted') throw new NotFoundException({ code: 'person_not_found' });
+    const limits = suspend ? await personRemovalTx(this.prisma, userId) : undefined;
     return this.prisma.$transaction(async (tx) => {
       let status: string;
       if (suspend) {
@@ -740,7 +745,7 @@ export class ModerationService {
         reason,
       });
       return { status };
-    });
+    }, limits);
   }
 
   // Tag requests (identity-communities.md: hosts request, Outpost reviews) --------

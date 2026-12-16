@@ -97,6 +97,8 @@ Terraform and the workflows cannot set these. Tick them off when the accounts ex
 - [ ] Check WAF exists in the region before the first staging or prod apply.
 - [ ] A budget alarm (not in Terraform yet).
 
+**Bootstrap again after the permissions boundary change in #71.** An account bootstrapped before that PR must apply [bootstrap](bootstrap/README.md) again before the next deploy or Terraform run, or the roles keep the old boundary and the new permissions are refused.
+
 **First apply and deploy.** The apply policy and the permissions boundary have never met AWS. On `AccessDenied`, add the action in [modules/github-oidc](modules/github-oidc/README.md) and re-apply bootstrap. If GitHub's token cannot assume a role at all, check the `job_workflow_ref` condition first. After the first migrate run, check the master user can still sign in with its password ([ADR 0025](../docs/adr/0025-ci-roles-detection-and-database-roles.md#consequences)).
 
 ## Deploying
