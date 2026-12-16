@@ -141,6 +141,8 @@ module "waf" {
   name               = "${local.name}-api"
   resource_arn       = module.alb.arn
   log_retention_days = var.log_retention_days
+
+  rate_limit_per_5_minutes = var.waf_rate_limit_per_5_minutes
 }
 
 # ---------------------------------------------------------------------------

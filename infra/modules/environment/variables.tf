@@ -186,6 +186,17 @@ variable "enable_waf" {
   default     = null
 }
 
+variable "waf_rate_limit_per_5_minutes" {
+  description = "WAF per-IP request limit per 5 minutes. The web app calls the API from its server, so many visitors can share a few source addresses: raise this if the rule blocks real traffic (see the WAF section of infra/README.md). AWS accepts 10 to 2000000000."
+  type        = number
+  default     = 2000
+
+  validation {
+    condition     = var.waf_rate_limit_per_5_minutes >= 100
+    error_message = "waf_rate_limit_per_5_minutes must be at least 100."
+  }
+}
+
 variable "app_url" {
   description = "Public origin of the web app (APP_URL), used for links in emails, calendar files and payout onboarding. Required in staging and prod; null in dev leaves it unset (the API then defaults to http://localhost:3000)."
   type        = string

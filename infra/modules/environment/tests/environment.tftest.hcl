@@ -502,6 +502,22 @@ run "prod_rejects_weak_retention" {
   expect_failures = [var.db_backup_retention_days, var.log_retention_days, var.deletion_protection]
 }
 
+# B091: the per-IP rate limit is a setting, because the web app calls the API
+# from its own server addresses.
+run "waf_rate_limit_is_configurable" {
+  command = plan
+
+  variables {
+    enable_waf                   = true
+    waf_rate_limit_per_5_minutes = 20000
+  }
+
+  assert {
+    condition     = module.waf[0].rate_limit_per_5_minutes == 20000
+    error_message = "The WAF rate rule must use waf_rate_limit_per_5_minutes."
+  }
+}
+
 # Service alarms (ADR 0043).
 run "alarms_are_wired" {
   command = plan
