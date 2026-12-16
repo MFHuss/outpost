@@ -60,6 +60,15 @@ export async function setBlocked(username: string, blocked: boolean): Promise<Re
   return ok();
 }
 
+/** A blocked-list entry shown without a name: unblocked by its id. */
+export async function unblockById(id: string): Promise<Result> {
+  const api = await serverApi();
+  const { error, response } = await api.DELETE('/v1/me/blocks/{id}', { params: { path: { id } } });
+  if (!response.ok) return fail(error);
+  refreshAll();
+  return ok();
+}
+
 export async function setInvitesMuted(username: string, muted: boolean): Promise<Result> {
   const api = await serverApi();
   const path = { username };

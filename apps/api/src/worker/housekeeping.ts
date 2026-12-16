@@ -5,6 +5,7 @@ import { EXPORT_BUILD_STALE_MS, EXPORT_PURGE_RETRY_MS } from '../data-rights/exp
 import { EXPORT_STORAGE, type ExportStorage } from '../data-rights/export-storage.js';
 import { SeriesMaterializer } from '../events/series-materializer.js';
 import { REMOVED_IDENTITY_RETENTION_DAYS } from '../identity/removed-identity.js';
+import { MediaPurgeQueue, UNUSED_PHOTO_GRACE_MS } from '../media/purge.js';
 import { MEDIA_STORAGE, MediaStorage } from '../media/storage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { VendorSweeper } from '../vendors/vendor-sweeper.js';
@@ -23,6 +24,7 @@ const MEDIA_PAGES = 20;
  * payloads such as Cognito usernames (security review WRK-14). Each run logs how
  * many failed rows there are (`failedOutbox`), for an alarm on the log.
  * Photos still `pending` after a day are rejected (security review WRK-8).
+ * Approved photos that nothing shows, uploaded over a day ago, are purged.
  * Webhook rows never processed after 90 days are counted (`staleWebhooks`)
  * like the failed outbox rows. How long processed webhook rows are kept is
  * still open (open-questions.md), so none are deleted yet.
@@ -35,12 +37,69 @@ export class Housekeeping {
     private readonly logger: PinoLogger,
     @Inject(EXPORT_STORAGE) private readonly exportStorage: ExportStorage,
     private readonly vendorSweeper: VendorSweeper,
+    private readonly mediaPurge: MediaPurgeQueue,
     private readonly seriesMaterializer: SeriesMaterializer,
   ) {
     logger.setContext(Housekeeping.name);
   }
 
+  /**
+   * Every sweep runs whatever the others do: one that throws is logged and
+   * named in `failedSweeps`, and the rest still run (a stuck photo must not
+   * keep expired exports or a series that fell behind waiting).
+   */
   async run(now = new Date()) {
+    const failedSweeps: string[] = [];
+    const step = async <T>(name: string, sweep: () => Promise<T>): Promise<T | null> => {
+      try {
+        return await sweep();
+      } catch (error) {
+        failedSweeps.push(name);
+        this.logger.error({ err: error, sweep: name }, 'Housekeeping sweep failed');
+        return null;
+      }
+    };
+    const retention = await step('retention', () => this.sweepRetention(now));
+    const stuck = await step('stuckMedia', () => this.rejectStuckMedia(now));
+    const media = await step('media', () => this.sweepMedia(now));
+    // Approved photos nothing shows any more, uploaded over a day ago: one whose
+    // purge was skipped while another change held it (MediaPurgeQueue.purgeIfUnused).
+    // A photo that fails is logged and left for the next run.
+    const unused = await step('unusedMedia', () =>
+      this.mediaPurge.purgeUnused(this.prisma, new Date(now.getTime() - UNUSED_PHOTO_GRACE_MS), {
+        batch: MEDIA_BATCH,
+        pages: MEDIA_PAGES,
+      }),
+    );
+    for (const { mediaId, error } of unused?.failed ?? []) {
+      this.logger.warn({ err: error, mediaId }, 'Could not purge an unused photo');
+    }
+    await step('vendors', () => this.vendorSweeper.run(now));
+    const exports = await step('exports', () => this.sweepExports(now));
+    // Repeating events that fell behind get their next dates (D005).
+    const series = await step('series', () => this.seriesMaterializer.sweep(now));
+    if (series?.failed.length) {
+      this.logger.warn({ seriesIds: series.failed }, 'Could not make new dates for a series');
+    }
+
+    this.logger.info(
+      {
+        ...exports,
+        ...retention,
+        media: media ?? undefined,
+        stuckMedia: stuck ?? undefined,
+        unusedMedia: unused?.purged,
+        unusedMediaErrors: unused?.failed.length,
+        seriesBehind: series?.series,
+        seriesDates: series?.created,
+        failedSweeps,
+      },
+      'Housekeeping done',
+    );
+  }
+
+  /** Old outbox, message, delivery, notification and removed-sign-in rows. */
+  private async sweepRetention(now: Date) {
     const ago = (days: number) => new Date(now.getTime() - days * DAY);
     const [outbox, failedPurged, processed, deliveries, notifications, removedIdentities] =
       await Promise.all([
@@ -68,17 +127,37 @@ export class Housekeeping {
     if (staleWebhooks) {
       this.logger.warn({ staleWebhooks }, 'Webhooks never processed in 90 days need a look');
     }
+    return {
+      outbox: outbox.count,
+      failedPurged: failedPurged.count,
+      failedOutbox,
+      processed: processed.count,
+      deliveries: deliveries.count,
+      notifications: notifications.count,
+      staleWebhooks,
+      removedIdentities: removedIdentities.count,
+    };
+  }
 
-    // Photos the worker never finished checking (moderation kept failing):
-    // rejected after a day, then swept with the others (WRK-8).
+  /**
+   * Photos the worker never finished checking (moderation kept failing):
+   * rejected after a day, then swept with the others (WRK-8).
+   */
+  private async rejectStuckMedia(now: Date) {
     const stuck = await this.prisma.media.updateMany({
-      where: { moderationStatus: 'pending', updatedAt: { lt: ago(1) } },
+      where: { moderationStatus: 'pending', updatedAt: { lt: new Date(now.getTime() - DAY) } },
       data: { moderationStatus: 'rejected' },
     });
+    return stuck.count;
+  }
 
-    // Photos nobody finished uploading, and photos moderation turned down. In
-    // pages by id, carrying on past rows whose files could not be deleted, so a
-    // batch of rows that keep failing never hides the rows after them.
+  /**
+   * Photos nobody finished uploading, and photos moderation turned down. In
+   * pages by id, carrying on past rows whose files could not be deleted, so a
+   * batch of rows that keep failing never hides the rows after them.
+   */
+  private async sweepMedia(now: Date) {
+    const ago = (days: number) => new Date(now.getTime() - days * DAY);
     const media = { count: 0 };
     let after: string | undefined;
     for (let page = 0; page < MEDIA_PAGES; page++) {
@@ -111,34 +190,7 @@ export class Housekeeping {
       if (stale.length < MEDIA_BATCH) break;
       after = stale.at(-1)!.id;
     }
-    await this.vendorSweeper.run(now);
-
-    const exports = await this.sweepExports(now);
-
-    // Repeating events that fell behind get their next dates (D005).
-    const series = await this.seriesMaterializer.sweep(now);
-    if (series.failed.length) {
-      this.logger.warn({ seriesIds: series.failed }, 'Could not make new dates for a series');
-    }
-
-    this.logger.info(
-      {
-        ...exports,
-        outbox: outbox.count,
-        failedPurged: failedPurged.count,
-        failedOutbox,
-        processed: processed.count,
-        deliveries: deliveries.count,
-        notifications: notifications.count,
-        staleWebhooks,
-        removedIdentities: removedIdentities.count,
-        media: media.count,
-        stuckMedia: stuck.count,
-        seriesBehind: series.series,
-        seriesDates: series.created,
-      },
-      'Housekeeping done',
-    );
+    return media.count;
   }
 
   /**

@@ -83,3 +83,10 @@ export const grantRole = (p: Person, role: 'admin' | 'moderator') =>
 
 export const makeCohost = (eventId: string, p: Person) =>
   control('cohost', { eventId, email: p.email });
+
+/**
+ * Makes one event's manage page answer as if VENUE_REQUESTS were on or off, as
+ * the API does with the setting off. Only that event: other tests keep it on.
+ */
+export const venueRequests = (eventId: string, on: boolean) =>
+  control('venue-requests', { eventId, on });

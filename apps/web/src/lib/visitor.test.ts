@@ -180,4 +180,17 @@ describe('serverApi and visitorHeaders', () => {
     });
     expect(out[VISITOR_HEADER]).toMatch(/^v1;198\.51\.100\.9;/);
   });
+
+  it("signs the venue answer page's calls too, still with no session or cookie", async () => {
+    vi.stubEnv('VISITOR_ADDRESS_SECRET', SECRET);
+    vi.stubEnv('VERCEL', '1');
+    incoming.set('x-real-ip', '192.0.2.44');
+    incoming.set('cookie', 'session=abc');
+    const { publicApi } = await import('./public-api');
+    await (await publicApi()).POST('/v1/venue-links/view', { body: { token: 'x'.repeat(43) } });
+    const request = sent[0]!;
+    expect(request.headers.get(VISITOR_HEADER)).toMatch(/^v1;192\.0\.2\.44;\d+;/);
+    expect(request.headers.get('authorization')).toBeNull();
+    expect(request.headers.get('cookie')).toBeNull();
+  });
 });

@@ -63,6 +63,25 @@ const HOLDS_A_PLACE: ParticipationStatus[] = [
 /** On a date already over: they were there, or were meant to be. */
 const WENT: ParticipationStatus[] = ['going', 'attended', 'captured'];
 
+/** Postgres ended the transaction to break a deadlock (40P01), as Prisma reports it. */
+export function isDeadlock(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let e = error;
+  while (e && typeof e === 'object' && !seen.has(e)) {
+    seen.add(e);
+    const o = e as {
+      code?: unknown;
+      meta?: { code?: unknown };
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (o.code === '40P01' || o.code === 'P2034' || o.meta?.code === '40P01') return true;
+    if (typeof o.message === 'string' && o.message.includes('deadlock detected')) return true;
+    e = o.cause;
+  }
+  return false;
+}
+
 @Injectable()
 export class ModerationService {
   constructor(
@@ -100,22 +119,25 @@ export class ModerationService {
     if (!(await this.targetExists(input.targetType, input.targetId))) {
       throw new NotFoundException({ code: 'report_target_not_found' });
     }
-    // One open report per person and target (T11, API-7): repeating it would only
-    // inflate the count moderators see.
-    const open = await this.prisma.report.findFirst({
-      where: {
-        reporterId: user.id,
-        targetType: input.targetType,
-        targetId: input.targetId,
-        status: { in: ['open', 'in_review'] },
-      },
-    });
-    if (open) return { id: open.id };
-    const today = await this.prisma.report.count({
-      where: { reporterId: user.id, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
-    });
-    if (today >= REPORTS_PER_DAY) throw new ConflictException({ code: 'report_cap_reached' });
     const report = await this.prisma.$transaction(async (tx) => {
+      // One reporter's reports go one at a time, so reports sent at the same
+      // moment can't all pass the two checks below before any is saved (D032).
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`reports:${user.id}`}, 0))`;
+      // One open report per person and target (T11, API-7): repeating it would only
+      // inflate the count moderators see.
+      const open = await tx.report.findFirst({
+        where: {
+          reporterId: user.id,
+          targetType: input.targetType,
+          targetId: input.targetId,
+          status: { in: ['open', 'in_review'] },
+        },
+      });
+      if (open) return open;
+      const today = await tx.report.count({
+        where: { reporterId: user.id, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
+      });
+      if (today >= REPORTS_PER_DAY) throw new ConflictException({ code: 'report_cap_reached' });
       const r = await tx.report.create({
         data: {
           reporterId: user.id,
@@ -321,6 +343,30 @@ export class ModerationService {
         : input.action === 'remove_content' && targetType === 'event'
           ? await this.removalTx(targetId)
           : undefined;
+    // Two removals at once whose events share a cover photo can each hold its
+    // own event and wait for the other's (the photo's row going nulls every
+    // cover pointing at it); Postgres ends one. A removal does nothing outside the database
+    // (payments are cancelled through the outbox), so it is run once more, and a
+    // second deadlock is a 409 to try again.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.actTx(actor, reportId, targetType, targetId, input, limits);
+        return { done: true };
+      } catch (error) {
+        if (input.action !== 'remove_content' || !isDeadlock(error)) throw error;
+        if (attempt >= 2) throw new ConflictException({ code: 'try_again' });
+      }
+    }
+  }
+
+  private async actTx(
+    actor: User,
+    reportId: string,
+    targetType: ReportTarget,
+    targetId: string,
+    input: { action: ModerationActionKind; reason: string },
+    limits: Awaited<ReturnType<ModerationService['removalTx']>> | undefined,
+  ) {
     await this.prisma.$transaction(async (tx) => {
       // One moderator at a time per target. The status is read again under the
       // lock, so two moderators can't both act on the same report. A restore may
@@ -398,7 +444,6 @@ export class ModerationService {
         },
       });
     }, limits);
-    return { done: true };
   }
 
   /**
@@ -421,23 +466,6 @@ export class ModerationService {
       },
     });
     return settleTxOptions(spots);
-  }
-
-  /**
-   * Removed content takes its cover photo with it, off the bucket and the CDN
-   * (T06, WRK-1), unless another event that is still on (a series shares one
-   * cover) uses the same photo.
-   */
-  private async purgeCover(tx: Tx, mediaId: string | null, except: { eventIds?: string[] }) {
-    if (!mediaId) return;
-    const inUse = await tx.event.count({
-      where: {
-        coverMediaId: mediaId,
-        id: { notIn: except.eventIds ?? [] },
-        status: { in: ['draft', 'open', 'confirmed'] },
-      },
-    });
-    if (!inUse) await this.mediaPurge.purge(tx, { id: mediaId });
   }
 
   /**
@@ -532,7 +560,10 @@ export class ModerationService {
     if (notice) {
       await this.outbox.add(tx, 'notifications.event_removed', { type: 'event', id }, notice);
     }
-    for (const cover of covers) await this.purgeCover(tx, cover, { eventIds: ids });
+    // Removed content takes its cover photo with it, off the bucket and the CDN
+    // (T06, WRK-1), from every page that shows it, the host's other events
+    // included: nothing says whether the photo was the problem (open-questions.md).
+    await this.mediaPurge.takeDown(tx, covers);
     return ids;
   }
 
@@ -622,7 +653,8 @@ export class ModerationService {
       return (await this.removeEvent(tx, id)) ?? [];
     } else if (type === 'community') {
       const c = await tx.community.update({ where: { id }, data: { status: 'suspended' } });
-      await this.purgeCover(tx, c.coverMediaId, {});
+      // As for an event: the cover goes from the owner's other communities too.
+      await this.mediaPurge.takeDown(tx, [c.coverMediaId]);
     } else if (type === 'announcement') {
       await tx.communityAnnouncement.update({ where: { id }, data: { deletedAt: new Date() } });
     } else {

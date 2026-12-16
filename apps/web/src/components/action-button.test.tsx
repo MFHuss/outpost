@@ -38,4 +38,27 @@ describe('ActionButton with a confirm step', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Block Sam' }));
     expect(block).not.toHaveBeenCalled();
   });
+
+  it('shows the result instead of the button once it worked, and keeps the button after an error', async () => {
+    const run = vi.fn<(username: string) => Promise<object>>(async () => ({ done: true }));
+    render(
+      <ActionButton action={run} args={['sam']} doneText="You've blocked Sam.">
+        Block
+      </ActionButton>,
+    );
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Block' })));
+    expect(screen.getByRole('status').textContent).toBe("You've blocked Sam.");
+    expect(screen.queryByRole('button', { name: 'Block' })).toBeNull();
+
+    cleanup();
+    const failing = vi.fn(async () => ({ error: 'errors.generic' }));
+    render(
+      <ActionButton action={failing} args={[]} doneText="You've blocked Sam.">
+        Block
+      </ActionButton>,
+    );
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Block' })));
+    expect(screen.queryByText("You've blocked Sam.")).toBeNull();
+    expect(screen.getByRole('button', { name: 'Block' })).toBeTruthy();
+  });
 });

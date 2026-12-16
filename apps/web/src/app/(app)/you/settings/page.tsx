@@ -7,7 +7,7 @@ import { Button } from '@/components/button';
 import { LegalLinks, PrivacyContact } from '@/components/legal-links';
 import { currentMe, serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
-import { setBlocked } from '../../social-actions';
+import { setBlocked, unblockById } from '../../social-actions';
 import { PeopleList, PersonRow } from '../person-row';
 import { DeleteAccount } from './delete-account';
 import { EmailPrefs } from './email-prefs';
@@ -106,7 +106,7 @@ export default async function SettingsPage() {
 
       <Card title={t('people.blockedAndMuted')} body={t('people.blockedAndMutedBody')}>
         <h3 className="font-body text-base font-bold text-text">{t('people.blockedTab')}</h3>
-        {!people ? null : people.blocked.length === 0 ? (
+        {!people ? null : people.blocked.length + people.blockedUnavailable.length === 0 ? (
           <p className="text-sm text-text-muted">{t('people.noBlocked')}</p>
         ) : (
           <PeopleList>
@@ -116,6 +116,15 @@ export default async function SettingsPage() {
                   {t('people.unblock')}
                 </ActionButton>
               </PersonRow>
+            ))}
+            {/* No name or photo, whatever the reason the profile doesn't open (D002). */}
+            {people.blockedUnavailable.map((id) => (
+              <li key={id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <span className="text-text-muted">{t('people.unavailableAccount')}</span>
+                <ActionButton action={unblockById} args={[id]} tone="secondary">
+                  {t('people.unblock')}
+                </ActionButton>
+              </li>
             ))}
           </PeopleList>
         )}

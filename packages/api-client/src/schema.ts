@@ -660,6 +660,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/blocks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["PeopleController_unblockById"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/{username}/mute-invites": {
         parameters: {
             query?: never;
@@ -2092,6 +2108,19 @@ export interface components {
         };
         CancelEventDto: {
             reason?: string;
+            /** @description Paid events, the host: the people refunded that the cancel sheet showed (cancel-impact). If cancelling now refunds other people or another amount, the cancel is refused with 409 `cancel_changed` and nothing happens. Send it with expectedRefundCents, or neither (older clients, not checked): one alone is 400 `cancel_expectation_incomplete`. */
+            expectedRefunded?: number;
+            /** @description Paid events, the host: the refund total the cancel sheet showed. */
+            expectedRefundCents?: number;
+        };
+        CancelChangedDto: {
+            /** @enum {string} */
+            code: "cancel_changed";
+            /** @description People charged who would get everything back now. */
+            refunded: number;
+            refundCents: number;
+            /** @description People with a hold or a commitment, released at no charge. */
+            released: number;
         };
         EventChatLinkDto: {
             /**
@@ -2215,6 +2244,19 @@ export interface components {
             /** @description What joining charges now (the same as joinPriceCents). */
             amountCents: number;
         };
+        LeaveChangedDto: {
+            /** @enum {string} */
+            code: "leave_changed";
+            /** @description What was charged (0 before go/no-go). */
+            paidCents: number;
+            /** @description Given back by the refund policy. */
+            refundCents: number;
+            /** @description Given back instead if the spot is refilled from the waitlist. */
+            ifRefilledCents: number;
+            waitsForRefill: boolean;
+            /** Format: date-time */
+            waitEndsAt?: string | null;
+        };
         SeriesDto: {
             /** Format: uuid */
             id: string;
@@ -2273,6 +2315,13 @@ export interface components {
             personName?: string;
             /** @enum {string} */
             when?: "24h" | "2h";
+            /** @description venue_booking only. Plain text. */
+            venueName?: string;
+            /**
+             * @description venue_booking only.
+             * @enum {string}
+             */
+            venueNotice?: "yes" | "no" | "expired" | "not_sent" | "withdrawn" | "cannot_reask" | "closed_by_staff";
             eventRemoved?: boolean;
             paymentChecking?: boolean;
         };
@@ -2371,7 +2420,10 @@ export interface components {
             metAt: components["schemas"]["MetAtPersonDto"][];
             /** @description Saved the viewer; save them back to be friends. */
             savedMe: components["schemas"]["PersonDto"][];
+            /** @description People blocked whose profile the viewer can open. */
             blocked: components["schemas"]["PersonDto"][];
+            /** @description Other blocked accounts (suspended, or not available to the viewer), as ids for DELETE /v1/me/blocks/{id}. Shown without a name, the same whatever the reason. */
+            blockedUnavailable: string[];
             mutedInviters: number;
         };
         CrewDto: {
@@ -2436,6 +2488,11 @@ export interface components {
             /** @enum {string} */
             role: "owner" | "host" | "member" | "pending" | "none";
             privateFollow: boolean;
+            /**
+             * Format: date-time
+             * @description A host declined the request: the viewer can ask again from then.
+             */
+            askAgainFrom?: string;
         };
         CommunitySummaryDto: {
             /** Format: uuid */
@@ -2544,6 +2601,8 @@ export interface components {
             members: components["schemas"]["MemberDto"][];
             /** @description Hosts only. */
             pending: components["schemas"]["PersonDto"][];
+            /** @description Hosts only: requests declined in the last 30 days, which a host can still approve. */
+            declined: components["schemas"]["PersonDto"][];
         };
         FollowBody: {
             /** @description Hide this membership from everyone else. */
@@ -2749,6 +2808,8 @@ export interface components {
             waitsForRefill: boolean;
             /** Format: date-time */
             waitEndsAt?: string | null;
+            /** @description A payment of this person, any attempt, is being checked again (pay_place_recheck): the sheet says we are still checking instead of "nothing is charged". Leaving is still allowed; what the check finds is cancelled or refunded in full. Not compared when leaving. */
+            paymentChecking: boolean;
         };
         CancelImpactDto: {
             /** @description People charged who would get everything back. */
@@ -2892,6 +2953,11 @@ export interface components {
             /** @description Only when the host shared it. */
             hostEmail: string | null;
             paid: boolean;
+            /**
+             * Format: date-time
+             * @description When a paid event decides whether it goes ahead. Null when there is no such time.
+             */
+            goNoGoAt: string | null;
             /** Format: date-time */
             respondBy: string;
         };
@@ -2904,6 +2970,11 @@ export interface components {
             /** Format: date-time */
             answeredAt: string | null;
             canWithdraw: boolean;
+            /**
+             * @description How the request ended, as the venue may know it. said_no: the venue said no. flagged: the venue said this request is not OK, or that it is not this venue. emails_stopped: the address asked for no more email, which closed the request. withdrew: the venue said it can't host after all. no_answer: the time to answer passed. called_off: it ended on Outpost's side (never says how). Null while it is still going, or for an older link.
+             * @enum {string|null}
+             */
+            ended: "said_no" | "flagged" | "emails_stopped" | "withdrew" | "no_answer" | "called_off" | null;
         };
         VenueLinkAnswerDto: {
             token: string;
@@ -3545,6 +3616,15 @@ export interface operations {
                     "application/json": components["schemas"]["EventDetailDto"];
                 };
             };
+            /** @description Paid events: cancelling now would refund other people or another amount than expectedRefunded / expectedRefundCents. Nothing changed; show these figures and ask again. Other 409 codes use the usual error body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelChangedDto"];
+                };
+            };
         };
     };
     EventsController_rotateInvite: {
@@ -3694,7 +3774,14 @@ export interface operations {
     };
     EventsController_leave: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Paid events: the refund if the spot is refilled, as the leave sheet showed. */
+                expectedIfRefilledCents?: number;
+                /** @description Paid events: the refund the leave sheet showed. */
+                expectedRefundCents?: number;
+                /** @description Paid events: what the leave sheet (cancel-preview) said was paid. Send the three expected* fields together, or none (older clients, not checked); some alone is 400 `leave_expectation_incomplete`. */
+                expectedPaidCents?: number;
+            };
             header?: never;
             path: {
                 id: string;
@@ -3709,6 +3796,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParticipationResultDto"];
+                };
+            };
+            /** @description Paid events: leaving now would charge or give back something other than the expected* figures. Nothing changed; show these figures and ask again. Other 409 codes (payment_in_progress) use the usual error body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangedDto"];
                 };
             };
         };
@@ -4025,6 +4121,25 @@ export interface operations {
             header?: never;
             path: {
                 username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PeopleController_unblockById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
             };
             cookie?: never;
         };

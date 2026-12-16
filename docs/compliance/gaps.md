@@ -182,6 +182,11 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
   - Rows: CC6.7, C1.1, P4.1.
 - **Status (2026-12-11):** code and tests done. Every push that names an event is composed in `Notifier.notify()` (including `invited`, `community_event` and `after_event`, which go through `notify()` with `pushOnly`, not `notifyPlain()`); `notifyPlain()` pushes name no event. The helper is `apps/api/src/notifications/push-text.ts`. Tests: `apps/api/test/worker.e2e-spec.ts` (ten push kinds, with and without a sensitive tag) and `apps/api/src/config/env.spec.ts`. The paid-event kinds from the payments PRs need the same rule when they land. The private interests card uses `expo-screen-capture` (Android capture block, iOS switcher blur). Not run on a device or simulator, so the cover check is open, and `EXPO_ACCESS_TOKEN` still has to be declared in `app_secrets` (api and worker) before the first staging or prod apply, and Expo's push security turned on when the project exists. **Code done 2026-12-11; open until the device check and the Expo setup.**
 
+### SOC-APP-26 (P2): Audit reads of a private home address
+- **Why:** the control matrix and the data classification policy said private home addresses were audit-logged on read. They are not. `PrivatePlaces.address()` (`apps/api/src/events/private-place.ts`) decrypts the address for a confirmed guest on the event page and for reminder and change emails, and writes no audit row. Sensitive interest reads are audited (`SensitiveInterestsService.read`). After a leak of a host's address, nothing says which accounts could have read it. The KMS decrypt record in CloudTrail names only the API task role.
+- **Status (2026-12-16):** documents corrected (C1.1 is Partial). Not built: the smallest useful version is an owner decision, set out under the private-addresses question in [open-questions.md](../open-questions.md). The audit log is also being changed by #85 (on hold), so build after that lands.
+- Rows: C1.1.
+
 ## Infrastructure and CI tickets
 
 | Ticket | Priority | Work | Why not done yet | Rows |

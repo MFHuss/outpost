@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { t } from '@outpost/i18n';
 import { serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
+import { isolate } from '@/lib/venue-link';
 import { AddVendorForm, EditVendorForm } from './venue-forms';
 
 /**
@@ -65,8 +66,11 @@ export async function VenuesTab({ q, cursor }: { q?: string; cursor?: string }) 
               key={v.id}
               className="flex flex-col gap-2 rounded-hand bg-surface p-4 shadow-card [overflow-wrap:anywhere]"
             >
-              <p className="font-bold text-text">{v.name}</p>
-              <p className="text-sm text-text-muted">{v.venues.map((p) => p.name).join(', ')}</p>
+              <p className="font-bold text-text">{isolate(v.name)}</p>
+              {/* Each name isolated: one saved before #103 can still hold direction marks. */}
+              <p className="text-sm text-text-muted">
+                {v.venues.map((p) => isolate(p.name)).join(', ')}
+              </p>
               <p className="text-sm text-text">
                 {t(`adminVenues.statusValue.${v.status}`)} ·{' '}
                 {v.contactEmail ?? t('adminVenues.contactNone')}
@@ -91,7 +95,7 @@ export async function VenuesTab({ q, cursor }: { q?: string; cursor?: string }) 
               )}
               <details>
                 <summary className="min-h-11 cursor-pointer py-2 font-semibold text-accent-pressed">
-                  {t('adminVenues.edit', { name: v.name })}
+                  {t('adminVenues.edit', { name: isolate(v.name) })}
                 </summary>
                 <div className="mt-3">
                   <EditVendorForm vendor={v} />

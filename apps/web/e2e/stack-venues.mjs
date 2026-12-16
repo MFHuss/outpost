@@ -8,9 +8,30 @@
 // every other spec), and a link whose token they know.
 import { randomUUID } from 'node:crypto';
 
-/** @param {{ prisma: any, hashToken: (t: string) => string, emailHash: (e: string) => string }} deps */
-export function venueActions({ prisma, hashToken, emailHash }) {
+/**
+ * @param {{ prisma: any, hashToken: (t: string) => string, emailHash: (e: string) => string, vendorBookings: any }} deps
+ */
+export function venueActions({ prisma, hashToken, emailHash, vendorBookings }) {
+  // Events whose manage page answers as if VENUE_REQUESTS were off. Per event, so
+  // tests running at the same time (the @phone copies too) keep the setting on.
+  const offFor = new Set();
+  const manageView = vendorBookings.manageView.bind(vendorBookings);
+  // With the setting off the API's first check answers venue_requests_off to
+  // everyone, host or co-host, and still shows the latest request
+  // (VendorBookings.cannotAskReason). This gives that answer for one event.
+  vendorBookings.manageView = async (eventId, user) => {
+    const view = await manageView(eventId, user);
+    return view && offFor.has(eventId)
+      ? { ...view, canAsk: false, cannotAskReason: 'venue_requests_off' }
+      : view;
+  };
   return {
+    /** { eventId, on } Answers this event's manage page as if VENUE_REQUESTS were on or off. */
+    async 'venue-requests'({ eventId, on }) {
+      if (on) offFor.delete(eventId);
+      else offFor.add(eventId);
+      return {};
+    },
     /**
      * { name } A new public place, copied from a seeded one (city, point, address),
      * with its own name and place id, so the place search finds it.

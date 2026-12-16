@@ -922,6 +922,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Paid events: cancelling now would refund other people or another amount than expectedRefunded / expectedRefundCents. Nothing changed; show these figures and ask again. Other 409 codes use the usual error body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelChangedDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1199,6 +1209,33 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expectedIfRefilledCents",
+            "required": false,
+            "in": "query",
+            "description": "Paid events: the refund if the spot is refilled, as the leave sheet showed.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "expectedRefundCents",
+            "required": false,
+            "in": "query",
+            "description": "Paid events: the refund the leave sheet showed.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "expectedPaidCents",
+            "required": false,
+            "in": "query",
+            "description": "Paid events: what the leave sheet (cancel-preview) said was paid. Send the three expected* fields together, or none (older clients, not checked); some alone is 400 `leave_expectation_incomplete`.",
+            "schema": {
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -1208,6 +1245,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ParticipationResultDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Paid events: leaving now would charge or give back something other than the expected* figures. Nothing changed; show these figures and ask again. Other 409 codes (payment_in_progress) use the usual error body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveChangedDto"
                 }
               }
             }
@@ -1732,6 +1779,34 @@
         "parameters": [
           {
             "name": "username",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "people"
+        ]
+      }
+    },
+    "/v1/me/blocks/{id}": {
+      "delete": {
+        "operationId": "PeopleController_unblockById",
+        "parameters": [
+          {
+            "name": "id",
             "required": true,
             "in": "path",
             "schema": {
@@ -5874,8 +5949,46 @@
           "reason": {
             "type": "string",
             "maxLength": 500
+          },
+          "expectedRefunded": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Paid events, the host: the people refunded that the cancel sheet showed (cancel-impact). If cancelling now refunds other people or another amount, the cancel is refused with 409 `cancel_changed` and nothing happens. Send it with expectedRefundCents, or neither (older clients, not checked): one alone is 400 `cancel_expectation_incomplete`."
+          },
+          "expectedRefundCents": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Paid events, the host: the refund total the cancel sheet showed."
           }
         }
+      },
+      "CancelChangedDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "cancel_changed"
+            ]
+          },
+          "refunded": {
+            "type": "number",
+            "description": "People charged who would get everything back now."
+          },
+          "refundCents": {
+            "type": "number"
+          },
+          "released": {
+            "type": "number",
+            "description": "People with a hold or a commitment, released at no charge."
+          }
+        },
+        "required": [
+          "code",
+          "refunded",
+          "refundCents",
+          "released"
+        ]
       },
       "EventChatLinkDto": {
         "type": "object",
@@ -6275,6 +6388,44 @@
           "amountCents"
         ]
       },
+      "LeaveChangedDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "leave_changed"
+            ]
+          },
+          "paidCents": {
+            "type": "number",
+            "description": "What was charged (0 before go/no-go)."
+          },
+          "refundCents": {
+            "type": "number",
+            "description": "Given back by the refund policy."
+          },
+          "ifRefilledCents": {
+            "type": "number",
+            "description": "Given back instead if the spot is refilled from the waitlist."
+          },
+          "waitsForRefill": {
+            "type": "boolean"
+          },
+          "waitEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "paidCents",
+          "refundCents",
+          "ifRefilledCents",
+          "waitsForRefill"
+        ]
+      },
       "SeriesDto": {
         "type": "object",
         "properties": {
@@ -6440,6 +6591,23 @@
               "24h",
               "2h"
             ]
+          },
+          "venueName": {
+            "type": "string",
+            "description": "venue_booking only. Plain text."
+          },
+          "venueNotice": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "expired",
+              "not_sent",
+              "withdrawn",
+              "cannot_reask",
+              "closed_by_staff"
+            ],
+            "description": "venue_booking only."
           },
           "eventRemoved": {
             "type": "boolean"
@@ -6802,9 +6970,17 @@
             }
           },
           "blocked": {
+            "description": "People blocked whose profile the viewer can open.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PersonDto"
+            }
+          },
+          "blockedUnavailable": {
+            "description": "Other blocked accounts (suspended, or not available to the viewer), as ids for DELETE /v1/me/blocks/{id}. Shown without a name, the same whatever the reason.",
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "mutedInviters": {
@@ -6816,6 +6992,7 @@
           "metAt",
           "savedMe",
           "blocked",
+          "blockedUnavailable",
           "mutedInviters"
         ]
       },
@@ -7029,6 +7206,11 @@
           },
           "privateFollow": {
             "type": "boolean"
+          },
+          "askAgainFrom": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A host declined the request: the viewer can ask again from then."
           }
         },
         "required": [
@@ -7427,13 +7609,21 @@
             "items": {
               "$ref": "#/components/schemas/PersonDto"
             }
+          },
+          "declined": {
+            "description": "Hosts only: requests declined in the last 30 days, which a host can still approve.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonDto"
+            }
           }
         },
         "required": [
           "visible",
           "count",
           "members",
-          "pending"
+          "pending",
+          "declined"
         ]
       },
       "FollowBody": {
@@ -8155,13 +8345,18 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "paymentChecking": {
+            "type": "boolean",
+            "description": "A payment of this person, any attempt, is being checked again (pay_place_recheck): the sheet says we are still checking instead of \"nothing is charged\". Leaving is still allowed; what the check finds is cancelled or refunded in full. Not compared when leaving."
           }
         },
         "required": [
           "paidCents",
           "refundCents",
           "ifRefilledCents",
-          "waitsForRefill"
+          "waitsForRefill",
+          "paymentChecking"
         ]
       },
       "CancelImpactDto": {
@@ -8634,6 +8829,12 @@
           "paid": {
             "type": "boolean"
           },
+          "goNoGoAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When a paid event decides whether it goes ahead. Null when there is no such time."
+          },
           "respondBy": {
             "type": "string",
             "format": "date-time"
@@ -8651,6 +8852,7 @@
           "hostNote",
           "hostEmail",
           "paid",
+          "goNoGoAt",
           "respondBy"
         ]
       },
@@ -8690,6 +8892,19 @@
           },
           "canWithdraw": {
             "type": "boolean"
+          },
+          "ended": {
+            "type": "string",
+            "enum": [
+              "said_no",
+              "flagged",
+              "emails_stopped",
+              "withdrew",
+              "no_answer",
+              "called_off"
+            ],
+            "nullable": true,
+            "description": "How the request ended, as the venue may know it. said_no: the venue said no. flagged: the venue said this request is not OK, or that it is not this venue. emails_stopped: the address asked for no more email, which closed the request. withdrew: the venue said it can't host after all. no_answer: the time to answer passed. called_off: it ended on Outpost's side (never says how). Null while it is still going, or for an older link."
           }
         },
         "required": [
@@ -8697,7 +8912,8 @@
           "venueName",
           "request",
           "answeredAt",
-          "canWithdraw"
+          "canWithdraw",
+          "ended"
         ]
       },
       "VenueLinkAnswerDto": {

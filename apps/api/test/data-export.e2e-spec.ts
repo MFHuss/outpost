@@ -786,6 +786,16 @@ describe('Data export (e2e)', () => {
     expect(await buildDirect(a)).toEqual(before);
   });
 
+  it('your blocked list names nobody who blocked you too, as the app does (D002)', async () => {
+    const a = await person('Ana Blocker');
+    const b = await person('Ben Blockedback');
+    await request(server()).post(`/v1/people/${b.username}/block`).set(a.auth).expect(200);
+    await request(server()).post(`/v1/people/${a.username}/block`).set(b.auth).expect(200);
+    const doc = await buildDirect(b);
+    expect(JSON.stringify(doc.people)).not.toContain('Ana Blocker');
+    expect(JSON.stringify(doc.people)).not.toContain(a.username);
+  });
+
   it('between friends, a block only drops the friend, as the app does', async () => {
     const a = await person('Ana Friend');
     const b = await person('Ben Friend');

@@ -12,11 +12,13 @@ import { SECURITY_EVENTS, SecurityEvents } from '../common/logging.js';
 import { likeLiteral } from '../common/like.js';
 import { eventSlug, inviteToken } from '../common/slug.js';
 import { MediaService } from '../media/media.js';
+import { MediaPurgeQueue } from '../media/purge.js';
 import { SocialGraph } from '../social/graph.js';
 import { personSelect, toPerson, type PersonDto } from '../social/person.js';
 import { MediaUrls } from '../media/media.js';
 import { Prisma, type EventStatus, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import { cancelExpectationSent, type CancelExpectation } from '../payments/leave-expectation.js';
 import { PaidEvents } from '../payments/paid-events.js';
 import { settleTxOptions } from '../payments/settle-tx.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
@@ -146,6 +148,7 @@ export class EventsService {
     private readonly venues: VenuesService,
     private readonly views: EventViews,
     private readonly media: MediaService,
+    private readonly mediaPurge: MediaPurgeQueue,
     private readonly urls: MediaUrls,
     private readonly privatePlaces: PrivatePlaces,
     private readonly graph: SocialGraph,
@@ -160,19 +163,21 @@ export class EventsService {
   // Hosting
   // -------------------------------------------------------------------------
 
-  /** A host may post under a community they own or host, and attach their own cover photo. */
-  private async checkOwnership(
-    user: User,
-    input: { communityId?: string | null; coverMediaId?: string | null },
-  ) {
+  /**
+   * A host may post under a community they own or host. Their own cover photo is
+   * checked in the transaction that saves it (see attachCover).
+   */
+  private async checkOwnership(user: User, input: { communityId?: string | null }) {
     if (input.communityId) {
       if (!(await hostsCommunity(this.prisma, input.communityId, user.id))) {
         throw new ForbiddenException({ code: 'not_community_host' });
       }
     }
-    if (input.coverMediaId) {
-      await this.media.assertAttachable(this.prisma, user.id, input.coverMediaId, 'event_cover');
-    }
+  }
+
+  /** The cover photo is theirs, and stays unpurged until the event row commits. */
+  private async attachCover(tx: Tx, user: User, coverMediaId: string | null | undefined) {
+    if (coverMediaId) await this.media.assertAttachable(tx, user.id, coverMediaId, 'event_cover');
   }
 
   private async checkRefs(input: { venueId?: string; tagIds?: string[] }) {
@@ -205,6 +210,7 @@ export class EventsService {
     const paidFields = this.paid.fields(input, startsAt);
 
     const event = await this.prisma.$transaction(async (tx) => {
+      await this.attachCover(tx, user, input.coverMediaId);
       const series =
         input.repeat === 'none'
           ? null
@@ -308,6 +314,10 @@ export class EventsService {
     if (!['draft', 'open', 'confirmed'].includes(event.status)) {
       throw new ConflictException({ code: 'event_not_editable' });
     }
+    // An unchanged cover is not checked again: a co-host may not own it.
+    if (input.coverMediaId !== event.coverMediaId) {
+      await this.attachCover(tx, user, input.coverMediaId);
+    }
     if (input.privatePlace && event.seriesId) {
       throw new ConflictException({ code: 'private_place_no_repeat' });
     }
@@ -376,6 +386,12 @@ export class EventsService {
         }),
       },
     });
+
+    // A cover removed or replaced leaves the bucket and the CDN, unless another
+    // date of the series, the series template or anything else still shows it.
+    if (input.coverMediaId !== undefined && input.coverMediaId !== event.coverMediaId) {
+      await this.mediaPurge.purgeIfUnused(tx, event.coverMediaId);
+    }
 
     if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
     else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
@@ -483,6 +499,10 @@ export class EventsService {
           event,
           tags.map((t) => t.tagId),
         );
+        const before = await tx.eventSeries.findUnique({
+          where: { id: event.seriesId },
+          select: { template: true },
+        });
         await tx.eventSeries.update({
           where: { id: event.seriesId },
           data: {
@@ -492,6 +512,12 @@ export class EventsService {
             template: template as unknown as Prisma.InputJsonValue,
           },
         });
+        // A cover the draft was edited away from is no longer the template's.
+        const oldCover = (before?.template as { coverMediaId?: string | null } | null)
+          ?.coverMediaId;
+        if (oldCover && oldCover !== template.coverMediaId) {
+          await this.mediaPurge.purgeIfUnused(tx, oldCover);
+        }
         await this.outbox.add(
           tx,
           'platform.series_materialize',
@@ -505,8 +531,17 @@ export class EventsService {
     return this.detailById(id, user);
   }
 
-  /** Free events can be cancelled any time before they start. Paid cancellation (5.11) is M3. */
-  async cancel(user: User, id: string, reason?: string): Promise<EventDetailDto> {
+  /**
+   * Free events can be cancelled any time before they start. Paid events (5.11): `expected` is
+   * the refunds the host's sheet showed, checked under the event's lock before anything changes.
+   */
+  async cancel(
+    user: User,
+    id: string,
+    reason?: string,
+    expected: CancelExpectation = {},
+  ): Promise<EventDetailDto> {
+    cancelExpectationSent(expected);
     // Every place is given up in this one transaction, so a very large event needs
     // more than Prisma's 5 seconds, as a suspension does.
     const spots = await this.prisma.participation.count({
@@ -522,10 +557,15 @@ export class EventsService {
       const event = await this.managedEvent(tx, id, user);
       if (event.status === 'draft') {
         await tx.event.delete({ where: { id } });
+        // Its cover goes with it, unless another event or a series still shows it.
+        await this.mediaPurge.purgeIfUnused(tx, event.coverMediaId);
         return;
       }
       if (!['open', 'confirmed'].includes(event.status)) {
         throw new ConflictException({ code: 'event_not_cancellable' });
+      }
+      if (event.allInPriceCents > 0) {
+        await this.paid.checkCancel(tx, id, event.status, expected);
       }
       await this.paid.onCancelled(tx, event);
       await this.vendorBookings.onEventEnded(tx, event.id, 'host_cancelled');

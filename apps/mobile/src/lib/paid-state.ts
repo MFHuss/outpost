@@ -6,7 +6,7 @@ import { eventShareUrl } from './event-state';
 import { safeExternalUrl } from './safe-url';
 
 type Mine = Schemas['MyPaymentDto'];
-type Preview = Schemas['CancelPreviewDto'];
+export type Preview = Schemas['CancelPreviewDto'];
 type Config = Schemas['PaymentsConfigDto'];
 type Summary = Pick<Schemas['EventDetailDto'], 'status' | 'price' | 'spots'>;
 
@@ -149,11 +149,15 @@ export function historyLines(mine: Mine) {
   };
 }
 
-/** The leave sheet (4.9): what the policy gives back, from the API's preview. */
+/**
+ * The leave sheet (4.9): what the policy gives back, from the API's preview. While a payment of
+ * this person is being checked again (`paymentChecking`), "nothing is charged" may not be true,
+ * so it says we're still checking instead (leaving stays possible). Same rule as the web's.
+ */
 export function cancelCopy(
   p: Preview | null,
-): { kind: 'free' } | { kind: 'refund' | 'noRefund'; refill: boolean } {
-  if (!p || p.paidCents === 0) return { kind: 'free' };
+): { kind: 'free' | 'checking' } | { kind: 'refund' | 'noRefund'; refill: boolean } {
+  if (!p || p.paidCents === 0) return { kind: p?.paymentChecking ? 'checking' : 'free' };
   return {
     kind: p.refundCents > 0 ? 'refund' : 'noRefund',
     refill: p.waitsForRefill && !!p.waitEndsAt,
@@ -245,6 +249,90 @@ export function changedNotice(
   if (shown.waitlist && !now.waitlist) return { key: 'pay.spotOpened' };
   if (!shown.waitlist && now.waitlist) return { key: 'pay.spotTaken' };
   return { key: 'pay.amountChanged', amountCents: now.amountCents };
+}
+
+/** What the leave sheet showed (the cancel preview's figures), sent with "Give up my spot". */
+export type ShownLeave = Pick<Preview, 'paidCents' | 'refundCents' | 'ifRefilledCents'>;
+
+/** The leave request's query: all three figures, so the API checks every one (as the web). */
+export function expectedLeave(shown: ShownLeave) {
+  return {
+    expectedPaidCents: shown.paidCents,
+    expectedRefundCents: shown.refundCents,
+    expectedIfRefilledCents: shown.ifRefilledCents,
+  };
+}
+
+/** The API's 409 `leave_changed`: nothing changed, and this is what leaving does now. */
+export function leaveChanged(error: unknown): Schemas['LeaveChangedDto'] | null {
+  const e = error as Partial<Schemas['LeaveChangedDto']> | undefined;
+  return e?.code === 'leave_changed' &&
+    typeof e.paidCents === 'number' &&
+    typeof e.refundCents === 'number' &&
+    typeof e.ifRefilledCents === 'number' &&
+    typeof e.waitsForRefill === 'boolean'
+    ? {
+        code: 'leave_changed',
+        paidCents: e.paidCents,
+        refundCents: e.refundCents,
+        ifRefilledCents: e.ifRefilledCents,
+        waitsForRefill: e.waitsForRefill,
+        waitEndsAt: e.waitEndsAt ?? null,
+      }
+    : null;
+}
+
+/**
+ * The API's 404 `not_participating` on a leave: the person is no longer in the event, most
+ * likely because an earlier press went through and its answer was lost. That is what they
+ * asked for, so the event is read again as after a leave, not shown "You're not in this event"
+ * over a sheet that still says they are. Same rule as the web's.
+ */
+export function alreadyLeft(error: unknown): boolean {
+  return (error as { code?: unknown } | undefined)?.code === 'not_participating';
+}
+
+/**
+ * The leave sheet after "Give up my spot" answered. `changed`: the API's figures are on screen
+ * now, with a line saying so. `refused` (a capture still on its way, a network error): the
+ * figures on screen may no longer be what leaving does, so the sheet counts as opened again at
+ * `now` and Confirm waits for a preview read after it (`previewState`). The web reads it again
+ * the same way.
+ */
+export function afterLeave(
+  outcome: 'done' | 'changed' | 'refused',
+  now: number,
+): { reopenedAt: number | null; changed: boolean } {
+  return { reopenedAt: outcome === 'refused' ? now : null, changed: outcome === 'changed' };
+}
+
+/**
+ * The sheet's preview after `leave_changed`: the new figures, and the "still checking" flag of
+ * the preview it replaces (the 409 does not carry it). Same rule as the web's.
+ */
+export function withLeaveChanged(
+  old: Pick<Preview, 'paymentChecking'> | undefined,
+  changed: Schemas['LeaveChangedDto'],
+): Preview {
+  return {
+    paidCents: changed.paidCents,
+    refundCents: changed.refundCents,
+    ifRefilledCents: changed.ifRefilledCents,
+    waitsForRefill: changed.waitsForRefill,
+    waitEndsAt: changed.waitEndsAt ?? null,
+    paymentChecking: old?.paymentChecking ?? false,
+  };
+}
+
+/** The API's 409 `cancel_changed` on the host's cancel: the refunds cancelling gives now. */
+export function cancelChanged(error: unknown): Schemas['CancelImpactDto'] | null {
+  const e = error as Partial<Schemas['CancelChangedDto']> | undefined;
+  return e?.code === 'cancel_changed' &&
+    typeof e.refunded === 'number' &&
+    typeof e.refundCents === 'number' &&
+    typeof e.released === 'number'
+    ? { refunded: e.refunded, refundCents: e.refundCents, released: e.released }
+    : null;
 }
 
 /**

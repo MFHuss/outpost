@@ -12,6 +12,7 @@ import { config as appConfig } from '@/lib/config';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
 import {
+  afterLeave,
   canGiveUp,
   cancelCopy,
   changedNotice,
@@ -48,6 +49,7 @@ import { Text } from './text';
 type Detail = Schemas['EventDetailDto'];
 type Price = Schemas['PriceDto'];
 type Mine = Schemas['MyPaymentDto'];
+type LeaveAnswer = Parameters<typeof afterLeave>[0];
 type Action = NonNullable<Mine['action']>;
 
 /** The price block (4.2): one all-in price, exactly as the API returned it. Nothing is added later. */
@@ -258,10 +260,27 @@ export function PaidPanel({
       preview={preview}
       busy={busy}
       error={error}
-      onConfirm={() => run(() => actions.giveUp.mutateAsync())}
+      onConfirm={async (shown) => {
+        // The figures on the sheet go with the leave; the API refuses it if leaving now does
+        // something else, and the sheet shows what it does now. Any other refusal leaves
+        // `refused`, and the sheet reads the figures again.
+        let outcome: LeaveAnswer = 'refused';
+        await run(async () => {
+          const res = await actions.giveUp.mutateAsync(shown);
+          outcome = 'leaveChanged' in res ? 'changed' : 'done';
+          return {};
+        });
+        return outcome;
+      }}
     />
   );
   const refunds = <RefundLines mine={mine} eventStatus={event.status} />;
+  // Passing an offer or leaving the waitlist: nothing is charged or given back, so no figures.
+  const leaveWaitlist = () =>
+    void run(async () => {
+      await actions.giveUp.mutateAsync(undefined);
+      return {};
+    });
 
   switch (kind) {
     case 'cancelled':
@@ -389,12 +408,7 @@ export function PaidPanel({
               />
             </>
           )}
-          <Button
-            tone="quiet"
-            label={t('pay.passOffer')}
-            disabled={busy}
-            onPress={() => void run(() => actions.giveUp.mutateAsync())}
-          />
+          <Button tone="quiet" label={t('pay.passOffer')} disabled={busy} onPress={leaveWaitlist} />
         </View>
       );
     case 'waitlisted':
@@ -411,7 +425,7 @@ export function PaidPanel({
             tone="quiet"
             label={t('pay.leaveWaitlist')}
             disabled={busy}
-            onPress={() => void run(() => actions.giveUp.mutateAsync())}
+            onPress={leaveWaitlist}
           />
         </View>
       );
@@ -516,8 +530,11 @@ function GiveUp({
   >;
   busy: boolean;
   error: string | null;
-  onConfirm: () => void;
+  /** Gives the spot up with the figures shown, and says how the API answered. */
+  onConfirm: (shown: Schemas['CancelPreviewDto']) => Promise<LeaveAnswer>;
 }) {
+  // The API refused the leave because the figures changed: the new ones are on screen now.
+  const [changed, setChanged] = useState(false);
   // Opening the sheet fetches the preview again, so the refund shown is not an old one. The
   // confirm button waits for data stamped after the open: a fetch cancelled by a newer one
   // resolves early with no error, so only the data's own timestamp says it is fresh.
@@ -533,6 +550,7 @@ function GiveUp({
   // Opening, and trying again after a failure, both ask for the preview again.
   function open() {
     setOpenedAt(Date.now());
+    setChanged(false);
     void preview.refetch();
   }
   if (openedAt === null) return <Button tone="quiet" label={t('event.leave')} onPress={open} />;
@@ -548,6 +566,8 @@ function GiveUp({
           <Notice tone="danger" message={t('errors.generic')} />
           <Button tone="secondary" label={t('common.retry')} onPress={open} />
         </>
+      ) : copy.kind === 'checking' ? (
+        <Text variant="small">{t('pay.cancelChecking')}</Text>
       ) : copy.kind === 'free' || !data ? (
         <Text variant="small">{t('pay.cancelFree')}</Text>
       ) : (
@@ -560,7 +580,7 @@ function GiveUp({
                 })
               : t('pay.cancelNoRefund', { paid: money(data.paidCents) })}
           </Text>
-          {copy.refill && data.waitEndsAt && (
+          {'refill' in copy && copy.refill && data.waitEndsAt && (
             <Text variant="small" tone="muted">
               {t('pay.cancelRefill', {
                 when: shortDateTime(data.waitEndsAt),
@@ -570,14 +590,30 @@ function GiveUp({
           )}
         </>
       )}
+      {changed && (
+        <Text variant="smallStrong" accessibilityRole="alert">
+          {t('pay.leaveChanged')}
+        </Text>
+      )}
       <Notice tone="danger" message={error} />
       <View style={styles.row}>
         <Button
           tone="secondary"
           label={t('pay.cancelYes')}
           loading={busy}
-          disabled={loading || failed}
-          onPress={onConfirm}
+          disabled={loading || failed || !data}
+          onPress={() => {
+            if (!data) return;
+            void onConfirm(data).then((answer) => {
+              const next = afterLeave(answer, Date.now());
+              setChanged(next.changed);
+              if (next.reopenedAt !== null) {
+                // The old figures may not hold any more: Confirm waits for a fresh preview.
+                setOpenedAt(next.reopenedAt);
+                void preview.refetch();
+              }
+            });
+          }}
         />
         <Button tone="quiet" label={t('pay.keepSpot')} onPress={() => setOpenedAt(null)} />
       </View>

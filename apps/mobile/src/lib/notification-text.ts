@@ -5,6 +5,9 @@ import { t } from '@outpost/i18n';
 
 type Notification = Schemas['NotificationDto'];
 
+/** Someone else's text inside one of our sentences, in a first-strong isolate. */
+const isolate = (s: string) => `⁨${s}⁩`;
+
 export function notificationText(n: Notification): string {
   const p = n.payload;
   const title = p.eventTitle ?? '';
@@ -72,6 +75,12 @@ export function notificationText(n: Notification): string {
       return t('inbox.waitlistOfferExpired', { title });
     case 'data_export_ready':
       return t('inbox.dataExportReady');
+    case 'venue_booking':
+      // Names the venue and says what happened, as the web inbox does. Names are
+      // isolated: one saved before #103 can still hold direction marks.
+      return p.venueName && p.venueNotice
+        ? t(`venueNotice.${p.venueNotice}`, { venue: isolate(p.venueName), title: isolate(title) })
+        : t('venueNotice.subject', { title });
     default:
       // A kind added to the API after this build of the app shipped.
       return title ? t('inbox.eventUpdate', { title }) : t('inbox.update');
@@ -102,6 +111,9 @@ export function notificationPath(n: Pick<Notification, 'kind' | 'payload'>): str
     case 'data_export_ready':
       // The screen, never the file (ADR 0051).
       return '/your-data';
+    case 'venue_booking':
+      // The venue section lives on the manage screen, as on the web.
+      return event && `${event}/manage`;
     default:
       return event;
   }

@@ -58,6 +58,17 @@ describe('NotificationsPage', () => {
     expect(page.match(/<span class="sr-only">New: <\/span>/g)).toHaveLength(1);
   });
 
+  it('lets a host block the person behind a request from the inbox, and only there (D002)', async () => {
+    answer(
+      {
+        items: [{ ...row('n1', false), kind: 'join_request' }, row('n2', true)],
+      },
+      1,
+    );
+    const page = await html();
+    expect(page.match(/Block Priya/g)).toHaveLength(1);
+  });
+
   it('shows no older link on the last page', async () => {
     answer({ items: [row('n1', true)], nextBefore: null }, 0);
     const page = await html();
@@ -83,5 +94,30 @@ describe('NotificationsPage', () => {
     const page = await html();
     expect(page).toContain('About the venue for Board games and chili');
     expect(page).toContain('href="/e/board-games-k3m9qa/manage"');
+  });
+
+  it('names the venue and what happened when the row carries them', async () => {
+    answer(
+      {
+        items: [
+          {
+            id: 'v2',
+            kind: 'venue_booking',
+            read: false,
+            createdAt: '2027-01-14T02:00:00.000Z',
+            payload: {
+              eventSlug: 'board-games-k3m9qa',
+              eventTitle: 'Board games and chili',
+              venueName: "Vern's Hall",
+              venueNotice: 'no',
+            },
+          },
+        ],
+      },
+      1,
+    );
+    const page = (await html()).replace(/&#x27;/g, "'");
+    expect(page).toContain("⁨Vern's Hall⁩");
+    expect(page).not.toContain('About the venue for');
   });
 });

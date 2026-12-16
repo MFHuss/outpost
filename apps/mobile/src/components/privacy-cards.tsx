@@ -11,7 +11,7 @@ import {
   useSocialAction,
   useTags,
 } from '@/lib/queries';
-import { followCommunity, setBlocked } from '@/lib/social-api';
+import { followCommunity, setBlocked, unblockById } from '@/lib/social-api';
 import { QUIET_CATEGORIES, VISIBILITY_OPTIONS, followedCommunities } from '@/lib/social';
 import { space } from '@/lib/theme';
 import { Button } from './button';
@@ -19,7 +19,7 @@ import { Card } from './card';
 import { ConfirmButton } from './confirm-button';
 import { ErrorNotice } from './notice';
 import { OptionRow } from './option-row';
-import { PeopleList, PersonRow } from './person-row';
+import { PeopleList, PersonRow, UnnamedRow } from './person-row';
 import { CardSkeletons, ErrorState } from './states';
 import { Text } from './text';
 import { ToggleRow } from './toggle-row';
@@ -141,6 +141,7 @@ function PrivateInterestsCard() {
 function BlockedCard() {
   const people = usePeople();
   const unblock = useSocialAction(setBlocked);
+  const unblockId = useSocialAction(unblockById);
   return (
     <Card title={t('people.blockedAndMuted')} body={t('people.blockedAndMutedBody')}>
       <Text variant="bodyStrong">{t('people.blockedTab')}</Text>
@@ -150,7 +151,7 @@ function BlockedCard() {
         <ErrorState onRetry={() => void people.refetch()} />
       ) : (
         <>
-          {people.data.blocked.length === 0 ? (
+          {people.data.blocked.length + people.data.blockedUnavailable.length === 0 ? (
             <Text variant="small" tone="muted">
               {t('people.noBlocked')}
             </Text>
@@ -166,9 +167,20 @@ function BlockedCard() {
                   />
                 </PersonRow>
               ))}
+              {/* No name or photo, whatever the reason the profile doesn't open (D002). */}
+              {people.data.blockedUnavailable.map((id) => (
+                <UnnamedRow key={id} label={t('people.unavailableAccount')}>
+                  <Button
+                    tone="secondary"
+                    label={t('people.unblock')}
+                    loading={unblockId.isPending && unblockId.variables === id}
+                    onPress={() => unblockId.mutate(id)}
+                  />
+                </UnnamedRow>
+              ))}
             </PeopleList>
           )}
-          <ErrorNotice error={unblock.error} />
+          <ErrorNotice error={unblock.error ?? unblockId.error} />
           <Text variant="small" tone="muted">
             {people.data.mutedInviters > 0
               ? t('people.mutedCount', { count: people.data.mutedInviters })

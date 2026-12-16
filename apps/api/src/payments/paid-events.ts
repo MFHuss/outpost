@@ -5,11 +5,18 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
 import { OFFER_HELD_WHERE } from '../events/event-view.js';
 import type { Event, RefundPolicy } from '../generated/prisma/client.js';
 import type { Tx } from '../prisma/prisma.service.js';
 import { isOver, PaymentEngine } from './engine.js';
+import {
+  assertCancelExpected,
+  cancelExpectationSent,
+  noteWithoutFigures,
+  type CancelExpectation,
+} from './leave-expectation.js';
 import { PaymentJobs } from './payment-jobs.js';
 import { Payouts } from './payouts.js';
 import { hostCancelRefunds, Refunds } from './refunds.js';
@@ -38,7 +45,19 @@ export class PaidEvents {
     private readonly refunds: Refunds,
     private readonly payouts: Payouts,
     private readonly waitlist: Waitlist,
-  ) {}
+    private readonly logger: PinoLogger,
+  ) {
+    logger.setContext(PaidEvents.name);
+  }
+
+  /**
+   * Screen 5.11, under the event lock: refuses the host's cancel (409 `cancel_changed`) when it
+   * would now refund other people or another amount than the sheet showed.
+   */
+  async checkCancel(tx: Tx, eventId: string, eventStatus: string, expected: CancelExpectation) {
+    noteWithoutFigures(this.logger, 'cancel', eventStatus, cancelExpectationSent(expected));
+    assertCancelExpected(expected, await this.cancelImpact(tx, eventId));
+  }
 
   /** Columns for a new event (or a draft being edited). Free events get zeros. */
   fields(input: PaidInput, startsAt: Date, current?: Event) {

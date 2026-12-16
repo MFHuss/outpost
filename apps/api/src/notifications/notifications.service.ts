@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
+import type { VenueHostNotice } from '../outbox/messages.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 
 /** Inbox kinds (screen 8.2). The web app renders each from its payload. */
@@ -45,7 +46,7 @@ export interface NotificationPayload {
   when?: '24h' | '2h';
   /** venue_booking only. */
   venueName?: string;
-  venueNotice?: string;
+  venueNotice?: VenueHostNotice;
   /**
    * The event was removed by a moderator (ADR 0056): the row says so in plain
    * words and carries none of its text or its link.

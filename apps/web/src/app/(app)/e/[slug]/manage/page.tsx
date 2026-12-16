@@ -22,7 +22,6 @@ import {
 } from './controls';
 import { VenueBookingSection } from './venue-booking';
 import { PageTitle, SectionHeading } from '@/components/board';
-import { money } from '@/lib/money';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -43,18 +42,12 @@ export default async function ManagePage({
 
   const api = await serverApi();
   const paidLive = !!summary.price && isLiveNow(summary);
-  const [{ data }, series, tags, impact] = await Promise.all([
+  const [{ data }, series, tags] = await Promise.all([
     api.GET('/v1/events/{id}/manage', { params: { path: { id: summary.id } } }),
     summary.seriesId
       ? api.GET('/v1/series/{id}', { params: { path: { id: summary.seriesId } } })
       : Promise.resolve(null),
     summary.seriesId ? api.GET('/v1/tags') : Promise.resolve(null),
-    // Screen 5.11 for paid events: what cancelling does to people's money.
-    paidLive
-      ? api
-          .GET('/v1/events/{id}/payment/cancel-impact', { params: { path: { id: summary.id } } })
-          .then((r) => r.data ?? null)
-      : Promise.resolve(null),
   ]);
   if (!data) notFound();
   const { event, requests, attendees } = data;
@@ -251,15 +244,10 @@ export default async function ManagePage({
           title={event.title}
           going={attendees.length}
           isDraft={isDraft}
-          impact={
-            impact
-              ? {
-                  refunded: impact.refunded,
-                  amount: money(impact.refundCents),
-                  released: impact.released,
-                }
-              : undefined
-          }
+          // Screen 5.11: the event's own host reads the refunds when the sheet opens. Co-hosts
+          // are refused them by the API (an open question), so their sheet has no money line.
+          paidImpact={paidLive && summary.viewer.primaryHost}
+          eventStatus={event.status}
         />
       )}
     </div>

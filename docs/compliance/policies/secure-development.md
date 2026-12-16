@@ -17,7 +17,7 @@ All code in this repository (API, worker, web, mobile, shared packages, Terrafor
 1. New features that handle personal data, money, authorisation or a new vendor get a short threat review in the pull request or ADR: what could go wrong, for whom, and what stops it. Use the categories in the December 2026 [security review](../../security/review-2026-12.md) (OWASP ASVS and the API Security Top 10).
 2. Deny by default: every API route needs a signed-in user unless it is explicitly marked public; object access checks return 404 rather than 403 so ids cannot be probed.
 3. Validate every input at the edge (zod schemas, UUID pipes) and use parameterised queries only.
-4. Restricted data is encrypted at the application layer and its reads are audit-logged ([data classification](data-classification-and-retention.md)).
+4. Restricted data is encrypted at the application layer. Reads of sensitive interests are audit-logged; reads of a private home address are not yet (SOC-APP-26) ([data classification](data-classification-and-retention.md)).
 5. Heavy or asynchronous work goes through the outbox and a queue, never on the request path.
 
 ### Build and test

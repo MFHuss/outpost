@@ -1,9 +1,12 @@
 import Link from 'next/link';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
+import { setBlocked } from '@/app/(app)/social-actions';
+import { ActionButton } from '@/components/action-button';
 import { buttonStyles } from '@/components/button-styles';
 import { serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
+import { isolate } from '@/lib/venue-link';
 import { MarkAllRead } from './mark-all-read';
 import { PageTitle } from '@/components/board';
 
@@ -77,8 +80,12 @@ function text(n: Notification): string {
     case 'waitlist_offer_expired':
       return t('inbox.waitlistOfferExpired', { title });
     case 'venue_booking':
-      // The payload's venue name and notice aren't in the API's DTO yet, so the line stays general.
-      return t('venueNotice.subject', { title });
+      // Names the venue and says what happened; the venue's name is isolated, as a
+      // name saved before #103 can still hold direction marks. A row without them
+      // (none are stored that way today) keeps the general line.
+      return p.venueName && p.venueNotice
+        ? t(`venueNotice.${p.venueNotice}`, { venue: isolate(p.venueName), title: isolate(title) })
+        : t('venueNotice.subject', { title });
     case 'data_export_ready':
       return t('inbox.dataExportReady');
     default:
@@ -159,6 +166,13 @@ export default async function NotificationsPage({
                 </span>
               </>
             );
+            // A request can come from someone whose profile the host can't open
+            // (they blocked the host): blocking them back works from here (D002).
+            const requester =
+              (n.kind === 'join_request' || n.kind === 'community_request') &&
+              !n.payload.eventRemoved
+                ? n.payload.personUsername
+                : undefined;
             return (
               <li key={n.id}>
                 {to ? (
@@ -170,6 +184,21 @@ export default async function NotificationsPage({
                   </Link>
                 ) : (
                   <div className="flex items-start gap-3 px-4 py-4">{body}</div>
+                )}
+                {requester && (
+                  <div className="px-4 pb-3 pl-9">
+                    <ActionButton
+                      action={setBlocked}
+                      args={[requester, true]}
+                      tone="quiet"
+                      confirm={t('people.blockConfirm', { name: n.payload.personName ?? '' })}
+                      confirmLabel={t('people.block')}
+                      cancelLabel={t('common.cancel')}
+                      doneText={t('people.blocked', { name: n.payload.personName ?? '' })}
+                    >
+                      {t('people.blockPerson', { name: n.payload.personName ?? '' })}
+                    </ActionButton>
+                  </div>
                 )}
               </li>
             );
