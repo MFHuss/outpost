@@ -37,3 +37,12 @@ export const yearsAgo = (years: number, extraDays = 0) => {
   d.setDate(d.getDate() + extraDays);
   return d;
 };
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A message as a pattern, with the named values left open (amounts, times, counts). */
+export function tRe(key: Parameters<typeof t>[0], ...open: string[]) {
+  const marker = '\u0000';
+  const text = t(key, Object.fromEntries(open.map((name) => [name, marker])));
+  return new RegExp(text.split(marker).map(escape).join('.+'));
+}
