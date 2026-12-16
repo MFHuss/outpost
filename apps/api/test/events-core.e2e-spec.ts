@@ -320,6 +320,25 @@ describe('Events core (e2e)', () => {
     ).toBe(0);
   });
 
+  it('stops naming a suspended friend on event cards', async () => {
+    const host = await person('Host');
+    const maya = await person('Maya');
+    const rae = await person('Rae');
+    await befriend(maya, rae);
+    const e = await published(host.auth);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(rae.auth)
+      .send({})
+      .expect(200);
+    const card = async () =>
+      (await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(maya.auth).expect(200)).body
+        .friendsGoing as { displayName: string }[];
+    expect((await card()).map((p) => p.displayName)).toEqual(['Rae']);
+    await prisma.user.update({ where: { id: rae.id }, data: { status: 'suspended' } });
+    expect(await card()).toEqual([]);
+  });
+
   // -------------------------------------------------------------------------
   // Which participation changes each event status allows
   // -------------------------------------------------------------------------
