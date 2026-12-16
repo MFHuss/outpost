@@ -1,0 +1,224 @@
+// Direct API calls for setting up what a test is NOT about: people, events,
+// cards, joins. The browser is only used for the screens under test.
+import { randomUUID } from 'node:crypto';
+
+const API = process.env.E2E_API_URL ?? 'http://localhost:3101';
+const CONTROL = process.env.E2E_CONTROL_URL ?? 'http://127.0.0.1:3102';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- test set-up reads loose JSON
+export async function api<T = any>(
+  path: string,
+  { token, method = 'GET', body }: { token?: string; method?: string; body?: unknown } = {},
+): Promise<T> {
+  const res = await fetch(new URL(path, API), {
+    method,
+    headers: {
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  if (!res.ok)
+    throw new ApiError(
+      res.status,
+      text,
+      `${method} ${path} -> ${res.status} ${text.slice(0, 300)}`,
+    );
+  return (text ? JSON.parse(text) : null) as T;
+}
+
+/** The stack's test-only control server (e2e/stack.mjs). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- test set-up reads loose JSON
+export async function control<T = any>(action: string, body: unknown = {}): Promise<T> {
+  const res = await fetch(`${CONTROL}/${action}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`control ${action} -> ${res.status} ${text}`);
+  return JSON.parse(text) as T;
+}
+
+export interface Person {
+  name: string;
+  email: string;
+  username: string;
+  token: string;
+}
+
+export type Card = 'visa' | 'declined' | 'insufficient_funds' | 'authentication_required';
+
+/** A unique email per call, so parallel tests never share a person. */
+export function uniqueEmail(prefix = 'e2e') {
+  return `${prefix}-${randomUUID().slice(0, 13)}@example.com`;
+}
+
+/** A signed-up account with no onboarding done. */
+export async function account(email = uniqueEmail()) {
+  const { idToken } = await api<{ idToken: string }>('/local-auth/token', {
+    method: 'POST',
+    body: { email },
+  });
+  await api('/v1/me', { token: idToken });
+  return { email, token: idToken };
+}
+
+/** A fully onboarded adult: date of birth and profile done. */
+export async function person(name = 'Maya', opts: { interests?: string[] } = {}): Promise<Person> {
+  const { email, token } = await account(uniqueEmail(name.toLowerCase().replace(/\W/g, '')));
+  await api('/v1/onboarding/date-of-birth', {
+    method: 'POST',
+    token,
+    body: { dateOfBirth: '1991-05-20' },
+  });
+  const username = `${name.toLowerCase().replace(/\W/g, '').slice(0, 8)}_${randomUUID().replace(/-/g, '').slice(0, 10)}`;
+  await api('/v1/me/profile', { method: 'PUT', token, body: { displayName: name, username } });
+  if (opts.interests) {
+    const ids = await tagIds(opts.interests);
+    await api('/v1/me/interests', { method: 'PUT', token, body: { tagIds: ids } });
+  }
+  return { name, email, username, token };
+}
+
+let tagCache: { id: string; slug: string }[] | undefined;
+export async function tagIds(slugs: string[]) {
+  tagCache ??= await api<{ id: string; slug: string }[]>('/v1/tags');
+  return slugs.map((s) => {
+    const tag = tagCache!.find((t) => t.slug === s);
+    if (!tag) throw new Error(`no tag ${s}`);
+    return tag.id;
+  });
+}
+
+const venueCache = new Map<string, string>();
+/** A venue from the dev seed, found through the same search the create screen uses. */
+export async function venueId(host: Person, query = 'Shouldice') {
+  const cached = venueCache.get(query);
+  if (cached) return cached;
+  const found = await api<{ placeId?: string; id?: string }[]>(
+    `/v1/venues/search?q=${encodeURIComponent(query)}`,
+    { token: host.token },
+  );
+  if (!found.length) throw new Error(`no venue for ${query}`);
+  const venue = await api<{ id: string }>('/v1/venues', {
+    token: host.token,
+    method: 'POST',
+    body: { placeId: found[0]!.placeId ?? found[0]!.id },
+  });
+  venueCache.set(query, venue.id);
+  return venue.id;
+}
+
+export interface EventOpts {
+  title?: string;
+  description?: string;
+  startsInHours?: number;
+  minSpots?: number;
+  maxSpots?: number;
+  visibility?: 'open' | 'approval' | 'invite_link';
+  locationReveal?: 'public' | 'after_approval';
+  tag?: string;
+  priceCents?: number;
+  refundPolicy?: 'none' | 'half' | 'full_until_48h';
+  goNoGoHoursBefore?: number;
+  privatePlace?: { address: string; areaName: string; lat: number; lng: number };
+  communityId?: string;
+}
+
+export interface CreatedEvent {
+  id: string;
+  slug: string;
+}
+
+/** A published event made through the API. */
+export async function event(host: Person, o: EventOpts = {}): Promise<CreatedEvent> {
+  const body: Record<string, unknown> = {
+    title: o.title ?? 'Thursday pickup pickleball',
+    description: o.description ?? 'Drop-in doubles at Shouldice. Paddles to share.',
+    startsAt: new Date(Date.now() + (o.startsInHours ?? 144) * 3600e3).toISOString(),
+    durationMinutes: 120,
+    minSpots: o.minSpots ?? 2,
+    maxSpots: o.maxSpots ?? 8,
+    visibility: o.visibility ?? 'open',
+    locationReveal: o.locationReveal ?? 'public',
+    tagIds: await tagIds([o.tag ?? 'pickleball']),
+    repeat: 'none',
+  };
+  if (o.privatePlace) body.privatePlace = o.privatePlace;
+  else body.venueId = await venueId(host);
+  if (o.communityId) body.communityId = o.communityId;
+  if (o.priceCents) {
+    body.priceCents = o.priceCents;
+    body.refundPolicy = o.refundPolicy ?? 'full_until_48h';
+    if (o.goNoGoHoursBefore) body.goNoGoHoursBefore = o.goNoGoHoursBefore;
+  }
+  const draft = await api<{ id: string; slug: string }>('/v1/events', {
+    token: host.token,
+    method: 'POST',
+    body,
+  });
+  const pub = await api<{ slug?: string }>(`/v1/events/${draft.id}/publish`, {
+    token: host.token,
+    method: 'POST',
+  });
+  return { id: draft.id, slug: pub.slug ?? draft.slug };
+}
+
+/** A host whose payout account finished the fake provider's onboarding. */
+export async function host(name = 'Maya') {
+  const p = await person(name);
+  await api('/v1/me/payout-account/onboarding', { token: p.token, method: 'POST' });
+  await api('/v1/payments/fake/complete-onboarding', { token: p.token, method: 'POST' });
+  return p;
+}
+
+/** Saves a fake card for a person and returns its id. */
+export async function addCard(p: Person, card: Card = 'visa') {
+  const { setupIntentId } = await api<{ setupIntentId: string }>('/v1/me/payment-methods/setup', {
+    token: p.token,
+    method: 'POST',
+  });
+  await api('/v1/payments/fake/confirm-setup', {
+    token: p.token,
+    method: 'POST',
+    body: { setupIntentId, card },
+  });
+  const saved = await api<{ id: string }>('/v1/me/payment-methods', {
+    token: p.token,
+    method: 'POST',
+    body: { setupIntentId },
+  });
+  return saved.id;
+}
+
+export const join = (p: Person, eventId: string, paymentMethodId?: string) =>
+  api(`/v1/events/${eventId}/participation`, {
+    token: p.token,
+    method: 'POST',
+    body: paymentMethodId ? { paymentMethodId } : {},
+  });
+
+export const leave = (p: Person, eventId: string) =>
+  api(`/v1/events/${eventId}/participation`, { token: p.token, method: 'DELETE' });
+
+/** Moves an event in time. Hours from now; negative is the past. */
+export const moveEvent = (eventId: string, startsInHours: number, goNoGoInHours?: number) =>
+  control('move-event', { eventId, startsInHours, goNoGoInHours });
+
+/** Runs an event's scheduled jobs of one kind now, then drains outbox and webhooks. */
+export const runJobs = (kind: string, match: string) =>
+  control<{ ran: string[] }>('run-jobs', { kind, match });
+
+export const drain = () => control('drain');
