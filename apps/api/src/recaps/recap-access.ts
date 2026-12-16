@@ -236,8 +236,9 @@ export class RecapAccess {
     return {
       id: r.id,
       state: mine ? recapState(r, r.media) : 'visible',
+      // Once she deleted it, no image, even while a report keeps the file (E002).
       url:
-        r.media.moderationStatus === 'approved'
+        r.media.moderationStatus === 'approved' && !r.uploaderDeletedAt
           ? await this.storage.presignRead(r.media.id, r.media.mime)
           : null,
       width: r.media.width,

@@ -830,8 +830,19 @@ describe('event recaps (e2e)', () => {
   const deletePhoto = (who: Person, id: string) =>
     request(server()).delete(`/v1/recaps/${id}`).set(who.auth).expect(204);
   const recapGone = async (id: string) => (await prisma.recap.count({ where: { id } })) === 0;
+  /** Puts the photo's file in private storage, as the worker's check leaves it. */
+  async function stored(recapId: string) {
+    const { mediaId } = await prisma.recap.findUniqueOrThrow({ where: { id: recapId } });
+    bucket.private.set(mediaId, new Uint8Array([1]));
+    return mediaId;
+  }
+  /** Whether the file is still there once the worker has run the queued purges. */
+  async function fileKept(mediaId: string) {
+    await relay();
+    return bucket.private.has(mediaId);
+  }
 
-  it('counts an uploader’s deletion after a take-down: never restored, purged when the report closes', async () => {
+  it('counts an uploader’s deletion after a take-down: never restored, files gone when the report closes', async () => {
     const host = await person('Maya');
     const uploader = await person('Una');
     const subject = await person('Gus');
@@ -839,6 +850,7 @@ describe('event recaps (e2e)', () => {
     await went(e.id, uploader);
     await went(e.id, subject);
     const p = (await posted(uploader, e.id)).id;
+    const file = await stored(p);
     await request(server()).post(`/v1/recaps/${p}/take-me-out`).set(subject.auth).expect(200);
     const cover = await prisma.report.findFirstOrThrow({
       where: { reporterId: subject.id, priority: TAKEDOWN_COVER_PRIORITY },
@@ -857,21 +869,26 @@ describe('event recaps (e2e)', () => {
     expect(row.removedReason).toBe('person_in_photo');
     expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(9);
     const mine = (await request(server()).get('/v1/me/recaps').set(uploader.auth).expect(200)).body
-      .items as { id: string; removedReason: string }[];
-    expect(mine.find((i) => i.id === p)!.removedReason).toBe('uploader');
+      .items as { id: string; removedReason: string; url: string | null }[];
+    expect(mine.find((i) => i.id === p)).toMatchObject({ removedReason: 'uploader', url: null });
+    // Kept for staff while the report waits on it.
+    expect(await fileKept(file)).toBe(true);
 
     const mod = await staff();
     await act(mod, cover.id, { action: 'restore', recapId: p, confirmAbuse: true })
       .expect(409)
       .expect((r) => expect(r.body.code).toBe('recap_not_restorable'));
     expect(await ids(host, e.id)).not.toContain(p);
-    // The report closes with staff's next action on it: the photo goes then.
+    // The report closes with staff's next action on it: the file goes then. The
+    // row stays, still counted, with no image for staff either.
     await act(mod, cover.id, { action: 'dismiss', recapId: p }).expect(200);
-    expect(await recapGone(p)).toBe(true);
-    expect(await prisma.media.count({ where: { id: row.mediaId } })).toBe(0);
     expect((await prisma.report.findUniqueOrThrow({ where: { id: cover.id } })).status).not.toBe(
       'open',
     );
+    expect(await fileKept(file)).toBe(false);
+    expect(await recapGone(p)).toBe(false);
+    expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(9);
+    await request(server()).get(`/v1/admin/recaps/${p}/photo`).set(mod.auth).expect(404);
   });
 
   it('purges an uploader’s deleted photo once no open report waits on it, whichever photo closes the report', async () => {
@@ -896,33 +913,42 @@ describe('event recaps (e2e)', () => {
     const mod = await staff();
     await act(mod, cover.id, { action: 'restore', recapId: p, confirmAbuse: true }).expect(200);
 
-    // Staff are done with P; the report stays open for Q and S only. Her deletion
-    // of P goes through at once.
+    const [qFile, sFile] = [await stored(q), await stored(s)];
+    // Staff are done with P (restored, so up again); the report stays open for Q
+    // and S only. Her deletion of P goes through at once, row and all.
     await deletePhoto(uploader, p);
     expect(await recapGone(p)).toBe(true);
     // Q still waits on staff: kept until it doesn't.
     await deletePhoto(uploader, q);
-    expect(await recapGone(q)).toBe(false);
-    // Staff close the report with an action on another photo: Q goes with it.
+    expect(await fileKept(qFile)).toBe(true);
+    // Staff close the report with an action on another photo: Q's file goes with
+    // it. Its row stays: others took it down, so it still counts.
     await act(mod, cover.id, { action: 'dismiss' }).expect(200);
     expect((await prisma.report.findUniqueOrThrow({ where: { id: cover.id } })).status).toBe(
       'dismissed',
     );
-    expect(await recapGone(q)).toBe(true);
-    // S was never deleted by her: it stays down, unpurged.
-    expect(await recapGone(s)).toBe(false);
+    expect(await fileKept(qFile)).toBe(false);
+    expect(await recapGone(q)).toBe(false);
+    expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(8);
+    // S was never deleted by her: it stays down, file kept.
+    expect(await fileKept(sFile)).toBe(true);
   });
 
-  it('purges a photo a host removed when its uploader deletes it, with no report open', async () => {
+  it('deletes the files of a photo a host removed when its uploader deletes it, still counted', async () => {
     const host = await person('Maya');
     const uploader = await person('Una');
     const e = await pastEvent(host);
     await went(e.id, uploader);
     const p = (await posted(uploader, e.id)).id;
+    const file = await stored(p);
     await deletePhoto(host, p);
     expect((await prisma.recap.findUniqueOrThrow({ where: { id: p } })).removedReason).toBe('host');
     await deletePhoto(uploader, p);
-    expect(await recapGone(p)).toBe(true);
+    expect(await fileKept(file)).toBe(false);
+    expect((await prisma.recap.findUniqueOrThrow({ where: { id: p } })).uploaderDeletedAt).not.toBe(
+      null,
+    );
+    expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(9);
   });
 
   it('keeps a removed recap photo older than a day through housekeeping, whatever the sweep list says', async () => {

@@ -19,7 +19,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { SocialGraph } from '../social/graph.js';
 import { RecapAccess, recapInclude, type RecapEvent } from './recap-access.js';
-import { awaitingStaff } from './recap-moderation.js';
+import { awaitingStaff, purgeForUploader } from './recap-moderation.js';
 import {
   addClosesAt,
   communitySharingAllowed,
@@ -242,21 +242,27 @@ export class RecapsService {
       if (mine) {
         // Counts even when someone else took it down first (E002): that removal's
         // reason stays, and the deletion is recorded, so staff can't restore it.
-        if (await awaitingStaff(tx, r.id, true)) {
-          if (!r.uploaderDeletedAt) {
-            const now = new Date();
-            await tx.recap.update({
-              where: { id: r.id },
-              data: {
-                uploaderDeletedAt: now,
-                ...(r.removedAt
-                  ? {}
-                  : { removedAt: now, removedReason: 'uploader', removedByUserId: null }),
-              },
-            });
-          }
-        } else {
-          await this.mediaPurge.purge(tx, { id: r.mediaId });
+        // Kept whole while a report waits on it; then purged, or only its files
+        // if others took it down (the row still counts against her limit).
+        const awaiting = await awaitingStaff(tx, r.id, true);
+        if ((awaiting || r.removedAt) && !r.uploaderDeletedAt) {
+          const now = new Date();
+          await tx.recap.update({
+            where: { id: r.id },
+            data: {
+              uploaderDeletedAt: now,
+              ...(r.removedAt
+                ? {}
+                : { removedAt: now, removedReason: 'uploader', removedByUserId: null }),
+            },
+          });
+        }
+        if (!awaiting) {
+          await purgeForUploader(tx, this.mediaPurge, {
+            mediaId: r.mediaId,
+            mime: r.media.mime,
+            removedReason: r.removedReason,
+          });
         }
         reason = 'uploader';
         return;
