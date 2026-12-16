@@ -13,12 +13,18 @@ import { Notifier } from '../worker/notifier.js';
 import { goNoGoFor, nudgeAt, stillSendable } from './booking-rules.js';
 import { connectorFor } from './connectors/registry.js';
 import type { BookingRef, VenueNotice } from './connectors/types.js';
-import { dayShort, longWhen, requestText, shownTitle } from './request-text.js';
+import { dayShort, longWhen, requestText, shownTitle, titleHash } from './request-text.js';
 import { VendorBookings } from './vendor-bookings.js';
 import { venueEmail } from './vendor-email.js';
-import { isVendorJob, RENAMES_PER_DAY, VendorJobs, type VendorJobPayload } from './vendor-jobs.js';
-
-const DAY_MS = 24 * 3600_000;
+import {
+  isVendorJob,
+  RENAME_WINDOW_MS,
+  RENAMES_PER_DAY,
+  RENAMES_PER_DAY_HOST_VENUE,
+  VendorJobs,
+  windowFreesAt,
+  type VendorJobPayload,
+} from './vendor-jobs.js';
 import { hashToken, VendorLinks } from './vendor-links.js';
 
 type Handlers = {
@@ -57,11 +63,6 @@ const NOTICE_FITS: Record<
 function renameKind(title: string): string {
   const short = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
   return `rn:${short(currentMessageId() ?? title)}:${short(title)}`;
-}
-
-/** sha256 of the name as a venue email shows it ("an event" for a link-like one). */
-function titleHash(title: string): string {
-  return createHash('sha256').update(shownTitle(title)).digest('hex');
 }
 
 /**
@@ -394,6 +395,8 @@ export class VendorsWorker {
       }
       return {
         kind,
+        // A reminder repeats the request, so it carries the current name.
+        told: notice === 'reminder' ? titleHash(b.eventTitle) : null,
         email: venueEmail({
           to: b.vendor.contactEmail!,
           subject,
@@ -411,6 +414,12 @@ export class VendorsWorker {
       data: [{ bookingId: ref.bookingId, revision: ref.revision, kind: prepared.kind }],
       skipDuplicates: true,
     });
+    if (prepared.told) {
+      await this.prisma.vendorBooking.updateMany({
+        where: { id: ref.bookingId, revision: ref.revision, status: 'requested' },
+        data: { toldTitleHash: prepared.told },
+      });
+    }
   }
 
   /**
@@ -431,6 +440,11 @@ export class VendorsWorker {
         include: { vendor: true, event: true },
       });
       if (!b || b.revision !== ref.revision || !NOTICE_FITS.renamed(b)) return null;
+      // A date that has started, or an event staff removed (its title is blanked,
+      // which would read "an event" and hint at the removal): nothing is sent.
+      if (b.startsAt.getTime() <= now.getTime() || b.event.removedAt || !b.eventTitle.trim()) {
+        return null;
+      }
       const hash = titleHash(b.eventTitle);
       if (b.toldTitleHash === hash) return null;
       if (!(await this.bookings.contactUsable(tx, b.vendor))) return null;
@@ -447,18 +461,35 @@ export class VendorsWorker {
             include: { vendor: true, event: true },
           })
         : [b];
+      // Every rename email this host sent this venue in the window; the booking and
+      // series counts are subsets of it. One email writes a row per date it covers,
+      // all with the same time, so times are counted once.
       const recent = await tx.vendorEmail.findMany({
         where: {
-          bookingId: { in: [...new Set([b.id, ...candidates.map((c) => c.id)])] },
+          booking: { vendorId: b.vendorId, event: { hostUserId: b.event.hostUserId } },
           kind: { startsWith: 'rn:' },
-          sentAt: { gt: new Date(now.getTime() - DAY_MS) },
+          sentAt: { gt: new Date(now.getTime() - RENAME_WINDOW_MS) },
         },
         select: { bookingId: true, sentAt: true },
       });
-      // One email writes a row per date it covers, all with the same time.
-      const emails = new Set(recent.map((r) => r.sentAt.getTime())).size;
-      const forThis = recent.filter((r) => r.bookingId === b.id).length;
-      if (emails >= RENAMES_PER_DAY || forThis >= RENAMES_PER_DAY) return null;
+      const seriesIds = new Set([b.id, ...candidates.map((c) => c.id)]);
+      const times = (rows: typeof recent) => rows.map((r) => r.sentAt.getTime());
+      const waits = [
+        windowFreesAt(times(recent.filter((r) => r.bookingId === b.id)), RENAMES_PER_DAY),
+        windowFreesAt(times(recent.filter((r) => seriesIds.has(r.bookingId))), RENAMES_PER_DAY),
+        windowFreesAt(times(recent), RENAMES_PER_DAY_HOST_VENUE),
+      ].filter((w): w is number => w !== null);
+      if (waits.length) {
+        // Capped: one job (the name is unique per booking) for when the window has
+        // room, so the venue still hears the latest name then.
+        await this.jobs.schedule(
+          tx,
+          'vendor_rename',
+          b,
+          new Date(Math.max(...waits) + JOB_EARLY_MS + 1000),
+        );
+        return null;
+      }
 
       const group = [b, ...candidates.filter((o) => o.id !== b.id)]
         .filter((o) => titleHash(o.eventTitle) === hash && o.toldTitleHash !== hash)

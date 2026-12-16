@@ -7,8 +7,8 @@ import {
   commitView,
   goNoGoNote,
   joinAmountCents,
+  changedNotice,
   refundLines,
-  stillFull,
   unpaidLine,
 } from './paid-state';
 
@@ -57,8 +57,9 @@ describe('unpaidLine', () => {
 });
 
 const price = { allInCents: 1500 };
-const open = { taken: 3, max: 8 };
-const full = { taken: 8, max: 8 };
+const open = { open: 5 };
+// Full for this viewer: every spot is taken or offered to someone on the waitlist.
+const full = { open: 0 };
 
 describe('chosenCard', () => {
   const cards = [{ id: 'a' }, { id: 'b', isDefault: true }];
@@ -105,14 +106,29 @@ describe('commitView', () => {
   });
 });
 
-describe('stillFull', () => {
-  it('lets the waitlist tap go on only while the event is still full', () => {
-    expect(stillFull(full)).toBe(true);
-    expect(stillFull({ taken: 7, max: 8 })).toBe(false);
-    // Nothing came back: the first read was full, so nothing says a spot opened.
-    expect(stillFull(undefined)).toBe(true);
+describe('changedNotice', () => {
+  it('says a spot opened when the waitlist button met a free spot', () => {
+    expect(changedNotice({ waitlist: true, amountCents: 1500 }, full1500(false))).toEqual({
+      key: 'pay.spotOpened',
+    });
+  });
+
+  it('says the spot was taken when the pay button met a full event', () => {
+    expect(changedNotice({ waitlist: false, amountCents: 1500 }, full1500(true))).toEqual({
+      key: 'pay.spotTaken',
+    });
+  });
+
+  it('gives the new amount when only the amount changed', () => {
+    expect(
+      changedNotice({ waitlist: false, amountCents: 1500 }, { waitlist: false, amountCents: 1300 }),
+    ).toEqual({ key: 'pay.amountChanged', amountCents: 1300 });
   });
 });
+
+function full1500(waitlist: boolean) {
+  return { waitlist, amountCents: 1500 };
+}
 
 describe('goNoGoNote', () => {
   const when = '2026-12-15T01:30:00Z';

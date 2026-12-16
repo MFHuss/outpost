@@ -24,7 +24,6 @@ import {
   impactQueryFor,
   goNoGoLine,
   isLive,
-  isPrimaryHost,
   payoutRows,
   safeErrorCode,
   webRows,
@@ -33,7 +32,7 @@ import {
 } from '@/lib/manage-state';
 import { money } from '@/lib/money';
 import { paidSpotsMode } from '@/lib/paid-state';
-import { usePayouts } from '@/lib/payments';
+import { useEventPayouts } from '@/lib/payments';
 import { useEvent, useMe } from '@/lib/queries';
 import { colors, space } from '@/lib/theme';
 
@@ -100,7 +99,8 @@ export default function Manage() {
 
   const { event: detail, requests, attendees } = manage.data;
   const refresh = () => refreshManaged(qc, event.id, slug);
-  const primaryHost = isPrimaryHost(event.host.username, me.data?.profile?.username);
+  // The API says whether this viewer is the event's own host (the one paid), not a co-host.
+  const primaryHost = detail.viewer.primaryHost;
   const notice =
     published === '1' ? t('create.published') : saved === 'draft' ? t('create.draftSaved') : null;
   const failed = safeErrorCode(errorParam);
@@ -236,11 +236,10 @@ function Shell({
   );
 }
 
-/** This event's payouts from the host's own history: the API's amounts, net of any reversal. */
+/** This event's payouts, asked of the API for this event only: its amounts, net of any reversal. */
 function PayoutSummary({ eventId }: { eventId: string }) {
-  const payouts = usePayouts();
+  const payouts = useEventPayouts(eventId);
   const summary = payouts.data ? payoutRows(payouts.data, eventId) : null;
-  // The API's history is capped; when it may be missing this event, say nothing.
   if (summary?.unknown) return null;
   return (
     <View style={styles.block}>

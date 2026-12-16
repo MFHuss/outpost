@@ -197,9 +197,10 @@ export function commitView(i: {
   eventStatus: string;
   mine: Pick<Mine, 'status' | 'amountCents'> & { joinPriceCents?: number | null };
   price: Pick<Schemas['PriceDto'], 'allInCents'>;
-  spots: { taken: number; max: number };
+  /** `open` is the API's count of spots this viewer could take (offers to others held back). */
+  spots: { open: number };
 }): { amountCents: number; chargesNow: boolean; feePaid: boolean; waitlist: boolean } {
-  const waitlist = i.spots.taken >= i.spots.max;
+  const waitlist = i.spots.open === 0;
   return {
     amountCents: joinAmountCents(i.mine, i.price),
     // On a confirmed event the card is charged as soon as a spot is taken: now, or on the
@@ -210,13 +211,40 @@ export function commitView(i: {
   };
 }
 
+/** What the button showed, sent with the join so the API refuses it if that changed. */
+export interface ShownJoin {
+  waitlist: boolean;
+  amountCents: number;
+}
+
+/** The API's 409 `join_changed`: nothing was charged, and this is what is true now. */
+export interface JoinChanged {
+  waitlist: boolean;
+  amountCents: number;
+}
+
+/** Reads a `join_changed` refusal out of the API's error body; null for anything else. */
+export function joinChanged(error: unknown): JoinChanged | null {
+  const e = error as { code?: unknown; waitlist?: unknown; amountCents?: unknown } | undefined;
+  return e?.code === 'join_changed' &&
+    typeof e.waitlist === 'boolean' &&
+    typeof e.amountCents === 'number'
+    ? { waitlist: e.waitlist, amountCents: e.amountCents }
+    : null;
+}
+
 /**
- * Whether tapping "Join the waitlist" may go on: only if the event is still full once the
- * numbers are fetched again. If a spot opened, the button now means "count me in for $X", so
- * the tap just shows that instead of charging.
+ * The line shown above the button after a refused join, before the person taps again. The
+ * event has been read again by then, so the button already shows the new state or amount.
+ * The same rule as the web's.
  */
-export function stillFull(spots: { taken: number; max: number } | undefined): boolean {
-  return !spots || spots.taken >= spots.max;
+export function changedNotice(
+  shown: ShownJoin,
+  now: JoinChanged,
+): { key: 'pay.spotOpened' | 'pay.spotTaken' | 'pay.amountChanged'; amountCents?: number } {
+  if (shown.waitlist && !now.waitlist) return { key: 'pay.spotOpened' };
+  if (!shown.waitlist && now.waitlist) return { key: 'pay.spotTaken' };
+  return { key: 'pay.amountChanged', amountCents: now.amountCents };
 }
 
 /**

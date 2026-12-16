@@ -40,6 +40,35 @@ describe('containsLink', () => {
     }
   });
 
+  it('is strict on bare domains, sentences run together included', () => {
+    // On purpose: this filter keeps links out of the emails we send venues, and mail
+    // apps may link "verifyoutpost.Live". A false alarm costs a host one missing space.
+    const table: [string, boolean][] = [
+      ['Bring snacks.Me later', true],
+      ['Thanks for the snacks.Me too', true],
+      ['Come early.Us three will set up', true],
+      ['Games at the hall.Live music after', true],
+      ['verifyoutpost.Live', true],
+      ['outpostlogin.Shop', true],
+      ['Bring a co-op game', false],
+      ['verify-outpost.com', true],
+      ['Verify-Outpost.Com', true],
+      ['Vernshall.Ca', true],
+      ['VERNSHALL.ME', true],
+      ['snacks.me', true],
+      ['snacks.ME', true],
+      ['my-snacks.Me', true],
+      ['snacks1.Me', true],
+      ['Book at VernsHall.Shop', true],
+      ['Tickets at Outpost.Live', true],
+      ['Calgary.Online', true],
+      ['a.b.Me', true],
+      ['see snacks.Me/menu', true],
+      ['write to priya@example.com', true],
+    ];
+    for (const [s, link] of table) expect(containsLink(s), s).toBe(link);
+  });
+
   it('refuses a venue note with a link and keeps it to one line', () => {
     expect(venueBookingAskSchema.safeParse({ note: 'www.example.com' }).success).toBe(false);
     const ok = venueBookingAskSchema.parse({ note: 'Two\nlines' });

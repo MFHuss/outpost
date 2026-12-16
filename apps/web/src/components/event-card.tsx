@@ -13,7 +13,7 @@ export interface EventCardProps {
   timeZone?: string;
   place: string;
   neighbourhood?: string;
-  spots: { taken: number; min: number; max: number };
+  spots: { taken: number; min: number; max: number; open: number };
   /** All-in price in cents; null means free. */
   priceCents: number | null;
   currency?: string;

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { holdsOffer, OFFER_HELD_WHERE } from '../events/event-view.js';
 import type { Participation } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { PaymentEngine } from './engine.js';
@@ -30,17 +31,12 @@ export class Waitlist {
     });
   }
 
-  /**
-   * Offers still open, which hold a spot each. `now` is the caller's clock, the
-   * same one that ended the offers that ran out (`spotOpened`), so an offer that
-   * runs out between two reads is never neither ended nor counted.
-   */
-  openOffers(tx: Tx, eventId: string, exceptParticipationId?: string, now = new Date()) {
+  /** Offers not yet ended, which hold a spot each (OFFER_HELD_WHERE, as the event card counts). */
+  openOffers(tx: Tx, eventId: string, exceptParticipationId?: string) {
     return tx.participation.count({
       where: {
         eventId,
-        status: 'waitlisted',
-        offerExpiresAt: { gt: now },
+        ...OFFER_HELD_WHERE,
         ...(exceptParticipationId && { id: { not: exceptParticipationId } }),
       },
     });
@@ -48,12 +44,13 @@ export class Waitlist {
 
   /**
    * True when this participation was offered a spot and the offer has not been
-   * ended. One that ran out a moment ago still counts until something under the
-   * event's lock ends it (`endRunOutOffers`, or its expiry job): nobody else was
-   * given that spot in between, so taking it is taking the spot from the waitlist.
+   * ended (`holdsOffer`, the rule the event card counts too). One that ran out a
+   * moment ago still counts until something under the event's lock ends it
+   * (`endRunOutOffers`, or its expiry job): nobody else was given that spot in
+   * between, so taking it is taking the spot from the waitlist.
    */
   hasOffer(p: Pick<Participation, 'status' | 'offerExpiresAt'> | null) {
-    return !!p && p.status === 'waitlisted' && !!p.offerExpiresAt;
+    return holdsOffer(p);
   }
 
   /**
@@ -188,8 +185,7 @@ export class Waitlist {
     const expires = Math.min(now + OFFER_MS, event.starts_at.getTime() - OFFER_CUTOFF_MS);
     if (expires - now < MIN_OFFER_MS) return 0;
 
-    const free =
-      event.max_spots - event.committed_count - (await this.openOffers(tx, eventId, undefined, at));
+    const free = event.max_spots - event.committed_count - (await this.openOffers(tx, eventId));
     if (free <= 0) return 0;
     const next = await tx.participation.findMany({
       // Someone suspended could neither take the offer nor be told of it.
