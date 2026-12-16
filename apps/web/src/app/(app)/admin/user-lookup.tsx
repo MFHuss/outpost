@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useState, useTransition } from 'react';
-import { Form, Input, Label, TextArea, TextField } from 'react-aria-components';
+import { FieldError, Form, Input, Label, TextArea, TextField } from 'react-aria-components';
 import { t, tDynamic } from '@outpost/i18n';
 import type { Schemas } from '@outpost/api-client';
 import { Button } from '@/components/button';
@@ -25,7 +25,11 @@ export function UserLookup() {
         <StaffMessageLine message={state.error ? { key: state.error, error: true } : undefined} />
         <TextField name="q" isRequired maxLength={200} className="flex flex-col gap-1.5">
           <Label className="text-sm font-semibold text-text">{t('admin.lookup')}</Label>
-          <Input className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info" />
+          <Input className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger" />
+          {/* React Aria holds back the browser's own message, so say it here. */}
+          <FieldError className="text-sm font-medium text-danger">
+            {t('admin.lookupRequired')}
+          </FieldError>
         </TextField>
         <Button type="submit" tone="secondary" isDisabled={pending} className="self-start">
           {t('admin.search')}

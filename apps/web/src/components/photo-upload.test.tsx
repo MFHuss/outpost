@@ -48,6 +48,13 @@ function Holder() {
 }
 
 describe('PhotoUpload', () => {
+  it('names the control group and keeps the file input out of the reading order', () => {
+    const { container } = render(<Holder />);
+    expect(screen.getByRole('group', { name: 'Cover photo' })).toBeTruthy();
+    expect(container.querySelector('input[type="file"]')!.hasAttribute('hidden')).toBe(true);
+    expect(screen.getByRole('status')).toBeTruthy();
+  });
+
   it('does not bring back a photo removed while it was being checked', async () => {
     seen.length = 0;
     const { container } = render(<Holder />);

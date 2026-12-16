@@ -3,10 +3,16 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const moderate = vi.fn(async () => ({ done: true }));
-vi.mock('./actions', () => ({ moderate: (...a: unknown[]) => moderate(...(a as [])) }));
+const lookupUser = vi.fn(async () => ({}));
+vi.mock('./actions', () => ({
+  moderate: (...a: unknown[]) => moderate(...(a as [])),
+  lookupUser: () => lookupUser(),
+  setUserSuspended: vi.fn(),
+}));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 
 const { ReportActions } = await import('./report-actions');
+const { UserLookup } = await import('./user-lookup');
 
 afterEach(() => {
   cleanup();
@@ -35,5 +41,14 @@ describe('ReportActions', () => {
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
     await press('Restore');
     expect(moderate).toHaveBeenCalledWith('r1', 'restore', 'Restored with no note.');
+  });
+});
+
+describe('UserLookup', () => {
+  it('says what to enter when the search is empty (B124)', async () => {
+    render(<UserLookup />);
+    await press('Search');
+    expect(lookupUser).not.toHaveBeenCalled();
+    expect(screen.getByText(/Enter an email or @username/)).toBeTruthy();
   });
 });

@@ -345,7 +345,11 @@ committed ──hold window opens──► hold_pending ──hold succeeds─�
 committed / hold_pending / held ──attendee cancels before go/no-go──► cancelled
 
 Free events: going ──► attended | cancelled | no_show
+Paid events:  going ──event ends, payment captured──► attended
+              going ──event ends, payment not captured──► stays going ──captured later──► attended
 ```
+
+**Who went (OQ-21, decided 2026-12-16).** The completion job (`event_complete`) marks a person `attended` on a free event when they are `going`, and on a paid event only when their payment is `captured`. Someone whose payment was still open stays `going` on the finished event; the after-event job (`pay_after_event`, [payments.md](payments.md)) captures or closes it, and a capture that lands then marks them `attended`. A capture that fails leaves them `going` with `capture_failed`. Two rules in `apps/api/src/events/event-view.ts` read this, so no reader has to work it out: `wasThere` (strict: the event ended and wasn't called off, and the person attended a free event or holds a captured paid spot; it opens the chat link and the after-event panel, and the API returns it as `viewer.wasThere`) and `countsAsThere` (lists and totals: `going` or `attended`, plus a captured payment once a paid event has ended). A refund after the event ends both for that person; their status stays `attended`, so it still counts towards "regular".
 
 This is the single source for both state machines; [payments.md](payments.md) refers here.
 

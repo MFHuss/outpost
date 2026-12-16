@@ -118,7 +118,12 @@ export function badgeFor(e: Summary): { label: string; tone: BadgeTone } | null 
   if (e.status === 'cancelled_by_host') return { label: t('event.cancelled'), tone: 'muted' };
   if (e.status === 'draft') return { label: t('plans.draft'), tone: 'muted' };
   if (e.viewer.role === 'host') return { label: t('event.youreHosting'), tone: 'accent' };
-  if (e.viewer.participationStatus === 'going')
+  // A spot still `going` once the event is over was never paid for (OQ-21).
+  if (
+    e.viewer.participationStatus === 'going' &&
+    e.status !== 'completed' &&
+    e.status !== 'paid_out'
+  )
     return { label: t('event.youreIn'), tone: 'success' };
   if (e.viewer.participationStatus === 'waitlisted') {
     return { label: t('pay.onWaitlist'), tone: 'muted' };
@@ -160,7 +165,8 @@ export function socialState(event: Detail, signedIn: boolean, now = new Date()) 
     (live && new Date(event.endsAt) <= now);
   return {
     canInvite: signedIn && joinable && (hosting || (going && event.guestsCanInvite)),
-    wasThere: signedIn && ended && (status === 'going' || status === 'attended'),
+    // The API decides: on a paid event only people whose payment was captured (OQ-21).
+    wasThere: signedIn && event.viewer.wasThere,
     canGoQuietly: signedIn && going && !hosting && !ended,
   };
 }

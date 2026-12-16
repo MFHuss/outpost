@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { Label, Text, TextArea, TextField } from 'react-aria-components';
 import { t } from '@outpost/i18n';
 import { Button } from '@/components/button';
+import { useSwapFocus } from '@/components/swap-focus';
 import { moderate } from './actions';
 import { StaffMessageLine, type StaffMessage } from './staff-message';
 
@@ -33,6 +34,9 @@ export function ReportActions({
   const [note, setNote] = useState('');
   const [message, setMessage] = useState<StaffMessage>();
   const [confirming, setConfirming] = useState<'remove_content' | 'suspend'>();
+  // Which button asked last, to take focus back when the question closes.
+  const [asked, setAsked] = useState<'remove_content' | 'suspend'>();
+  const { trigger, panel } = useSwapFocus(!!confirming);
   const [pending, start] = useTransition();
 
   const run = (action: Action) => {
@@ -45,6 +49,7 @@ export function ReportActions({
     if ((action === 'remove_content' || action === 'suspend') && confirming !== action) {
       setMessage(undefined);
       setConfirming(action);
+      setAsked(action);
       return;
     }
     setConfirming(undefined);
@@ -71,7 +76,13 @@ export function ReportActions({
         </Text>
       </TextField>
       {confirming ? (
-        <div role="group" aria-labelledby={`${reportId}-confirm`} className="flex flex-col gap-2">
+        <div
+          ref={panel}
+          role="group"
+          tabIndex={-1}
+          aria-labelledby={`${reportId}-confirm`}
+          className="flex flex-col gap-2"
+        >
           <p id={`${reportId}-confirm`} className="font-semibold text-text">
             {confirming === 'suspend' ? t('admin.confirmSuspend') : t('admin.confirmRemove')}
           </p>
@@ -95,11 +106,21 @@ export function ReportActions({
                 {t('admin.warn')}
               </Button>
               {targetType !== 'user' && (
-                <Button tone="secondary" isDisabled={pending} onPress={() => run('remove_content')}>
+                <Button
+                  ref={asked === 'remove_content' ? trigger : undefined}
+                  tone="secondary"
+                  isDisabled={pending}
+                  onPress={() => run('remove_content')}
+                >
                   {t('admin.remove')}
                 </Button>
               )}
-              <Button tone="secondary" isDisabled={pending} onPress={() => run('suspend')}>
+              <Button
+                ref={asked === 'suspend' ? trigger : undefined}
+                tone="secondary"
+                isDisabled={pending}
+                onPress={() => run('suspend')}
+              >
                 {t('admin.suspend')}
               </Button>
             </>

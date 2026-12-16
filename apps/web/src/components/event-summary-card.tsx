@@ -2,7 +2,7 @@ import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { EventCard, type EventCardProps } from './event-card';
 import { eventDay } from '@/lib/format';
-import { isJoinableNow, showsNoChargeNotice } from '@/lib/event-status';
+import { isJoinableNow, isOverStatus, showsNoChargeNotice } from '@/lib/event-status';
 
 type Summary = Schemas['EventSummaryDto'];
 
@@ -11,7 +11,8 @@ export function badgeFor(e: Summary): EventCardProps['badge'] {
   if (e.status === 'cancelled_by_host') return { label: t('event.cancelled'), tone: 'muted' };
   if (e.status === 'draft') return { label: t('plans.draft'), tone: 'muted' };
   if (e.viewer.role === 'host') return { label: t('event.youreHosting'), tone: 'accent' };
-  if (e.viewer.participationStatus === 'going')
+  // A spot still `going` once the event is over was never paid for (OQ-21).
+  if (e.viewer.participationStatus === 'going' && !isOverStatus(e.status))
     return { label: t('event.youreIn'), tone: 'success' };
   if (e.viewer.participationStatus === 'requested') {
     return { label: t('plans.requested'), tone: 'muted' };

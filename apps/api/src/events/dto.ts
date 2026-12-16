@@ -168,6 +168,11 @@ export class ViewerDto {
   @ApiProperty({ enum: ['host', 'participant', 'none'] }) role!: 'host' | 'participant' | 'none';
   @ApiPropertyOptional({ enum: PARTICIPATION, nullable: true, type: String })
   participationStatus!: ViewerParticipationStatus | null;
+  @ApiProperty({
+    description:
+      'The event has ended and the viewer was there: attended a free event, or held a spot on a paid one whose payment was captured (OQ-21). Opens the after-event panel. Always false for hosts, who go by role.',
+  })
+  wasThere!: boolean;
 }
 
 export class EventSummaryDto {
