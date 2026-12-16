@@ -504,6 +504,8 @@ export class ModerationService {
           assignedTo: actor.id,
         },
       });
+      // Photos their uploader deleted while these reports waited go now (E002, E018).
+      if (targetType === 'recap') await this.recaps.purgeDeleted(tx, targetId, closed);
     }, limits);
   }
 

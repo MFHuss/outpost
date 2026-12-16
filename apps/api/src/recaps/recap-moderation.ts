@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { ModerationActionKind, User } from '../generated/prisma/client.js';
+import { Prisma, type ModerationActionKind, type User } from '../generated/prisma/client.js';
 import { isManager } from '../events/event-view.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -22,9 +22,57 @@ import { recapState } from './recap-policy.js';
  * | warn, suspend  | if held, also removed, reason moderator               |
  * | restore        | hold and removal cleared, reviewedAt set, file needed |
  *
- * A photo its uploader deleted while a report was open is purged once the
- * report closes.
+ * A photo its uploader deleted while a report waited on it is purged once no
+ * open report waits on it (`purgeDeleted`), and is never restored.
  */
+
+/**
+ * Purges a photo its uploader deleted, once no report waits on it. One someone
+ * else took down first loses only its files: the row stays, so it still counts
+ * against her limit (ADR 0050, E002), with no image (`photoGone`).
+ */
+export async function purgeForUploader(
+  tx: Tx,
+  mediaPurge: MediaPurgeQueue,
+  r: { mediaId: string; mime: string; removedReason: string | null },
+) {
+  if (r.removedReason && r.removedReason !== 'uploader') {
+    await mediaPurge.purgeFiles(tx, [{ id: r.mediaId, mime: r.mime }]);
+  } else {
+    await mediaPurge.purge(tx, { id: r.mediaId });
+  }
+}
+
+/** The uploader deleted it and no report waits on it: its files are gone or going. */
+export async function photoGone(
+  client: Tx,
+  r: { id: string; uploaderDeletedAt: Date | null },
+): Promise<boolean> {
+  return !!r.uploaderDeletedAt && !(await awaitingStaff(client, r.id));
+}
+
+/**
+ * Whether an open report still waits on staff for this photo: a plain report on
+ * it, or a cover report (ADR 0050) that lists it with no action on it yet. A
+ * cover report staying open for its other photos doesn't count. With `lock`, the
+ * reports found are locked FOR SHARE: a moderator closing one at that moment is
+ * waited for, and its status read again (RecapsService.remove).
+ */
+export async function awaitingStaff(tx: Tx, recapId: string, lock = false): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT r.id FROM reports r
+    WHERE r.status::text IN ('open', 'in_review')
+      AND (
+        (r.target_type::text = 'recap' AND r.target_id = ${recapId}::uuid
+          AND NOT EXISTS (SELECT 1 FROM recap_report_photos p WHERE p.report_id = r.id))
+        OR EXISTS (
+          SELECT 1 FROM recap_report_photos p
+          WHERE p.report_id = r.id AND p.recap_id = ${recapId}::uuid AND p.handled_at IS NULL)
+      )
+    ${lock ? Prisma.sql`FOR SHARE OF r` : Prisma.empty}`;
+  return rows.length > 0;
+}
+
 @Injectable()
 export class RecapModeration {
   constructor(
@@ -74,7 +122,7 @@ export class RecapModeration {
       label: `Photo from ${r.event.title}`,
       status: recapState(r, r.media),
       link: `/e/${r.event.slug}`,
-      hasPhoto: r.media.moderationStatus === 'approved',
+      hasPhoto: r.media.moderationStatus === 'approved' && !(await photoGone(this.prisma, r)),
     };
   }
 
@@ -133,8 +181,9 @@ export class RecapModeration {
         if (r.heldAt && !r.removedAt) await this.removeByModerator(tx, id, actor.id);
         break;
       case 'restore': {
+        // The uploader deleted it, whoever took it down first (E002).
         if (
-          r.removedReason === 'uploader' ||
+          r.uploaderDeletedAt ||
           r.event.photosBlockedAt ||
           r.media.moderationStatus !== 'approved'
         ) {
@@ -157,9 +206,42 @@ export class RecapModeration {
         break;
       }
     }
-    // The uploader deleted it while the report was open: it goes now.
-    if (r.removedReason === 'uploader') await this.mediaPurge.purge(tx, { id: r.mediaId });
     return extra;
+  }
+
+  /**
+   * After a moderation action, in its transaction, once the reports it closes are
+   * marked: every photo its uploader deleted among the acted-on photo and the
+   * photos the closed reports target or list is purged, unless another open report
+   * still waits on it (E002, E018). A photo whose row someone else holds is
+   * skipped, never waited for: an uploader deleting it right now waits on the
+   * closed reports' locks (`awaitingStaff` with `lock`), then finds them closed
+   * and purges it, and a moderator acting on it runs this for it.
+   */
+  async purgeDeleted(tx: Tx, recapId: string, closedReportIds: string[]) {
+    const closed = closedReportIds.length
+      ? await tx.report.findMany({
+          where: { id: { in: closedReportIds }, targetType: 'recap' },
+          select: { targetId: true, coverPhotos: { select: { recapId: true } } },
+        })
+      : [];
+    const ids = [
+      ...new Set([
+        recapId,
+        ...closed.map((r) => r.targetId),
+        ...closed.flatMap((r) => r.coverPhotos.map((p) => p.recapId)),
+      ]),
+    ];
+    const deleted = await tx.$queryRaw<
+      { id: string; mediaId: string; mime: string; removedReason: string | null }[]
+    >`
+      SELECT r.id, r.media_id AS "mediaId", m.mime, r.removed_reason::text AS "removedReason"
+      FROM recaps r JOIN media m ON m.id = r.media_id
+      WHERE r.id = ANY(${ids}::uuid[]) AND r.uploader_deleted_at IS NOT NULL
+      ORDER BY r.id FOR UPDATE OF r SKIP LOCKED`;
+    for (const r of deleted) {
+      if (!(await awaitingStaff(tx, r.id))) await purgeForUploader(tx, this.mediaPurge, r);
+    }
   }
 
   /**
@@ -190,13 +272,16 @@ export class RecapModeration {
       include: { recap: { include: { media: true } } },
       orderBy: [{ createdAt: 'asc' }, { recapId: 'asc' }],
     });
-    return rows.map((t) => ({
-      recapId: t.recapId,
-      status: recapState(t.recap, t.recap.media),
-      hasPhoto: t.recap.media.moderationStatus === 'approved',
-      at: t.createdAt.toISOString(),
-      handledAt: t.handledAt?.toISOString() ?? null,
-    }));
+    return Promise.all(
+      rows.map(async (t) => ({
+        recapId: t.recapId,
+        status: recapState(t.recap, t.recap.media),
+        hasPhoto:
+          t.recap.media.moderationStatus === 'approved' && !(await photoGone(this.prisma, t.recap)),
+        at: t.createdAt.toISOString(),
+        handledAt: t.handledAt?.toISOString() ?? null,
+      })),
+    );
   }
 
   /** Whether a report covers this photo as one of someone's instant take-downs. */
@@ -234,7 +319,12 @@ export class RecapModeration {
       r &&
       ((await this.prisma.report.count({ where: { targetType: 'recap', targetId: id } })) ||
         (await this.prisma.recapReportPhoto.count({ where: { recapId: id } })));
-    if (!r || !reported || r.media.moderationStatus !== 'approved') {
+    if (
+      !r ||
+      !reported ||
+      r.media.moderationStatus !== 'approved' ||
+      (await photoGone(this.prisma, r))
+    ) {
       throw new NotFoundException({ code: 'recap_not_found' });
     }
     await this.prisma.auditLogEntry.create({

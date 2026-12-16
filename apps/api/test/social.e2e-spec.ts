@@ -7,6 +7,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { v7 as uuidv7 } from 'uuid';
 import { vi } from 'vitest';
+import { backendPid, waitUntilBlockedBy } from './support/locks.js';
 
 process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
@@ -22,7 +23,7 @@ const { AppModule } = await import('../src/app.module.js');
 const { PrismaService } = await import('../src/prisma/prisma.service.js');
 const { WorkerModule } = await import('../src/worker/worker.module.js');
 const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
-const { JobPoller } = await import('../src/worker/jobs-runtime.js');
+const { JobRunner } = await import('../src/worker/jobs-runtime.js');
 const { emailHash } = await import('../src/identity/email-hash.js');
 const { ParticipationService } = await import('../src/events/participation.service.js');
 const { startOfLocalDay } = await import('@outpost/validation');
@@ -112,20 +113,24 @@ describe('M4 social and safety (e2e)', () => {
   }
 
   /**
-   * Runs due jobs until this event's are done. pollOnce takes the 50 oldest, and
-   * the second CI pass (as the app role) shares the database with the first.
+   * Runs this event's due jobs, oldest first, and only those: polling the whole
+   * table would first run every job other files (and the first CI pass) left in
+   * the shared database, so the time taken grew with it (E024). A job can queue
+   * another, so it goes round until none is left.
    */
   async function runDueJobs(
-    poller: { pollOnce(now: Date): Promise<number> },
+    runner: { run(jobId: string, now: Date): Promise<unknown> },
     now: Date,
     eventId: string,
   ) {
-    for (let i = 0; i < 40; i++) {
-      await poller.pollOnce(now);
-      const left = await prisma.scheduledJob.count({
+    for (let i = 0; i < 10; i++) {
+      const due = await prisma.scheduledJob.findMany({
         where: { eventId, status: 'scheduled', runAt: { lte: now } },
+        orderBy: { runAt: 'asc' },
+        select: { id: true },
       });
-      if (!left) break;
+      if (!due.length) break;
+      for (const { id } of due) await runner.run(id, now);
     }
     // Reminders and after-event notices are outbox messages the jobs queue.
     await relay();
@@ -354,15 +359,17 @@ describe('M4 social and safety (e2e)', () => {
         await tx.$executeRaw`
           UPDATE user_settings SET quiet_by_tag_category = '{"faith": true}'::jsonb
           WHERE user_id = ${amina.id}::uuid`;
+        const holder = await backendPid(tx);
         join = request(server())
           .post(`/v1/events/${e.id}/participation`)
           .set(amina.auth)
           .send({})
           .expect(200)
           .then((r) => r);
-        await new Promise((r) => setTimeout(r, 1000));
+        // Commit only once the join really waits on her settings row.
+        await waitUntilBlockedBy(prisma, holder);
       },
-      { timeout: 10_000 },
+      { timeout: 30_000 },
     );
     await join;
     const detail = await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(amina.auth);
@@ -1182,9 +1189,9 @@ describe('M4 social and safety (e2e)', () => {
     }
     const row = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
     // The event ends: run due jobs as if it's an hour later.
-    const poller = await worker.resolve(JobPoller);
+    const runner = await worker.resolve(JobRunner);
     await relay();
-    await runDueJobs(poller, new Date(row.endsAt.getTime() + 3600_000), e.id);
+    await runDueJobs(runner, new Date(row.endsAt.getTime() + 3600_000), e.id);
     await prisma.event.update({
       where: { id: e.id },
       data: {
