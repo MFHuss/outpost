@@ -172,63 +172,63 @@ export default async function EventPage({ params, searchParams }: Props) {
             </div>
           </header>
           <dl className="grid gap-4 border-y-2 border-dashed border-border py-5 sm:grid-cols-2">
-            <div className="flex gap-3">
-              <Clock aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-pressed" />
-              <div>
-                <dt className="sr-only">{t('event.when')}</dt>
-                <dd className="font-bold text-text">
-                  {eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}
+            {/* Each group holds only its dt and dds (one wrapping div is all a dl
+                allows); the icon sits in the dt beside the visually hidden term. */}
+            <div className="grid grid-cols-[auto_1fr] content-start gap-x-3">
+              <dt className="row-span-3">
+                <Clock aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-pressed" />
+                <span className="sr-only">{t('event.when')}</span>
+              </dt>
+              <dd className="col-start-2 font-bold text-text">
+                {eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}
+              </dd>
+              {event.repeat !== 'none' && (
+                <dd className="col-start-2 mt-1 flex items-center gap-1 text-sm text-text-muted">
+                  <ArrowsClockwise aria-hidden className="size-4" />
+                  {event.repeat === 'weekly' ? t('event.recurring') : t('event.recurringBiweekly')}
                 </dd>
-                {event.repeat !== 'none' && (
-                  <dd className="mt-1 flex items-center gap-1 text-sm text-text-muted">
-                    <ArrowsClockwise aria-hidden className="size-4" />
-                    {event.repeat === 'weekly'
-                      ? t('event.recurring')
-                      : t('event.recurringBiweekly')}
-                  </dd>
-                )}
-              </div>
-            </div>
-            <div className="flex gap-3">
-              {event.place ? (
-                <MapPin aria-hidden weight="fill" className="mt-0.5 size-5 shrink-0 text-pin" />
-              ) : (
-                <LockSimple aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-pressed" />
               )}
-              <div>
-                <dt className="sr-only">{t('event.where')}</dt>
+            </div>
+            <div className="grid grid-cols-[auto_1fr] content-start gap-x-3">
+              <dt className="row-span-3">
                 {event.place ? (
-                  <>
-                    <dd className="font-bold text-text">
-                      {event.placePrivate
-                        ? (event.placeName ?? event.place.name)
-                        : event.place.name}
-                    </dd>
-                    <dd className="text-sm text-text-muted">{event.place.address}</dd>
-                    <dd className="mt-1 text-sm">
-                      <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${
-                          event.placePrivate
-                            ? encodeURIComponent(event.place.address)
-                            : `${event.place.lat},${event.place.lng}`
-                        }`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-semibold text-accent-pressed underline-offset-4 hover:underline"
-                      >
-                        {t('event.openMap')}
-                      </a>
-                    </dd>
-                  </>
+                  <MapPin aria-hidden weight="fill" className="mt-0.5 size-5 shrink-0 text-pin" />
                 ) : (
-                  <>
-                    <dd className="font-bold text-text">
-                      {event.placePrivate ? event.placeName : event.cityName}
-                    </dd>
-                    <dd className="text-sm text-text-muted">{t('event.locationHidden')}</dd>
-                  </>
+                  <LockSimple aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-pressed" />
                 )}
-              </div>
+                <span className="sr-only">{t('event.where')}</span>
+              </dt>
+              {event.place ? (
+                <>
+                  <dd className="col-start-2 font-bold text-text">
+                    {event.placePrivate ? (event.placeName ?? event.place.name) : event.place.name}
+                  </dd>
+                  <dd className="col-start-2 text-sm text-text-muted">{event.place.address}</dd>
+                  <dd className="col-start-2 mt-1 text-sm">
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${
+                        event.placePrivate
+                          ? encodeURIComponent(event.place.address)
+                          : `${event.place.lat},${event.place.lng}`
+                      }`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-accent-pressed underline-offset-4 hover:underline"
+                    >
+                      {t('event.openMap')}
+                    </a>
+                  </dd>
+                </>
+              ) : (
+                <>
+                  <dd className="col-start-2 font-bold text-text">
+                    {event.placePrivate ? event.placeName : event.cityName}
+                  </dd>
+                  <dd className="col-start-2 text-sm text-text-muted">
+                    {t('event.locationHidden')}
+                  </dd>
+                </>
+              )}
             </div>
           </dl>
 
