@@ -17,6 +17,8 @@ export interface SpotsBarProps {
   tearing?: boolean;
   /** No longer open to joining (over, called off, started): no "Full" or "N left" line. */
   closed?: boolean;
+  /** A full event offers a waitlist. Only paid events have one; defaults to threshold mode. */
+  waitlist?: boolean;
 }
 
 /** Up to this many spots show as tear-off tabs; bigger events get a bar. */
@@ -50,6 +52,7 @@ export function SpotsBar({
   mode = 'threshold',
   tearing,
   closed = false,
+  waitlist = mode === 'threshold',
 }: SpotsBarProps) {
   const context = useTearOff();
   const tearNow = (tearing ?? context.tearing) && taken < max;
@@ -60,7 +63,7 @@ export function SpotsBar({
   const status = closed
     ? ''
     : full
-      ? t('event.full')
+      ? t(waitlist ? 'event.full' : 'event.fullFree')
       : mode === 'free'
         ? t('event.spotsLeft', { count: max - taken })
         : happening
