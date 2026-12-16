@@ -16,6 +16,34 @@ describe('loadEnv', () => {
     );
   });
 
+  describe('VENUE_REQUESTS (ADR 0049)', () => {
+    const cognito = {
+      ...base,
+      AUTH_MODE: 'cognito',
+      COGNITO_USER_POOL_ID: 'ca-west-1_abc',
+      COGNITO_CLIENT_ID: 'client',
+      EXPO_ACCESS_TOKEN: 'token',
+    };
+
+    it('is on by default only on a developer machine', () => {
+      expect(loadEnv({ ...base, APP_ENV: 'local', AUTH_MODE: 'local' }).VENUE_REQUESTS).toBe('on');
+      for (const APP_ENV of ['dev', 'staging', 'prod']) {
+        expect(loadEnv({ ...cognito, APP_ENV }).VENUE_REQUESTS).toBe('off');
+      }
+    });
+
+    it('follows an explicit setting and refuses anything else', () => {
+      expect(loadEnv({ ...cognito, APP_ENV: 'staging', VENUE_REQUESTS: 'on' }).VENUE_REQUESTS).toBe(
+        'on',
+      );
+      expect(
+        loadEnv({ ...base, APP_ENV: 'local', AUTH_MODE: 'local', VENUE_REQUESTS: 'off' })
+          .VENUE_REQUESTS,
+      ).toBe('off');
+      expect(() => loadEnv({ ...cognito, APP_ENV: 'prod', VENUE_REQUESTS: 'yes' })).toThrow();
+    });
+  });
+
   it('requires Cognito settings in cognito mode', () => {
     expect(() => loadEnv({ ...base, APP_ENV: 'dev', AUTH_MODE: 'cognito' })).toThrow(
       /COGNITO_USER_POOL_ID/,

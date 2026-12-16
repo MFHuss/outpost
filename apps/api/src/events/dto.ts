@@ -3,6 +3,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PersonDto } from '../social/person.js';
 import { TagDto } from '../taxonomy/taxonomy.js';
+import { ManageVenueBookingDto } from '../vendors/dto.js';
 
 const STATUSES = [
   'draft',
@@ -356,6 +357,11 @@ export class EventDetailDto extends EventSummaryDto {
   })
   chatLinkSetBy!: PersonDto | null;
   @ApiProperty({ enum: ['none', 'weekly', 'biweekly'] }) repeat!: 'none' | 'weekly' | 'biweekly';
+  @ApiProperty({
+    description:
+      'The venue confirmed a booking for this event (ADR 0049). False unless the viewer can see the place.',
+  })
+  venueConfirmed!: boolean;
 }
 
 export class EventPageDto {
@@ -422,6 +428,12 @@ export class ManageEventDto {
     type: [String],
   })
   lockedFields!: string[];
+  @ApiPropertyOptional({
+    type: ManageVenueBookingDto,
+    nullable: true,
+    description: 'Asking the venue (ADR 0049). Null for private places and drafts.',
+  })
+  venueBooking!: ManageVenueBookingDto | null;
 }
 
 export class PaymentActionDto {

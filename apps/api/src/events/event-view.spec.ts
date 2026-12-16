@@ -3,11 +3,27 @@ import {
   afterEventPayment,
   countsAsThere,
   countsAsThereWhere,
+  holdsOffer,
   openSpots,
   stricterVisibility,
   viewerFor,
   wasThere,
 } from './event-view.js';
+
+describe('holdsOffer (one rule for the card, the page and the join)', () => {
+  const past = new Date(Date.now() - 60_000);
+  const future = new Date(Date.now() + 60_000);
+  it('counts an offer that ran out but has not been ended', () => {
+    expect(holdsOffer({ status: 'waitlisted', offerExpiresAt: past })).toBe(true);
+    expect(holdsOffer({ status: 'waitlisted', offerExpiresAt: future })).toBe(true);
+  });
+  it('counts nothing without an offer, or once it is ended', () => {
+    expect(holdsOffer({ status: 'waitlisted', offerExpiresAt: null })).toBe(false);
+    expect(holdsOffer({ status: 'cancelled', offerExpiresAt: past })).toBe(false);
+    expect(holdsOffer({ status: 'going', offerExpiresAt: null })).toBe(false);
+    expect(holdsOffer(null)).toBe(false);
+  });
+});
 
 // The host's manage screen after a paid event: each person who held a spot at
 // the end lands in exactly one list, and "didn't pay" never holds a payment

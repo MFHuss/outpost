@@ -13,6 +13,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
 import { personRemovalTx } from '../payments/settle-tx.js';
+import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { emailHash } from './email-hash.js';
@@ -56,6 +57,8 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'user_sensitive_interests.user_id',
     'push_tokens.user_id',
     'payment_methods.user_id',
+    // Also: host_note on every booking for an event they hosted (ADR 0049).
+    'vendor_muted_hosts.user_id',
   ],
   retained: {
     'events.host_user_id': 'Past hosted events stay for their guests, shown as "Former member".',
@@ -75,6 +78,7 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'payment_customers.user_id':
       'Links past payments to the Stripe customer; kept with the financial records (data-model.md, retention).',
     'payment_accounts.user_id': 'A host payout account; its transfers are financial records.',
+    'vendors.checked_by_user_id': "Who checked a venue's contact is a staff record.",
   } as Record<string, string>,
 };
 
@@ -113,12 +117,17 @@ export class AccountService {
     private readonly securityEvents: SecurityEvents,
     private readonly paidEvents: PaidEvents,
     private readonly paidCommit: PaidCommit,
+    private readonly vendorBookings: VendorBookings,
   ) {}
 
   async delete(user: User, identity: VerifiedIdentity): Promise<void> {
     const now = new Date();
     const limits = await personRemovalTx(this.prisma, user.id);
     await this.prisma.$transaction(async (tx) => {
+      // Their series first, in id order: removal, series edits and the materializer
+      // all take the series row before its events, so taking the events first here
+      // could deadlock with them. The rows are deleted further down.
+      await tx.$queryRaw`SELECT id FROM event_series WHERE host_user_id = ${user.id}::uuid ORDER BY id FOR UPDATE`;
       // Every draft, and every live event that hasn't ended yet, in progress included (T07).
       const candidates = await tx.event.findMany({
         where: {
@@ -166,6 +175,7 @@ export class AccountService {
         }
         // Holds released, charges dealt with, as when the host cancels.
         await this.paidEvents.onCancelled(tx, e);
+        await this.vendorBookings.onEventEnded(tx, e.id, 'account_deleted');
         await tx.event.update({
           where: { id: e.id },
           data: {
@@ -185,6 +195,7 @@ export class AccountService {
 
       // Private addresses go for every event they hosted, past ones included (ADR 0019).
       await tx.eventPrivatePlace.deleteMany({ where: { event: { hostUserId: user.id } } });
+      await this.vendorBookings.onAccountDeleted(tx, user.id);
       // So do their after-event chat links (ADR 0047): on events they host, and the
       // ones they set as a co-host. Only rows locked above; a link set since is not
       // shown to anyone but the hosts, because its setter's account is not active.
