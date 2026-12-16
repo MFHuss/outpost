@@ -9,7 +9,10 @@ vi.mock('@/lib/api', () => ({
 }));
 vi.mock('@/lib/env', () => ({ env: () => ({ APP_URL: 'https://outpost.example' }) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
-vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
+const redirect = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ redirect }));
+const setCookie = vi.hoisted(() => vi.fn());
+vi.mock('next/headers', () => ({ cookies: async () => ({ set: setCookie }) }));
 
 const { commitPaid, getCancelImpact, getCancelPreview, giveUpSpot } = await import('./pay-actions');
 
@@ -103,6 +106,37 @@ describe('getCancelImpact (D010: read when the host opens the cancel sheet)', ()
     expect(get.mock.calls[0]![0]).toBe('/v1/events/{id}/payment/cancel-impact');
     get.mockResolvedValueOnce({ data: undefined, error: {} });
     expect(await getCancelImpact('e1')).toEqual({ error: 'errors.generic' });
+  });
+});
+
+describe('commitPaid when the person has to sign in or finish setting up', () => {
+  const invited = { ...ids, invite: 'tok3n' };
+  beforeEach(() => {
+    redirect.mockReset();
+    setCookie.mockReset();
+  });
+
+  it('sends a refused session to sign in, and back to the event with its invite token', async () => {
+    post.mockResolvedValue({ error: { code: 'unauthorized' }, response: { status: 401 } });
+    await commitPaid(invited, 'card1', payButton);
+    expect(redirect).toHaveBeenCalledWith('/auth/sign-in');
+    // The token rides in the httpOnly cookie, not in the sign-in URL.
+    expect(setCookie).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: '__Host-op_next',
+        value: '/e/pickup-soccer?invite=tok3n',
+        httpOnly: true,
+      }),
+    );
+  });
+
+  it('sends someone who stopped partway through onboarding to finish it, then back', async () => {
+    post.mockResolvedValue({ error: { code: 'onboarding_required' }, response: { status: 403 } });
+    await commitPaid(invited, 'card1', payButton);
+    expect(redirect).toHaveBeenCalledWith('/onboarding');
+    expect(setCookie).toHaveBeenCalledWith(
+      expect.objectContaining({ value: '/e/pickup-soccer?invite=tok3n' }),
+    );
   });
 });
 

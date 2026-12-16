@@ -1,7 +1,7 @@
 // The route handlers and the sign-out server helper, run as Next.js would call them.
 import { NextRequest } from 'next/server';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLIENT_ID, POOL_ID, signedIdToken, trustTestKey } from '../test/tokens';
+import { CLIENT_ID, fakeJwt, POOL_ID, signedIdToken, trustTestKey } from '../test/tokens';
 
 const jar = vi.hoisted(() => ({
   values: new Map<string, string>(),
@@ -77,12 +77,41 @@ describe('sign-in and callback', () => {
     expect(a.cookie).toMatchObject({ path: '/auth/callback', secure: true, httpOnly: true });
   });
 
-  it('remembers ?next, and forgets an old one when there is none', async () => {
+  it('remembers ?next, and keeps the saved one when there is none', async () => {
     const { GET } = await import('./auth/sign-in/route');
     const withNext = GET(new NextRequest(`${APP}/auth/sign-in?next=/e/thursday-pickleball`));
     expect(withNext.cookies.get('__Host-op_next')?.value).toBe('/e/thursday-pickleball');
+    // The welcome page's buttons (after a failed sign-in, or a page the proxy sent away) carry
+    // no next: the one saved before must survive them.
     const without = GET(new NextRequest(`${APP}/auth/sign-in`));
-    expect(without.cookies.get('__Host-op_next')).toMatchObject({ value: '', maxAge: 0 });
+    expect(without.cookies.get('__Host-op_next')).toBeUndefined();
+    expect(without.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+
+  it('takes the way back from a form post, invite token and all, and only from this site', async () => {
+    const { POST } = await import('./auth/sign-in/route');
+    const form = (origin: string, next: string) =>
+      POST(
+        post(
+          '/auth/sign-in',
+          { origin, 'content-type': 'application/x-www-form-urlencoded' },
+          new URLSearchParams({ next }).toString(),
+        ),
+      );
+    const ok = await form(APP, '/e/thursday-pickleball?invite=s3cret');
+    expect(ok.status).toBe(303);
+    expect(ok.headers.get('location')).toMatch(new RegExp(`^${AUTH}/`));
+    expect(ok.headers.get('location')).not.toContain('s3cret');
+    expect(ok.cookies.get('__Host-op_next')).toMatchObject({
+      value: '/e/thursday-pickleball?invite=s3cret',
+      httpOnly: true,
+    });
+    expect(ok.headers.get('referrer-policy')).toBe('no-referrer');
+
+    expect((await form('https://evil.example', '/e/x')).status).toBe(403);
+    for (const next of ['https://evil.example', '//evil.example', '/\\evil.example']) {
+      expect((await form(APP, next)).cookies.get('__Host-op_next')).toBeUndefined();
+    }
   });
 
   it('sends a set-up person to where they started, once', async () => {
@@ -213,6 +242,24 @@ describe('sign-in method conflict', () => {
   });
 });
 
+describe('who is looking at an event page (D008)', () => {
+  const me = (body: object) => () =>
+    new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  const kind = async () => (await import('@/lib/api')).viewerKind();
+
+  it('tells a visitor, someone partway through onboarding and a member apart', async () => {
+    expect(await kind()).toBe('visitor');
+    jar.values.set('__Host-op_id', fakeJwt(3600));
+    respond = me({ status: 'pending_onboarding', profile: null });
+    expect(await kind()).toBe('settingUp');
+    // Date of birth given, then stopped before the profile: joining would leave a nameless guest.
+    respond = me({ status: 'active', profile: null });
+    expect(await kind()).toBe('settingUp');
+    respond = me({ status: 'active', profile: { displayName: 'Priya' } });
+    expect(await kind()).toBe('member');
+  });
+});
+
 describe('JSON route handlers', () => {
   const json = { 'content-type': 'application/json' };
   const evil = { ...json, origin: 'https://evil.example' };
@@ -250,6 +297,113 @@ describe('JSON route handlers', () => {
     const response = await media.POST(post('/api/media', { ...json, origin: APP }, '{}'));
     expect(response.status).toBe(200);
     expect(calls[0]?.url).toBe('https://api.outpost.example/v1/media');
+  });
+});
+
+describe('venue answer form post (ADR 0049)', () => {
+  const TOKEN = 'A'.repeat(40) + 'b_-';
+  const params = (token = TOKEN) => ({ params: Promise.resolve({ token }) });
+  const sent: { url: string; auth: string | null; cookie: string | null; body: string }[] = [];
+  let reply: () => Response;
+
+  beforeEach(() => {
+    sent.length = 0;
+    reply = () => Response.json({ state: 'accepted' });
+    // Records the headers of each API call, to prove no session goes with it.
+    vi.stubGlobal('fetch', async (input: Request | string) => {
+      const req = input instanceof Request ? input : new Request(String(input));
+      sent.push({
+        url: req.url,
+        auth: req.headers.get('authorization'),
+        cookie: req.headers.get('cookie'),
+        body: await req.text(),
+      });
+      return reply();
+    });
+  });
+
+  const submit = async (
+    fields: Record<string, string>,
+    headers: Record<string, string> = {},
+    token = TOKEN,
+  ) => {
+    const route = await import('./venue/answer/[token]/submit/route');
+    const body = new URLSearchParams(fields).toString();
+    return route.POST(
+      post(
+        `/venue/answer/${token}/submit`,
+        {
+          origin: APP,
+          'content-type': 'application/x-www-form-urlencoded',
+          ...headers,
+        },
+        body,
+      ),
+      params(token),
+    );
+  };
+
+  it('answers as the link, never as whoever is signed in, then 303s back to the page', async () => {
+    jar.values.set('outpost_id', 'signed-in');
+    const res = await submit(
+      { op: 'answer', answer: 'yes', note: 'Back room is free' },
+      { cookie: '__Host-outpost_id=abc; __Host-outpost_refresh=def' },
+    );
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(`${APP}/venue/answer/${TOKEN}?done=answered`);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      url: 'https://api.outpost.example/v1/venue-links/answer',
+      auth: null,
+      cookie: null,
+    });
+    expect(JSON.parse(sent[0]!.body)).toEqual({
+      token: TOKEN,
+      answer: 'yes',
+      note: 'Back room is free',
+    });
+  });
+
+  it('refuses another site without calling the API', async () => {
+    const res = await submit({ op: 'answer', answer: 'yes' }, { origin: 'https://evil.example' });
+    expect(res.status).toBe(403);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('sends a wrong-shaped link to the plain not-valid page without calling the API', async () => {
+    const res = await submit({ op: 'answer', answer: 'yes' }, {}, 'short');
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(`${APP}/venue/answer/not-valid`);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('carries only known error codes back', async () => {
+    reply = () => Response.json({ code: 'request_changed' }, { status: 409 });
+    expect((await submit({ op: 'answer', answer: 'no' })).headers.get('location')).toContain(
+      '?e=request_changed',
+    );
+    reply = () => Response.json({ code: 'something_internal' }, { status: 409 });
+    expect((await submit({ op: 'answer', answer: 'no' })).headers.get('location')).toContain(
+      '?e=generic',
+    );
+    reply = () => Response.json({ code: 'throttled' }, { status: 429 });
+    expect((await submit({ op: 'withdraw' })).headers.get('location')).toContain('?e=slow_down');
+    reply = () => Response.json({ code: 'link_not_valid' }, { status: 404 });
+    expect((await submit({ op: 'flag', kind: 'not_us' })).headers.get('location')).toBe(
+      `${APP}/venue/answer/${TOKEN}`,
+    );
+  });
+
+  it('checks the note before sending it', async () => {
+    const res = await submit({ op: 'answer', answer: 'no', note: 'see www.example.com' });
+    expect(res.headers.get('location')).toContain('?e=note_has_link');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('confirms a flag by its kind', async () => {
+    const res = await submit({ op: 'flag', kind: 'stop_emails' });
+    expect(res.headers.get('location')).toContain('?done=stop_emails');
+    expect(JSON.parse(sent[0]!.body)).toEqual({ token: TOKEN, kind: 'stop_emails' });
   });
 });
 

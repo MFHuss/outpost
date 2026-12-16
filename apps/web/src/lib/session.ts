@@ -48,6 +48,15 @@ export function safeNextPath(value: string | null | undefined): string | null {
   return value.slice(0, 500);
 }
 
+/**
+ * The way back to an event page, invite token included: without it an invite-only event is a
+ * 404 for someone who is not on it yet. It only ever travels in the httpOnly op_next cookie or a
+ * form body, never in a URL we build, so it stays out of request logs and Referer headers.
+ */
+export function eventReturnPath(slug: string, invite?: string | null): string {
+  return `/e/${encodeURIComponent(slug)}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`;
+}
+
 export interface SessionCookie {
   name: string;
   value: string;

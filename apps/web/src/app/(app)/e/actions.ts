@@ -4,8 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { eventChatLinkSchema, joinEventSchema } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
+import { goAndComeBack, leaveIfSignedOut } from '@/lib/next-path';
 import { cancelChanged, shownImpact } from '@/lib/paid-state';
-import { sessionRefused } from '@/lib/session-refused';
+import { eventReturnPath } from '@/lib/session';
 import { keptTimeDates, parseSeriesForm, type SeriesInitial } from './series-form';
 
 export interface ActionState {
@@ -40,10 +41,19 @@ export async function joinEvent(
     params: { path: { id: ids.eventId } },
     body: parsed.data,
   });
-  if (sessionRefused(response.status, error)) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
+  // Back to this event afterwards, invite token included, or an invite-only event is a 404.
+  await leaveIfSignedOut(response.status, error, eventReturnPath(ids.slug, ids.invite));
   if (error) return { error: errorKey(error) };
   refresh(ids.slug);
   return { done: true };
+}
+
+/**
+ * Someone signed in who stopped partway through onboarding (screens 1.3 to 1.5): finish it,
+ * then come back to this event.
+ */
+export async function finishSetup(ids: { slug: string; invite?: string }) {
+  await goAndComeBack('/onboarding', eventReturnPath(ids.slug, ids.invite));
 }
 
 export async function leaveEvent(ids: { eventId: string; slug: string }): Promise<ActionState> {

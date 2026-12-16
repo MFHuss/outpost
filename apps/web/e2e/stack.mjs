@@ -88,7 +88,13 @@ async function drain() {
 
 const hours = (h) => new Date(Date.now() + h * 3600e3);
 
+// Venue requests (ADR 0049): see stack-venues.mjs.
+const { venueActions } = await import('./stack-venues.mjs');
+const { hashToken } = await load('vendors/vendor-links.js');
+const { emailHash } = await load('identity/email-hash.js');
+
 const actions = {
+  ...venueActions({ prisma, hashToken, emailHash }),
   /** { eventId, startsInHours, goNoGoInHours? } Hours from now; negative is the past. */
   async 'move-event'({ eventId, startsInHours, goNoGoInHours }) {
     await prisma.event.update({
