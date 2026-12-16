@@ -3,7 +3,7 @@ import type { MessageKey } from '@outpost/i18n';
 import { buildIcs } from '../common/ics.js';
 import { ENV, type Env } from '../config/env.js';
 import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
-import { eventEmail, plainEmail } from '../notifications/email-templates.js';
+import { eventEmail, formatWhen, plainEmail } from '../notifications/email-templates.js';
 import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
 import { eventHasSensitiveTag, genericEventPush } from '../notifications/push-text.js';
 import { t } from '@outpost/i18n';
@@ -174,22 +174,40 @@ export class Notifier {
    * anything is created or sent, whatever its kind: a block with the host made
    * since they joined, an event made invite-only, or a spot given up all hold.
    * Null means nothing goes out at all.
+   *
+   * One exception, `evenAcrossBlock` (cancellations): someone still going, or
+   * with a payment on the event (a commitment, a hold or a charge), is told
+   * across a block, since their plans or money depend on it. Paid spots survive
+   * a block (open-questions.md). They get `page: false`: no place, no calendar
+   * file and no link to the event page, which is a 404 for them.
    */
-  private async eventAccess(event: EventRow, userId: string): Promise<{ place: boolean } | null> {
+  private async eventAccess(
+    event: EventRow,
+    userId: string,
+    opts: { evenAcrossBlock?: boolean } = {},
+  ): Promise<{ place: boolean; page: boolean } | null> {
     const own = await this.prisma.participation.findUnique({
       where: { eventId_userId: { eventId: event.id, userId } },
-      select: { status: true },
+      select: { status: true, paymentState: true },
     });
     const viewer = viewerFor(event, userId, own?.status);
+    const blockedWithHost =
+      viewer.role !== 'host' && (await this.blockedBetween(userId, event.hostUserId));
     const visible = mayViewEvent(event, viewer, {
-      blockedWithHost:
-        viewer.role !== 'host' && (await this.blockedBetween(userId, event.hostUserId)),
+      blockedWithHost,
       onList: !!own,
       // A notice never carries the invite-link token.
       hasInviteToken: false,
     });
-    if (!visible) return null;
-    return { place: event.venue ? canSeeLocation(event, viewer) : canSeeAddress(viewer) };
+    if (visible) {
+      return {
+        place: event.venue ? canSeeLocation(event, viewer) : canSeeAddress(viewer),
+        page: true,
+      };
+    }
+    const committed = !!own && (own.status === 'going' || own.paymentState !== null);
+    if (opts.evenAcrossBlock && blockedWithHost && committed) return { place: false, page: false };
+    return null;
   }
 
   private async wants(userId: string, pref: Pref) {
@@ -244,19 +262,24 @@ export class Notifier {
     pushOnly?: boolean;
     /** The person this is about, if any: nothing is sent across a block. */
     aboutUserId?: string;
+    /** Cancellations only: see eventAccess. */
+    evenAcrossBlock?: boolean;
   }) {
     const { event } = opts;
     const user = await this.activeRecipient(opts.userId);
     if (!user) return;
     if (opts.aboutUserId && (await this.blockedBetween(opts.userId, opts.aboutUserId))) return;
-    const access = await this.eventAccess(event, opts.userId);
+    const access = await this.eventAccess(event, opts.userId, {
+      evenAcrossBlock: opts.evenAcrossBlock,
+    });
     if (!access) return;
     const key = opts.kind ?? opts.subjectKey;
     const kind = opts.kind;
     if (kind) {
       await this.once(opts.userId, key, async () => {
         await this.notifications.create(this.prisma, opts.userId, kind, {
-          eventSlug: event.slug,
+          // Without the page, the inbox item opens nothing.
+          ...(access.page && { eventSlug: event.slug }),
           eventTitle: event.title,
           startsAt: event.startsAt.toISOString(),
           ...opts.extra,
@@ -265,7 +288,7 @@ export class Notifier {
     }
     if (!(await this.wants(opts.userId, opts.pref))) return;
     const vars = { title: event.title, ...opts.bodyKeys[0]?.vars };
-    const path = `/e/${event.slug}`;
+    const path = access.page ? `/e/${event.slug}` : '/plans';
     await this.once(opts.userId, `${key}:push`, async () => {
       // A lock screen can be read by anyone: an event with a sensitive tag gets
       // generic text, with the same path so a tap still opens it (MOB-7).
@@ -282,6 +305,22 @@ export class Notifier {
     });
     if (opts.pushOnly) return;
     await this.once(opts.userId, `${key}:email`, async () => {
+      if (!access.page) {
+        // The time, and a link to their plans: no place, no calendar file.
+        await this.email.send(
+          plainEmail({
+            to: user.email,
+            subject: t(opts.subjectKey, vars),
+            paragraphs: [
+              ...opts.bodyKeys.map(({ key: k, vars: v }) => t(k, { title: event.title, ...v })),
+              formatWhen(event.startsAt, event.timezone),
+            ],
+            link: { label: t('email.viewPlans'), url: this.url('/plans') },
+            settingsUrl: this.url('/you/settings'),
+          }),
+        );
+        return;
+      }
       const place = await this.placeText(event, opts.withPlace && access.place);
       await this.email.send(
         eventEmail({
@@ -395,6 +434,8 @@ export class Notifier {
         ],
         withPlace: true,
         attachIcs: p.status === 'going' ? 'cancel' : undefined,
+        // A paid spot can outlive a block; its holder must still hear (eventAccess).
+        evenAcrossBlock: true,
       }),
     );
   }
@@ -421,6 +462,8 @@ export class Notifier {
     const event = await this.loadEvent(eventId);
     if (!event) return;
     if (!['open', 'confirmed'].includes(event.status)) return;
+    // A delayed or retried message must not say "starts in 2 hours" afterwards.
+    if (event.startsAt.getTime() <= Date.now()) return;
     const going = await this.prisma.participation.findMany({ where: { eventId, status: 'going' } });
     const key = when === '24h' ? 'reminder24h' : 'reminder2h';
     await this.each(going, (p) =>

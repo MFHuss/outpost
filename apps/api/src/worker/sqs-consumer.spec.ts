@@ -47,7 +47,7 @@ describe('SqsConsumer.handle', () => {
     const dispatched: unknown[] = [];
     const client = { send: async (c: unknown) => void sent.push(c) };
     const dispatcher = { dispatch: async (e: unknown) => void dispatched.push(e) };
-    const logger = { error: () => {} };
+    const logger = { error: () => {}, warn: () => {} };
     const c = new SqsConsumer(
       client as never,
       'https://sqs.example/queue',
@@ -62,6 +62,15 @@ describe('SqsConsumer.handle', () => {
     await c.handle({ MessageId: 'm1', ReceiptHandle: 'r1', Body: '{"type":"nope"}' } as Message);
     expect(dispatched).toEqual([]);
     expect(sent).toHaveLength(1);
+  });
+
+  it('leaves a well-formed message of an unknown type on the queue, for a newer worker', async () => {
+    const { c, sent, dispatched } = consumer();
+    const body = JSON.stringify({ ...good, type: 'notifications.added_next_release' });
+    expect(parseEnvelope(body)).toMatchObject({ ok: false, retry: true });
+    await c.handle({ MessageId: 'm3', ReceiptHandle: 'r3', Body: body } as Message);
+    expect(dispatched).toEqual([]);
+    expect(sent).toHaveLength(0);
   });
 
   it('dispatches a good message, then deletes it', async () => {

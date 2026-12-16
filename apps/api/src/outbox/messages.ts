@@ -158,17 +158,26 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
 
 const envelopeShape = z.object({
   id,
-  type: z.enum(Object.keys(payloadSchemas) as [OutboxMessageType, ...OutboxMessageType[]]),
+  type: z.string().min(1).max(100),
   aggregateType: z.string(),
   aggregateId: z.string(),
   payload: z.unknown(),
   createdAt: z.string(),
 });
 
-/** Parses a queue message body into an envelope, or says why it can't. */
+function isKnownType(type: string): type is OutboxMessageType {
+  return Object.hasOwn(payloadSchemas, type);
+}
+
+/**
+ * Parses a queue message body into an envelope, or says why it can't. A
+ * well-formed envelope of a type this build doesn't know is `retry: true`:
+ * during a rolling deploy a newer worker may have published it, and a worker
+ * on the new build will handle it (or it ends in the dead-letter queue).
+ */
 export function parseEnvelope(
   body: string,
-): { ok: true; envelope: Envelope } | { ok: false; reason: string } {
+): { ok: true; envelope: Envelope } | { ok: false; reason: string; retry?: true } {
   let raw: unknown;
   try {
     raw = JSON.parse(body);
@@ -177,6 +186,7 @@ export function parseEnvelope(
   }
   const outer = envelopeShape.safeParse(raw);
   if (!outer.success) return { ok: false, reason: 'not an envelope' };
+  if (!isKnownType(outer.data.type)) return { ok: false, reason: 'unknown type', retry: true };
   const payload = payloadSchemas[outer.data.type].safeParse(outer.data.payload);
   if (!payload.success) return { ok: false, reason: `bad payload for ${outer.data.type}` };
   return { ok: true, envelope: { ...outer.data, payload: payload.data } as Envelope };

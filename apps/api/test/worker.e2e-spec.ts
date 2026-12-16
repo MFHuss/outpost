@@ -77,11 +77,22 @@ class RecordingPush {
 
 /** Remembers the emails sent; an address in `failOnce` throws on its next send. */
 class RecordingEmail {
-  sent: { to: string; subject: string; text: string }[] = [];
+  sent: { to: string; subject: string; text: string; attachments: number }[] = [];
   failOnce = new Set<string>();
-  async send(email: { to: string; subject: string; text?: string; html?: string }) {
+  async send(email: {
+    to: string;
+    subject: string;
+    text?: string;
+    html?: string;
+    attachments?: unknown[];
+  }) {
     if (this.failOnce.delete(email.to)) throw new Error('email service unavailable');
-    this.sent.push({ to: email.to, subject: email.subject, text: email.text ?? email.html ?? '' });
+    this.sent.push({
+      to: email.to,
+      subject: email.subject,
+      text: `${email.text ?? ''}\n${email.html ?? ''}`,
+      attachments: email.attachments?.length ?? 0,
+    });
   }
   to(address: string) {
     return this.sent.filter((e) => e.to === address);
@@ -290,18 +301,37 @@ describe('Worker correctness (e2e)', () => {
 
   const pushesTo = (userId: string) => pushes.sent.filter((s) => s.userId === userId).length;
 
+  /**
+   * A spot with a payment on it, which a block leaves in place, and a block
+   * row written directly: the block endpoint ends free spots, and this is
+   * about what the worker sends to someone whose spot survived it.
+   */
+  async function paidSpotAcrossBlock(
+    ev: { id: string },
+    guest: Person,
+    host: Person,
+    hostBlocks: boolean,
+  ) {
+    await join(ev, guest);
+    await prisma.participation.update({
+      where: { eventId_userId: { eventId: ev.id, userId: guest.id } },
+      data: { paymentState: 'held' },
+    });
+    await relay();
+    await prisma.block.create({
+      data: hostBlocks
+        ? { blockerId: host.id, blockedId: guest.id }
+        : { blockerId: guest.id, blockedId: host.id },
+    });
+  }
+
   it('B001: a guest the host blocked is sent nothing about the event, nor its place', async () => {
     const host = await person('Blocking Host');
     const guest = await person('Blocked Guest');
     const other = await person('Other Guest');
     const ev = await event(host.auth);
-    await join(ev, guest);
     await join(ev, other);
-    await relay();
-    await request(server())
-      .post(`/v1/people/${guest.username}/block`)
-      .set(host.auth)
-      .expect((r) => expect(r.status).toBeLessThan(300));
+    await paidSpotAcrossBlock(ev, guest, host, true);
     const before = { pushes: pushesTo(guest.id), emails: emails.to(guest.email).length };
 
     await dispatcher.dispatch(
@@ -321,6 +351,62 @@ describe('Worker correctness (e2e)', () => {
     // Everyone else still hears, with the place.
     expect(await notices(other.id, 'reminder')).toBe(1);
     expect(emails.to(other.email).at(-1)!.text).toContain('4 Test Rd NE');
+  });
+
+  it.each([
+    ['the host blocked', true],
+    ['who blocked the host', false],
+  ])(
+    'B001: a paid guest %s still hears of a cancellation, without the place or a link',
+    async (_name, hostBlocks) => {
+      const host = await person('Cancelling Host');
+      const guest = await person('Paid Guest');
+      const ev = await event(host.auth);
+      await paidSpotAcrossBlock(ev, guest, host, hostBlocks);
+      const before = { pushes: pushesTo(guest.id), emails: emails.to(guest.email).length };
+
+      await prisma.event.update({ where: { id: ev.id }, data: { status: 'cancelled_by_host' } });
+      await dispatcher.dispatch(envelope('notifications.event_cancelled', { eventId: ev.id }));
+
+      const rows = await prisma.notification.findMany({
+        where: { userId: guest.id, kind: 'event_cancelled' },
+      });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.payload).not.toHaveProperty('eventSlug');
+      const pushed = pushes.sent.filter((s) => s.userId === guest.id).slice(before.pushes);
+      expect(pushed).toHaveLength(1);
+      expect(pushed[0]!.message.path).not.toContain(ev.slug);
+      const mail = emails.to(guest.email).slice(before.emails);
+      expect(mail).toHaveLength(1);
+      expect(mail[0]!.text).not.toContain('4 Test Rd NE');
+      expect(mail[0]!.text).not.toContain('Worker Test Hall');
+      expect(mail[0]!.text).not.toContain(`/e/${ev.slug}`);
+      expect(mail[0]!.attachments).toBe(0);
+
+      // Changes and reminders across the block stay silent.
+      await prisma.event.update({ where: { id: ev.id }, data: { status: 'open' } });
+      await dispatcher.dispatch(
+        envelope('notifications.event_changed', { eventId: ev.id, changed: ['time'] }),
+      );
+      await dispatcher.dispatch(envelope('notifications.reminder', { eventId: ev.id, when: '2h' }));
+      expect(await notices(guest.id, 'event_changed')).toBe(0);
+      expect(await notices(guest.id, 'reminder')).toBe(0);
+      expect(emails.to(guest.email).slice(before.emails)).toHaveLength(1);
+    },
+  );
+
+  it('a reminder delivered after the event started sends nothing', async () => {
+    const host = await person('Late Host');
+    const guest = await person('Late Guest');
+    const ev = await event(host.auth);
+    await join(ev, guest);
+    await relay();
+    await prisma.event.update({
+      where: { id: ev.id },
+      data: { startsAt: new Date(Date.now() - 60_000), endsAt: new Date(Date.now() + 3600_000) },
+    });
+    await dispatcher.dispatch(envelope('notifications.reminder', { eventId: ev.id, when: '2h' }));
+    expect(await notices(guest.id, 'reminder')).toBe(0);
   });
 
   it('B066: an invite from a mutual friend to the event of someone who blocked you sends nothing', async () => {

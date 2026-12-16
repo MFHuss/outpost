@@ -78,6 +78,8 @@ export class SqsConsumer {
    * A body that isn't a valid envelope, with a valid payload for its type, is
    * logged and deleted (security review WRK-11): it would fail the same way on
    * every delivery. The log line has the SQS id and the reason, not the body.
+   * A message of a type this build doesn't know is left on the queue instead:
+   * in a rolling deploy, a worker on the newer build handles it.
    */
   async handle(message: Message): Promise<void> {
     try {
@@ -86,6 +88,12 @@ export class SqsConsumer {
         await this.dispatcher.dispatch(parsed.envelope, {
           heartbeat: () => this.setVisibility(message, QUEUE_VISIBILITY_TIMEOUT_SECONDS),
         });
+      } else if (parsed.retry) {
+        this.logger.warn(
+          { messageId: message.MessageId, queueUrl: this.queueUrl, reason: parsed.reason },
+          'Left a message for a newer worker',
+        );
+        return;
       } else {
         this.logger.error(
           { messageId: message.MessageId, queueUrl: this.queueUrl, reason: parsed.reason },
