@@ -5,6 +5,7 @@ import { setBlocked } from '@/app/(app)/social-actions';
 import { ActionButton } from '@/components/action-button';
 import { buttonStyles } from '@/components/button-styles';
 import { serverApi } from '@/lib/api';
+import { redirectIfSuspended } from '@/lib/suspended';
 import { shortDateTime } from '@/lib/format';
 import { isolate } from '@/lib/venue-link';
 import { MarkAllRead } from './mark-all-read';
@@ -144,10 +145,11 @@ export default async function NotificationsPage({
 }) {
   const { before } = await searchParams;
   const api = await serverApi();
-  const [{ data }, count] = await Promise.all([
+  const [{ data, error }, count] = await Promise.all([
     api.GET('/v1/notifications', { params: { query: before ? { before } : {} } }),
     api.GET('/v1/notifications/unread-count'),
   ]);
+  redirectIfSuspended(error);
   const items = data?.items ?? [];
   // From the count, not the rows shown: unread ones can be on an older page.
   const unread = (count.data?.count ?? 0) > 0 || items.some((n) => !n.read);

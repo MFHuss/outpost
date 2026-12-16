@@ -68,11 +68,12 @@ export function ReportActions({
         setConfirming('abuse');
         return;
       }
-      setMessage(
-        res.error
-          ? { key: res.error, error: true }
-          : { key: res.message ?? 'admin.done', error: false },
-      );
+      // Restoring content never lifts a suspension of the person behind it (E019).
+      const done =
+        action === 'restore' && targetType !== 'user'
+          ? 'admin.restoredContentOnly'
+          : (res.message ?? 'admin.done');
+      setMessage(res.error ? { key: res.error, error: true } : { key: done, error: false });
     });
   };
 

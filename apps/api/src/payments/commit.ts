@@ -21,7 +21,7 @@ import {
 } from './leave-expectation.js';
 import { keptServiceFees, Refunds } from './refunds.js';
 import { holdWindowOpen } from './timeline.js';
-import { Waitlist } from './waitlist.js';
+import { offerEndsAt, Waitlist } from './waitlist.js';
 
 /** The event row as ParticipationService locks it, with the paid columns. */
 export interface PaidEventRow {
@@ -30,12 +30,28 @@ export interface PaidEventRow {
   all_in_price_cents: number;
   price_cents: number;
   go_no_go_at: Date | null;
+  starts_at: Date;
   committed_count: number;
   max_spots: number;
 }
 
 export type PaidCommitResult =
-  | { paid: true; status: 'waitlisted' }
+  | {
+      paid: true;
+      status: 'waitlisted';
+      /** Offered a spot in this same request: theirs to take until then. */
+      offerExpiresAt?: Date;
+    }
+  | {
+      /**
+       * `join_changed`, decided after offers that ran out were ended and passed
+       * on. The caller commits that (and nothing else of the join), then refuses.
+       */
+      paid: true;
+      status: 'changed';
+      waitlist: boolean;
+      amountCents: number;
+    }
   | {
       paid: true;
       status: 'going';
@@ -83,20 +99,32 @@ export function assertExpected(
   input: JoinExpectation,
   now: { waitlist: boolean; amountCents: number },
 ): void {
-  if (!assertExpectationComplete(input)) return;
-  const waitlistDiffers = now.waitlist !== input.expectWaitlist;
-  const amountDiffers = input.expectedAmountCents !== now.amountCents;
-  if (waitlistDiffers || amountDiffers) {
-    throw new ConflictException({
-      code: 'join_changed',
-      waitlist: now.waitlist,
-      amountCents: now.amountCents,
-    });
-  }
+  if (expectationDiffers(input, now)) throw joinChanged(now);
+}
+
+/** True when the join has an expectation and `now` is not it (`assertExpected`). */
+export function expectationDiffers(
+  input: JoinExpectation,
+  now: { waitlist: boolean; amountCents: number },
+): boolean {
+  if (!assertExpectationComplete(input)) return false;
+  return now.waitlist !== input.expectWaitlist || input.expectedAmountCents !== now.amountCents;
+}
+
+function joinChanged(now: { waitlist: boolean; amountCents: number }) {
+  return new ConflictException({
+    code: 'join_changed',
+    waitlist: now.waitlist,
+    amountCents: now.amountCents,
+  });
 }
 
 export type PaidJoinOutcome =
-  | { status: 'waitlisted' }
+  | {
+      status: 'waitlisted';
+      /** A spot was offered to them at once (screen 4.8): theirs to take until then. */
+      offerExpiresAt?: Date;
+    }
   | {
       status: 'going';
       paymentState: PaymentState;
@@ -162,47 +190,84 @@ export class PaidCommit {
       openSpots(
         event.committed_count,
         event.max_spots,
-        await this.waitlist.openOffers(tx, event.id, existing?.id),
+        await this.waitlist.openOffers(tx, event.id, mine?.id),
       ) === 0;
+    const joinWaitlist = () =>
+      this.waitlist.add(tx, {
+        eventId: event.id,
+        userId: user.id,
+        amountCents,
+        paymentMethodId: card.id,
+        attendanceVisibility: ctx.attendanceVisibility,
+        invitedByUserId: ctx.invitedByUserId,
+      });
     let mine = existing;
     let toWaitlist = await toWaitlistAsShown(mine);
     assertExpected(input, { waitlist: toWaitlist, amountCents });
+    // What the button was: "Join the waitlist", or a spot to pay for.
+    const askedForWaitlist = toWaitlist;
+    let addedFirst = false;
 
     // Anyone without an offer: offers that ran out end now and their spots go
     // down the line in order, so a join never takes a spot someone on the
     // waitlist is owed, whether or not the expiry job ran. Someone joining the
-    // waitlist is put on it first, so a spot that frees up reaches them in turn.
-    if (!toWaitlist && !this.waitlist.hasOffer(mine)) {
-      await this.waitlist.spotOpened(tx, event.id, { now });
-      mine = existing && (await tx.participation.findUnique({ where: { id: existing.id } }));
+    // waitlist is put on it first while offers can still be made, so a spot that
+    // frees up reaches them in turn (perhaps at once). In the last hour no offer
+    // is made, so they are not added first: a spot that frees up then is free,
+    // and they are asked whether they want it (review of #93, point a).
+    if (!this.waitlist.hasOffer(mine)) {
+      if (
+        toWaitlist &&
+        existing?.status !== 'waitlisted' &&
+        offerEndsAt(event.starts_at, now) !== null
+      ) {
+        mine = await joinWaitlist();
+        addedFirst = true;
+      }
+      await this.waitlist.spotOpened(tx, event.id, {
+        now,
+        // Taking a free spot: offered it in turn, but not told "a spot is yours" (point d).
+        taking: toWaitlist ? undefined : mine?.id,
+      });
+      mine = mine && (await tx.participation.findUnique({ where: { id: mine.id } }));
       toWaitlist = await toWaitlistAsShown(mine);
-      // The spot shown went to someone ahead of them in line: nothing is charged.
-      assertExpected(input, { waitlist: toWaitlist, amountCents });
     }
     const offer = this.waitlist.hasOffer(mine);
 
-    if (toWaitlist) {
-      if (existing?.status === 'waitlisted') {
+    if (addedFirst || (askedForWaitlist && offer)) {
+      // On the waitlist, as asked. Nothing is charged, even when a spot was
+      // offered to them in the same request (point b): the offer is theirs to take.
+      if (!addedFirst) {
         await tx.participation.update({
-          where: { id: existing.id },
+          where: { id: mine!.id },
+          data: { paymentMethodId: card.id, attendanceVisibility: ctx.attendanceVisibility },
+        });
+      }
+      return {
+        paid: true,
+        status: 'waitlisted',
+        ...(offer && { offerExpiresAt: mine!.offerExpiresAt! }),
+      };
+    }
+    if (expectationDiffers(input, { waitlist: toWaitlist, amountCents })) {
+      // The spot shown went to someone ahead of them in line, or a spot they did
+      // not see is free now. Nothing is charged; the offers passed on above stay
+      // passed on (point c), so the next try sees what is true now.
+      return { paid: true, status: 'changed', waitlist: toWaitlist, amountCents };
+    }
+
+    if (toWaitlist) {
+      if (mine?.status === 'waitlisted') {
+        await tx.participation.update({
+          where: { id: mine.id },
           data: { paymentMethodId: card.id, attendanceVisibility: ctx.attendanceVisibility },
         });
       } else {
-        await this.waitlist.add(tx, {
-          eventId: event.id,
-          userId: user.id,
-          amountCents,
-          paymentMethodId: card.id,
-          attendanceVisibility: ctx.attendanceVisibility,
-          invitedByUserId: ctx.invitedByUserId,
-        });
+        await joinWaitlist();
       }
-      // Offers that ran out end now; their spots go down the line, perhaps to
-      // this person. Whoever's offer ended is told once that is done.
-      await this.waitlist.spotOpened(tx, event.id, { now });
       return { paid: true, status: 'waitlisted' };
     }
-    if (offer) await this.waitlist.accepted(tx, existing!.id);
+    if (offer) await this.waitlist.accepted(tx, mine!.id);
 
     await ctx.takeSpot();
     const chargeNow = event.status === 'confirmed';
@@ -264,7 +329,11 @@ export class PaidCommit {
    * keeps the spot for 24 hours.
    */
   async afterCommit(result: PaidCommitResult): Promise<PaidJoinOutcome> {
-    if (result.status === 'waitlisted') return { status: 'waitlisted' };
+    // Refused after the offers that ran out were passed on, which stays done.
+    if (result.status === 'changed') throw joinChanged(result);
+    if (result.status === 'waitlisted') {
+      return { status: 'waitlisted', offerExpiresAt: result.offerExpiresAt };
+    }
     if (!result.placeNow) return { status: 'going', paymentState: result.paymentState };
     const payment = await this.engine.executeOnSession(result.placeNow);
     if (!payment) return { status: 'going', paymentState: result.paymentState };
@@ -309,7 +378,9 @@ export class PaidCommit {
       where: { id: participationId },
       include: { payments: { orderBy: { attempt: 'desc' }, take: 1 } },
     });
-    if (part.status === 'waitlisted') return { status: 'waitlisted' };
+    if (part.status === 'waitlisted') {
+      return { status: 'waitlisted', offerExpiresAt: part.offerExpiresAt ?? undefined };
+    }
     const latest = part.payments[0];
     const provider = this.engine.requireProvider();
     let action: { paymentId: string; clientSecret: string } | undefined;

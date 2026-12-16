@@ -20,9 +20,29 @@
 
 *Added 2026-12-12 after the review of #49.* A deploy runs the migration first, then replaces API and worker tasks one at a time. For a few minutes the new schema serves the earlier code, so every migration must work with the code before it:
 - **Expand in one release.** Add tables, nullable columns, or columns with a default; add enum values; add indexes. A new `NOT NULL` column needs a default (the earlier code doesn't write it), or it is added nullable and filled by the code first.
+- **A new enum value ships one release before the code that writes it** (*added 2026-12-16, F015*). The earlier code still runs during the rollout and after an automatic rollback, and its Prisma client may fail on a value it doesn't know (ADR 0050 held recaps back for this reason). Release 1 adds the value and teaches readers what it means; release 2 starts writing it. The same applies to values in queue message payloads (below).
 - **Contract in a later release,** once no running code uses the old shape. Drop or rename columns, tighten to `NOT NULL` without a default, remove enum values, or change a type.
 - **A rename is an expand and a contract.** Add the new column, write both, backfill, switch reads, then drop the old column a release later.
 - `20261212090000_payment_service_fee` broke the first rule (`NOT NULL` with no default), and `20261212110000_payment_service_fee_default` fixes it. Nothing had been deployed in between.
+
+### When a migration times out
+
+*Added 2026-12-16 (F014).* The migrate task opens its sessions with `lock_timeout=5s` and `statement_timeout=5min` (`apps/api/prisma.config.ts`). Without them, a migration that alters a busy table (`ALTER TABLE events ...`, a foreign key to `users`) waits behind the longest open transaction, such as a data export or a payment settle, and every later query on that table queues behind the migration: event pages, explore and joins hang for that long.
+
+If the deploy stops at "Run database migrations" with `canceling statement due to lock timeout` or `statement timeout`:
+1. Nothing new is running yet: the migration runs before the new image is applied, so the old tasks keep serving.
+2. Each migration file runs as one transaction, so the failed one changed nothing (UNVERIFIED for every Prisma version: check `\d <table>` before going on). Prisma records it as failed in `_prisma_migrations`, and the next `migrate deploy` refuses to run until it is marked: `prisma migrate resolve --rolled-back <migration_name>` from the migrate task.
+3. Find what held the lock (`pg_stat_activity`, `pg_locks`). A long transaction usually ends on its own; run the deploy again at a quiet moment.
+4. A statement that really needs longer, such as an index on a large table, is run by hand as the migration's header describes (`CREATE INDEX CONCURRENTLY`), or with its own limits: a `DATABASE_URL` that already sets `options` is used as it is.
+
+### Rolling deploys and the queues
+
+*Added 2026-12-16 (F005, F013).* For a few minutes old and new workers read the same queues. A worker leaves for a newer one, hidden for two minutes and logged as a warning, anything it doesn't know: a message type, a value outside a list in a known type's payload (a new payment notice, say), or a scheduled job kind. Its job poller skips job kinds it doesn't know. After the queue's `max_receive_count` (5) receives, about ten minutes, an unknown message goes to the dead-letter queue and the DLQ alarm fires. A payload that is wrong in any other way is dropped at once with an error log, as before. So:
+- Roll workers out fully within about ten minutes, or a message only the new build knows may reach the DLQ. Put it back once the new workers run ([DLQ runbook](../compliance/runbooks/dlq-redrive.md)). A job row stays `scheduled`, and the new workers' poller runs it.
+- **Removing a job kind takes a release before it.** The poller never picks up a kind its build doesn't know, and nothing reports such a row, so a kind removed with rows still `scheduled` leaves them there for good. Release 1 stops scheduling the kind and keeps running it. Release 2 removes the kind from the code, and its migration cancels the rows of that kind still `scheduled` (their EventBridge schedules then fire into a job that is no longer `scheduled`, which is skipped). The cancel can't go in release 1: during its rollout the older API tasks still schedule the kind after its migration has run. If release 2 has no migration, check that no `scheduled` rows of the kind are left before deploying it.
+- After a rollback, the same happens to messages and jobs only the rolled-back build knew: they end in the DLQ, or wait in `scheduled_jobs`, until it is deployed again.
+- New optional payload fields are dropped by an older worker without notice. Code that must not act without a new field should use a new message type, which older workers leave alone.
+- The payments queue is FIFO: a payments message left for a newer worker holds up the rest of its aggregate's group (`<aggregateType>:<aggregateId>`, a payment, a refund or a scheduled job, say) until it is handled or reaches the DLQ.
 
 ## Modules and tables at a glance
 
@@ -259,7 +279,7 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 
 **`media`**: `id, owner_id, s3_key, mime, width, height, thumbhash, moderation_status (pending, approved, rejected), created_at`. Every upload (avatar, cover, recap) is checked before anyone else can see it.
 
-**`recaps`** (built 2026-12-16, [ADR 0050](../adr/0050-event-recap-photos.md)): `id, event_id, uploader_id, media_id (unique), audience (guests, community), held_at, reviewed_at, removed_at, removed_reason (uploader, host, person_in_photo, moderator), removed_by_user_id, created_at, updated_at`. The uploader must have been there (or be on the host team). The state is derived: checking or rejected from the media row, then held, removed or visible. No captions. Files live privately under `recaps/` in the media bucket. `events` gains `photos_allowed` (null is the default for the event) and `photos_blocked_at` (set when staff remove the event).
+**`recaps`** (built 2026-12-16, [ADR 0050](../adr/0050-event-recap-photos.md)): `id, event_id, uploader_id, media_id (unique), audience (guests, community), held_at, reviewed_at, removed_at, removed_reason (uploader, host, person_in_photo, moderator), removed_by_user_id, uploader_deleted_at, files_purged_at, created_at, updated_at`. `uploader_deleted_at` records the uploader's deletion even when someone else took the photo down first; such a photo is never restored and is purged once no open report waits on it (the row goes with it, unless someone else removed it first: then only its files go and the row stays, still counted against her limit). `files_purged_at` is set when those files are queued for deletion; housekeeping queues the ones still empty (as of 2026-12-16). The uploader must have been there (or be on the host team). The state is derived: checking or rejected from the media row, then held, removed or visible. No captions. Files live privately under `recaps/` in the media bucket. `events` gains `photos_allowed` (null is the default for the event) and `photos_blocked_at` (set when staff remove the event).
 
 **`recap_takedowns`** (replaces the planned `recap_hidden_people`; there is no untagging, a photo comes down instead): `recap_id, user_id (PK together), result (removed, held, reported), created_at`. Who asked for a photo to come down; restricted, no route returns it to anyone but staff (and the person, in their own data export). `result` is what the person was told, returned again on a repeat. Deleted with the person's account.
 

@@ -39,7 +39,10 @@ export class RecapDto {
   })
   uploader!: PersonDto | null;
   @ApiProperty() mine!: boolean;
-  @ApiProperty({ description: 'The uploader can delete it; a host or co-host can remove it.' })
+  @ApiProperty({
+    description:
+      'The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it.',
+  })
   canRemove!: boolean;
   @ApiPropertyOptional({
     enum: ['now', 'review'],

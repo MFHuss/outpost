@@ -76,6 +76,11 @@ export interface OutboxMessages {
   'notifications.invited': { inviteId: string };
   /** A community published an event: tell its members. */
   'notifications.community_event': { eventId: string };
+  /**
+   * The rest of a community event's members, after `after` in user id order
+   * (F006). `origin` is the first message's id, which keys every delivery.
+   */
+  'notifications.community_event_part': { eventId: string; origin: string; after: string };
   /** Someone asked to join a request-only community. */
   'notifications.community_requested': { communityId: string; userId: string };
   /** A community host let someone in. */
@@ -277,6 +282,7 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   }),
   'notifications.invited': z.object({ inviteId: id }),
   'notifications.community_event': z.object({ eventId: id }),
+  'notifications.community_event_part': z.object({ eventId: id, origin: id, after: id }),
   'notifications.community_requested': z.object({ communityId: id, userId: id }),
   'notifications.community_approved': z.object({ communityId: id, userId: id }),
   'notifications.report_filed': z.object({ reportId: id }),
@@ -329,7 +335,10 @@ function isKnownType(type: string): type is OutboxMessageType {
  * Parses a queue message body into an envelope, or says why it can't. A
  * well-formed envelope of a type this build doesn't know is `retry: true`:
  * during a rolling deploy a newer worker may have published it, and a worker
- * on the new build will handle it (or it ends in the dead-letter queue).
+ * on the new build will handle it (or it ends in the dead-letter queue). So is
+ * a known type whose payload fails only on values outside a list (a payment
+ * notice added later, say): every other field checked out, so a newer build
+ * probably wrote it. Anything else wrong with the payload is malformed.
  */
 export function parseEnvelope(
   body: string,
@@ -344,6 +353,12 @@ export function parseEnvelope(
   if (!outer.success) return { ok: false, reason: 'not an envelope' };
   if (!isKnownType(outer.data.type)) return { ok: false, reason: 'unknown type', retry: true };
   const payload = payloadSchemas[outer.data.type].safeParse(outer.data.payload);
-  if (!payload.success) return { ok: false, reason: `bad payload for ${outer.data.type}` };
+  if (!payload.success) {
+    // z.enum and z.literal report a value outside their list as `invalid_value`.
+    if (payload.error.issues.every((issue) => issue.code === 'invalid_value')) {
+      return { ok: false, reason: `unknown value in ${outer.data.type}`, retry: true };
+    }
+    return { ok: false, reason: `bad payload for ${outer.data.type}` };
+  }
   return { ok: true, envelope: { ...outer.data, payload: payload.data } as Envelope };
 }

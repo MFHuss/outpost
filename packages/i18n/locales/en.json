@@ -764,7 +764,7 @@
       },
       "declinedReleased": {
         "subject": "Your spot was released: {{title}}",
-        "body": "Your payment for {{title}} didn't go through, so your spot was released. You weren't charged.",
+        "body": "Your payment for {{title}} didn't go through, so your spot was released. Nothing was taken for this payment.",
         "checking": "We couldn't confirm your payment for {{title}}, so your spot was released. We're still checking whether your payment went through, and we'll tell you."
       },
       "refundReturned": {
@@ -783,7 +783,7 @@
       },
       "captureFailed": {
         "subject": "Your spot was released: {{title}}",
-        "body": "{{title}} is happening, but the charge on your card didn't go through, so your spot was released. You weren't charged.",
+        "body": "{{title}} is happening, but the charge on your card didn't go through, so your spot was released. Nothing was taken for this payment.",
         "checking": "{{title}} is happening, but we couldn't confirm your payment, so your spot was released. We're still checking whether your payment went through, and we'll tell you."
       },
       "hostShortfall": {
@@ -811,7 +811,7 @@
         "checking": "Not enough people joined {{title}} this time, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       },
       "waitlistEventCancelled": {
-        "body": "{{title}} was cancelled, so the waitlist is closed. You weren't charged.",
+        "body": "{{title}} was cancelled, so the waitlist is closed. Your place on the waitlist cost nothing.",
         "checking": "{{title}} was cancelled, so the waitlist is closed. We're still checking whether your earlier payment went through, and we'll tell you."
       }
     }
@@ -1543,7 +1543,7 @@
     "actioned": "Acted on",
     "empty": "No open reports.",
     "noActioned": "No reports have been acted on yet.",
-    "actionedHelp": "Reports a moderator acted on. Restore puts removed or suspended content back. A stricter action than the one taken is still allowed.",
+    "actionedHelp": "Reports a moderator acted on. Restore puts removed content back, or lifts the suspension on a reported person. Restoring content doesn't lift a suspension of the person behind it: do that in People. A stricter action than the one taken is still allowed, and so is Remove after a suspension.",
     "confirmRemove": "Take this offline for everyone? You can restore it from Acted on.",
     "confirmSuspend": "Suspend this person? They can't use Outpost until restored.",
     "confirm": "Yes, go ahead",
@@ -1565,6 +1565,7 @@
     "approve": "Approve",
     "reject": "Reject",
     "done": "Done.",
+    "restoredContentOnly": "Restored. This brings back the content only. If the person behind it was suspended, they stay suspended until you restore them in People.",
     "link": "Moderation",
     "intro": "Every action here is logged with your account and the reason you give.",
     "highPriority": "Look at first",
@@ -1767,7 +1768,7 @@
     "state_held": "A hold of {{amount}} is on your card. Nothing is charged unless it happens.",
     "state_captured": "It's happening. You were charged {{amount}}.",
     "state_captured_over": "You were charged {{amount}}. The event is over.",
-    "state_notCharged_over": "You weren't charged for this event.",
+    "state_notCharged_over": "Your last payment for this event didn't go through, so nothing was taken for it.",
     "state_released": "Your hold was released. Nothing was charged.",
     "checking": "We're still checking whether your payment went through.",
     "notHappeningChecking": "Not enough people this time. We're still checking whether your payment went through.",

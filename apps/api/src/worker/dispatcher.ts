@@ -95,6 +95,8 @@ export class Dispatcher {
         notifier.personSaved(saverId, savedId, friends),
       'notifications.invited': ({ inviteId }) => notifier.invited(inviteId),
       'notifications.community_event': ({ eventId }) => notifier.communityEvent(eventId),
+      'notifications.community_event_part': ({ eventId, origin, after }) =>
+        notifier.communityEvent(eventId, { origin, after }),
       'notifications.community_requested': ({ communityId, userId }) =>
         notifier.communityRequested(communityId, userId),
       'notifications.community_approved': ({ communityId, userId }) =>

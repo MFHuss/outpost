@@ -6,6 +6,7 @@ import { Test } from '@nestjs/testing';
 import { randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { v7 as uuidv7 } from 'uuid';
+import { vi } from 'vitest';
 import { backendPid, waitUntilBlockedBy } from './support/locks.js';
 
 process.env.APP_ENV = 'local';
@@ -25,6 +26,7 @@ const { OutboxRelay } = await import('../src/worker/outbox-relay.js');
 const { JobRunner } = await import('../src/worker/jobs-runtime.js');
 const { Notifier } = await import('../src/worker/notifier.js');
 const { emailHash } = await import('../src/identity/email-hash.js');
+const { ParticipationService } = await import('../src/events/participation.service.js');
 const { startOfLocalDay } = await import('@outpost/validation');
 
 const DAY = 86_400_000;
@@ -53,9 +55,17 @@ describe('M4 social and safety (e2e)', () => {
     }[];
   }
 
+  // Each sign-in from its own address, as in the other e2e files: this file signs
+  // in more people a minute than one address may (120).
+  let signIns = 0;
   async function person(name: string) {
     const email = `${randomUUID()}@example.com`;
-    const { body } = await request(server()).post('/local-auth/token').send({ email }).expect(200);
+    signIns += 1;
+    const { body } = await request(server())
+      .post('/local-auth/token')
+      .set('x-forwarded-for', `198.53.${Math.floor(signIns / 250)}.${signIns % 250}`)
+      .send({ email })
+      .expect(200);
     const auth = { authorization: `Bearer ${body.idToken}` };
     await request(server()).get('/v1/me').set(auth).expect(200);
     await request(server())
@@ -490,8 +500,77 @@ describe('M4 social and safety (e2e)', () => {
       [harasser.id]: 'cancelled',
       [other.id]: 'going',
     });
-    const row = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
-    expect(row.committedCount).toBe(before - 2);
+    const counted = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
+    expect(counted.committedCount).toBe(before - 2);
+
+    // E012, with the same people (this file is near the sign-in limit): a block
+    // ends a place on the other's paid waitlist, and an open offer passes on.
+    await request(server()).delete(`/v1/people/${host.username}/block`).set(guest.auth).expect(200);
+    const paid = await event(host.auth, { maxSpots: 1 });
+    // A paid event with its one spot offered to Olu, and Gus next in line.
+    await prisma.event.update({ where: { id: paid.id }, data: { priceCents: 2500 } });
+    await prisma.participation.create({
+      data: {
+        eventId: paid.id,
+        userId: other.id,
+        status: 'waitlisted',
+        waitlistPosition: 1,
+        offerExpiresAt: new Date(Date.now() + 60 * 60_000),
+      },
+    });
+    await prisma.participation.create({
+      data: { eventId: paid.id, userId: guest.id, status: 'waitlisted', waitlistPosition: 2 },
+    });
+    await request(server()).post(`/v1/people/${other.username}/block`).set(host.auth).expect(200);
+    const waiting = await prisma.participation.findMany({ where: { eventId: paid.id } });
+    const byUser = Object.fromEntries(waiting.map((r) => [r.userId, r]));
+    expect(byUser[other.id]).toMatchObject({ status: 'cancelled', offerExpiresAt: null });
+    expect(byUser[guest.id]).toMatchObject({ status: 'waitlisted' });
+    expect(byUser[guest.id]!.offerExpiresAt).not.toBeNull();
+    // Olu is told nothing, as when he leaves the list himself.
+    expect((await inbox(other.auth)).filter((n) => n.kind.startsWith('waitlist'))).toEqual([]);
+
+    // The review's race, on another paid event: Gus takes the offer after the
+    // block picked his place and before it ends it. The paid spot stays.
+    const e2 = await event(host.auth, { maxSpots: 1 });
+    await prisma.event.update({ where: { id: e2.id }, data: { priceCents: 2500 } });
+    const row = await prisma.participation.create({
+      data: {
+        eventId: e2.id,
+        userId: guest.id,
+        status: 'waitlisted',
+        waitlistPosition: 1,
+        offerExpiresAt: new Date(Date.now() + 60 * 60_000),
+      },
+    });
+    const participation = app.get(ParticipationService);
+    const leave = participation.leave.bind(participation);
+    const spy = vi.spyOn(participation, 'leave').mockImplementation(async (...args) => {
+      if (args[1] !== e2.id) return leave(...args);
+      await prisma.participation.update({
+        where: { id: row.id },
+        data: {
+          status: 'going',
+          paymentState: 'hold_pending',
+          waitlistPosition: null,
+          offerExpiresAt: null,
+        },
+      });
+      return leave(...args);
+    });
+    let calls = 0;
+    try {
+      await request(server()).post(`/v1/people/${guest.username}/block`).set(host.auth).expect(200);
+      calls = spy.mock.calls.length;
+    } finally {
+      spy.mockRestore();
+    }
+    // His place on the other paid event, and this one.
+    expect(calls).toBe(2);
+    expect(await prisma.participation.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+      status: 'going',
+      paymentState: 'hold_pending',
+    });
   });
 
   it("a friend's profile leaves out plans hosted by someone in a block with the viewer", async () => {
@@ -574,7 +653,94 @@ describe('M4 social and safety (e2e)', () => {
       .send({ guestsCanInvite: false })
       .expect(200);
     await request(server()).get(`/v1/events/${e.id}/invitable`).set(maya.auth).expect(403);
+
+    // E022, with the same people (this file is near the sign-in limit): an invite
+    // a block dismissed can be sent again once the two are friends again.
+    await dismissedInviteSentAgain(host, maya, jo);
   });
+
+  async function dismissedInviteSentAgain(
+    host: { auth: Auth },
+    ana: { auth: Auth; username: string; id: string },
+    ben: { auth: Auth; username: string; id: string },
+  ) {
+    const e = await event(host.auth);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(ana.auth)
+      .send({})
+      .expect(200);
+    const invite = () =>
+      request(server())
+        .post(`/v1/events/${e.id}/invites`)
+        .set(ana.auth)
+        .send({ usernames: [ben.username] })
+        .expect(200);
+    const row = () =>
+      prisma.eventInvite.findFirstOrThrow({
+        where: { eventId: e.id, fromUserId: ana.id, toUserId: ben.id },
+      });
+    expect((await invite()).body).toMatchObject({ sent: 1, skipped: 0 });
+
+    await request(server()).post(`/v1/people/${ana.username}/block`).set(ben.auth).expect(200);
+    expect((await row()).status).toBe('dismissed');
+    // While the block stands the answer is a plain skip, as before.
+    expect((await invite()).body).toMatchObject({ sent: 0, skipped: 1 });
+    expect((await row()).status).toBe('dismissed');
+
+    await request(server()).delete(`/v1/people/${ana.username}/block`).set(ben.auth).expect(200);
+    await befriend(ana, ben);
+    const list = await request(server())
+      .get(`/v1/events/${e.id}/invitable`)
+      .set(ana.auth)
+      .expect(200);
+    expect(list.body).toEqual([expect.objectContaining({ state: 'can_invite' })]);
+    const invited = async () => (await inbox(ben.auth)).filter((n) => n.kind === 'invited').length;
+    const before = await invited();
+    expect((await invite()).body).toMatchObject({ sent: 1, skipped: 0 });
+    expect((await row()).status).toBe('sent');
+    expect(await invited()).toBe(before + 1);
+    // Sent once is enough: asking again skips it.
+    expect((await invite()).body).toMatchObject({ sent: 0, skipped: 1 });
+
+    // With F004: on a second event Ben goes quietly, Ana invites him (counted, no notice), and a
+    // block dismisses it. Invited again later: counted, shown as invited, no notice.
+    const e2 = await event(host.auth);
+    for (const p of [ana, ben]) {
+      await request(server())
+        .post(`/v1/events/${e2.id}/participation`)
+        .set(p.auth)
+        .send({})
+        .expect(200);
+    }
+    await request(server())
+      .patch(`/v1/events/${e2.id}/participation`)
+      .set(ben.auth)
+      .send({ attendanceVisibility: 'quiet' })
+      .expect(200);
+    const invite2 = () =>
+      request(server())
+        .post(`/v1/events/${e2.id}/invites`)
+        .set(ana.auth)
+        .send({ usernames: [ben.username] })
+        .expect(200);
+    const row2 = () =>
+      prisma.eventInvite.findFirstOrThrow({
+        where: { eventId: e2.id, fromUserId: ana.id, toUserId: ben.id },
+      });
+    expect((await invite2()).body).toMatchObject({ sent: 1, skipped: 0 });
+    await request(server()).post(`/v1/people/${ana.username}/block`).set(ben.auth).expect(200);
+    expect((await row2()).status).toBe('dismissed');
+    await request(server()).delete(`/v1/people/${ana.username}/block`).set(ben.auth).expect(200);
+    await befriend(ana, ben);
+    const quietBefore = await invited();
+    expect((await invite2()).body).toMatchObject({ sent: 1, skipped: 0 });
+    expect((await row2()).status).toBe('sent');
+    const list2 = await request(server()).get(`/v1/events/${e2.id}/invitable`).set(ana.auth);
+    expect(list2.body).toEqual([expect.objectContaining({ state: 'invited' })]);
+    // Already on the list: no notice.
+    expect(await invited()).toBe(quietBefore);
+  }
 
   it('runs a community: follow, request, private follow, announcements, events to members', async () => {
     const owner = await person('Owner');

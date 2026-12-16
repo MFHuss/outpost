@@ -146,7 +146,25 @@ export type EventUpdate = z.infer<typeof eventUpdateSchema>;
 export const eventChatLinkSchema = z.object({ chatLink: chatLinkValue('errors.event.chatLink') });
 export type EventChatLinkInput = z.infer<typeof eventChatLinkSchema>;
 
+/** One person's figure (a payment, a refund, a join price): far above the dearest spot. */
 const cents = z.number().int().min(0).max(10_000_000);
+
+/** The highest service fee the API accepts (`PAYMENTS_SERVICE_FEE_BPS`), in basis points. */
+export const SERVICE_FEE_BPS_MAX = 5000;
+/** The dearest spot: the highest host price plus the highest service fee on it. */
+export const ALL_IN_PRICE_MAX_CENTS =
+  EVENT_PRICE_MAX_CENTS + Math.round((EVENT_PRICE_MAX_CENTS * SERVICE_FEE_BPS_MAX) / 10_000);
+/** Every spot of the largest event at the dearest price (E001). */
+export const EVENT_FULL_PRICE_MAX_CENTS = EVENT_SPOTS_MAX * ALL_IN_PRICE_MAX_CENTS;
+
+/**
+ * The refund total of a host's cancel (E001). It is not one person's figure: it covers everyone
+ * going, so `EVENT_FULL_PRICE_MAX_CENTS` and more. It has no upper bound at all, because each
+ * cancellation still waiting for a refill adds the host's price, and leaving and a direct join
+ * into the freed spot can repeat. A cap here would make such an event impossible to cancel, so
+ * the only limit is a whole number of cents that JavaScript holds exactly.
+ */
+const totalCents = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
 export const cancelEventSchema = z.object({
   reason: text().trim().max(500).optional(),
@@ -155,8 +173,8 @@ export const cancelEventSchema = z.object({
    * and the amount). When cancelling now would refund something else the cancel is refused
    * (`cancel_changed`) and nothing happens. Both or neither; omitted: no check (older clients).
    */
-  expectedRefunded: z.number().int().min(0).max(1_000_000).optional(),
-  expectedRefundCents: cents.optional(),
+  expectedRefunded: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  expectedRefundCents: totalCents.optional(),
 });
 
 /**
@@ -194,7 +212,7 @@ export const joinEventSchema = z.object({
    * (`join_changed`) and nothing is charged. Omitted: no check (older clients).
    */
   expectWaitlist: z.boolean().optional(),
-  expectedAmountCents: z.number().int().min(0).max(10_000_000).optional(),
+  expectedAmountCents: cents.optional(),
 });
 export type JoinEventInput = z.infer<typeof joinEventSchema>;
 
