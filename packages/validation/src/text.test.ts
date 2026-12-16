@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { eventInputSchema } from './events.js';
 import { profileSetupSchema } from './onboarding.js';
+import { profileUpdateSchema } from './profile.js';
 import { singleLine } from './text.js';
 
 describe('singleLine (security review API-12)', () => {
@@ -24,6 +25,15 @@ describe('one-line fields strip control characters', () => {
   it('display names', () => {
     const parsed = profileSetupSchema.parse({ displayName: 'Maya\u0000\r', username: 'maya_r' });
     expect(parsed.displayName).toBe('Maya');
+  });
+
+  it('display names and pronouns edited later, as at onboarding (C021)', () => {
+    const parsed = profileUpdateSchema.parse({
+      displayName: 'Sam \u001b[31mSupport\r\nteam',
+      pronouns: 'she/ her',
+    });
+    expect(parsed.displayName).toBe('Sam [31mSupport team');
+    expect(parsed.pronouns).toBe('she/ her');
   });
 });
 
