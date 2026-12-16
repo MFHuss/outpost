@@ -389,6 +389,7 @@ export function CancelEvent({
         <p className="font-semibold text-text">
           {impact.refunded > 0
             ? t('pay.cancelImpact', {
+                count: impact.refunded,
                 refunded: impact.refunded,
                 amount: impact.amount,
                 released: impact.released,

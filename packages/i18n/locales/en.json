@@ -1164,6 +1164,7 @@
     "setUpPayouts": "Set up payouts",
     "lockedAfterPublish": "The price, refund policy and go/no-go time can't change once it's published.",
     "cancelImpact": "Refunded in full: {{refunded}} people, {{amount}} in all. Card holds released: {{released}}.",
+    "cancelImpact_one": "Refunded in full: 1 person, {{amount}}. Card holds released: {{released}}.",
     "cancelImpactNone": "Nobody has been charged yet. Any holds are released.",
     "methodsTitle": "Payment methods",
     "methodsHelp": "Cards are stored by Stripe. Outpost never sees the full number.",

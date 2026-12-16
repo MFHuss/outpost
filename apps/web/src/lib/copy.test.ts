@@ -22,3 +22,19 @@ describe('a sentence that ends on a time', () => {
     expect(oneFullStop('Until 6:30 p.m..')).toBe('Until 6:30 p.m.');
   });
 });
+
+describe('the cancel impact line', () => {
+  const impact = (refunded: number) =>
+    t('pay.cancelImpact', { count: refunded, refunded, amount: '$13.20', released: 0 });
+
+  it('says "1 person", not "1 people"', () => {
+    expect(impact(1)).toBe('Refunded in full: 1 person, $13.20. Card holds released: 0.');
+    expect(impact(3)).toContain('3 people, $13.20 in all');
+  });
+
+  it('still reads without a count (the mobile app passes none)', () => {
+    expect(t('pay.cancelImpact', { refunded: 2, amount: '$26.40', released: 1 })).toContain(
+      '2 people',
+    );
+  });
+});
