@@ -135,6 +135,8 @@ export interface EventOpts {
   goNoGoHoursBefore?: number;
   privatePlace?: { address: string; areaName: string; lat: number; lng: number };
   communityId?: string;
+  /** Free events only: paid events can't repeat yet. */
+  repeat?: 'none' | 'weekly' | 'biweekly';
 }
 
 export interface CreatedEvent {
@@ -154,7 +156,7 @@ export async function event(host: Person, o: EventOpts = {}): Promise<CreatedEve
     visibility: o.visibility ?? 'open',
     locationReveal: o.locationReveal ?? 'public',
     tagIds: await tagIds([o.tag ?? 'pickleball']),
-    repeat: 'none',
+    repeat: o.repeat ?? 'none',
   };
   if (o.privatePlace) body.privatePlace = o.privatePlace;
   else body.venueId = await venueId(host);
@@ -222,6 +224,29 @@ export const runJobs = (kind: string, match: string) =>
   control<{ ran: string[] }>('run-jobs', { kind, match });
 
 export const drain = () => control('drain');
+
+/** The event page's data as one person sees it (the host also gets the invite-link token). */
+export const eventView = (p: Person | undefined, slug: string, invite?: string) =>
+  api<{ id: string; seriesId: string | null; inviteLinkToken: string | null }>(
+    `/v1/events/by-slug/${slug}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`,
+    { token: p?.token },
+  );
+
+/** A series' upcoming dates, as its host sees them. */
+export const series = (host: Person, seriesId: string) =>
+  api<{ upcoming: { id: string; slug: string; title: string }[] }>(`/v1/series/${seriesId}`, {
+    token: host.token,
+  });
+
+/** Two people save each other, which makes them friends. */
+export async function befriend(a: Person, b: Person) {
+  await api(`/v1/people/${b.username}/save`, { token: a.token, method: 'POST', body: {} });
+  await api(`/v1/people/${a.username}/save`, { token: b.token, method: 'POST', body: {} });
+}
+
+/** `p` blocks the person with this username. */
+export const block = (p: Person, username: string) =>
+  api(`/v1/people/${username}/block`, { token: p.token, method: 'POST' });
 
 /** A community made through the API. Returns its slug. */
 export async function community(host: Person, name: string, tag = 'running') {
