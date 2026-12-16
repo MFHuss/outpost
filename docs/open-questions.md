@@ -194,6 +194,13 @@ Defaults taken in PR #59 without a decision; each can be changed later.
 - [ ] Community "Regulars" (3+ attended) now skips quiet attendances. Attendances with the default `friends` visibility still count towards a list strangers can see when the member list is public. Proposed default: keep counting them, since being a regular is a community badge rather than a plan; confirm.
 - [ ] The community member list shows the 200 oldest members with no paging, so a host cannot reach newer members to remove them or make them hosts (B116). Needs a cursor on `GET /v1/communities/:slug/members` and "Show more" on web and mobile.
 
+## From the second API bug hunt (2026-12-16)
+Defaults taken in PR #90; each can be changed later.
+- [ ] Staff and events they could not otherwise open (C005): a moderator or admin can read an event that has a report, or that was removed, even when it is invite-only or its host blocked them. Read only: it gives them no place on the list, so the private address and the chat link stay hidden, and joining still needs the link or an invite. A public venue shows as it does to anyone with the link. An event with no report stays closed to staff like anyone else.
+- [ ] A series time change that would start a date too soon (C013): that date keeps its time and takes the rest of the edit; every other date moves. The response lists it in `startTimeKept`. The web and mobile series screens do not say so yet; until they do, the host sees the date at its old time in the list.
+- [ ] A series edit while the first date is still a draft (C012) is applied to the draft too, so it is kept when the draft is published.
+- [ ] "Always go quietly" on a host's edit (C011, OQ-25): applies only for a category the edit brings to the event. Someone who chose to be seen on an event already in that category keeps their choice.
+
 ## Resolved
 - 2026-12-11: **Fahad accepted the links-first messaging integrations** ([ADR 0047](adr/0047-links-first-messaging-integrations.md), [proposal](product/messaging-platform-integrations.md)): phase 1 gets built; the event chat link shows after the event to attendees only; WhatsApp messaging from Outpost waits for the SMS decision; no Discord connector is planned. OQ-20 (legal review) stays open.
 - 2026-12-11: **Fahad answered the mobile security review's questions.** OQ-14: a suspended person sees a plain suspended screen with the community guidelines, sign-out and (once the support email exists) an appeal contact, and no reason. OQ-15: lock screen pushes are generic for events with a sensitive-category tag and full text otherwise, with a generic-preview setting later; the app does not pin certificates. Details in [mobile-review-2026-12.md](security/mobile-review-2026-12.md#10-owner-decisions-needed).
