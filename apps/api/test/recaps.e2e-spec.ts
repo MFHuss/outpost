@@ -856,8 +856,8 @@ describe('event recaps (e2e)', () => {
     // The take-down's reason stays, so it still counts against her 10 while kept.
     expect(row.removedReason).toBe('person_in_photo');
     expect((await gallery(uploader, e.id).expect(200)).body.remaining).toBe(9);
-    const mine = (await request(server()).get('/v1/me/recaps').set(uploader.auth).expect(200))
-      .body.items as { id: string; removedReason: string }[];
+    const mine = (await request(server()).get('/v1/me/recaps').set(uploader.auth).expect(200)).body
+      .items as { id: string; removedReason: string }[];
     expect(mine.find((i) => i.id === p)!.removedReason).toBe('uploader');
 
     const mod = await staff();
