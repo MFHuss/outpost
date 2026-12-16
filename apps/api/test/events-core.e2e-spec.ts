@@ -510,6 +510,73 @@ describe('Events core (e2e)', () => {
     }
   });
 
+  it('C012: a series edit made while the first date is a draft is kept when it is published', async () => {
+    const host = await person('Omar');
+    const d = await draft(host.auth, { repeat: 'weekly', title: 'Edworthy walk' });
+    const { seriesId } = await prisma.event.findUniqueOrThrow({ where: { id: d.id } });
+    await request(server())
+      .patch(`/v1/series/${seriesId}`)
+      .set(host.auth)
+      .send({ title: 'Edworthy morning walk' })
+      .expect(200);
+    await request(server()).post(`/v1/events/${d.id}/publish`).set(host.auth).expect(200);
+    await relay();
+    const dates = await prisma.event.findMany({ where: { seriesId: seriesId! } });
+    expect(dates.length).toBeGreaterThanOrEqual(2);
+    for (const e of dates) expect(e.title).toBe('Edworthy morning walk');
+  });
+
+  it('C013: a series time change keeps a date it would start too soon, and changes the rest', async () => {
+    const host = await person('Omar');
+    const first = await published(host.auth, { repeat: 'weekly', title: 'Bow River run' });
+    await relay();
+    const dates = await prisma.event.findMany({
+      where: { seriesId: first.seriesId! },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(dates.length).toBeGreaterThanOrEqual(2);
+    const tz = dates[0]!.timezone;
+    const local = (t: Date) =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).format(t);
+    // The first date starts in about 20 minutes; the new time is 10 minutes from
+    // now, on the same local day (so never across midnight).
+    let soon = new Date(Math.floor((Date.now() + 20 * 60_000) / 60_000) * 60_000);
+    let back = 10;
+    const [hh, mm] = local(soon).split(':').map(Number) as [number, number];
+    if (hh * 60 + mm < back) {
+      soon = new Date(soon.getTime() + 10 * 60_000);
+      back = 20;
+    }
+    await prisma.event.update({
+      where: { id: dates[0]!.id },
+      data: { startsAt: soon, endsAt: new Date(soon.getTime() + 120 * 60_000) },
+    });
+    const startTime = local(new Date(soon.getTime() - back * 60_000));
+
+    const { body } = await request(server())
+      .patch(`/v1/series/${first.seriesId}`)
+      .set(host.auth)
+      .send({ startTime, title: 'Bow River early run' })
+      .expect(200);
+    expect(body.startTimeKept).toEqual([dates[0]!.id]);
+    const after = await prisma.event.findMany({
+      where: { seriesId: first.seriesId! },
+      orderBy: { startsAt: 'asc' },
+    });
+    const kept = after.find((e) => e.id === dates[0]!.id)!;
+    expect(kept.startsAt).toEqual(soon);
+    expect(kept.title).toBe('Bow River early run');
+    for (const e of after.filter((e) => e.id !== dates[0]!.id)) {
+      expect(local(e.startsAt)).toBe(startTime);
+      expect(e.title).toBe('Bow River early run');
+    }
+  });
+
   it('refuses to publish a community draft once the host no longer hosts the community', async () => {
     const owner = await person('Rae');
     const c = await community(owner.auth, `Bridgeland Games ${randomUUID().slice(0, 6)}`);

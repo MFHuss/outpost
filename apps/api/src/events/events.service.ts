@@ -15,7 +15,7 @@ import { MediaService } from '../media/media.js';
 import { SocialGraph } from '../social/graph.js';
 import { personSelect, toPerson } from '../social/person.js';
 import { MediaUrls } from '../media/media.js';
-import { Prisma, type User } from '../generated/prisma/client.js';
+import { Prisma, type EventStatus, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidEvents } from '../payments/paid-events.js';
 import { JobScheduler } from '../platform/jobs.js';
@@ -675,7 +675,9 @@ export class EventsService {
 
   /** Someone has reported this event, open or already ruled on (detailById, staff). */
   private async isReported(eventId: string): Promise<boolean> {
-    return (await this.prisma.report.count({ where: { targetType: 'event', targetId: eventId } })) > 0;
+    return (
+      (await this.prisma.report.count({ where: { targetType: 'event', targetId: eventId } })) > 0
+    );
   }
 
   /**
@@ -993,15 +995,15 @@ export class EventsService {
       throw new NotFoundException({ code: 'series_not_found' });
     }
     await this.checkRefs(input);
-    await this.prisma.$transaction(
+    const startTimeKept = await this.prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${seriesId}::uuid FOR UPDATE`;
         const series = await tx.eventSeries.findUniqueOrThrow({ where: { id: seriesId } });
-        await this.applySeriesUpdate(tx, user, series, input);
+        return this.applySeriesUpdate(tx, user, series, input);
       },
       { timeout: 30_000 },
     );
-    return this.series(user, seriesId);
+    return { ...(await this.series(user, seriesId)), startTimeKept };
   }
 
   private async applySeriesUpdate(
@@ -1026,21 +1028,37 @@ export class EventsService {
     };
     if (next.minSpots > next.maxSpots) throw new BadRequestException({ code: 'min_over_max' });
 
+    // A draft first date is edited too: publishing rebuilds the template from it,
+    // so an edit that skipped it would be thrown away then (C012).
+    const editable: EventStatus[] = ['draft', 'open', 'confirmed'];
     const upcoming = await tx.event.findMany({
-      where: { seriesId, status: { in: ['open', 'confirmed'] }, startsAt: { gt: new Date() } },
+      where: { seriesId, status: { in: editable }, startsAt: { gt: new Date() } },
       orderBy: { startsAt: 'asc' },
     });
+    const startTimeKept: string[] = [];
     for (const e of upcoming) {
       // Locked here before the edit; a date cancelled since the list was read
       // is left alone rather than failing the whole series edit.
       const [locked] = await tx.$queryRaw<{ status: string }[]>`
         SELECT status FROM events WHERE id = ${e.id}::uuid FOR UPDATE`;
-      if (!locked || !['open', 'confirmed'].includes(locked.status)) continue;
+      if (!locked || !editable.includes(locked.status as EventStatus)) continue;
       let startsAt: string | undefined;
       if (input.startTime) {
         const [h, m] = input.startTime.split(':').map(Number) as [number, number];
         const w = wallTimeIn(e.startsAt, e.timezone);
-        startsAt = zonedTimeToUtc({ ...w, hour: h, minute: m }, e.timezone).toISOString();
+        const moved = zonedTimeToUtc({ ...w, hour: h, minute: m }, e.timezone);
+        // A date the new time would put inside the lead time (today's, when the
+        // time moves earlier) keeps its time and takes the rest of the edit; it is
+        // reported back rather than failing every other date (C013).
+        if (
+          locked.status !== 'draft' &&
+          moved.getTime() !== e.startsAt.getTime() &&
+          moved.getTime() < Date.now() + MIN_LEAD_MS
+        ) {
+          startTimeKept.push(e.id);
+        } else {
+          startsAt = moved.toISOString();
+        }
       }
       await this.applyUpdate(tx, user, e.id, {
         title: input.title,
@@ -1068,5 +1086,6 @@ export class EventsService {
         materializedUntil,
       },
     });
+    return startTimeKept;
   }
 }
