@@ -18,7 +18,7 @@ import {
   ApiPropertyOptional,
   ApiTags,
 } from '@nestjs/swagger';
-import { singleLine } from '@outpost/validation';
+import { singleLine, text } from '@outpost/validation';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/decorators.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
@@ -283,9 +283,7 @@ export class PeopleController {
     @CurrentUser() user: User,
     @Param('id', ParseUUIDPipe) id: string,
     @Body(
-      new ZodBody(
-        z.object({ wouldGoAgain: z.boolean(), note: z.string().trim().max(500).optional() }),
-      ),
+      new ZodBody(z.object({ wouldGoAgain: z.boolean(), note: text().trim().max(500).optional() })),
     )
     body: FeedbackBody,
   ): Promise<FlagDto> {

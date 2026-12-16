@@ -21,7 +21,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
  * Arabic, Hebrew and Persian text uses legitimately and which only nudge a
  * neighbouring character, not whole spans).
  */
-const BIDI_CONTROLS = /[‪-‮⁦-⁩]/g;
+const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069]/g;
 
 /** Removes the bidirectional override, embedding and isolate characters. */
 export function stripBidi(value: string): string {
@@ -39,6 +39,9 @@ export function singleLine(value: string): string {
   return stripBidi(value).replace(CONTROL, ' ').replace(/ {2,}/g, ' ');
 }
 
+/** Zero-width space, word joiner, byte order mark, soft hyphen. */
+const INVISIBLE = /[\u200b\u2060\ufeff\u00ad]/g;
+
 /** A name ending in a common top-level domain, with no scheme or path. */
 const BARE_DOMAIN =
   /\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|net|org|ca|io|co|app|dev|info|biz|me|xyz|link|online|site|shop|store|page|club|live|top|ly|gl|us|uk)\b/i;
@@ -51,8 +54,11 @@ const BARE_DOMAIN =
  * shown as "an event".
  */
 export function containsLink(raw: string): boolean {
-  // Strip first, so `exam‮ple.com` is read as the domain it displays.
-  const value = stripBidi(raw);
+  // Strip first, so `exam\u202eple.com` is read as the domain it displays.
+  // Characters that show nothing are dropped for this check only (not from the
+  // saved text), so `outpost.<ZWSP>com` still counts. Joiners (U+200C, U+200D) are
+  // left alone: they sit inside emoji and Persian words and split no domain.
+  const value = stripBidi(raw).replace(INVISIBLE, '');
   return (
     /\b[a-z][a-z0-9+.-]*:\/\//i.test(value) ||
     /\b(mailto|tel|sms|javascript|data):/i.test(value) ||

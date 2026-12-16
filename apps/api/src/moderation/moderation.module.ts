@@ -19,7 +19,7 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
-import { singleLine } from '@outpost/validation';
+import { singleLine, text } from '@outpost/validation';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/decorators.js';
 import { RecentSignIn } from '../auth/recent-sign-in.js';
@@ -125,7 +125,7 @@ class TagDecisionBody {
   @ApiPropertyOptional({ description: 'URL-safe slug; defaults from the label.' }) slug?: string;
 }
 
-const reasonText = z.string().trim().min(3, 'errors.moderation.reason').max(1000);
+const reasonText = text().trim().min(3, 'errors.moderation.reason').max(1000);
 
 /** Screen 10.1, and tag requests from hosts. */
 @ApiTags('safety')
@@ -145,7 +145,7 @@ export class SafetyController {
           targetType: z.enum(TARGETS),
           targetId: z.uuid(),
           reason: z.enum(REASONS),
-          details: z.string().trim().max(1000, 'errors.report.detailsLong').optional(),
+          details: text().trim().max(1000, 'errors.report.detailsLong').optional(),
         }),
       ),
     )
@@ -164,7 +164,7 @@ export class SafetyController {
         z.object({
           label: z.string().overwrite(singleLine).trim().min(2).max(60),
           category: z.enum(CATEGORIES),
-          reason: z.string().trim().max(500).optional(),
+          reason: text().trim().max(500).optional(),
         }),
       ),
     )
