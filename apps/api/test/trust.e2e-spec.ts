@@ -64,6 +64,8 @@ describe('Trust fixes (e2e)', () => {
     for (let i = 0; i < 20 && (await r.relayBatch()) > 0; i++);
   }
 
+  const nextSecond = () => new Promise((r) => setTimeout(r, 1100));
+
   let signIns = 0;
   async function token(email: string) {
     // Each sign-in from its own address, clear of the per-IP limit on the route.
@@ -176,6 +178,8 @@ describe('Trust fixes (e2e)', () => {
   it('B009: a token from before an account was deleted does not bring it back', async () => {
     const leaver = await person('Token Leaver');
     const sub = (await prisma.user.findUniqueOrThrow({ where: { id: leaver.id } })).cognitoSub;
+    // Token times are whole seconds: the sign-in must be a second before the deletion.
+    await nextSecond();
     await request(server())
       .post('/v1/me/delete-account')
       .set(leaver.auth)
@@ -191,8 +195,7 @@ describe('Trust fixes (e2e)', () => {
     });
     expect(marker.subHash).not.toContain(sub);
 
-    // Signing in again later starts a new account with the same email.
-    await new Promise((r) => setTimeout(r, 1100));
+    // Signing in again straight away starts a new account with the same email.
     const again = await token(leaver.email);
     await request(server()).get('/v1/me').set(again).expect(200);
     expect(await prisma.user.count({ where: { email: leaver.email } })).toBe(1);
@@ -202,6 +205,7 @@ describe('Trust fixes (e2e)', () => {
     const email = `${randomUUID()}@example.com`;
     const auth = await token(email);
     await request(server()).get('/v1/me').set(auth).expect(200);
+    await nextSecond();
     await request(server())
       .post('/v1/onboarding/date-of-birth')
       .set(auth)
