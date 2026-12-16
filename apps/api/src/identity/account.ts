@@ -56,6 +56,7 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'user_sensitive_interests.user_id',
     'push_tokens.user_id',
     'payment_methods.user_id',
+    'policy_acceptances.user_id',
   ],
   retained: {
     'events.host_user_id': 'Past hosted events stay for their guests, shown as "Former member".',
@@ -264,6 +265,9 @@ export class AccountService {
       await tx.paymentMethod.deleteMany({ where: { userId: user.id } });
       await tx.userSensitiveInterest.deleteMany({ where: { userId: user.id } });
       await tx.consent.deleteMany({ where: { userId: user.id } });
+      // Which policy versions they agreed to (ADR 0052); the audit log keeps
+      // `policy.accepted` with the account id.
+      await tx.policyAcceptance.deleteMany({ where: { userId: user.id } });
       await tx.userInterest.deleteMany({ where: { userId: user.id } });
       await tx.personSave.deleteMany({
         where: { OR: [{ saverId: user.id }, { savedId: user.id }] },

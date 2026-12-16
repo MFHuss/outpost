@@ -32,6 +32,7 @@ import {
   LocalIdentityAdmin,
 } from './identity-admin.js';
 import { OutboxRelay } from './outbox-relay.js';
+import { AUDIT_SINK, AuditShipper, PinoAuditSink } from './audit-shipper.js';
 import { InProcessPublisher, PUBLISHER, SqsPublisher } from './publisher.js';
 import { workerBackends } from './backends.js';
 import { PaymentsCoreModule } from '../payments/payments-core.module.js';
@@ -112,6 +113,8 @@ export function usesSqs(env: Env): boolean {
     Dispatcher,
     IdentityRemoval,
     OutboxRelay,
+    AuditShipper,
+    { provide: AUDIT_SINK, useClass: PinoAuditSink },
     Notifier,
     JobRunner,
     JobPoller,
