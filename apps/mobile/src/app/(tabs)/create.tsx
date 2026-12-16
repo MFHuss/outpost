@@ -66,12 +66,18 @@ export default function Create() {
   // "Create event" on a community the person hosts opens this tab with that community.
   const params = useLocalSearchParams<{ community?: string; communityName?: string }>();
   const [community, setCommunity] = useState<{ id: string; name: string } | null>(null);
+  const [seenCommunity, setSeenCommunity] = useState<string | undefined>(undefined);
+  if (params.community !== seenCommunity) {
+    setSeenCommunity(params.community);
+    if (params.community) {
+      setCommunity({ id: params.community, name: params.communityName ?? '' });
+      setDraft((d) => ({ ...d, communityId: params.community ?? null }));
+    }
+  }
+  // Clear the parameter once taken, so the same community can be chosen again later.
   useEffect(() => {
-    if (!params.community) return;
-    setCommunity({ id: params.community, name: params.communityName ?? '' });
-    setDraft((d) => ({ ...d, communityId: params.community ?? null }));
-    router.setParams({ community: undefined, communityName: undefined });
-  }, [params.community, params.communityName, router]);
+    if (params.community) router.setParams({ community: undefined, communityName: undefined });
+  }, [params.community, router]);
   // The API decides whether the price section exists (as the web's create page does). The
   // draft is never saved while that is unknown, or a priced event could go out as free.
   const cfg = usePaymentsConfig();
