@@ -326,12 +326,17 @@ function PriceSection({
           {!setup.payoutsReady && mode === 'create' && (
             <p className="rounded-hand bg-note px-4 py-3 text-sm text-text shadow-card">
               {t('pay.payoutNeeded')}{' '}
+              {/* A new tab, so following it doesn't throw away the event being typed here. */}
               <a
                 href="/you/settings/payouts"
+                target="_blank"
+                rel="noopener"
                 className="font-semibold text-accent-pressed underline underline-offset-4"
               >
                 {t('pay.setUpPayouts')}
               </a>
+              {/* The link is its own sentence: "Set up payouts. It opens in a new tab." */}.{' '}
+              {t('pay.payoutsNewTab')}
             </p>
           )}
         </>

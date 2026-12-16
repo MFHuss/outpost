@@ -922,6 +922,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Paid events: cancelling now would refund other people or another amount than expectedRefunded / expectedRefundCents. Nothing changed; show these figures and ask again. Other 409 codes use the usual error body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelChangedDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1199,6 +1209,33 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expectedIfRefilledCents",
+            "required": false,
+            "in": "query",
+            "description": "Paid events: the refund if the spot is refilled, as the leave sheet showed.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "expectedRefundCents",
+            "required": false,
+            "in": "query",
+            "description": "Paid events: the refund the leave sheet showed.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "expectedPaidCents",
+            "required": false,
+            "in": "query",
+            "description": "Paid events: what the leave sheet (cancel-preview) said was paid. Send the three expected* fields together, or none (older clients, not checked); some alone is 400 `leave_expectation_incomplete`.",
+            "schema": {
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -1208,6 +1245,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ParticipationResultDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Paid events: leaving now would charge or give back something other than the expected* figures. Nothing changed; show these figures and ask again. Other 409 codes (payment_in_progress) use the usual error body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveChangedDto"
                 }
               }
             }
@@ -1732,6 +1779,34 @@
         "parameters": [
           {
             "name": "username",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "people"
+        ]
+      }
+    },
+    "/v1/me/blocks/{id}": {
+      "delete": {
+        "operationId": "PeopleController_unblockById",
+        "parameters": [
+          {
+            "name": "id",
             "required": true,
             "in": "path",
             "schema": {
@@ -3025,6 +3100,270 @@
         ]
       }
     },
+    "/v1/events/{id}/recaps": {
+      "get": {
+        "operationId": "RecapsController_gallery",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecapGalleryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      },
+      "post": {
+        "operationId": "RecapsController_add",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddRecapBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecapDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
+    "/v1/recaps/{id}": {
+      "delete": {
+        "operationId": "RecapsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
+    "/v1/recaps/{id}/take-me-out": {
+      "post": {
+        "operationId": "RecapsController_takeMeOut",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeDownResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
+    "/v1/me/recaps": {
+      "get": {
+        "operationId": "RecapsController_mine",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyRecapsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
+    "/v1/events/{id}/photos": {
+      "put": {
+        "operationId": "RecapsController_setPhotos",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotosSwitchBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
+    "/v1/communities/{slug}/recaps": {
+      "get": {
+        "operationId": "RecapsController_community",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunityRecapsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "recaps"
+        ]
+      }
+    },
     "/v1/reports": {
       "post": {
         "operationId": "SafetyController_report",
@@ -3171,6 +3510,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DoneDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/recaps/{id}/photo": {
+      "get": {
+        "operationId": "AdminController_recapPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPhotoDto"
                 }
               }
             }
@@ -3976,6 +4350,141 @@
         ],
         "tags": [
           "payments"
+        ]
+      }
+    },
+    "/v1/me/data-export": {
+      "get": {
+        "operationId": "DataExportController_state",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "operationId": "DataExportController_request",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestExportBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One was already being made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A new copy is queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`export_too_soon`"
+          },
+          "503": {
+            "description": "`feature_unavailable` or `export_retention_unset`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      },
+      "delete": {
+        "operationId": "DataExportController_remove",
+        "parameters": [],
+        "responses": {
+          "409": {
+            "description": "`export_not_ready` while a copy is being made"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/data-export/download": {
+      "post": {
+        "operationId": "DataExportController_download",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadLinkDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`export_not_ready`"
+          },
+          "410": {
+            "description": "`export_expired`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
         ]
       }
     },
@@ -4793,7 +5302,8 @@
             "enum": [
               "avatar",
               "event_cover",
-              "community_cover"
+              "community_cover",
+              "recap"
             ]
           },
           "contentType": {
@@ -4851,12 +5361,21 @@
             "type": "string",
             "nullable": true,
             "description": "Set once approved."
+          },
+          "rejection": {
+            "type": "string",
+            "enum": [
+              "too_many_pixels"
+            ],
+            "nullable": true,
+            "description": "Why a rejected photo was refused, when the person can fix it: too_many_pixels means over about 67 million pixels (a 50-megapixel photo fits). Null otherwise."
           }
         },
         "required": [
           "id",
           "status",
-          "url"
+          "url",
+          "rejection"
         ]
       },
       "SpotsDto": {
@@ -5247,6 +5766,32 @@
           "named"
         ]
       },
+      "EventPhotosDto": {
+        "type": "object",
+        "properties": {
+          "canSee": {
+            "type": "boolean",
+            "description": "This viewer can open the gallery."
+          },
+          "canAdd": {
+            "type": "boolean"
+          },
+          "allowed": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "The host switch as it stands. Null for anyone but the hosts."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "False for all-ages events and events Outpost blocked."
+          }
+        },
+        "required": [
+          "canSee",
+          "canAdd",
+          "available"
+        ]
+      },
       "EventDetailDto": {
         "type": "object",
         "properties": {
@@ -5481,6 +6026,14 @@
           "venueConfirmed": {
             "type": "boolean",
             "description": "The venue confirmed a booking for this event (ADR 0049). False unless the viewer can see the place."
+          },
+          "photos": {
+            "description": "Recap photos for this viewer (ADR 0050): the gallery, adding, and the host switch.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EventPhotosDto"
+              }
+            ]
           }
         },
         "required": [
@@ -5522,7 +6075,8 @@
           "chatLink",
           "chatLinkSetBy",
           "repeat",
-          "venueConfirmed"
+          "venueConfirmed",
+          "photos"
         ]
       },
       "PrivatePlaceInputDto": {
@@ -5739,8 +6293,46 @@
           "reason": {
             "type": "string",
             "maxLength": 500
+          },
+          "expectedRefunded": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Paid events, the host: the people refunded that the cancel sheet showed (cancel-impact). If cancelling now refunds other people or another amount, the cancel is refused with 409 `cancel_changed` and nothing happens. Send it with expectedRefundCents, or neither (older clients, not checked): one alone is 400 `cancel_expectation_incomplete`."
+          },
+          "expectedRefundCents": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Paid events, the host: the refund total the cancel sheet showed."
           }
         }
+      },
+      "CancelChangedDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "cancel_changed"
+            ]
+          },
+          "refunded": {
+            "type": "number",
+            "description": "People charged who would get everything back now."
+          },
+          "refundCents": {
+            "type": "number"
+          },
+          "released": {
+            "type": "number",
+            "description": "People with a hold or a commitment, released at no charge."
+          }
+        },
+        "required": [
+          "code",
+          "refunded",
+          "refundCents",
+          "released"
+        ]
       },
       "EventChatLinkDto": {
         "type": "object",
@@ -6083,6 +6675,11 @@
                 "$ref": "#/components/schemas/PaymentActionDto"
               }
             ]
+          },
+          "offerExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Paid events, `waitlisted` only: a spot was offered to this person in the same request, and is theirs to take until then (screen 4.8). Nothing was charged."
           }
         },
         "required": [
@@ -6140,6 +6737,44 @@
           "amountCents"
         ]
       },
+      "LeaveChangedDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "leave_changed"
+            ]
+          },
+          "paidCents": {
+            "type": "number",
+            "description": "What was charged (0 before go/no-go)."
+          },
+          "refundCents": {
+            "type": "number",
+            "description": "Given back by the refund policy."
+          },
+          "ifRefilledCents": {
+            "type": "number",
+            "description": "Given back instead if the spot is refilled from the waitlist."
+          },
+          "waitsForRefill": {
+            "type": "boolean"
+          },
+          "waitEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "paidCents",
+          "refundCents",
+          "ifRefilledCents",
+          "waitsForRefill"
+        ]
+      },
       "SeriesDto": {
         "type": "object",
         "properties": {
@@ -6161,6 +6796,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EventSummaryDto"
+            }
+          },
+          "startTimeKept": {
+            "description": "After a series edit only: dates that kept their start time because the new time would start them too soon (in under 15 minutes, or already past). Every other change was applied to them.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         },
@@ -6298,7 +6941,35 @@
               "2h"
             ]
           },
+          "venueName": {
+            "type": "string",
+            "description": "venue_booking only. Plain text."
+          },
+          "venueNotice": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "expired",
+              "not_sent",
+              "withdrawn",
+              "cannot_reask",
+              "closed_by_staff"
+            ],
+            "description": "venue_booking only."
+          },
           "eventRemoved": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "host",
+              "person_in_photo",
+              "moderator"
+            ]
+          },
+          "paymentChecking": {
             "type": "boolean"
           }
         }
@@ -6330,12 +7001,18 @@
               "payment_hold_failed",
               "payment_spot_released",
               "payment_happening",
+              "payment_charged",
+              "payment_not_charged",
               "payment_not_happening",
               "payment_host_shortfall",
               "payment_refunded",
+              "payment_refund_returned",
               "waitlist_offer",
               "waitlist_offer_expired",
-              "venue_booking"
+              "data_export_ready",
+              "venue_booking",
+              "recap_photos",
+              "recap_removed"
             ]
           },
           "payload": {
@@ -6652,9 +7329,17 @@
             }
           },
           "blocked": {
+            "description": "People blocked whose profile the viewer can open.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PersonDto"
+            }
+          },
+          "blockedUnavailable": {
+            "description": "Other blocked accounts (suspended, or not available to the viewer), as ids for DELETE /v1/me/blocks/{id}. Shown without a name, the same whatever the reason.",
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "mutedInviters": {
@@ -6666,6 +7351,7 @@
           "metAt",
           "savedMe",
           "blocked",
+          "blockedUnavailable",
           "mutedInviters"
         ]
       },
@@ -6879,6 +7565,11 @@
           },
           "privateFollow": {
             "type": "boolean"
+          },
+          "askAgainFrom": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A host declined the request: the viewer can ask again from then."
           }
         },
         "required": [
@@ -7277,13 +7968,21 @@
             "items": {
               "$ref": "#/components/schemas/PersonDto"
             }
+          },
+          "declined": {
+            "description": "Hosts only: requests declined in the last 30 days, which a host can still approve.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonDto"
+            }
           }
         },
         "required": [
           "visible",
           "count",
           "members",
-          "pending"
+          "pending",
+          "declined"
         ]
       },
       "FollowBody": {
@@ -7453,6 +8152,492 @@
           "newHere"
         ]
       },
+      "RecapCommunityDto": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ]
+      },
+      "RecapDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "checking",
+              "rejected",
+              "held",
+              "visible"
+            ],
+            "description": "Always `visible` on someone else's photo: other states reach the uploader only."
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it."
+          },
+          "width": {
+            "type": "number",
+            "nullable": true
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          },
+          "uploader": {
+            "nullable": true,
+            "description": "Null when this viewer may not see who posted it: show \"Someone who was there\".",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonDto"
+              }
+            ]
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "canRemove": {
+            "type": "boolean",
+            "description": "The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it."
+          },
+          "takeDown": {
+            "type": "string",
+            "enum": [
+              "now",
+              "review"
+            ],
+            "nullable": true,
+            "description": "\"I'm in this photo\": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo."
+          },
+          "canReport": {
+            "type": "boolean"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "guests",
+              "community"
+            ],
+            "nullable": true,
+            "description": "For the uploader and the hosts only."
+          },
+          "communityFrom": {
+            "nullable": true,
+            "description": "The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecapCommunityDto"
+              }
+            ]
+          },
+          "removedReason": {
+            "type": "string",
+            "enum": [
+              "uploader",
+              "host",
+              "person_in_photo",
+              "moderator"
+            ],
+            "nullable": true,
+            "description": "For the uploader only."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "mine",
+          "canRemove",
+          "canReport",
+          "createdAt"
+        ]
+      },
+      "RecapGalleryDto": {
+        "type": "object",
+        "properties": {
+          "open": {
+            "type": "boolean",
+            "description": "The event is over, photos are on and a host is active."
+          },
+          "items": {
+            "description": "Newest first. Your own photos in any state.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecapDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "canAdd": {
+            "type": "boolean"
+          },
+          "addClosesAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "remaining": {
+            "type": "number",
+            "description": "Photos you can still add to this event."
+          },
+          "communityAudienceAllowed": {
+            "type": "boolean"
+          },
+          "communityName": {
+            "type": "string",
+            "nullable": true
+          },
+          "viewerIsQuiet": {
+            "type": "boolean",
+            "description": "You went quietly: other guests do not see your name on your photos."
+          }
+        },
+        "required": [
+          "open",
+          "items",
+          "canAdd",
+          "addClosesAt",
+          "remaining",
+          "communityAudienceAllowed",
+          "viewerIsQuiet"
+        ]
+      },
+      "AddRecapBody": {
+        "type": "object",
+        "properties": {
+          "mediaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "guests",
+              "community"
+            ],
+            "default": "guests"
+          }
+        },
+        "required": [
+          "mediaId"
+        ]
+      },
+      "TakeDownResultDto": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "held",
+              "reported"
+            ]
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "RecapEventRefDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "slug"
+        ]
+      },
+      "MyRecapDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "checking",
+              "rejected",
+              "held",
+              "visible"
+            ],
+            "description": "Always `visible` on someone else's photo: other states reach the uploader only."
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it."
+          },
+          "width": {
+            "type": "number",
+            "nullable": true
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          },
+          "uploader": {
+            "nullable": true,
+            "description": "Null when this viewer may not see who posted it: show \"Someone who was there\".",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonDto"
+              }
+            ]
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "canRemove": {
+            "type": "boolean",
+            "description": "The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it."
+          },
+          "takeDown": {
+            "type": "string",
+            "enum": [
+              "now",
+              "review"
+            ],
+            "nullable": true,
+            "description": "\"I'm in this photo\": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo."
+          },
+          "canReport": {
+            "type": "boolean"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "guests",
+              "community"
+            ],
+            "nullable": true,
+            "description": "For the uploader and the hosts only."
+          },
+          "communityFrom": {
+            "nullable": true,
+            "description": "The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecapCommunityDto"
+              }
+            ]
+          },
+          "removedReason": {
+            "type": "string",
+            "enum": [
+              "uploader",
+              "host",
+              "person_in_photo",
+              "moderator"
+            ],
+            "nullable": true,
+            "description": "For the uploader only."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event": {
+            "nullable": true,
+            "description": "Null when Outpost removed the event.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecapEventRefDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "mine",
+          "canRemove",
+          "canReport",
+          "createdAt"
+        ]
+      },
+      "MyRecapsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyRecapDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "PhotosSwitchBody": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowed"
+        ]
+      },
+      "CommunityRecapDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "checking",
+              "rejected",
+              "held",
+              "visible"
+            ],
+            "description": "Always `visible` on someone else's photo: other states reach the uploader only."
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it."
+          },
+          "width": {
+            "type": "number",
+            "nullable": true
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          },
+          "uploader": {
+            "nullable": true,
+            "description": "Null when this viewer may not see who posted it: show \"Someone who was there\".",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonDto"
+              }
+            ]
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "canRemove": {
+            "type": "boolean",
+            "description": "The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it."
+          },
+          "takeDown": {
+            "type": "string",
+            "enum": [
+              "now",
+              "review"
+            ],
+            "nullable": true,
+            "description": "\"I'm in this photo\": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo."
+          },
+          "canReport": {
+            "type": "boolean"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "guests",
+              "community"
+            ],
+            "nullable": true,
+            "description": "For the uploader and the hosts only."
+          },
+          "communityFrom": {
+            "nullable": true,
+            "description": "The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecapCommunityDto"
+              }
+            ]
+          },
+          "removedReason": {
+            "type": "string",
+            "enum": [
+              "uploader",
+              "host",
+              "person_in_photo",
+              "moderator"
+            ],
+            "nullable": true,
+            "description": "For the uploader only."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event": {
+            "$ref": "#/components/schemas/RecapEventRefDto"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "mine",
+          "canRemove",
+          "canReport",
+          "createdAt",
+          "event"
+        ]
+      },
+      "CommunityRecapsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommunityRecapDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "ReportBody": {
         "type": "object",
         "properties": {
@@ -7462,7 +8647,8 @@
               "user",
               "event",
               "community",
-              "announcement"
+              "announcement",
+              "recap"
             ]
           },
           "targetId": {
@@ -7478,7 +8664,8 @@
               "fraud",
               "safety",
               "tag_misuse",
-              "other"
+              "other",
+              "photo_consent"
             ]
           },
           "details": {
@@ -7551,11 +8738,49 @@
             "type": "string",
             "nullable": true,
             "description": "Events only: the group chat link, for moderators handling a report about it (ADR 0047). Not shown anywhere else outside the attendee rule."
+          },
+          "hasPhoto": {
+            "type": "boolean",
+            "description": "Recap photos only: the file exists, so \"Show photo\" can fetch it through GET /v1/admin/recaps/{id}/photo."
           }
         },
         "required": [
           "label",
           "status"
+        ]
+      },
+      "TakenDownDto": {
+        "type": "object",
+        "properties": {
+          "recapId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "The photo’s state now, as in the report target."
+          },
+          "hasPhoto": {
+            "type": "boolean",
+            "description": "The file exists, so \"Show photo\" can fetch it."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "handledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When staff acted on this photo; null while it still needs a look. The report stays open until every photo has one, or staff act on the report without `recapId`."
+          }
+        },
+        "required": [
+          "recapId",
+          "status",
+          "hasPhoto",
+          "at",
+          "handledAt"
         ]
       },
       "ReportItemDto": {
@@ -7571,7 +8796,8 @@
               "user",
               "event",
               "community",
-              "announcement"
+              "announcement",
+              "recap"
             ]
           },
           "targetId": {
@@ -7590,7 +8816,8 @@
               "fraud",
               "safety",
               "tag_misuse",
-              "other"
+              "other",
+              "photo_consent"
             ]
           },
           "details": {
@@ -7612,6 +8839,13 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "takenDown": {
+            "description": "A report covering the reporter’s instant take-downs on one event (ADR 0050): every photo they took down there. Empty for other reports.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TakenDownDto"
+            }
           }
         },
         "required": [
@@ -7624,7 +8858,8 @@
           "status",
           "reportsOnTarget",
           "reporter",
-          "createdAt"
+          "createdAt",
+          "takenDown"
         ]
       },
       "ActionBody": {
@@ -7644,6 +8879,15 @@
             "type": "string",
             "maxLength": 1000,
             "description": "Kept in the audit log."
+          },
+          "confirmAbuse": {
+            "type": "boolean",
+            "description": "Restore of a recap photo someone in it asked to take down: confirms the request was abuse. Recorded in the audit log."
+          },
+          "recapId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A report covering instant take-downs: the photo to act on, one of its `takenDown` (the report target included). The report stays open until every photo it lists has been acted on. Without it the action is on the report target and closes the report."
           }
         },
         "required": [
@@ -7660,6 +8904,18 @@
         },
         "required": [
           "done"
+        ]
+      },
+      "StaffPhotoDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A signed link valid for up to 15 minutes. Never log it."
+          }
+        },
+        "required": [
+          "url"
         ]
       },
       "AdminUserDto": {
@@ -7961,6 +9217,10 @@
             "type": "number",
             "description": "Refunds sent or waiting for a refill."
           },
+          "paymentChecking": {
+            "type": "boolean",
+            "description": "A payment was given up on with no record at the provider and is being checked again (pay_place_recheck), or a hold with no answer is still being placed again (pay_hold_retry): say nothing about money yet."
+          },
           "action": {
             "description": "3-D Secure still to finish.",
             "allOf": [
@@ -7975,7 +9235,8 @@
           "joinPriceCents",
           "chargedCents",
           "refundedCents",
-          "refundPendingCents"
+          "refundPendingCents",
+          "paymentChecking"
         ]
       },
       "CancelPreviewDto": {
@@ -8000,13 +9261,18 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "paymentChecking": {
+            "type": "boolean",
+            "description": "A payment of this person, any attempt, is being checked again (pay_place_recheck): the sheet says we are still checking instead of \"nothing is charged\". Leaving is still allowed; what the check finds is cancelled or refunded in full. Not compared when leaving."
           }
         },
         "required": [
           "paidCents",
           "refundCents",
           "ifRefilledCents",
-          "waitsForRefill"
+          "waitsForRefill",
+          "paymentChecking"
         ]
       },
       "CancelImpactDto": {
@@ -8204,6 +9470,174 @@
           "createdAt"
         ]
       },
+      "DataExportDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "building",
+              "ready",
+              "failed",
+              "expired"
+            ]
+          },
+          "includeAddresses": {
+            "type": "boolean"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readyAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "jsonBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "htmlBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "nullable": true,
+            "description": "Numbers for the screen (events, people, notifications), never content."
+          }
+        },
+        "required": [
+          "status",
+          "includeAddresses",
+          "requestedAt",
+          "readyAt",
+          "expiresAt",
+          "jsonBytes",
+          "htmlBytes",
+          "counts"
+        ]
+      },
+      "DataExportContentsDto": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "description": "Headings of the file's sections, in order.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notIncluded": {
+            "description": "What the file leaves out, in the same sentences the file uses.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "sections",
+          "notIncluded"
+        ]
+      },
+      "DataExportStateDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "unavailableReason": {
+            "type": "string",
+            "enum": [
+              "feature_unavailable",
+              "export_retention_unset"
+            ],
+            "nullable": true,
+            "description": "Why the feature is off: no exports bucket, or no retention chosen yet."
+          },
+          "privateAddressCount": {
+            "type": "number",
+            "description": "0 when private places are not available; hides the tick box."
+          },
+          "nextAllowedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "export": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DataExportDto"
+              }
+            ]
+          },
+          "contents": {
+            "$ref": "#/components/schemas/DataExportContentsDto"
+          }
+        },
+        "required": [
+          "available",
+          "unavailableReason",
+          "privateAddressCount",
+          "nextAllowedAt",
+          "export",
+          "contents"
+        ]
+      },
+      "RequestExportBody": {
+        "type": "object",
+        "properties": {
+          "includeAddresses": {
+            "type": "boolean",
+            "description": "Include the street addresses of private events you host."
+          }
+        }
+      },
+      "DownloadBody": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "json",
+              "html"
+            ]
+          }
+        },
+        "required": [
+          "format"
+        ]
+      },
+      "DownloadLinkDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Works for 60 seconds. Never logged or emailed."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
+        ]
+      },
       "VenueBookingAskDto": {
         "type": "object",
         "properties": {
@@ -8311,6 +9745,12 @@
           "paid": {
             "type": "boolean"
           },
+          "goNoGoAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When a paid event decides whether it goes ahead. Null when there is no such time."
+          },
           "respondBy": {
             "type": "string",
             "format": "date-time"
@@ -8328,6 +9768,7 @@
           "hostNote",
           "hostEmail",
           "paid",
+          "goNoGoAt",
           "respondBy"
         ]
       },
@@ -8367,6 +9808,19 @@
           },
           "canWithdraw": {
             "type": "boolean"
+          },
+          "ended": {
+            "type": "string",
+            "enum": [
+              "said_no",
+              "flagged",
+              "emails_stopped",
+              "withdrew",
+              "no_answer",
+              "called_off"
+            ],
+            "nullable": true,
+            "description": "How the request ended, as the venue may know it. said_no: the venue said no. flagged: the venue said this request is not OK, or that it is not this venue. emails_stopped: the address asked for no more email, which closed the request. withdrew: the venue said it can't host after all. no_answer: the time to answer passed. called_off: it ended on Outpost's side (never says how). Null while it is still going, or for an older link."
           }
         },
         "required": [
@@ -8374,7 +9828,8 @@
           "venueName",
           "request",
           "answeredAt",
-          "canWithdraw"
+          "canWithdraw",
+          "ended"
         ]
       },
       "VenueLinkAnswerDto": {

@@ -1,6 +1,7 @@
 // Queries and the cancel action for the manage screen (5.8, 5.11). The rules are in manage-state.ts.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from './api';
+import { cancelChanged } from './paid-state';
 import { payKeys } from './payments';
 import { refreshEventChanged } from './queries';
 import { useSessionStatus } from './session';
@@ -23,7 +24,12 @@ export function useManage(eventId: string | undefined, enabled: boolean) {
 
 /** What cancelling does to people's money (5.11). The event's own host only; others get 403. */
 export function useCancelImpact(eventId: string | undefined, enabled: boolean) {
-  return useQuery({
+  return useQuery(cancelImpactQuery(eventId, enabled));
+}
+
+/** useCancelImpact's options, apart so a test can open and close the card on a real cache. */
+export function cancelImpactQuery(eventId: string | undefined, enabled: boolean) {
+  return {
     queryKey: manageKeys.impact(eventId ?? ''),
     queryFn: () =>
       unwrap(
@@ -34,22 +40,47 @@ export function useCancelImpact(eventId: string | undefined, enabled: boolean) {
     enabled: !!eventId && enabled,
     // The numbers move as people join and leave; never show an old figure above the button.
     gcTime: 0,
+    // The card stays mounted while closed, so its cached figure outlives a close. Always stale,
+    // so every open fetches again; with the app's 30-second default a reopen fetched nothing and
+    // the card waited for data newer than the open forever.
+    staleTime: 0,
     retry: false,
-  });
+  };
 }
 
-/** Cancel a live event with an optional note for the people going. */
+/**
+ * Cancel a live event with an optional note for the people going. `shown` is the money impact
+ * the sheet showed (paid events, the event's own host): the API refuses the cancel (409
+ * `cancel_changed`, nothing changed) when it would now refund others or another amount. The new
+ * impact replaces the sheet's and comes back as `impactChanged`, not as an error.
+ */
 export function useCancelEvent(eventId: string, slug: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (reason: string) =>
-      unwrap(
-        api.POST('/v1/events/{id}/cancel', {
-          params: { path: { id: eventId } },
-          body: reason.trim() ? { reason: reason.trim().slice(0, 500) } : {},
-        }),
-      ),
-    onSuccess: () => refreshManaged(qc, eventId, slug),
+    mutationFn: async (v: {
+      reason: string;
+      shown?: { refunded: number; refundCents: number };
+    }) => {
+      const reason = v.reason.trim();
+      const res = await api.POST('/v1/events/{id}/cancel', {
+        params: { path: { id: eventId } },
+        body: {
+          ...(reason ? { reason: reason.slice(0, 500) } : {}),
+          ...(v.shown && {
+            expectedRefunded: v.shown.refunded,
+            expectedRefundCents: v.shown.refundCents,
+          }),
+        },
+      });
+      const changed = cancelChanged(res.error);
+      if (changed) {
+        qc.setQueryData(manageKeys.impact(eventId), changed);
+        return { impactChanged: changed };
+      }
+      const event = await unwrap(Promise.resolve(res));
+      await refreshManaged(qc, eventId, slug);
+      return { event };
+    },
   });
 }
 

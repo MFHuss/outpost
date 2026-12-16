@@ -19,6 +19,10 @@ export const setBlocked = ({ username, blocked }: { username: string; blocked: b
     ? unwrap(api.POST('/v1/people/{username}/block', { params: { path: { username } } }))
     : unwrap(api.DELETE('/v1/people/{username}/block', { params: { path: { username } } }));
 
+/** A blocked-list entry shown without a name: unblocked by its id. */
+export const unblockById = (id: string) =>
+  unwrap(api.DELETE('/v1/me/blocks/{id}', { params: { path: { id } } }));
+
 export const setInvitesMuted = ({ username, muted }: { username: string; muted: boolean }) =>
   muted
     ? unwrap(api.POST('/v1/people/{username}/mute-invites', { params: { path: { username } } }))

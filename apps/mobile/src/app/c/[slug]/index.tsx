@@ -30,7 +30,7 @@ import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { ApiRequestError } from '@/lib/api';
 import { config } from '@/lib/config';
-import { shortDateTime } from '@/lib/format';
+import { CITY_TIME_ZONE, eventDay, shortDateTime } from '@/lib/format';
 import { useCommunity, useRelatedCommunities, useSocialAction } from '@/lib/queries';
 import { safeExternalUrl } from '@/lib/safe-url';
 import { useSessionStatus } from '@/lib/session';
@@ -155,6 +155,7 @@ function Community({
             joinPolicy={c.joinPolicy}
             role={role === 'member' || role === 'pending' ? role : 'none'}
             privateFollow={c.viewer.privateFollow}
+            askAgainFrom={c.viewer.askAgainFrom}
           />
         ))}
 
@@ -291,12 +292,15 @@ function Membership({
   joinPolicy,
   role,
   privateFollow,
+  askAgainFrom,
 }: {
   slug: string;
   name: string;
   joinPolicy: Detail['joinPolicy'];
   role: 'member' | 'pending' | 'none';
   privateFollow: boolean;
+  /** Set when a host declined the viewer's request: asking again waits until then. */
+  askAgainFrom?: string;
 }) {
   const [quietly, setQuietly] = useState(false);
   const follow = useSocialAction(followCommunity);
@@ -346,6 +350,16 @@ function Membership({
           loading={leave.isPending}
           onPress={() => leave.mutate(slug)}
         />
+      </Card>
+    );
+  }
+
+  if (joinPolicy === 'request' && askAgainFrom) {
+    return (
+      <Card>
+        <Text tone="muted">
+          {t('community.declinedHelp', { date: eventDay(askAgainFrom, CITY_TIME_ZONE) })}
+        </Text>
       </Card>
     );
   }

@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ExportBuilder } from '../data-rights/export-builder.js';
 import { SeriesMaterializer } from '../events/series-materializer.js';
 import { MediaModeration } from '../media/moderation.js';
 import { MediaPurger } from '../media/purge.js';
@@ -24,7 +25,10 @@ type Handlers = { [T in OutboxMessageType]: (payload: OutboxMessages[T]) => Prom
  * still on a message renews its claim every HEARTBEAT_SECONDS.
  */
 export const CLAIM_TIMEOUT_SECONDS = 45;
-/** How often a running handler renews its claim (and its queue visibility). */
+/**
+ * How often a running handler renews its claim. The SQS consumer keeps the
+ * queue visibility of its whole batch on the same beat (SqsConsumer.runBatch).
+ */
 export const HEARTBEAT_SECONDS = 15;
 
 /** Another worker is handling this message now; let the queue offer it again later. */
@@ -61,6 +65,7 @@ export class Dispatcher {
     webhooks: WebhookProcessor,
     payments: PaymentsWorker,
     paymentNotices: PaymentNotices,
+    exportBuilder: ExportBuilder,
     vendors: VendorsWorker,
   ) {
     this.handlers = {
@@ -82,11 +87,16 @@ export class Dispatcher {
       'platform.series_materialize': ({ seriesId }) => series.materialize(seriesId),
       'platform.media_moderate': ({ mediaId }) => media.moderate(mediaId),
       'platform.media_purge': ({ media: items }) => purger.purge(items),
+      'platform.data_export_build': ({ exportId }) => exportBuilder.build(exportId),
+      'platform.data_export_purge': ({ exportIds }) => exportBuilder.purge(exportIds),
+      'notifications.data_export_ready': ({ exportId }) => notifier.dataExportReady(exportId),
       'identity.user_deleted': (payload) => identity.remove('deleted', payload),
       'notifications.person_saved': ({ saverId, savedId, friends }) =>
         notifier.personSaved(saverId, savedId, friends),
       'notifications.invited': ({ inviteId }) => notifier.invited(inviteId),
       'notifications.community_event': ({ eventId }) => notifier.communityEvent(eventId),
+      'notifications.community_event_part': ({ eventId, origin, after }) =>
+        notifier.communityEvent(eventId, { origin, after }),
       'notifications.community_requested': ({ communityId, userId }) =>
         notifier.communityRequested(communityId, userId),
       'notifications.community_approved': ({ communityId, userId }) =>
@@ -100,8 +110,11 @@ export class Dispatcher {
       'payments.cancel': ({ paymentId }) => payments.cancel(paymentId),
       'payments.refund': ({ refundId }) => payments.refund(refundId),
       'payments.recover_transfer': ({ transferId }) => payments.recoverTransfer(transferId),
-      'notifications.payment': ({ participationId, notice }) =>
-        paymentNotices.send(participationId, notice),
+      'notifications.payment': ({ participationId, notice, checking, answers }) =>
+        paymentNotices.send(participationId, notice, { checking: !!checking?.length, answers }),
+      'notifications.recap_posted': ({ recapId }) => notifier.recapPosted(recapId),
+      'notifications.recap_removed': ({ recapId, reason }) =>
+        notifier.recapRemoved(recapId, reason),
     };
   }
 

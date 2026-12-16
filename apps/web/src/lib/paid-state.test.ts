@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   afterEventLines,
+  alreadyLeft,
+  cancelImpactLine,
   cancelledLines,
   chargedLine,
   chosenCard,
@@ -8,8 +10,147 @@ import {
   goNoGoNote,
   joinAmountCents,
   changedNotice,
+  cancelChanged,
+  expectedLeave,
+  freeLeaveLine,
+  leaveChanged,
+  withLeaveChanged,
   refundLines,
+  shownImpact,
+  unpaidLine,
+  withAdded,
 } from './paid-state';
+
+describe('a card added after a decline is the one chosen', () => {
+  const declined = { id: 'declined', isDefault: true };
+  const fresh = { id: 'fresh', isDefault: false };
+
+  it('is listed and chosen before the page is read again', () => {
+    // Without it the new card is not in the list yet, so the declined one would be tried again.
+    expect(chosenCard([declined], 'fresh', 'declined')).toBe('declined');
+    expect(chosenCard(withAdded([declined], [fresh]), 'fresh', 'declined')).toBe('fresh');
+  });
+
+  it('is listed once when the reloaded list has it too', () => {
+    expect(withAdded([declined, fresh], [fresh])).toEqual([declined, fresh]);
+  });
+});
+
+describe('the leave sheet and the host cancel send what they showed (D001)', () => {
+  it('sends all three leave figures', () => {
+    expect(expectedLeave({ paidCents: 1650, refundCents: 0, ifRefilledCents: 1500 })).toEqual({
+      expectedPaidCents: 1650,
+      expectedRefundCents: 0,
+      expectedIfRefilledCents: 1500,
+    });
+  });
+
+  it('reads leave_changed and cancel_changed, and nothing else', () => {
+    const now = { paidCents: 1650, refundCents: 0, ifRefilledCents: 1500, waitsForRefill: true };
+    expect(leaveChanged({ code: 'leave_changed', ...now })).toEqual({
+      code: 'leave_changed',
+      ...now,
+      waitEndsAt: null,
+    });
+    expect(leaveChanged({ code: 'payment_in_progress' })).toBeNull();
+    expect(leaveChanged({ code: 'leave_changed', paidCents: 1650 })).toBeNull();
+    const impact = { refunded: 20, refundCents: 33_000, released: 0 };
+    expect(cancelChanged({ code: 'cancel_changed', ...impact })).toEqual(impact);
+    expect(cancelChanged({ code: 'event_not_cancellable' })).toBeNull();
+  });
+
+  it('reads the refunds the cancel sheet showed from its hidden fields', () => {
+    const form = new FormData();
+    expect(shownImpact(form)).toBeNull();
+    form.set('expectedRefunded', '12');
+    expect(shownImpact(form)).toBeNull();
+    form.set('expectedRefundCents', '19800');
+    expect(shownImpact(form)).toEqual({ expectedRefunded: 12, expectedRefundCents: 19_800 });
+    form.set('expectedRefundCents', '-5');
+    expect(shownImpact(form)).toBeNull();
+  });
+
+  it('the cancel line names no count of holds, and says nobody is charged only while open', () => {
+    const none = { refunded: 0, refundCents: 0 };
+    expect(cancelImpactLine(none, 'open').key).toBe('pay.cancelImpactNone');
+    // Confirmed: a capture can still be on its way, so "nobody has been charged" may not hold.
+    expect(cancelImpactLine(none, 'confirmed').key).toBe('pay.cancelImpactNoneConfirmed');
+    expect(cancelImpactLine({ refunded: 2, refundCents: 3300 }, 'confirmed')).toEqual({
+      key: 'pay.cancelImpact',
+      refunded: 2,
+      refundCents: 3300,
+    });
+  });
+
+  it('the free leave line says "still checking" while a payment is checked again', () => {
+    expect(freeLeaveLine(null)).toBe('pay.cancelFree');
+    expect(freeLeaveLine({ paymentChecking: false })).toBe('pay.cancelFree');
+    expect(freeLeaveLine({ paymentChecking: true })).toBe('pay.cancelChecking');
+    // A leave_changed answer keeps the flag of the preview it replaces.
+    const changed = {
+      code: 'leave_changed' as const,
+      paidCents: 0,
+      refundCents: 0,
+      ifRefilledCents: 0,
+      waitsForRefill: false,
+      waitEndsAt: null,
+    };
+    expect(freeLeaveLine(withLeaveChanged({ paymentChecking: true }, changed))).toBe(
+      'pay.cancelChecking',
+    );
+    expect(withLeaveChanged(undefined, changed)).not.toHaveProperty('code');
+  });
+
+  it('a leave answered not_participating already happened', () => {
+    expect(alreadyLeft({ code: 'not_participating' })).toBe(true);
+    expect(alreadyLeft({ code: 'payment_in_progress' })).toBe(false);
+    expect(alreadyLeft(undefined)).toBe(false);
+  });
+});
+
+describe('unpaidLine', () => {
+  type State = Parameters<typeof unpaidLine>[0]['paymentState'];
+  const states: State[] = [
+    null,
+    'committed',
+    'hold_pending',
+    'held',
+    'hold_failed',
+    'captured',
+    'released',
+    'refund_pending',
+    'refunded',
+    'partially_refunded',
+    'capture_failed',
+  ];
+
+  it('never says nothing was charged while the payment is being checked, in any state', () => {
+    for (const paymentState of states) {
+      for (const where of ['off', 'over', 'history'] as const) {
+        const line = unpaidLine({ paymentState, paymentChecking: true }, where);
+        expect(line ?? 'none').not.toMatch(
+          /notCharged|released|capture_failed|^pay\.notHappening$/,
+        );
+      }
+    }
+  });
+
+  it('says what is known otherwise', () => {
+    const known = (paymentState: State, where: 'off' | 'over' | 'history') =>
+      unpaidLine({ paymentState, paymentChecking: false }, where);
+    expect(known('released', 'off')).toBe('pay.notHappening');
+    expect(known('capture_failed', 'over')).toBe('pay.state_notCharged_over');
+    expect(known('released', 'history')).toBe('pay.state_released');
+    expect(known('capture_failed', 'history')).toBe('pay.state_capture_failed');
+    expect(known('refunded', 'history')).toBeNull();
+    expect(unpaidLine({ paymentState: 'released', paymentChecking: true }, 'history')).toBe(
+      'pay.checking',
+    );
+    expect(unpaidLine({ paymentState: null, paymentChecking: true }, 'off')).toBe(
+      'pay.notHappeningChecking',
+    );
+  });
+});
 
 const price = { allInCents: 1500 };
 const open = { open: 5 };

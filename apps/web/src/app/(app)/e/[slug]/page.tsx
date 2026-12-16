@@ -12,22 +12,45 @@ import { t } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
 import { Paper, Polaroid, SectionHeading } from '@/components/board';
 import { ChatLinkButton } from '@/components/chat-link';
+import { Button } from '@/components/button';
 import { chipStyles } from '@/components/chip-styles';
+import { FormError } from '@/components/fields';
 import { LinkButton } from '@/components/link-button';
 import { EventLocationMap } from '@/components/map/event-location-map';
 import { PersonChip } from '@/components/person-chip';
 import { ReportButton } from '@/components/report-button';
 import { ShareButtons } from '@/components/share-buttons';
+import { SignInButton } from '@/components/sign-in-button';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
-import { hasSession } from '@/lib/api';
+import { serverApi, viewerKind } from '@/lib/api';
 import { env } from '@/lib/env';
 import { eventBannerKey, isCalledOff, isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes } from '@/lib/format';
 import { money } from '@/lib/money';
+import { eventReturnPath } from '@/lib/session';
+import { finishSetup } from '../actions';
 import { getEvent, getInviteOptions, getPaidState, getPeopleAtEvent } from './data';
 import { JoinPanel } from './join-panel';
 import { PaidPanel } from './paid-panel';
 import { AfterEvent, GoQuietly, InviteFriends } from './social';
+import { RecapPreview } from '@/components/recaps/recap-preview';
+
+/** The Photos section (ADR 0050), for people who were there and the hosts. */
+async function RecapSection({
+  eventId,
+  slug,
+  title,
+}: {
+  eventId: string;
+  slug: string;
+  title: string;
+}) {
+  const api = await serverApi();
+  const { data } = await api.GET('/v1/events/{id}/recaps', { params: { path: { id: eventId } } });
+  // The API decides on every read; a refusal here shows nothing rather than a guess.
+  if (!data) return null;
+  return <RecapPreview eventId={eventId} slug={slug} eventTitle={title} initial={data} />;
+}
 
 /** Set to a MapLibre style URL to show where a public event is on the Trailhead map. */
 const mapStyleUrl = () => process.env.NEXT_PUBLIC_MAP_STYLE_URL || undefined;
@@ -77,8 +100,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 /** Screens 4.1 and 11.2: the page a shared link opens, signed in or not. */
 export default async function EventPage({ params, searchParams }: Props) {
   const [{ slug }, { invite }] = await Promise.all([params, searchParams]);
-  const [event, signedIn] = await Promise.all([getEvent(slug, invite), hasSession()]);
+  const [event, viewer] = await Promise.all([getEvent(slug, invite), viewerKind()]);
   if (!event) notFound();
+  const signedIn = viewer === 'member';
 
   const live = ['open', 'confirmed'].includes(event.status);
   const started = new Date(event.startsAt) <= new Date();
@@ -146,7 +170,9 @@ export default async function EventPage({ params, searchParams }: Props) {
               </p>
               <h1
                 id="event-title"
-                className="text-3xl leading-tight font-bold break-words text-text sm:text-4xl"
+                // A long word next to the date tile (a neighbourhood name, say) is hyphenated at
+                // phone width rather than split anywhere.
+                className="text-3xl leading-tight font-bold break-words hyphens-auto text-text sm:text-4xl"
               >
                 {event.title}
               </h1>
@@ -205,6 +231,12 @@ export default async function EventPage({ params, searchParams }: Props) {
                     {event.placePrivate ? (event.placeName ?? event.place.name) : event.place.name}
                   </dd>
                   <dd className="col-start-2 text-sm text-text-muted">{event.place.address}</dd>
+                  {/* Only a booking the API reports as confirmed (ADR 0049); nothing in any other state. */}
+                  {event.venueConfirmed && (
+                    <dd className="col-start-2 text-sm font-semibold text-text">
+                      {t('venueBooking.eventConfirmed')}
+                    </dd>
+                  )}
                   <dd className="col-start-2 mt-1 text-sm">
                     <a
                       href={`https://www.google.com/maps/search/?api=1&query=${
@@ -284,18 +316,30 @@ export default async function EventPage({ params, searchParams }: Props) {
                     </p>
                   </div>
                 )}
-                <LinkButton
-                  href={`/auth/sign-in?next=${encodeURIComponent(`/e/${event.slug}${inviteQuery}`)}`}
-                  size="lg"
-                  block
-                  prefetch={false}
-                >
-                  {t('event.signInToJoin')}
-                </LinkButton>
+                {viewer === 'settingUp' ? (
+                  // Signed up but stopped partway: joining would be refused, so finish first.
+                  <form
+                    action={finishSetup.bind(null, { slug: event.slug, invite })}
+                    className="flex flex-col gap-2"
+                  >
+                    <p className="text-sm text-text-muted">{t('event.finishSetUpBody')}</p>
+                    <Button type="submit" size="lg" block>
+                      {t('event.finishSetUp')}
+                    </Button>
+                  </form>
+                ) : (
+                  <SignInButton next={eventReturnPath(event.slug, invite)} size="lg" block>
+                    {t('event.signInToJoin')}
+                  </SignInButton>
+                )}
               </>
             )
           ) : event.price ? (
-            paid ? (
+            paid === 'unavailable' ? (
+              <FormError message={t('errors.generic')} />
+            ) : paid === 'suspended' ? (
+              <p className="text-sm text-text-muted">{t('suspended.body')}</p>
+            ) : paid ? (
               <PaidPanel
                 eventId={event.id}
                 slug={event.slug}
@@ -348,6 +392,10 @@ export default async function EventPage({ params, searchParams }: Props) {
       </TearOffProvider>
 
       {peopleAtEvent && <AfterEvent slug={event.slug} data={peopleAtEvent} />}
+
+      {signedIn && event.photos.canSee && (
+        <RecapSection eventId={event.id} slug={event.slug} title={event.title} />
+      )}
 
       {/* ADR 0047: the API returns the link only to the hosts and, after the event, to people who attended. */}
       {event.chatLink && (

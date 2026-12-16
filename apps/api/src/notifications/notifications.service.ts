@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
+import type { VenueHostNotice } from '../outbox/messages.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 
 /** Inbox kinds (screen 8.2). The web app renders each from its payload. */
@@ -22,13 +23,20 @@ export type NotificationKind =
   | 'payment_hold_failed'
   | 'payment_spot_released'
   | 'payment_happening'
+  | 'payment_charged'
+  | 'payment_not_charged'
   | 'payment_not_happening'
   | 'payment_host_shortfall'
   | 'payment_refunded'
+  | 'payment_refund_returned'
   | 'waitlist_offer'
   | 'waitlist_offer_expired'
+  | 'data_export_ready'
   // Venue requests (ADR 0049); opens /e/<slug>/manage
-  | 'venue_booking';
+  | 'venue_booking'
+  // Event recap photos (ADR 0050); inbox only, open /e/<slug>/photos
+  | 'recap_photos'
+  | 'recap_removed';
 
 export interface NotificationPayload {
   eventSlug?: string;
@@ -41,12 +49,16 @@ export interface NotificationPayload {
   when?: '24h' | '2h';
   /** venue_booking only. */
   venueName?: string;
-  venueNotice?: string;
+  venueNotice?: VenueHostNotice;
+  /** recap_removed only: who took the photo down (host, person_in_photo, moderator), never a name. */
+  reason?: string;
   /**
    * The event was removed by a moderator (ADR 0056): the row says so in plain
    * words and carries none of its text or its link.
    */
   eventRemoved?: boolean;
+  /** A payment notice sent while its payment is being checked (`PaymentNotices`). */
+  paymentChecking?: boolean;
 }
 
 /**
@@ -64,6 +76,20 @@ export interface StoredPayload extends NotificationPayload {
 }
 
 const PAGE = 30;
+
+/**
+ * A stored payload as the inbox shows it: without the ids it is never sent with,
+ * and with a removed event's text replaced (ADR 0056). `removed` holds the slugs
+ * and ids of removed events. The data export uses the same view (ADR 0051).
+ */
+export function inboxPayload(
+  { personId: _p, eventId, ...p }: StoredPayload,
+  removed: Set<string>,
+): NotificationPayload {
+  return (p.eventSlug && removed.has(p.eventSlug)) || (eventId && removed.has(eventId))
+    ? { eventRemoved: true }
+    : p;
+}
 
 @Injectable()
 export class NotificationsService {
@@ -102,15 +128,11 @@ export class NotificationsService {
       select: { slug: true, id: true },
     });
     const removed = new Set(gone.flatMap((e) => [e.slug, e.id]));
-    const shown = ({ personId: _p, eventId, ...p }: StoredPayload): NotificationPayload =>
-      (p.eventSlug && removed.has(p.eventSlug)) || (eventId && removed.has(eventId))
-        ? { eventRemoved: true }
-        : p;
     return {
       items: items.map((n, i) => ({
         id: n.id,
         kind: n.kind as NotificationKind,
-        payload: shown(payloads[i]!),
+        payload: inboxPayload(payloads[i]!, removed),
         read: n.readAt !== null,
         createdAt: n.createdAt.toISOString(),
       })),

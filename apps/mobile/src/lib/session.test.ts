@@ -34,6 +34,7 @@ const {
   currentSession,
   getValidToken,
   justSignedIn,
+  logoutDone,
   logoutOwed,
   onSessionCleared,
   RefreshUnavailable,
@@ -41,6 +42,7 @@ const {
   saveSession,
   sessionMark,
   sessionStillCurrent,
+  webLogoutOwed,
 } = await import('./session');
 
 function jwt(expSecondsFromNow: number): string {
@@ -228,6 +230,25 @@ describe('logout owed to the managed login', () => {
     await clearSession();
     expect(await logoutOwed()).toBe(true);
     expect(store.get('outpost.logoutOwed')).toBe('1');
+    // The website's session in the in-app browser too (E015).
+    expect(await webLogoutOwed()).toBe(true);
+  });
+
+  it('writes both debts before the tokens go, so a kill in between loses neither', async () => {
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    const SecureStore = await import('expo-secure-store');
+    vi.mocked(SecureStore.setItemAsync).mockClear();
+    vi.mocked(SecureStore.deleteItemAsync).mockClear();
+    await clearSession();
+    const sets = vi.mocked(SecureStore.setItemAsync);
+    const deletes = vi.mocked(SecureStore.deleteItemAsync);
+    expect(sets.mock.calls.map(([k]) => k).sort()).toEqual([
+      'outpost.logoutOwed',
+      'outpost.webLogoutOwed',
+    ]);
+    const lastSet = Math.max(...sets.mock.invocationCallOrder);
+    const firstDelete = Math.min(...deletes.mock.invocationCallOrder);
+    expect(lastSet).toBeLessThan(firstDelete);
   });
 
   it('is cleared once /logout really opened', async () => {
@@ -236,6 +257,14 @@ describe('logout owed to the managed login', () => {
     await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
     await clearSession({ loggedOut: true });
     expect(await logoutOwed()).toBe(false);
+    expect(await webLogoutOwed()).toBe(false);
+  });
+
+  it("keeps the website's sign-out owed after a sign-in settles the managed login's (E015)", async () => {
+    await saveSession({ idToken: jwt(3600), refreshToken: 'r', localEmail: null });
+    await clearSession();
+    await logoutDone();
+    expect(await webLogoutOwed()).toBe(true);
   });
 
   it('is not owed for a local-mode session, or when nobody was signed in', async () => {

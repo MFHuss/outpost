@@ -8,8 +8,8 @@ import { ShareButtons } from '@/components/share-buttons';
 import { SpotsBar } from '@/components/spots-bar';
 import { serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
-import { isOverStatus } from '@/lib/event-status';
-import { eventDay, eventTimes } from '@/lib/format';
+import { isLiveNow, isOverStatus } from '@/lib/event-status';
+import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
 import { isFinal } from '@/lib/payment-words';
 import { getEvent } from '../data';
 import { AttendeeSections } from './attendee-sections';
@@ -22,8 +22,9 @@ import {
   SeriesEdit,
   SeriesToggle,
 } from './controls';
+import { VenueBookingSection } from './venue-booking';
+import { PhotosSwitch } from './photos-switch';
 import { PageTitle, SectionHeading } from '@/components/board';
-import { money } from '@/lib/money';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -43,25 +44,22 @@ export default async function ManagePage({
   if (summary.viewer.role !== 'host') redirect(`/e/${slug}`);
 
   const api = await serverApi();
-  const paidLive = !!summary.price && ['open', 'confirmed'].includes(summary.status);
-  const [{ data }, series, tags, impact] = await Promise.all([
+  const paidLive = !!summary.price && isLiveNow(summary);
+  const [{ data }, series, tags] = await Promise.all([
     api.GET('/v1/events/{id}/manage', { params: { path: { id: summary.id } } }),
     summary.seriesId
       ? api.GET('/v1/series/{id}', { params: { path: { id: summary.seriesId } } })
       : Promise.resolve(null),
     summary.seriesId ? api.GET('/v1/tags') : Promise.resolve(null),
-    // Screen 5.11 for paid events: what cancelling does to people's money.
-    paidLive
-      ? api
-          .GET('/v1/events/{id}/payment/cancel-impact', { params: { path: { id: summary.id } } })
-          .then((r) => r.data ?? null)
-      : Promise.resolve(null),
   ]);
   if (!data) notFound();
   const { event, requests, attendees } = data;
-  const live = ['open', 'confirmed'].includes(event.status);
+  // Decided from the end time too: a past event can still say `confirmed`.
+  const live = isLiveNow(event);
   // Once it's over the list is who went: on a paid event, the people who paid (OQ-21).
-  const ended = isOverStatus(event.status) || (live && new Date(event.endsAt) <= new Date());
+  const ended =
+    isOverStatus(event.status) ||
+    (['open', 'confirmed'].includes(event.status) && new Date(event.endsAt) <= new Date());
   const isDraft = event.status === 'draft';
   const base = env().APP_URL;
   const publicUrl = new URL(`/e/${slug}`, base).toString();
@@ -119,10 +117,31 @@ export default async function ManagePage({
         </section>
       )}
 
+      <VenueBookingSection
+        {...ids}
+        venueBooking={data.venueBooking}
+        venueName={event.place && !event.placePrivate ? event.place.name : null}
+        timeZone={event.timezone}
+        paidOpen={!!event.price && event.status === 'open'}
+        primaryHost={summary.viewer.primaryHost}
+      />
+
       {event.status !== 'cancelled_by_host' && event.status !== 'not_happening' && (
         <section className="flex flex-col gap-2">
           <SectionHeading>{t('chatLink.hostTitle')}</SectionHeading>
           <ChatLinkForm {...ids} current={event.chatLink} setBy={event.chatLinkSetBy} />
+        </section>
+      )}
+
+      {event.photos.available && typeof event.photos.allowed === 'boolean' && (
+        <section className="flex flex-col gap-2">
+          <SectionHeading>{t('recap.title')}</SectionHeading>
+          <PhotosSwitch
+            eventId={event.id}
+            slug={event.slug}
+            allowed={event.photos.allowed}
+            sensitive={event.tags.some((tag) => tag.isSensitive)}
+          />
         </section>
       )}
 
@@ -211,15 +230,10 @@ export default async function ManagePage({
           title={event.title}
           going={attendees.length}
           isDraft={isDraft}
-          impact={
-            impact
-              ? {
-                  refunded: impact.refunded,
-                  amount: money(impact.refundCents),
-                  released: impact.released,
-                }
-              : undefined
-          }
+          // Screen 5.11: the event's own host reads the refunds when the sheet opens. Co-hosts
+          // are refused them by the API (an open question), so their sheet has no money line.
+          paidImpact={paidLive && summary.viewer.primaryHost}
+          eventStatus={event.status}
         />
       )}
     </div>

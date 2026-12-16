@@ -25,9 +25,13 @@ import {
   chargedLine,
   chosenCard,
   commitView,
+  freeLeaveLine,
   goNoGoNote,
   refundLines,
+  withAdded,
+  withLeaveChanged,
   type ShownJoin,
+  unpaidLine,
 } from '@/lib/paid-state';
 import {
   commitPaid,
@@ -61,11 +65,14 @@ function CardPicker({
   provider,
   value,
   onChange,
+  onAdded,
 }: {
   cards: SavedCard[];
   provider: CardProvider;
   value: string | undefined;
   onChange: (id: string) => void;
+  /** A card saved here: listed and chosen at once, before the page is read again. */
+  onAdded: (card: SavedCard) => void;
 }) {
   const [adding, setAdding] = useState(cards.length === 0);
   const router = useRouter();
@@ -88,8 +95,9 @@ function CardPicker({
       {adding ? (
         <CardForm
           provider={provider}
-          onSaved={(id) => {
+          onSaved={(id, card) => {
             setAdding(false);
+            if (card) onAdded(card);
             if (id) onChange(id);
             router.refresh();
           }}
@@ -149,10 +157,34 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
   >({ state: 'loading' });
   // Each open or retry gets a number; an answer to an earlier one is ignored.
   const asked = useRef(0);
+  // The API refused the leave because the figures changed: the new ones are on screen now.
+  const [changed, setChanged] = useState(false);
   const { pending, error, run } = usePay(props.provider, props.slug);
+
+  /**
+   * "Give up my spot" with the figures on screen. If leaving now does something else (go/no-go
+   * charged the card, or the 48-hour line passed, while the sheet was open) nothing happens and
+   * the sheet shows what leaving does now. Any other refusal reads the figures again, so the
+   * old ones are never left above the button.
+   */
+  function confirm(shown: Preview) {
+    run(async () => {
+      const res = await giveUpSpot({ eventId: props.eventId, slug: props.slug }, shown);
+      if (res.leaveChanged) {
+        asked.current++;
+        const old = preview.state === 'ready' ? preview.data : undefined;
+        setPreview({ state: 'ready', data: withLeaveChanged(old, res.leaveChanged) });
+        setChanged(true);
+        return {};
+      }
+      if (res.error) load();
+      return { error: res.error, done: res.done };
+    });
+  }
 
   function load() {
     const n = ++asked.current;
+    setChanged(false);
     setPreview({ state: 'loading' });
     const settle = (next: typeof preview) => {
       if (n === asked.current) setPreview(next);
@@ -199,7 +231,7 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
           </Button>
         </>
       ) : !p || p.paidCents === 0 ? (
-        <p className="text-sm text-text">{t('pay.cancelFree')}</p>
+        <p className="text-sm text-text">{t(freeLeaveLine(p))}</p>
       ) : (
         <>
           <p className="text-sm text-text">
@@ -217,13 +249,14 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
           )}
         </>
       )}
+      {changed && (
+        <p role="status" className="text-sm font-semibold text-text">
+          {t('pay.leaveChanged')}
+        </p>
+      )}
       <FormError message={error} />
       <div className="flex flex-wrap gap-2">
-        <Button
-          tone="secondary"
-          isDisabled={pending || preview.state !== 'ready'}
-          onPress={() => run(() => giveUpSpot({ eventId: props.eventId, slug: props.slug }))}
-        >
+        <Button tone="secondary" isDisabled={pending || !p} onPress={() => p && confirm(p)}>
           {t('pay.cancelYes')}
         </Button>
         <Button tone="quiet" onPress={close}>
@@ -245,9 +278,13 @@ export function PaidPanel(props: PaidPanelProps) {
   });
   const amount = money(view.amountCents, price.currency);
   const goNoGo = goNoGoNote(props.eventStatus, price, props.spots.min);
-  // Never an id that is not in the list: a card removed since the last attempt is dropped.
+  // Never an id that is not in the list: a card removed since the last attempt is dropped. A
+  // card added here is in the list straight away, so it is chosen, not the one just declined.
   const [picked, setCard] = useState<string | undefined>();
-  const card = chosenCard(props.cards, picked, mine.paymentMethodId);
+  const [added, setAdded] = useState<SavedCard[]>([]);
+  const cards = withAdded(props.cards, added);
+  const card = chosenCard(cards, picked, mine.paymentMethodId);
+  const addCard = (c: SavedCard) => setAdded((was) => withAdded(was, [c]));
   const { pending, error, notice, run } = usePay(props.provider, props.slug);
   const shown: ShownJoin = { waitlist: view.waitlist, amountCents: view.amountCents };
   const noticeLine = notice && (
@@ -266,7 +303,7 @@ export function PaidPanel(props: PaidPanelProps) {
 
   // After go/no-go said no (4.6).
   if (props.eventStatus === 'not_happening') {
-    return <Status tone="wait">{t('pay.notHappening')}</Status>;
+    return <Status tone="wait">{t(unpaidLine(mine, 'off')!)}</Status>;
   }
 
   const lines = refundLines(mine, props.eventStatus);
@@ -326,10 +363,11 @@ export function PaidPanel(props: PaidPanelProps) {
           <p className="text-sm text-text-muted">{t('pay.fixBody')}</p>
           <FormError message={error} />
           <CardPicker
-            cards={props.cards}
+            cards={cards}
             provider={props.provider}
             value={card}
             onChange={setCard}
+            onAdded={addCard}
           />
           <Button
             size="lg"
@@ -391,10 +429,11 @@ export function PaidPanel(props: PaidPanelProps) {
           {noticeLine}
           <FormError message={error} />
           <CardPicker
-            cards={props.cards}
+            cards={cards}
             provider={props.provider}
             value={card}
             onChange={setCard}
+            onAdded={addCard}
           />
           <div className="flex flex-wrap gap-2">
             <Button
@@ -446,22 +485,18 @@ export function PaidPanel(props: PaidPanelProps) {
             {t('pay.state_captured_over', { amount: money(after.chargedCents, price.currency) })}
           </p>
         )}
-        {after.notCharged && <p className="text-sm text-text">{t('pay.state_notCharged_over')}</p>}
+        {after.notCharged && <p className="text-sm text-text">{t(unpaidLine(mine, 'over')!)}</p>}
         {refundBlock}
       </div>
     );
   }
 
   // Not in, or gave the spot up: what happened to the money, then the commit sheet (4.2).
+  const unpaid = unpaidLine(mine, 'history');
   const history =
     mine.status === 'cancelled' && mine.paymentState ? (
       <div className="flex flex-col gap-1">
-        {mine.paymentState === 'released' && (
-          <p className="text-sm text-text">{t('pay.state_released')}</p>
-        )}
-        {mine.paymentState === 'capture_failed' && (
-          <p className="text-sm text-text">{t('pay.state_capture_failed')}</p>
-        )}
+        {unpaid && <p className="text-sm text-text">{t(unpaid)}</p>}
         {refundBlock}
       </div>
     ) : null;
@@ -480,7 +515,13 @@ export function PaidPanel(props: PaidPanelProps) {
       />
       {noticeLine}
       <FormError message={error} />
-      <CardPicker cards={props.cards} provider={props.provider} value={card} onChange={setCard} />
+      <CardPicker
+        cards={cards}
+        provider={props.provider}
+        value={card}
+        onChange={setCard}
+        onAdded={addCard}
+      />
       <Button
         size="lg"
         block

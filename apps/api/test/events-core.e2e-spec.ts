@@ -7,6 +7,8 @@ import { Test } from '@nestjs/testing';
 import { randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { v7 as uuidv7 } from 'uuid';
+import { wallTimeIn } from '@outpost/validation';
+import { backendPid, waitUntilBlockedBy } from './support/locks.js';
 
 process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
@@ -444,6 +446,127 @@ describe('Events core (e2e)', () => {
     expect(personal.every((d) => d.communityId === null)).toBe(true);
   });
 
+  it('makes new dates again for a series whose upcoming dates were all cancelled, unless its host is suspended (D005)', async () => {
+    const host = await person('Ines');
+    const first = await published(host.auth, { repeat: 'weekly', title: 'Nose Hill walk' });
+    await relay();
+    const seriesId = first.seriesId!;
+    const live = () =>
+      prisma.event.findMany({
+        where: { seriesId, status: { in: ['open', 'confirmed'] } },
+        select: { id: true },
+      });
+    const dates = await live();
+    expect(dates.length).toBeGreaterThanOrEqual(4);
+    // The host cancels every date instead of pausing (a summer break).
+    for (const d of dates) {
+      await request(server()).post(`/v1/events/${d.id}/cancel`).set(host.auth).send({}).expect(200);
+    }
+    await relay();
+    expect(await live()).toEqual([]);
+
+    // Three weeks on, with no completion to ask for more dates, the sweep does.
+    const later = new Date(Date.now() + 21 * DAY);
+    const materializer = await worker.resolve(SeriesMaterializer);
+    await prisma.user.update({ where: { id: host.id }, data: { status: 'suspended' } });
+    await materializer.sweep(later);
+    expect(await live()).toEqual([]);
+    // Restored: the next sweep brings the series back.
+    await prisma.user.update({ where: { id: host.id }, data: { status: 'active' } });
+    await materializer.sweep(later);
+    expect((await live()).length).toBeGreaterThan(0);
+  });
+
+  it('E023: a lifted suspension brings back the dates it cancelled, and only those, once', async () => {
+    const host = await person('Ines');
+    const c = await community(host.auth, `Bowness Skaters ${randomUUID().slice(0, 6)}`);
+    const follower = await person('Follower');
+    await prisma.communityMember.create({ data: { communityId: c.id, userId: follower.id } });
+    const first = await published(host.auth, {
+      repeat: 'weekly',
+      title: 'Bowness Park skate',
+      communityId: c.id,
+    });
+    await relay();
+    const seriesId = first.seriesId!;
+    const before = await prisma.event.findMany({
+      where: { seriesId, status: { in: ['open', 'confirmed'] } },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(before.length).toBeGreaterThanOrEqual(5);
+    // The host skips two dates themselves, one with the very words a suspension
+    // writes; both must stay skipped.
+    const skipped = [before[3]!, before[4]!];
+    await request(server())
+      .post(`/v1/events/${skipped[0]!.id}/cancel`)
+      .set(host.auth)
+      .send({})
+      .expect(200);
+    await request(server())
+      .post(`/v1/events/${skipped[1]!.id}/cancel`)
+      .set(host.auth)
+      .send({ reason: 'The host is no longer available.' })
+      .expect(200);
+    // The cancels ask for new dates at once; that runs before the suspension.
+    await relay();
+    const { materializedUntil } = await prisma.eventSeries.findUniqueOrThrow({
+      where: { id: seriesId },
+    });
+
+    const mod = await person('Moderator');
+    await prisma.userRole.create({ data: { userId: mod.id, role: 'admin' } });
+    const reason = { reason: 'Suspended by mistake' };
+    await request(server())
+      .post(`/v1/admin/users/${host.id}/suspend`)
+      .set(mod.auth)
+      .send(reason)
+      .expect(200);
+    await request(server())
+      .post(`/v1/admin/users/${host.id}/restore`)
+      .set(mod.auth)
+      .send(reason)
+      .expect(200);
+    await relay();
+    const told = () =>
+      prisma.notification.count({ where: { userId: follower.id, kind: 'community_event' } });
+    const toldBefore = await told();
+
+    // The sweep runs a week and a day on: the first dates have gone by meanwhile.
+    const materializer = await worker.resolve(SeriesMaterializer);
+    const later = new Date(Date.now() + 8 * DAY);
+    await materializer.sweep(later);
+    const live = await prisma.event.findMany({
+      where: {
+        seriesId,
+        status: { in: ['open', 'confirmed'] },
+        startsAt: { lte: materializedUntil },
+      },
+      orderBy: { startsAt: 'asc' },
+    });
+    // The same dates as before, less those the host skipped and those gone by:
+    // none past, none twice.
+    const skippedIds = skipped.map((e) => e.id);
+    const expected = before.filter(
+      (e) => !skippedIds.includes(e.id) && e.startsAt.getTime() > later.getTime() + 3600_000,
+    );
+    expect(expected.length).toBeGreaterThan(0);
+    expect(live.map((e) => e.startsAt.toISOString())).toEqual(
+      expected.map((e) => e.startsAt.toISOString()),
+    );
+    // Running again makes nothing more, and no follower is told of the new dates.
+    expect(await materializer.materialize(seriesId, later)).toBe(0);
+    await relay();
+    expect(await told()).toBe(toldBefore);
+    expect(
+      await prisma.outboxMessage.count({
+        where: {
+          messageType: 'notifications.community_event',
+          aggregateId: { in: live.map((e) => e.id) },
+        },
+      }),
+    ).toBe(0);
+  });
+
   it('changes no date of a series when one date refuses the edit', async () => {
     const host = await person('Omar');
     const first = await published(host.auth, {
@@ -483,24 +606,25 @@ describe('Events core (e2e)', () => {
     // Hold the date's lock and cancel it, while the edit reads the list and waits.
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    let locked!: () => void;
-    const isLocked = new Promise<void>((r) => (locked = r));
+    let locked!: (pid: number) => void;
+    const isLocked = new Promise<number>((r) => (locked = r));
     const cancel = prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM events WHERE id = ${target.id}::uuid FOR UPDATE`;
         await tx.event.update({ where: { id: target.id }, data: { status: 'cancelled_by_host' } });
-        locked();
+        locked(await backendPid(tx));
         await held;
       },
-      { timeout: 20_000 },
+      { timeout: 30_000 },
     );
-    await isLocked;
+    const holder = await isLocked;
     const edit = request(server())
       .patch(`/v1/series/${first.seriesId}`)
       .set(host.auth)
       .send({ title: 'Nose Hill evening walk' })
       .then((r) => r);
-    await new Promise((r) => setTimeout(r, 1500));
+    // The edit has read the list (the date still open) and waits for the date.
+    await waitUntilBlockedBy(prisma, holder);
     release();
     await cancel;
     expect((await edit).status).toBe(200);
@@ -510,29 +634,94 @@ describe('Events core (e2e)', () => {
     }
   });
 
+  it('C012: a series edit made while the first date is a draft is kept when it is published', async () => {
+    const host = await person('Omar');
+    const d = await draft(host.auth, { repeat: 'weekly', title: 'Edworthy walk' });
+    const { seriesId } = await prisma.event.findUniqueOrThrow({ where: { id: d.id } });
+    await request(server())
+      .patch(`/v1/series/${seriesId}`)
+      .set(host.auth)
+      .send({ title: 'Edworthy morning walk' })
+      .expect(200);
+    await request(server()).post(`/v1/events/${d.id}/publish`).set(host.auth).expect(200);
+    await relay();
+    const dates = await prisma.event.findMany({ where: { seriesId: seriesId! } });
+    expect(dates.length).toBeGreaterThanOrEqual(2);
+    for (const e of dates) expect(e.title).toBe('Edworthy morning walk');
+  });
+
+  it('C013: a series time change keeps a date it would start too soon, and changes the rest', async () => {
+    const host = await person('Omar');
+    const first = await published(host.auth, { repeat: 'weekly', title: 'Bow River run' });
+    await relay();
+    const dates = await prisma.event.findMany({
+      where: { seriesId: first.seriesId! },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(dates.length).toBeGreaterThanOrEqual(2);
+    const tz = dates[0]!.timezone;
+    // The app's own wall clock (pinned offsets, ADR 0035), not the runtime's data.
+    const local = (t: Date) => {
+      const w = wallTimeIn(t, tz);
+      return `${String(w.hour).padStart(2, '0')}:${String(w.minute).padStart(2, '0')}`;
+    };
+    // The first date starts in about 20 minutes; the new time is 10 minutes from
+    // now, on the same local day (so never across midnight).
+    let soon = new Date(Math.floor((Date.now() + 20 * 60_000) / 60_000) * 60_000);
+    let back = 10;
+    const [hh, mm] = local(soon).split(':').map(Number) as [number, number];
+    if (hh * 60 + mm < back) {
+      soon = new Date(soon.getTime() + 10 * 60_000);
+      back = 20;
+    }
+    await prisma.event.update({
+      where: { id: dates[0]!.id },
+      data: { startsAt: soon, endsAt: new Date(soon.getTime() + 120 * 60_000) },
+    });
+    const startTime = local(new Date(soon.getTime() - back * 60_000));
+
+    const { body } = await request(server())
+      .patch(`/v1/series/${first.seriesId}`)
+      .set(host.auth)
+      .send({ startTime, title: 'Bow River early run' })
+      .expect(200);
+    expect(body.startTimeKept).toEqual([dates[0]!.id]);
+    const after = await prisma.event.findMany({
+      where: { seriesId: first.seriesId! },
+      orderBy: { startsAt: 'asc' },
+    });
+    const kept = after.find((e) => e.id === dates[0]!.id)!;
+    expect(kept.startsAt).toEqual(soon);
+    expect(kept.title).toBe('Bow River early run');
+    for (const e of after.filter((e) => e.id !== dates[0]!.id)) {
+      expect(local(e.startsAt)).toBe(startTime);
+      expect(e.title).toBe('Bow River early run');
+    }
+  });
+
   it('account deletion takes the host series before the events, as series edits do', async () => {
     const host = await person('Priya');
     const first = await published(host.auth, { repeat: 'weekly', title: 'Kensington run' });
     await relay();
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    let locked!: () => void;
-    const isLocked = new Promise<void>((r) => (locked = r));
+    let locked!: (pid: number) => void;
+    const isLocked = new Promise<number>((r) => (locked = r));
     const holder = prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${first.seriesId!}::uuid FOR UPDATE`;
-        locked();
+        locked(await backendPid(tx));
         await held;
       },
-      { timeout: 20_000 },
+      { timeout: 30_000 },
     );
-    await isLocked;
+    const holderPid = await isLocked;
     const deletion = request(server())
       .post('/v1/me/delete-account')
       .set(host.auth)
       .send({ confirm: true })
       .then((r) => r);
-    await new Promise((r) => setTimeout(r, 1500));
+    await waitUntilBlockedBy(prisma, holderPid);
     // Waiting on the series: none of the host's events may be locked yet (the old
     // order locked them first, so a series edit holding the series could deadlock).
     const free = await prisma.$transaction(async (tx) => {
@@ -620,6 +809,28 @@ describe('Events core (e2e)', () => {
     });
     expect(await ids(host, 'hosting')).toContain(d.id);
     expect(await ids(host, 'past')).not.toContain(d.id);
+
+    // Co-hosted events are under Hosting, and once over under Past, as are events
+    // the person went to; another person's events are not (D023 reads ids first).
+    const cohost = await person('Tomas');
+    const other = await published((await person('Lena')).auth);
+    await prisma.eventCohost.create({ data: { eventId: e.id, userId: cohost.id } });
+    expect(await ids(cohost, 'hosting')).toEqual([e.id]);
+    await prisma.participation.update({
+      where: { eventId_userId: { eventId: e.id, userId: guest.id } },
+      data: { status: 'going', waitlistPosition: null },
+    });
+    const ended = new Date(Date.now() - DAY);
+    for (const id of [e.id, other.id]) {
+      await prisma.event.update({
+        where: { id },
+        data: { startsAt: new Date(ended.getTime() - 3600_000), endsAt: ended },
+      });
+    }
+    expect(await ids(cohost, 'hosting')).toEqual([]);
+    expect(await ids(cohost, 'past')).toEqual([e.id]);
+    expect(await ids(guest, 'past')).toEqual([e.id]);
+    expect(await ids(host, 'past')).toEqual([e.id]);
   });
 
   // -------------------------------------------------------------------------
@@ -741,13 +952,30 @@ describe('Events core (e2e)', () => {
       .set(host.auth)
       .send({ tagIds: [tagIds['board-games'], tagIds.muslim] })
       .expect(200);
-    expect(
+    const aliOnGames = async () =>
       (
         await prisma.participation.findUniqueOrThrow({
           where: { eventId_userId: { eventId: games.id, userId: ali.id } },
         })
-      ).attendanceVisibility,
-    ).toBe('quiet');
+      ).attendanceVisibility;
+    expect(await aliOnGames()).toBe('quiet');
+
+    // C011: Ali then chooses to be seen on it. The host's next save sends the same
+    // tags again; it does not undo his choice.
+    await request(server())
+      .patch(`/v1/events/${games.id}/participation`)
+      .set(ali.auth)
+      .send({ attendanceVisibility: 'friends' })
+      .expect(200);
+    await request(server())
+      .patch(`/v1/events/${games.id}`)
+      .set(host.auth)
+      .send({
+        description: 'Bring a game if you have one.',
+        tagIds: [tagIds['board-games'], tagIds.muslim],
+      })
+      .expect(200);
+    expect(await aliOnGames()).toBe('friends');
   });
 
   it('lets a host fix the details just before the start without moving it', async () => {
@@ -808,6 +1036,26 @@ describe('Events core (e2e)', () => {
     expect(card).toMatchObject({ placeName: null, location: null });
   });
 
+  it('leaves an event starting exactly at the end of an explore range to the next range (D024)', async () => {
+    const host = await person('Mei');
+    const tag = randomUUID().slice(0, 8);
+    const e = await published(host.auth, { title: `Midnight skate ${tag}` });
+    const startsAt = (await prisma.event.findUniqueOrThrow({ where: { id: e.id } })).startsAt;
+    const found = async (to: Date) => {
+      const { body } = await request(server())
+        .get('/v1/explore')
+        .query({
+          q: tag,
+          from: new Date(startsAt.getTime() - DAY).toISOString(),
+          to: to.toISOString(),
+        })
+        .expect(200);
+      return (body.items as { id: string }[]).map((i) => i.id);
+    };
+    expect(await found(startsAt)).not.toContain(e.id);
+    expect(await found(new Date(startsAt.getTime() + 1))).toContain(e.id);
+  });
+
   // -------------------------------------------------------------------------
   // Invite lists and quiet attendance
   // -------------------------------------------------------------------------
@@ -849,13 +1097,15 @@ describe('Events core (e2e)', () => {
     expect(await states(maya)).toEqual({ Amina: 'can_invite', Lee: 'going' });
     // The host sees everyone going, as on the manage page.
     expect((await states(host)).Amina).toBe('going');
-    // Sending to the quiet friend is skipped like a mute, with no invite made.
+    // Sending to the quiet friend reads like any invite, so the count tells no
+    // more than the list (F004); she is not told, being on the list already.
     const { body: sent } = await request(server())
       .post(`/v1/events/${e.id}/invites`)
       .set(maya.auth)
       .send({ usernames: [amina.username] })
       .expect(200);
-    expect(sent).toMatchObject({ sent: 0, skipped: 1 });
+    expect(sent).toMatchObject({ sent: 1, skipped: 0 });
+    expect((await states(maya)).Amina).toBe('invited');
 
     // A friend whose request is pending is not "going".
     const approval = await published(host.auth, { visibility: 'approval', guestsCanInvite: true });

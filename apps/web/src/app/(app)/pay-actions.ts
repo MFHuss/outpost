@@ -5,14 +5,24 @@ import { redirect } from 'next/navigation';
 import type { Schemas } from '@outpost/api-client';
 import { errorKey, serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
-import type { JoinChanged, ShownJoin } from '@/lib/paid-state';
-import { sessionRefused } from '@/lib/session-refused';
+import {
+  alreadyLeft,
+  expectedLeave,
+  leaveChanged,
+  type JoinChanged,
+  type ShownJoin,
+  type ShownLeave,
+} from '@/lib/paid-state';
+import { leaveIfSignedOut } from '@/lib/next-path';
+import { eventReturnPath } from '@/lib/session';
 
 export interface CardResult {
   error?: string;
   done?: boolean;
   /** The card that was just saved. */
   cardId?: string;
+  /** The same card as the API lists it, so a page can show and choose it before it reloads. */
+  card?: Schemas['CardDto'];
 }
 
 export type FakeCard = 'visa' | 'declined' | 'insufficient_funds' | 'authentication_required';
@@ -42,7 +52,7 @@ export async function saveCard(setupIntentId: string): Promise<CardResult> {
   const { data, error } = await api.POST('/v1/me/payment-methods', { body: { setupIntentId } });
   if (!data) return { error: errorKey(error) };
   revalidatePath('/you/settings/payment-methods');
-  return { done: true, cardId: data.id };
+  return { done: true, cardId: data.id, card: data };
 }
 
 export async function makeDefaultCard(id: string): Promise<CardResult> {
@@ -96,7 +106,8 @@ export async function commitPaid(
       expectedAmountCents: shown.amountCents,
     },
   });
-  if (sessionRefused(response.status, error)) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
+  // Back to this event afterwards, invite token included, or an invite-only event is a 404.
+  await leaveIfSignedOut(response.status, error, eventReturnPath(ids.slug, ids.invite));
   revalidatePath(`/e/${ids.slug}`);
   const changed = joinChanged(error);
   if (changed) return { changed };
@@ -159,13 +170,45 @@ export async function fakeCompleteAction(slug: string, paymentId: string): Promi
   return error ? { error: errorKey(error) } : { done: true };
 }
 
-/** Screen 4.9 and leaving the waitlist: give up the spot. */
-export async function giveUpSpot(ids: { eventId: string; slug: string }): Promise<CommitResult> {
+/** Screen 5.11: what cancelling the event now does to people's money, read when the sheet opens. */
+export async function getCancelImpact(
+  eventId: string,
+): Promise<{ error: string } | { impact: Schemas['CancelImpactDto'] }> {
+  const api = await serverApi();
+  const { data, error } = await api.GET('/v1/events/{id}/payment/cancel-impact', {
+    params: { path: { id: eventId } },
+  });
+  return data ? { impact: data } : { error: errorKey(error) };
+}
+
+export interface LeaveResult {
+  error?: string;
+  done?: boolean;
+  /**
+   * Leaving no longer does what the sheet showed (the API's 409 `leave_changed`): nothing
+   * changed, and this is what leaving does now, to show before asking again.
+   */
+  leaveChanged?: Schemas['LeaveChangedDto'];
+}
+
+/**
+ * Screen 4.9 and leaving the waitlist: give up the spot. `shown` is what the leave sheet said
+ * (the cancel preview); the API refuses the leave, in the transaction that would give the spot
+ * up, when leaving now would charge or give back something else.
+ */
+export async function giveUpSpot(
+  ids: { eventId: string; slug: string },
+  shown?: ShownLeave,
+): Promise<LeaveResult> {
   const api = await serverApi();
   const { error } = await api.DELETE('/v1/events/{id}/participation', {
-    params: { path: { id: ids.eventId } },
+    params: { path: { id: ids.eventId }, query: shown && expectedLeave(shown) },
   });
   revalidatePath(`/e/${ids.slug}`);
+  const changed = leaveChanged(error);
+  if (changed) return { leaveChanged: changed };
+  // A press whose answer was lost already gave the spot up: the page is read again as after it.
+  if (alreadyLeft(error)) return { done: true };
   return error ? { error: errorKey(error) } : { done: true };
 }
 

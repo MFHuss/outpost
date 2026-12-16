@@ -73,6 +73,10 @@ model User {
   paymentCustomer PaymentCustomer?
   paymentMethods  PaymentMethod[]
   paymentAccount  PaymentAccount?
+  recaps          Recap[]                 @relation("recapUploader")
+  recapsRemoved   Recap[]                 @relation("recapRemovedBy")
+  recapTakedowns  RecapTakedown[]
+  dataExports     DataExport[]
 
   @@map("users")
 }
@@ -133,6 +137,8 @@ model Profile {
   user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   avatarMedia Media? @relation(fields: [avatarMediaId], references: [id], onDelete: SetNull)
 
+  // Deleting a photo sets this to null (D022).
+  @@index([avatarMediaId])
   @@map("profiles")
 }
 
@@ -615,6 +621,12 @@ model Event {
   /// Paid events: capture or release happens here. Can't move once the hold window opens.
   goNoGoAt            DateTime?       @map("go_no_go_at") @db.Timestamptz(6)
   confirmedAt         DateTime?       @map("confirmed_at") @db.Timestamptz(6)
+  /// The host's photos switch (ADR 0050). Null means the default: on, unless the
+  /// event or its community has a sensitive tag (recap-policy.ts).
+  photosAllowed       Boolean?        @map("photos_allowed")
+  /// Set by moderation when the event is removed (ADR 0056). The host can't undo it,
+  /// and restoring the event doesn't clear it.
+  photosBlockedAt     DateTime?       @map("photos_blocked_at") @db.Timestamptz(6)
   createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -634,12 +646,15 @@ model Event {
   payments       Payment[]
   transfers      Transfer[]
   vendorBookings VendorBooking[]
+  recaps         Recap[]
 
   @@index([cityId, status, startsAt])
   @@index([hostUserId, startsAt])
   @@index([seriesId, startsAt])
   @@index([communityId, startsAt])
   @@index([chatLinkSetByUserId])
+  // Deleting a photo sets this to null (D022).
+  @@index([coverMediaId])
   @@map("events")
 }
 
@@ -681,6 +696,8 @@ model EventCohost {
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@id([eventId, userId])
+  // Plans, Hosting and Past (D023).
+  @@index([userId])
   @@map("event_cohosts")
 }
 
@@ -748,6 +765,9 @@ model Participation {
   @@unique([eventId, userId])
   @@index([userId, status])
   @@index([eventId, status])
+  // Both are cleared when an account or a saved card goes (D022).
+  @@index([invitedByUserId])
+  @@index([paymentMethodId])
   @@map("participations")
 }
 
@@ -839,6 +859,8 @@ enum MediaPurpose {
   avatar
   event_cover
   community_cover
+  /// A photo added after an event (ADR 0050). Stored privately under recaps/.
+  recap
 
   @@map("media_purpose")
 }
@@ -871,9 +893,107 @@ model Media {
   profileAvatars  Profile[]
   eventCovers     Event[]
   communityCovers Community[]
+  recap           Recap?
 
   @@index([ownerId])
   @@map("media")
+}
+
+enum RecapAudience {
+  guests
+  community
+
+  @@map("recap_audience")
+}
+
+enum RecapRemovedReason {
+  uploader
+  host
+  person_in_photo
+  moderator
+
+  @@map("recap_removed_reason")
+}
+
+/// A photo added after an event (ADR 0050). Its state is worked out, never stored:
+/// removed, then checking or rejected (from the media row), then held, then visible.
+model Recap {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  eventId           String              @map("event_id") @db.Uuid
+  uploaderId        String              @map("uploader_id") @db.Uuid
+  mediaId           String              @unique @map("media_id") @db.Uuid
+  audience          RecapAudience       @default(guests)
+  /// Hidden while a moderator looks.
+  heldAt            DateTime?           @map("held_at") @db.Timestamptz(6)
+  /// A moderator decided it stays: later reports no longer hide it automatically.
+  reviewedAt        DateTime?           @map("reviewed_at") @db.Timestamptz(6)
+  removedAt         DateTime?           @map("removed_at") @db.Timestamptz(6)
+  removedReason     RecapRemovedReason? @map("removed_reason")
+  /// Host or moderator only. Never set for person_in_photo.
+  removedByUserId   String?             @map("removed_by_user_id") @db.Uuid
+  /// The uploader deleted it, even after someone else took it down (that reason
+  /// stays). Never restored; purged once no open report waits on it.
+  uploaderDeletedAt DateTime?           @map("uploader_deleted_at") @db.Timestamptz(6)
+  /// The files of a photo the uploader deleted were queued for deletion, the row
+  /// kept because someone else took it down first (it still counts against her
+  /// limit). Empty until then: housekeeping finds the rest (ADR 0050).
+  filesPurgedAt     DateTime?           @map("files_purged_at") @db.Timestamptz(6)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  event        Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  uploader     User               @relation("recapUploader", fields: [uploaderId], references: [id], onDelete: Cascade)
+  removedBy    User?              @relation("recapRemovedBy", fields: [removedByUserId], references: [id], onDelete: SetNull)
+  media        Media              @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  takedowns    RecapTakedown[]
+  coverReports RecapReportPhoto[]
+
+  @@index([eventId, createdAt])
+  @@index([uploaderId])
+  @@index([removedAt])
+  @@index([removedByUserId])
+  @@map("recaps")
+}
+
+/// Who asked for a photo to come down. Restricted data: no route ever returns it.
+model RecapTakedown {
+  recapId   String              @map("recap_id") @db.Uuid
+  userId    String              @map("user_id") @db.Uuid
+  /// What the requester was told the first time; a repeat returns the same.
+  result    RecapTakedownResult
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  recap     Recap               @relation(fields: [recapId], references: [id], onDelete: Cascade)
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([recapId, userId])
+  @@index([userId, createdAt])
+  @@map("recap_takedowns")
+}
+
+/// A photo an instant take-down removed, under the staff report that covers that
+/// person's instant take-downs on the event (ADR 0050). No person in it: it
+/// outlives the requester's account, so staff can still review and restore each
+/// photo after their take-down rows are gone.
+model RecapReportPhoto {
+  reportId  String    @map("report_id") @db.Uuid
+  recapId   String    @map("recap_id") @db.Uuid
+  /// Staff acted on this photo; the report closes once every photo has one.
+  handledAt DateTime? @map("handled_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  report    Report    @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  recap     Recap     @relation(fields: [recapId], references: [id], onDelete: Cascade)
+
+  @@id([reportId, recapId])
+  @@index([recapId])
+  @@map("recap_report_photos")
+}
+
+enum RecapTakedownResult {
+  removed
+  held
+  reported
+
+  @@map("recap_takedown_result")
 }
 
 // ---------------------------------------------------------------------------
@@ -1021,6 +1141,8 @@ enum MembershipStatus {
   active
   pending
   removed
+  /// A host declined the request. `joined_at` is when; the person can ask again 30 days later.
+  declined
 
   @@map("membership_status")
 }
@@ -1050,6 +1172,8 @@ model Community {
   events        Event[]
 
   @@index([cityId, status])
+  // Deleting a photo sets this to null (D022).
+  @@index([coverMediaId])
   @@map("communities")
 }
 
@@ -1192,6 +1316,7 @@ enum ReportTarget {
   event
   community
   announcement
+  recap
 
   @@map("report_target")
 }
@@ -1204,6 +1329,8 @@ enum ReportReason {
   safety
   tag_misuse
   other
+  /// A recap photo, or an event, shows someone who didn't agree (ADR 0050).
+  photo_consent
 
   @@map("report_reason")
 }
@@ -1231,7 +1358,9 @@ model Report {
   resolvedAt DateTime?    @map("resolved_at") @db.Timestamptz(6)
   createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  reporter User @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reporter    User               @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  /// Instant recap take-downs this report covers (ADR 0050).
+  coverPhotos RecapReportPhoto[]
 
   @@index([status, priority, createdAt])
   @@map("reports")
@@ -1622,6 +1751,47 @@ enum ReconciliationStatus {
   failed
 
   @@map("reconciliation_status")
+}
+
+// ---------------------------------------------------------------------------
+// data rights (ADR 0051)
+// ---------------------------------------------------------------------------
+
+enum DataExportStatus {
+  queued
+  building
+  ready
+  failed
+  expired
+  deleted
+
+  @@map("data_export_status")
+}
+
+/// A copy of a person's data (screen 9.10, SOC-APP-05). The files live in the
+/// private exports bucket under exports/<id>/; this row says where they are in
+/// their life. At most one row per person is queued or building (a partial
+/// unique index written in SQL, data_exports_one_active_per_user).
+model DataExport {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  status           DataExportStatus @default(queued)
+  includeAddresses Boolean          @default(false) @map("include_addresses")
+  requestedAt      DateTime         @default(now()) @map("requested_at") @db.Timestamptz(6)
+  readyAt          DateTime?        @map("ready_at") @db.Timestamptz(6)
+  expiresAt        DateTime?        @map("expires_at") @db.Timestamptz(6)
+  endedAt          DateTime?        @map("ended_at") @db.Timestamptz(6)
+  jsonBytes        Int?             @map("json_bytes")
+  htmlBytes        Int?             @map("html_bytes")
+  /// Numbers for the screen only, never content.
+  counts           Json?
+  downloads        Int              @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, requestedAt(sort: Desc)])
+  @@index([status, expiresAt])
+  @@map("data_exports")
 }
 
 /// The nightly comparison of the ledger with the provider's balance transactions (ADR 0032).

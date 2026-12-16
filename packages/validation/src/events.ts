@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { singleLine } from './text.js';
+import { singleLine, text } from './text.js';
 import { chatLinkField, chatLinkValue } from './chat-links.js';
 
 export const EVENT_TITLE_MAX = 80;
@@ -27,13 +27,11 @@ export const PRIVATE_AREA_MAX = 80;
  * about 1 km and shows only that publicly. `address` is stored encrypted.
  */
 export const privatePlaceSchema = z.object({
-  address: z
-    .string()
+  address: text()
     .trim()
     .min(5, 'errors.event.privateAddress')
     .max(PRIVATE_ADDRESS_MAX, 'errors.event.privateAddress'),
-  areaName: z
-    .string()
+  areaName: text()
     .trim()
     .min(2, 'errors.event.privateArea')
     .max(PRIVATE_AREA_MAX, 'errors.event.privateArea'),
@@ -49,7 +47,7 @@ const eventFields = {
     .trim()
     .min(3, 'errors.event.titleShort')
     .max(EVENT_TITLE_MAX, 'errors.event.titleLong'),
-  description: z.string().trim().max(EVENT_DESCRIPTION_MAX, 'errors.event.descriptionLong'),
+  description: text().trim().max(EVENT_DESCRIPTION_MAX, 'errors.event.descriptionLong'),
   venueId: z.uuid('errors.event.venueRequired'),
   /** ISO 8601 with an offset, e.g. 2026-10-08T18:30:00-06:00. */
   startsAt: z.iso.datetime({ offset: true, message: 'errors.event.startsAt' }),
@@ -66,7 +64,11 @@ const eventFields = {
     .max(EVENT_SPOTS_MAX, 'errors.event.spotsMax'),
   visibility: z.enum(['open', 'approval', 'invite_link']),
   locationReveal: z.enum(['public', 'after_approval']),
-  tagIds: z.array(z.uuid()).max(EVENT_TAGS_MAX, 'errors.event.tooManyTags'),
+  // A repeated id is dropped, not stored twice (C022).
+  tagIds: z
+    .array(z.uuid())
+    .overwrite((ids) => [...new Set(ids)])
+    .max(EVENT_TAGS_MAX, 'errors.event.tooManyTags'),
   repeat: repeatSchema,
   /** Post it under a community the host runs (M4). */
   communityId: z.uuid().nullable().optional(),
@@ -144,13 +146,61 @@ export type EventUpdate = z.infer<typeof eventUpdateSchema>;
 export const eventChatLinkSchema = z.object({ chatLink: chatLinkValue('errors.event.chatLink') });
 export type EventChatLinkInput = z.infer<typeof eventChatLinkSchema>;
 
+/** One person's figure (a payment, a refund, a join price): far above the dearest spot. */
+const cents = z.number().int().min(0).max(10_000_000);
+
+/** The highest service fee the API accepts (`PAYMENTS_SERVICE_FEE_BPS`), in basis points. */
+export const SERVICE_FEE_BPS_MAX = 5000;
+/** The dearest spot: the highest host price plus the highest service fee on it. */
+export const ALL_IN_PRICE_MAX_CENTS =
+  EVENT_PRICE_MAX_CENTS + Math.round((EVENT_PRICE_MAX_CENTS * SERVICE_FEE_BPS_MAX) / 10_000);
+/** Every spot of the largest event at the dearest price (E001). */
+export const EVENT_FULL_PRICE_MAX_CENTS = EVENT_SPOTS_MAX * ALL_IN_PRICE_MAX_CENTS;
+
+/**
+ * The refund total of a host's cancel (E001). It is not one person's figure: it covers everyone
+ * going, so `EVENT_FULL_PRICE_MAX_CENTS` and more. It has no upper bound at all, because each
+ * cancellation still waiting for a refill adds the host's price, and leaving and a direct join
+ * into the freed spot can repeat. A cap here would make such an event impossible to cancel, so
+ * the only limit is a whole number of cents that JavaScript holds exactly.
+ */
+const totalCents = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
 export const cancelEventSchema = z.object({
-  reason: z.string().trim().max(500).optional(),
+  reason: text().trim().max(500).optional(),
+  /**
+   * Paid events, the event's host (screen 5.11): the refunds the sheet showed (people refunded
+   * and the amount). When cancelling now would refund something else the cancel is refused
+   * (`cancel_changed`) and nothing happens. Both or neither; omitted: no check (older clients).
+   */
+  expectedRefunded: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  expectedRefundCents: totalCents.optional(),
 });
+
+/**
+ * Giving up a paid spot (screen 4.9): what the sheet showed, from the cancel preview. When
+ * leaving now would charge or give back something else, the leave is refused (`leave_changed`)
+ * and nothing changes. All three or none; omitted: no check (older clients). Query parameters,
+ * as the request is a DELETE.
+ */
+export const leaveEventSchema = z.object({
+  expectedPaidCents: queryCents().optional(),
+  expectedRefundCents: queryCents().optional(),
+  expectedIfRefilledCents: queryCents().optional(),
+});
+
+/**
+ * Cents from a query string: digits only. `z.coerce.number()` reads `?expectedPaidCents=` (or
+ * spaces) as 0, which would check the leave against a figure nobody showed.
+ */
+function queryCents() {
+  return z.union([z.number(), z.string().regex(/^\d+$/).transform(Number)]).pipe(cents);
+}
+export type LeaveEventInput = z.infer<typeof leaveEventSchema>;
 
 /** Screen 4.4. */
 export const joinEventSchema = z.object({
-  note: z.string().trim().max(280, 'errors.join.noteLong').optional(),
+  note: text().trim().max(280, 'errors.join.noteLong').optional(),
   /** Needed for invite-link events. */
   invite: z.string().max(64).optional(),
   /** Paid events: the saved card to use (screen 4.2). Omitted: the default card. */
@@ -162,7 +212,7 @@ export const joinEventSchema = z.object({
    * (`join_changed`) and nothing is charged. Omitted: no check (older clients).
    */
   expectWaitlist: z.boolean().optional(),
-  expectedAmountCents: z.number().int().min(0).max(10_000_000).optional(),
+  expectedAmountCents: cents.optional(),
 });
 export type JoinEventInput = z.infer<typeof joinEventSchema>;
 
@@ -170,8 +220,8 @@ export type JoinEventInput = z.infer<typeof joinEventSchema>;
 export const exploreQuerySchema = z.object({
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
-  tag: z.string().max(60).optional(),
-  q: z.string().trim().max(100).optional(),
+  tag: text().max(60).optional(),
+  q: text().trim().max(100).optional(),
   lat: z.coerce.number().min(-90).max(90).optional(),
   lng: z.coerce.number().min(-180).max(180).optional(),
   radiusKm: z.coerce.number().min(1).max(100).default(15),

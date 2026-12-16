@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Module,
   Param,
@@ -19,17 +20,28 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
+import { singleLine, text } from '@outpost/validation';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/decorators.js';
 import { RecentSignIn } from '../auth/recent-sign-in.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import type { User } from '../generated/prisma/client.js';
 import { PersonDto } from '../social/person.js';
+import { RecapModeration } from '../recaps/recap-moderation.js';
 import { ModerationService } from './moderation.service.js';
 import { Roles, RolesGuard } from './roles.guard.js';
 
-const TARGETS = ['user', 'event', 'community', 'announcement'] as const;
-const REASONS = ['harassment', 'hate', 'spam', 'fraud', 'safety', 'tag_misuse', 'other'] as const;
+const TARGETS = ['user', 'event', 'community', 'announcement', 'recap'] as const;
+const REASONS = [
+  'harassment',
+  'hate',
+  'spam',
+  'fraud',
+  'safety',
+  'tag_misuse',
+  'other',
+  'photo_consent',
+] as const;
 const REPORT_STATUSES = ['open', 'in_review', 'actioned', 'dismissed'] as const;
 const ACTIONS = ['dismiss', 'warn', 'remove_content', 'suspend', 'restore'] as const;
 /**
@@ -70,6 +82,26 @@ class ReportTargetDto {
       'Events only: the group chat link, for moderators handling a report about it (ADR 0047). Not shown anywhere else outside the attendee rule.',
   })
   chatLink?: string | null;
+  @ApiPropertyOptional({
+    description:
+      'Recap photos only: the file exists, so "Show photo" can fetch it through GET /v1/admin/recaps/{id}/photo.',
+  })
+  hasPhoto?: boolean;
+}
+class TakenDownDto {
+  @ApiProperty({ format: 'uuid' }) recapId!: string;
+  @ApiProperty({ description: 'The photo’s state now, as in the report target.' }) status!: string;
+  @ApiProperty({ description: 'The file exists, so "Show photo" can fetch it.' })
+  hasPhoto!: boolean;
+  @ApiProperty({ format: 'date-time' }) at!: string;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When staff acted on this photo; null while it still needs a look. The report stays open until every photo has one, or staff act on the report without `recapId`.',
+  })
+  handledAt!: string | null;
 }
 class ReportItemDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -83,10 +115,31 @@ class ReportItemDto {
   @ApiProperty() reportsOnTarget!: number;
   @ApiProperty({ type: PersonDto }) reporter!: PersonDto;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({
+    type: [TakenDownDto],
+    description:
+      'A report covering the reporter’s instant take-downs on one event (ADR 0050): every photo they took down there. Empty for other reports.',
+  })
+  takenDown!: TakenDownDto[];
 }
 class ActionBody {
   @ApiProperty({ enum: ACTIONS }) action!: (typeof ACTIONS)[number];
   @ApiProperty({ maxLength: 1000, description: 'Kept in the audit log.' }) reason!: string;
+  @ApiPropertyOptional({
+    description:
+      'Restore of a recap photo someone in it asked to take down: confirms the request was abuse. Recorded in the audit log.',
+  })
+  confirmAbuse?: boolean;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'A report covering instant take-downs: the photo to act on, one of its `takenDown` (the report target included). The report stays open until every photo it lists has been acted on. Without it the action is on the report target and closes the report.',
+  })
+  recapId?: string;
+}
+class StaffPhotoDto {
+  @ApiProperty({ description: 'A signed link valid for up to 15 minutes. Never log it.' })
+  url!: string;
 }
 class DoneDto {
   @ApiProperty() done!: boolean;
@@ -124,7 +177,7 @@ class TagDecisionBody {
   @ApiPropertyOptional({ description: 'URL-safe slug; defaults from the label.' }) slug?: string;
 }
 
-const reasonText = z.string().trim().min(3, 'errors.moderation.reason').max(1000);
+const reasonText = text().trim().min(3, 'errors.moderation.reason').max(1000);
 
 /** Screen 10.1, and tag requests from hosts. */
 @ApiTags('safety')
@@ -144,7 +197,7 @@ export class SafetyController {
           targetType: z.enum(TARGETS),
           targetId: z.uuid(),
           reason: z.enum(REASONS),
-          details: z.string().trim().max(1000, 'errors.report.detailsLong').optional(),
+          details: text().trim().max(1000, 'errors.report.detailsLong').optional(),
         }),
       ),
     )
@@ -161,9 +214,9 @@ export class SafetyController {
     @Body(
       new ZodBody(
         z.object({
-          label: z.string().trim().min(2).max(60),
+          label: z.string().overwrite(singleLine).trim().min(2).max(60),
           category: z.enum(CATEGORIES),
-          reason: z.string().trim().max(500).optional(),
+          reason: text().trim().max(500).optional(),
         }),
       ),
     )
@@ -180,7 +233,10 @@ export class SafetyController {
 @UseGuards(RolesGuard)
 @Roles('moderator')
 export class AdminController {
-  constructor(private readonly moderation: ModerationService) {}
+  constructor(
+    private readonly moderation: ModerationService,
+    private readonly recaps: RecapModeration,
+  ) {}
 
   @Get('reports')
   @ApiQuery({
@@ -204,9 +260,33 @@ export class AdminController {
   act(
     @CurrentUser() user: User,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body(new ZodBody(z.object({ action: z.enum(ACTIONS), reason: reasonText }))) body: ActionBody,
+    @Body(
+      new ZodBody(
+        z.object({
+          action: z.enum(ACTIONS),
+          reason: reasonText,
+          confirmAbuse: z.boolean().optional(),
+          recapId: z.uuid().optional(),
+        }),
+      ),
+    )
+    body: ActionBody,
   ): Promise<DoneDto> {
     return this.moderation.act(user, id, body);
+  }
+
+  /**
+   * A reported recap photo, on request ("Show photo"). Audited as admin.recap_viewed.
+   * The link is signed and short-lived: never cached (ADR 0050).
+   */
+  @Get('recaps/:id/photo')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: StaffPhotoDto })
+  recapPhoto(
+    @CurrentUser() user: User,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<StaffPhotoDto> {
+    return this.recaps.staffPhoto(user, id);
   }
 
   @Get('users')

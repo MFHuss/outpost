@@ -76,10 +76,8 @@ export function uniqueEmail(prefix = 'e2e') {
 
 /** A signed-up account with no onboarding done. */
 export async function account(email = uniqueEmail()) {
-  const { idToken } = await api<{ idToken: string }>('/local-auth/token', {
-    method: 'POST',
-    body: { email },
-  });
+  // Through the stack's control port, not POST /local-auth/token: see `token` in stack.mjs.
+  const { idToken } = await control<{ idToken: string }>('token', { email });
   await api('/v1/me', { token: idToken });
   return { email, token: idToken };
 }
@@ -144,6 +142,8 @@ export interface EventOpts {
   goNoGoHoursBefore?: number;
   privatePlace?: { address: string; areaName: string; lat: number; lng: number };
   communityId?: string;
+  /** Free events only: paid events can't repeat yet. */
+  repeat?: 'none' | 'weekly' | 'biweekly';
 }
 
 export interface CreatedEvent {
@@ -163,7 +163,7 @@ export async function event(host: Person, o: EventOpts = {}): Promise<CreatedEve
     visibility: o.visibility ?? 'open',
     locationReveal: o.locationReveal ?? 'public',
     tagIds: await tagIds([o.tag ?? 'pickleball']),
-    repeat: 'none',
+    repeat: o.repeat ?? 'none',
   };
   if (o.privatePlace) body.privatePlace = o.privatePlace;
   else body.venueId = await venueId(host);
@@ -242,6 +242,31 @@ export const setParticipation = (
   eventId: string,
   data: { paymentState?: string; status?: string },
 ) => control('set-participation', { eventId, email: p.email, ...data });
+
+/** The event page's data as one person sees it (the host also gets the invite-link token). */
+export const eventView = (p: Person | undefined, slug: string, invite?: string) =>
+  api<{ id: string; seriesId: string | null; inviteLinkToken: string | null }>(
+    `/v1/events/by-slug/${slug}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`,
+    { token: p?.token },
+  );
+
+/** A series' upcoming dates, as its host sees them. */
+export const series = (host: Person, seriesId: string) =>
+  api<{ upcoming: { id: string; slug: string; title: string }[] }>(`/v1/series/${seriesId}`, {
+    token: host.token,
+  });
+
+/** Who sees `p` in the list of who's going, by default ('friends' unless changed). */
+export const setDefaultVisibility = (p: Person, visibility: 'friends' | 'quiet' | 'public') =>
+  api('/v1/me/privacy', {
+    token: p.token,
+    method: 'PATCH',
+    body: { defaultAttendanceVisibility: visibility },
+  });
+
+/** `p` blocks the person with this username. */
+export const block = (p: Person, username: string) =>
+  api(`/v1/people/${username}/block`, { token: p.token, method: 'POST' });
 
 /** A community made through the API. Returns its slug. */
 export async function community(host: Person, name: string, tag = 'running') {

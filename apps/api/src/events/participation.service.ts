@@ -8,6 +8,7 @@ import type { JoinEventInput } from '@outpost/validation';
 import type { User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
+import { leaveExpectationSent, type LeaveExpectation } from '../payments/leave-expectation.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type { ParticipationResultDto } from './dto.js';
 import { isOnList, standingInvite, stricterVisibility } from './event-view.js';
@@ -75,8 +76,18 @@ export class ParticipationService {
   /**
    * The person's default, made quiet when the event has a tag in a category
    * they go to quietly (for example faith events; data-model.md, user_settings).
+   *
+   * The settings row is locked (FOR SHARE) until the join commits, so a privacy
+   * save that turns a category on waits for this join and then makes its place
+   * quiet, or this join waits for the save and reads the new setting. The row is
+   * made first if missing, so there is always one to lock. Paid joins and the
+   * waitlist get their visibility from here in the same transaction. Lock order:
+   * the event row (taken first by the caller), then this row; a privacy save
+   * locks this row and then participation rows, never an event row.
    */
   private async visibilityFor(tx: Tx, userId: string, eventId: string) {
+    await tx.userSettings.createMany({ data: [{ userId }], skipDuplicates: true });
+    await tx.$queryRaw`SELECT user_id FROM user_settings WHERE user_id = ${userId}::uuid FOR SHARE`;
     const settings = await tx.userSettings.findUnique({ where: { userId } });
     const quiet = (settings?.quietByTagCategory ?? {}) as Record<string, boolean>;
     const categories = Object.keys(quiet).filter((k) => quiet[k]);
@@ -144,22 +155,28 @@ export class ParticipationService {
         await this.visibilityFor(tx, user.id, eventId),
       );
       const invitedByUserId = invite?.fromUserId ?? null;
-      if (invite) {
+      const acceptInvite = async () => {
+        if (!invite) return;
         await tx.eventInvite.updateMany({
           where: { eventId, toUserId: user.id, status: 'sent' },
           data: { status: 'accepted' },
         });
-      }
+      };
       const now = new Date();
 
       // Paid events (M3): commit with a saved card; no charge unless it happens.
       if (event.all_in_price_cents > 0) {
-        return this.paid.commit(tx, event, user, input, {
+        const paid = await this.paid.commit(tx, event, user, input, {
           attendanceVisibility,
           invitedByUserId,
           takeSpot: () => this.takeSpot(tx, event),
         });
+        // A refused join (`join_changed`, thrown after the commit) keeps only the
+        // offers it passed on: the invite stays open for the next try.
+        if (paid.status !== 'changed') await acceptInvite();
+        return paid;
       }
+      await acceptInvite();
 
       if (event.visibility === 'approval') {
         const p = await tx.participation.upsert({
@@ -219,8 +236,16 @@ export class ParticipationService {
     return result;
   }
 
-  /** Free events: leave any time before the start. Paid events: screen 4.9 (payments). */
-  async leave(user: User, eventId: string): Promise<ParticipationResultDto> {
+  /**
+   * Free events: leave any time before the start. Paid events: screen 4.9 (payments).
+   * `expected` is what the paid leave sheet showed; it is checked under the event's lock.
+   */
+  async leave(
+    user: User,
+    eventId: string,
+    expected: LeaveExpectation = {},
+  ): Promise<ParticipationResultDto> {
+    leaveExpectationSent(expected);
     return this.prisma.$transaction(async (tx) => {
       const event = await this.lockEvent(tx, eventId);
       const p = await tx.participation.findUnique({
@@ -236,7 +261,7 @@ export class ParticipationService {
       }
       if (p.paymentState && p.status === 'going') {
         // Before go/no-go it's free; after it, the refund policy applies.
-        await this.paid.leave(tx, event.status, p.id);
+        await this.paid.leave(tx, event.status, p.id, expected);
         return { status: 'cancelled' };
       }
       if (p.status === 'going') {
@@ -265,8 +290,15 @@ export class ParticipationService {
       if (!(await this.isManager(tx, event, host.id))) {
         throw new ForbiddenException({ code: 'not_event_host' });
       }
-      const p = await tx.participation.findUnique({ where: { id: participationId } });
-      if (!p || p.eventId !== eventId) throw new NotFoundException({ code: 'request_not_found' });
+      const p = await tx.participation.findUnique({
+        where: { id: participationId },
+        include: { user: { select: { status: true } } },
+      });
+      // A suspended or closed account's request is left off the manage page and
+      // can't be decided: approving it would hold a spot nobody can use (F009).
+      if (!p || p.eventId !== eventId || p.user.status !== 'active') {
+        throw new NotFoundException({ code: 'request_not_found' });
+      }
       if (p.status !== 'requested')
         throw new ConflictException({ code: 'request_already_decided' });
 

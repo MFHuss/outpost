@@ -66,6 +66,11 @@ class CancelPreviewDto {
   @ApiProperty() waitsForRefill!: boolean;
   @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
   waitEndsAt!: Date | null;
+  @ApiProperty({
+    description:
+      'A payment of this person, any attempt, is being checked again (pay_place_recheck): the sheet says we are still checking instead of "nothing is charged". Leaving is still allowed; what the check finds is cancelled or refunded in full. Not compared when leaving.',
+  })
+  paymentChecking!: boolean;
 }
 
 class CancelImpactDto {
@@ -103,6 +108,11 @@ class MyPaymentDto {
   @ApiProperty() refundedCents!: number;
   @ApiProperty({ description: 'Refunds sent or waiting for a refill.' })
   refundPendingCents!: number;
+  @ApiProperty({
+    description:
+      'A payment was given up on with no record at the provider and is being checked again (pay_place_recheck), or a hold with no answer is still being placed again (pay_hold_retry): say nothing about money yet.',
+  })
+  paymentChecking!: boolean;
   @ApiPropertyOptional({ type: PaymentActionDto, description: '3-D Secure still to finish.' })
   action?: PaymentActionDto;
 }
@@ -262,6 +272,8 @@ export class PaymentsController {
       refundPendingCents: sum(
         refunds.filter((r) => ['pending', 'awaiting_refill'].includes(r.status)),
       ),
+      paymentChecking:
+        !!part && (await this.engine.checkingPayments(this.prisma, [part.id])).has(part.id),
       action,
     };
   }
@@ -278,7 +290,9 @@ export class PaymentsController {
     if (!part || part.status !== 'going' || !part.paymentState || isOver(part.event)) {
       throw new NotFoundException({ code: 'not_participating' });
     }
-    return this.refunds.preview(part.id);
+    const preview = await this.refunds.preview(part.id);
+    const checking = await this.engine.checkingPayments(this.prisma, [part.id]);
+    return { ...preview, paymentChecking: checking.has(part.id) };
   }
 
   /** Screen 5.11: what cancelling the event now would do to the people in it. */

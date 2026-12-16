@@ -6,6 +6,7 @@
 const SIGNED_IN = [
   /^\/onboarding(\/(age|profile|area|interests|private-interests))?\/?$/,
   /^\/(home|create|plans|notifications|you|u|admin)(\/.*)?$/,
+  /^\/suspended\/?$/,
   /^\/e\/[^/]+\/(manage|edit)\/?$/,
   /^\/c\/new\/?$/,
   /^\/c\/[^/]+\/(edit|members)\/?$/,

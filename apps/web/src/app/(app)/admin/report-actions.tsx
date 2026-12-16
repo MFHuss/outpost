@@ -23,20 +23,27 @@ export function ReportActions({
   reportId,
   targetType,
   canRestore,
+  cover = false,
 }: {
   reportId: string;
-  targetType: 'user' | 'event' | 'community' | 'announcement';
+  targetType: 'user' | 'event' | 'community' | 'announcement' | 'recap';
   canRestore: boolean;
+  /**
+   * The report stands for several photos one person took down (ADR 0050). These
+   * buttons act on its own photo only, and warn or suspend would reach the
+   * uploader, so they aren't offered.
+   */
+  cover?: boolean;
 }) {
   const [note, setNote] = useState('');
   const [message, setMessage] = useState<StaffMessage>();
-  const [confirming, setConfirming] = useState<'remove_content' | 'suspend'>();
+  const [confirming, setConfirming] = useState<'remove_content' | 'suspend' | 'abuse'>();
   // Which button asked last, to take focus back when the question closes.
-  const [asked, setAsked] = useState<'remove_content' | 'suspend'>();
+  const [asked, setAsked] = useState<'remove_content' | 'suspend' | 'restore'>();
   const { trigger, panel } = useSwapFocus(!!confirming);
   const [pending, start] = useTransition();
 
-  const run = (action: Action) => {
+  const run = (action: Action, confirmAbuse = false) => {
     const reason = note.trim() || DEFAULT_NOTE[action] || '';
     if (NEEDS_NOTE.includes(action) && note.trim().length < 3) {
       setMessage({ key: 'admin.noteRequired', error: true });
@@ -51,7 +58,16 @@ export function ReportActions({
     }
     setConfirming(undefined);
     start(async () => {
-      const res = await moderate(reportId, action, reason);
+      const res = confirmAbuse
+        ? await moderate(reportId, action, reason, { confirmAbuse })
+        : await moderate(reportId, action, reason);
+      // Someone in the photo asked for it to come down: put it back only on purpose.
+      if (res.error === 'errors.api.confirm_abuse_required') {
+        setMessage(undefined);
+        setAsked('restore');
+        setConfirming('abuse');
+        return;
+      }
       setMessage(
         res.error
           ? { key: res.error, error: true }
@@ -62,6 +78,13 @@ export function ReportActions({
 
   return (
     <div className="flex flex-col gap-3 border-t border-border pt-3">
+      {cover && (
+        <div className="flex flex-col gap-1 text-sm text-text">
+          <p>{t('admin.coverPlainAction')}</p>
+          <p>{t('admin.coverRestoreOne')}</p>
+          <p>{t('admin.coverNoWarn')}</p>
+        </div>
+      )}
       <TextField value={note} onChange={setNote} maxLength={1000} className="flex flex-col gap-1.5">
         <Label className="text-sm font-semibold text-text">{t('admin.reasonLabel')}</Label>
         <TextArea
@@ -81,11 +104,18 @@ export function ReportActions({
           className="flex flex-col gap-2"
         >
           <p id={`${reportId}-confirm`} className="font-semibold text-text">
-            {confirming === 'suspend' ? t('admin.confirmSuspend') : t('admin.confirmRemove')}
+            {confirming === 'abuse'
+              ? t('admin.confirmAbuse')
+              : confirming === 'suspend'
+                ? t('admin.confirmSuspend')
+                : t('admin.confirmRemove')}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button isDisabled={pending} onPress={() => run(confirming)}>
-              {t('admin.confirm')}
+            <Button
+              isDisabled={pending}
+              onPress={() => (confirming === 'abuse' ? run('restore', true) : run(confirming))}
+            >
+              {confirming === 'abuse' ? t('admin.confirmAbuseYes') : t('admin.confirm')}
             </Button>
             <Button tone="secondary" onPress={() => setConfirming(undefined)}>
               {t('admin.keep')}
@@ -98,9 +128,11 @@ export function ReportActions({
             <Button tone="secondary" isDisabled={pending} onPress={() => run('dismiss')}>
               {t('admin.dismiss')}
             </Button>
-            <Button tone="secondary" isDisabled={pending} onPress={() => run('warn')}>
-              {t('admin.warn')}
-            </Button>
+            {!cover && (
+              <Button tone="secondary" isDisabled={pending} onPress={() => run('warn')}>
+                {t('admin.warn')}
+              </Button>
+            )}
             {targetType !== 'user' && (
               <Button
                 ref={asked === 'remove_content' ? trigger : undefined}
@@ -111,17 +143,24 @@ export function ReportActions({
                 {t('admin.remove')}
               </Button>
             )}
-            <Button
-              ref={asked === 'suspend' ? trigger : undefined}
-              tone="secondary"
-              isDisabled={pending}
-              onPress={() => run('suspend')}
-            >
-              {t('admin.suspend')}
-            </Button>
+            {!cover && (
+              <Button
+                ref={asked === 'suspend' ? trigger : undefined}
+                tone="secondary"
+                isDisabled={pending}
+                onPress={() => run('suspend')}
+              >
+                {t('admin.suspend')}
+              </Button>
+            )}
           </>
           {canRestore && (
-            <Button tone="quiet" isDisabled={pending} onPress={() => run('restore')}>
+            <Button
+              ref={asked === 'restore' ? trigger : undefined}
+              tone="quiet"
+              isDisabled={pending}
+              onPress={() => run('restore')}
+            >
               {t('admin.restore')}
             </Button>
           )}

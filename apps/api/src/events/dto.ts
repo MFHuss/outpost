@@ -4,6 +4,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PersonDto } from '../social/person.js';
 import { TagDto } from '../taxonomy/taxonomy.js';
 import { ManageVenueBookingDto } from '../vendors/dto.js';
+import { EventPhotosDto } from '../recaps/recaps.dto.js';
 
 const STATUSES = [
   'draft',
@@ -122,6 +123,39 @@ export class EventChatLinkDto {
 
 export class CancelEventDto {
   @ApiPropertyOptional({ maxLength: 500 }) reason?: string;
+  @ApiPropertyOptional({
+    minimum: 0,
+    description:
+      'Paid events, the host: the people refunded that the cancel sheet showed (cancel-impact). If cancelling now refunds other people or another amount, the cancel is refused with 409 `cancel_changed` and nothing happens. Send it with expectedRefundCents, or neither (older clients, not checked): one alone is 400 `cancel_expectation_incomplete`.',
+  })
+  expectedRefunded?: number;
+  @ApiPropertyOptional({
+    minimum: 0,
+    description: 'Paid events, the host: the refund total the cancel sheet showed.',
+  })
+  expectedRefundCents?: number;
+}
+
+/** The 409 body when the host's cancel no longer matches what the sheet showed. */
+export class CancelChangedDto {
+  @ApiProperty({ enum: ['cancel_changed'] }) code!: 'cancel_changed';
+  @ApiProperty({ description: 'People charged who would get everything back now.' })
+  refunded!: number;
+  @ApiProperty() refundCents!: number;
+  @ApiProperty({ description: 'People with a hold or a commitment, released at no charge.' })
+  released!: number;
+}
+
+/** The 409 body when giving up a paid spot no longer matches what the sheet showed. */
+export class LeaveChangedDto {
+  @ApiProperty({ enum: ['leave_changed'] }) code!: 'leave_changed';
+  @ApiProperty({ description: 'What was charged (0 before go/no-go).' }) paidCents!: number;
+  @ApiProperty({ description: 'Given back by the refund policy.' }) refundCents!: number;
+  @ApiProperty({ description: 'Given back instead if the spot is refilled from the waitlist.' })
+  ifRefilledCents!: number;
+  @ApiProperty() waitsForRefill!: boolean;
+  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
+  waitEndsAt!: Date | null;
 }
 
 export class JoinEventDto {
@@ -362,6 +396,12 @@ export class EventDetailDto extends EventSummaryDto {
       'The venue confirmed a booking for this event (ADR 0049). False unless the viewer can see the place.',
   })
   venueConfirmed!: boolean;
+  @ApiProperty({
+    type: EventPhotosDto,
+    description:
+      'Recap photos for this viewer (ADR 0050): the gallery, adding, and the host switch.',
+  })
+  photos!: EventPhotosDto;
 }
 
 export class EventPageDto {
@@ -451,6 +491,13 @@ export class ParticipationResultDto {
     description: 'The card needs 3-D Secure; finish it, then refresh the payment.',
   })
   action?: PaymentActionDto;
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    description:
+      'Paid events, `waitlisted` only: a spot was offered to this person in the same request, and is theirs to take until then (screen 4.8). Nothing was charged.',
+  })
+  offerExpiresAt?: Date;
 }
 
 export class SeriesDto {
@@ -458,6 +505,13 @@ export class SeriesDto {
   @ApiProperty({ enum: ['weekly', 'biweekly'] }) repeat!: 'weekly' | 'biweekly';
   @ApiProperty() paused!: boolean;
   @ApiProperty({ type: [EventSummaryDto] }) upcoming!: EventSummaryDto[];
+  @ApiPropertyOptional({
+    type: [String],
+    format: 'uuid',
+    description:
+      'After a series edit only: dates that kept their start time because the new time would start them too soon (in under 15 minutes, or already past). Every other change was applied to them.',
+  })
+  startTimeKept?: string[];
 }
 
 export class SeriesUpdateDto {

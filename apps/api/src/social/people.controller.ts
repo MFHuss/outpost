@@ -18,8 +18,9 @@ import {
   ApiPropertyOptional,
   ApiTags,
 } from '@nestjs/swagger';
+import { singleLine, text } from '@outpost/validation';
 import { z } from 'zod';
-import { CurrentUser } from '../auth/decorators.js';
+import { CurrentUser, ProfileRequired } from '../auth/decorators.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import type { User } from '../generated/prisma/client.js';
 import {
@@ -35,7 +36,12 @@ import { PeopleService } from './people.service.js';
 
 const visibility = z.enum(['friends', 'quiet', 'public']);
 const crewName = z.object({
-  name: z.string().trim().min(1, 'errors.crew.name').max(40, 'errors.crew.name'),
+  name: z
+    .string()
+    .overwrite(singleLine)
+    .trim()
+    .min(1, 'errors.crew.name')
+    .max(40, 'errors.crew.name'),
 });
 
 class SaveBody {
@@ -88,6 +94,7 @@ export class PeopleController {
 
   @LimitPerMinute(30)
   @Post('people/:username/save')
+  @ProfileRequired()
   @HttpCode(200)
   @ApiOkResponse({ type: SaveResultDto })
   save(
@@ -113,6 +120,15 @@ export class PeopleController {
   @Delete('people/:username/block')
   async unblock(@CurrentUser() user: User, @Param('username') username: string): Promise<FlagDto> {
     return { value: (await this.people.unblock(user, username)).blocked };
+  }
+
+  /** Unblock from a blocked-list entry shown without a name (MyPeopleDto.blockedUnavailable). */
+  @Delete('me/blocks/:id')
+  async unblockById(
+    @CurrentUser() user: User,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<FlagDto> {
+    return { value: (await this.people.unblockById(user, id)).blocked };
   }
 
   @Post('people/:username/mute-invites')
@@ -277,9 +293,7 @@ export class PeopleController {
     @CurrentUser() user: User,
     @Param('id', ParseUUIDPipe) id: string,
     @Body(
-      new ZodBody(
-        z.object({ wouldGoAgain: z.boolean(), note: z.string().trim().max(500).optional() }),
-      ),
+      new ZodBody(z.object({ wouldGoAgain: z.boolean(), note: text().trim().max(500).optional() })),
     )
     body: FeedbackBody,
   ): Promise<FlagDto> {

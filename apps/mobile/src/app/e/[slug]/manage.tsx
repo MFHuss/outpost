@@ -24,6 +24,7 @@ import {
   impactQueryFor,
   goNoGoLine,
   isLive,
+  isLiveNow,
   payoutRows,
   safeErrorCode,
   webRows,
@@ -110,6 +111,8 @@ export default function Manage() {
     detail.status === 'completed' ||
     detail.status === 'paid_out' ||
     (isLive(detail.status) && new Date(detail.endsAt) <= new Date());
+  // Decided from the end time too: a past event can still say `confirmed`.
+  const live = isLiveNow(detail);
   const status = goNoGoLine({ status: detail.status, price: detail.price, spots: detail.spots });
   const rows = webRows(detail, requests.length)
     .map((row) => ({ row, url: webRowUrl(row.kind, config.webUrl, slug) }))
@@ -137,10 +140,14 @@ export default function Manage() {
             </Text>
           </View>
 
-          {isLive(detail.status) && (
+          {live && (
             <Card>
               <TearOffProvider>
-                <SpotsBar spots={detail.spots} mode={paidSpotsMode(detail)} />
+                <SpotsBar
+                  spots={detail.spots}
+                  mode={paidSpotsMode(detail)}
+                  waitlist={!!detail.price}
+                />
               </TearOffProvider>
               {status && <Text variant="small">{say(status)}</Text>}
               <Button
@@ -157,7 +164,7 @@ export default function Manage() {
               />
             </Card>
           )}
-          {!isLive(detail.status) && status && <Text variant="small">{say(status)}</Text>}
+          {!live && status && <Text variant="small">{say(status)}</Text>}
 
           <AttendeeSections data={manage.data} ended={ended} final={isFinal(detail)} />
 
@@ -185,16 +192,18 @@ export default function Manage() {
             </Card>
           )}
 
-          <CancelEvent
-            eventId={detail.id}
-            slug={slug}
-            title={detail.title}
-            status={detail.status}
-            paid={!!detail.price}
-            primaryHost={primaryHost}
-            going={attendees.length}
-            onDone={() => router.replace({ pathname: '/e/[slug]', params: { slug } })}
-          />
+          {live && (
+            <CancelEvent
+              eventId={detail.id}
+              slug={slug}
+              title={detail.title}
+              status={detail.status}
+              paid={!!detail.price}
+              primaryHost={primaryHost}
+              going={attendees.length}
+              onDone={() => router.replace({ pathname: '/e/[slug]', params: { slug } })}
+            />
+          )}
         </>
       }
     />
@@ -285,6 +294,8 @@ function CancelEvent({
   // When the card was last opened: an impact fetched before that is old and cannot enable Confirm.
   const [openedAt, setOpenedAt] = useState(0);
   const [reason, setReason] = useState('');
+  // The API refused the cancel because the refunds changed: the new ones are on the card now.
+  const [impactChanged, setImpactChanged] = useState(false);
   const live = isLive(status);
   const impact = useCancelImpact(eventId, open && live && paid && primaryHost);
   const cancel = useCancelEvent(eventId, slug);
@@ -305,6 +316,7 @@ function CancelEvent({
         label={t('manage.cancelEvent')}
         onPress={() => {
           setOpenedAt(Date.now());
+          setImpactChanged(false);
           setOpen(true);
         }}
       />
@@ -317,6 +329,11 @@ function CancelEvent({
       {view.kind === 'impactLoading' && <CardSkeletons count={1} />}
       {view.kind === 'impactFailed' && <ErrorState onRetry={() => void impact.refetch()} />}
       {view.kind === 'paid' && <Text variant="bodyStrong">{say(view.impact)}</Text>}
+      {impactChanged && view.kind === 'paid' && (
+        <Text variant="smallStrong" accessibilityRole="alert">
+          {t('pay.cancelImpactChanged')}
+        </Text>
+      )}
       <Notice tone="danger" message={cancel.error ? tDynamic(errorKey(cancel.error)) : null} />
       <TextField
         label={t('manage.cancelReasonLabel')}
@@ -330,7 +347,18 @@ function CancelEvent({
           label={t('manage.cancelConfirm')}
           loading={cancel.isPending}
           disabled={view.kind !== 'free' && view.kind !== 'paid'}
-          onPress={() => cancel.mutate(reason, { onSuccess: onDone })}
+          onPress={() =>
+            cancel.mutate(
+              // The refunds on the sheet go with the cancel; the API refuses it if they changed.
+              { reason, shown: view.kind === 'paid' ? impact.data : undefined },
+              {
+                onSuccess: (res) => {
+                  setImpactChanged('impactChanged' in res);
+                  if ('event' in res) onDone();
+                },
+              },
+            )
+          }
         />
         <Button tone="secondary" label={t('manage.cancelKeep')} onPress={() => setOpen(false)} />
       </View>

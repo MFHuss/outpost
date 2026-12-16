@@ -6,7 +6,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { v7 as uuidv7 } from 'uuid';
 import { vi } from 'vitest';
+import { wallTimeIn } from '@outpost/validation';
 import type { Email } from '../src/notifications/email.js';
+import type { PushSender } from '../src/notifications/push.js';
 import type { Person } from './support/payments-harness.js';
 
 // Every log line the API and the worker write in this file, at info and as JSON,
@@ -40,6 +42,7 @@ const realWrite = fs.write as unknown as Write;
 
 const { DAY, PaymentsHarness } = await import('./support/payments-harness.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
+const { PUSH_SENDER } = await import('../src/notifications/push.js');
 const { ENV } = await import('../src/config/env.js');
 const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
 const { VendorBookings } = await import('../src/vendors/vendor-bookings.js');
@@ -492,7 +495,11 @@ describe('venue booking requests (e2e)', () => {
     const goes = await h.host('Priya');
     const event = await h.paidEvent(goes, 4 * DAY, { venueId: v.venueId, minSpots: 1 });
     const token = await asked(goes, event.id, v.contact);
-    expect((await link('view', { token }).expect(200)).body.request.paid).toBe(true);
+    const { body: shown } = await link('view', { token }).expect(200);
+    expect(shown.request.paid).toBe(true);
+    // The page can say when the event decides; a free event has no such time.
+    const fresh = await h.prisma.event.findUniqueOrThrow({ where: { id: event.id } });
+    expect(shown.request.goNoGoAt).toBe(fresh.goNoGoAt!.toISOString());
     await link('answer', { token, answer: 'yes' }).expect(200);
     expect(await bookingOf(event.id)).toMatchObject({ status: 'held' });
     const p = await h.player(GUEST);
@@ -594,6 +601,55 @@ describe('venue booking requests (e2e)', () => {
       });
     }
     await relay();
+  });
+
+  it('C013: a series time change a date keeps its old time for asks its venue nothing about time', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const first = await freeEvent(host, v.venueId, { repeat: 'weekly' });
+    await relay();
+    const dates = await h.prisma.event.findMany({
+      where: { seriesId: first.seriesId!, startsAt: { gt: new Date() } },
+      orderBy: { startsAt: 'asc' },
+      take: 2,
+    });
+    const tokens: string[] = [];
+    for (const d of dates) tokens.push(await asked(host, d.id, v.contact));
+    for (const token of tokens) await link('answer', { token, answer: 'yes' }).expect(200);
+    await relay();
+    // The first date starts in about 20 minutes, its booking agreed for that time.
+    const tz = dates[0]!.timezone;
+    let soon = new Date(Math.floor((Date.now() + 20 * 60_000) / 60_000) * 60_000);
+    let back = 10;
+    const w = wallTimeIn(soon, tz);
+    if (w.hour * 60 + w.minute < back) {
+      soon = new Date(soon.getTime() + 10 * 60_000);
+      back = 20;
+    }
+    const length = dates[0]!.endsAt.getTime() - dates[0]!.startsAt.getTime();
+    const times = { startsAt: soon, endsAt: new Date(soon.getTime() + length) };
+    await h.prisma.event.update({ where: { id: dates[0]!.id }, data: times });
+    await h.prisma.vendorBooking.updateMany({ where: { eventId: dates[0]!.id }, data: times });
+    const kept = await bookingOf(dates[0]!.id);
+    const moved = await bookingOf(dates[1]!.id);
+    const target = wallTimeIn(new Date(soon.getTime() - back * 60_000), tz);
+    const startTime = `${String(target.hour).padStart(2, '0')}:${String(target.minute).padStart(2, '0')}`;
+
+    const { body } = await api()
+      .patch(`/v1/series/${first.seriesId}`)
+      .set(host.auth)
+      .send({ startTime })
+      .expect(200);
+    expect(body.startTimeKept).toEqual([dates[0]!.id]);
+    // The date that kept its time: its venue booking stands as agreed.
+    expect(await bookingOf(dates[0]!.id)).toMatchObject({
+      status: kept.status,
+      revision: kept.revision,
+      startsAt: soon,
+    });
+    // A date that moved is asked again about its new time.
+    const after = await bookingOf(dates[1]!.id);
+    expect(after.startsAt).not.toEqual(moved.startsAt);
   });
 
   it('removing a series later leaves a date that already happened as booked', async () => {
@@ -757,6 +813,8 @@ describe('venue booking requests (e2e)', () => {
     expect(to(v.contact).at(-1)!.text).not.toContain('verify-outpost');
     const { body: open } = await link('view', { token }).expect(200);
     expect(open.request.title).not.toContain('verify-outpost');
+    expect(open.request.goNoGoAt).toBeNull();
+    expect(open.ended).toBeNull();
     await link('answer', { token, answer: 'yes' }).expect(200);
     await relay();
     // The event is over.
@@ -770,6 +828,25 @@ describe('venue booking requests (e2e)', () => {
     });
     const { body: after } = await link('view', { token }).expect(200);
     expect(after.request).toBeNull();
+  });
+
+  it("the venue's page tells its no apart from its flag; the host sees both as a no", async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const [e1, e2] = [await freeEvent(host, v.venueId), await freeEvent(host, v.venueId)];
+    const t1 = await asked(host, e1!.id, v.contact);
+    const t2 = await asked(host, e2!.id, v.contact);
+    await link('answer', { token: t1, answer: 'no' }).expect(200);
+    await link('flag', { token: t2, kind: 'bad_request' }).expect(200);
+    await relay();
+    const { body: no } = await link('view', { token: t1 }).expect(200);
+    const { body: flag } = await link('view', { token: t2 }).expect(200);
+    expect([no.state, no.ended]).toEqual(['declined', 'said_no']);
+    expect([flag.state, flag.ended]).toEqual(['declined', 'flagged']);
+    for (const e of [e1!, e2!]) {
+      const { body } = await api().get(`/v1/events/${e.id}/manage`).set(host.auth).expect(200);
+      expect(body.venueBooking.latest).toMatchObject({ status: 'declined', endedReason: null });
+    }
   });
 
   it('a contact change does not re-ask for a muted host or to a co-host address', async () => {
@@ -1138,8 +1215,12 @@ describe('venue booking requests (e2e)', () => {
     const host = await h.person('Priya');
     const e1 = await freeEvent(host, v.venueId);
     const t1 = await asked(host, e1.id, v.contact);
+    const mailsBefore = to(v.contact).length;
     await link('flag', { token: t1, kind: 'bad_request' }).expect(200);
     expect(await bookingOf(e1.id)).toMatchObject({ status: 'declined' });
+    // Nobody pressed no, so no "You said no" receipt goes out.
+    await relay();
+    expect(to(v.contact).length).toBe(mailsBefore);
     const e2 = await freeEvent(host, v.venueId);
     const muted = await ask(host, e2.id).expect(409);
     expect(muted.body.code).toBe('venue_not_available');
@@ -1152,6 +1233,7 @@ describe('venue booking requests (e2e)', () => {
     const e4 = await freeEvent(host, w.venueId);
     await ask(host, e4.id).expect(201);
     await relay();
+    const t4 = tokenIn(to(w.contact).at(-1));
     await h.prisma.vendorBookingLink.updateMany({
       where: { booking: { eventId: e3.id } },
       data: { expiresAt: new Date(Date.now() - 60_000), revokedAt: new Date() },
@@ -1159,6 +1241,15 @@ describe('venue booking requests (e2e)', () => {
     await link('flag', { token: t3, kind: 'stop_emails' }).expect(200);
     expect(await bookingOf(e3.id)).toMatchObject({ status: 'declined' });
     expect(await bookingOf(e4.id)).toMatchObject({ status: 'declined' });
+    // The request nobody opened says why it closed, not "you told us something was wrong".
+    const { body: unopened } = await link('view', { token: t4 }).expect(200);
+    expect([unopened.state, unopened.ended]).toEqual(['declined', 'emails_stopped']);
+    // The host sees a plain no, as before.
+    const { body: hostView } = await api()
+      .get(`/v1/events/${e4.id}/manage`)
+      .set(host.auth)
+      .expect(200);
+    expect(hostView.venueBooking.latest).toMatchObject({ status: 'declined', endedReason: null });
     const e5 = await freeEvent(other, w.venueId);
     const optedOut = await ask(other, e5.id).expect(409);
     expect(optedOut.body).toEqual(muted.body);
@@ -1198,6 +1289,16 @@ describe('venue booking requests (e2e)', () => {
       expect(manage.body.venueBooking).toMatchObject({
         canAsk: false,
         cannotAskReason: 'venue_requests_off',
+      });
+      // A co-host gets the same reason and still sees the request (the browser
+      // suite's stack gives this answer per event, e2e/stack-venues.mjs).
+      const cohost = await h.person('Raj');
+      await h.prisma.eventCohost.create({ data: { eventId: existing.id, userId: cohost.id } });
+      const seen = await api().get(`/v1/events/${existing.id}/manage`).set(cohost.auth).expect(200);
+      expect(seen.body.venueBooking).toMatchObject({
+        canAsk: false,
+        cannotAskReason: 'venue_requests_off',
+        latest: { status: 'requested' },
       });
       await api().post(`/v1/events/${existing.id}/cancel`).set(host.auth).send({}).expect(200);
       await relay();
@@ -1660,6 +1761,51 @@ describe('venue booking requests (e2e)', () => {
     await withMessage(randomUUID(), () => vendors.hostNotice(b.id, 'no'));
     expect(told()).toBe(2);
     expect(await inbox()).toBe(before + 1);
+    // The inbox row names the venue and says what happened.
+    const { body: page } = await api().get('/v1/notifications').set(host.auth).expect(200);
+    expect(
+      page.items.find((n: { kind: string }) => n.kind === 'venue_booking').payload,
+    ).toMatchObject({ venueName: expect.any(String), venueNotice: 'no' });
+  });
+
+  // D033: the inbox item, push and email shared one delivery key.
+  it('a host notice whose email fails is sent again without a second inbox item or push', async () => {
+    const v = await place();
+    const host = await h.person('Tomasz');
+    const hostEmail = await emailOf(host);
+    const e = await freeEvent(host, v.venueId);
+    const token = await asked(host, e.id, v.contact);
+    await link('answer', { token, answer: 'no' }).expect(200);
+    await relay();
+    const b = await bookingOf(e.id);
+    const vendors = await h.worker.resolve(VendorsWorker);
+    const push = h.worker.get<PushSender>(PUSH_SENDER);
+    let pushes = 0;
+    const realPush = push.send.bind(push);
+    push.send = async (userId, message) => {
+      if (userId === host.id) pushes += 1;
+      return realPush(userId, message);
+    };
+    const pushed = () => pushes;
+    const inbox = () =>
+      h.prisma.notification.count({ where: { userId: host.id, kind: 'venue_booking' } });
+    const told = () => to(hostEmail).filter((m) => m.text.includes("can't host")).length;
+    const [inboxBefore, pushBefore, toldBefore] = [await inbox(), pushed(), told()];
+    // One message: the first run fails at the email, the second (the queue's
+    // retry) sends it.
+    const messageId = randomUUID();
+    failTimes.set(hostEmail, 1);
+    await expect(withMessage(messageId, () => vendors.hostNotice(b.id, 'no'))).rejects.toThrow(
+      'Message rejected',
+    );
+    try {
+      await withMessage(messageId, () => vendors.hostNotice(b.id, 'no'));
+    } finally {
+      push.send = realPush;
+    }
+    expect(told()).toBe(toldBefore + 1);
+    expect(await inbox()).toBe(inboxBefore + 1);
+    expect(pushed()).toBe(pushBefore + 1);
   });
 
   // -------------------------------------------------------------------------

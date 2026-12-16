@@ -3,29 +3,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Camera, Trash } from '@phosphor-icons/react';
 import { t } from '@outpost/i18n';
+import { MAX_BYTES, preparePhoto as prepare } from '@/lib/prepare-photo';
 import { Button } from './button';
 
 type Purpose = 'avatar' | 'event_cover' | 'community_cover';
-
-const MAX_EDGE = 1600;
-const MAX_BYTES = 8 * 1024 * 1024;
-
-/**
- * Re-encodes the photo in the browser: at most 1600 px on the long edge, JPEG.
- * That keeps uploads small and drops EXIF data, including GPS location.
- */
-async function prepare(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode'))), 'image/jpeg', 0.86),
-  );
-}
 
 export interface PhotoValue {
   mediaId: string;
@@ -73,11 +54,17 @@ export function PhotoUpload({
       if (current.current !== mediaId) return;
       const res = await fetch(`/api/media/${mediaId}`);
       if (!res.ok || current.current !== mediaId) return;
-      const m = (await res.json()) as { status: PhotoValue['status']; url: string | null };
+      const m = (await res.json()) as {
+        status: PhotoValue['status'];
+        url: string | null;
+        rejection?: 'too_many_pixels' | null;
+      };
       if (current.current !== mediaId) return;
       if (m.status !== 'pending') {
         onChange({ mediaId, url: m.url, status: m.status });
-        if (m.status === 'rejected') setError(t('photo.rejected'));
+        if (m.status === 'rejected') {
+          setError(t(m.rejection === 'too_many_pixels' ? 'photo.tooManyPixels' : 'photo.rejected'));
+        }
         return;
       }
     }

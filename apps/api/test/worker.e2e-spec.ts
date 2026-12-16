@@ -27,8 +27,12 @@ const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { IMAGE_MODERATOR } = await import('../src/media/moderation.js');
 const { PUSH_SENDER } = await import('../src/notifications/push.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
-const { JobRunner } = await import('../src/worker/jobs-runtime.js');
-const { Notifier } = await import('../src/worker/notifier.js');
+const { JobRunner, JobPoller } = await import('../src/worker/jobs-runtime.js');
+const { Notifier, communityEventPartId } = await import('../src/worker/notifier.js');
+const { NewerWorkerNeeded } = await import('../src/worker/newer-worker.js');
+const { withMessage } = await import('../src/worker/message-context.js');
+const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
+const { VendorsWorker } = await import('../src/vendors/vendors-worker.js');
 const { PaymentNotices } = await import('../src/payments/notices.js');
 const { PAYMENT_NOTICES } = await import('../src/outbox/messages.js');
 import type { Envelope, OutboxMessages, OutboxMessageType } from '../src/outbox/messages.js';
@@ -65,12 +69,26 @@ class FakeBucket {
   async deletePublic(id: string) {
     this.published.delete(id);
   }
+  /** Recap photos (ADR 0050) live under the private prefix. */
+  private = new Map<string, Uint8Array>();
+  async putPrivate(id: string, _mime: string, bytes: Uint8Array) {
+    this.private.set(id, bytes);
+  }
+  async deletePrivate(id: string) {
+    this.private.delete(id);
+  }
+  async presignRead(id: string) {
+    return `https://media.test/recaps/${id}.jpg?X-Amz-Signature=test`;
+  }
 }
 
 /** Remembers the pushes the notifier asked for, instead of calling Expo. */
 class RecordingPush {
   sent: { userId: string; message: { title: string; body: string; path: string } }[] = [];
+  /** A user id in here throws on its next push. */
+  failOnce = new Set<string>();
   async send(userId: string, message: { title: string; body: string; path: string }) {
+    if (this.failOnce.delete(userId)) throw new Error('push service unavailable');
     this.sent.push({ userId, message });
   }
 }
@@ -834,6 +852,62 @@ describe('Worker correctness (e2e)', () => {
     return { mine, path: `/e/${ev.slug}`, title, hostName, guestName, to, kindId: ev.id };
   }
 
+  it.each(['cancelled_by_host', 'not_happening', 'removed', 'ended'] as const)(
+    'E004: a late join, approval, change, request or invite notice is dropped for an event now %s',
+    async (state) => {
+      const notifier = worker.get(Notifier);
+      const tag = () => randomUUID().slice(0, 6);
+      const host = await person(`Hostess${tag()}`);
+      const guest = await person(`Guestling${tag()}`);
+      const asker = await person(`Asker${tag()}`);
+      const invitee = await person(`Invitee${tag()}`);
+      const ev = await event(host.auth, { visibility: 'approval' });
+      const ask = async (who: { auth: Record<string, string>; id: string }) => {
+        await request(server())
+          .post(`/v1/events/${ev.id}/participation`)
+          .set(who.auth)
+          .send({})
+          .expect(200);
+        return prisma.participation.findFirstOrThrow({
+          where: { eventId: ev.id, userId: who.id },
+        });
+      };
+      const going = await ask(guest);
+      await prisma.participation.update({ where: { id: going.id }, data: { status: 'going' } });
+      const asked = await ask(asker);
+      const invite = await prisma.eventInvite.create({
+        data: { eventId: ev.id, fromUserId: host.id, toUserId: invitee.id },
+      });
+      const past = Date.now() - 3 * 3600_000;
+      await prisma.event.update({
+        where: { id: ev.id },
+        data:
+          state === 'removed'
+            ? { removedAt: new Date() }
+            : state === 'ended'
+              ? { startsAt: new Date(past), endsAt: new Date(past + 2 * 3600_000) }
+              : { status: state, cancelledAt: new Date() },
+      });
+      const people = [host, guest, invitee];
+      const before = people.map((p) => [pushesTo(p.id), emails.to(p.email).length]);
+      // The messages queued before the change, handled after it (a retry, a slow relay).
+      await notifier.participationJoined(going.id);
+      await notifier.participationDecided(going.id, true);
+      await notifier.eventChanged(ev.id);
+      await notifier.participationRequested(asked.id);
+      await notifier.invited(invite.id);
+      expect(people.map((p) => [pushesTo(p.id), emails.to(p.email).length])).toEqual(before);
+      expect(
+        await prisma.notification.count({
+          where: {
+            userId: { in: people.map((p) => p.id) },
+            payload: { path: ['eventId'], equals: ev.id },
+          },
+        }),
+      ).toBe(0);
+    },
+  );
+
   it.each(PUSH_KINDS)(
     'MOB-7: a %s push about an event with a sensitive tag has generic text and the event path',
     async (kind) => {
@@ -942,5 +1016,156 @@ describe('Worker correctness (e2e)', () => {
     expect((await prisma.media.findUniqueOrThrow({ where: { id } })).moderationStatus).toBe(
       'rejected',
     );
+  });
+
+  // F005: during a rolling deploy an older worker is handed a job of a kind a
+  // newer build added. It must leave the job for a newer worker, not mark it done.
+  it.each(['pay_added_later', 'vendor_added_later', 'added_later'])(
+    'F005: a %s job is left scheduled for a newer worker',
+    async (kind) => {
+      // Long overdue, so the catch-up pass below can be pointed at it alone.
+      const runAt = new Date('2001-02-03T04:05:06Z');
+      const job = await prisma.scheduledJob.create({
+        data: { kind, scheduleName: `${kind}-${randomUUID()}`, runAt },
+      });
+      await expect(worker.get(JobRunner).run(job.id)).rejects.toBeInstanceOf(NewerWorkerNeeded);
+      const stillScheduled = async () =>
+        (await prisma.scheduledJob.findUniqueOrThrow({ where: { id: job.id } })).status;
+      expect(await stillScheduled()).toBe('scheduled');
+      expect(await prisma.outboxMessage.count({ where: { aggregateId: job.id } })).toBe(0);
+      expect(await worker.get(JobPoller).pollOnce(new Date(runAt.getTime() + 1000))).toBe(0);
+      expect(await stillScheduled()).toBe('scheduled');
+      await prisma.scheduledJob.delete({ where: { id: job.id } });
+    },
+  );
+
+  it('F005: a payment or venue job handed on by a newer worker is left for one', async () => {
+    const runAt = new Date(Date.now() - 1000);
+    const pay = await prisma.scheduledJob.create({
+      data: { kind: 'pay_added_later', scheduleName: `p-${randomUUID()}`, runAt, status: 'done' },
+    });
+    const venue = await prisma.scheduledJob.create({
+      data: {
+        kind: 'vendor_added_later',
+        scheduleName: `v-${randomUUID()}`,
+        runAt,
+        status: 'done',
+      },
+    });
+    await expect(worker.get(PaymentsWorker).jobDue(pay.id)).rejects.toBeInstanceOf(
+      NewerWorkerNeeded,
+    );
+    await expect(worker.get(VendorsWorker).jobDue(venue.id)).rejects.toBeInstanceOf(
+      NewerWorkerNeeded,
+    );
+    await prisma.scheduledJob.deleteMany({ where: { id: { in: [pay.id, venue.id] } } });
+  });
+
+  // F006: a large community's fan-out goes a page per message, so other notices
+  // take turns with it. Each member hears once, even when a part runs again.
+  async function bigClub() {
+    const host = await person('Big Club Host');
+    const members: Person[] = [];
+    for (let i = 0; i < 5; i++) members.push(await person(`Big Club Member ${i}`));
+    // In the order the pages take them.
+    members.sort((a, b) => (a.id < b.id ? -1 : 1));
+    const ev = await event(host.auth);
+    const city = await prisma.city.findUniqueOrThrow({ where: { slug: 'calgary' } });
+    const community = await prisma.community.create({
+      data: {
+        slug: `ramsay-walkers-${randomUUID().slice(0, 8)}`,
+        name: 'Ramsay Walkers',
+        cityId: city.id,
+        createdById: host.id,
+      },
+    });
+    await prisma.communityMember.createMany({
+      data: [host, ...members].map((m) => ({ communityId: community.id, userId: m.id })),
+    });
+    await prisma.event.update({ where: { id: ev.id }, data: { communityId: community.id } });
+    const told = async () => {
+      let n = 0;
+      for (const m of members) n += await notices(m.id, 'community_event');
+      return n;
+    };
+    const parts = () =>
+      prisma.outboxMessage.findMany({
+        where: { messageType: 'notifications.community_event_part', aggregateId: ev.id },
+        orderBy: { createdAt: 'asc' },
+      });
+    const first = envelope('notifications.community_event', { eventId: ev.id });
+    /** Handles every part queued, each delivered twice; returns how many there were. */
+    const runParts = async () => {
+      const handled = new Set<string>();
+      let expectedId = communityEventPartId(first.id, first.id);
+      for (let i = 0; i < 10; i++) {
+        const next = (await parts()).find((p) => !handled.has(p.id));
+        if (!next) break;
+        handled.add(next.id);
+        const payload = next.payload as OutboxMessages['notifications.community_event_part'];
+        // Keyed on where the part before it starts.
+        expect(next.id).toBe(expectedId);
+        expectedId = communityEventPartId(first.id, payload.after);
+        const e = envelope('notifications.community_event_part', payload, next.id);
+        await dispatcher.dispatch(e);
+        // The same part delivered twice is handled once.
+        await dispatcher.dispatch(e);
+      }
+      return handled.size;
+    };
+    return { host, members, community, ev, told, parts, first, runParts };
+  }
+
+  it('F006: a community event reaches its members a page per message, each once', async () => {
+    const { host, members, ev, told, parts, first, runParts } = await bigClub();
+    const notifier = worker.get(Notifier);
+    notifier.communityEventPage = 2;
+    try {
+      await dispatcher.dispatch(first);
+      expect(await told()).toBe(2);
+      expect(await parts()).toHaveLength(1);
+      // The first message handled again (a crash before it was marked done):
+      // nobody hears twice, and there is still one next part.
+      await withMessage(first.id, () => notifier.communityEvent(ev.id));
+      expect(await told()).toBe(2);
+      expect(await parts()).toHaveLength(1);
+      // Five members, two a page: three messages, two of them parts.
+      expect(await runParts()).toBe(2);
+      for (const m of members) expect(await notices(m.id, 'community_event')).toBe(1);
+      expect(await notices(host.id, 'community_event')).toBe(0);
+    } finally {
+      notifier.communityEventPage = 200;
+    }
+  });
+
+  // F006 review: a page retried after a failed send, with a member gone from the
+  // community in between, must not start a second chain of parts or skip anyone.
+  it('F006: a page retried after someone left keeps one chain of parts', async () => {
+    const { members, community, told, parts, first, runParts } = await bigClub();
+    const notifier = worker.get(Notifier);
+    notifier.communityEventPage = 2;
+    const [a, b] = members as [Person, Person];
+    const pushesTo = (p: Person) => pushes.sent.filter((s) => s.userId === p.id).length;
+    try {
+      pushes.failOnce.add(b.id);
+      await expect(dispatcher.dispatch(first)).rejects.toThrow('push service unavailable');
+      expect(await parts()).toHaveLength(1);
+      await prisma.communityMember.delete({
+        where: { communityId_userId: { communityId: community.id, userId: a.id } },
+      });
+      // The queue retries the message: the page ends where it did, at b.
+      await dispatcher.dispatch(first);
+      expect(await parts()).toHaveLength(1);
+      expect(pushesTo(b)).toBe(1);
+      expect(await runParts()).toBe(2);
+      expect(await parts()).toHaveLength(2);
+      // a heard before leaving; nobody twice, nobody skipped.
+      expect(await told()).toBe(5);
+      for (const m of members) expect(await notices(m.id, 'community_event')).toBe(1);
+      for (const m of members) expect(pushesTo(m)).toBe(1);
+    } finally {
+      notifier.communityEventPage = 200;
+      pushes.failOnce.clear();
+    }
   });
 });

@@ -53,6 +53,17 @@ describe('security headers', () => {
     expect(nonceOf(second.headers.get('content-security-policy'))).not.toBe(nonce);
   });
 
+  it("lets only the mobile app's sign-out page post on to the app's scheme", async () => {
+    const formAction = async (path: string) =>
+      /form-action ([^;]*)/.exec(
+        (await proxy(request(path))).headers.get('content-security-policy') ?? '',
+      )?.[1];
+    expect(await formAction('/auth/app-sign-out')).toContain('outpost:');
+    for (const path of ['/', '/auth/sign-out', '/auth/app-sign-out/x', '/you'])
+      expect(await formAction(path)).not.toContain('outpost:');
+    expect(await formAction('/')).toContain('https://auth.outpost.example');
+  });
+
   it('sends no HSTS over http', async () => {
     vi.stubEnv('APP_URL', 'http://localhost:3000');
     const response = await proxy(request('/explore'));
@@ -78,6 +89,20 @@ describe('sessions', () => {
     const response = await proxy(request('/home'));
     expect(response.status).toBe(303);
     expect(response.headers.get('location')).toBe(`${APP}/`);
+  });
+
+  it('remembers where they were going, in the cookie and not the URL', async () => {
+    const response = await proxy(request('/you/settings/payouts?return=1'));
+    expect(response.headers.get('location')).toBe(`${APP}/`);
+    expect(setCookies(response).join('\n')).toMatch(
+      /__Host-op_next=%2Fyou%2Fsettings%2Fpayouts%3Freturn%3D1;[^\n]*HttpOnly/i,
+    );
+  });
+
+  it('does not take a prefetch as somewhere to go back to', async () => {
+    const response = await proxy(request('/you', {}, { 'next-router-prefetch': '1' }));
+    expect(response.status).toBe(303);
+    expect(setCookies(response).join('\n')).not.toMatch(/op_next/);
   });
 
   it('ignores the old cookie names', async () => {
@@ -215,16 +240,19 @@ describe('sessions', () => {
     expect(setCookies(home).join('\n')).not.toContain('__Host-op_rt');
   });
 
-  it.each(['/.well-known/apple-app-site-association', '/e/pancakes-k3m9qa/opengraph-image'])(
-    'does not refresh on %s',
-    async (path) => {
-      const fetch = vi.fn();
-      vi.stubGlobal('fetch', fetch);
-      const response = await proxy(request(path, { '__Host-op_rt': 'rt' }));
-      expect(fetch).not.toHaveBeenCalled();
-      expect(setCookies(response)).toEqual([]);
-    },
-  );
+  it.each([
+    '/.well-known/apple-app-site-association',
+    '/e/pancakes-k3m9qa/opengraph-image',
+    // The venue's answer page answers as the link, never as a session (ADR 0049).
+    `/venue/answer/${'k'.repeat(43)}`,
+    `/venue/answer/${'k'.repeat(43)}/submit`,
+  ])('does not refresh on %s', async (path) => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const response = await proxy(request(path, { '__Host-op_rt': 'rt' }));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(setCookies(response)).toEqual([]);
+  });
 
   it('marks every response that sets or clears session cookies private and no-store', async () => {
     vi.stubGlobal('fetch', async () => Response.json({ id_token: fakeJwt(3600) }));

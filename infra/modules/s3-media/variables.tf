@@ -33,6 +33,17 @@ variable "force_destroy" {
   default     = false
 }
 
+variable "recaps_prefix" {
+  description = "Key prefix (no slashes) of event recap photos (ADR 0050). Private: must not be the public prefix. The app writes recaps/ (apps/api/src/media/storage.ts)."
+  type        = string
+  default     = "recaps"
+
+  validation {
+    condition     = var.recaps_prefix != var.public_prefix
+    error_message = "recaps_prefix must differ from public_prefix: recap photos are never served."
+  }
+}
+
 variable "public_prefix" {
   description = "Key prefix (no slashes) of approved media. CloudFront serves this prefix only, as its origin path."
   type        = string

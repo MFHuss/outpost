@@ -34,6 +34,11 @@ export class CommunityViewerDto {
   @ApiProperty({ enum: ['owner', 'host', 'member', 'pending', 'none'] })
   role!: 'owner' | 'host' | 'member' | 'pending' | 'none';
   @ApiProperty() privateFollow!: boolean;
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'A host declined the request: the viewer can ask again from then.',
+  })
+  askAgainFrom?: string;
 }
 
 export class CommunitySummaryDto {
@@ -101,6 +106,12 @@ export class MembersDto {
   @ApiProperty() count!: number;
   @ApiProperty({ type: [MemberDto] }) members!: MemberDto[];
   @ApiProperty({ type: [PersonDto], description: 'Hosts only.' }) pending!: PersonDto[];
+  @ApiProperty({
+    type: [PersonDto],
+    description:
+      'Hosts only: requests declined in the last 30 days, which a host can still approve.',
+  })
+  declined!: PersonDto[];
 }
 
 export class CommunityPageDto {

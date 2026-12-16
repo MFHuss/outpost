@@ -4,7 +4,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from './api';
 import { config } from './config';
-import { cardMode, joinChanged, type ShownJoin } from './paid-state';
+import {
+  alreadyLeft,
+  cardMode,
+  expectedLeave,
+  joinChanged,
+  leaveChanged,
+  withLeaveChanged,
+  type Preview as ShownPreview,
+  type ShownJoin,
+  type ShownLeave,
+} from './paid-state';
 import { refreshEventChanged } from './queries';
 import { useSessionStatus } from './session';
 
@@ -102,6 +112,7 @@ function useRefreshPaid(eventId: string, slug: string) {
 
 /** Commit, fix a card, finish 3-D Secure, or give the spot up. */
 export function usePaidActions(eventId: string, slug: string) {
+  const qc = useQueryClient();
   const refresh = useRefreshPaid(eventId, slug);
   /**
    * `shown` is what the button said. The API refuses the join (409 `join_changed`, nothing
@@ -134,9 +145,28 @@ export function usePaidActions(eventId: string, slug: string) {
       ),
     onSettled: refresh,
   });
+  /**
+   * `shown` is what the leave sheet said (the cancel preview). The API refuses the leave (409
+   * `leave_changed`, nothing changed) when leaving now does something else; the figures it sends
+   * become the sheet's, and that comes back as `leaveChanged`, not as an error. Leaving the
+   * waitlist sends none.
+   */
   const giveUp = useMutation({
-    mutationFn: () =>
-      unwrap(api.DELETE('/v1/events/{id}/participation', { params: { path: { id: eventId } } })),
+    mutationFn: async (shown?: ShownLeave) => {
+      const res = await api.DELETE('/v1/events/{id}/participation', {
+        params: { path: { id: eventId }, query: shown && expectedLeave(shown) },
+      });
+      const changed = leaveChanged(res.error);
+      if (changed) {
+        qc.setQueryData(payKeys.preview(eventId), (old: ShownPreview | undefined) =>
+          withLeaveChanged(old, changed),
+        );
+        return { leaveChanged: changed };
+      }
+      // A press whose answer was lost already gave the spot up: read again as after a leave.
+      if (alreadyLeft(res.error)) return {};
+      return unwrap(Promise.resolve(res));
+    },
     onSettled: refresh,
   });
   const readOutcome = useMutation({

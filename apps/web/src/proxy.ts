@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { refreshTokens, TokenEndpointError } from './lib/cognito';
-import { contentSecurityPolicy, HSTS } from './lib/csp';
+import { contentSecurityPolicy, HSTS, privatePhotoOrigin } from './lib/csp';
 import {
   cookieNames,
   expiredCookie,
   expiredSessionCookies,
   isSecureUrl,
+  nextPathCookie,
+  safeNextPath,
   secondsUntilExpiry,
   tokenCookies,
 } from './lib/session';
@@ -19,6 +21,18 @@ import {
   staffSeenCookie,
 } from './lib/staff-session';
 
+let privateHostChecked = false;
+/** Says once, in the server log, that recap photos can't load (csp.ts fails closed). */
+function warnIfNoPrivatePhotoHost() {
+  if (privateHostChecked) return;
+  privateHostChecked = true;
+  if (!privatePhotoOrigin(process.env.PRIVATE_MEDIA_ORIGIN, process.env.UPLOAD_ORIGIN)) {
+    console.warn(
+      'CSP: no single bucket host in PRIVATE_MEDIA_ORIGIN or UPLOAD_ORIGIN, so recap photos will not load (ADR 0050).',
+    );
+  }
+}
+
 /** Refresh a minute early so a token never expires mid-request. */
 const REFRESH_MARGIN_SECONDS = 60;
 
@@ -29,6 +43,7 @@ const REFRESH_MARGIN_SECONDS = 60;
  */
 export async function proxy(request: NextRequest) {
   const appUrl = process.env.APP_URL ?? '';
+  warnIfNoPrivatePhotoHost();
   const csp = contentSecurityPolicy({
     nonce: randomBytes(16).toString('base64'),
     dev: process.env.NODE_ENV === 'development',
@@ -36,8 +51,10 @@ export async function proxy(request: NextRequest) {
     cognitoDomain: process.env.COGNITO_DOMAIN,
     mediaOrigins: process.env.MEDIA_ORIGIN,
     uploadOrigins: process.env.UPLOAD_ORIGIN,
+    privateMediaOrigins: process.env.PRIVATE_MEDIA_ORIGIN,
     mapStyleUrl: process.env.NEXT_PUBLIC_MAP_STYLE_URL,
     stripe: !!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim(),
+    appScheme: request.nextUrl.pathname === '/auth/app-sign-out',
   });
 
   const secured = (response: NextResponse) => {
@@ -70,9 +87,11 @@ export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const signedInArea = needsSession(path);
   // The app-link file and the share image are public and cacheable; they never
-  // need a person's session, so they never refresh one.
+  // need a person's session, so they never refresh one. Nor does the venue's
+  // answer page (ADR 0049): it answers as the link, never as whoever is signed in.
   const sessionFree =
     path.startsWith('/auth/') ||
+    path.startsWith('/venue/answer/') ||
     path.startsWith('/.well-known/') ||
     /\/opengraph-image(-[^/]*)?\/?$/.test(path);
   if (!signedInArea && (!request.cookies.has(names.refreshToken) || sessionFree)) {
@@ -163,6 +182,13 @@ export async function proxy(request: NextRequest) {
     : // Keep the refresh token: Cognito may only have been unreachable.
       [names.idToken, names.accessToken].map((name) => expiredCookie(name, appUrl));
   for (const cookie of dead) response.cookies.set(cookie);
+  // Remember where they were going (the payouts page opened from the app, say), so signing in
+  // brings them back there and not to Home. A prefetch is not someone going somewhere.
+  const back =
+    request.method === 'GET' && !isPrefetchRequest(request.headers)
+      ? safeNextPath(`${path}${request.nextUrl.search}`)
+      : null;
+  if (back) response.cookies.set(nextPathCookie(back, appUrl));
   return noStore(secured(response));
 }
 

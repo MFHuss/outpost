@@ -20,8 +20,11 @@ export function ActionButton<A extends unknown[]>({
   cancelLabel,
   tone,
   className,
+  doneText,
   'aria-label': ariaLabel,
 }: {
+  /** When set, a run that worked replaces the button with this text. */
+  doneText?: string;
   /** When the visible text alone doesn't say which row it acts on ("Remove"). */
   'aria-label'?: string;
   action: (...args: A) => Promise<Result | void>;
@@ -37,6 +40,7 @@ export function ActionButton<A extends unknown[]>({
   const [pending, start] = useTransition();
   const [asking, setAsking] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
+  const [done, setDone] = useState(false);
   const { trigger, panel } = useSwapFocus(asking && !!confirm);
   const questionId = useId();
 
@@ -46,7 +50,16 @@ export function ActionButton<A extends unknown[]>({
       setAsking(false);
       if (res.error) setMessage({ text: tDynamic(res.error), error: true });
       else if (res.message) setMessage({ text: tDynamic(res.message), error: false });
+      if (!res.error) setDone(true);
     });
+
+  if (done && doneText) {
+    return (
+      <p role="status" className="text-sm text-text-muted">
+        {doneText}
+      </p>
+    );
+  }
 
   if (asking && confirm) {
     return (

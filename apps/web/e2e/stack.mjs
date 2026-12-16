@@ -33,6 +33,7 @@ const { JobPoller, JobRunner } = await load('worker/jobs-runtime.js');
 const { OutboxRelay } = await load('worker/outbox-relay.js');
 const { PrismaService } = await load('prisma/prisma.service.js');
 const { PAYMENT_PROVIDER } = await load('payments/provider/types.js');
+const { LocalAuthController } = await load('auth/local-auth.controller.js');
 
 const env = loadEnv();
 const app = await NestFactory.create(AppModule, { rawBody: true, logger: ['error', 'warn'] });
@@ -48,7 +49,27 @@ const prisma = worker.get(PrismaService);
 relay.start();
 worker.get(JobPoller).start(0, 2_000);
 
+// Data export (ADR 0051): the API and the worker each have a storage instance; both use the
+// in-memory bucket in stack-exports.mjs, served by the control server below.
+const { EXPORT_STORAGE } = await load('data-rights/export-storage.js');
+const { fakeExportStorage } = await import('./stack-exports.mjs');
+const exportsFake = fakeExportStorage({ origin: `http://127.0.0.1:${env.PORT + 1}` });
+for (const ctx of [app, worker]) {
+  Object.assign(ctx.get(EXPORT_STORAGE, { strict: false }), exportsFake.storage);
+}
+
+// Recap photos (ADR 0050): the media bucket is the in-memory one in stack-media.mjs,
+// also served by the control server below.
+const { MEDIA_STORAGE } = await load('media/storage.js');
+const { MediaModeration } = await load('media/moderation.js');
+const { fakeMediaStorage, mediaActions } = await import('./stack-media.mjs');
+const mediaFake = fakeMediaStorage({ origin: `http://127.0.0.1:${env.PORT + 1}` });
+for (const ctx of [app, worker]) {
+  Object.assign(ctx.get(MEDIA_STORAGE, { strict: false }), mediaFake.storage);
+}
+
 const fake = app.get(PAYMENT_PROVIDER);
+const localAuth = app.get(LocalAuthController);
 
 /** Delivers the fake provider's pending events to the webhook endpoint. Returns how many. */
 async function pumpOnce() {
@@ -86,7 +107,19 @@ async function drain() {
 
 const hours = (h) => new Date(Date.now() + h * 3600e3);
 
+// Venue requests (ADR 0049): see stack-venues.mjs.
+const { venueActions } = await import('./stack-venues.mjs');
+const { hashToken } = await load('vendors/vendor-links.js');
+const { emailHash } = await load('identity/email-hash.js');
+
+const { VendorBookings } = await load('vendors/vendor-bookings.js');
+
 const actions = {
+  ...venueActions({ prisma, hashToken, emailHash, vendorBookings: app.get(VendorBookings) }),
+  ...mediaActions({
+    prisma,
+    moderations: [worker.get(MediaModeration, { strict: false })],
+  }),
   /** { eventId, startsInHours, goNoGoInHours? } Hours from now; negative is the past. */
   async 'move-event'({ eventId, startsInHours, goNoGoInHours }) {
     await prisma.event.update({
@@ -141,9 +174,19 @@ const actions = {
     });
     return {};
   },
+  /**
+   * { email } A local sign-in token, from the same code as POST /local-auth/token. Set-up
+   * calls come here so they don't use up the API's per-IP limit for signed-out requests
+   * (120 a minute), which the browser's own sign-ins through the web server share.
+   */
+  async token({ email }) {
+    return localAuth.token({ email });
+  },
 };
 
 const ctl = createServer(async (req, res) => {
+  if (exportsFake.serve(req, res)) return;
+  if (await mediaFake.serve(req, res)) return;
   const name = new URL(req.url, 'http://x').pathname.slice(1);
   const action = req.method === 'POST' && actions[name];
   if (!action) {

@@ -117,6 +117,7 @@ mock_provider "aws" {
 variables {
   environment           = "dev"
   image_tag             = "test"
+  app_url               = "https://dev.example.com"
   cors_origins          = ["http://localhost:3000"]
   cognito_callback_urls = ["http://localhost:3000/auth/callback"]
 }
@@ -389,12 +390,110 @@ run "map_tiles_on" {
   }
 }
 
+# Personal data export (ADR 0051). Off until the owner chooses a retention:
+# no bucket, no env vars, no permissions.
+run "data_export_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(module.exports) == 0 && output.exports_bucket_name == null
+    error_message = "Data export must be off by default: no exports bucket."
+  }
+
+  assert {
+    condition     = !contains(keys(local.shared_config), "EXPORTS_BUCKET") && !contains(keys(local.shared_config), "DATA_EXPORT_RETENTION_HOURS")
+    error_message = "EXPORTS_BUCKET and DATA_EXPORT_RETENTION_HOURS must be unset while the feature is off."
+  }
+
+  assert {
+    condition = !anytrue([
+      for d in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      anytrue([for s in d.statement : startswith(s.sid, "DataExport")])
+    ])
+    error_message = "No task role may get export permissions while the feature is off."
+  }
+}
+
+run "data_export_on_gives_each_role_the_least_it_needs" {
+  command = apply
+
+  variables {
+    data_export_retention_hours = 48
+  }
+
+  assert {
+    condition     = local.shared_config["EXPORTS_BUCKET"] == module.exports[0].bucket_name && local.shared_config["DATA_EXPORT_RETENTION_HOURS"] == "48"
+    error_message = "EXPORTS_BUCKET and DATA_EXPORT_RETENTION_HOURS must reach the containers together."
+  }
+
+  # The API can only read copies (it presigns a short link) ...
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.api.statement :
+      toset(s.actions) == toset(["s3:GetObject"]) && toset(s.resources) == toset([module.exports[0].objects_arn])
+      if s.sid == "DataExportDownloads"
+    ]) && anytrue([for s in data.aws_iam_policy_document.api.statement : s.sid == "DataExportDownloads"])
+    error_message = "The API may only s3:GetObject on exports/*."
+  }
+
+  # ... and the worker can only write and delete them.
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.worker.statement :
+      toset(s.actions) == toset(["s3:PutObject", "s3:DeleteObject"]) && toset(s.resources) == toset([module.exports[0].objects_arn])
+      if s.sid == "DataExportFiles"
+    ]) && anytrue([for s in data.aws_iam_policy_document.worker.statement : s.sid == "DataExportFiles"])
+    error_message = "The worker may only s3:PutObject and s3:DeleteObject on exports/*."
+  }
+
+  # Nobody else's statement touches the bucket: no listing, no bucket-wide grant.
+  assert {
+    condition = !anytrue([
+      for d in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      anytrue([for s in d.statement : contains(s.resources, module.exports[0].bucket_arn) || contains(s.resources, "${module.exports[0].bucket_arn}/*")])
+    ])
+    error_message = "No task role may list or read the whole exports bucket."
+  }
+}
+
+# Switching off safely: pause first (no retention, so no new copies or downloads,
+# but the bucket stays so the app can still delete files), empty it, then remove it.
+run "data_export_paused_keeps_the_bucket_but_not_the_retention" {
+  command = apply
+
+  variables {
+    data_export_retention_hours = 48
+    data_export_paused          = true
+  }
+
+  assert {
+    condition     = local.shared_config["EXPORTS_BUCKET"] == module.exports[0].bucket_name && !contains(keys(local.shared_config), "DATA_EXPORT_RETENTION_HOURS")
+    error_message = "Paused must keep EXPORTS_BUCKET and drop DATA_EXPORT_RETENTION_HOURS."
+  }
+
+  assert {
+    condition     = anytrue([for s in data.aws_iam_policy_document.worker.statement : s.sid == "DataExportFiles"])
+    error_message = "While paused the worker must still be able to delete files."
+  }
+}
+
+run "data_export_rejects_a_bad_retention" {
+  command = plan
+
+  variables {
+    data_export_retention_hours = 0
+  }
+
+  expect_failures = [var.data_export_retention_hours]
+}
+
 # HTTPS is mandatory outside dev (security review INF-2, INF-7).
 run "prod_requires_a_certificate" {
   command = plan
 
   variables {
     environment           = "prod"
+    app_url               = null
     cors_origins          = ["https://example.com"]
     cognito_callback_urls = ["https://example.com/auth/callback"]
   }
@@ -427,12 +526,142 @@ run "prod_requires_app_url" {
     environment           = "prod"
     certificate_arn       = "arn:aws:acm:ca-west-1:123456789012:certificate/test"
     api_domain_name       = "api.example.com"
+    app_url               = null
     cors_origins          = ["https://example.com"]
     cognito_callback_urls = ["https://example.com/auth/callback"]
     cognito_logout_urls   = ["https://example.com/"]
   }
 
   expect_failures = [var.app_url]
+}
+
+# Dev is deployed and sends real email, and the API refuses to start without a
+# public https APP_URL outside a developer machine, so dev needs one too.
+run "dev_requires_app_url" {
+  command = plan
+
+  variables {
+    app_url = null
+  }
+
+  expect_failures = [var.app_url]
+}
+
+run "dev_rejects_a_localhost_app_url" {
+  command = plan
+
+  variables {
+    app_url = "https://localhost:3000"
+  }
+
+  expect_failures = [var.app_url]
+}
+
+# The same values apps/api/src/config/env.spec.ts refuses: each would plan and
+# then stop the tasks at start-up if Terraform let it through.
+run "app_url_rejects_uppercase_localhost" {
+  command = plan
+  variables { app_url = "https://LOCALHOST" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_localhost_with_a_trailing_dot" {
+  command = plan
+  variables { app_url = "https://localhost./" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_localhost_subdomain" {
+  command = plan
+  variables { app_url = "https://app.localhost" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_private_ip" {
+  command = plan
+  variables { app_url = "https://10.0.0.5:8443" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_hex_loopback" {
+  command = plan
+  variables { app_url = "https://0x7f.1" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_an_ipv6_address" {
+  command = plan
+  variables { app_url = "https://[::1]" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_user_name_before_the_host" {
+  command = plan
+  variables { app_url = "https://user@example.com" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_path" {
+  command = plan
+  variables { app_url = "https://example.com/app" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_query" {
+  command = plan
+  variables { app_url = "https://example.com?x=1" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_rejects_a_port_out_of_range" {
+  command = plan
+  variables { app_url = "https://example.com:70000" }
+  expect_failures = [var.app_url]
+}
+
+run "app_url_accepts_an_origin_with_a_port_and_trailing_slash" {
+  command = plan
+  variables { app_url = "https://Dev.Example.com:8443/" }
+}
+
+run "dev_passes_app_url" {
+  command = plan
+
+  assert {
+    condition     = local.shared_config["APP_URL"] == "https://dev.example.com"
+    error_message = "APP_URL must reach the containers in dev."
+  }
+}
+
+# The worker refuses to start without EMAIL_FROM outside a developer machine.
+run "running_worker_requires_email_from" {
+  command = plan
+
+  variables {
+    worker_desired_count = 1
+  }
+
+  expect_failures = [var.email_from]
+}
+
+run "running_worker_rejects_the_example_sender" {
+  command = plan
+
+  variables {
+    worker_desired_count = 1
+    email_from           = "replace-me@example.invalid"
+  }
+
+  expect_failures = [var.email_from]
+}
+
+# Before the first deploy the worker is at 0, and the placeholder is accepted.
+run "stopped_worker_accepts_the_example_sender" {
+  command = plan
+
+  variables {
+    email_from = "replace-me@example.invalid"
+  }
 }
 
 run "prod_with_https" {
@@ -492,6 +721,41 @@ run "task_roles_can_list_the_media_bucket" {
       anytrue([for st in d.statement : contains(st.actions, "s3:ListBucket") && length(st.condition) == 0])
     ])
     error_message = "The API and worker roles need s3:ListBucket on the media bucket, with no s3:prefix condition."
+  }
+}
+
+# Event recap photos (ADR 0050): the API reads recaps/* (to presign links), the
+# worker writes and deletes them, and no other statement reaches recaps/.
+run "recap_photos_give_each_role_the_least_it_needs" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.api.statement :
+      toset(s.actions) == toset(["s3:GetObject"]) && toset(s.resources) == toset([module.media.recaps_objects_arn])
+      if s.sid == "RecapPhotoLinks"
+    ]) && anytrue([for s in data.aws_iam_policy_document.api.statement : s.sid == "RecapPhotoLinks"])
+    error_message = "The API may only s3:GetObject on recaps/*."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.worker.statement :
+      toset(s.actions) == toset(["s3:PutObject", "s3:DeleteObject"]) && toset(s.resources) == toset([module.media.recaps_objects_arn])
+      if s.sid == "RecapPhotoFiles"
+    ]) && anytrue([for s in data.aws_iam_policy_document.worker.statement : s.sid == "RecapPhotoFiles"])
+    error_message = "The worker may only s3:PutObject and s3:DeleteObject on recaps/*."
+  }
+
+  assert {
+    condition = !anytrue([
+      for d in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      anytrue([
+        for s in d.statement : contains(s.resources, module.media.recaps_objects_arn)
+        if !contains(["RecapPhotoLinks", "RecapPhotoFiles"], s.sid)
+      ])
+    ])
+    error_message = "Only the recap statements may name recaps/*."
   }
 }
 
@@ -581,8 +845,18 @@ run "payment_alarms_are_wired" {
   command = plan
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.payments) == 10 && length(aws_cloudwatch_log_metric_filter.payments) == 20
-    error_message = "Expected ten payment alarms, each fed by a filter on the API and the worker log groups."
+    condition     = length(aws_cloudwatch_metric_alarm.payments) == 17 && length(aws_cloudwatch_log_metric_filter.payments) == 34
+    error_message = "Expected seventeen payment alarms, each fed by a filter on the API and the worker log groups."
+  }
+
+  # A refund the bank returned, and a payout that held money back for refunds
+  # still owed, each need a person (open-questions.md, payments follow-ups).
+  assert {
+    condition = alltrue([
+      for m in ["payment_refund_returned", "payout_withheld_for_refunds", "payment_cancel_given_up", "payment_refund_succeeded_after_failure", "payment_refund_late_unchecked"] :
+      contains([for a in local.payment_alarms : a.message], m)
+    ])
+    error_message = "payment_refund_returned, payout_withheld_for_refunds, payment_cancel_given_up, payment_refund_succeeded_after_failure and payment_refund_late_unchecked should each have a payment alarm."
   }
 
   assert {
