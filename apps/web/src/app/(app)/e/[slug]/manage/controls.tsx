@@ -22,6 +22,7 @@ import {
 import { ActionForm, ActionFormError } from '@/components/action-form';
 import { Button } from '@/components/button';
 import { FormError } from '@/components/fields';
+import { useSwapFocus } from '@/components/swap-focus';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
 import { TagFields } from '../../../create/event-form';
 import type { SeriesInitial } from '../../series-form';
@@ -368,9 +369,15 @@ export function CancelEvent({
     cancelEvent.bind(null, { eventId, slug, isDraft }),
     {} as ActionState,
   );
+  const { trigger, panel } = useSwapFocus<HTMLParagraphElement>(open);
   if (!open) {
     return (
-      <Button tone="quiet" className="self-start px-0 text-danger" onPress={() => setOpen(true)}>
+      <Button
+        ref={trigger}
+        tone="quiet"
+        className="self-start px-0 text-danger"
+        onPress={() => setOpen(true)}
+      >
         {isDraft ? t('manage.deleteDraft') : t('manage.cancelEvent')}
       </Button>
     );
@@ -379,9 +386,12 @@ export function CancelEvent({
     <ActionForm
       action={action}
       state={state}
+      aria-labelledby="cancel-event-title"
       className="flex flex-col gap-4 rounded-hand border-2 border-dashed border-danger bg-surface p-5 shadow-card"
     >
-      <p className="text-lg font-bold text-text">{t('manage.cancelTitle', { title })}</p>
+      <p ref={panel} id="cancel-event-title" tabIndex={-1} className="text-lg font-bold text-text">
+        {t('manage.cancelTitle', { title })}
+      </p>
       {!isDraft && going > 0 && (
         <p className="text-text-muted">{t('manage.cancelBody', { count: going })}</p>
       )}

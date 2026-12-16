@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { ChatsCircle } from '@phosphor-icons/react';
 import { t } from '@outpost/i18n';
 import { chatLinkType, type ChatLinkType } from '@outpost/validation';
 import { safeExternalHref } from '@/lib/safe-href';
 import { Button } from './button';
 import { buttonStyles } from './button-styles';
+import { useSwapFocus } from './swap-focus';
 
 const SEEN_KEY = 'outpost.chatLinkNoticeSeen';
 
@@ -39,14 +40,19 @@ export function ChatNotice({
   href,
   onContinue,
   onCancel,
+  ref,
 }: {
   type: ChatLinkType;
   href: string;
   onContinue?: () => void;
   onCancel?: () => void;
+  /** Takes focus when the notice replaces the link. */
+  ref?: Ref<HTMLDivElement>;
 }) {
   return (
     <div
+      ref={ref}
+      tabIndex={-1}
       role="group"
       aria-labelledby="chat-notice-title"
       className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
@@ -85,6 +91,7 @@ export function ChatNotice({
  */
 export function ChatLinkButton({ link, host }: { link: string; host: boolean }) {
   const [open, setOpen] = useState(false);
+  const { trigger, panel } = useSwapFocus<HTMLDivElement, HTMLAnchorElement>(open);
   const type = chatLinkType(link);
   const href = safeExternalHref(link);
   if (!type || !href) return null;
@@ -98,6 +105,7 @@ export function ChatLinkButton({ link, host }: { link: string; host: boolean }) 
   if (open) {
     return (
       <ChatNotice
+        ref={panel}
         type={type}
         href={href}
         onContinue={() => {
@@ -110,6 +118,7 @@ export function ChatLinkButton({ link, host }: { link: string; host: boolean }) 
   }
   return (
     <a
+      ref={trigger}
       href={href}
       target="_blank"
       rel="noopener noreferrer"

@@ -7,6 +7,7 @@ import { Button } from '@/components/button';
 import {
   CardForm,
   CardLine,
+  cardLabel,
   type CardProvider,
   type SavedCard,
 } from '@/components/payments/card-form';
@@ -35,7 +36,12 @@ export function PaymentMethods({
                     {t('pay.defaultCard')}
                   </span>
                 ) : (
-                  <ActionButton action={makeDefaultCard} args={[card.id]} tone="quiet">
+                  <ActionButton
+                    action={makeDefaultCard}
+                    args={[card.id]}
+                    tone="quiet"
+                    aria-label={t('pay.makeDefaultNamed', { card: cardLabel(card) })}
+                  >
                     {t('pay.makeDefault')}
                   </ActionButton>
                 )}
@@ -43,7 +49,8 @@ export function PaymentMethods({
                   action={removeCard}
                   args={[card.id]}
                   tone="quiet"
-                  confirm={t('pay.removeConfirm')}
+                  aria-label={t('pay.removeCardNamed', { card: cardLabel(card) })}
+                  confirm={t('pay.removeConfirmNamed', { card: cardLabel(card) })}
                   confirmLabel={t('pay.removeCard')}
                   cancelLabel={t('common.cancel')}
                 >

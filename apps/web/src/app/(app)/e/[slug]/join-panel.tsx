@@ -8,6 +8,7 @@ import { Button } from '@/components/button';
 import { buttonStyles } from '@/components/button-styles';
 import { FormError } from '@/components/fields';
 import { useTearOff } from '@/components/spots-bar';
+import { useSwapFocus } from '@/components/swap-focus';
 import { joinEvent, leaveEvent, type ActionState } from '../actions';
 
 export interface JoinPanelProps {
@@ -24,15 +25,23 @@ function LeaveButton({ eventId, slug, label }: { eventId: string; slug: string; 
   const [confirming, setConfirming] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
+  const { trigger, panel } = useSwapFocus(confirming);
   if (!confirming) {
     return (
-      <Button tone="quiet" className="self-start px-0" onPress={() => setConfirming(true)}>
+      <Button
+        ref={trigger}
+        tone="quiet"
+        className="self-start px-0"
+        onPress={() => setConfirming(true)}
+      >
         {label}
       </Button>
     );
   }
   return (
     <div
+      ref={panel}
+      tabIndex={-1}
       className="flex flex-col gap-3 rounded-md bg-surface-muted p-4"
       role="group"
       aria-label={label}

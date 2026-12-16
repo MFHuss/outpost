@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useId, useState, useTransition } from 'react';
 import { tDynamic } from '@outpost/i18n';
 import { Button, type ButtonProps } from './button';
+import { useSwapFocus } from './swap-focus';
 
 type Result = { error?: string; done?: boolean; message?: string };
 
@@ -19,7 +20,10 @@ export function ActionButton<A extends unknown[]>({
   cancelLabel,
   tone,
   className,
+  'aria-label': ariaLabel,
 }: {
+  /** When the visible text alone doesn't say which row it acts on ("Remove"). */
+  'aria-label'?: string;
   action: (...args: A) => Promise<Result | void>;
   args: A;
   children: React.ReactNode;
@@ -33,6 +37,8 @@ export function ActionButton<A extends unknown[]>({
   const [pending, start] = useTransition();
   const [asking, setAsking] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
+  const { trigger, panel } = useSwapFocus(asking && !!confirm);
+  const questionId = useId();
 
   const run = () =>
     start(async () => {
@@ -44,8 +50,16 @@ export function ActionButton<A extends unknown[]>({
 
   if (asking && confirm) {
     return (
-      <div role="group" className="flex flex-col gap-3 rounded-md bg-surface-muted p-4">
-        <p className="text-sm text-text">{confirm}</p>
+      <div
+        ref={panel}
+        role="group"
+        tabIndex={-1}
+        aria-labelledby={questionId}
+        className="flex flex-col gap-3 rounded-md bg-surface-muted p-4"
+      >
+        <p id={questionId} className="text-sm text-text">
+          {confirm}
+        </p>
         <div className="flex flex-wrap gap-2">
           <Button tone="secondary" isDisabled={pending} onPress={run}>
             {confirmLabel ?? children}
@@ -61,8 +75,10 @@ export function ActionButton<A extends unknown[]>({
   return (
     <div className="flex flex-col gap-1">
       <Button
+        ref={trigger}
         tone={tone}
         className={className}
+        aria-label={ariaLabel}
         isDisabled={pending}
         onPress={() => (confirm ? setAsking(true) : run())}
       >

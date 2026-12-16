@@ -765,6 +765,8 @@
     "noFriends": "Crews are for friends. Once you and someone save each other, you can add them here.",
     "allIn": "All your friends are in this crew.",
     "deleteConfirm": "Delete {{name}}? The people in it aren't told.",
+    "removePerson": "Remove {{name}} from the crew",
+    "addPerson": "Add {{name}} to the crew",
     "notFound": "We couldn't find that crew."
   },
   "openToPlans": {
@@ -943,6 +945,7 @@
     "title": "Report",
     "body": "Reports are private. We look at hate and safety reports first.",
     "reasonLabel": "What is wrong?",
+    "reasonRequired": "Pick what is wrong, so the team knows where to look.",
     "harassment": "Harassment or bullying",
     "hate": "Hate or discrimination",
     "spam": "Spam or scam",
@@ -1112,8 +1115,11 @@
     "expires": "Expires {{month}}/{{year}}",
     "defaultCard": "Default",
     "makeDefault": "Make default",
+    "makeDefaultNamed": "Make {{card}} the default",
     "removeCard": "Remove",
+    "removeCardNamed": "Remove {{card}}",
     "removeConfirm": "Remove this card?",
+    "removeConfirmNamed": "Remove {{card}}?",
     "addCard": "Add a card",
     "saveCard": "Save card",
     "cardDetails": "Card details",
