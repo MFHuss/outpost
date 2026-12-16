@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { t } from '@outpost/i18n';
 import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
@@ -7,6 +8,7 @@ import { plainEmail } from '../notifications/email-templates.js';
 import type { OutboxMessages, VenueFlagKind, VenueHostNotice } from '../outbox/messages.js';
 import { JOB_EARLY_MS } from '../payments/payment-jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import { currentMessageId } from '../worker/message-context.js';
 import { Notifier } from '../worker/notifier.js';
 import { goNoGoFor, nudgeAt, stillSendable } from './booking-rules.js';
 import { connectorFor } from './connectors/registry.js';
@@ -43,6 +45,17 @@ const NOTICE_FITS: Record<
   cancelled: (b) => b.status === 'cancelled',
   lapsed: (b) => b.status === 'cancelled' && b.endedReason === 'changed_too_late',
 };
+
+/**
+ * The `vendor_emails` kind for a rename, which can happen more than once in a
+ * revision: `rn:<message>:<title>`, each a short sha256. The message part makes a
+ * redelivery send nothing; the title part lets a later message skip a title the
+ * venue was just sent. Hashes only, so no title is stored twice.
+ */
+function renameKind(title: string): string {
+  const short = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
+  return `rn:${short(currentMessageId() ?? title)}:${short(title)}`;
+}
 
 /**
  * The worker side of venue requests: every `vendors.*` message and the two host
@@ -264,10 +277,20 @@ export class VendorsWorker {
         },
       });
       if (!b || b.revision !== ref.revision || !NOTICE_FITS[notice](b)) return null;
+      const kind = notice === 'renamed' ? renameKind(b.eventTitle) : notice;
       const sent = await tx.vendorEmail.findUnique({
-        where: { bookingId_revision_kind: { bookingId: b.id, revision: b.revision, kind: notice } },
+        where: { bookingId_revision_kind: { bookingId: b.id, revision: b.revision, kind } },
       });
       if (sent || !(await this.bookings.contactUsable(tx, b.vendor))) return null;
+      if (notice === 'renamed') {
+        // Two renames queued together: the first message sends the newest title,
+        // the second has nothing new to say.
+        const last = await tx.vendorEmail.findFirst({
+          where: { bookingId: b.id, revision: b.revision, kind: { startsWith: 'rn:' } },
+          orderBy: { sentAt: 'desc' },
+        });
+        if (last && last.kind.split(':')[2] === kind.split(':')[2]) return null;
+      }
       if (notice === 'reminder' && (!b.sentAt || !stillSendable(b.respondBy, now))) return null;
       // A cancel only goes to a venue that was ever sent a link.
       if (
@@ -373,6 +396,7 @@ export class VendorsWorker {
           break;
       }
       return {
+        kind,
         email: venueEmail({
           to: b.vendor.contactEmail!,
           subject,
@@ -387,7 +411,7 @@ export class VendorsWorker {
     if (!prepared) return;
     await this.email.send(prepared.email);
     await this.prisma.vendorEmail.createMany({
-      data: [{ bookingId: ref.bookingId, revision: ref.revision, kind: notice }],
+      data: [{ bookingId: ref.bookingId, revision: ref.revision, kind: prepared.kind }],
       skipDuplicates: true,
     });
   }

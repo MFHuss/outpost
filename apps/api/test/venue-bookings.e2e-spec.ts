@@ -741,6 +741,38 @@ describe('venue booking requests (e2e)', () => {
     ).toEqual([]);
   });
 
+  it('every rename reaches the venue, once each', async () => {
+    const v = await place();
+    const host = await h.person('Priya');
+    const e = await freeEvent(host, v.venueId);
+    const token = await asked(host, e.id, v.contact);
+    await link('answer', { token, answer: 'yes' }).expect(200);
+    await relay();
+    const renames = () => to(v.contact).filter((m) => m.subject.startsWith('New name for'));
+    const rename = async (title: string) => {
+      await api().patch(`/v1/events/${e.id}`).set(host.auth).send({ title }).expect(200);
+      await relay();
+    };
+    await rename('Board games at the hall');
+    await rename('Chili cook-off and games');
+    expect(renames().map((m) => m.text.includes('Chili cook-off'))).toEqual([false, true]);
+    // Back to an earlier name: the venue last heard the other one.
+    await rename('Board games at the hall');
+    expect(renames().length).toBe(3);
+    // A redelivered message sends nothing new.
+    const b = await bookingOf(e.id);
+    const vendors = await h.worker.resolve(VendorsWorker);
+    const messageId = randomUUID();
+    await rename('Sunday board games');
+    await withMessage(messageId, () =>
+      vendors.sendNotice({ bookingId: b.id, revision: b.revision }, 'renamed'),
+    );
+    await withMessage(messageId, () =>
+      vendors.sendNotice({ bookingId: b.id, revision: b.revision }, 'renamed'),
+    );
+    expect(renames().length).toBe(4);
+  });
+
   it('the same flag from the same link tells staff once', async () => {
     const v = await place();
     const host = await h.person('Priya');
