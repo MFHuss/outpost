@@ -320,24 +320,34 @@ export class PeopleService {
   /**
    * A block hides the host's event from the guest (and the guest from the host),
    * so a spot one holds at the other's upcoming event would be one they can no
-   * longer open or leave. Free spots, requests and places on the waitlist end
-   * through the normal leave. Spots at paid events are left alone for now: what a
+   * longer open or leave. Free spots and requests end through the normal leave,
+   * and so does a place on a paid event's waitlist (offer included): it holds no
+   * money, and the spot passes to the next person as when they leave themselves,
+   * with no notice to them (E012). Paid spots are left alone for now: what a
    * block means for a hold or a charge is for the payments flow to decide
    * (open-questions.md).
    */
   private async endSpotsAcrossBlock(a: string, b: string) {
     const spots = await this.prisma.participation.findMany({
       where: {
-        status: { in: ['going', 'requested', 'waitlisted'] },
-        paymentState: null,
-        event: {
-          priceCents: 0,
-          startsAt: { gt: new Date() },
-          status: { in: ['open', 'confirmed'] },
-        },
-        OR: [
-          { userId: a, event: { hostUserId: b } },
-          { userId: b, event: { hostUserId: a } },
+        event: { startsAt: { gt: new Date() }, status: { in: ['open', 'confirmed'] } },
+        AND: [
+          {
+            OR: [
+              { status: 'waitlisted' },
+              {
+                status: { in: ['going', 'requested'] },
+                paymentState: null,
+                event: { priceCents: 0 },
+              },
+            ],
+          },
+          {
+            OR: [
+              { userId: a, event: { hostUserId: b } },
+              { userId: b, event: { hostUserId: a } },
+            ],
+          },
         ],
       },
       include: { user: true },

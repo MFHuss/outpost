@@ -114,7 +114,8 @@ export class InvitesService {
       }),
       this.graph.blockedIds(user.id),
     ]);
-    const invited = new Set(invites.map((i) => i.toUserId));
+    // A dismissed invite (a block ended it) can be sent again, so it isn't "invited".
+    const invited = new Set(invites.filter((i) => i.status !== 'dismissed').map((i) => i.toUserId));
     const going = new Set(
       participations
         .filter(
@@ -201,14 +202,18 @@ export class InvitesService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`invites:${user.id}`}, 0))`;
       remaining = INVITES_PER_DAY - (await this.sentToday(user.id, tx));
       // Only new invites count against the cap: people this sender already
-      // invited are skipped, not sent again (C020).
+      // invited are skipped, not sent again (C020). An invite a block dismissed
+      // (only block() dismisses) is sent again once the two are friends again
+      // and nothing blocks it (E022): it counts as new.
+      const earlier = await tx.eventInvite.findMany({
+        where: { eventId, fromUserId: user.id, toUserId: { in: eligible } },
+        select: { id: true, toUserId: true, status: true },
+      });
+      const dismissed = new Map(
+        earlier.filter((i) => i.status === 'dismissed').map((i) => [i.toUserId, i.id]),
+      );
       const invited = new Set(
-        (
-          await tx.eventInvite.findMany({
-            where: { eventId, fromUserId: user.id, toUserId: { in: eligible } },
-            select: { toUserId: true },
-          })
-        ).map((i) => i.toUserId),
+        earlier.filter((i) => i.status !== 'dismissed').map((i) => i.toUserId),
       );
       const fresh = eligible.filter((id) => !invited.has(id));
       if (fresh.length > remaining) {
@@ -218,9 +223,16 @@ export class InvitesService {
         });
       }
       for (const toUserId of fresh) {
-        const invite = await tx.eventInvite.create({
-          data: { eventId, fromUserId: user.id, toUserId },
-        });
+        const again = dismissed.get(toUserId);
+        // Sent again from now, so it counts towards today's cap like a new one.
+        const invite = again
+          ? await tx.eventInvite.update({
+              where: { id: again },
+              data: { status: 'sent', createdAt: new Date() },
+            })
+          : await tx.eventInvite.create({
+              data: { eventId, fromUserId: user.id, toUserId },
+            });
         await this.outbox.add(
           tx,
           'notifications.invited',
