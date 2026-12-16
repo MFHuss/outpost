@@ -167,7 +167,7 @@ An environment variable overrides a repository variable with the same name, so `
 | `COGNITO_USER_POOL_ID` | the `cognito_user_pool_id` output (the web app refuses `AUTH_MODE=cognito` without it, so every request fails) |
 | `UPLOAD_ORIGIN`, `MEDIA_ORIGIN` | only outside ca-west-1: the default content security policy allows `*.s3.ca-west-1.amazonaws.com` only (see `.env.example`) |
 
-`APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. In dev without a certificate, `api_url` is plain HTTP.
+`APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. The mobile app signs in through the same app client, so `cognito_callback_urls` also lists `outpost://auth/callback` and `cognito_logout_urls` lists `outpost://auth/signed-out` (whether Cognito accepts a custom scheme is UNVERIFIED). In dev without a certificate, `api_url` is plain HTTP.
 
 ### First deploy of an environment
 

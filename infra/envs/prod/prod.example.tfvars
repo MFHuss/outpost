@@ -8,9 +8,10 @@ api_desired_count    = 0
 worker_desired_count = 0
 
 # Required here (no localhost defaults outside dev).
-app_url               = "https://example.com"
-cors_origins          = ["https://example.com"]
-cognito_callback_urls = ["https://example.com/auth/callback"]
+app_url      = "https://example.com"
+cors_origins = ["https://example.com"]
+# The outpost:// entries are the mobile app's (apps/mobile/src/lib/cognito.ts).
+cognito_callback_urls = ["https://example.com/auth/callback", "outpost://auth/callback"]
 cognito_logout_urls   = ["https://example.com/", "outpost://auth/signed-out"]
 
 # cognito_domain_prefix = "outpost-prod-<something-unique>"

@@ -11,8 +11,10 @@ image_tag            = "not-built-yet"
 api_desired_count    = 0
 worker_desired_count = 0
 
-cors_origins          = ["http://localhost:3000"]
-cognito_callback_urls = ["http://localhost:3000/auth/callback"]
+app_url      = "http://localhost:3000"
+cors_origins = ["http://localhost:3000"]
+# The outpost:// entries are the mobile app's (apps/mobile/src/lib/cognito.ts).
+cognito_callback_urls = ["http://localhost:3000/auth/callback", "outpost://auth/callback"]
 cognito_logout_urls   = ["http://localhost:3000/", "outpost://auth/signed-out"]
 
 # Must be unique in the region. Needed for Google and Apple sign-in.

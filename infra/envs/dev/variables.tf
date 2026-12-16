@@ -32,15 +32,15 @@ variable "cors_origins" {
 }
 
 variable "cognito_callback_urls" {
-  description = "OAuth redirect URLs for the web client."
+  description = "OAuth redirect URLs for the app client: the web app's and the mobile app's."
   type        = list(string)
-  default     = ["http://localhost:3000/auth/callback"]
+  default     = ["http://localhost:3000/auth/callback", "outpost://auth/callback"]
 }
 
 variable "cognito_logout_urls" {
-  description = "Sign-out redirect URLs."
+  description = "Sign-out redirect URLs: the web app's and the mobile app's."
   type        = list(string)
-  default     = ["http://localhost:3000/"]
+  default     = ["http://localhost:3000/", "outpost://auth/signed-out"]
 }
 
 variable "cognito_domain_prefix" {
