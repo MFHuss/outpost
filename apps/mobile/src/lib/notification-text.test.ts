@@ -37,6 +37,12 @@ describe('notificationText', () => {
     );
   });
 
+  it('words a data copy that is ready, and opens nothing until the Your data screen exists', () => {
+    const copy = n('data_export_ready', { eventSlug: undefined, eventTitle: undefined });
+    expect(notificationText(copy)).not.toBe('');
+    expect(notificationPath(copy)).toBeNull();
+  });
+
   it('never names a removed event, whatever the kind (ADR 0056)', () => {
     const removed = { eventSlug: undefined, eventTitle: undefined, eventRemoved: true };
     for (const kind of ['event_cancelled', 'join_request', 'after_event'] as const) {

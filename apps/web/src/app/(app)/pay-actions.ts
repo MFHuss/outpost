@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import type { Schemas } from '@outpost/api-client';
 import { errorKey, serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
-import { stillFull } from '@/lib/paid-state';
+import type { JoinChanged, ShownJoin } from '@/lib/paid-state';
 import { sessionRefused } from '@/lib/session-refused';
 
 export interface CardResult {
@@ -68,38 +68,49 @@ export interface CommitResult {
   done?: boolean;
   /** 3-D Secure to finish in the browser (screen 4.2). */
   action?: { paymentId: string; clientSecret: string };
-  /** A spot opened while the waitlist button was showing: nothing was charged, the view now says so. */
-  reopened?: boolean;
+  /**
+   * What the button showed was no longer true (the API's 409 `join_changed`): nothing was
+   * charged, the page is read again, and the person is asked again.
+   */
+  changed?: JoinChanged;
 }
 
-/** Screen 4.2: commit to a paid event with a saved card, or take a waitlist offer (4.8). */
+/**
+ * Screen 4.2: commit to a paid event with a saved card, or take a waitlist offer (4.8). `shown`
+ * is what the button said (waitlist or not, and the amount): the API refuses the join if that
+ * is no longer true, in the same transaction that would take the spot, so the card is never
+ * charged for something the button did not say.
+ */
 export async function commitPaid(
   ids: { eventId: string; slug: string; invite?: string },
-  paymentMethodId?: string,
-  /** The button said "Join the waitlist": check the event is still full before committing. */
-  expectWaitlist = false,
+  paymentMethodId: string | undefined,
+  shown: ShownJoin,
 ): Promise<CommitResult> {
   const api = await serverApi();
-  if (expectWaitlist) {
-    // If a spot freed up since the page loaded, joining would charge the card, which the button
-    // did not say. Stop and let the page show the normal commit view with the amount.
-    const { data: event } = await api.GET('/v1/events/by-slug/{slug}', {
-      params: { path: { slug: ids.slug }, query: ids.invite ? { invite: ids.invite } : {} },
-    });
-    if (!event) return { error: 'errors.generic' };
-    if (!stillFull(event.spots)) {
-      revalidatePath(`/e/${ids.slug}`);
-      return { reopened: true };
-    }
-  }
   const { data, error, response } = await api.POST('/v1/events/{id}/participation', {
     params: { path: { id: ids.eventId } },
-    body: { invite: ids.invite, paymentMethodId },
+    body: {
+      invite: ids.invite,
+      paymentMethodId,
+      expectWaitlist: shown.waitlist,
+      expectedAmountCents: shown.amountCents,
+    },
   });
   if (sessionRefused(response.status, error)) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
   revalidatePath(`/e/${ids.slug}`);
+  const changed = joinChanged(error);
+  if (changed) return { changed };
   if (!data) return { error: errorKey(error) };
   return { done: true, action: data.action };
+}
+
+function joinChanged(error: unknown): JoinChanged | null {
+  const e = error as Partial<Schemas['JoinChangedDto']> | undefined;
+  return e?.code === 'join_changed' &&
+    typeof e.waitlist === 'boolean' &&
+    typeof e.amountCents === 'number'
+    ? { waitlist: e.waitlist, amountCents: e.amountCents }
+    : null;
 }
 
 /** Screen 4.9: what giving up the spot gives back right now, read again when the sheet opens. */

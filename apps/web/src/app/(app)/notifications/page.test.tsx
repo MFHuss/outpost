@@ -34,6 +34,20 @@ describe('NotificationsPage', () => {
     expect(get).toHaveBeenCalledWith('/v1/notifications', { params: { query: { before: 'c30' } } });
   });
 
+  it('shows a ready data copy as text, not as a link to a page that does not exist yet', async () => {
+    answer(
+      {
+        items: [{ ...row('n2', false), kind: 'data_export_ready', payload: {} }],
+        nextBefore: null,
+      },
+      1,
+    );
+    const page = await html();
+    expect(page).toContain('Your copy of your data is ready');
+    expect(page).not.toContain('href="/notifications"');
+    expect(page).not.toContain('your-data');
+  });
+
   it('offers Mark all read when the unread ones are on an older page', async () => {
     answer({ items: [row('n1', true)], nextBefore: 'c30' }, 2);
     expect(await html()).toContain('Mark all read');
@@ -50,5 +64,25 @@ describe('NotificationsPage', () => {
     const page = await html();
     expect(page).not.toContain('before=');
     expect(page).not.toContain('Mark all read');
+  });
+
+  it('names the event for a venue update and opens its manage page', async () => {
+    answer(
+      {
+        items: [
+          {
+            id: 'v1',
+            kind: 'venue_booking',
+            read: false,
+            createdAt: '2027-01-14T02:00:00.000Z',
+            payload: { eventSlug: 'board-games-k3m9qa', eventTitle: 'Board games and chili' },
+          },
+        ],
+      },
+      1,
+    );
+    const page = await html();
+    expect(page).toContain('About the venue for Board games and chili');
+    expect(page).toContain('href="/e/board-games-k3m9qa/manage"');
   });
 });

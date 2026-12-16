@@ -21,7 +21,7 @@ skip-check:
   - CKV_AWS_35 # CloudTrail logs (SSE-S3, log file validation on).
   - CKV_AWS_26 # SNS alerts carry no user data; CloudWatch and EventBridge cannot publish with the AWS managed SNS key.
   - CKV_AWS_136 # ECR images contain no secrets.
-  - CKV_AWS_145 # Media, tiles and trail buckets use SSE-S3. The state bucket does use a CMK.
+  - CKV_AWS_145 # Media, tiles, trail and data exports buckets use SSE-S3 (exports: ADR 0051). The state bucket does use a CMK.
   - CKV_AWS_149 # Secrets Manager with the AWS managed key.
   - CKV_AWS_158 # CloudWatch log groups with the default encryption.
   - CKV2_AWS_34 # SSM parameters hold non-secret config only.

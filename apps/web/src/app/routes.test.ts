@@ -253,6 +253,113 @@ describe('JSON route handlers', () => {
   });
 });
 
+describe('venue answer form post (ADR 0049)', () => {
+  const TOKEN = 'A'.repeat(40) + 'b_-';
+  const params = (token = TOKEN) => ({ params: Promise.resolve({ token }) });
+  const sent: { url: string; auth: string | null; cookie: string | null; body: string }[] = [];
+  let reply: () => Response;
+
+  beforeEach(() => {
+    sent.length = 0;
+    reply = () => Response.json({ state: 'accepted' });
+    // Records the headers of each API call, to prove no session goes with it.
+    vi.stubGlobal('fetch', async (input: Request | string) => {
+      const req = input instanceof Request ? input : new Request(String(input));
+      sent.push({
+        url: req.url,
+        auth: req.headers.get('authorization'),
+        cookie: req.headers.get('cookie'),
+        body: await req.text(),
+      });
+      return reply();
+    });
+  });
+
+  const submit = async (
+    fields: Record<string, string>,
+    headers: Record<string, string> = {},
+    token = TOKEN,
+  ) => {
+    const route = await import('./venue/answer/[token]/submit/route');
+    const body = new URLSearchParams(fields).toString();
+    return route.POST(
+      post(
+        `/venue/answer/${token}/submit`,
+        {
+          origin: APP,
+          'content-type': 'application/x-www-form-urlencoded',
+          ...headers,
+        },
+        body,
+      ),
+      params(token),
+    );
+  };
+
+  it('answers as the link, never as whoever is signed in, then 303s back to the page', async () => {
+    jar.values.set('outpost_id', 'signed-in');
+    const res = await submit(
+      { op: 'answer', answer: 'yes', note: 'Back room is free' },
+      { cookie: '__Host-outpost_id=abc; __Host-outpost_refresh=def' },
+    );
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(`${APP}/venue/answer/${TOKEN}?done=answered`);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      url: 'https://api.outpost.example/v1/venue-links/answer',
+      auth: null,
+      cookie: null,
+    });
+    expect(JSON.parse(sent[0]!.body)).toEqual({
+      token: TOKEN,
+      answer: 'yes',
+      note: 'Back room is free',
+    });
+  });
+
+  it('refuses another site without calling the API', async () => {
+    const res = await submit({ op: 'answer', answer: 'yes' }, { origin: 'https://evil.example' });
+    expect(res.status).toBe(403);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('sends a wrong-shaped link to the plain not-valid page without calling the API', async () => {
+    const res = await submit({ op: 'answer', answer: 'yes' }, {}, 'short');
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(`${APP}/venue/answer/not-valid`);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('carries only known error codes back', async () => {
+    reply = () => Response.json({ code: 'request_changed' }, { status: 409 });
+    expect((await submit({ op: 'answer', answer: 'no' })).headers.get('location')).toContain(
+      '?e=request_changed',
+    );
+    reply = () => Response.json({ code: 'something_internal' }, { status: 409 });
+    expect((await submit({ op: 'answer', answer: 'no' })).headers.get('location')).toContain(
+      '?e=generic',
+    );
+    reply = () => Response.json({ code: 'throttled' }, { status: 429 });
+    expect((await submit({ op: 'withdraw' })).headers.get('location')).toContain('?e=slow_down');
+    reply = () => Response.json({ code: 'link_not_valid' }, { status: 404 });
+    expect((await submit({ op: 'flag', kind: 'not_us' })).headers.get('location')).toBe(
+      `${APP}/venue/answer/${TOKEN}`,
+    );
+  });
+
+  it('checks the note before sending it', async () => {
+    const res = await submit({ op: 'answer', answer: 'no', note: 'see www.example.com' });
+    expect(res.headers.get('location')).toContain('?e=note_has_link');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('confirms a flag by its kind', async () => {
+    const res = await submit({ op: 'flag', kind: 'stop_emails' });
+    expect(res.headers.get('location')).toContain('?done=stop_emails');
+    expect(JSON.parse(sent[0]!.body)).toEqual({ token: TOKEN, kind: 'stop_emails' });
+  });
+});
+
 describe('calendar download', () => {
   async function download(slug: string) {
     const { GET } = await import('./(app)/e/[slug]/calendar.ics/route');

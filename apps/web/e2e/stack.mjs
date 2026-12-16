@@ -33,6 +33,7 @@ const { JobPoller, JobRunner } = await load('worker/jobs-runtime.js');
 const { OutboxRelay } = await load('worker/outbox-relay.js');
 const { PrismaService } = await load('prisma/prisma.service.js');
 const { PAYMENT_PROVIDER } = await load('payments/provider/types.js');
+const { LocalAuthController } = await load('auth/local-auth.controller.js');
 
 const env = loadEnv();
 const app = await NestFactory.create(AppModule, { rawBody: true, logger: ['error', 'warn'] });
@@ -49,6 +50,7 @@ relay.start();
 worker.get(JobPoller).start(0, 2_000);
 
 const fake = app.get(PAYMENT_PROVIDER);
+const localAuth = app.get(LocalAuthController);
 
 /** Delivers the fake provider's pending events to the webhook endpoint. Returns how many. */
 async function pumpOnce() {
@@ -86,7 +88,13 @@ async function drain() {
 
 const hours = (h) => new Date(Date.now() + h * 3600e3);
 
+// Venue requests (ADR 0049): see stack-venues.mjs.
+const { venueActions } = await import('./stack-venues.mjs');
+const { hashToken } = await load('vendors/vendor-links.js');
+const { emailHash } = await load('identity/email-hash.js');
+
 const actions = {
+  ...venueActions({ prisma, hashToken, emailHash }),
   /** { eventId, startsInHours, goNoGoInHours? } Hours from now; negative is the past. */
   async 'move-event'({ eventId, startsInHours, goNoGoInHours }) {
     await prisma.event.update({
@@ -123,6 +131,14 @@ const actions = {
   async drain() {
     await drain();
     return {};
+  },
+  /**
+   * { email } A local sign-in token, from the same code as POST /local-auth/token. Set-up
+   * calls come here so they don't use up the API's per-IP limit for signed-out requests
+   * (120 a minute), which the browser's own sign-ins through the web server share.
+   */
+  async token({ email }) {
+    return localAuth.token({ email });
   },
 };
 

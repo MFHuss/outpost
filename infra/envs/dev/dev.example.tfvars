@@ -1,7 +1,7 @@
 # Copy to dev.tfvars (ignored by git) and adjust:
 #   terraform plan -var-file=dev.tfvars
-# Every value here is optional; the defaults in variables.tf work for a first
-# apply.
+# app_url is required; the other values have defaults in variables.tf that work
+# for a first apply.
 
 region = "ca-west-1"
 
@@ -11,9 +11,14 @@ image_tag            = "not-built-yet"
 api_desired_count    = 0
 worker_desired_count = 0
 
-cors_origins          = ["http://localhost:3000"]
-cognito_callback_urls = ["http://localhost:3000/auth/callback"]
-cognito_logout_urls   = ["http://localhost:3000/", "outpost://auth/signed-out"]
+# Dev is deployed and sends real email, so app_url is the dev web app's public
+# https origin (its Vercel deployment), never localhost. localhost:3000 stays in
+# the lists so a web app on a laptop can use the dev API.
+app_url      = "https://dev.example.com"
+cors_origins = ["https://dev.example.com", "http://localhost:3000"]
+# The outpost:// entries are the mobile app's (apps/mobile/src/lib/cognito.ts).
+cognito_callback_urls = ["https://dev.example.com/auth/callback", "http://localhost:3000/auth/callback", "outpost://auth/callback"]
+cognito_logout_urls   = ["https://dev.example.com/", "http://localhost:3000/", "outpost://auth/signed-out"]
 
 # Must be unique in the region. Needed for Google and Apple sign-in.
 # cognito_domain_prefix = "outpost-dev-<something-unique>"
@@ -51,10 +56,18 @@ db_auth = "master"
 # Self-hosted map tiles; then run scripts/maps/publish-calgary-tiles.sh.
 enable_map_tiles = false
 
+# Personal data export (ADR 0051). Left unset, the feature is off: no bucket,
+# and the API answers 503. Set it only once the owner has chosen how long a copy
+# is kept (docs/open-questions.md, OQ-5).
+# data_export_retention_hours = <hours>
+
 # alert_email = "alerts@example.com"
 
-# App email through SES (needs a verified identity), and where report alerts go:
-# email_from = "hello@example.com"
+# App email through SES (needs a verified identity). The worker refuses to start
+# without it, so Terraform refuses a worker_desired_count above 0 while this is
+# unset or still the placeholder below. Replace it with the verified sender.
+email_from = "replace-me@example.invalid"
+# Where report alerts go (sent from email_from):
 # ops_email  = "ops@example.com"
 
 # On-call paging for alarms (ADR 0043): store the paging tool's HTTPS

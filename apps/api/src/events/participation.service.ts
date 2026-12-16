@@ -75,8 +75,18 @@ export class ParticipationService {
   /**
    * The person's default, made quiet when the event has a tag in a category
    * they go to quietly (for example faith events; data-model.md, user_settings).
+   *
+   * The settings row is locked (FOR SHARE) until the join commits, so a privacy
+   * save that turns a category on waits for this join and then makes its place
+   * quiet, or this join waits for the save and reads the new setting. The row is
+   * made first if missing, so there is always one to lock. Paid joins and the
+   * waitlist get their visibility from here in the same transaction. Lock order:
+   * the event row (taken first by the caller), then this row; a privacy save
+   * locks this row and then participation rows, never an event row.
    */
   private async visibilityFor(tx: Tx, userId: string, eventId: string) {
+    await tx.userSettings.createMany({ data: [{ userId }], skipDuplicates: true });
+    await tx.$queryRaw`SELECT user_id FROM user_settings WHERE user_id = ${userId}::uuid FOR SHARE`;
     const settings = await tx.userSettings.findUnique({ where: { userId } });
     const quiet = (settings?.quietByTagCategory ?? {}) as Record<string, boolean>;
     const categories = Object.keys(quiet).filter((k) => quiet[k]);

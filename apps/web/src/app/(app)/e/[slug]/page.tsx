@@ -205,6 +205,12 @@ export default async function EventPage({ params, searchParams }: Props) {
                     {event.placePrivate ? (event.placeName ?? event.place.name) : event.place.name}
                   </dd>
                   <dd className="col-start-2 text-sm text-text-muted">{event.place.address}</dd>
+                  {/* Only a booking the API reports as confirmed (ADR 0049); nothing in any other state. */}
+                  {event.venueConfirmed && (
+                    <dd className="col-start-2 text-sm font-semibold text-text">
+                      {t('venueBooking.eventConfirmed')}
+                    </dd>
+                  )}
                   <dd className="col-start-2 mt-1 text-sm">
                     <a
                       href={`https://www.google.com/maps/search/?api=1&query=${
@@ -277,12 +283,9 @@ export default async function EventPage({ params, searchParams }: Props) {
                     </p>
                     <p className="text-sm font-semibold text-text">
                       {event.status === 'confirmed'
-                        ? t(
-                            event.spots.taken >= event.spots.max
-                              ? 'pay.waitlistChargeLater'
-                              : 'pay.chargedNow',
-                            { amount: money(event.price.allInCents, event.price.currency) },
-                          )
+                        ? t(event.spots.open === 0 ? 'pay.waitlistChargeLater' : 'pay.chargedNow', {
+                            amount: money(event.price.allInCents, event.price.currency),
+                          })
                         : t('pay.noChargeUnless')}
                     </p>
                   </div>
@@ -328,7 +331,7 @@ export default async function EventPage({ params, searchParams }: Props) {
                     ? event.viewer.participationStatus
                     : 'none'
                 }
-                full={event.spots.taken >= event.spots.max}
+                full={event.spots.open === 0}
                 calendarHref={`/e/${event.slug}/calendar.ics${inviteQuery}`}
               />
             )

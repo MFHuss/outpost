@@ -1492,6 +1492,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/data-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DataExportController_state"];
+        put?: never;
+        post: operations["DataExportController_request"];
+        delete: operations["DataExportController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/data-export/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DataExportController_download"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/events/{id}/venue-booking/preview": {
         parameters: {
             query?: never;
@@ -1783,9 +1815,12 @@ export interface components {
             url: string | null;
         };
         SpotsDto: {
+            /** @description Spots people hold (committed). */
             taken: number;
             min: number;
             max: number;
+            /** @description Spots this viewer could take now: max minus taken minus offers held for other people. 0 means joining puts them on the waitlist (paid) or the event is full (free). The same rule the join uses. */
+            open: number;
         };
         PriceDto: {
             /** @description What a person pays, fee included, in cents. */
@@ -1824,6 +1859,13 @@ export interface components {
             participationStatus?: "requested" | "going" | "waitlisted" | "declined" | "cancelled" | "attended" | null;
             /** @description The event has ended and the viewer was there: attended a free event, or held a spot on a paid one whose payment was captured (OQ-21). Opens the after-event panel. Always false for hosts, who go by role. */
             wasThere: boolean;
+            /** @description The viewer is the event's own host, not a co-host: the person paid for a paid event, and the only one who sees its money (cancel impact, payouts, payment states). */
+            primaryHost: boolean;
+            /**
+             * @description Paid events: the viewer's own payment state on their spot, for their plans and cards. Null for hosts, free events and people with no spot.
+             * @enum {string|null}
+             */
+            paymentState: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
         };
         EventSummaryDto: {
             /** Format: uuid */
@@ -1972,6 +2014,8 @@ export interface components {
             seriesId?: string | null;
             /** @description The after-event group chat link (ADR 0047). Null unless the viewer is a host, or attended and the event has ended. */
             chatLink: string | null;
+            /** @description Hosts and co-hosts only: who set the chat link (the person who saved the current link; re-saving the same link keeps them). Null for everyone else, when there is no link, or when the setter is not recorded. */
+            chatLinkSetBy: components["schemas"]["PersonDto"] | null;
             /** @enum {string} */
             repeat: "none" | "weekly" | "biweekly";
             /** @description The venue confirmed a booking for this event (ADR 0049). False unless the viewer can see the place. */
@@ -2072,6 +2116,11 @@ export interface components {
             joinedAt: string;
             /** @description Who invited them (social-model.md). */
             invitedBy?: components["schemas"]["PersonDto"] | null;
+            /**
+             * @description Paid events, the event's own host only (viewer.primaryHost): where this person's payment stands. No card details and no decline reason. Null for co-hosts and on free events.
+             * @enum {string|null}
+             */
+            paymentState: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
         };
         VenueBookingDto: {
             /** Format: uuid */
@@ -2114,7 +2163,14 @@ export interface components {
         ManageEventDto: {
             event: components["schemas"]["EventDetailDto"];
             requests: components["schemas"]["JoinRequestDto"][];
+            /** @description After a paid event ends, for its own host, attendees holds only the people who paid (captured). Everyone who held a spot at the end is in exactly one of attendees, unpaid, pending and refunded. */
             attendees: components["schemas"]["AttendeeDto"][];
+            /** @description Didn't pay: after a paid event ends, the people who held a spot and whose payment is known not to have gone through (capture_failed, hold_failed, released, committed). The event's own host only; empty for co-hosts, before the end and on free events. */
+            unpaid: components["schemas"]["AttendeeDto"][];
+            /** @description After a paid event ends, the people whose payment is still open (held, hold_pending) and can still be charged. Never counted as unpaid. Same audience as unpaid. */
+            pending: components["schemas"]["AttendeeDto"][];
+            /** @description After a paid event ends, the people who paid and were then refunded in full or in part, or whose refund is on its way (refunded, partially_refunded, refund_pending). Same audience as unpaid. */
+            refunded: components["schemas"]["AttendeeDto"][];
             /** @description Fields that can no longer change because people have joined. */
             lockedFields: string[];
             /** @description Asking the venue (ADR 0049). Null for private places and drafts. */
@@ -2146,6 +2202,18 @@ export interface components {
              * @description Paid events: the saved card to use. Omitted: the default card.
              */
             paymentMethodId?: string;
+            /** @description Paid events: whether the screen showed "Join the waitlist". If that is no longer true, the join is refused with 409 `join_changed` and nothing is charged. Send it with expectedAmountCents, or neither (older clients): one alone is 400 `join_expectation_incomplete`. */
+            expectWaitlist?: boolean;
+            /** @description Paid events: the amount the screen showed. If joining would now charge another amount, the join is refused with 409 `join_changed` and nothing is charged. Send it with expectWaitlist, or neither: one alone is 400 `join_expectation_incomplete`. */
+            expectedAmountCents?: number;
+        };
+        JoinChangedDto: {
+            /** @enum {string} */
+            code: "join_changed";
+            /** @description Joining now would put the person on the waitlist. */
+            waitlist: boolean;
+            /** @description What joining charges now (the same as joinPriceCents). */
+            amountCents: number;
         };
         SeriesDto: {
             /** Format: uuid */
@@ -2154,6 +2222,8 @@ export interface components {
             repeat: "weekly" | "biweekly";
             paused: boolean;
             upcoming: components["schemas"]["EventSummaryDto"][];
+            /** @description After a series edit only: dates that kept their start time because the new time would start them too soon (in under 15 minutes, or already past). Every other change was applied to them. */
+            startTimeKept?: string[];
         };
         SeriesUpdateDto: {
             title?: string;
@@ -2209,7 +2279,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired" | "venue_booking";
+            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired" | "data_export_ready" | "venue_booking";
             payload: components["schemas"]["NotificationPayloadDto"];
             read: boolean;
             /** Format: date-time */
@@ -2732,6 +2802,50 @@ export interface components {
             status: "pending" | "paid" | "failed" | "reversed";
             /** Format: date-time */
             createdAt: string;
+        };
+        DataExportDto: {
+            /** @enum {string} */
+            status: "queued" | "building" | "ready" | "failed" | "expired";
+            includeAddresses: boolean;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            readyAt: string | null;
+            /** Format: date-time */
+            expiresAt: string | null;
+            jsonBytes: number | null;
+            htmlBytes: number | null;
+            /** @description Numbers for the screen (events, people, notifications), never content. */
+            counts: {
+                [key: string]: number;
+            } | null;
+        };
+        DataExportStateDto: {
+            available: boolean;
+            /**
+             * @description Why the feature is off: no exports bucket, or no retention chosen yet.
+             * @enum {string|null}
+             */
+            unavailableReason: "feature_unavailable" | "export_retention_unset" | null;
+            /** @description 0 when private places are not available; hides the tick box. */
+            privateAddressCount: number;
+            /** Format: date-time */
+            nextAllowedAt: string | null;
+            export: components["schemas"]["DataExportDto"] | null;
+        };
+        RequestExportBody: {
+            /** @description Include the street addresses of private events you host. */
+            includeAddresses?: boolean;
+        };
+        DownloadBody: {
+            /** @enum {string} */
+            format: "json" | "html";
+        };
+        DownloadLinkDto: {
+            /** @description Works for 60 seconds. Never logged or emailed. */
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         VenueBookingAskDto: {
             /** @description One line, no links. */
@@ -3555,6 +3669,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParticipationResultDto"];
+                };
+            };
+            /** @description Paid events: joining no longer matches expectWaitlist / expectedAmountCents. Nothing was charged; show what is true now and ask again. Other 409 codes use the usual error body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinChangedDto"];
                 };
             };
         };
@@ -5236,7 +5359,10 @@ export interface operations {
     };
     PayoutsController_history: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description One event's payouts only (the manage screen). Still the viewer's own payouts: empty for a co-host. */
+                eventId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5269,6 +5395,127 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PayoutAccountDto"];
                 };
+            };
+        };
+    };
+    DataExportController_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportStateDto"];
+                };
+            };
+        };
+    };
+    DataExportController_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestExportBody"];
+            };
+        };
+        responses: {
+            /** @description One was already being made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportStateDto"];
+                };
+            };
+            /** @description A new copy is queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportStateDto"];
+                };
+            };
+            /** @description `export_too_soon` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `feature_unavailable` or `export_retention_unset` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DataExportController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `export_not_ready` while a copy is being made */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DataExportController_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadLinkDto"];
+                };
+            };
+            /** @description `export_not_ready` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `export_expired` */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

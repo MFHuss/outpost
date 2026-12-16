@@ -1168,6 +1168,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Paid events: joining no longer matches expectWaitlist / expectedAmountCents. Nothing was charged; show what is true now and ask again. Other 409 codes use the usual error body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinChangedDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3906,7 +3916,18 @@
     "/v1/me/payouts": {
       "get": {
         "operationId": "PayoutsController_history",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "eventId",
+            "required": false,
+            "in": "query",
+            "description": "One event's payouts only (the manage screen). Still the viewer's own payouts: empty for a co-host.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -3955,6 +3976,141 @@
         ],
         "tags": [
           "payments"
+        ]
+      }
+    },
+    "/v1/me/data-export": {
+      "get": {
+        "operationId": "DataExportController_state",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "operationId": "DataExportController_request",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestExportBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One was already being made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A new copy is queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportStateDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`export_too_soon`"
+          },
+          "503": {
+            "description": "`feature_unavailable` or `export_retention_unset`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      },
+      "delete": {
+        "operationId": "DataExportController_remove",
+        "parameters": [],
+        "responses": {
+          "409": {
+            "description": "`export_not_ready` while a copy is being made"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/data-export/download": {
+      "post": {
+        "operationId": "DataExportController_download",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadLinkDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`export_not_ready`"
+          },
+          "410": {
+            "description": "`export_expired`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
         ]
       }
     },
@@ -4842,19 +4998,25 @@
         "type": "object",
         "properties": {
           "taken": {
-            "type": "number"
+            "type": "number",
+            "description": "Spots people hold (committed)."
           },
           "min": {
             "type": "number"
           },
           "max": {
             "type": "number"
+          },
+          "open": {
+            "type": "number",
+            "description": "Spots this viewer could take now: max minus taken minus offers held for other people. 0 means joining puts them on the waitlist (paid) or the event is full (free). The same rule the join uses."
           }
         },
         "required": [
           "taken",
           "min",
-          "max"
+          "max",
+          "open"
         ]
       },
       "PriceDto": {
@@ -4975,11 +5137,34 @@
           "wasThere": {
             "type": "boolean",
             "description": "The event has ended and the viewer was there: attended a free event, or held a spot on a paid one whose payment was captured (OQ-21). Opens the after-event panel. Always false for hosts, who go by role."
+          },
+          "primaryHost": {
+            "type": "boolean",
+            "description": "The viewer is the event's own host, not a co-host: the person paid for a paid event, and the only one who sees its money (cancel impact, payouts, payment states)."
+          },
+          "paymentState": {
+            "type": "string",
+            "enum": [
+              "committed",
+              "hold_pending",
+              "held",
+              "hold_failed",
+              "captured",
+              "released",
+              "refund_pending",
+              "refunded",
+              "partially_refunded",
+              "capture_failed"
+            ],
+            "nullable": true,
+            "description": "Paid events: the viewer's own payment state on their spot, for their plans and cards. Null for hosts, free events and people with no spot."
           }
         },
         "required": [
           "role",
-          "wasThere"
+          "wasThere",
+          "primaryHost",
+          "paymentState"
         ]
       },
       "EventSummaryDto": {
@@ -5410,6 +5595,16 @@
             "nullable": true,
             "description": "The after-event group chat link (ADR 0047). Null unless the viewer is a host, or attended and the event has ended."
           },
+          "chatLinkSetBy": {
+            "nullable": true,
+            "description": "Hosts and co-hosts only: who set the chat link (the person who saved the current link; re-saving the same link keeps them). Null for everyone else, when there is no link, or when the setter is not recorded.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonDto"
+              }
+            ]
+          },
           "repeat": {
             "type": "string",
             "enum": [
@@ -5460,6 +5655,7 @@
           "joinNeedsInvite",
           "attendanceVisibility",
           "chatLink",
+          "chatLinkSetBy",
           "repeat",
           "venueConfirmed"
         ]
@@ -5744,12 +5940,30 @@
                 "$ref": "#/components/schemas/PersonDto"
               }
             ]
+          },
+          "paymentState": {
+            "type": "string",
+            "enum": [
+              "committed",
+              "hold_pending",
+              "held",
+              "hold_failed",
+              "captured",
+              "released",
+              "refund_pending",
+              "refunded",
+              "partially_refunded",
+              "capture_failed"
+            ],
+            "nullable": true,
+            "description": "Paid events, the event's own host only (viewer.primaryHost): where this person's payment stands. No card details and no decline reason. Null for co-hosts and on free events."
           }
         },
         "required": [
           "participationId",
           "person",
-          "joinedAt"
+          "joinedAt",
+          "paymentState"
         ]
       },
       "VenueBookingDto": {
@@ -5895,6 +6109,28 @@
             }
           },
           "attendees": {
+            "description": "After a paid event ends, for its own host, attendees holds only the people who paid (captured). Everyone who held a spot at the end is in exactly one of attendees, unpaid, pending and refunded.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttendeeDto"
+            }
+          },
+          "unpaid": {
+            "description": "Didn't pay: after a paid event ends, the people who held a spot and whose payment is known not to have gone through (capture_failed, hold_failed, released, committed). The event's own host only; empty for co-hosts, before the end and on free events.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttendeeDto"
+            }
+          },
+          "pending": {
+            "description": "After a paid event ends, the people whose payment is still open (held, hold_pending) and can still be charged. Never counted as unpaid. Same audience as unpaid.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttendeeDto"
+            }
+          },
+          "refunded": {
+            "description": "After a paid event ends, the people who paid and were then refunded in full or in part, or whose refund is on its way (refunded, partially_refunded, refund_pending). Same audience as unpaid.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AttendeeDto"
@@ -5922,6 +6158,9 @@
           "event",
           "requests",
           "attendees",
+          "unpaid",
+          "pending",
+          "refunded",
           "lockedFields"
         ]
       },
@@ -6000,8 +6239,41 @@
             "type": "string",
             "format": "uuid",
             "description": "Paid events: the saved card to use. Omitted: the default card."
+          },
+          "expectWaitlist": {
+            "type": "boolean",
+            "description": "Paid events: whether the screen showed \"Join the waitlist\". If that is no longer true, the join is refused with 409 `join_changed` and nothing is charged. Send it with expectedAmountCents, or neither (older clients): one alone is 400 `join_expectation_incomplete`."
+          },
+          "expectedAmountCents": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Paid events: the amount the screen showed. If joining would now charge another amount, the join is refused with 409 `join_changed` and nothing is charged. Send it with expectWaitlist, or neither: one alone is 400 `join_expectation_incomplete`."
           }
         }
+      },
+      "JoinChangedDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "join_changed"
+            ]
+          },
+          "waitlist": {
+            "type": "boolean",
+            "description": "Joining now would put the person on the waitlist."
+          },
+          "amountCents": {
+            "type": "number",
+            "description": "What joining charges now (the same as joinPriceCents)."
+          }
+        },
+        "required": [
+          "code",
+          "waitlist",
+          "amountCents"
+        ]
       },
       "SeriesDto": {
         "type": "object",
@@ -6024,6 +6296,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EventSummaryDto"
+            }
+          },
+          "startTimeKept": {
+            "description": "After a series edit only: dates that kept their start time because the new time would start them too soon (in under 15 minutes, or already past). Every other change was applied to them.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         },
@@ -6198,6 +6478,7 @@
               "payment_refunded",
               "waitlist_offer",
               "waitlist_offer_expired",
+              "data_export_ready",
               "venue_booking"
             ]
           },
@@ -8065,6 +8346,147 @@
           "currency",
           "status",
           "createdAt"
+        ]
+      },
+      "DataExportDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "building",
+              "ready",
+              "failed",
+              "expired"
+            ]
+          },
+          "includeAddresses": {
+            "type": "boolean"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readyAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "jsonBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "htmlBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "nullable": true,
+            "description": "Numbers for the screen (events, people, notifications), never content."
+          }
+        },
+        "required": [
+          "status",
+          "includeAddresses",
+          "requestedAt",
+          "readyAt",
+          "expiresAt",
+          "jsonBytes",
+          "htmlBytes",
+          "counts"
+        ]
+      },
+      "DataExportStateDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "unavailableReason": {
+            "type": "string",
+            "enum": [
+              "feature_unavailable",
+              "export_retention_unset"
+            ],
+            "nullable": true,
+            "description": "Why the feature is off: no exports bucket, or no retention chosen yet."
+          },
+          "privateAddressCount": {
+            "type": "number",
+            "description": "0 when private places are not available; hides the tick box."
+          },
+          "nextAllowedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "export": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DataExportDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "unavailableReason",
+          "privateAddressCount",
+          "nextAllowedAt",
+          "export"
+        ]
+      },
+      "RequestExportBody": {
+        "type": "object",
+        "properties": {
+          "includeAddresses": {
+            "type": "boolean",
+            "description": "Include the street addresses of private events you host."
+          }
+        }
+      },
+      "DownloadBody": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "json",
+              "html"
+            ]
+          }
+        },
+        "required": [
+          "format"
+        ]
+      },
+      "DownloadLinkDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Works for 60 seconds. Never logged or emailed."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
         ]
       },
       "VenueBookingAskDto": {

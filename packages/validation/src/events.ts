@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { singleLine } from './text.js';
+import { singleLine, text } from './text.js';
 import { chatLinkField, chatLinkValue } from './chat-links.js';
 
 export const EVENT_TITLE_MAX = 80;
@@ -27,13 +27,11 @@ export const PRIVATE_AREA_MAX = 80;
  * about 1 km and shows only that publicly. `address` is stored encrypted.
  */
 export const privatePlaceSchema = z.object({
-  address: z
-    .string()
+  address: text()
     .trim()
     .min(5, 'errors.event.privateAddress')
     .max(PRIVATE_ADDRESS_MAX, 'errors.event.privateAddress'),
-  areaName: z
-    .string()
+  areaName: text()
     .trim()
     .min(2, 'errors.event.privateArea')
     .max(PRIVATE_AREA_MAX, 'errors.event.privateArea'),
@@ -49,7 +47,7 @@ const eventFields = {
     .trim()
     .min(3, 'errors.event.titleShort')
     .max(EVENT_TITLE_MAX, 'errors.event.titleLong'),
-  description: z.string().trim().max(EVENT_DESCRIPTION_MAX, 'errors.event.descriptionLong'),
+  description: text().trim().max(EVENT_DESCRIPTION_MAX, 'errors.event.descriptionLong'),
   venueId: z.uuid('errors.event.venueRequired'),
   /** ISO 8601 with an offset, e.g. 2026-10-08T18:30:00-06:00. */
   startsAt: z.iso.datetime({ offset: true, message: 'errors.event.startsAt' }),
@@ -66,7 +64,11 @@ const eventFields = {
     .max(EVENT_SPOTS_MAX, 'errors.event.spotsMax'),
   visibility: z.enum(['open', 'approval', 'invite_link']),
   locationReveal: z.enum(['public', 'after_approval']),
-  tagIds: z.array(z.uuid()).max(EVENT_TAGS_MAX, 'errors.event.tooManyTags'),
+  // A repeated id is dropped, not stored twice (C022).
+  tagIds: z
+    .array(z.uuid())
+    .overwrite((ids) => [...new Set(ids)])
+    .max(EVENT_TAGS_MAX, 'errors.event.tooManyTags'),
   repeat: repeatSchema,
   /** Post it under a community the host runs (M4). */
   communityId: z.uuid().nullable().optional(),
@@ -145,16 +147,24 @@ export const eventChatLinkSchema = z.object({ chatLink: chatLinkValue('errors.ev
 export type EventChatLinkInput = z.infer<typeof eventChatLinkSchema>;
 
 export const cancelEventSchema = z.object({
-  reason: z.string().trim().max(500).optional(),
+  reason: text().trim().max(500).optional(),
 });
 
 /** Screen 4.4. */
 export const joinEventSchema = z.object({
-  note: z.string().trim().max(280, 'errors.join.noteLong').optional(),
+  note: text().trim().max(280, 'errors.join.noteLong').optional(),
   /** Needed for invite-link events. */
   invite: z.string().max(64).optional(),
   /** Paid events: the saved card to use (screen 4.2). Omitted: the default card. */
   paymentMethodId: z.uuid().optional(),
+  /**
+   * Paid events: what the screen showed when the person pressed the button.
+   * `expectWaitlist` is the "Join the waitlist" button; `expectedAmountCents` is
+   * the amount shown on it. When either is no longer true the join is refused
+   * (`join_changed`) and nothing is charged. Omitted: no check (older clients).
+   */
+  expectWaitlist: z.boolean().optional(),
+  expectedAmountCents: z.number().int().min(0).max(10_000_000).optional(),
 });
 export type JoinEventInput = z.infer<typeof joinEventSchema>;
 
@@ -162,8 +172,8 @@ export type JoinEventInput = z.infer<typeof joinEventSchema>;
 export const exploreQuerySchema = z.object({
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
-  tag: z.string().max(60).optional(),
-  q: z.string().trim().max(100).optional(),
+  tag: text().max(60).optional(),
+  q: text().trim().max(100).optional(),
   lat: z.coerce.number().min(-90).max(90).optional(),
   lng: z.coerce.number().min(-180).max(180).optional(),
   radiusKm: z.coerce.number().min(1).max(100).default(15),

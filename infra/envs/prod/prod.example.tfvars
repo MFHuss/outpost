@@ -8,9 +8,10 @@ api_desired_count    = 0
 worker_desired_count = 0
 
 # Required here (no localhost defaults outside dev).
-app_url               = "https://example.com"
-cors_origins          = ["https://example.com"]
-cognito_callback_urls = ["https://example.com/auth/callback"]
+app_url      = "https://example.com"
+cors_origins = ["https://example.com"]
+# The outpost:// entries are the mobile app's (apps/mobile/src/lib/cognito.ts).
+cognito_callback_urls = ["https://example.com/auth/callback", "outpost://auth/callback"]
 cognito_logout_urls   = ["https://example.com/", "outpost://auth/signed-out"]
 
 # cognito_domain_prefix = "outpost-prod-<something-unique>"
@@ -35,10 +36,18 @@ db_auth = "master"
 # Self-hosted map tiles; then run scripts/maps/publish-calgary-tiles.sh.
 enable_map_tiles = false
 
+# Personal data export (ADR 0051). Left unset, the feature is off: no bucket,
+# and the API answers 503. Set it only once the owner has chosen how long a copy
+# is kept (docs/open-questions.md, OQ-5).
+# data_export_retention_hours = <hours>
+
 # alert_email = "alerts@example.com"
 
-# App email through SES (needs a verified identity), and where report alerts go:
-# email_from = "hello@example.com"
+# App email through SES (needs a verified identity). The worker refuses to start
+# without it, so Terraform refuses a worker_desired_count above 0 while this is
+# unset or still the placeholder below. Replace it with the verified sender.
+email_from = "replace-me@example.invalid"
+# Where report alerts go (sent from email_from):
 # ops_email  = "ops@example.com"
 
 # On-call paging for alarms (ADR 0043): store the paging tool's HTTPS

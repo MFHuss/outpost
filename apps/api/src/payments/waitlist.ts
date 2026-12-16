@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { holdsOffer, OFFER_HELD_WHERE } from '../events/event-view.js';
 import type { Participation } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { PaymentEngine } from './engine.js';
@@ -28,13 +29,12 @@ export class Waitlist {
     engine.onSpotOpened((tx, eventId) => this.spotOpened(tx, eventId));
   }
 
-  /** Offers still open, which hold a spot each. */
+  /** Offers not yet ended, which hold a spot each (OFFER_HELD_WHERE, as the event card counts). */
   openOffers(tx: Tx, eventId: string, exceptParticipationId?: string) {
     return tx.participation.count({
       where: {
         eventId,
-        status: 'waitlisted',
-        offerExpiresAt: { gt: new Date() },
+        ...OFFER_HELD_WHERE,
         ...(exceptParticipationId && { id: { not: exceptParticipationId } }),
       },
     });
@@ -42,12 +42,13 @@ export class Waitlist {
 
   /**
    * True when this participation was offered a spot and the offer has not been
-   * ended. One that ran out a moment ago still counts until something under the
-   * event's lock ends it (`endRunOutOffers`, or its expiry job): nobody else was
-   * given that spot in between, so taking it is taking the spot from the waitlist.
+   * ended (`holdsOffer`, the rule the event card counts too). One that ran out a
+   * moment ago still counts until something under the event's lock ends it
+   * (`endRunOutOffers`, or its expiry job): nobody else was given that spot in
+   * between, so taking it is taking the spot from the waitlist.
    */
   hasOffer(p: Pick<Participation, 'status' | 'offerExpiresAt'> | null) {
-    return !!p && p.status === 'waitlisted' && !!p.offerExpiresAt;
+    return holdsOffer(p);
   }
 
   /**

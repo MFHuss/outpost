@@ -257,6 +257,51 @@ describe('M4 social and safety (e2e)', () => {
     expect(detail.body.attendanceVisibility).toBe('quiet');
   });
 
+  it('turning a quiet category on makes events already joined quiet at once, and only then', async () => {
+    const amina = await person('Amina');
+    const host = await person('Host');
+    const faith = await event(host.auth, { tagIds: [tagIds.muslim] });
+    const other = await event(host.auth);
+    for (const e of [faith, other]) {
+      await request(server())
+        .post(`/v1/events/${e.id}/participation`)
+        .set(amina.auth)
+        .send({})
+        .expect(200);
+    }
+    const shown = async (e: { slug: string }) =>
+      (await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(amina.auth)).body
+        .attendanceVisibility;
+    expect(await shown(faith)).not.toBe('quiet');
+    await request(server())
+      .patch('/v1/me/privacy')
+      .set(amina.auth)
+      .send({ quietByTagCategory: { faith: true } })
+      .expect(200);
+    expect(await shown(faith)).toBe('quiet');
+    expect(await shown(other)).not.toBe('quiet');
+
+    // A choice to be seen made after that survives the host's next save.
+    await request(server())
+      .patch(`/v1/events/${faith.id}/participation`)
+      .set(amina.auth)
+      .send({ attendanceVisibility: 'friends' })
+      .expect(200);
+    await request(server())
+      .patch(`/v1/events/${faith.id}`)
+      .set(host.auth)
+      .send({ description: 'Doors at 6.', tagIds: [tagIds.muslim] })
+      .expect(200);
+    expect(await shown(faith)).toBe('friends');
+    // Turning it off changes nothing already set.
+    await request(server())
+      .patch('/v1/me/privacy')
+      .set(amina.auth)
+      .send({ quietByTagCategory: { faith: false } })
+      .expect(200);
+    expect(await shown(faith)).toBe('friends');
+  });
+
   it('turning on a second quiet category keeps the first one on', async () => {
     // Both apps send only the switch that changed.
     const amina = await person('Amina');
@@ -290,6 +335,34 @@ describe('M4 social and safety (e2e)', () => {
         defaultAttendanceVisibility: 'public',
         quietByTagCategory: { faith: false, identity: true },
       });
+  });
+
+  it('a join made while a quiet category is being turned on waits for it and goes quiet', async () => {
+    const amina = await person('Amina');
+    const host = await person('Host');
+    const e = await event(host.auth, { tagIds: [tagIds.muslim] });
+    await request(server()).get('/v1/me/privacy').set(amina.auth).expect(200);
+    let join: Promise<unknown> = Promise.resolve();
+    // The privacy save, held open after it has made her places quiet (none yet):
+    // a join that read the old setting and committed now would stay seen.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`
+          UPDATE user_settings SET quiet_by_tag_category = '{"faith": true}'::jsonb
+          WHERE user_id = ${amina.id}::uuid`;
+        join = request(server())
+          .post(`/v1/events/${e.id}/participation`)
+          .set(amina.auth)
+          .send({})
+          .expect(200)
+          .then((r) => r);
+        await new Promise((r) => setTimeout(r, 1000));
+      },
+      { timeout: 10_000 },
+    );
+    await join;
+    const detail = await request(server()).get(`/v1/events/by-slug/${e.slug}`).set(amina.auth);
+    expect(detail.body.attendanceVisibility).toBe('quiet');
   });
 
   it('the first reads of the settings row, made together, all succeed', async () => {
