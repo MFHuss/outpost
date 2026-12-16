@@ -71,6 +71,14 @@ Message `payout_final_blocked`. The final payout waited `FINAL_WAITS` (24) times
 2. Check the sweeper is running and not failing (`transfer-sweep-failed` below).
 3. If the early row stays `sending` or `reversing`, look it up in the Stripe Dashboard (UNVERIFIED) by its transfer group `event_<eventId>`.
 
+## `transfer-found-late`
+
+Message `payout_transfer_found_late`. A transfer whose outcome was unknown was dropped because the provider had no record of it, and the second lookup a day later found it (`Payouts.recheckUnseen` in `payouts.ts`, ADR 0048). It is now recorded, and taken back if the event was cancelled. The line has `transferId`, `eventId` and `providerTransferId`.
+
+1. Check the event's transfers: `select part, status, amount_cents, reversed_cents from transfers where event_id = '<eventId>'`. A final payout sent in the meantime may have paid the same money again.
+2. Check the host's balance for the event in the ledger (sum `amount_cents` for account `host_payable:<eventId>` in `ledger_entries`; credits are negative): a positive sum means the host was paid more than they are owed, a debt their next final payout nets.
+3. Note how late the provider's list was: if this happens more than rarely, the one-day recheck is too short.
+
 ## `transfer-sweep-failed`
 
 Message `payout_transfer_sweep_failed`. The transfer sweeper (`transfer-sweeper.ts`, [ADR 0048](../adr/0048-transfer-outcome-unknown-and-sweeper.md)) could not settle a transfer whose outcome was unknown. It tries again on its next run. The line has `err` and `transferId`.

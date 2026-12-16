@@ -259,6 +259,10 @@ locals {
       message     = "payout_final_blocked"
       description = "A final payout gave up waiting for the early transfer to settle."
     }
+    transfer-found-late = {
+      message     = "payout_transfer_found_late"
+      description = "A payout transfer recorded as never sent was found at the provider a day later and has now been recorded."
+    }
     transfer-sweep-failed = {
       message     = "payout_transfer_sweep_failed"
       description = "The transfer sweeper failed to settle a payout whose outcome was unknown."
