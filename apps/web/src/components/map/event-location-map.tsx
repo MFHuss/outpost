@@ -8,7 +8,8 @@ import { loadMaplibre, pushPinLayers } from './maplibre';
  * A small, still map with one push pin where a public event is. Only for public
  * places (ADR 0023: a private place's coordinates never reach the page) and only
  * when a map style is configured. The text address and "Open in maps" link beside
- * it carry the same information, so the map is hidden from assistive tech.
+ * it carry the same information, so the map picture is hidden from assistive tech
+ * (its attribution is not).
  */
 export function EventLocationMap({
   styleUrl,
@@ -37,6 +38,9 @@ export function EventLocationMap({
         attributionControl: { compact: true },
       });
       cleanup = () => map.remove();
+      // Hide only the picture. The attribution control stays reachable and
+      // readable: it is focusable, so hiding it would leave a silent tab stop.
+      map.getCanvasContainer().setAttribute('aria-hidden', 'true');
       map.on('load', () => {
         map.addSource('place', {
           type: 'geojson',
@@ -53,10 +57,6 @@ export function EventLocationMap({
   }, [styleUrl, lat, lng]);
 
   return (
-    <div
-      ref={container}
-      aria-hidden
-      className="h-44 w-full overflow-hidden rounded-sm bg-surface-muted"
-    />
+    <div ref={container} className="h-44 w-full overflow-hidden rounded-sm bg-surface-muted" />
   );
 }

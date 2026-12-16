@@ -1,12 +1,13 @@
 'use client';
 
-import { useActionState, useState } from 'react';
-import { Form, Label, Radio, RadioGroup, TextArea, TextField } from 'react-aria-components';
+import { useActionState, useId, useState } from 'react';
+import { FieldError, Label, Radio, RadioGroup, TextArea, TextField } from 'react-aria-components';
 import { Flag } from '@phosphor-icons/react';
-import { t, tDynamic, type MessageKey } from '@outpost/i18n';
+import { t, type MessageKey } from '@outpost/i18n';
 import { sendReport, type Result } from '@/app/(app)/social-actions';
+import { ActionForm, ActionFormError } from './action-form';
 import { Button } from './button';
-import { FormError } from './fields';
+import { useSwapFocus } from './swap-focus';
 
 const REASONS = ['safety', 'hate', 'harassment', 'fraud', 'spam', 'tag_misuse', 'other'] as const;
 
@@ -25,6 +26,8 @@ export function ReportButton({
     sendReport.bind(null, { targetType, targetId }),
     {} as Result,
   );
+  const { trigger, panel } = useSwapFocus<HTMLParagraphElement>(open);
+  const titleId = useId();
 
   if (state.done) {
     return (
@@ -39,6 +42,7 @@ export function ReportButton({
   if (!open) {
     return (
       <Button
+        ref={trigger}
         tone="quiet"
         className="self-start px-0 text-text-muted"
         onPress={() => setOpen(true)}
@@ -49,10 +53,16 @@ export function ReportButton({
     );
   }
   return (
-    <Form action={action} className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card">
-      <p className="text-lg font-bold text-text">{t('report.title')}</p>
+    <ActionForm
+      action={action}
+      state={state}
+      aria-labelledby={titleId}
+      className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card"
+    >
+      <p ref={panel} id={titleId} tabIndex={-1} className="text-lg font-bold text-text">
+        {t('report.title')}
+      </p>
       <p className="text-sm text-text-muted">{t('report.body')}</p>
-      <FormError message={state.error && tDynamic(state.error)} />
       <RadioGroup name="reason" isRequired className="flex flex-col gap-2">
         <Label className="text-sm font-semibold text-text">{t('report.reasonLabel')}</Label>
         {REASONS.map((r) => (
@@ -68,6 +78,10 @@ export function ReportButton({
             {t(`report.${r}` as MessageKey)}
           </Radio>
         ))}
+        {/* React Aria stops the browser's bubble, so the reason has to be said here. */}
+        <FieldError className="text-sm font-medium text-danger">
+          {t('report.reasonRequired')}
+        </FieldError>
       </RadioGroup>
       <TextField name="details" maxLength={1000} className="flex flex-col gap-1.5">
         <Label className="text-sm font-semibold text-text">{t('report.detailsLabel')}</Label>
@@ -76,6 +90,7 @@ export function ReportButton({
           className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
         />
       </TextField>
+      <ActionFormError state={state} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" isDisabled={pending}>
           {t('report.send')}
@@ -84,6 +99,6 @@ export function ReportButton({
           {t('report.cancel')}
         </Button>
       </div>
-    </Form>
+    </ActionForm>
   );
 }

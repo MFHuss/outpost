@@ -39,6 +39,7 @@ import {
   canSeeChatLink,
   chatLinkSetter,
   canSeeLocation,
+  countsAsThereWhere,
   hasOpenInvite,
   hasPaymentHistory,
   isManager,
@@ -579,7 +580,7 @@ export class EventsService {
           where: { eventId_userId: { eventId: id, userId: user.id } },
         })
       : null;
-    const viewer = viewerFor(event, user?.id, own?.status);
+    const viewer = viewerFor(event, user?.id, own);
     const manager = viewer.role === 'host';
 
     // One rule with the notifier (mayViewEvent). Payment history alone opens the
@@ -598,7 +599,7 @@ export class EventsService {
 
     const [summary, going, pendingRequests] = await Promise.all([
       this.views.summary(event, user),
-      this.views.going(id, user),
+      this.views.going(event, user),
       manager
         ? this.prisma.participation.count({ where: { eventId: id, status: 'requested' } })
         : 0,
@@ -733,11 +734,13 @@ export class EventsService {
 
   /** Screens 5.8 and 5.9. */
   async manage(user: User, id: string): Promise<ManageEventDto> {
-    await this.managedEvent(this.prisma, id, user);
+    const row = await this.managedEvent(this.prisma, id, user);
     const [event, participations] = await Promise.all([
       this.detailById(id, user),
       this.prisma.participation.findMany({
-        where: { eventId: id, status: { in: ['requested', 'going'] } },
+        // Attendees by the list rule (countsAsThere): after the event that is the
+        // people who went, `attended` included; on a paid event, those who paid.
+        where: { eventId: id, OR: [{ status: 'requested' }, countsAsThereWhere(row)] },
         include: { user: { select: personSelect } },
         orderBy: { createdAt: 'asc' },
       }),
@@ -765,7 +768,7 @@ export class EventsService {
           requestedAt: (p.requestedAt ?? p.createdAt).toISOString(),
         })),
       attendees: participations
-        .filter((p) => p.status === 'going')
+        .filter((p) => p.status !== 'requested')
         .map((p) => ({
           participationId: p.id,
           person: person(p),

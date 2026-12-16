@@ -188,6 +188,33 @@ describe('refresh answers and session marks', () => {
     await saveSession({ idToken: jwt(3600), refreshToken: 'x', localEmail: null });
     expect(sessionStillCurrent(mark)).toBe(false);
   });
+
+  it('does not sign the old account back in when a refresh outlasts the sign-out', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'old', localEmail: null });
+    let answer: (v: { idToken: string; refreshToken: string }) => void = () => {};
+    refreshAsync.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const pending = getValidToken();
+    await clearSession();
+    answer({ idToken: jwt(3600), refreshToken: 'old2' });
+    await expect(pending).resolves.toBeUndefined();
+    expect(currentSession()).toBeNull();
+    expect(store.has('outpost.idToken')).toBe(false);
+    expect(store.has('outpost.refreshToken')).toBe(false);
+  });
+
+  it('does not touch the next person who signed in while the old refresh was running', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'old', localEmail: null });
+    let fail: (e: unknown) => void = () => {};
+    refreshAsync.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    const pending = getValidToken();
+    await clearSession();
+    const next = jwt(3600);
+    await saveSession({ idToken: next, refreshToken: 'new', localEmail: null });
+    fail(new TokenError('invalid_grant'));
+    await expect(pending).resolves.toBeUndefined();
+    expect(currentSession()?.refreshToken).toBe('new');
+    expect(store.get('outpost.idToken')).toBe(next);
+  });
 });
 
 describe('logout owed to the managed login', () => {

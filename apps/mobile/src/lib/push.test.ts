@@ -44,7 +44,8 @@ vi.mock('./api', () => ({
   }),
 }));
 
-const { registerIfPermitted, unregisterThisDevice } = await import('./push');
+const { isRegistered, registerIfPermitted, stopDeviceSide, unregisterThisDevice } =
+  await import('./push');
 
 describe('sign-out and push registration', () => {
   beforeEach(() => {
@@ -75,6 +76,13 @@ describe('sign-out and push registration', () => {
     release?.();
     await registering;
     expect(calls).toEqual(['POST']);
+  });
+
+  it('forgets the stored token when the session ends, so the next session registers again', async () => {
+    store.set('outpost.pushToken', 'tok-from-the-last-person');
+    expect(await isRegistered()).toBe(true);
+    await stopDeviceSide();
+    expect(await isRegistered()).toBe(false);
   });
 
   it('does not hold the sign-out up when a registration never finishes (offline)', async () => {

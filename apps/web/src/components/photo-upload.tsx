@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Camera, Trash } from '@phosphor-icons/react';
 import { t } from '@outpost/i18n';
 import { Button } from './button';
@@ -59,6 +59,7 @@ export function PhotoUpload({
   // The photo this component last uploaded and still shows. A check that comes
   // back after the person removed or replaced it must not put it back.
   const current = useRef<string | null>(null);
+  const labelId = useId();
   useEffect(
     () => () => {
       current.current = null;
@@ -124,8 +125,10 @@ export function PhotoUpload({
     shape === 'round' ? 'size-24 rounded-pill' : 'aspect-[16/9] w-full max-w-md rounded-lg';
 
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-sm font-semibold text-text">{label}</span>
+    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-2">
+      <span id={labelId} className="text-sm font-semibold text-text">
+        {label}
+      </span>
       <div className="flex flex-wrap items-center gap-4">
         <div
           className={`${frame} flex items-center justify-center overflow-hidden bg-surface-muted`}
@@ -142,8 +145,8 @@ export function PhotoUpload({
             ref={input}
             type="file"
             accept="image/jpeg,image/png,image/webp"
-            className="sr-only"
-            tabIndex={-1}
+            // Opened only by the button below; hidden from everyone, not just the eye.
+            hidden
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void upload(f);
@@ -167,8 +170,16 @@ export function PhotoUpload({
           )}
         </div>
       </div>
+      {/* The live region stays in the accessibility tree (sr-only, never display:none),
+          so the checking message is announced when it appears; the visible copy is
+          hidden from screen readers so it isn't read twice. */}
+      <p role="status" className="sr-only">
+        {value?.status === 'pending' ? t('photo.checking') : ''}
+      </p>
       {value?.status === 'pending' && (
-        <p className="text-sm text-text-muted">{t('photo.checking')}</p>
+        <p aria-hidden className="text-sm text-text-muted">
+          {t('photo.checking')}
+        </p>
       )}
       {help && !error && value?.status !== 'pending' && (
         <p className="text-sm text-text-muted">{help}</p>

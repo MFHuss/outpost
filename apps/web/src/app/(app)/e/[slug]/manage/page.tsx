@@ -8,6 +8,7 @@ import { ShareButtons } from '@/components/share-buttons';
 import { SpotsBar } from '@/components/spots-bar';
 import { serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
+import { isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
 import { getEvent } from '../data';
 import {
@@ -57,6 +58,8 @@ export default async function ManagePage({
   if (!data) notFound();
   const { event, requests, attendees } = data;
   const live = ['open', 'confirmed'].includes(event.status);
+  // Once it's over the list is who went: on a paid event, the people who paid (OQ-21).
+  const ended = isOverStatus(event.status) || (live && new Date(event.endsAt) <= new Date());
   const isDraft = event.status === 'draft';
   const base = env().APP_URL;
   const publicUrl = new URL(`/e/${slug}`, base).toString();
@@ -158,10 +161,10 @@ export default async function ManagePage({
 
       <section className="flex flex-col gap-3">
         <SectionHeading>
-          {t('manage.going')} ({attendees.length})
+          {t(ended ? 'manage.went' : 'manage.going')} ({attendees.length})
         </SectionHeading>
         {attendees.length === 0 ? (
-          <p className="text-text-muted">{t('manage.noOneYet')}</p>
+          <p className="text-text-muted">{t(ended ? 'manage.nobodyWent' : 'manage.noOneYet')}</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {attendees.map((a) => (

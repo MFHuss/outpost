@@ -4,7 +4,7 @@ import type { Participation, Payment } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import { captureMode, PaymentEngine } from './engine.js';
+import { captureMode, isOver, PaymentEngine } from './engine.js';
 import {
   JOB_EARLY_MS,
   PaymentJobs,
@@ -352,9 +352,11 @@ export class PaymentsWorker {
 
   /**
    * `pay_after_event`: the event is over, and nobody's payment may stay open
-   * because of it. Most are settled by now; this catches someone who was there
-   * (`attended`) while their payment had no answer, waited for a step, had
-   * failed, or was held with its capture lost. A held one is captured; the
+   * because of it. Most are settled by now; this catches someone who was in when
+   * it ended while their payment had no answer, waited for a step, had failed,
+   * or was held with its capture lost. They are still `going`: the completion
+   * job marks only captured people `attended` (OQ-21), though `attended` is
+   * read too, for rows completed before that rule. A held one is captured; the
    * others are asked about or closed (`PaymentEngine.settleAttended`), and the
    * host is told of any that did not pay. Running it again changes nothing.
    */
@@ -369,7 +371,7 @@ export class PaymentsWorker {
         const people = await tx.participation.findMany({
           where: {
             eventId,
-            status: 'attended',
+            status: { in: ['going', 'attended'] },
             paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
             ...(after && { id: { gt: after } }),
           },
@@ -403,6 +405,8 @@ export class PaymentsWorker {
       await this.lockEvent(tx, part.eventId);
       const fresh = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
       if (fresh.paymentState !== 'hold_failed' || fresh.status !== 'going') return;
+      // Over: someone still `going` was in when it ended; `pay_after_event` settles them.
+      if (isOver(await tx.event.findUniqueOrThrow({ where: { id: fresh.eventId } }))) return;
       if (fresh.holdFixBy && fresh.holdFixBy.getTime() > Date.now() + JOB_EARLY_MS) return;
       await this.engine.release(tx, fresh.id, { freeSpot: true });
       await this.engine.notice(tx, fresh.id, 'hold_fix_expired');
