@@ -44,7 +44,7 @@ variable "cognito_logout_urls" {
 }
 
 variable "cognito_domain_prefix" {
-  description = "Cognito hosted domain prefix, unique per region. null skips it (Google and Apple sign-in need it)."
+  description = "Cognito hosted domain prefix, unique per region. Set it in every real environment: web and mobile sign-in go through this domain."
   type        = string
   default     = null
 }

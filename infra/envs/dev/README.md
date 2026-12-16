@@ -36,4 +36,4 @@ Later releases: set `image_tag`, apply, run the migrate task if the release has 
 
 - `api_url` is plain HTTP until `certificate_arn` is set. Use it for smoke tests only.
 - Email one-time codes need `cognito_ses_email` (see the [infra README](../../README.md)).
-- Google and Apple sign-in need `cognito_domain_prefix` plus the provider settings.
+- `cognito_domain_prefix` is always needed: web and mobile sign-in both go through the Cognito hosted domain. Google and Apple sign-in also need the provider settings.
