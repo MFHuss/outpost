@@ -5,6 +5,11 @@ const optional = z
   .optional()
   .transform((v) => (v === '' ? undefined : v));
 
+/** The web app on a developer machine. Only used when APP_ENV=local. */
+export const LOCAL_APP_URL = 'http://localhost:3000';
+const LOCAL_MEDIA_PUBLIC_BASE_URL = 'http://localhost:9000/outpost-media/public';
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
+
 const schema = z
   .object({
     APP_ENV: z.enum(['local', 'dev', 'staging', 'prod']),
@@ -55,8 +60,14 @@ const schema = z
     SCHEDULER_GROUP_NAME: optional,
     SCHEDULER_ROLE_ARN: optional,
 
-    /** Web origin, for links in emails. */
-    APP_URL: z.url().default('http://localhost:3000'),
+    /**
+     * Web origin, for links in emails, calendar files and payout onboarding.
+     * Required outside APP_ENV=local, where it defaults to LOCAL_APP_URL (B032).
+     */
+    APP_URL: z
+      .union([z.url(), z.literal('')])
+      .optional()
+      .transform((v) => v || undefined),
     /** Verified SES sender. Unset: emails are written to .mail/ and logged. */
     EMAIL_FROM: optional,
     /** Where report alerts go (the founder's inbox until there's a moderation team). */
@@ -71,7 +82,7 @@ const schema = z
     /** Only for S3-compatible stand-ins (SeaweedFS). Unset in AWS. */
     S3_ENDPOINT: optional,
     /** Where approved images are served: CloudFront in AWS, SeaweedFS locally. */
-    MEDIA_PUBLIC_BASE_URL: z.url().default('http://localhost:9000/outpost-media/public'),
+    MEDIA_PUBLIC_BASE_URL: z.url().default(LOCAL_MEDIA_PUBLIC_BASE_URL),
     /** CloudFront distribution in front of public/, for removing deleted photos from its cache. */
     MEDIA_CDN_DISTRIBUTION_ID: optional,
     /** rekognition in AWS; none only on a developer machine. */
@@ -135,6 +146,30 @@ const schema = z
     if ((env.APP_ENV === 'staging' || env.APP_ENV === 'prod') && !env.EXPO_ACCESS_TOKEN) {
       fail('EXPO_ACCESS_TOKEN is required when APP_ENV is staging or prod');
     }
+    // Settings Terraform always passes to a deployed task. Missing, they would
+    // not stop the API: links would point at a laptop, or a feature or a
+    // protection would quietly be off (B032).
+    if (env.APP_ENV !== 'local') {
+      if (!env.APP_URL) {
+        fail('APP_URL is required unless APP_ENV=local (links in emails would point at localhost)');
+      }
+      if (!env.FIELD_ENCRYPTION) fail('FIELD_ENCRYPTION is required unless APP_ENV=local');
+      // Terraform sets both together; without the id, deleted photos stay in the CDN cache.
+      if (
+        env.MEDIA_PUBLIC_BASE_URL !== LOCAL_MEDIA_PUBLIC_BASE_URL &&
+        !env.MEDIA_CDN_DISTRIBUTION_ID
+      ) {
+        fail(
+          'MEDIA_CDN_DISTRIBUTION_ID is required with MEDIA_PUBLIC_BASE_URL unless APP_ENV=local',
+        );
+      }
+    }
+    if ((env.APP_ENV === 'staging' || env.APP_ENV === 'prod') && env.APP_URL) {
+      const url = new URL(env.APP_URL);
+      if (url.protocol !== 'https:' || LOCAL_HOSTS.has(url.hostname)) {
+        fail('APP_URL must be a public https origin when APP_ENV is staging or prod');
+      }
+    }
     if (env.MEDIA_MODERATION === 'none' && env.APP_ENV !== 'local') {
       fail('MEDIA_MODERATION=none is only allowed when APP_ENV=local');
     }
@@ -181,7 +216,10 @@ const schema = z
   });
 
 /** `databaseUrl` is undefined when DB_AUTH=iam: there is no URL to build without a password. */
-export type Env = z.infer<typeof schema> & { databaseUrl: string | undefined };
+export type Env = Omit<z.infer<typeof schema>, 'APP_URL'> & {
+  APP_URL: string;
+  databaseUrl: string | undefined;
+};
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = schema.safeParse(source);
@@ -189,7 +227,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     const issues = parsed.error.issues.map((i) => `  ${i.path.join('.') || 'env'}: ${i.message}`);
     throw new Error(`Invalid environment:\n${issues.join('\n')}`);
   }
-  const env = parsed.data;
+  // Only APP_ENV=local gets here without APP_URL (see the refinement above).
+  const env = { ...parsed.data, APP_URL: parsed.data.APP_URL ?? LOCAL_APP_URL };
   if (env.DB_AUTH === 'iam') return { ...env, databaseUrl: undefined };
   const databaseUrl =
     env.DATABASE_URL ??

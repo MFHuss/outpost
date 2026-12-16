@@ -28,6 +28,9 @@ describe('loadEnv', () => {
       AUTH_MODE: 'cognito',
       COGNITO_USER_POOL_ID: 'ca-west-1_abc',
       COGNITO_CLIENT_ID: 'client',
+      APP_URL: 'https://outpost.example',
+      FIELD_ENCRYPTION: 'kms',
+      FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:000000000000:key/x',
     };
 
     it.each(['staging', 'prod'])('is required when APP_ENV=%s', (APP_ENV) => {
@@ -42,12 +45,80 @@ describe('loadEnv', () => {
     });
   });
 
+  describe('settings Terraform always sets (B032)', () => {
+    // What envs/<env> passes a deployed task, minus the one under test.
+    const deployed = {
+      ...base,
+      AUTH_MODE: 'cognito',
+      COGNITO_USER_POOL_ID: 'ca-west-1_abc',
+      COGNITO_CLIENT_ID: 'client',
+      EXPO_ACCESS_TOKEN: 'token',
+      APP_URL: 'https://outpost.example',
+      FIELD_ENCRYPTION: 'kms',
+      FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:000000000000:key/x',
+      MEDIA_PUBLIC_BASE_URL: 'https://d111.cloudfront.example',
+      MEDIA_CDN_DISTRIBUTION_ID: 'E2ABC',
+    };
+
+    it.each(['dev', 'staging', 'prod'])('starts with them when APP_ENV=%s', (APP_ENV) => {
+      expect(loadEnv({ ...deployed, APP_ENV }).APP_URL).toBe('https://outpost.example');
+    });
+
+    it.each(['dev', 'staging', 'prod'])('refuses a missing APP_URL when APP_ENV=%s', (APP_ENV) => {
+      expect(() => loadEnv({ ...deployed, APP_ENV, APP_URL: undefined })).toThrow(
+        /APP_URL is required/,
+      );
+      expect(() => loadEnv({ ...deployed, APP_ENV, APP_URL: '' })).toThrow(/APP_URL is required/);
+    });
+
+    it('keeps the localhost default on a developer machine', () => {
+      const env = loadEnv({ ...base, APP_ENV: 'local', AUTH_MODE: 'local' });
+      expect(env.APP_URL).toBe('http://localhost:3000');
+    });
+
+    it.each([
+      ['staging', 'http://localhost:3000'],
+      ['prod', 'https://localhost'],
+      ['prod', 'http://outpost.example'],
+    ])('refuses APP_URL=%s on %s', (APP_ENV, APP_URL) => {
+      expect(() => loadEnv({ ...deployed, APP_ENV, APP_URL })).toThrow(/public https origin/);
+    });
+
+    it('accepts a localhost APP_URL in dev, whose web app runs on a laptop', () => {
+      const env = loadEnv({ ...deployed, APP_ENV: 'dev', APP_URL: 'http://localhost:3000' });
+      expect(env.APP_URL).toBe('http://localhost:3000');
+    });
+
+    it.each(['dev', 'prod'])('refuses a missing FIELD_ENCRYPTION when APP_ENV=%s', (APP_ENV) => {
+      expect(() => loadEnv({ ...deployed, APP_ENV, FIELD_ENCRYPTION: '' })).toThrow(
+        /FIELD_ENCRYPTION is required/,
+      );
+    });
+
+    it('refuses a CDN base URL without the distribution to purge', () => {
+      expect(() =>
+        loadEnv({ ...deployed, APP_ENV: 'prod', MEDIA_CDN_DISTRIBUTION_ID: undefined }),
+      ).toThrow(/MEDIA_CDN_DISTRIBUTION_ID is required/);
+      // enable_media_cdn = false: neither is set, and the API still starts (Terraform warns).
+      const env = loadEnv({
+        ...deployed,
+        APP_ENV: 'prod',
+        MEDIA_PUBLIC_BASE_URL: undefined,
+        MEDIA_CDN_DISTRIBUTION_ID: undefined,
+      });
+      expect(env.MEDIA_CDN_DISTRIBUTION_ID).toBeUndefined();
+    });
+  });
+
   it('builds a TLS database URL from RDS secret parts', () => {
     const env = loadEnv({
       APP_ENV: 'dev',
       AUTH_MODE: 'cognito',
       COGNITO_USER_POOL_ID: 'ca-west-1_abc',
       COGNITO_CLIENT_ID: 'client',
+      APP_URL: 'http://localhost:3000',
+      FIELD_ENCRYPTION: 'kms',
+      FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:000000000000:key/x',
       DB_HOST: 'db.internal',
       DB_NAME: 'outpost',
       DB_USER: 'outpost',

@@ -122,9 +122,9 @@ variable "alert_email" {
 }
 
 variable "app_url" {
-  description = "Public origin of the web app, used for links in emails."
+  description = "Public origin of the web app, used for links in emails. Must also be in cors_origins and the Cognito URLs. The default matches a web app running on a laptop."
   type        = string
-  default     = null
+  default     = "http://localhost:3000"
 }
 
 variable "email_from" {

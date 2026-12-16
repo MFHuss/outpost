@@ -349,7 +349,7 @@ locals {
       MEDIA_PUBLIC_BASE_URL     = module.media.public_base_url
       MEDIA_CDN_DISTRIBUTION_ID = module.media.cdn_distribution_id
     } : {},
-    var.app_url != null ? { APP_URL = var.app_url } : {},
+    { APP_URL = var.app_url },
     nonsensitive(var.email_from != null) ? { EMAIL_FROM = var.email_from } : {},
     nonsensitive(var.ops_email != null) ? { OPS_EMAIL = var.ops_email } : {},
     local.queue_url_env,

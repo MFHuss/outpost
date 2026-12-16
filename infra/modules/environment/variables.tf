@@ -198,13 +198,13 @@ variable "waf_rate_limit_per_5_minutes" {
 }
 
 variable "app_url" {
-  description = "Public origin of the web app (APP_URL), used for links in emails, calendar files and payout onboarding. Required in staging and prod; null in dev leaves it unset (the API then defaults to http://localhost:3000)."
+  description = "Public origin of the web app (APP_URL), used for links in emails, calendar files and payout onboarding. Required: the API refuses to start without it outside a developer machine. Dev may use http://localhost:3000 while its web app runs on a laptop."
   type        = string
   default     = null
 
   validation {
-    condition     = var.environment == "dev" || var.app_url != null
-    error_message = "app_url is required in staging and prod: without it emails and payout links point at http://localhost:3000."
+    condition     = var.app_url != null
+    error_message = "app_url is required: the API refuses to start without APP_URL, so links in emails and payout onboarding never point at localhost by accident."
   }
 
   validation {

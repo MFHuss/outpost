@@ -117,6 +117,7 @@ mock_provider "aws" {
 variables {
   environment           = "dev"
   image_tag             = "test"
+  app_url               = "http://localhost:3000"
   cors_origins          = ["http://localhost:3000"]
   cognito_callback_urls = ["http://localhost:3000/auth/callback"]
 }
@@ -426,6 +427,27 @@ run "prod_requires_app_url" {
   }
 
   expect_failures = [var.app_url]
+}
+
+# The API now refuses to start without APP_URL outside a developer machine, so
+# dev must pass one too (envs/dev defaults to the laptop web app).
+run "dev_requires_app_url" {
+  command = plan
+
+  variables {
+    app_url = null
+  }
+
+  expect_failures = [var.app_url]
+}
+
+run "dev_passes_app_url" {
+  command = plan
+
+  assert {
+    condition     = local.shared_config["APP_URL"] == "http://localhost:3000"
+    error_message = "APP_URL must reach the containers in dev."
+  }
 }
 
 run "prod_with_https" {
