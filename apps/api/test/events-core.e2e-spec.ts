@@ -8,6 +8,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { v7 as uuidv7 } from 'uuid';
 import { wallTimeIn } from '@outpost/validation';
+import { backendPid, waitUntilBlockedBy } from './support/locks.js';
 
 process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
@@ -515,24 +516,25 @@ describe('Events core (e2e)', () => {
     // Hold the date's lock and cancel it, while the edit reads the list and waits.
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    let locked!: () => void;
-    const isLocked = new Promise<void>((r) => (locked = r));
+    let locked!: (pid: number) => void;
+    const isLocked = new Promise<number>((r) => (locked = r));
     const cancel = prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM events WHERE id = ${target.id}::uuid FOR UPDATE`;
         await tx.event.update({ where: { id: target.id }, data: { status: 'cancelled_by_host' } });
-        locked();
+        locked(await backendPid(tx));
         await held;
       },
-      { timeout: 20_000 },
+      { timeout: 30_000 },
     );
-    await isLocked;
+    const holder = await isLocked;
     const edit = request(server())
       .patch(`/v1/series/${first.seriesId}`)
       .set(host.auth)
       .send({ title: 'Nose Hill evening walk' })
       .then((r) => r);
-    await new Promise((r) => setTimeout(r, 1500));
+    // The edit has read the list (the date still open) and waits for the date.
+    await waitUntilBlockedBy(prisma, holder);
     release();
     await cancel;
     expect((await edit).status).toBe(200);
@@ -613,23 +615,23 @@ describe('Events core (e2e)', () => {
     await relay();
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    let locked!: () => void;
-    const isLocked = new Promise<void>((r) => (locked = r));
+    let locked!: (pid: number) => void;
+    const isLocked = new Promise<number>((r) => (locked = r));
     const holder = prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${first.seriesId!}::uuid FOR UPDATE`;
-        locked();
+        locked(await backendPid(tx));
         await held;
       },
-      { timeout: 20_000 },
+      { timeout: 30_000 },
     );
-    await isLocked;
+    const holderPid = await isLocked;
     const deletion = request(server())
       .post('/v1/me/delete-account')
       .set(host.auth)
       .send({ confirm: true })
       .then((r) => r);
-    await new Promise((r) => setTimeout(r, 1500));
+    await waitUntilBlockedBy(prisma, holderPid);
     // Waiting on the series: none of the host's events may be locked yet (the old
     // order locked them first, so a series edit holding the series could deadlock).
     const free = await prisma.$transaction(async (tx) => {
