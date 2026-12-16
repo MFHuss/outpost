@@ -9,12 +9,25 @@ export function fieldHint(help: string | undefined, error: string | undefined): 
 }
 
 /**
- * The message to announce when a form check fails: the first error, which is the first field in
- * the form's order. Fields can be scrolled out of sight behind a pinned button, so the error
- * under them is not enough on its own. Null when there is none.
+ * The message to show by the pinned button and announce when a form check fails. Fields can be
+ * scrolled out of sight, so the error under them is not enough on its own. `order` lists the
+ * fields as the screen shows them, top first: the schema's own order (and the order errors are
+ * collected in) is not the screen's. Fields not listed come last, in the order given. Null when
+ * there is no error.
  */
-export function firstFormError(errors: Readonly<Record<string, string>>): string | null {
-  return Object.values(errors).find((message) => message.trim() !== '') ?? null;
+export function firstFormError(
+  errors: Readonly<Record<string, string>>,
+  order: readonly string[] = [],
+): string | null {
+  const rank = (key: string) => {
+    const i = order.indexOf(key);
+    return i === -1 ? order.length : i;
+  };
+  const keys = Object.keys(errors)
+    .map((key, i) => ({ key, i }))
+    .sort((a, b) => rank(a.key) - rank(b.key) || a.i - b.i);
+  for (const { key } of keys) if (errors[key]!.trim() !== '') return errors[key]!;
+  return null;
 }
 
 /** Zod issues to translated messages by field. Validation messages are i18n keys. */

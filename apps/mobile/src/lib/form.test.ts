@@ -16,4 +16,10 @@ describe('firstFormError', () => {
     expect(firstFormError({ title: ' ', startsAt: 'Pick a date' })).toBe('Pick a date');
     expect(firstFormError({})).toBeNull();
   });
+
+  it('follows the screen order when given, not the order the errors were collected in', () => {
+    const errors = { priceCents: 'Price', startsAt: 'Pick a date', other: 'Other' };
+    expect(firstFormError(errors, ['title', 'startsAt', 'priceCents'])).toBe('Pick a date');
+    expect(firstFormError({ other: 'Other', priceCents: 'Price' }, ['priceCents'])).toBe('Price');
+  });
 });

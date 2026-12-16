@@ -39,6 +39,21 @@ import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 
 type Venue = Schemas['VenueDto'];
 
+/** The fields of this screen, top to bottom, for choosing which error to show first. */
+const SCREEN_ORDER = [
+  'title',
+  'description',
+  'communityId',
+  'tagIds',
+  'startsAt',
+  'venueId',
+  'minSpots',
+  'maxSpots',
+  'visibility',
+  'priceCents',
+  'goNoGoHoursBefore',
+];
+
 const dayLabel = (d: Date) =>
   new Intl.DateTimeFormat('en-CA', { weekday: 'short', month: 'short', day: 'numeric' }).format(d);
 const timeLabel = (d: Date) =>
@@ -60,6 +75,20 @@ export default function Create() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<'draft' | 'publish' | null>(null);
+  // The first failed check, shown by the pinned buttons because its field may be scrolled out
+  // of sight. Cleared on the next edit.
+  const [problemState, setProblem] = useState<{
+    message: string;
+    at: [CreateDraft, Date | null, Date | null, Venue | null];
+  } | null>(null);
+  const problem =
+    problemState &&
+    problemState.at[0] === draft &&
+    problemState.at[1] === dayValue &&
+    problemState.at[2] === timeValue &&
+    problemState.at[3] === venue
+      ? problemState.message
+      : null;
   const set = (change: Partial<CreateDraft>) => setDraft((d) => ({ ...d, ...change }));
   // Bumped when the form resets, so parts that keep their own state (the place search
   // text) start empty too.
@@ -115,10 +144,12 @@ export default function Create() {
       setErrors(shown);
       setError(null);
       // The field with the error can be scrolled out of sight behind the pinned button.
-      const first = firstFormError(shown);
+      const first = firstFormError(shown, SCREEN_ORDER);
+      setProblem(first ? { message: first, at: [draft, dayValue, timeValue, venue] } : null);
       if (first) AccessibilityInfo.announceForAccessibility(first);
       return;
     }
+    setProblem(null);
     setErrors({});
     setError(null);
     setPending(intent);
@@ -174,22 +205,30 @@ export default function Create() {
     <Screen
       edges={[]}
       footer={
-        <View style={styles.footer}>
-          <Button
-            tone="secondary"
-            label={t('create.saveDraft')}
-            loading={pending === 'draft'}
-            disabled={!!pending || !saveReady}
-            onPress={() => save('draft')}
-          />
-          <View style={styles.flex}>
+        <View style={styles.footerColumn}>
+          {/* Read out by announceForAccessibility in save(), so it is not a live region too. */}
+          {problem ? (
+            <Text variant="smallStrong" tone="danger">
+              {problem}
+            </Text>
+          ) : null}
+          <View style={styles.footer}>
             <Button
-              block
-              label={t('create.publish')}
-              loading={pending === 'publish'}
+              tone="secondary"
+              label={t('create.saveDraft')}
+              loading={pending === 'draft'}
               disabled={!!pending || !saveReady}
-              onPress={() => save('publish')}
+              onPress={() => save('draft')}
             />
+            <View style={styles.flex}>
+              <Button
+                block
+                label={t('create.publish')}
+                loading={pending === 'publish'}
+                disabled={!!pending || !saveReady}
+                onPress={() => save('publish')}
+              />
+            </View>
           </View>
         </View>
       }
@@ -625,6 +664,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: space[3] },
   flex: { flex: 1 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
+  footerColumn: { gap: space[2] },
   footer: { flexDirection: 'row', gap: space[3], alignItems: 'center' },
   option: {
     gap: space[1],
