@@ -88,6 +88,15 @@ function text(n: Notification): string {
         : t('venueNotice.subject', { title });
     case 'data_export_ready':
       return t('inbox.dataExportReady');
+    case 'recap_photos':
+      return t('inbox.recapPhotos', { title });
+    case 'recap_removed':
+      // Never says who asked (ADR 0050). A reason this page doesn't know gets the
+      // general line rather than a guess.
+      if (p.reason === 'host') return t('inbox.recapRemovedHost', { title });
+      if (p.reason === 'person_in_photo') return t('inbox.recapRemovedPerson', { title });
+      if (p.reason === 'moderator') return t('inbox.recapRemovedOutpost', { title });
+      return title ? t('inbox.eventUpdate', { title }) : t('inbox.update');
     default:
       // A kind added to the API after this page was built.
       return title ? t('inbox.eventUpdate', { title }) : t('inbox.update');
@@ -115,6 +124,12 @@ function href(n: Notification): string | null {
       return `/c/${p.communitySlug}`;
     case 'warning':
       return '/help/guidelines';
+    case 'recap_photos':
+      return p.eventSlug ? `/e/${p.eventSlug}/photos` : '/notifications';
+    case 'recap_removed':
+      // The uploader keeps their own photos in every state, even after losing
+      // access to the event, so this goes to their list rather than the event.
+      return '/you/photos';
     default:
       return p.eventSlug ? `/e/${p.eventSlug}` : '/notifications';
   }

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type PressableProps } from 'react-native';
 import { colors, radius, shadows, space, tapTarget } from '@/lib/theme';
 import { Text } from './text';
@@ -12,6 +12,7 @@ export interface ButtonProps extends Omit<PressableProps, 'children' | 'style'> 
   block?: boolean;
   loading?: boolean;
   icon?: ReactNode;
+  ref?: Ref<View>;
 }
 
 /**

@@ -6,12 +6,16 @@ import '../load-env.js';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
 import { databaseUrlFromEnv } from '../config/env.js';
+import { accountQualifies, parseTrustHostArgs } from './grant-role-args.js';
 
-const [who, flag] = process.argv.slice(2);
-if (!who) {
+// Strict, like grant-role (F011): a mistyped flag or an extra argument is refused,
+// never read as a grant.
+const args = parseTrustHostArgs(process.argv.slice(2));
+if (!args) {
   console.error('Usage: trust-host <email or @username> [--revoke]');
   process.exit(2);
 }
+const { who, revoke } = args;
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: databaseUrlFromEnv() }),
@@ -24,17 +28,23 @@ const user = who.startsWith('@')
       })
     )?.user
   : await prisma.user.findUnique({ where: { email: who } });
-if (!user || user.status !== 'active') {
-  console.error(`No active account for ${who}`);
+// Granted only to an active account, but revoked from a suspended one too, so a
+// restore does not hand the trust straight back. No echo of the argument: it can
+// be an email address, and this output reaches the logs.
+if (!user || !accountQualifies(user.status, revoke)) {
+  console.error(
+    revoke
+      ? 'No account matches that email address or username'
+      : 'No active account matches that email address or username',
+  );
   process.exit(1);
 }
 const account = await prisma.paymentAccount.findUnique({ where: { userId: user.id } });
 if (!account) {
-  console.error(`${who} has no payout account yet: they set one up first (screen 9.6).`);
+  console.error(`User ${user.id} has no payout account yet: they set one up first (screen 9.6).`);
   process.exit(1);
 }
 
-const revoke = flag === '--revoke';
 await prisma.$transaction(async (tx) => {
   await tx.paymentAccount.update({
     where: { id: account.id },
@@ -50,6 +60,6 @@ await prisma.$transaction(async (tx) => {
   });
 });
 console.warn(
-  `${revoke ? 'Revoked' : 'Granted'} early-payout trust ${revoke ? 'from' : 'to'} ${who}`,
+  `${revoke ? 'Revoked' : 'Granted'} early-payout trust ${revoke ? 'from' : 'to'} user ${user.id}`,
 );
 await prisma.$disconnect();

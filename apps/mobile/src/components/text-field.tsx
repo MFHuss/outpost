@@ -1,6 +1,7 @@
 import { useState, type Ref } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { colors, fonts, fontSize, radius, space } from '@/lib/theme';
+import { fieldHint } from '@/lib/form';
 import { Text } from './text';
 
 export interface TextFieldProps extends TextInputProps {
@@ -19,7 +20,7 @@ export function TextField({ label, help, error, multiline, style, ref, ...props 
       <TextInput
         ref={ref}
         accessibilityLabel={label}
-        accessibilityHint={help}
+        accessibilityHint={fieldHint(help, error)}
         placeholderTextColor={colors.textDisabled}
         multiline={multiline}
         {...props}

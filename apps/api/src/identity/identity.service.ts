@@ -48,6 +48,12 @@ export class IdentityService {
     private readonly mediaPurge: MediaPurgeQueue,
   ) {}
 
+  /** Whether the person has set up a profile, the last step of onboarding (F002). */
+  async hasProfile(userId: string): Promise<boolean> {
+    const n = await this.prisma.profile.count({ where: { userId } });
+    return n > 0;
+  }
+
   /** First authenticated request creates the row as pending_onboarding (ADR 0011). */
   async findOrCreate(identity: VerifiedIdentity): Promise<User> {
     const existing = await this.prisma.user.findUnique({ where: { cognitoSub: identity.sub } });
