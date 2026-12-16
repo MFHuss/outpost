@@ -3,6 +3,7 @@ import { t } from '@outpost/i18n';
 import { wallTimeIn } from '@outpost/validation';
 import { serverApi } from '@/lib/api';
 import { paymentsSetup } from '@/lib/payments';
+import { isActiveBooking } from '@/lib/venue-booking';
 import { updateEvent } from '../../../create/actions';
 import { EventForm } from '../../../create/event-form';
 import { getEvent } from '../data';
@@ -27,11 +28,17 @@ export default async function EditEventPage({
   if (!['draft', 'open', 'confirmed'].includes(event.status)) redirect(`/e/${slug}/manage`);
 
   const api = await serverApi();
-  const [{ data: tags }, { data: hosting }, payments] = await Promise.all([
+  const [{ data: tags }, { data: hosting }, payments, venueAsked] = await Promise.all([
     api.GET('/v1/tags'),
     api.GET('/v1/communities/hosting'),
     // Price, refund policy and decision time are fixed once it's published.
     paymentsSetup(api, event.status !== 'draft'),
+    // ADR 0049: only an active venue request gets the warning about what edits do to it.
+    event.status === 'draft'
+      ? Promise.resolve(false)
+      : api
+          .GET('/v1/events/{id}/manage', { params: { path: { id: event.id } } })
+          .then((r) => isActiveBooking(r.data?.venueBooking?.latest)),
   ]);
   const communities = (hosting ?? []).map((c) => ({ id: c.id, name: c.name }));
   // Keep the current community selectable even if the viewer no longer hosts it.
@@ -59,6 +66,11 @@ export default async function EditEventPage({
   return (
     <div className="flex flex-col gap-6">
       <PageTitle>{t('create.editTitle')}</PageTitle>
+      {venueAsked && (
+        <p className="rounded-md bg-surface-muted px-4 py-3 text-text">
+          {t('venueBooking.editWarning')}
+        </p>
+      )}
       <EventForm
         mode="edit"
         tags={tags ?? []}

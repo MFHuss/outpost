@@ -4,6 +4,7 @@ import { verifyIdToken } from './id-token';
 import {
   bearerToken,
   cookieNames,
+  eventReturnPath,
   expiredSessionCookies,
   idTokenCookie,
   oauthCookieName,
@@ -88,6 +89,15 @@ describe('safeNextPath', () => {
     'javascript:alert(1)',
   ])('refuses %j', (value) => {
     expect(safeNextPath(value)).toBeNull();
+  });
+
+  it('builds the way back to an event with its invite token, as a path on this site', () => {
+    expect(eventReturnPath('stampede-pancakes-k3m9qa', 'a b&c')).toBe(
+      '/e/stampede-pancakes-k3m9qa?invite=a%20b%26c',
+    );
+    expect(eventReturnPath('stampede-pancakes-k3m9qa')).toBe('/e/stampede-pancakes-k3m9qa');
+    // A slug can't turn it into another host.
+    expect(safeNextPath(eventReturnPath('/evil.example'))).toBe('/e/%2Fevil.example');
   });
 });
 

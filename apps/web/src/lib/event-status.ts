@@ -25,6 +25,18 @@ export function isJoinableNow(
 }
 
 /**
+ * Still on for the host: open or confirmed and not yet over. An event keeps its status for a
+ * while after it ends (until the job that completes it runs), so the status alone would still
+ * offer edit, share and cancel on an event that has already happened.
+ */
+export function isLiveNow(
+  event: { status: string; endsAt: string | Date },
+  now = new Date(),
+): boolean {
+  return (event.status === 'open' || event.status === 'confirmed') && new Date(event.endsAt) > now;
+}
+
+/**
  * "You won't be charged unless it happens" is only true while the event is open: once it is
  * confirmed cards are charged, and once it is over or called off the line says nothing true.
  */

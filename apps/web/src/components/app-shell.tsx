@@ -3,8 +3,8 @@ import Link from 'next/link';
 import { LegalLinks } from './legal-links';
 import { t } from '@outpost/i18n';
 import { serverApi } from '@/lib/api';
-import { LinkButton } from './link-button';
 import { BellLink, SideNav, TabBar } from './nav';
+import { SignInButton } from './sign-in-button';
 import { Wordmark } from './wordmark';
 
 /**
@@ -25,7 +25,6 @@ export async function AppShell({
     const api = await serverApi();
     unread = (await api.GET('/v1/notifications/unread-count')).data?.count ?? 0;
   }
-  const signInHref = `/auth/sign-in${signInNext ? `?next=${encodeURIComponent(signInNext)}` : ''}`;
 
   return (
     <div className={`min-h-dvh ${signedIn ? 'md:grid md:grid-cols-[15rem_1fr]' : ''}`}>
@@ -61,9 +60,10 @@ export async function AppShell({
           {signedIn ? (
             <BellLink unread={unread} />
           ) : (
-            <LinkButton href={signInHref} tone="secondary" prefetch={false}>
+            // Back to this page afterwards: a shared event link, say (with its invite token).
+            <SignInButton next={signInNext} tone="secondary">
               {t('nav.signIn')}
-            </LinkButton>
+            </SignInButton>
           )}
         </header>
 
