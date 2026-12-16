@@ -69,6 +69,7 @@ export default async function EditEventPage({
           slug,
           coverMediaId: event.coverMediaId,
           communityId: event.communityId,
+          startsAt: event.startsAt,
           privateKey: privateArea
             ? [event.place?.address, privateArea.name, privateArea.lat, privateArea.lng].join('|')
             : null,

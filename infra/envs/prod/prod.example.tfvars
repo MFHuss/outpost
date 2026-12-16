@@ -11,7 +11,7 @@ worker_desired_count = 0
 app_url               = "https://example.com"
 cors_origins          = ["https://example.com"]
 cognito_callback_urls = ["https://example.com/auth/callback"]
-cognito_logout_urls   = ["https://example.com/"]
+cognito_logout_urls   = ["https://example.com/", "outpost://auth/signed-out"]
 
 # cognito_domain_prefix = "outpost-prod-<something-unique>"
 # cognito_ses_email = {

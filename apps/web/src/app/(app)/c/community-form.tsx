@@ -4,7 +4,6 @@ import { useActionState, useState, type ReactNode } from 'react';
 import {
   ComboBox,
   FieldError,
-  Form,
   Input,
   Label,
   ListBox,
@@ -28,7 +27,7 @@ import {
 } from '@outpost/validation';
 import type { Result } from '@/app/(app)/social-actions';
 import { Button } from '@/components/button';
-import { FormError } from '@/components/fields';
+import { ActionForm, ActionFormError } from '@/components/action-form';
 import { PhotoUpload, type PhotoValue } from '@/components/photo-upload';
 
 type TagDto = Schemas['TagDto'];
@@ -151,7 +150,12 @@ export function CommunityForm({
   const coverPending = v.cover?.status === 'pending';
 
   return (
-    <Form action={submit} validationBehavior="aria" className="flex flex-col gap-6">
+    <ActionForm
+      action={submit}
+      state={state}
+      validationBehavior="aria"
+      className="flex flex-col gap-6"
+    >
       {v.tagIds.map((id) => (
         <input key={id} type="hidden" name="tagIds" value={id} />
       ))}
@@ -163,8 +167,6 @@ export function CommunityForm({
         name="coverMediaId"
         value={v.cover && v.cover.status !== 'rejected' ? v.cover.mediaId : ''}
       />
-
-      <FormError message={state.error && tDynamic(state.error)} />
 
       <Section title={t('create.basics')}>
         <TextField
@@ -318,6 +320,7 @@ export function CommunityForm({
         )}
       </Section>
 
+      <ActionFormError state={state} />
       <Button
         type="submit"
         size="lg"
@@ -326,6 +329,6 @@ export function CommunityForm({
       >
         {submitLabel}
       </Button>
-    </Form>
+    </ActionForm>
   );
 }

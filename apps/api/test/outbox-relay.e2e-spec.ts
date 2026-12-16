@@ -76,7 +76,7 @@ describe('OutboxRelay (e2e)', () => {
     expect(after.publishedAt).not.toBeNull();
   });
 
-  it('keeps a row for retry when publishing fails', async () => {
+  it('keeps a row for retry when publishing fails, after a backoff (B019)', async () => {
     const row = await addMessage();
     failNext = true;
     expect(await relay.relayBatch()).toBe(0);
@@ -86,7 +86,14 @@ describe('OutboxRelay (e2e)', () => {
       attempts: 1,
       lastError: expect.stringContaining('queue unavailable'),
     });
+    // Not tried again straight away: a short outage would use up every attempt.
+    expect(failed.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+    expect(await relay.relayBatch()).toBe(0);
 
+    await prisma.outboxMessage.update({
+      where: { id: row.id },
+      data: { lockedUntil: new Date(Date.now() - 1_000) },
+    });
     expect(await relay.relayBatch()).toBe(1);
   });
 

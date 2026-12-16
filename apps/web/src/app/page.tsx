@@ -12,8 +12,10 @@ export default async function WelcomePage({
 }: {
   searchParams: Promise<{ signIn?: string }>;
 }) {
-  if (await hasSession()) redirect('/onboarding');
   const { signIn } = await searchParams;
+  // Anyone with a working session goes on, so a hand-typed ?signIn=conflict never
+  // tells a signed-in person their email is in use.
+  if (await hasSession()) redirect('/onboarding');
   const error =
     signIn === 'failed'
       ? t('signIn.failed')

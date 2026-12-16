@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from './api';
 import { config } from './config';
 import { cardMode } from './paid-state';
-import { keys } from './queries';
+import { refreshEventChanged } from './queries';
 import { useSessionStatus } from './session';
 
 export type FakeCard = 'visa' | 'declined' | 'insufficient_funds' | 'authentication_required';
@@ -77,19 +77,27 @@ export function useCancelPreview(eventId: string, enabled: boolean) {
   });
 }
 
-/** Everything a payment change can alter: this event's panel, plans, explore, cards. */
+/**
+ * Everything a payment change can alter: this event's panel (spot, hold, waitlist
+ * offer, cancel preview), cards, and every list that shows the event. Also what a
+ * pull to refresh on a paid event page reloads.
+ */
+export function refreshPaidEvent(
+  qc: ReturnType<typeof useQueryClient>,
+  eventId: string,
+  slug: string,
+) {
+  return Promise.all([
+    refreshEventChanged(qc, slug),
+    qc.invalidateQueries({ queryKey: payKeys.mine(eventId) }),
+    qc.invalidateQueries({ queryKey: payKeys.preview(eventId) }),
+    qc.invalidateQueries({ queryKey: payKeys.cards }),
+  ]);
+}
+
 function useRefreshPaid(eventId: string, slug: string) {
   const qc = useQueryClient();
-  return () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: keys.event(slug) }),
-      qc.invalidateQueries({ queryKey: payKeys.mine(eventId) }),
-      qc.invalidateQueries({ queryKey: payKeys.preview(eventId) }),
-      qc.invalidateQueries({ queryKey: payKeys.cards }),
-      qc.invalidateQueries({ queryKey: keys.plans }),
-      qc.invalidateQueries({ queryKey: ['explore'] }),
-      qc.invalidateQueries({ queryKey: keys.unread }),
-    ]);
+  return () => refreshPaidEvent(qc, eventId, slug);
 }
 
 /** Commit, fix a card, finish 3-D Secure, or give the spot up. */

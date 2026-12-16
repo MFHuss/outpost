@@ -121,8 +121,10 @@ describe('M4 social and safety (e2e)', () => {
       const left = await prisma.scheduledJob.count({
         where: { eventId, status: 'scheduled', runAt: { lte: now } },
       });
-      if (!left) return;
+      if (!left) break;
     }
+    // Reminders and after-event notices are outbox messages the jobs queue.
+    await relay();
   }
 
   beforeAll(async () => {

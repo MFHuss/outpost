@@ -2,7 +2,7 @@ import 'server-only';
 import { cookies } from 'next/headers';
 import { revokeRefreshToken } from './cognito';
 import { env } from './env';
-import { cookieNames, expiredSessionCookies } from './session';
+import { cookieNames, signedOutCookies } from './session';
 
 /** Server actions only: revokes the refresh token, then clears the session cookies. */
 export async function endSession(): Promise<void> {
@@ -16,5 +16,5 @@ export async function endSession(): Promise<void> {
       refreshToken,
     });
   }
-  for (const cookie of expiredSessionCookies(APP_URL)) jar.set(cookie);
+  for (const cookie of signedOutCookies(APP_URL)) jar.set(cookie);
 }

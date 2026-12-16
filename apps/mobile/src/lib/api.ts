@@ -4,14 +4,20 @@ import { createApiClient, type ApiError } from '@outpost/api-client';
 import { config } from './config';
 import { pushTokenResult, type PushTokenResult } from './push-unregister';
 import { clearSession, getValidToken, hasSession } from './session';
+import { sessionRefused } from './session-refused';
 
 export const api = createApiClient({ baseUrl: config.apiUrl, getToken: getValidToken });
 
-// A 401 with a session means the token was refused (expired, revoked, or the
-// account was removed): sign out rather than retrying forever.
+// A refused token (a 401, or a 429 with code invalid_token) with a session means it
+// expired, was revoked, or the account was removed: sign out rather than retrying forever.
 api.use({
   async onResponse({ response }) {
-    if (response.status === 401 && hasSession()) await clearSession();
+    if (!hasSession() || (response.status !== 401 && response.status !== 429)) return response;
+    const body: unknown = await response
+      .clone()
+      .json()
+      .catch(() => undefined);
+    if (sessionRefused(response.status, body)) await clearSession();
     return response;
   },
 });

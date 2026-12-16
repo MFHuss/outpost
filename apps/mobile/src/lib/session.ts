@@ -30,6 +30,8 @@ const KEYS = {
 } as const;
 
 let current: Session | null = null;
+/** Counts session ends, so slow work can tell the session it started under has gone. */
+let epoch = 0;
 let status: SessionStatus = 'loading';
 let refreshing: Promise<string | undefined> | null = null;
 const listeners = new Set<() => void>();
@@ -60,6 +62,15 @@ export function useSessionStatus(): SessionStatus {
   return useSyncExternalStore(subscribe, () => status);
 }
 
+/**
+ * True when the person has just signed in (signed out before), as opposed to a session
+ * restored at start-up (loading before). Only a real sign-in resets navigation, so a
+ * link opened from cold while signed in still lands on its own screen.
+ */
+export function justSignedIn(previous: SessionStatus, next: SessionStatus): boolean {
+  return previous === 'signedOut' && next === 'signedIn';
+}
+
 export function hasSession(): boolean {
   return current !== null;
 }
@@ -72,7 +83,12 @@ export async function restoreSession(): Promise<void> {
       readSecure(KEYS.refreshToken),
       readSecure(KEYS.localEmail),
     ]);
-    current = idToken ? { idToken, refreshToken, localEmail } : null;
+    // A missing ID token alone is not a sign-out: with a refresh token (or a local
+    // email) left, the first request renews it, and only a refusal signs out.
+    current =
+      idToken || refreshToken || localEmail
+        ? { idToken: idToken ?? '', refreshToken, localEmail }
+        : null;
   } catch (e) {
     logWarning('Could not read the stored session', e);
     current = null;
@@ -94,9 +110,31 @@ export async function saveSession(session: Session): Promise<void> {
   emit('signedIn');
 }
 
-export async function clearSession(): Promise<void> {
+// Set when a Cognito session ended without the managed login's /logout page having been
+// opened. That page holds a cookie in the phone's browser; until /logout has really opened,
+// the next person to tap Sign in would be signed straight into the last person's account.
+// Kept in the keystore so it survives an app restart.
+const LOGOUT_OWED_KEY = 'outpost.logoutOwed';
+
+/** True when the managed login's /logout page is still to be opened before the next sign-in. */
+export async function logoutOwed(): Promise<boolean> {
+  return !!(await readSecure(LOGOUT_OWED_KEY).catch(() => null));
+}
+
+export async function logoutDone(): Promise<void> {
+  await deleteSecure(LOGOUT_OWED_KEY).catch(() => {});
+}
+
+/**
+ * Ends the session. A Cognito session leaves a logout owed unless the caller has just
+ * opened /logout (`loggedOut`); local-mode sessions have no managed login.
+ */
+export async function clearSession(options: { loggedOut?: boolean } = {}): Promise<void> {
+  const owe =
+    !options.loggedOut && current !== null && !current.localEmail && !!config.cognito.domain;
   current = null;
   refreshing = null;
+  epoch += 1;
   clearedListeners.forEach((l) => {
     try {
       l();
@@ -105,7 +143,22 @@ export async function clearSession(): Promise<void> {
     }
   });
   await Promise.all(Object.values(KEYS).map((k) => deleteSecure(k))).catch(() => {});
+  if (owe) await writeSecure(LOGOUT_OWED_KEY, '1').catch(() => {});
+  else if (options.loggedOut) await logoutDone();
   emit('signedOut');
+}
+
+/**
+ * Marks the session as it is now. `sessionStillCurrent(mark)` is false once it has ended
+ * (or none existed), so work that began under it, such as a push registration, can stop
+ * before it touches the API or the keystore.
+ */
+export function sessionMark(): number | null {
+  return current ? epoch : null;
+}
+
+export function sessionStillCurrent(mark: number | null): boolean {
+  return mark !== null && current !== null && mark === epoch;
 }
 
 export function currentSession(): Session | null {
@@ -119,6 +172,8 @@ export async function fetchLocalToken(email: string): Promise<string> {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email }),
   });
+  if (res.status >= 400 && res.status < 500)
+    throw new RefreshRefused(`local-auth/token ${res.status}`);
   if (!res.ok) throw new Error(`local-auth/token returned ${res.status}`);
   const body = (await res.json()) as { idToken?: string };
   if (!body.idToken) throw new Error('local-auth/token returned no token');
@@ -137,7 +192,14 @@ async function refresh(session: Session): Promise<string | undefined> {
         { clientId: config.cognito.clientId, refreshToken: session.refreshToken },
         cognitoDiscovery(config.cognito.domain),
       );
-      if (!tokens.idToken) throw new Error('Refresh returned no ID token');
+      // expo-auth-session never checks the HTTP status, so a 5xx or 429 with a JSON body
+      // and no `error` key arrives here as a token answer. Only an answer that looks like
+      // a real one (an access token but no ID token) is a refusal, so an expired session
+      // ends rather than showing the retry screen for good; anything else may be a blip.
+      if (!tokens.idToken) {
+        if (tokens.accessToken) throw new RefreshRefused('Refresh returned no ID token');
+        throw new Error('Refresh answer was not a token answer');
+      }
       // Cognito returns a new refresh token only when rotation is on.
       await saveSession({
         ...session,
@@ -150,10 +212,39 @@ async function refresh(session: Session): Promise<string | undefined> {
     logWarning('Token refresh failed', e);
     // Offline or a blip: keep using the old token while it still works.
     if (secondsUntilExpiry(session.idToken) > 0) return session.idToken;
-    await clearSession();
-    return undefined;
+    // Only a refusal ends the session. Offline, a 5xx or a throttle keeps the stored
+    // refresh token, and the request fails with a retryable error instead.
+    if (refreshRefused(e)) {
+      await clearSession();
+      return undefined;
+    }
+    throw new RefreshUnavailable();
   }
   return secondsUntilExpiry(session.idToken) > 0 ? session.idToken : undefined;
+}
+
+/** The token endpoint refused the refresh token (revoked, expired, wrong client). */
+export class RefreshRefused extends Error {}
+
+/** The refresh could not reach an answer (offline, 5xx): the session is kept. */
+export class RefreshUnavailable extends Error {
+  constructor() {
+    super('Could not renew the session; try again');
+  }
+}
+
+// OAuth error codes that mean "try later" rather than "this token is finished".
+const TRANSIENT_OAUTH_ERRORS = new Set(['server_error', 'temporarily_unavailable', 'slow_down']);
+
+/**
+ * expo-auth-session throws TokenError (a CodedError with the OAuth `error` as its
+ * code) when the token endpoint answers with an error body, e.g. invalid_grant.
+ * Anything else (a network TypeError, a body that is not JSON) is not a refusal.
+ */
+export function refreshRefused(e: unknown): boolean {
+  if (e instanceof RefreshRefused) return true;
+  if (!(e instanceof AuthSession.TokenError)) return false;
+  return !TRANSIENT_OAUTH_ERRORS.has(e.code);
 }
 
 /** The ID token for the next request, renewed first if it's about to expire. */

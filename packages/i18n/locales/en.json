@@ -115,6 +115,7 @@
     "needed_other": "It happens if {{count}} more join",
     "happening": "It's happening",
     "full": "Full, join the waitlist",
+    "fullFree": "Full",
     "free": "Free",
     "chargeNotice": "You won't be charged unless it happens.",
     "commit": "Count me in",
@@ -193,6 +194,9 @@
   },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
+    "form": {
+      "checkFields": "Some details need a fix before this can be saved. Each one says what to change."
+    },
     "dateOfBirth": {
       "format": "Enter your full date of birth."
     },
@@ -644,6 +648,7 @@
   "inbox": {
     "title": "Notifications",
     "empty": "Nothing new. Updates about your plans show up here.",
+    "older": "Show older notifications",
     "joinRequest": "{{name}} asked to join {{title}}",
     "requestApproved": "You're in: {{title}}",
     "requestDeclined": "The host couldn't fit you in for {{title}}",
@@ -693,6 +698,7 @@
     "signOutAnyway": "Sign out anyway",
     "pushOn": "On for this phone.",
     "pushOff": "Off for this phone.",
+    "pushNotSetUp": "Allowed on this phone, but not set up yet, so notifications won't arrive here.",
     "pushOpenSettings": "Open phone settings",
     "pushTurnOn": "Turn on",
     "prefInvites": "When a friend invites me to an event",
@@ -997,7 +1003,14 @@
     "reports": "Reports",
     "users": "People",
     "tags": "Tag requests",
+    "actioned": "Acted on",
     "empty": "No open reports.",
+    "noActioned": "No reports have been acted on yet.",
+    "actionedHelp": "Reports a moderator acted on. Restore puts removed or suspended content back.",
+    "confirmRemove": "Take this offline for everyone? You can restore it from Acted on.",
+    "confirmSuspend": "Suspend this person? They can't use Outpost until restored.",
+    "confirm": "Yes, go ahead",
+    "keep": "Cancel",
     "reportsOnTarget_one": "{{count}} report",
     "reportsOnTarget_other": "{{count}} reports",
     "reasonLabel": "Reason for the record",
@@ -1210,6 +1223,7 @@
     "setUpPayouts": "Set up payouts",
     "lockedAfterPublish": "The price, refund policy and go/no-go time can't change once it's published, and the minimum can't change once someone has joined.",
     "cancelImpact": "Refunded in full: {{refunded}} people, {{amount}} in all. Card holds released: {{released}}.",
+    "cancelImpact_one": "Refunded in full: 1 person, {{amount}}. Card holds released: {{released}}.",
     "cancelImpactNone": "Nobody has been charged yet. Any holds are released.",
     "methodsTitle": "Payment methods",
     "methodsHelp": "Cards are stored by Stripe. Outpost never sees the full number.",
