@@ -806,12 +806,14 @@ export class VendorBookings {
       where: { id: eventId },
       include: { cohosts: true, venue: { include: { vendor: true } } },
     });
-    if (!event || event.status === 'draft' || !event.venueId) return null;
+    if (!event || event.status === 'draft') return null;
     const latestRow = await this.prisma.vendorBooking.findFirst({
       where: { eventId },
       orderBy: { createdAt: 'desc' },
       include: { vendor: true },
     });
+    // A private place has nobody to ask; a booking from before a place change still shows.
+    if (!event.venue?.isPublicPlace && !latestRow) return null;
     const latest = latestRow ? await this.view(latestRow) : null;
     const reason = await this.cannotAskReason(event, user, latestRow);
     return { canAsk: reason === null, cannotAskReason: reason, latest };

@@ -16,6 +16,7 @@ import type {
 import { JobScheduler } from '../platform/jobs.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidEvents } from '../payments/paid-events.js';
+import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { lockEvents } from '../events/event-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
@@ -42,6 +43,7 @@ export class ModerationService {
     private readonly urls: MediaUrls,
     private readonly mediaPurge: MediaPurgeQueue,
     private readonly paid: PaidEvents,
+    private readonly vendorBookings: VendorBookings,
   ) {}
 
   private async targetExists(type: ReportTarget, id: string) {
@@ -314,6 +316,8 @@ export class ModerationService {
           data: { chatLink: null, chatLinkSetByUserId: null },
         });
       }
+      // Any status, so a past event's stored title goes too (ADR 0049).
+      if (e) await this.vendorBookings.onEventEnded(tx, id, 'removed_by_staff');
       if (e && ['open', 'confirmed', 'draft'].includes(e.status)) {
         // Holds released, charges dealt with, as when the host cancels.
         if (e.status !== 'draft') await this.paid.onCancelled(tx, e);
@@ -418,6 +422,7 @@ export class ModerationService {
     for (const e of upcoming) {
       // Holds released, charges dealt with, as when the host cancels.
       await this.paid.onCancelled(tx, e);
+      await this.vendorBookings.onEventEnded(tx, e.id, 'host_suspended');
       await tx.event.update({
         where: { id: e.id },
         data: {

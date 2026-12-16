@@ -3,6 +3,7 @@ import { PinoLogger } from 'nestjs-pino';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { PaymentEngine } from './engine.js';
 import { JOB_EARLY_MS, type PaymentJobKind, type PaymentJobPayload } from './payment-jobs.js';
 import { Payouts } from './payouts.js';
@@ -44,6 +45,7 @@ export class PaymentsWorker {
     private readonly refunds: Refunds,
     private readonly waitlist: Waitlist,
     private readonly payouts: Payouts,
+    private readonly vendorBookings: VendorBookings,
     @Optional() private readonly eventJobs?: JobScheduler,
   ) {
     logger.setContext(PaymentsWorker.name);
@@ -193,6 +195,7 @@ export class PaymentsWorker {
             await this.engine.spotOpened(tx, eventId);
           }
         }
+        await this.vendorBookings.onGoNoGo(tx, eventId, 'go');
         return 'confirmed';
       }
 
@@ -202,6 +205,7 @@ export class PaymentsWorker {
         await this.engine.notice(tx, p.id, 'not_happening');
       }
       await this.eventJobs?.cancelEventJobs(tx, eventId);
+      await this.vendorBookings.onGoNoGo(tx, eventId, 'no_go');
       return 'not_happening';
     });
   }

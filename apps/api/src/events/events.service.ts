@@ -18,6 +18,7 @@ import { MediaUrls } from '../media/media.js';
 import { Prisma, type User } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidEvents } from '../payments/paid-events.js';
+import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { TaxonomyService } from '../taxonomy/taxonomy.js';
@@ -91,6 +92,7 @@ export class EventsService {
     private readonly privatePlaces: PrivatePlaces,
     private readonly graph: SocialGraph,
     private readonly paid: PaidEvents,
+    private readonly vendorBookings: VendorBookings,
     // Global in the API; the worker builds EventsService without it, and only API
     // routes change a chat link, so the audit line is written there.
     @Optional() private readonly securityEvents?: SecurityEvents,
@@ -302,6 +304,7 @@ export class EventsService {
 
       if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
       if (event.status === 'draft') return;
+      await this.vendorBookings.onEventChanged(tx, event);
       const changed: ('time' | 'venue')[] = [];
       if (
         startsAt.getTime() !== event.startsAt.getTime() ||
@@ -408,6 +411,7 @@ export class EventsService {
         throw new ConflictException({ code: 'event_not_cancellable' });
       }
       await this.paid.onCancelled(tx, event);
+      await this.vendorBookings.onEventEnded(tx, event.id, 'host_cancelled');
       await tx.event.update({
         where: { id },
         data: {
@@ -542,6 +546,7 @@ export class EventsService {
         )
           ? event.chatLink
           : null,
+      venueConfirmed: await this.vendorBookings.venueConfirmed(id, !!place && !event.privatePlace),
     };
   }
 
@@ -665,6 +670,7 @@ export class EventsService {
           invitedBy: p.invitedByUserId ? (inviters.get(p.invitedByUserId) ?? null) : null,
         })),
       lockedFields: [],
+      venueBooking: await this.vendorBookings.manageView(id, user),
     };
   }
 
