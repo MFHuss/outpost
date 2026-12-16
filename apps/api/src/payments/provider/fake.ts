@@ -648,6 +648,12 @@ export class FakePaymentProvider implements PaymentProvider {
     });
   }
 
+  async retrieveRefund(id: string): Promise<RefundResult> {
+    const r = this.s.refunds.get(id);
+    if (!r) throw new ProviderError('No such refund', 'resource_missing');
+    return { id: r.id, status: r.status, amountCents: r.amountCents };
+  }
+
   createConnectedAccount(ref: CustomerRef, key: string) {
     return this.once('createConnectedAccount', key, ref, () => {
       const account = {

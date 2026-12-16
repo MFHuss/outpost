@@ -2274,12 +2274,13 @@ export interface components {
             /** @enum {string} */
             when?: "24h" | "2h";
             eventRemoved?: boolean;
+            paymentChecking?: boolean;
         };
         NotificationDto: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired" | "data_export_ready" | "venue_booking";
+            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_charged" | "payment_not_charged" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "payment_refund_returned" | "waitlist_offer" | "waitlist_offer_expired" | "data_export_ready" | "venue_booking";
             payload: components["schemas"]["NotificationPayloadDto"];
             read: boolean;
             /** Format: date-time */
@@ -2733,6 +2734,8 @@ export interface components {
             refundedCents: number;
             /** @description Refunds sent or waiting for a refill. */
             refundPendingCents: number;
+            /** @description The current payment was given up on with no record at the provider and is being checked again (pay_place_recheck): say nothing about money yet. */
+            paymentChecking: boolean;
             /** @description 3-D Secure still to finish. */
             action?: components["schemas"]["PaymentActionDto"];
         };

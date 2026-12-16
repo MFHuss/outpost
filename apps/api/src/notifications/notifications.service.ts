@@ -22,9 +22,12 @@ export type NotificationKind =
   | 'payment_hold_failed'
   | 'payment_spot_released'
   | 'payment_happening'
+  | 'payment_charged'
+  | 'payment_not_charged'
   | 'payment_not_happening'
   | 'payment_host_shortfall'
   | 'payment_refunded'
+  | 'payment_refund_returned'
   | 'waitlist_offer'
   | 'waitlist_offer_expired'
   | 'data_export_ready'
@@ -48,6 +51,8 @@ export interface NotificationPayload {
    * words and carries none of its text or its link.
    */
   eventRemoved?: boolean;
+  /** A payment notice sent while its payment is being checked (`PaymentNotices`). */
+  paymentChecking?: boolean;
 }
 
 /**

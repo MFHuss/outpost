@@ -108,8 +108,8 @@ export class Dispatcher {
       'payments.cancel': ({ paymentId }) => payments.cancel(paymentId),
       'payments.refund': ({ refundId }) => payments.refund(refundId),
       'payments.recover_transfer': ({ transferId }) => payments.recoverTransfer(transferId),
-      'notifications.payment': ({ participationId, notice }) =>
-        paymentNotices.send(participationId, notice),
+      'notifications.payment': ({ participationId, notice, checking, answers }) =>
+        paymentNotices.send(participationId, notice, { checking: !!checking?.length, answers }),
     };
   }
 

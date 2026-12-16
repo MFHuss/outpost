@@ -144,6 +144,8 @@ export class PaidCommit {
     }
     const amountCents = await this.joinPrice(tx, event, existing?.id);
 
+    // One clock for ending offers, the holds and the commit below.
+    const now = new Date();
     // What the card showed (`spots.open`): every offer not yet ended holds its
     // spot (`holdsOffer`), run out or not, and the person holding one may take
     // it. Checked before anything is written or ended, so a refusal leaves the
@@ -164,7 +166,7 @@ export class PaidCommit {
     // waitlist is owed, whether or not the expiry job ran. Someone joining the
     // waitlist is put on it first, so a spot that frees up reaches them in turn.
     if (!toWaitlist && !this.waitlist.hasOffer(mine)) {
-      await this.waitlist.spotOpened(tx, event.id);
+      await this.waitlist.spotOpened(tx, event.id, { now });
       mine = existing && (await tx.participation.findUnique({ where: { id: existing.id } }));
       toWaitlist = await toWaitlistAsShown(mine);
       // The spot shown went to someone ahead of them in line: nothing is charged.
@@ -176,7 +178,7 @@ export class PaidCommit {
       if (existing?.status === 'waitlisted') {
         await tx.participation.update({
           where: { id: existing.id },
-          data: { paymentMethodId: card.id },
+          data: { paymentMethodId: card.id, attendanceVisibility: ctx.attendanceVisibility },
         });
       } else {
         await this.waitlist.add(tx, {
@@ -188,14 +190,14 @@ export class PaidCommit {
           invitedByUserId: ctx.invitedByUserId,
         });
       }
-      // Offers that ran out end now; their spots go down the line, perhaps to this person.
-      await this.waitlist.spotOpened(tx, event.id);
+      // Offers that ran out end now; their spots go down the line, perhaps to
+      // this person. Whoever's offer ended is told once that is done.
+      await this.waitlist.spotOpened(tx, event.id, { now });
       return { paid: true, status: 'waitlisted' };
     }
     if (offer) await this.waitlist.accepted(tx, existing!.id);
 
     await ctx.takeSpot();
-    const now = new Date();
     const chargeNow = event.status === 'confirmed';
     const holdNow = !chargeNow && holdWindowOpen(event.go_no_go_at, now);
     const fields = {
@@ -208,6 +210,9 @@ export class PaidCommit {
       holdFixBy: null,
       waitlistPosition: null,
       offerExpiresAt: null,
+      // Already the stricter of the old row's and the settings' value
+      // (stricterVisibility, in the join): coming back keeps "go quietly" (B059).
+      attendanceVisibility: ctx.attendanceVisibility,
     };
     const p = await tx.participation.upsert({
       where: { eventId_userId: { eventId: event.id, userId: user.id } },
@@ -215,7 +220,6 @@ export class PaidCommit {
       create: {
         eventId: event.id,
         userId: user.id,
-        attendanceVisibility: ctx.attendanceVisibility,
         invitedByUserId: ctx.invitedByUserId,
         ...fields,
       },

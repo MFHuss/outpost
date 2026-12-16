@@ -26,7 +26,9 @@ export class Waitlist {
     private readonly engine: PaymentEngine,
     private readonly jobs: PaymentJobs,
   ) {
-    engine.onSpotOpened((tx, eventId) => this.spotOpened(tx, eventId));
+    engine.onSpotOpened(async (tx, eventId) => {
+      await this.spotOpened(tx, eventId);
+    });
   }
 
   /** Offers not yet ended, which hold a spot each (OFFER_HELD_WHERE, as the event card counts). */
@@ -52,24 +54,30 @@ export class Waitlist {
   }
 
   /**
-   * Ends the offers that ran out but whose expiry job has not run, as the job
-   * would: those people leave the list and are told. The caller holds the
-   * event's lock and offers the spots on (`spotOpened`). Returns how many.
+   * Ends the offers that ran out by `now` (and those in `end`, whose expiry job
+   * runs a little early), whether or not their job has run: those people leave
+   * the list. The caller holds the event's lock, offers the spots on and tells
+   * them (`spotOpened`). Returns who.
    */
-  private async endRunOutOffers(tx: Tx, eventId: string) {
+  private async endRunOutOffers(tx: Tx, eventId: string, now: Date, end: string[]) {
     const ran = await tx.participation.findMany({
-      where: { eventId, status: 'waitlisted', offerExpiresAt: { lte: new Date() } },
+      where: {
+        eventId,
+        status: 'waitlisted',
+        offerExpiresAt: { not: null },
+        OR: [{ offerExpiresAt: { lte: now } }, { id: { in: end } }],
+      },
       select: { id: true },
+      orderBy: { offerExpiresAt: 'asc' },
     });
     for (const p of ran) {
       await tx.participation.update({
         where: { id: p.id },
-        data: { status: 'cancelled', cancelledAt: new Date(), waitlistPosition: null },
+        data: { status: 'cancelled', cancelledAt: now, waitlistPosition: null },
       });
       await this.jobs.cancel(tx, 'pay_offer_expiry', p.id);
-      await this.engine.notice(tx, p.id, 'waitlist_offer_expired');
     }
-    return ran.length;
+    return ran.map((p) => p.id);
   }
 
   /** Joins the end of the waitlist, in the join transaction (event row locked). */
@@ -95,6 +103,9 @@ export class Waitlist {
       amountCents: data.amountCents,
       paymentMethodId: data.paymentMethodId,
       cancelledAt: null,
+      // The caller's value is already the stricter of the old row's and the
+      // settings' (stricterVisibility): coming back keeps "go quietly" (B059).
+      attendanceVisibility: data.attendanceVisibility,
     };
     // `paymentState` is left alone: waiting has no money of its own, and someone
     // who left a spot they paid for may still have a refund on its way. Taking an
@@ -105,7 +116,6 @@ export class Waitlist {
       create: {
         eventId: data.eventId,
         userId: data.userId,
-        attendanceVisibility: data.attendanceVisibility,
         invitedByUserId: data.invitedByUserId,
         ...fields,
       },
@@ -135,20 +145,48 @@ export class Waitlist {
   /**
    * Offers free spots to the next people in line. Free = capacity minus spots
    * taken minus offers still open, so calling this twice offers nothing twice.
+   * Offers that ran out end first, whether or not their expiry jobs have run,
+   * and those people are told only once the spots have been offered on: "we
+   * offered it to the next person" as many times as someone was offered one,
+   * "your offer ran out" otherwise. Every path that ends an offer comes here
+   * (the expiry job, a join, a spot opening), with one clock (`now`). Returns
+   * how many people were offered a spot.
    */
-  async spotOpened(tx: Tx, eventId: string) {
+  async spotOpened(
+    tx: Tx,
+    eventId: string,
+    opts: { now?: Date; end?: string[] } = {},
+  ): Promise<number> {
+    const now = opts.now ?? new Date();
     const [event] = await tx.$queryRaw<
       { status: string; starts_at: Date; committed_count: number; max_spots: number }[]
     >`SELECT status, starts_at, committed_count, max_spots FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
-    if (!event || !['open', 'confirmed'].includes(event.status)) return;
-    // Decided from what is true now, whether or not their expiry jobs have run.
-    await this.endRunOutOffers(tx, eventId);
-    const now = Date.now();
+    if (!event || !['open', 'confirmed'].includes(event.status)) return 0;
+    const ended = await this.endRunOutOffers(tx, eventId, now, opts.end ?? []);
+    const offered = await this.offerFree(tx, eventId, event, now);
+    for (const [i, id] of ended.entries()) {
+      await this.engine.notice(
+        tx,
+        id,
+        i < offered ? 'waitlist_offer_expired' : 'waitlist_offer_lapsed',
+      );
+    }
+    return offered;
+  }
+
+  /** Offers the free spots to the next in line. Returns how many. */
+  private async offerFree(
+    tx: Tx,
+    eventId: string,
+    event: { starts_at: Date; committed_count: number; max_spots: number },
+    at: Date,
+  ): Promise<number> {
+    const now = at.getTime();
     const expires = Math.min(now + OFFER_MS, event.starts_at.getTime() - OFFER_CUTOFF_MS);
-    if (expires - now < MIN_OFFER_MS) return;
+    if (expires - now < MIN_OFFER_MS) return 0;
 
     const free = event.max_spots - event.committed_count - (await this.openOffers(tx, eventId));
-    if (free <= 0) return;
+    if (free <= 0) return 0;
     const next = await tx.participation.findMany({
       // Someone suspended could neither take the offer nor be told of it.
       where: { eventId, status: 'waitlisted', offerExpiresAt: null, user: { status: 'active' } },
@@ -164,6 +202,7 @@ export class Waitlist {
       });
       await this.engine.notice(tx, p.id, 'waitlist_offer');
     }
+    return next.length;
   }
 
   /**
@@ -210,15 +249,18 @@ export class Waitlist {
         SELECT status FROM events WHERE id = ${p.eventId}::uuid FOR UPDATE`;
       const fresh = await tx.participation.findUniqueOrThrow({ where: { id: participationId } });
       if (fresh.status !== 'waitlisted' || !fresh.offerExpiresAt) return;
-      if (fresh.offerExpiresAt.getTime() > Date.now() + 60_000) return;
-      await tx.participation.update({
-        where: { id: fresh.id },
-        data: { status: 'cancelled', cancelledAt: new Date(), waitlistPosition: null },
-      });
-      // "The spot went to the next person" would not be true of an event that is off or over.
-      if (!['open', 'confirmed'].includes(event?.status ?? '')) return;
-      await this.engine.notice(tx, fresh.id, 'waitlist_offer_expired');
-      await this.spotOpened(tx, fresh.eventId);
+      const now = new Date();
+      if (fresh.offerExpiresAt.getTime() > now.getTime() + 60_000) return;
+      if (!['open', 'confirmed'].includes(event?.status ?? '')) {
+        // An event that is off or over has told everyone waiting already.
+        await tx.participation.update({
+          where: { id: fresh.id },
+          data: { status: 'cancelled', cancelledAt: now, waitlistPosition: null },
+        });
+        return;
+      }
+      // Ended, offered on and told there, like any other offer that ran out.
+      await this.spotOpened(tx, fresh.eventId, { now, end: [fresh.id] });
     });
   }
 }
