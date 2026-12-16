@@ -29,7 +29,7 @@ A security event has a top-level `event` field, so a CloudWatch metric filter ca
 | `vendor.link_refused` | warn | A venue link route refuses a call: unknown or altered token, wrong link, superseded, too late, closed | `reason` (the error code). Never the token |
 | `vendor.flagged` | warn | A venue uses "Not the right contact", "Report this request" or "Stop emails" | `vendorId`, `bookingId`, `reason` (`not_us`, `bad_request`, `stop_emails`) |
 | `vendor.contact_changed` | info | Staff add a vendor or change its contact address | `userId` (the staff member), `vendorId`, `change` (`set`, `changed`). Never the address |
-| `data.exported` | info | **Reserved.** Emitted by the data export job once SOC-APP-05 ships; nothing writes it yet | `userId` |
+| `data.exported` | info | The worker finished building a person's copy of their data (ADR 0051). Written only when the feature is on, which needs a bucket and a retention (OQ-5) | `userId` |
 
 `route` is the method and the route pattern (`GET /v1/admin/users`), never the URL with its query string. Events carry identifiers only: no email, name, token or request content. Role changes are also written to the audit log table, which stays the record of who did what ([SOC-APP-07](gaps.md) ships a copy of those rows to the logs). `role.granted` and `role.revoked` come from the `grant-role` command. They reach CloudWatch only if the command runs as an ECS task in the API log group; no documented procedure says where operators run it. If it runs from a laptop, the audit table is the only durable record and the event is for the operator's terminal and any local capture.
 

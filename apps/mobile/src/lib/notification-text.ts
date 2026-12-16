@@ -70,6 +70,8 @@ export function notificationText(n: Notification): string {
       return t('inbox.waitlistOffer', { title });
     case 'waitlist_offer_expired':
       return t('inbox.waitlistOfferExpired', { title });
+    case 'data_export_ready':
+      return t('inbox.dataExportReady');
     default:
       // A kind added to the API after this build of the app shipped.
       return title ? t('inbox.eventUpdate', { title }) : t('inbox.update');
@@ -96,6 +98,8 @@ export function notificationPath(n: Pick<Notification, 'kind' | 'payload'>): str
       // A new community event opens the event itself when the notice names one.
       return n.kind === 'community_event' && event ? event : community;
     case 'warning':
+    case 'data_export_ready':
+      // The "Your data" screen is not built yet, so there is nowhere real to go.
       return null;
     default:
       return event;

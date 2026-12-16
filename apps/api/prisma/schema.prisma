@@ -73,6 +73,7 @@ model User {
   paymentCustomer PaymentCustomer?
   paymentMethods  PaymentMethod[]
   paymentAccount  PaymentAccount?
+  dataExports     DataExport[]
 
   @@map("users")
 }
@@ -1622,6 +1623,47 @@ enum ReconciliationStatus {
   failed
 
   @@map("reconciliation_status")
+}
+
+// ---------------------------------------------------------------------------
+// data rights (ADR 0051)
+// ---------------------------------------------------------------------------
+
+enum DataExportStatus {
+  queued
+  building
+  ready
+  failed
+  expired
+  deleted
+
+  @@map("data_export_status")
+}
+
+/// A copy of a person's data (screen 9.10, SOC-APP-05). The files live in the
+/// private exports bucket under exports/<id>/; this row says where they are in
+/// their life. At most one row per person is queued or building (a partial
+/// unique index written in SQL, data_exports_one_active_per_user).
+model DataExport {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  status           DataExportStatus @default(queued)
+  includeAddresses Boolean          @default(false) @map("include_addresses")
+  requestedAt      DateTime         @default(now()) @map("requested_at") @db.Timestamptz(6)
+  readyAt          DateTime?        @map("ready_at") @db.Timestamptz(6)
+  expiresAt        DateTime?        @map("expires_at") @db.Timestamptz(6)
+  endedAt          DateTime?        @map("ended_at") @db.Timestamptz(6)
+  jsonBytes        Int?             @map("json_bytes")
+  htmlBytes        Int?             @map("html_bytes")
+  /// Numbers for the screen only, never content.
+  counts           Json?
+  downloads        Int              @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, requestedAt(sort: Desc)])
+  @@index([status, expiresAt])
+  @@map("data_exports")
 }
 
 /// The nightly comparison of the ledger with the provider's balance transactions (ADR 0032).
