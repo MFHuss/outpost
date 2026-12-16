@@ -6,7 +6,15 @@ import { t, tDynamic } from '@outpost/i18n';
 import { ActionButton } from '@/components/action-button';
 import { Button } from '@/components/button';
 import { Checkbox } from '@/components/fields';
-import { exportDate, POLL_EVERY_MS, POLL_FOR_MS, type ExportScreen } from '@/lib/data-export';
+import { useKeepFocusInList } from '@/components/swap-focus';
+import {
+  exportDate,
+  idleLines,
+  POLL_EVERY_MS,
+  POLL_FOR_MS,
+  readyAnnouncement,
+  type ExportScreen,
+} from '@/lib/data-export';
 import { dataExportLink, deleteDataExport, requestDataExport } from '../../data-actions';
 
 function Note({ error, children }: { error?: boolean; children: React.ReactNode }) {
@@ -116,23 +124,6 @@ function Downloads() {
   );
 }
 
-function AskAgain({
-  askAgainAfter,
-  privateAddressCount,
-}: {
-  askAgainAfter: string | null;
-  privateAddressCount: number;
-}) {
-  if (askAgainAfter) {
-    return (
-      <p className="text-sm text-text-muted">
-        {t('yourData.oneADay')} {t('yourData.nextAllowed', { date: exportDate(askAgainAfter) })}
-      </p>
-    );
-  }
-  return <RequestForm privateAddressCount={privateAddressCount} />;
-}
-
 /** Screen 9.10's changing part: asking, waiting, downloading and deleting. */
 export function YourDataPanel({
   screen,
@@ -140,6 +131,41 @@ export function YourDataPanel({
 }: {
   screen: Exclude<ExportScreen, { kind: 'unavailable' }>;
   privateAddressCount: number;
+}) {
+  const [sawBuilding, setSawBuilding] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+  // Set while rendering, so each is a change of state and not of the poll: the announcement
+  // text changes once when the copy turns ready, and not on every refresh.
+  if (screen.kind === 'building' && !sawBuilding) setSawBuilding(true);
+  if (screen.kind === 'building' && deleted) setDeleted(false);
+  // The delete button unmounts with the ready state: focus lands on the line that says so.
+  const root = useKeepFocusInList<HTMLDivElement>(screen.kind);
+  const del = async () => {
+    const res = await deleteDataExport();
+    if (!res.error) setDeleted(true);
+    return res;
+  };
+  const announcement = readyAnnouncement(screen.kind, sawBuilding);
+  return (
+    <div ref={root} tabIndex={-1} className="flex flex-col gap-4 outline-none">
+      <div role="status" className="sr-only">
+        {announcement}
+      </div>
+      <Body screen={screen} privateAddressCount={privateAddressCount} del={del} deleted={deleted} />
+    </div>
+  );
+}
+
+function Body({
+  screen,
+  privateAddressCount,
+  del,
+  deleted,
+}: {
+  screen: Exclude<ExportScreen, { kind: 'unavailable' }>;
+  privateAddressCount: number;
+  del: () => Promise<{ error?: string }>;
+  deleted: boolean;
 }) {
   switch (screen.kind) {
     case 'building':
@@ -151,42 +177,53 @@ export function YourDataPanel({
           <p className="text-text">
             {t('yourData.readyUntil', { date: exportDate(screen.expiresAt) })}
           </p>
+          <p className="text-sm text-text-muted">
+            {screen.includeAddresses
+              ? t('yourData.readyWithAddresses')
+              : t('yourData.readyWithoutAddresses')}
+          </p>
           {screen.counts && (
             <p className="text-sm text-text-muted">{t('yourData.readyCounts', screen.counts)}</p>
           )}
           <Downloads />
           <p className="text-sm font-semibold text-text">{t('yourData.keepSafe')}</p>
-          <div className="border-t border-border pt-4">
-            <ActionButton
-              action={deleteDataExport}
-              args={[]}
-              tone="quiet"
-              confirm={
-                screen.askAgainAfter
-                  ? t('yourData.deleteConfirm', { date: exportDate(screen.askAgainAfter) })
-                  : t('yourData.deleteConfirmAnyTime')
-              }
-              confirmLabel={t('yourData.delete')}
-              cancelLabel={t('common.cancel')}
-            >
-              {t('yourData.delete')}
-            </ActionButton>
-          </div>
+          <ul className="border-t border-border pt-4">
+            <li>
+              <ActionButton
+                action={del}
+                args={[]}
+                tone="quiet"
+                confirm={
+                  screen.askAgainAfter
+                    ? t('yourData.deleteConfirm', { date: exportDate(screen.askAgainAfter) })
+                    : t('yourData.deleteConfirmAnyTime')
+                }
+                confirmLabel={t('yourData.delete')}
+                cancelLabel={t('common.cancel')}
+              >
+                {t('yourData.delete')}
+              </ActionButton>
+            </li>
+          </ul>
         </>
       );
     case 'idle':
       return (
         <>
-          {screen.last === 'failed' && <p className="text-danger">{t('yourData.failed')}</p>}
-          {screen.last === 'expired' && screen.expiredOn && (
-            <p className="text-sm text-text-muted">
-              {t('yourData.expired', { date: exportDate(screen.expiredOn) })}
+          {deleted && (
+            <p data-list-empty tabIndex={-1} className="text-text outline-none">
+              {t('yourData.deleted')}
             </p>
           )}
-          <AskAgain
-            askAgainAfter={screen.askAgainAfter}
-            privateAddressCount={privateAddressCount}
-          />
+          {idleLines(screen).map((line) => (
+            <p
+              key={line.key}
+              className={`text-sm ${line.key === 'yourData.failed' || line.key === 'yourData.failedWait' ? 'text-danger' : 'text-text-muted'}`}
+            >
+              {t(line.key, line.date ? { date: exportDate(line.date) } : undefined)}
+            </p>
+          ))}
+          {!screen.askAgainAfter && <RequestForm privateAddressCount={privateAddressCount} />}
         </>
       );
   }

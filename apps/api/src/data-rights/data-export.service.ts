@@ -50,11 +50,14 @@ export interface DataExportState {
  */
 const SCREEN_SECTIONS = SECTIONS.filter((s) => s !== 'privateInterests' && s !== 'notIncluded');
 
-export function exportContents(): DataExportState['contents'] {
+/**
+ * `includeAddresses` is what the newest copy was asked with; with no copy yet it is true,
+ * because the address note is the person's own choice, made with the tick box on the screen.
+ */
+export function exportContents(includeAddresses = true): DataExportState['contents'] {
   return {
     sections: SCREEN_SECTIONS.map((s) => t(`dataExport.sections.${s}` as MessageKey)),
-    // The address note is the person's own choice, made with the tick box on the screen.
-    notIncluded: notIncludedNotes(true),
+    notIncluded: notIncludedNotes(includeAddresses),
   };
 }
 
@@ -112,13 +115,15 @@ export class DataExportService {
     const privateAddressCount = this.env.FIELD_ENCRYPTION
       ? await this.prisma.eventPrivatePlace.count({ where: { event: { hostUserId: user.id } } })
       : 0;
+    const shown = exportState(rows[0], now);
     return {
       available: a.available,
       unavailableReason: a.available ? null : a.code,
       privateAddressCount,
       nextAllowedAt: nextAllowedAt(rows, now)?.toISOString() ?? null,
-      export: exportState(rows[0], now),
-      contents: exportContents(),
+      export: shown,
+      // The list matches the copy on screen: the address note shows when it left them out.
+      contents: exportContents(shown?.includeAddresses ?? true),
     };
   }
 
@@ -233,7 +238,11 @@ export class DataExportService {
       return count;
     });
     if (!counted) throw new GoneException({ code: 'export_expired' });
-    const url = await this.storage.presign(row.id, format);
+    const url = await this.storage.presign(
+      row.id,
+      format,
+      (row.readyAt ?? row.requestedAt).toISOString().slice(0, 10),
+    );
     return { url, expiresAt: new Date(Date.now() + DOWNLOAD_LINK_SECONDS * 1000).toISOString() };
   }
 

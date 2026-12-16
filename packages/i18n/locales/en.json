@@ -1063,7 +1063,12 @@
     "deleteConfirm": "Delete this copy? You can ask for a new one after {{date}}.",
     "deleteConfirmAnyTime": "Delete this copy? You can ask for a new one at any time.",
     "failed": "Something went wrong and we couldn't make your copy. Please try again.",
-    "expired": "Your last copy was deleted on {{date}}.",
+    "failedWait": "Something went wrong and we couldn't make your copy. You can ask again after {{date}}.",
+    "expired": "Your last copy ended on {{date}} and is no longer available.",
+    "deleted": "Your copy was deleted.",
+    "readyAnnounce": "Your copy is ready. You can download it now.",
+    "readyWithAddresses": "This copy includes the street addresses of your private events.",
+    "readyWithoutAddresses": "This copy leaves out the street addresses of your private events.",
     "oneADay": "You can ask for one copy a day.",
     "nextAllowed": "You can ask for another copy after {{date}}.",
     "unavailable": "Copies of your data aren't available yet."

@@ -17,7 +17,7 @@ Lowering the retention can end copies that are still valid. Each copy keeps the 
 
 1. The owner sets the retention (OQ-5). The Your data screen exists (as of 2026-12-16, PR 113): on the web at `/you/settings/your-data`, where the "your copy is ready" email, the inbox and the push all point, and in the mobile app as its own screen. The Terraform guard that refused a retention until then (`data_export_screen_shipped`) was removed with it. Switch on only once that web build is deployed in the environment. A mobile build from before PR 113 has no Your data screen: its inbox row opens nothing and its Settings have no entry, so people on it use the web page.
 2. Set `data_export_retention_hours` in the environment's tfvars and apply. This creates the bucket and sets both settings together.
-3. Check by hand, and record the result here: a full request, build and download in a browser; the download link works for 60 seconds and no longer; the `Content-Disposition` header on the stored object. Presigned `GET` and that header on SeaweedFS and S3 are UNVERIFIED.
+3. Check by hand, and record the result here: a full request, build and download in a browser; the download link works for 60 seconds and no longer; the `Content-Disposition` header on the stored object. Also check that the signed link itself asks for an attachment (its address holds `response-content-disposition`, which the API sets so a file never opens inside the browser), and that both downloads save a file instead of opening a page: in a desktop browser, and in the mobile app's in-app browser on iOS and on Android. Presigned `GET` and that header on SeaweedFS and S3 are UNVERIFIED.
 
 ## Switching off safely
 

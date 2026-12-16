@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { exportScreen, type ExportState } from './data-export';
+import { t } from '@outpost/i18n';
+import { exportScreen, idleLines, readyAnnouncement, type ExportState } from './data-export';
 
 const now = new Date('2026-12-17T18:00:00Z');
 const later = '2026-12-18T18:00:00.000Z';
@@ -49,6 +50,7 @@ describe('exportScreen', () => {
     for (const status of ['queued', 'building'] as const) {
       expect(exportScreen(state({ export: copy({ status, expiresAt: null }) }), now)).toEqual({
         kind: 'building',
+        requestedAt: earlier,
       });
     }
   });
@@ -57,6 +59,7 @@ describe('exportScreen', () => {
     expect(exportScreen(state({ export: copy({}), nextAllowedAt: later }), now)).toEqual({
       kind: 'ready',
       expiresAt: later,
+      includeAddresses: false,
       counts: { events: 4, people: 2, notifications: 9 },
       askAgainAfter: later,
     });
@@ -98,5 +101,51 @@ describe('exportScreen', () => {
     expect(exportScreen(state({ nextAllowedAt: earlier }), now)).toMatchObject({
       askAgainAfter: null,
     });
+  });
+});
+
+describe('idleLines', () => {
+  const idle = (over: Partial<Extract<ReturnType<typeof exportScreen>, { kind: 'idle' }>>) =>
+    ({ kind: 'idle', last: 'none', expiredOn: null, askAgainAfter: null, ...over }) as Extract<
+      ReturnType<typeof exportScreen>,
+      { kind: 'idle' }
+    >;
+
+  it('says an ended copy ended, never that it was deleted on the date', () => {
+    expect(idleLines(idle({ last: 'expired', expiredOn: earlier }))).toEqual([
+      { key: 'yourData.expired', date: earlier },
+    ]);
+    expect(t('yourData.expired', { date: 'Thursday' })).not.toMatch(/delet/i);
+  });
+
+  it('gives a failed copy with the limit reached its own sentence and the time to ask again', () => {
+    expect(idleLines(idle({ last: 'failed', askAgainAfter: later }))).toEqual([
+      { key: 'yourData.failedWait', date: later },
+    ]);
+    expect(t('yourData.failedWait', { date: 'Thursday' })).not.toMatch(/try again\./i);
+  });
+
+  it('keeps "try again" for a failed copy that may be asked for now', () => {
+    expect(idleLines(idle({ last: 'failed' }))).toEqual([{ key: 'yourData.failed' }]);
+  });
+
+  it('says one copy a day only while the day is used up', () => {
+    expect(idleLines(idle({ askAgainAfter: later })).map((l) => l.key)).toEqual([
+      'yourData.oneADay',
+      'yourData.nextAllowed',
+    ]);
+    expect(idleLines(idle({}))).toEqual([]);
+  });
+});
+
+describe('readyAnnouncement', () => {
+  it('announces the copy turning ready, and nothing on a page opened on a ready copy', () => {
+    expect(readyAnnouncement('ready', true)).toBe(t('yourData.readyAnnounce'));
+    expect(readyAnnouncement('ready', false)).toBe('');
+    expect(readyAnnouncement('idle', true)).toBe('');
+  });
+
+  it('is the same text on every poll, so a refresh that finds nothing new says nothing', () => {
+    expect(readyAnnouncement('building', true)).toBe(readyAnnouncement('building', true));
   });
 });

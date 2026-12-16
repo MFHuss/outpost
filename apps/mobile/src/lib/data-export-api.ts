@@ -10,17 +10,15 @@ import { useSessionStatus } from './session';
 
 export const dataExportKey = ['data-export'] as const;
 
-/** `openedAt` limits the 10-second refresh while a copy is being made to 5 minutes. */
-export function useDataExport(openedAt?: number) {
+/** Refreshes every 10 seconds while a copy is being made, for 5 minutes from the request. */
+export function useDataExport(checkedAt = 0) {
   const signedIn = useSessionStatus() === 'signedIn';
   return useQuery({
     queryKey: dataExportKey,
     queryFn: () => unwrap(api.GET('/v1/me/data-export')),
     enabled: signedIn,
     refetchInterval: (q) =>
-      openedAt === undefined
-        ? false
-        : pollInterval(q.state.data && exportScreen(q.state.data), Date.now() - openedAt),
+      pollInterval(q.state.data && exportScreen(q.state.data), Date.now(), checkedAt),
   });
 }
 
