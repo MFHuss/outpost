@@ -158,8 +158,9 @@ function LinkPage({
         )}
 
         {r && (
-          // minmax(0, 1fr) and wrap-anywhere: a long unbroken title or note wraps on a phone.
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-base [overflow-wrap:anywhere]">
+          // Label above value: a two-column grid squeezed values to a letter a line on a
+          // phone when a label (a long host name) was wide. Wrap-anywhere for unbroken text.
+          <dl className="flex flex-col text-base [overflow-wrap:anywhere] [&>dd]:mb-3 [&>dt]:text-sm">
             <dt className="font-semibold text-text-muted">{t('venueAnswer.event')}</dt>
             <dd className="text-text">
               <bdi>{r.title}</bdi>

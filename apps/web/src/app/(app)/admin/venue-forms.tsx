@@ -30,6 +30,7 @@ function Places({
   error?: string;
 }) {
   const [pick, setPick] = useState<PickedVenue | null>(null);
+  const [added, setAdded] = useState(0);
   return (
     <fieldset className="flex flex-col gap-2" aria-invalid={error ? true : undefined}>
       <legend className={labelCls}>{t('adminVenues.places')}</legend>
@@ -49,7 +50,14 @@ function Places({
           ))}
         </ul>
       )}
-      <VenuePicker value={pick} onChange={setPick} labelText={t('adminVenues.addPlace')} />
+      {/* A new key after each add: the picker keeps its typed text, so it starts empty again. */}
+      <VenuePicker
+        key={added}
+        value={pick}
+        onChange={setPick}
+        labelText={t('adminVenues.addPlace')}
+        helpText={t('adminVenues.pickHelp')}
+      />
       {pick && !places.some((p) => p.id === pick.id) && (
         <Button
           tone="secondary"
@@ -57,6 +65,7 @@ function Places({
           onPress={() => {
             setPlaces([...places, { id: pick.id, name: pick.name }]);
             setPick(null);
+            setAdded((n) => n + 1);
           }}
         >
           {t('adminVenues.addPlace')}

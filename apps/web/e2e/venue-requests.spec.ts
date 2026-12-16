@@ -35,9 +35,8 @@ test.describe('venue requests', () => {
 
     await page.goto(manage(ev.slug));
     const section = venueSection(page);
-    await expect(
-      section.getByText(t('venueBooking.canAsk', { venue: venue.vendor })),
-    ).toBeVisible();
+    // Before anything is asked the line names the event's place.
+    await expect(section.getByText(`Ask ⁨${venue.place}⁩ to hold the space.`)).toBeVisible();
     await section.getByRole('button', { name: t('venueBooking.ask') }).click();
 
     // The preview for an empty note loads on its own; Send waits for a preview of the current note.
@@ -69,7 +68,7 @@ test.describe('venue requests', () => {
     await expect(
       v.getByRole('heading', { level: 1, name: t('venueAnswer.openTitle') }),
     ).toBeVisible();
-    await expect(v.getByText(venue.vendor)).toBeVisible();
+    await expect(v.getByText(`For ⁨${venue.vendor}⁩`)).toBeVisible();
     await expect(v.getByText('Saturday board games')).toBeVisible();
     await expect(v.getByText('we only need two tables by the window')).toBeVisible();
     await v
@@ -78,11 +77,12 @@ test.describe('venue requests', () => {
     await v.getByRole('button', { name: t('venueAnswer.yes') }).click();
     await expect(v.getByRole('status')).toHaveText(t('venueAnswer.answered'));
     await expect(v.getByRole('button', { name: t('venueAnswer.yes') })).toHaveCount(0);
-    expect(await bookingStatus(ev.id)).toBe('held');
+    // A free event: a yes confirms at once (a paid one is held until go/no-go).
+    expect(await bookingStatus(ev.id)).toBe('confirmed');
     expect(v.url()).toContain(token);
 
     await page.reload();
-    await expect(section.getByRole('status')).toHaveText(t('venueBooking.held'));
+    await expect(section.getByRole('status')).toHaveText(/^The venue confirmed on /);
     await expect(section.getByText('Back room is yours. Ask for Dana at the bar.')).toBeVisible();
 
     await section.getByRole('button', { name: t('venueBooking.withdraw') }).click();
@@ -142,7 +142,7 @@ test.describe('venue requests', () => {
     await v.getByRole('button', { name: t('venueAnswer.yes') }).click();
     await expect(v.getByRole('status')).toHaveText(t('venueAnswer.answered'));
     await expect(v.getByRole('heading', { level: 1 })).toHaveText(/^You said yes on /);
-    expect(await bookingStatus(ev.id)).toBe('held');
+    expect(await bookingStatus(ev.id)).toBe('confirmed');
     await ctx.close();
   });
 
@@ -236,7 +236,11 @@ test.describe('venue requests', () => {
     await picker.pressSequentially(venue.place);
     await page.getByRole('option', { name: venue.place }).click();
     await form.getByRole('button', { name: t('adminVenues.addPlace') }).click();
-    await expect(form.getByText(venue.place)).toBeVisible();
+    await expect(
+      form.getByRole('button', { name: t('adminVenues.removePlace', { name: venue.place }) }),
+    ).toBeVisible();
+    // The picker starts empty again for the next place.
+    await expect(picker).toHaveValue('');
     await form
       .getByRole('textbox', { name: t('adminVenues.contact') })
       .fill(`hall-${venue.placeId.slice(0, 6)}@example.com`);
@@ -257,7 +261,7 @@ test.describe('venue requests', () => {
     await page.goto(`/admin?tab=venues&q=${encodeURIComponent(name)}`);
     const item = page.getByRole('listitem').filter({ hasText: name });
     await expect(
-      item.getByText(t('adminVenues.statusValue.active'), { exact: false }),
+      item.getByText(new RegExp(`^${t('adminVenues.statusValue.active')} · hall-`)),
     ).toBeVisible();
     await item.getByText(t('adminVenues.edit', { name })).click();
     await item.getByRole('combobox', { name: t('adminVenues.status') }).selectOption('suspended');

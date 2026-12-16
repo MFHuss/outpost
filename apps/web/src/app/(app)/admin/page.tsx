@@ -52,7 +52,8 @@ export default async function AdminPage({
       </header>
 
       <nav aria-label={t('admin.title')}>
-        <ul className="flex gap-1 border-b border-border">
+        {/* Wraps: with the Venues tab the row is wider than a phone. */}
+        <ul className="flex flex-wrap gap-1 border-b border-border">
           {tabs.map(({ id, label }) => {
             const on = id === tab;
             return (
