@@ -201,7 +201,7 @@ Defaults taken in PR #59 without a decision; each can be changed later.
 ## From the second API bug hunt (2026-12-16)
 Defaults taken in PR #90; each can be changed later.
 - [ ] Staff and events they could not otherwise open (C005): a moderator or admin can read an event that has a report, or that was removed, even when it is invite-only or its host blocked them. Read only: it gives them no place on the list, so the private address and the chat link stay hidden, and joining still needs the link or an invite. A public venue shows as it does to anyone with the link. An event with no report stays closed to staff like anyone else.
-- [ ] A series time change that would start a date too soon (C013): that date keeps its time and takes the rest of the edit; every other date moves. The response lists it in `startTimeKept`. The web and mobile series screens do not say so yet; until they do, the host sees the date at its old time in the list.
+- [ ] A series time change that would start a date too soon (C013): that date keeps its time and takes the rest of the edit; every other date moves. The response lists it in `startTimeKept`, and the web series form names those dates after the save. Mobile has no series edit (it opens the web screen).
 - [ ] A series edit while the first date is still a draft (C012) is applied to the draft too, so it is kept when the draft is published.
 - [ ] "Always go quietly" on a host's edit (C011, OQ-25): applies only for a category the edit brings to the event. Someone who chose to be seen on an event already in that category keeps their choice.
 
