@@ -23,9 +23,9 @@ const APP_SIGNED_OUT_URI = 'outpost://auth/signed-out';
  * that button page too, so a guess at what someone will open never signs them out.
  *
  * Trade-off: `none` also covers a link opened from an email or chat app, so someone can send a
- * link that signs the person out. That is a nuisance, not a break-in: it signs nobody in, it
- * only ends this site's session in that browser, and the way back is fixed (the app's own
- * address). UNVERIFIED on a device: that Custom Tabs and iOS's sign-in browser
+ * link that signs the person out. That is a nuisance, not a break-in: it signs nobody in, but it
+ * does end this site's session in that browser, revoke the refresh token and end Cognito's
+ * sign-in session, and the way back is fixed (the app's own address). UNVERIFIED on a device: that Custom Tabs and iOS's sign-in browser
  * send `none` for a page the app opens.
  */
 export async function GET(request: NextRequest) {

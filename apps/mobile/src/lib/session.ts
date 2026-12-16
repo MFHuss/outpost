@@ -158,7 +158,9 @@ export async function clearSession(options: { loggedOut?: boolean } = {}): Promi
     }
   });
   // The debts first, then the tokens: if the app is killed in between, the next start finds
-  // the tokens (and ends the session again) or finds the debts, never neither.
+  // the tokens (and ends the session again) or finds the debts, never neither. If the keystore
+  // write fails, the tokens are deleted anyway and no flag is left, on purpose: keeping them
+  // would mean the sign-out never happened.
   if (owe) {
     await Promise.all([
       writeSecure(LOGOUT_OWED_KEY, '1').catch(() => {}),

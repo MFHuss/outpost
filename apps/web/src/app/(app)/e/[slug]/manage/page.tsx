@@ -7,7 +7,6 @@ import { PersonChip } from '@/components/person-chip';
 import { ShareButtons } from '@/components/share-buttons';
 import { SpotsBar } from '@/components/spots-bar';
 import { serverApi } from '@/lib/api';
-import { redirectIfSuspended } from '@/lib/suspended';
 import { env } from '@/lib/env';
 import { isLiveNow, isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
@@ -43,14 +42,13 @@ export default async function ManagePage({
 
   const api = await serverApi();
   const paidLive = !!summary.price && isLiveNow(summary);
-  const [{ data, error }, series, tags] = await Promise.all([
+  const [{ data }, series, tags] = await Promise.all([
     api.GET('/v1/events/{id}/manage', { params: { path: { id: summary.id } } }),
     summary.seriesId
       ? api.GET('/v1/series/{id}', { params: { path: { id: summary.seriesId } } })
       : Promise.resolve(null),
     summary.seriesId ? api.GET('/v1/tags') : Promise.resolve(null),
   ]);
-  redirectIfSuspended(error);
   if (!data) notFound();
   const { event, requests, attendees } = data;
   // Decided from the end time too: a past event can still say `confirmed`.
