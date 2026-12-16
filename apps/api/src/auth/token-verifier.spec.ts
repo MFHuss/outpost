@@ -26,15 +26,12 @@ describe('CognitoTokenVerifier', () => {
         .sign(privateKey);
   });
 
-  // Signed in ten minutes ago; the token itself may be a later refresh (B009).
-  const authTime = Math.floor(Date.now() / 1000) - 600;
   const idClaims = {
     token_use: 'id',
     aud: CLIENT,
     email: 'maya@example.com',
     email_verified: true,
     'cognito:username': 'google_1234',
-    auth_time: authTime,
   };
 
   it('accepts an ID token for our app client', async () => {
@@ -42,8 +39,16 @@ describe('CognitoTokenVerifier', () => {
       sub: '3f1c2d4e-0000-4000-8000-000000000001',
       email: 'maya@example.com',
       username: 'google_1234',
-      signedInAt: new Date(authTime * 1000),
     });
+  });
+
+  it('passes on auth_time only when it is a whole number of seconds (ADR 0054)', async () => {
+    const at = Math.floor(Date.now() / 1000) - 300;
+    expect((await verifier.verify(await sign({ ...idClaims, auth_time: at }))).authTime).toBe(at);
+    for (const bad of [`${at}`, at + 0.5, -1, null]) {
+      const token = await sign({ ...idClaims, auth_time: bad });
+      expect((await verifier.verify(token)).authTime).toBeUndefined();
+    }
   });
 
   it('refuses an access token', async () => {

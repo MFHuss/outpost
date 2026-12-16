@@ -26,12 +26,14 @@ export async function recordRemovedIdentity(tx: Tx, sub: string, at: Date): Prom
 
 /**
  * True when the token comes from a sign-in made before the account was removed.
- * A token with no sign-in time counts as before. A sign-in after the removal (the
+ * `authTime` is the token's `auth_time` (Unix seconds, ADR 0054), which tokens
+ * refreshed from that sign-in keep (UNVERIFIED against the Cognito docs). A token
+ * with no sign-in time counts as before. A sign-in after the removal (the
  * person came back) may create a new account. Token times are whole seconds, so a
  * sign-in in the same second as the removal counts as after it: a new sign-in
  * straight after deleting must work, and nobody signs in and deletes within one
  * second on another device.
  */
-export function signedInBefore(signedInAt: Date | undefined, removedAt: Date): boolean {
-  return !signedInAt || signedInAt.getTime() < Math.floor(removedAt.getTime() / 1000) * 1000;
+export function signedInBefore(authTime: number | undefined, removedAt: Date): boolean {
+  return authTime === undefined || authTime < Math.floor(removedAt.getTime() / 1000);
 }

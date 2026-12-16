@@ -9,6 +9,7 @@ import { FormError } from '@/components/fields';
 import { PersonChip } from '@/components/person-chip';
 import { shortDateTime } from '@/lib/format';
 import { lookupUser, setUserSuspended } from '../social-actions';
+import { StaffMessageLine, type StaffMessage } from './staff-message';
 
 type User = Schemas['AdminUserDto'];
 
@@ -51,24 +52,24 @@ export function UserLookup() {
 function UserCard({ user }: { user: User }) {
   const [status, setStatus] = useState(user.status);
   const [note, setNote] = useState('');
-  const [message, setMessage] = useState<{ text: string; error: boolean }>();
+  const [message, setMessage] = useState<StaffMessage>();
   const [pending, start] = useTransition();
   const suspended = status === 'suspended';
 
   const run = () => {
     if (note.trim().length < 3) {
-      setMessage({ text: t('admin.noteRequired'), error: true });
+      setMessage({ key: 'admin.noteRequired', error: true });
       return;
     }
     start(async () => {
       const res = await setUserSuspended(user.id, !suspended, note.trim());
       if (res.error) {
-        setMessage({ text: tDynamic(res.error), error: true });
+        setMessage({ key: res.error, error: true });
         return;
       }
       setStatus(suspended ? 'active' : 'suspended');
       setNote('');
-      setMessage({ text: t('admin.done'), error: false });
+      setMessage({ key: 'admin.done', error: false });
     });
   };
 
@@ -110,14 +111,7 @@ function UserCard({ user }: { user: User }) {
           <Button tone="secondary" isDisabled={pending} onPress={run} className="self-start">
             {suspended ? t('admin.restoreUser') : t('admin.suspendUser')}
           </Button>
-          {message && (
-            <p
-              role={message.error ? 'alert' : 'status'}
-              className={`text-sm ${message.error ? 'text-danger' : 'text-text-muted'}`}
-            >
-              {message.text}
-            </p>
-          )}
+          <StaffMessageLine message={message} />
         </div>
       )}
     </li>

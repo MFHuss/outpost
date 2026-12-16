@@ -53,7 +53,7 @@ export class IdentityService {
     const removed = await this.prisma.removedIdentity.findUnique({
       where: { subHash: subHash(identity.sub) },
     });
-    if (removed && signedInBefore(identity.signedInAt, removed.removedAt)) {
+    if (removed && signedInBefore(identity.authTime, removed.removedAt)) {
       throw new UnauthorizedException({ code: 'account_deleted' });
     }
     try {

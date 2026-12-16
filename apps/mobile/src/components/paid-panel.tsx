@@ -14,6 +14,7 @@ import {
   cancelCopy,
   chosenCard,
   commitView,
+  chargedLine,
   goingLine,
   goNoGoNote,
   historyLines,
@@ -242,7 +243,7 @@ export function PaidPanel({
       onConfirm={() => run(() => actions.giveUp.mutateAsync())}
     />
   );
-  const refunds = <RefundLines mine={mine} />;
+  const refunds = <RefundLines mine={mine} eventStatus={event.status} />;
 
   switch (kind) {
     case 'cancelled':
@@ -319,7 +320,7 @@ export function PaidPanel({
           </View>
           <Text variant="small">
             {line === 'captured' || line === 'held'
-              ? t(line === 'captured' ? 'pay.state_captured' : 'pay.state_held', { amount })
+              ? t(line === 'captured' ? chargedLine(event.status) : 'pay.state_held', { amount })
               : line === 'hold_pending'
                 ? t(
                     event.status === 'confirmed'
@@ -466,8 +467,8 @@ function WebHandoff({ url }: { url: string | null }) {
   );
 }
 
-function RefundLines({ mine }: { mine: Mine }) {
-  const r = refundLines(mine);
+function RefundLines({ mine, eventStatus }: { mine: Mine; eventStatus: string }) {
+  const r = refundLines(mine, eventStatus);
   return (
     <>
       {r.refund && (

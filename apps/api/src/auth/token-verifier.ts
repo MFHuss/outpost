@@ -15,14 +15,12 @@ export interface VerifiedIdentity {
    */
   username: string;
   /**
-   * When the person signed in: `auth_time`, which tokens refreshed from that
-   * sign-in keep (UNVERIFIED against the Cognito docs), else `iat`. A token from
-   * before an account was removed is refused (B009).
+   * When the person last actually signed in (the token's `auth_time`, Unix seconds),
+   * not when this token was issued. Undefined when the token has no usable value;
+   * staff checks treat that as too old (ADR 0054).
    */
-  signedInAt?: Date;
+  authTime?: number;
 }
-
-const secondsToDate = (s: unknown) => (typeof s === 'number' ? new Date(s * 1000) : undefined);
 
 export interface TokenVerifier {
   verify(token: string): Promise<VerifiedIdentity>;
@@ -57,9 +55,14 @@ export class CognitoTokenVerifier implements TokenVerifier {
       sub: payload.sub,
       email: payload.email,
       username: typeof username === 'string' ? username : payload.sub,
-      signedInAt: secondsToDate(payload.auth_time ?? payload.iat),
+      authTime: authTimeOf(payload.auth_time),
     };
   }
+}
+
+/** A positive whole number of seconds, or undefined. Anything else is not trusted. */
+function authTimeOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
 const LOCAL_ISSUER = 'outpost-local';
@@ -85,12 +88,16 @@ export class LocalTokenVerifier implements TokenVerifier {
       sub: payload.sub,
       email: payload.email,
       username: payload.sub,
-      signedInAt: secondsToDate(payload.iat),
+      authTime: authTimeOf(payload.auth_time),
     };
   }
 
-  sign(identity: Pick<VerifiedIdentity, 'sub' | 'email'>): Promise<string> {
-    return new SignJWT({ email: identity.email, token_use: 'id' })
+  /** `authTime` is for tests that need an older sign-in; it defaults to now. */
+  sign(
+    identity: Pick<VerifiedIdentity, 'sub' | 'email'>,
+    authTime = Math.floor(Date.now() / 1000),
+  ): Promise<string> {
+    return new SignJWT({ email: identity.email, token_use: 'id', auth_time: authTime })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(identity.sub)
       .setIssuer(LOCAL_ISSUER)
