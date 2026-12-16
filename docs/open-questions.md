@@ -128,7 +128,11 @@ Built while Fahad is travelling, so each open item below was built on the propos
   - (resolved 2026-12-12, follow-ups to #51) after go/no-go a failed on-session payment set its "fix your card" deadline to the go/no-go time, already past, so the app showed "Update it by" a past time and the fix was refused; on a confirmed event the 5 minutes now count from the failure, and a window under 2 minutes is not offered (the spot goes back at once);
   - (added 2026-12-12, follow-ups to #51) for the DTO pull request: the cancel preview answers 409 `payment_in_progress` on a confirmed event whose payment has not landed (it used to say "free" while leaving was refused); a field in `CancelPreviewDto` would let the apps say so instead of showing a generic error ([payments.md](architecture/payments.md#refund-policy-draft));
   - (added 2026-12-12, review of #51) a final payout that waited 24 times for its early transfer logs `payout_final_blocked`; the sweeper books it again once it settles the early row, so a person is needed only if the sweeper cannot settle it.
-- [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
+- [ ] **Defaults taken while fixing the charge side (2026-12-16),** each described in [payments.md](architecture/payments.md#key-rules):
+  - an on-session payment with no answer is tried for 15 minutes, then the spot goes back;
+  - leaving a confirmed event is free while the payment has failed or waits for 3-D Secure; it stays refused while a charge or capture is in flight;
+  - when a capture fails after the event is over, the person is not told, only the host. OQ-21 (whether they count as attended) is still open.
+- [ ] **Stripe facts still UNVERIFIED** (check in test mode once the account exists): whether cancelling a PaymentIntent that is `processing` is refused, how long idempotency keys are kept, Connect Express requirements in Canada, `capture_before` on the charge, the status of a declined off-session payment, balance transaction types for reconciliation, transfer reversals, and whether Stripe returns its fee on refunds.
 
 ## From the messaging platform proposal (2026-12-11)
 Details in [product/messaging-platform-integrations.md](product/messaging-platform-integrations.md) and [ADR 0047](adr/0047-links-first-messaging-integrations.md) (Accepted 2026-12-11).
