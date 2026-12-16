@@ -1025,6 +1025,7 @@
     "suspend": "Suspend the person",
     "restore": "Restore",
     "lookup": "Find by email or @username",
+    "lookupRequired": "Enter an email or @username to search for.",
     "search": "Search",
     "suspendUser": "Suspend",
     "restoreUser": "Restore",
