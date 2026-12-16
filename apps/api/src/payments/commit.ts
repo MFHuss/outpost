@@ -9,7 +9,7 @@ import { PinoLogger } from 'nestjs-pino';
 import type { PaymentState, User } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
-import { PaymentEngine } from './engine.js';
+import { fromWaitlist, PaymentEngine } from './engine.js';
 import { keptServiceFees, Refunds } from './refunds.js';
 import { holdWindowOpen } from './timeline.js';
 import { Waitlist } from './waitlist.js';
@@ -140,8 +140,10 @@ export class PaidCommit {
       },
     });
     if (!chargeNow && !holdNow) return { paid: true, status: 'going', paymentState: 'committed' };
+    // A charge for an offered spot refills a leaver's (`Refunds.refilled`).
     const payment = await this.engine.newPayment(tx, p, chargeNow ? 'automatic' : 'manual', {
       onSession: true,
+      fromWaitlist: offer,
     });
     return { paid: true, status: 'going', paymentState: 'hold_pending', placeNow: payment.id };
   }
@@ -252,7 +254,12 @@ export class PaidCommit {
         data: { paymentMethodId: card.id, paymentState: 'hold_pending' },
       });
       const mode = part.event.status === 'confirmed' ? 'automatic' : 'manual';
-      return (await this.engine.newPayment(tx, updated, mode, { onSession: true })).id;
+      // A new card for an offered spot still pays for that spot.
+      const failed = await this.engine.currentPayment(tx, part.id);
+      const offered = !!failed && fromWaitlist(failed);
+      return (
+        await this.engine.newPayment(tx, updated, mode, { onSession: true, fromWaitlist: offered })
+      ).id;
     });
     const payment = await this.engine.executeOnSession(paymentId);
     if (payment?.status === 'failed') {

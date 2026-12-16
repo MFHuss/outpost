@@ -38,8 +38,10 @@ describe('M3 payments: late charges in an unusual order (e2e)', () => {
   it("the webhook lands before our own call's answer: recorded once, refills once", async () => {
     const { event, people } = await confirmed(['Kai', 'Lia'], { refundPolicy: 'none' });
     const [kai] = people;
-    await leave(kai!, event.id).expect(200);
+    // Lev waits for a spot, so taking Kai's is a refill (payments.md, refund policy).
     const late = await player('Lev');
+    await join(late, event.id).expect(200, { status: 'waitlisted' });
+    await leave(kai!, event.id).expect(200);
     const createPayment = h.fake.createPayment.bind(h.fake);
     h.fake.createPayment = async (...args: Parameters<typeof createPayment>) => {
       h.fake.createPayment = createPayment;

@@ -3,7 +3,7 @@ import { PinoLogger } from 'nestjs-pino';
 import type { Payment, Refund } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import { PaymentEngine } from './engine.js';
+import { fromWaitlist, PaymentEngine } from './engine.js';
 import { Ledger, refundPosting, refundReturnedPosting } from './ledger.js';
 import { PaymentJobs } from './payment-jobs.js';
 import {
@@ -126,6 +126,57 @@ export async function recordRefundedState(tx: Tx, payment: Payment) {
   });
 }
 
+/**
+ * What a host cancel gives back, read before anything is written. The cancel
+ * (`Refunds.hostCancelled`) writes exactly this, and the host's cancel-impact
+ * screen (5.11) sums it, so the screen shows what the cancel will do.
+ * - `refills`: each cancellation waiting for a refill gets the host's whole
+ *   price, as if refilled;
+ * - `keptFees`: the fee an earlier payment kept for someone who left and
+ *   rejoined, if they hold the spot now (`keptFeesBackOnHostCancel`), unless
+ *   it is already on its way back;
+ * - `charged`: everyone still going gets what is left of their current
+ *   payment. An earlier one keeps the refund it already has.
+ */
+export async function hostCancelRefunds(tx: Tx | PrismaService, eventId: string) {
+  const waiting = await tx.refund.findMany({
+    where: { status: 'awaiting_refill', payment: { eventId } },
+    include: { payment: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  const refills = waiting.map((refund) => ({
+    refund,
+    amountCents: refund.payment.amountCents - serviceFeeOf(refund.payment),
+  }));
+
+  const keptFees: { payment: Payment; keptCents: number }[] = [];
+  const going = await tx.participation.findMany({
+    where: { eventId, status: 'going' },
+    select: { id: true },
+  });
+  for (const part of going) {
+    for (const kept of await keptFeesBackOnHostCancel(tx, part.id)) {
+      const key = `refund:${kept.payment.id}:host_cancelled`;
+      if (await tx.refund.findUnique({ where: { idempotencyKey: key } })) continue;
+      keptFees.push(kept);
+    }
+  }
+
+  const people = await tx.participation.findMany({
+    where: { eventId, status: 'going', paymentState: 'captured' },
+    include: { payments: { orderBy: { attempt: 'desc' }, take: 1, include: { refunds: true } } },
+  });
+  const charged = people.flatMap((part) => {
+    const payment = part.payments[0];
+    if (payment?.status !== 'captured') return [];
+    const already = payment.refunds
+      .filter((r) => ['pending', 'succeeded'].includes(r.status))
+      .reduce((s, r) => s + r.amountCents, 0);
+    return [{ participationId: part.id, payment, leftCents: payment.amountCents - already }];
+  });
+  return { refills, keptFees, charged };
+}
+
 /** The ledger key of a failed refund that staff settled outside the app (`settleRefundOutside`). */
 export const settledKey = (refundId: string) => `refund_settled:${refundId}`;
 
@@ -154,7 +205,7 @@ export class Refunds {
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider | null,
   ) {
     logger.setContext(Refunds.name);
-    engine.onCharged((tx, eventId) => this.refilled(tx, eventId));
+    engine.onCharged((tx, payment) => this.refilled(tx, payment));
     engine.onCaptureWithoutSpot((tx, payment) => this.captureWithoutSpot(tx, payment));
   }
 
@@ -347,15 +398,31 @@ export class Refunds {
   }
 
   /**
-   * Someone new paid for a spot on a confirmed event (a waitlist offer taken,
-   * or a late join): the oldest cancellation waiting for a refill gets the
-   * host's whole price back.
+   * A charge for a spot on a confirmed event landed (the engine holds the
+   * event's lock). It refills at most one cancellation waiting for a refill,
+   * which gets the host's whole price back (payments.md, refund policy):
+   * - the payer's own earlier spot, if they left and came back: their rejoin
+   *   is the refill of the spot they gave up, before anyone else's (decided
+   *   2026-12-11);
+   * - otherwise, if the payer took the spot through a waitlist offer
+   *   (`fromWaitlist`), the oldest cancellation waiting.
+   * A direct join took a spot nobody was waiting for, so it refills nobody else.
    */
-  async refilled(tx: Tx, eventId: string) {
-    const [waiting] = await tx.$queryRaw<{ id: string }[]>`
+  async refilled(
+    tx: Tx,
+    payment: Pick<Payment, 'id' | 'eventId' | 'participationId' | 'idempotencyKey'>,
+  ) {
+    let [waiting] = await tx.$queryRaw<{ id: string }[]>`
       SELECT r.id FROM refunds r JOIN payments p ON p.id = r.payment_id
-      WHERE p.event_id = ${eventId}::uuid AND r.status = 'awaiting_refill'
+      WHERE p.participation_id = ${payment.participationId}::uuid
+        AND p.id <> ${payment.id}::uuid AND r.status = 'awaiting_refill'
       ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`;
+    if (!waiting && fromWaitlist(payment)) {
+      [waiting] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT r.id FROM refunds r JOIN payments p ON p.id = r.payment_id
+        WHERE p.event_id = ${payment.eventId}::uuid AND r.status = 'awaiting_refill'
+        ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`;
+    }
     if (!waiting) return;
     const refund = await tx.refund.findUniqueOrThrow({
       where: { id: waiting.id },
@@ -407,17 +474,11 @@ export class Refunds {
    */
   async hostCancelled(tx: Tx, eventId: string) {
     await this.jobs.cancel(tx, 'pay_refill_settle', eventId);
-    const waiting = await tx.refund.findMany({
-      where: { status: 'awaiting_refill', payment: { eventId } },
-      include: { payment: true },
-    });
-    for (const r of waiting) {
+    const { refills, keptFees, charged } = await hostCancelRefunds(tx, eventId);
+    for (const { refund, amountCents } of refills) {
       const updated = await tx.refund.update({
-        where: { id: r.id },
-        data: {
-          status: 'pending',
-          amountCents: r.payment.amountCents - serviceFeeOf(r.payment),
-        },
+        where: { id: refund.id },
+        data: { status: 'pending', amountCents },
       });
       await this.send(tx, updated);
     }
@@ -427,43 +488,26 @@ export class Refunds {
     // what they paid for the spot, so it comes back like everyone else's fee,
     // if they hold the spot now (`keptFeesBackOnHostCancel`). A charge still in
     // flight gets it back when it lands (`captureWithoutSpot`).
-    const rejoined = await tx.participation.findMany({
-      where: { eventId, status: 'going' },
-      select: { id: true },
-    });
-    for (const part of rejoined) {
-      await this.refundKeptFees(tx, await keptFeesBackOnHostCancel(tx, part.id));
-    }
+    await this.refundKeptFees(tx, keptFees);
 
     // Each person's current payment. An earlier one (they cancelled it themselves
     // and rejoined) keeps the refund it already has, plus its fee as above.
-    const people = await tx.participation.findMany({
-      where: { eventId, status: 'going', paymentState: 'captured' },
-      include: { payments: { orderBy: { attempt: 'desc' }, take: 1, include: { refunds: true } } },
-    });
-    for (const part of people) {
-      const payment = part.payments[0];
-      if (payment?.status !== 'captured') continue;
-      const already = payment.refunds
-        .filter((r) => ['pending', 'succeeded'].includes(r.status))
-        .reduce((s, r) => s + r.amountCents, 0);
-      const left = payment.amountCents - already;
-      if (left > 0) {
+    for (const { participationId, payment, leftCents } of charged) {
+      if (leftCents > 0) {
         await this.newRefund(
           tx,
           payment,
-          left,
-          Math.min(left, serviceFeeOf(payment)),
+          leftCents,
+          Math.min(leftCents, serviceFeeOf(payment)),
           'host_cancelled',
           'pending',
         );
       }
       await tx.participation.update({
-        where: { id: part.id },
+        where: { id: participationId },
         data: { paymentState: 'refund_pending' },
       });
     }
-    return people.length;
   }
 
   /** Worker: sends a pending refund to the provider. */
