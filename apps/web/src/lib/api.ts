@@ -70,6 +70,20 @@ export async function hasSession(): Promise<boolean> {
   return !!token && secondsUntilExpiry(token) > 0;
 }
 
+/**
+ * Who is looking at a public page: a visitor, someone signed in who stopped partway through
+ * onboarding (no date of birth or no profile yet), or a member. The API treats the middle one
+ * as a visitor on public reads and refuses them anything else with `onboarding_required`, so the
+ * page sends them to finish setting up instead of offering what will fail.
+ */
+export async function viewerKind(): Promise<'visitor' | 'settingUp' | 'member'> {
+  if (!(await hasSession())) return 'visitor';
+  const api = await serverApi();
+  const { data } = await api.GET('/v1/me');
+  // Any other failure leaves the page as it was: the API still checks every action.
+  return data && (data.status === 'pending_onboarding' || !data.profile) ? 'settingUp' : 'member';
+}
+
 /** The signed-in, fully onboarded person, or null. */
 export async function currentMe() {
   if (!(await hasSession())) return null;

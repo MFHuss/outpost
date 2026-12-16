@@ -66,4 +66,35 @@ test.describe('paid events, host side', () => {
     await expect(page.getByText(tRe('pay.refundPending', 'amount'))).toHaveCount(0);
     await checkA11yLightDark(page, 'event-cancelled-paid');
   });
+
+  test('a new host detours to set up payouts and comes back to the event they typed @phone', async ({
+    page,
+    me,
+  }) => {
+    const title = `Friday paid volleyball ${token()}`;
+    await page.goto('/create');
+    await page.getByRole('textbox', { name: t('create.titleLabel') }).fill(title);
+    await page.getByRole('gridcell', { name: 'Soccer', exact: true }).click();
+    await fillDate(page, new Date(Date.now() + 8 * 86400e3));
+    await pickPlace(page);
+    await page.getByRole('textbox', { name: t('pay.priceLabel') }).fill('15');
+
+    // The form's own pointer to payouts opens beside it (D007).
+    const [payouts] = await Promise.all([
+      page.context().waitForEvent('page'),
+      page.getByRole('link', { name: t('pay.setUpPayouts') }).click(),
+    ]);
+    await expect(payouts).toHaveURL(/\/you\/settings\/payouts/);
+    // Stands in for finishing the provider's onboarding in that tab.
+    await A.api('/v1/me/payout-account/onboarding', { token: me.token, method: 'POST' });
+    await A.api('/v1/payments/fake/complete-onboarding', { token: me.token, method: 'POST' });
+    await payouts.close();
+
+    // Back on the form, nothing typed is lost, and it publishes.
+    await expect(page.getByRole('textbox', { name: t('create.titleLabel') })).toHaveValue(title);
+    await expect(page.getByRole('textbox', { name: t('pay.priceLabel') })).toHaveValue('15');
+    await page.getByRole('button', { name: t('create.publish') }).click();
+    await expect(page).toHaveURL(/\/e\/[^/]+\/manage/);
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  });
 });

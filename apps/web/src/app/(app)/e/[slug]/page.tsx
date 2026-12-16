@@ -12,18 +12,23 @@ import { t } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
 import { Paper, Polaroid, SectionHeading } from '@/components/board';
 import { ChatLinkButton } from '@/components/chat-link';
+import { Button } from '@/components/button';
 import { chipStyles } from '@/components/chip-styles';
+import { FormError } from '@/components/fields';
 import { LinkButton } from '@/components/link-button';
 import { EventLocationMap } from '@/components/map/event-location-map';
 import { PersonChip } from '@/components/person-chip';
 import { ReportButton } from '@/components/report-button';
 import { ShareButtons } from '@/components/share-buttons';
+import { SignInButton } from '@/components/sign-in-button';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
-import { hasSession } from '@/lib/api';
+import { viewerKind } from '@/lib/api';
 import { env } from '@/lib/env';
 import { eventBannerKey, isCalledOff, isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes } from '@/lib/format';
 import { money } from '@/lib/money';
+import { eventReturnPath } from '@/lib/session';
+import { finishSetup } from '../actions';
 import { getEvent, getInviteOptions, getPaidState, getPeopleAtEvent } from './data';
 import { JoinPanel } from './join-panel';
 import { PaidPanel } from './paid-panel';
@@ -77,8 +82,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 /** Screens 4.1 and 11.2: the page a shared link opens, signed in or not. */
 export default async function EventPage({ params, searchParams }: Props) {
   const [{ slug }, { invite }] = await Promise.all([params, searchParams]);
-  const [event, signedIn] = await Promise.all([getEvent(slug, invite), hasSession()]);
+  const [event, viewer] = await Promise.all([getEvent(slug, invite), viewerKind()]);
   if (!event) notFound();
+  const signedIn = viewer === 'member';
 
   const live = ['open', 'confirmed'].includes(event.status);
   const started = new Date(event.startsAt) <= new Date();
@@ -290,18 +296,28 @@ export default async function EventPage({ params, searchParams }: Props) {
                     </p>
                   </div>
                 )}
-                <LinkButton
-                  href={`/auth/sign-in?next=${encodeURIComponent(`/e/${event.slug}${inviteQuery}`)}`}
-                  size="lg"
-                  block
-                  prefetch={false}
-                >
-                  {t('event.signInToJoin')}
-                </LinkButton>
+                {viewer === 'settingUp' ? (
+                  // Signed up but stopped partway: joining would be refused, so finish first.
+                  <form
+                    action={finishSetup.bind(null, { slug: event.slug, invite })}
+                    className="flex flex-col gap-2"
+                  >
+                    <p className="text-sm text-text-muted">{t('event.finishSetUpBody')}</p>
+                    <Button type="submit" size="lg" block>
+                      {t('event.finishSetUp')}
+                    </Button>
+                  </form>
+                ) : (
+                  <SignInButton next={eventReturnPath(event.slug, invite)} size="lg" block>
+                    {t('event.signInToJoin')}
+                  </SignInButton>
+                )}
               </>
             )
           ) : event.price ? (
-            paid ? (
+            paid === 'unavailable' ? (
+              <FormError message={t('errors.generic')} />
+            ) : paid ? (
               <PaidPanel
                 eventId={event.id}
                 slug={event.slug}

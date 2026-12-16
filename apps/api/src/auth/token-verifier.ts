@@ -1,4 +1,5 @@
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
+import { FetchError, JwksValidationError } from 'aws-jwt-verify/error';
 import type { Jwks } from 'aws-jwt-verify/jwk';
 import { SignJWT, jwtVerify } from 'jose';
 import type { Env } from '../config/env.js';
@@ -29,6 +30,19 @@ export interface TokenVerifier {
 export const TOKEN_VERIFIER = Symbol('TOKEN_VERIFIER');
 
 /**
+ * The token could not be checked because the sign-in provider's signing keys
+ * could not be fetched (a network failure, a time-out, an error status or an
+ * unreadable key set). That is an outage on our side, not a bad token, so the
+ * guard answers 503 rather than 401 (D014). Every other failure stays a refusal.
+ */
+export class VerifierUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super('Signing keys unavailable', { cause });
+    this.name = 'VerifierUnavailableError';
+  }
+}
+
+/**
  * Verifies Cognito ID tokens against the user pool's JWKS (ADR 0004).
  * ID tokens are used because they carry the verified email the first request
  * needs to create the users row; the audience check ties them to our app client.
@@ -46,7 +60,18 @@ export class CognitoTokenVerifier implements TokenVerifier {
   }
 
   async verify(token: string): Promise<VerifiedIdentity> {
-    const payload = await this.verifier.verify(token);
+    let payload;
+    try {
+      payload = await this.verifier.verify(token);
+    } catch (error) {
+      // Only these two mean the keys could not be had. An unknown key id
+      // (KidNotFoundInJwksError) and the wait before fetching again
+      // (WaitPeriodNotYetEndedJwkError) come from the token, so they stay refusals.
+      if (error instanceof FetchError || error instanceof JwksValidationError) {
+        throw new VerifierUnavailableError(error);
+      }
+      throw error;
+    }
     if (typeof payload.email !== 'string' || payload.email_verified !== true) {
       throw new Error('Token has no verified email');
     }
