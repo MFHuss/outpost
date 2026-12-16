@@ -1252,6 +1252,8 @@
     "noChargeUnless": "No charge unless it happens.",
     "waitlistChargeLater": "If a spot opens and you take it, your card is charged {{amount}} then.",
     "spotOpened": "A spot just opened. You can take it now.",
+    "spotTaken": "The last spot was just taken. Nothing was charged. You can join the waitlist instead.",
+    "amountChanged": "Joining now costs {{amount}}. Nothing was charged. Check the price and try again.",
     "chargedNow": "This event is happening, so your card is charged {{amount}} as soon as you join.",
     "feeNotRefunded": "The Outpost fee isn't refunded if you give up your spot later.",
     "needsWeb": "This app can't finish this step yet. Finish it on the Outpost website.",

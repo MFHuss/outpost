@@ -1,5 +1,14 @@
-import { Controller, ForbiddenException, Get, HttpCode, Inject, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
+import {
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  Inject,
+  ParseUUIDPipe,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiProperty, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators.js';
 import type { User } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -83,8 +92,19 @@ export class PayoutsController {
 
   @Get('me/payouts')
   @ApiOkResponse({ type: [PayoutDto] })
-  history(@CurrentUser() user: User) {
-    return this.payouts.history(user);
+  @ApiQuery({
+    name: 'eventId',
+    required: false,
+    type: String,
+    format: 'uuid',
+    description:
+      "One event's payouts only (the manage screen). Still the viewer's own payouts: empty for a co-host.",
+  })
+  history(
+    @CurrentUser() user: User,
+    @Query('eventId', new ParseUUIDPipe({ optional: true })) eventId?: string,
+  ) {
+    return this.payouts.history(user, eventId);
   }
 
   /** The fake provider's stand-in for finishing Stripe's hosted onboarding (local only). */

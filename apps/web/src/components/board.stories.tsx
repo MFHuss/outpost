@@ -58,7 +58,7 @@ export const Screen: Story = {
             startsAt={new Date('2026-12-13T14:00:00-07:00')}
             place="Bowness Park"
             neighbourhood="Bowness"
-            spots={{ taken: 5, min: 1, max: 10 }}
+            spots={{ taken: 5, min: 1, max: 10, open: 5 }}
             priceCents={null}
             tags={['Come solo']}
           />

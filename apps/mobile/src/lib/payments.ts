@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from './api';
 import { config } from './config';
-import { cardMode } from './paid-state';
+import { cardMode, joinChanged, type ShownJoin } from './paid-state';
 import { refreshEventChanged } from './queries';
 import { useSessionStatus } from './session';
 
@@ -103,14 +103,25 @@ function useRefreshPaid(eventId: string, slug: string) {
 /** Commit, fix a card, finish 3-D Secure, or give the spot up. */
 export function usePaidActions(eventId: string, slug: string) {
   const refresh = useRefreshPaid(eventId, slug);
+  /**
+   * `shown` is what the button said. The API refuses the join (409 `join_changed`, nothing
+   * charged) when that is no longer true; that comes back as `changed`, not as an error.
+   */
   const commit = useMutation({
-    mutationFn: (v: { paymentMethodId?: string; invite?: string }) =>
-      unwrap(
-        api.POST('/v1/events/{id}/participation', {
-          params: { path: { id: eventId } },
-          body: v,
-        }),
-      ),
+    mutationFn: async (v: { paymentMethodId?: string; invite?: string; shown: ShownJoin }) => {
+      const res = await api.POST('/v1/events/{id}/participation', {
+        params: { path: { id: eventId } },
+        body: {
+          paymentMethodId: v.paymentMethodId,
+          invite: v.invite,
+          expectWaitlist: v.shown.waitlist,
+          expectedAmountCents: v.shown.amountCents,
+        },
+      });
+      const changed = joinChanged(res.error);
+      if (changed) return { changed };
+      return unwrap(Promise.resolve(res));
+    },
     onSettled: refresh,
   });
   const fix = useMutation({
@@ -187,6 +198,19 @@ export function usePayouts(enabled = true) {
   return useQuery({
     queryKey: payKeys.payouts,
     queryFn: () => unwrap(api.GET('/v1/me/payouts')),
+    enabled: signedIn && enabled,
+  });
+}
+
+/**
+ * One event's payouts (the manage screen). The API filters them, so the 100-row cap on the
+ * whole history cannot hide this event's. Always the viewer's own: empty for a co-host.
+ */
+export function useEventPayouts(eventId: string, enabled = true) {
+  const signedIn = useSignedIn();
+  return useQuery({
+    queryKey: [...payKeys.payouts, eventId],
+    queryFn: () => unwrap(api.GET('/v1/me/payouts', { params: { query: { eventId } } })),
     enabled: signedIn && enabled,
   });
 }

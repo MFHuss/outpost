@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   HttpException,
   HttpStatus,
@@ -6,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
+import { openSpots } from '../events/event-view.js';
 import type { PaymentState, User } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
@@ -34,6 +36,57 @@ export type PaidCommitResult =
       /** Short notice or a confirmed event: a hold or charge to place after the commit. */
       placeNow?: string;
     };
+
+/** What the screen showed when the person pressed join (JoinEventDto). */
+export interface JoinExpectation {
+  expectWaitlist?: boolean;
+  expectedAmountCents?: number;
+}
+
+/**
+ * A paid join sends both expectation fields or neither (older clients). One on
+ * its own would check only half of what the screen showed, so it is refused
+ * with 400 `join_expectation_incomplete` before anything is read or written.
+ * Returns whether there is an expectation to check.
+ */
+export function assertExpectationComplete(
+  input: JoinExpectation,
+): input is Required<JoinExpectation> {
+  const waitlistSent = input.expectWaitlist !== undefined;
+  const amountSent = input.expectedAmountCents !== undefined;
+  if (waitlistSent !== amountSent) {
+    throw new BadRequestException({
+      code: 'join_expectation_incomplete',
+      message: 'Send expectWaitlist and expectedAmountCents together, or neither.',
+    });
+  }
+  return waitlistSent;
+}
+
+/**
+ * Refuses a paid join that no longer matches what the person was shown: they
+ * pressed "Join the waitlist" and a spot is free now (joining would charge
+ * them), or they were shown an amount and joining now charges another one or
+ * puts them on the waitlist. 409 `join_changed` carries what is true now, so the
+ * screen can show it and ask again. Nothing is given or sent: the caller's
+ * transaction rolls back. A join with neither field (older clients) is not
+ * checked; one with only one of them is refused (`assertExpectationComplete`).
+ */
+export function assertExpected(
+  input: JoinExpectation,
+  now: { waitlist: boolean; amountCents: number },
+): void {
+  if (!assertExpectationComplete(input)) return;
+  const waitlistDiffers = now.waitlist !== input.expectWaitlist;
+  const amountDiffers = input.expectedAmountCents !== now.amountCents;
+  if (waitlistDiffers || amountDiffers) {
+    throw new ConflictException({
+      code: 'join_changed',
+      waitlist: now.waitlist,
+      amountCents: now.amountCents,
+    });
+  }
+}
 
 export type PaidJoinOutcome =
   | { status: 'waitlisted' }
@@ -72,13 +125,14 @@ export class PaidCommit {
     tx: Tx,
     event: PaidEventRow,
     user: User,
-    input: { paymentMethodId?: string },
+    input: JoinExpectation & { paymentMethodId?: string },
     ctx: {
       attendanceVisibility: 'friends' | 'quiet' | 'public';
       invitedByUserId: string | null;
       takeSpot: () => Promise<void>;
     },
   ): Promise<PaidCommitResult> {
+    assertExpectationComplete(input);
     this.engine.requireProvider();
     if (!event.go_no_go_at) throw new ConflictException({ code: 'event_not_joinable' });
     const card = await this.cards.forCommit(tx, user, input.paymentMethodId);
@@ -90,18 +144,35 @@ export class PaidCommit {
     }
     const amountCents = await this.joinPrice(tx, event, existing?.id);
 
-    // Anyone without an offer: offers that ran out end now and their spots go
-    // to the next in line first (perhaps this person), so a join never takes a
-    // spot someone on the waitlist is owed, whether or not the expiry job ran.
+    // What the card showed (`spots.open`): every offer not yet ended holds its
+    // spot (`holdsOffer`), run out or not, and the person holding one may take
+    // it. Checked before anything is written or ended, so a refusal leaves the
+    // event as it was and the card still agrees with the next try.
+    const toWaitlistAsShown = async (mine: typeof existing) =>
+      !this.waitlist.hasOffer(mine) &&
+      openSpots(
+        event.committed_count,
+        event.max_spots,
+        await this.waitlist.openOffers(tx, event.id, existing?.id),
+      ) === 0;
     let mine = existing;
-    if (!this.waitlist.hasOffer(mine)) {
+    let toWaitlist = await toWaitlistAsShown(mine);
+    assertExpected(input, { waitlist: toWaitlist, amountCents });
+
+    // Anyone without an offer: offers that ran out end now and their spots go
+    // down the line in order, so a join never takes a spot someone on the
+    // waitlist is owed, whether or not the expiry job ran. Someone joining the
+    // waitlist is put on it first, so a spot that frees up reaches them in turn.
+    if (!toWaitlist && !this.waitlist.hasOffer(mine)) {
       await this.waitlist.spotOpened(tx, event.id);
       mine = existing && (await tx.participation.findUnique({ where: { id: existing.id } }));
+      toWaitlist = await toWaitlistAsShown(mine);
+      // The spot shown went to someone ahead of them in line: nothing is charged.
+      assertExpected(input, { waitlist: toWaitlist, amountCents });
     }
-    // Offers still open hold a spot each; the person holding one may take it.
     const offer = this.waitlist.hasOffer(mine);
-    const held = await this.waitlist.openOffers(tx, event.id, existing?.id);
-    if (!offer && event.committed_count + held >= event.max_spots) {
+
+    if (toWaitlist) {
       if (existing?.status === 'waitlisted') {
         await tx.participation.update({
           where: { id: existing.id },
@@ -117,6 +188,8 @@ export class PaidCommit {
           invitedByUserId: ctx.invitedByUserId,
         });
       }
+      // Offers that ran out end now; their spots go down the line, perhaps to this person.
+      await this.waitlist.spotOpened(tx, event.id);
       return { paid: true, status: 'waitlisted' };
     }
     if (offer) await this.waitlist.accepted(tx, existing!.id);
