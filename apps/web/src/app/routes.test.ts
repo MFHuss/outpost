@@ -241,6 +241,42 @@ describe('sign-out', () => {
   });
 });
 
+describe("the mobile app's sign-out page (E015)", () => {
+  const open = async (headers: Record<string, string>) => {
+    const { GET } = await import('./auth/app-sign-out/route');
+    return GET(
+      new NextRequest(`${APP}/auth/app-sign-out`, {
+        headers: { cookie: '__Host-op_id=id; __Host-op_rt=rt', ...headers },
+      }),
+    );
+  };
+
+  it("ends this site's session in the app's browser, then the managed login's, back to the app", async () => {
+    const response = await open({ 'sec-fetch-site': 'none' });
+    expect(calls.map((c) => c.url)).toEqual([`${AUTH}/oauth2/revoke`]);
+    const target = new URL(response.headers.get('location')!);
+    expect(`${target.origin}${target.pathname}`).toBe(`${AUTH}/logout`);
+    expect(target.searchParams.get('logout_uri')).toBe('outpost://auth/signed-out');
+    const cleared = response.headers.getSetCookie().join('\n');
+    expect(cleared).toMatch(/__Host-op_id=;[^\n]*Max-Age=0/i);
+    expect(cleared).toMatch(/__Host-op_rt=;[^\n]*Max-Age=0/i);
+    // Only expires cookies: it can't sign anyone in.
+    for (const cookie of response.headers.getSetCookie())
+      expect(cookie).toMatch(/^[^=]+=;.*Max-Age=0/i);
+  });
+
+  it.each<Record<string, string>>([
+    { 'sec-fetch-site': 'cross-site' },
+    { 'sec-fetch-site': 'same-site' },
+    {},
+  ])('changes nothing when another site sends someone there (%o)', async (headers) => {
+    const response = await open(headers);
+    expect(response.headers.get('location')).toBe(`${APP}/`);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe('sign-in method conflict', () => {
   const location = async () => {
     const { GET } = await import('./auth/conflict/route');
