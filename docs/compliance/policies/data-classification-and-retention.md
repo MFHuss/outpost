@@ -10,7 +10,7 @@ Everyone handling Outpost data knows how sensitive it is, how to protect it, and
 
 | Level | What it is | Examples | Handling |
 |---|---|---|---|
-| **Restricted** | Information whose exposure could put someone at risk or reveal something they chose to keep private | Sensitive interests (culture, faith, identity, language; [ADR 0008](../../adr/0008-identity-tags-and-sensitive-data.md)); a private home address used as an event's place ([ADR 0023](../../adr/0023-private-places.md)); safety reports and who blocked whom; secrets and keys | Application-layer encryption with the field KMS key and a purpose context; every read audit-logged; never in logs, analytics, emails (except the address, to confirmed guests, per ADR 0023), exports to vendors, or non-prod environments; deleted on withdrawal or account deletion |
+| **Restricted** | Information whose exposure could put someone at risk or reveal something they chose to keep private | Sensitive interests (culture, faith, identity, language; [ADR 0008](../../adr/0008-identity-tags-and-sensitive-data.md)); a private home address used as an event's place ([ADR 0023](../../adr/0023-private-places.md)); safety reports and who blocked whom; secrets and keys | Application-layer encryption with the field KMS key and a purpose context; reads audit-logged (done for sensitive interests; reads of a private home address are not yet, SOC-APP-26); never in logs, analytics, emails (except the address, to confirmed guests, per ADR 0023), exports to vendors, or non-prod environments; deleted on withdrawal or account deletion |
 | **Confidential** | Personal information and internal data not meant to be public | Email address, date of birth, which events someone joined, friends and saves, notifications, push tokens, audit log, payment references, internal configuration | Encrypted at rest (AWS managed keys) and in transit; access through the app's authorisation rules or staff roles with audit; kept out of logs ([how](../logging-events.md#what-stays-out-of-logs)); never in non-prod environments |
 | **Internal** | Business information without personal data | Architecture, unpublished plans, metrics without identities, vendor contracts | Shared with people who work on Outpost; contracts and business plans live in the private repository |
 | **Public** | Meant to be seen by anyone | Published events and their public area, community pages, public profiles, approved photos, this repository | Moderation rules apply before publishing; anything published can be cached by others |
@@ -61,7 +61,7 @@ Periods marked **proposed** wait for OQ-5 ([open questions](../../open-questions
 | Financial records (payments, refunds, payouts) | **Proposed:** 6 years after the tax year, pseudonymised after account deletion (CRA requirement UNVERIFIED; confirm with the accountant) | Job | Proposed |
 | Application, VPC flow and WAF logs | 90 days in staging and prod; 14 in dev | CloudWatch retention (Terraform) | In place |
 | CloudTrail logs | 365 days, locked | S3 Object Lock and lifecycle | In place |
-| Database backups | 35 days (point in time); pre-deploy snapshots until reviewed | RDS | In place |
+| Database backups | 35 days (point in time); pre-deploy snapshots are kept until deleted by hand, with no end date yet | RDS; manual snapshots from the deploy workflow | Automated backups in place; snapshot retention Proposed (OQ-5) |
 | Breach records | At least 24 months (PIPEDA, UNVERIFIED); keep 36 | Manual | In place (runbook) |
 | Evidence bundles and access reviews | 7 years (covers several audit periods) | Private store | Proposed |
 | Under-18 waitlist entries | Until the person turns 18 and is notified, or 2 years, whichever is first | Job | Proposed |
@@ -71,7 +71,7 @@ Periods marked **proposed** wait for OQ-5 ([open questions](../../open-questions
 1. Classify new data when it is designed; add it to the inventory in the same pull request.
 2. Handle each level as the table says. Restricted data never reaches dev, staging, laptops, screenshots, tickets or chat.
 3. Keep data only as long as the schedule says; delete or anonymise it after, by job where possible.
-4. Deletion requests are met within 30 days (UNVERIFIED as a legal deadline; in practice the account deletion flow is immediate); backups age out within 35 days.
+4. Deletion requests are met within 30 days (UNVERIFIED as a legal deadline; in practice the account deletion flow is immediate); the automated backups age out within 35 days, but manual pre-deploy snapshots keep deleted data until they are deleted by hand (OQ-5).
 5. A legal hold (litigation, a regulator's request) pauses deletion for the data it covers, recorded by the Security and Privacy Officer.
 
 ## Related
