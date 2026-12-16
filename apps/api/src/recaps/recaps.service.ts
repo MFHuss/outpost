@@ -14,7 +14,7 @@ import { EventsService } from '../events/events.service.js';
 import type { Prisma, User } from '../generated/prisma/client.js';
 import { MediaService } from '../media/media.js';
 import { MediaPurgeQueue } from '../media/purge.js';
-import { fileReport, TAKEDOWN_COVER_PRIORITY } from '../moderation/report-filing.js';
+import { fileReport, lockReporter, TAKEDOWN_COVER_PRIORITY } from '../moderation/report-filing.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { SocialGraph } from '../social/graph.js';
@@ -319,6 +319,10 @@ export class RecapsService {
     const viewer = await this.access.viewerOf(r, user.id);
     const done = await this.prisma.$transaction(async (tx) => {
       await lockTakedowns(tx, user.id);
+      // A take-down files reports too: one at a time with the person's plain
+      // reports, so the two can't both find no open report on the photo and file
+      // one each. After the take-down lock, before the photo's row lock.
+      await lockReporter(tx, user.id);
       // Account deletion takes the same lock: a request that waited for one must
       // not leave a row naming the person after it.
       const me = await tx.user.findUnique({ where: { id: user.id }, select: { status: true } });
@@ -412,8 +416,17 @@ export class RecapsService {
       },
       select: { id: true },
     });
+    // A moderator may be closing it right now (handling its last photo): lock it
+    // and read its status again. The photo's row is locked already, as in
+    // moderation (photo first, then report).
+    let joined: string | null = null;
+    if (open) {
+      const [row] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status::text AS status FROM reports WHERE id = ${open.id}::uuid FOR NO KEY UPDATE`;
+      if (row && (OPEN_REPORT as readonly string[]).includes(row.status)) joined = open.id;
+    }
     const reportId =
-      open?.id ??
+      joined ??
       (
         await tx.report.create({
           data: {

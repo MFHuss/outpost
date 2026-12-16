@@ -22,6 +22,7 @@ const { MediaModeration } = await import('../src/media/moderation.js');
 const { MEDIA_STORAGE } = await import('../src/media/storage.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
 const { Housekeeping } = await import('../src/worker/housekeeping.js');
+const { UNUSED_PHOTO_SWEEP } = await import('../src/media/purge.js');
 const { Notifier } = await import('../src/worker/notifier.js');
 const { RecapsService } = await import('../src/recaps/recaps.service.js');
 const { PUSH_SENDER } = await import('../src/notifications/push.js');
@@ -753,6 +754,101 @@ describe('event recaps (e2e)', () => {
     expect(await prisma.recap.count({ where: { id: { in: photos }, heldAt: { not: null } } })).toBe(
       4,
     );
+  });
+
+  it('opens a new cover report when the open one closes while a take-down joins it', async () => {
+    const host = await person('Maya');
+    const subject = await person('Sam');
+    const e = await pastEvent(host);
+    await went(e.id, subject);
+    const first = (await posted(host, e.id)).id;
+    const second = (await posted(host, e.id)).id;
+    const me = await prisma.user.findUniqueOrThrow({ where: { id: subject.id } });
+    const svc = app.get(RecapsService);
+    expect((await svc.takeMeOut(me, first)).result).toBe('removed');
+    const cover = await prisma.report.findFirstOrThrow({
+      where: { reporterId: subject.id, priority: TAKEDOWN_COVER_PRIORITY },
+    });
+    let next: Promise<{ result: string }> | undefined;
+    // A moderator handling the report's last photo, not committed yet: the
+    // report row locked as moderation locks it, and its status changed.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM reports WHERE id = ${cover.id}::uuid FOR NO KEY UPDATE`;
+        await tx.report.update({ where: { id: cover.id }, data: { status: 'actioned' } });
+        next = svc.takeMeOut(me, second);
+        await new Promise((r) => setTimeout(r, 500));
+      },
+      { timeout: 20_000 },
+    );
+    expect((await next!).result).toBe('removed');
+    const link = await prisma.recapReportPhoto.findFirstOrThrow({ where: { recapId: second } });
+    expect(link.reportId).not.toBe(cover.id);
+    expect((await prisma.report.findUniqueOrThrow({ where: { id: link.reportId } })).status).toBe(
+      'open',
+    );
+    expect(await prisma.recapReportPhoto.count({ where: { reportId: cover.id } })).toBe(1);
+  });
+
+  it('files one open report when a take-down and a plain report on the photo overlap', async () => {
+    const host = await person('Maya');
+    const subject = await person('Sam');
+    const e = await pastEvent(host);
+    await went(e.id, subject);
+    const photo = (await posted(host, e.id)).id;
+    // A photo a moderator kept: a take-down only files a report on it.
+    await prisma.recap.update({ where: { id: photo }, data: { reviewedAt: new Date() } });
+    const me = await prisma.user.findUniqueOrThrow({ where: { id: subject.id } });
+    let next: Promise<{ result: string }> | undefined;
+    // A plain report from the same person, still being filed: it holds their
+    // report lock and its row isn't committed yet.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`reports:${subject.id}`}, 0))`;
+        await tx.report.create({
+          data: {
+            reporterId: subject.id,
+            targetType: 'recap',
+            targetId: photo,
+            reason: 'photo_consent',
+            priority: 0,
+          },
+        });
+        next = app.get(RecapsService).takeMeOut(me, photo);
+        await new Promise((r) => setTimeout(r, 500));
+      },
+      { timeout: 20_000 },
+    );
+    expect((await next!).result).toBe('reported');
+    expect(
+      await prisma.report.count({
+        where: { reporterId: subject.id, targetId: photo, status: 'open' },
+      }),
+    ).toBe(1);
+  });
+
+  it('keeps a removed recap photo older than a day through housekeeping, whatever the sweep list says', async () => {
+    const host = await person('Maya');
+    const uploader = await person('Una');
+    const e = await pastEvent(host);
+    await went(e.id, uploader);
+    const p = await posted(uploader, e.id);
+    const { mediaId } = await prisma.recap.update({
+      where: { id: p.id },
+      data: { removedAt: new Date(), removedReason: 'host', removedByUserId: host.id },
+    });
+    await prisma.$executeRaw`UPDATE media SET created_at = now() - interval '2 days', updated_at = now() - interval '2 days' WHERE id = ${mediaId}::uuid`;
+    // Not swept as a kind; and if it were, PHOTO_USES counts the removed recap.
+    for (const swept of [false, true]) {
+      UNUSED_PHOTO_SWEEP.recap = swept;
+      try {
+        await worker.get(Housekeeping).run();
+      } finally {
+        UNUSED_PHOTO_SWEEP.recap = false;
+      }
+      expect(await prisma.media.count({ where: { id: mediaId } })).toBe(1);
+      expect(await prisma.recap.count({ where: { id: p.id } })).toBe(1);
+    }
   });
 
   it('audits a host who asks to be taken out, and tells the uploader a host removed it', async () => {
