@@ -159,6 +159,40 @@ export function countsAsThereWhere(event: AttendanceEvent, now = new Date()) {
 }
 
 /**
+ * Where a person who held a spot at the end of a paid event stands, for the
+ * host who is paid (manage screen). Every state has one place, so each person
+ * shows exactly once:
+ * - `paid`: captured.
+ * - `pending`: a hold or a charge still open (`held`, `hold_pending`); the
+ *   after-event job captures or closes it, so it can still be paid.
+ * - `unpaid`: known not to have gone through. `capture_failed` and `released`
+ *   are final; `committed` (no hold was ever placed) and `hold_failed` (the fix
+ *   deadline is never past the start, so no new card can come) are closed as
+ *   `capture_failed` by the after-event job.
+ * - `refunded`: paid, then refunded in full or in part, or a refund on its way.
+ * A null state (no payment on the row) is `paid`'s list with nothing shown: it
+ * is not money owed.
+ */
+export type AfterEventPayment = 'paid' | 'pending' | 'unpaid' | 'refunded';
+
+export const AFTER_EVENT_PAYMENT = {
+  captured: 'paid',
+  held: 'pending',
+  hold_pending: 'pending',
+  committed: 'unpaid',
+  hold_failed: 'unpaid',
+  capture_failed: 'unpaid',
+  released: 'unpaid',
+  refund_pending: 'refunded',
+  partially_refunded: 'refunded',
+  refunded: 'refunded',
+} as const satisfies Record<PaymentStateValue, AfterEventPayment>;
+
+export function afterEventPayment(state: PaymentStateValue | null): AfterEventPayment {
+  return state ? AFTER_EVENT_PAYMENT[state] : 'paid';
+}
+
+/**
  * Who may open an invite-link event without the link or an invite: someone on
  * its list, meaning they hold a spot, wait for one, or were there. A request,
  * a decline, or a spot they gave up doesn't count, so asking to join before the
@@ -453,7 +487,6 @@ export function toSummary(
       taken: event.committedCount,
       min: event.minSpots,
       max: event.maxSpots,
-      offered,
       open: openSpots(event.committedCount, event.maxSpots, offersForOthers),
     },
     price:

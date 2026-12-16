@@ -1,4 +1,6 @@
+import { PAYMENT_STATES } from './dto.js';
 import {
+  afterEventPayment,
   countsAsThere,
   countsAsThereWhere,
   openSpots,
@@ -6,6 +8,41 @@ import {
   viewerFor,
   wasThere,
 } from './event-view.js';
+
+// The host's manage screen after a paid event: each person who held a spot at
+// the end lands in exactly one list, and "didn't pay" never holds a payment
+// that went through or can still go through.
+describe('afterEventPayment', () => {
+  it.each([
+    ['captured', 'paid'],
+    ['held', 'pending'],
+    ['hold_pending', 'pending'],
+    ['committed', 'unpaid'],
+    ['hold_failed', 'unpaid'],
+    ['capture_failed', 'unpaid'],
+    ['released', 'unpaid'],
+    ['refund_pending', 'refunded'],
+    ['partially_refunded', 'refunded'],
+    ['refunded', 'refunded'],
+  ] as const)('%s goes to %s', (state, group) => {
+    expect(afterEventPayment(state)).toBe(group);
+  });
+
+  it('covers every payment state', () => {
+    expect(PAYMENT_STATES).toHaveLength(10);
+    for (const s of PAYMENT_STATES) expect(afterEventPayment(s)).toBeDefined();
+  });
+
+  it('never calls a refunded or still-open payment unpaid', () => {
+    for (const s of ['held', 'hold_pending', 'refund_pending', 'partially_refunded', 'refunded']) {
+      expect(afterEventPayment(s as (typeof PAYMENT_STATES)[number])).not.toBe('unpaid');
+    }
+  });
+
+  it('keeps a row with no payment among the attendees, with nothing to show', () => {
+    expect(afterEventPayment(null)).toBe('paid');
+  });
+});
 
 // OQ-21: on a paid event a person counts as having gone only once their payment
 // is captured. Every status and payment state, free and paid, before and after

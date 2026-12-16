@@ -33,6 +33,8 @@ import type {
 } from './dto.js';
 import {
   type ChatLinkOwners,
+  afterEventPayment,
+  type AfterEventPayment,
   canSeeAddress,
   mayViewEvent,
   canSeeChatLink,
@@ -737,35 +739,27 @@ export class EventsService {
     // Money goes to the person paid and nobody else: co-hosts manage the list
     // but see no payment states and no "didn't pay" section.
     const seesMoney = row.hostUserId === user.id && row.allInPriceCents > 0;
-    const [event, participations, unpaidRows] = await Promise.all([
+    // After a paid event the host who is paid sees everyone who held a spot at
+    // the end, each once, split by where their payment stands
+    // (afterEventPayment). Everyone else gets the list rule (countsAsThere):
+    // after the event, the people who went; on a paid event, those who paid.
+    const split = seesMoney && eventHasEnded(row);
+    const [event, participations] = await Promise.all([
       this.detailById(id, user),
       this.prisma.participation.findMany({
-        // Attendees by the list rule (countsAsThere): after the event that is the
-        // people who went, `attended` included; on a paid event, those who paid.
-        where: { eventId: id, OR: [{ status: 'requested' }, countsAsThereWhere(row)] },
+        where: {
+          eventId: id,
+          OR: [
+            { status: 'requested' },
+            split ? { status: { in: ['going', 'attended'] } } : countsAsThereWhere(row),
+          ],
+        },
         include: { user: { select: personSelect } },
         orderBy: { createdAt: 'asc' },
       }),
-      // After a paid event, the people the list rule leaves out because their
-      // payment was never captured (or was given back): held a spot, didn't pay.
-      seesMoney && eventHasEnded(row)
-        ? this.prisma.participation.findMany({
-            where: {
-              eventId: id,
-              status: { in: ['going', 'attended'] },
-              NOT: { paymentState: 'captured' },
-            },
-            include: { user: { select: personSelect } },
-            orderBy: { createdAt: 'asc' },
-          })
-        : Promise.resolve([]),
     ]);
     const inviterIds = [
-      ...new Set(
-        [...participations, ...unpaidRows]
-          .map((p) => p.invitedByUserId)
-          .filter((x): x is string => !!x),
-      ),
+      ...new Set(participations.map((p) => p.invitedByUserId).filter((x): x is string => !!x)),
     ];
     const inviters = new Map(
       (
@@ -783,6 +777,10 @@ export class EventsService {
       invitedBy: p.invitedByUserId ? (inviters.get(p.invitedByUserId) ?? null) : null,
       paymentState: seesMoney ? p.paymentState : null,
     });
+    const spots = participations.filter((p) => p.status !== 'requested');
+    const group = (p: (typeof participations)[number]) =>
+      split ? afterEventPayment(p.paymentState) : 'paid';
+    const inGroup = (g: AfterEventPayment) => spots.filter((p) => group(p) === g).map(attendee);
     return {
       event,
       requests: participations
@@ -793,8 +791,10 @@ export class EventsService {
           note: p.requestNote,
           requestedAt: (p.requestedAt ?? p.createdAt).toISOString(),
         })),
-      attendees: participations.filter((p) => p.status !== 'requested').map(attendee),
-      unpaid: unpaidRows.map(attendee),
+      attendees: inGroup('paid'),
+      unpaid: inGroup('unpaid'),
+      pending: inGroup('pending'),
+      refunded: inGroup('refunded'),
       lockedFields: [],
     };
   }

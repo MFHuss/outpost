@@ -45,12 +45,12 @@ describe('API fields for clients (e2e)', () => {
       const { event, offered } = await withOpenOffer('Spots');
       const stranger = await player('Spots Stranger');
       const { body: theirs } = await detail(event.slug, stranger).expect(200);
-      expect(theirs.spots).toMatchObject({ taken: 0, max: 1, offered: 1, open: 0 });
+      expect(theirs.spots).toEqual({ taken: 0, min: 1, max: 1, open: 0 });
       const { body: anon } = await detail(event.slug).expect(200);
-      expect(anon.spots).toMatchObject({ offered: 1, open: 0 });
+      expect(anon.spots).toMatchObject({ open: 0 });
       // The person holding the offer can take it.
       const { body: mine } = await detail(event.slug, offered).expect(200);
-      expect(mine.spots).toMatchObject({ offered: 1, open: 1 });
+      expect(mine.spots).toMatchObject({ open: 1 });
       // The join agrees with the card: the stranger goes to the waitlist.
       expect((await join(stranger, event.id).expect(200)).body.status).toBe('waitlisted');
       expect((await join(offered, event.id).expect(200)).body.status).toBe('going');
@@ -65,7 +65,7 @@ describe('API fields for clients (e2e)', () => {
         .expect(201);
       await api().post(`/v1/events/${body.id}/publish`).set(hostP.auth).expect(200);
       const { body: e } = await detail(body.slug).expect(200);
-      expect(e.spots).toMatchObject({ taken: 0, max: 10, offered: 0, open: 10 });
+      expect(e.spots).toMatchObject({ taken: 0, max: 10, open: 10 });
     });
   });
 
@@ -81,7 +81,9 @@ describe('API fields for clients (e2e)', () => {
       const hostP = await host('Expect Host');
       const event = await paidEvent(hostP, 10 * DAY);
       const p = await player('Expect Waitlist');
-      const r = await join(p, event.id, { expectWaitlist: true }).expect(409);
+      const r = await join(p, event.id, { expectWaitlist: true, expectedAmountCents: 1650 }).expect(
+        409,
+      );
       expect(r.body).toMatchObject({ code: 'join_changed', waitlist: false, amountCents: 1650 });
       await noRow(event.id, p.id);
       expect(await h.prisma.payment.count({ where: { eventId: event.id } })).toBe(0);
@@ -91,18 +93,22 @@ describe('API fields for clients (e2e)', () => {
       const hostP = await host('Amount Host');
       const event = await paidEvent(hostP, 10 * DAY);
       const p = await player('Expect Amount');
-      const r = await join(p, event.id, { expectedAmountCents: 1500 }).expect(409);
+      const shown = { expectWaitlist: false };
+      const r = await join(p, event.id, { ...shown, expectedAmountCents: 1500 }).expect(409);
       expect(r.body).toMatchObject({ code: 'join_changed', waitlist: false, amountCents: 1650 });
       await noRow(event.id, p.id);
       // Asked again with what is true now, it goes through.
-      const ok = await join(p, event.id, { expectedAmountCents: 1650 }).expect(200);
+      const ok = await join(p, event.id, { ...shown, expectedAmountCents: 1650 }).expect(200);
       expect(ok.body.status).toBe('going');
     });
 
     it('refuses a spot that went to the waitlist, and accepts the waitlist when expected', async () => {
       const { event } = await withOpenOffer('Expect Full');
       const p = await player('Expect Full Late');
-      const r = await join(p, event.id, { expectedAmountCents: 1650 }).expect(409);
+      const r = await join(p, event.id, {
+        expectWaitlist: false,
+        expectedAmountCents: 1650,
+      }).expect(409);
       expect(r.body).toMatchObject({ code: 'join_changed', waitlist: true, amountCents: 1650 });
       await noRow(event.id, p.id);
       const ok = await join(p, event.id, { expectWaitlist: true, expectedAmountCents: 1650 });
@@ -115,6 +121,17 @@ describe('API fields for clients (e2e)', () => {
       const event = await paidEvent(hostP, 10 * DAY);
       const p = await player('Old Client');
       expect((await join(p, event.id).expect(200)).body.status).toBe('going');
+    });
+
+    it('refuses half an expectation on a paid event, and charges nothing', async () => {
+      const hostP = await host('Half Expect Host');
+      const event = await paidEvent(hostP, 10 * DAY);
+      const p = await player('Half Expect');
+      for (const half of [{ expectWaitlist: false }, { expectedAmountCents: 1650 }]) {
+        const r = await join(p, event.id, half).expect(400);
+        expect(r.body.code).toBe('join_expectation_incomplete');
+      }
+      await noRow(event.id, p.id);
     });
 
     it('refuses a malformed expectation', async () => {
@@ -167,6 +184,77 @@ describe('API fields for clients (e2e)', () => {
       }
     });
 
+    it('puts everyone who held a spot at the end in exactly one list, by payment state', async () => {
+      const hostP = await host('Every State Host');
+      const event = await paidEvent(hostP, 10 * DAY, { minSpots: 1, maxSpots: 20 });
+      const cohost = await person('Every State Cohost');
+      await addCohost(event.id, cohost.id);
+      const STATES = [
+        ['captured', 'attendees'],
+        ['held', 'pending'],
+        ['hold_pending', 'pending'],
+        ['committed', 'unpaid'],
+        ['hold_failed', 'unpaid'],
+        ['capture_failed', 'unpaid'],
+        ['released', 'unpaid'],
+        ['refund_pending', 'refunded'],
+        ['partially_refunded', 'refunded'],
+        ['refunded', 'refunded'],
+      ] as const;
+      const people: { username: string; list: string }[] = [];
+      for (const [i, [state, list]] of STATES.entries()) {
+        const p = await player(`Every State ${i}`);
+        await join(p, event.id).expect(200);
+        await h.prisma.participation.updateMany({
+          where: { eventId: event.id, userId: p.id },
+          data: { paymentState: state },
+        });
+        people.push({ username: p.username, list });
+      }
+      // The reported case: charged, went, then a partial refund.
+      const went = await player('Every State Went');
+      await join(went, event.id).expect(200);
+      await h.prisma.participation.updateMany({
+        where: { eventId: event.id, userId: went.id },
+        data: { status: 'attended', paymentState: 'partially_refunded' },
+      });
+      people.push({ username: went.username, list: 'refunded' });
+      // Someone who left before the end had no spot then, refund or not.
+      const left = await player('Every State Left');
+      await join(left, event.id).expect(200);
+      await h.prisma.participation.updateMany({
+        where: { eventId: event.id, userId: left.id },
+        data: { status: 'cancelled', paymentState: 'refund_pending' },
+      });
+      await h.moveEvent(event.id, new Date(Date.now() - 4 * HOUR));
+      await h.prisma.event.update({ where: { id: event.id }, data: { status: 'confirmed' } });
+
+      const { body } = await api().get(`/v1/events/${event.id}/manage`).set(hostP.auth).expect(200);
+      const lists = ['attendees', 'pending', 'unpaid', 'refunded'] as const;
+      const seen = lists.flatMap((l) => names(body[l]));
+      expect([...seen].sort()).toEqual(people.map((p) => p.username).sort());
+      expect(seen).not.toContain(left.username);
+      for (const l of lists) {
+        expect(names(body[l]).sort()).toEqual(
+          people
+            .filter((p) => p.list === l)
+            .map((p) => p.username)
+            .sort(),
+        );
+      }
+
+      const { body: co } = await api()
+        .get(`/v1/events/${event.id}/manage`)
+        .set(cohost.auth)
+        .expect(200);
+      expect(co.unpaid).toEqual([]);
+      expect(co.pending).toEqual([]);
+      expect(co.refunded).toEqual([]);
+      expect(co.attendees.every((a: { paymentState: unknown }) => a.paymentState === null)).toBe(
+        true,
+      );
+    });
+
     it('gives a co-host the list but no money', async () => {
       const { event, cohost, paid } = await endedWithUnpaid('Cohost State');
       const { body } = await api()
@@ -197,6 +285,8 @@ describe('API fields for clients (e2e)', () => {
       await join(p, event.id).expect(200);
       const { body } = await api().get(`/v1/events/${event.id}/manage`).set(hostP.auth).expect(200);
       expect(body.unpaid).toEqual([]);
+      expect(body.pending).toEqual([]);
+      expect(body.refunded).toEqual([]);
       expect(body.attendees[0].paymentState).toBe('committed');
     });
   });

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   HttpException,
   HttpStatus,
@@ -43,22 +44,41 @@ export interface JoinExpectation {
 }
 
 /**
+ * A paid join sends both expectation fields or neither (older clients). One on
+ * its own would check only half of what the screen showed, so it is refused
+ * with 400 `join_expectation_incomplete` before anything is read or written.
+ * Returns whether there is an expectation to check.
+ */
+export function assertExpectationComplete(
+  input: JoinExpectation,
+): input is Required<JoinExpectation> {
+  const waitlistSent = input.expectWaitlist !== undefined;
+  const amountSent = input.expectedAmountCents !== undefined;
+  if (waitlistSent !== amountSent) {
+    throw new BadRequestException({
+      code: 'join_expectation_incomplete',
+      message: 'Send expectWaitlist and expectedAmountCents together, or neither.',
+    });
+  }
+  return waitlistSent;
+}
+
+/**
  * Refuses a paid join that no longer matches what the person was shown: they
  * pressed "Join the waitlist" and a spot is free now (joining would charge
  * them), or they were shown an amount and joining now charges another one or
  * puts them on the waitlist. 409 `join_changed` carries what is true now, so the
  * screen can show it and ask again. Nothing is given or sent: the caller's
- * transaction rolls back. A join with neither field (older clients) is not checked.
+ * transaction rolls back. A join with neither field (older clients) is not
+ * checked; one with only one of them is refused (`assertExpectationComplete`).
  */
 export function assertExpected(
   input: JoinExpectation,
   now: { waitlist: boolean; amountCents: number },
 ): void {
-  const { expectWaitlist, expectedAmountCents } = input;
-  if (expectWaitlist === undefined && expectedAmountCents === undefined) return;
-  const waitlistDiffers = now.waitlist !== (expectWaitlist === true);
-  const amountDiffers =
-    expectedAmountCents !== undefined && expectedAmountCents !== now.amountCents;
+  if (!assertExpectationComplete(input)) return;
+  const waitlistDiffers = now.waitlist !== input.expectWaitlist;
+  const amountDiffers = input.expectedAmountCents !== now.amountCents;
   if (waitlistDiffers || amountDiffers) {
     throw new ConflictException({
       code: 'join_changed',
@@ -112,6 +132,7 @@ export class PaidCommit {
       takeSpot: () => Promise<void>;
     },
   ): Promise<PaidCommitResult> {
+    assertExpectationComplete(input);
     this.engine.requireProvider();
     if (!event.go_no_go_at) throw new ConflictException({ code: 'event_not_joinable' });
     const card = await this.cards.forCommit(tx, user, input.paymentMethodId);

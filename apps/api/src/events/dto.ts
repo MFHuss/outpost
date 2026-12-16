@@ -134,13 +134,13 @@ export class JoinEventDto {
   paymentMethodId?: string;
   @ApiPropertyOptional({
     description:
-      'Paid events: the screen showed "Join the waitlist". If a spot is free now, the join is refused with 409 `join_changed` and nothing is charged.',
+      'Paid events: whether the screen showed "Join the waitlist". If that is no longer true, the join is refused with 409 `join_changed` and nothing is charged. Send it with expectedAmountCents, or neither (older clients): one alone is 400 `join_expectation_incomplete`.',
   })
   expectWaitlist?: boolean;
   @ApiPropertyOptional({
     minimum: 0,
     description:
-      'Paid events: the amount the screen showed. If joining would now charge another amount, or put the person on the waitlist when expectWaitlist is not true, the join is refused with 409 `join_changed` and nothing is charged.',
+      'Paid events: the amount the screen showed. If joining would now charge another amount, the join is refused with 409 `join_changed` and nothing is charged. Send it with expectWaitlist, or neither: one alone is 400 `join_expectation_incomplete`.',
   })
   expectedAmountCents?: number;
 }
@@ -170,11 +170,6 @@ export class SpotsDto {
   @ApiProperty({ description: 'Spots people hold (committed).' }) taken!: number;
   @ApiProperty() min!: number;
   @ApiProperty() max!: number;
-  @ApiProperty({
-    description:
-      'Spots offered to people on the waitlist whose offer has not run out. Each is held for that person, so nobody else can take it.',
-  })
-  offered!: number;
   @ApiProperty({
     description:
       'Spots this viewer could take now: max minus taken minus offers held for other people. 0 means joining puts them on the waitlist (paid) or the event is full (free). The same rule the join uses.',
@@ -398,13 +393,30 @@ export class AttendeeDto {
 export class ManageEventDto {
   @ApiProperty({ type: EventDetailDto }) event!: EventDetailDto;
   @ApiProperty({ type: [JoinRequestDto] }) requests!: JoinRequestDto[];
-  @ApiProperty({ type: [AttendeeDto] }) attendees!: AttendeeDto[];
   @ApiProperty({
     type: [AttendeeDto],
     description:
-      "Didn't pay: after a paid event ends, the people who held a spot but whose payment was never captured (or was refunded), so they are not in attendees. The event's own host only; empty for co-hosts, before the end and on free events.",
+      'After a paid event ends, for its own host, attendees holds only the people who paid (captured). Everyone who held a spot at the end is in exactly one of attendees, unpaid, pending and refunded.',
+  })
+  attendees!: AttendeeDto[];
+  @ApiProperty({
+    type: [AttendeeDto],
+    description:
+      "Didn't pay: after a paid event ends, the people who held a spot and whose payment is known not to have gone through (capture_failed, hold_failed, released, committed). The event's own host only; empty for co-hosts, before the end and on free events.",
   })
   unpaid!: AttendeeDto[];
+  @ApiProperty({
+    type: [AttendeeDto],
+    description:
+      'After a paid event ends, the people whose payment is still open (held, hold_pending) and can still be charged. Never counted as unpaid. Same audience as unpaid.',
+  })
+  pending!: AttendeeDto[];
+  @ApiProperty({
+    type: [AttendeeDto],
+    description:
+      'After a paid event ends, the people who paid and were then refunded in full or in part, or whose refund is on its way (refunded, partially_refunded, refund_pending). Same audience as unpaid.',
+  })
+  refunded!: AttendeeDto[];
   @ApiProperty({
     description: 'Fields that can no longer change because people have joined.',
     type: [String],

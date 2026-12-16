@@ -22,7 +22,7 @@ const price = {
   currency: 'CAD',
   goNoGoAt: '2026-12-20T18:00:00.000Z',
 };
-const spots = { min: 4, max: 12, taken: 2, offered: 0, open: 10 };
+const spots = { min: 4, max: 12, taken: 2, open: 10 };
 
 describe('go/no-go line', () => {
   it('says what has to happen by when while the event is open', () => {

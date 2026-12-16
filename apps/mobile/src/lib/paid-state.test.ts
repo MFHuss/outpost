@@ -195,7 +195,7 @@ describe('cancelCopy', () => {
 });
 
 describe('paidSpotsMode', () => {
-  const spots = { taken: 3, min: 5, max: 10, offered: 0, open: 7 };
+  const spots = { taken: 3, min: 5, max: 10, open: 7 };
 
   it('says how many are needed only before the minimum is met', () => {
     expect(paidSpotsMode({ status: 'open', price, spots })).toBe('threshold');
