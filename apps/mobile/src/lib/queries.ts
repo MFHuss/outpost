@@ -42,8 +42,8 @@ export function useTags() {
 }
 
 /** Explore is a page at a time with "Show more", never an endless scroll (vision.md). */
-export function useExplore(filters: ExploreFilters) {
-  const query = exploreQuery(filters);
+export function useExplore(filters: ExploreFilters, now: Date) {
+  const query = exploreQuery(filters, now);
   return useInfiniteQuery({
     queryKey: keys.explore(query),
     initialPageParam: undefined as string | undefined,

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { dateRange, exploreQuery, isFiltered, NO_FILTERS, roundCoordinate } from './explore-query';
+import {
+  dateRange,
+  exploreQuery,
+  isFiltered,
+  NO_FILTERS,
+  roundCoordinate,
+  sameExploreQuery,
+} from './explore-query';
 
 // Thursday 1 October 2026, 10:00 in Calgary (MDT, UTC-6).
 const now = new Date('2026-10-01T16:00:00Z');
@@ -41,5 +48,13 @@ describe('explore filters', () => {
     });
     expect(isFiltered(NO_FILTERS)).toBe(false);
     expect(isFiltered({ ...NO_FILTERS, when: 'week' })).toBe(true);
+  });
+
+  it('gives a new query a minute later with a date filter, so the start moment is held fixed', () => {
+    const later = new Date(now.getTime() + 90_000);
+    const week = { ...NO_FILTERS, when: 'week' as const };
+    expect(sameExploreQuery(week, now, later)).toBe(false);
+    expect(sameExploreQuery(week, now, new Date(now.getTime() + 1_000))).toBe(true);
+    expect(sameExploreQuery(NO_FILTERS, now, later)).toBe(true);
   });
 });

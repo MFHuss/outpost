@@ -47,8 +47,10 @@ export function isFiltered(f: ExploreFilters): boolean {
 }
 
 /**
- * Query parameters for GET /v1/explore. `now` is rounded down to the minute so
- * the query key stays stable between renders.
+ * Query parameters for GET /v1/explore. The caller keeps `now` fixed while the filters
+ * stay the same (Explore holds it in state): computed afresh on each render, the key
+ * changed once the minute rolled over, and "Show more" fell back to page one. `now` is
+ * also rounded down to the minute.
  */
 export function exploreQuery(f: ExploreFilters, now = new Date()) {
   const minute = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
@@ -59,4 +61,9 @@ export function exploreQuery(f: ExploreFilters, now = new Date()) {
     ...(f.tag && { tag: f.tag }),
     ...(f.near && { lat: roundCoordinate(f.near.lat), lng: roundCoordinate(f.near.lng) }),
   };
+}
+
+/** True when two moments give the same query for these filters (always, with no date filter). */
+export function sameExploreQuery(f: ExploreFilters, a: Date, b: Date): boolean {
+  return JSON.stringify(exploreQuery(f, a)) === JSON.stringify(exploreQuery(f, b));
 }
