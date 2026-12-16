@@ -393,32 +393,21 @@ export class ModerationService {
       // An open report takes any action. A handled one takes only a stricter action
       // than the latest one on its target (dismiss < warn < remove < suspend), or a
       // restore; after a restore every action is open again. A handled report is
-      // never dismissed. A suspension acts on the person and leaves the content
-      // up, so Remove is still open after it, and is compared only with what came
-      // before the suspension; a second suspension is refused (E007).
+      // never dismissed.
       if (
         current.status !== 'open' &&
         current.status !== 'in_review' &&
         input.action !== 'restore'
       ) {
-        const latestOf = (kinds?: ModerationActionKind[]) =>
-          tx.moderationAction.findFirst({
-            where: { targetType, targetId, ...(kinds && { action: { in: kinds } }) },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            select: { action: true },
-          });
-        const latest = await latestOf(
-          input.action === 'remove_content'
-            ? ['restore', 'dismiss', 'warn', 'remove_content']
-            : undefined,
-        );
-        let stricter =
+        const latest = await tx.moderationAction.findFirst({
+          where: { targetType, targetId },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { action: true },
+        });
+        const stricter =
           !latest ||
           latest.action === 'restore' ||
           STRICTNESS[input.action] > STRICTNESS[latest.action];
-        if (stricter && input.action === 'suspend') {
-          stricter = (await latestOf(['restore', 'suspend']))?.action !== 'suspend';
-        }
         if (!stricter || (input.action === 'dismiss' && current.status === 'actioned'))
           throw new ConflictException({ code: 'report_already_handled' });
       }
@@ -454,22 +443,12 @@ export class ModerationService {
           if (owner) {
             await this.assertCanSuspend(tx, actor, owner);
             await this.suspendUser(tx, owner, input.reason);
-            // The entry names the content; this names the person (E019).
-            extra = { ...extra, suspendedUserId: owner };
           }
           break;
         }
-        case 'restore': {
+        case 'restore':
           if (targetType !== 'recap') await this.restore(tx, actor, targetType, targetId);
-          // Restoring content brings back the content only. A suspension of the
-          // person behind it stays until staff lift it in People (E019, default in
-          // open-questions.md), and the entry says so.
-          const owner = targetType === 'user' ? null : await this.ownerOf(targetType, targetId);
-          const suspended =
-            owner && (await tx.user.count({ where: { id: owner, status: 'suspended' } })) > 0;
-          if (suspended) extra = { ...extra, stillSuspendedUserId: owner };
           break;
-        }
       }
       await this.record(tx, actor, { reportId, targetType, targetId, ...logged }, extra);
       // A report covering someone's instant take-downs (ADR 0050) lists several
