@@ -75,22 +75,22 @@ export function discardPicked(uris: string[]) {
  * upload can start or finish half way through it.
  */
 function sweepPhotoCopies(keep: Iterable<string>) {
-  try {
-    const found: { uri: string; inCopyFolder: boolean }[] = [];
-    for (const entry of new Directory(Paths.cache).list()) {
-      if (entry instanceof File) found.push({ uri: entry.uri, inCopyFolder: false });
-    }
-    for (const name of PHOTO_COPY_FOLDERS) {
-      const folder = new Directory(Paths.cache, name);
-      if (!folder.exists) continue;
+  const kept = [...keep];
+  // Each folder on its own: one that can't be read doesn't stop the others.
+  const sweep = (folder: Directory, inCopyFolder: boolean) => {
+    try {
+      if (!folder.exists) return;
+      const found: { uri: string; inCopyFolder: boolean }[] = [];
       for (const entry of folder.list()) {
-        if (entry instanceof File) found.push({ uri: entry.uri, inCopyFolder: true });
+        if (entry instanceof File) found.push({ uri: entry.uri, inCopyFolder });
       }
+      photoCopiesToDelete(found, kept).forEach(deleteCached);
+    } catch (e) {
+      logWarning('Could not clear old photo copies', e);
     }
-    photoCopiesToDelete(found, keep).forEach(deleteCached);
-  } catch (e) {
-    logWarning('Could not clear old photo copies', e);
-  }
+  };
+  sweep(new Directory(Paths.cache), false);
+  for (const name of PHOTO_COPY_FOLDERS) sweep(new Directory(Paths.cache, name), true);
 }
 
 /** What uploads in progress still need: every copy on a list or being prepared. */
@@ -143,6 +143,11 @@ function pump(eventId: string, calls: UploadCalls, onUploaded: () => void) {
   }
 }
 
+/** Which session the queue is in; take it before opening the picker. */
+export function sessionMark(): number {
+  return generation;
+}
+
 /** Prepares the chosen photos and starts uploading them, two at a time. */
 export async function addPhotos(
   eventId: string,
@@ -150,8 +155,9 @@ export async function addPhotos(
   audience: Audience,
   calls: UploadCalls,
   onUploaded: () => void,
+  /** `sessionMark()` from before the picker opened: photos picked as the session ended are dropped. */
+  gen: number,
 ) {
-  const gen = generation;
   assets.forEach((a) => preparing.add(a.uri));
   for (const [n, asset] of assets.entries()) {
     if (gen !== generation) {

@@ -26,6 +26,7 @@ import {
   discardPicked,
   dismissUpload,
   retryUpload,
+  sessionMark,
   useUploads,
 } from '@/lib/recap-queue';
 import {
@@ -84,7 +85,7 @@ export default function EventPhotos() {
   const [viewing, setViewing] = useState<number | null>(null);
   const [askCheck, setAskCheck] = useState(false);
   // Other people's photos: keep them out of the app switcher's picture.
-  usePrivateScreen(true, 'recap-gallery');
+  usePrivateScreen(true);
 
   const header = <Stack.Screen options={{ title: t('recap.title') }} />;
   if (!signedIn) {
@@ -257,6 +258,8 @@ function AddPanel({
 
   const pick = async () => {
     setPickError(null);
+    // Before the picker opens: if the session ends while it is open, nothing is queued.
+    const mark = sessionMark();
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -277,6 +280,7 @@ function AddPanel({
         community ? audience : 'guests',
         calls,
         onUploaded,
+        mark,
       );
     } catch (e) {
       logWarning('The photo picker failed', e);

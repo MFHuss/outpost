@@ -11,6 +11,7 @@ import {
   PHOTO_REPORT_REASONS,
   removeConfirm,
   resultShown,
+  shownPhoto,
   stateLine,
   takeDownConfirm,
   takeDownResultLine,
@@ -52,21 +53,30 @@ export function RecapViewer({
   const [askingFor, setAskingFor] = useState<{ id: string; kind: Asking } | null>(null);
   // The last action's result, with the photo it was on and where that photo was.
   const [done, setDone] = useState<ActionDone | null>(null);
-  const [reporting, setReporting] = useState(false);
+  // The photo the report sheet is open on. It is kept on screen while the sheet is
+  // open, so reporting the only photo (which empties the list) doesn't take the
+  // sheet away before its "sent" note can be read.
+  const [reportingOn, setReportingOn] = useState<Recap | null>(null);
+  const reporting = reportingOn !== null;
+  const setReporting = (on: Recap | null) => setReportingOn(on);
   const takeDown = useRecapAction(takeMeOut);
   const remove = useRecapAction(deleteRecap);
 
-  const open = index !== null && items.length > 0;
-  const at = open ? Math.min(index, items.length - 1) : 0;
-  const recap = open ? items[at] : undefined;
+  // Closed from outside: the sheet goes too, so it never opens over the next photo.
+  const [seenIndex, setSeenIndex] = useState(index);
+  if (seenIndex !== index) {
+    setSeenIndex(index);
+    if (index === null) setReportingOn(null);
+  }
+  const { recap, at, kept } = shownPhoto(items, index, reportingOn ?? undefined);
   // Other people's photos: keep them out of the app switcher's picture.
-  usePrivateScreen(index !== null, 'recap-viewer');
+  usePrivateScreen(index !== null);
 
   // The photo acted on left the list (taken down, removed, or hidden by a report):
   // show the result on its own, never under the photo that moved into its place.
   // Not while the report sheet is open: it shows "sent" until it is closed.
   const result = !reporting && resultShown(done, recap?.id);
-  const label = recap ? t('recap.viewer', { index: at + 1, count: items.length }) : null;
+  const label = recap && !kept ? t('recap.viewer', { index: at + 1, count: items.length }) : null;
   const lastLabel = useRef<string | null>(null);
   useEffect(() => {
     if (index === null) {
@@ -89,6 +99,7 @@ export function RecapViewer({
 
   const close = () => {
     setDone(null);
+    setReporting(null);
     onClose();
   };
   const go = (i: number) => {
@@ -131,7 +142,7 @@ export function RecapViewer({
             <X size={24} color={colors.onInverse} />
           </IconButton>
           <Text variant="smallStrong" style={styles.onDark} accessibilityRole="header">
-            {t('recap.viewer', { index: at + 1, count: items.length })}
+            {label}
           </Text>
           <View style={styles.spacer} />
         </View>
@@ -238,7 +249,7 @@ export function RecapViewer({
                 <Button
                   tone="quiet"
                   label={t('recap.reportPhoto')}
-                  onPress={() => setReporting(true)}
+                  onPress={() => setReporting(recap)}
                 />
               )}
             </View>
@@ -246,10 +257,10 @@ export function RecapViewer({
         </ScrollView>
         <ReportSheet
           visible={reporting}
-          target={{ type: 'recap', id: recap.id }}
+          target={{ type: 'recap', id: reportingOn?.id ?? recap.id }}
           reasons={PHOTO_REPORT_REASONS}
           onSent={() => finished(null)}
-          onClose={() => setReporting(false)}
+          onClose={() => setReporting(null)}
         />
       </SafeAreaView>
     </Modal>

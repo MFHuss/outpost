@@ -1270,7 +1270,7 @@
     "emptyNoAdd": "No photos yet.",
     "uploadLater": "Too many uploads in the last hour. Tap to try again later.",
     "uploadRefused": "Our storage wouldn't take this photo. Take it off the list and try again later.",
-    "yourPhotosHelp": "Every photo you've added to an event, and what happened to it."
+    "yourPhotosSettingsHelp": "Every photo you've added to an event, and what happened to it."
   },
   "people": {
     "save": "Save",

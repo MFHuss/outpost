@@ -193,6 +193,25 @@ export function resultShown(done: ActionDone | null, shownId: string | undefined
 }
 
 /**
+ * The photo the viewer draws. While the report sheet is open on a photo that has
+ * just left the list (reporting the only photo empties it), the viewer keeps
+ * drawing that photo (`keep`), so the sheet stays open and its "sent" note can be
+ * read; once the sheet closes, the empty or result view takes over.
+ */
+export function shownPhoto<T>(
+  items: readonly T[],
+  index: number | null,
+  keep: T | undefined,
+): { recap: T | undefined; at: number; kept: boolean } {
+  if (index === null) return { recap: undefined, at: 0, kept: false };
+  if (items.length > 0) {
+    const at = Math.min(index, items.length - 1);
+    return { recap: items[at], at, kept: false };
+  }
+  return { recap: keep, at: 0, kept: keep !== undefined };
+}
+
+/**
  * Delete (your own) or remove (the host team); nothing for anyone else. Nothing
  * on a photo you already deleted: the API still says `canRemove` there.
  */

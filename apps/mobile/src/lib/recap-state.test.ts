@@ -15,6 +15,7 @@ import {
   REFETCH_GRACE_MS,
   removeConfirm,
   resultShown,
+  shownPhoto,
   showsImage,
   stateLine,
   takeDownConfirm,
@@ -194,6 +195,28 @@ describe('resultShown', () => {
     expect(resultShown(done, undefined)).toBe(true);
     // A report that hid the photo: nothing to say, but still not the next photo.
     expect(resultShown({ ...done, message: null }, 'r2')).toBe(true);
+  });
+});
+
+describe('shownPhoto', () => {
+  const a = { id: 'a' };
+  const b = { id: 'b' };
+
+  it('draws the photo at the index, or the last one when the list got shorter', () => {
+    expect(shownPhoto([a, b], 1, undefined)).toEqual({ recap: b, at: 1, kept: false });
+    expect(shownPhoto([a], 1, undefined)).toEqual({ recap: a, at: 0, kept: false });
+    // The list still has photos: the one kept for the report sheet isn't needed.
+    expect(shownPhoto([b], 0, a)).toEqual({ recap: b, at: 0, kept: false });
+  });
+
+  it('keeps the only photo, just reported, while the report sheet is open', () => {
+    // Reporting the only photo empties the list; the sheet must stay readable.
+    expect(shownPhoto([], 0, a)).toEqual({ recap: a, at: 0, kept: true });
+  });
+
+  it('draws nothing once the sheet is closed, or when the viewer is closed', () => {
+    expect(shownPhoto([], 0, undefined)).toEqual({ recap: undefined, at: 0, kept: false });
+    expect(shownPhoto([a], null, a)).toEqual({ recap: undefined, at: 0, kept: false });
   });
 });
 

@@ -9,6 +9,7 @@ import { RecapViewer } from '@/components/recap-viewer';
 import { Screen } from '@/components/screen';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
+import { usePrivateScreen } from '@/lib/private-screen';
 import { refreshRecaps, useMyRecaps } from '@/lib/recap-api';
 import type { MyRecap } from '@/lib/recap-state';
 import { space } from '@/lib/theme';
@@ -24,6 +25,8 @@ export default function MyPhotos() {
   const { refetch } = query;
   const images = useImageFailures(refetch);
   const [viewing, setViewing] = useState<number | null>(null);
+  // Photos of other people, too: keep them out of the app switcher's picture.
+  usePrivateScreen(true);
   const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
   const groups = useMemo(() => {
     const byEvent = new Map<string, { event: MyRecap['event']; rows: number[] }>();
