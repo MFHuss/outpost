@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { eventChatLinkSchema, joinEventSchema } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
+import { cancelChanged, shownImpact } from '@/lib/paid-state';
 import { sessionRefused } from '@/lib/session-refused';
 import { keptTimeDates, parseSeriesForm, type SeriesInitial } from './series-form';
 
@@ -14,6 +15,8 @@ export interface ActionState {
   chatLink?: string | null;
   /** A series edit: dates that kept their old time (keptTimeDates). */
   keptTime?: string[];
+  /** A refused paid cancel (409 `cancel_changed`): the refunds cancelling gives now. */
+  cancelImpact?: { refunded: number; refundCents: number; released: number };
 }
 
 const refresh = (slug: string) => {
@@ -86,10 +89,13 @@ export async function cancelEvent(
   const api = await serverApi();
   const { error, response } = await api.POST('/v1/events/{id}/cancel', {
     params: { path: { id: ids.eventId } },
-    body: reason ? { reason } : {},
+    // Paid events: the refunds the sheet showed, so the API refuses a cancel that would give others.
+    body: { ...(reason ? { reason } : {}), ...shownImpact(formData) },
   });
   // Cancelling a draft deletes it.
   if (ids.isDraft && response.status === 404) redirect('/plans?tab=hosting');
+  const changed = cancelChanged(error);
+  if (changed) return { error: 'pay.cancelImpactChanged', cancelImpact: changed };
   if (error) return { error: errorKey(error) };
   refresh(ids.slug);
   redirect(`/e/${ids.slug}`);
