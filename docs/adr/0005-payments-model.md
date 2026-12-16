@@ -21,7 +21,7 @@ Full design: [../architecture/payments.md](../architecture/payments.md).
 
 - The hold-expiry problem goes away, and one flow supports every payout target.
 - Outpost is closer to merchant of record. That affects Stripe platform review, disputes and GST. **Legal and accounting sign-off needed.**
-- More moving parts (scheduler, ledger) to build.
+- More moving parts (scheduler, ledger) to build. They are also the strongest technical portfolio material.
 
 ## Alternatives considered
 

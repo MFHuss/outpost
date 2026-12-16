@@ -19,7 +19,7 @@ The v1 spec used Supabase + Vercel, which hides the infrastructure work. The fou
 
 ## Consequences
 
-- More setup than Supabase: networking, IAM and a database to run. That's accepted in return for the industry-standard, portable stack.
+- More setup than Supabase: networking, IAM and a database to run. That's intentional; it's the portfolio value.
 - Portable pieces (Postgres, containers, OpenAPI, OpenTelemetry) keep the core cloud-agnostic, in line with Taggr's no-lock-in lesson. Only managed services with standard equivalents are used.
 - `terraform plan` runs on PRs; `apply` needs approval for staging and prod.
 

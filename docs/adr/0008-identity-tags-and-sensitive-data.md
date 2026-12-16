@@ -39,7 +39,7 @@ Product design: [../product/identity-communities.md](../product/identity-communi
 ## Consequences
 
 - The legally riskier feature (eligibility) can launch later by flipping `eligibility_allowed` per tag once cleared, with no schema change.
-- The sensitive-data design gives a clear story for a privacy review.
+- The sensitive-data design gives a clear story for a privacy review, a potential acquirer or investor diligence. It's also a good architecture write-up.
 - Explore ranking has to work with or without sensitive interests (they're optional), so it relies on public signals first.
 
 ## Alternatives considered
