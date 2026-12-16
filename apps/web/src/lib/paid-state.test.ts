@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { chosenCard, commitView, joinAmountCents, stillFull } from './paid-state';
+import {
+  cancelledLines,
+  chargedLine,
+  chosenCard,
+  commitView,
+  goNoGoNote,
+  joinAmountCents,
+  refundLines,
+  stillFull,
+} from './paid-state';
 
 const price = { allInCents: 1500 };
 const open = { taken: 3, max: 8 };
@@ -56,5 +65,80 @@ describe('stillFull', () => {
     expect(stillFull({ taken: 7, max: 8 })).toBe(false);
     // Nothing came back: the first read was full, so nothing says a spot opened.
     expect(stillFull(undefined)).toBe(true);
+  });
+});
+
+describe('goNoGoNote', () => {
+  const when = '2026-12-15T01:30:00Z';
+  it('keeps the decision time while the event is open, and only then', () => {
+    expect(goNoGoNote('open', { goNoGoAt: when }, 4)).toEqual({ min: 4, when });
+    expect(goNoGoNote('confirmed', { goNoGoAt: when }, 4)).toBeNull();
+    expect(goNoGoNote('cancelled_by_host', { goNoGoAt: when }, 4)).toBeNull();
+    expect(goNoGoNote('open', { goNoGoAt: null }, 4)).toBeNull();
+  });
+});
+
+const statuses = [
+  'draft',
+  'open',
+  'confirmed',
+  'not_happening',
+  'cancelled_by_host',
+  'completed',
+  'paid_out',
+];
+const paymentStates = [
+  'committed',
+  'hold_pending',
+  'held',
+  'hold_failed',
+  'captured',
+  'refund_pending',
+  'partially_refunded',
+  'refunded',
+  'released',
+  'capture_failed',
+] as const;
+
+describe('refund lines on every status and payment state', () => {
+  for (const eventStatus of statuses) {
+    for (const paymentState of paymentStates) {
+      for (const refundedCents of [0, 500]) {
+        it(`${eventStatus} / ${paymentState} / refunded ${refundedCents}`, () => {
+          const mine = { refundPendingCents: 700, refundedCents, paymentState };
+          const lines = refundLines(mine, eventStatus);
+          if (eventStatus === 'cancelled_by_host') {
+            // The host called it off: never "if someone takes your spot".
+            expect(lines.refund).toBe('pending');
+            expect(cancelledLines(mine)?.refund).toBe('pending');
+          } else {
+            expect(lines.refund).toBe(
+              refundedCents === 0 && paymentState === 'refund_pending' ? 'pending' : 'waiting',
+            );
+          }
+          expect(lines.refunded).toBe(refundedCents > 0);
+          expect(refundLines({ ...mine, refundPendingCents: 0 }, eventStatus).refund).toBeNull();
+        });
+      }
+    }
+  }
+
+  it('a cancelled event with no money moving says nothing', () => {
+    const none = { refundPendingCents: 0, refundedCents: 0, paymentState: 'released' as const };
+    expect(cancelledLines(none)).toBeNull();
+    expect(cancelledLines({ ...none, refundedCents: 900 })).toEqual({
+      refund: null,
+      refunded: true,
+    });
+  });
+});
+
+describe('chargedLine', () => {
+  it('stops saying it is happening once the event is over', () => {
+    for (const s of statuses) {
+      expect(chargedLine(s)).toBe(
+        s === 'completed' || s === 'paid_out' ? 'pay.state_captured_over' : 'pay.state_captured',
+      );
+    }
   });
 });

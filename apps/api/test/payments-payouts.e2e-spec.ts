@@ -664,6 +664,112 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     expect(await payable(event.id)).toBe(0);
   });
 
+  // ADR 0048's open item: a `sending` row the provider's list did not show
+  // within the grace period was dropped for good.
+  describe('a transfer list that lags past the grace period', () => {
+    /** The worker's transfer lookup, made to lag on demand and counted. */
+    function laggingList() {
+      const provider = h.worker.get<typeof h.fake>(PAYMENT_PROVIDER);
+      const findTransfer = provider.findTransfer.bind(provider);
+      const list = { lagging: true, lookups: 0, restore: () => {} };
+      provider.findTransfer = async (...args: Parameters<typeof findTransfer>) => {
+        list.lookups += 1;
+        return list.lagging ? null : findTransfer(...args);
+      };
+      list.restore = () => {
+        provider.findTransfer = findTransfer;
+      };
+      return list;
+    }
+    const dayOld = (transferId: string) =>
+      h.prisma.transfer.update({
+        where: { id: transferId },
+        data: { failedUnseenAt: new Date(Date.now() - DAY - 60_000) },
+      });
+
+    it('a transfer that landed after the cancel is found a day later, recorded and taken back', async () => {
+      const hostP = await host('Wen');
+      await trust(hostP);
+      const event = await confirmedEvent(hostP);
+      const payouts = await h.worker.resolve(Payouts);
+      const acct = (await accountOf(hostP)).providerAccountId;
+      // The host cancels while the call is on its way; the transfer lands and
+      // the worker dies before recording it.
+      h.fake.beforeNext('createTransfer', async () => {
+        await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+        await h.relay();
+      });
+      h.fake.crashAfterNext('createTransfer');
+      await expect(payouts.early(event.id)).rejects.toThrow();
+      expect(h.fake.transfersTo(acct)).toMatchObject([{ amountCents: 1500, reversedCents: 0 }]);
+
+      const list = laggingList();
+      try {
+        // The list still shows nothing after the grace period: dropped, and marked.
+        await age(event.id);
+        await sweep();
+        const [row] = await transfers(event.id);
+        expect(row).toMatchObject({ part: 'early', status: 'failed' });
+        expect(row!.failedUnseenAt).toBeInstanceOf(Date);
+        // Not asked again within the day.
+        list.lagging = false;
+        const asked = list.lookups;
+        await sweep();
+        expect(list.lookups).toBe(asked);
+
+        // A day later the list has caught up.
+        await dayOld(row!.id);
+        expect((await sweep()).rechecked).toBe(1);
+        expect(list.lookups).toBe(asked + 1);
+        expect(await transfers(event.id)).toMatchObject([
+          { part: 'early', status: 'reversed', amountCents: 1500, reversedCents: 1500 },
+        ]);
+        expect(h.fake.transfersTo(acct)).toMatchObject([
+          { amountCents: 1500, reversedCents: 1500 },
+        ]);
+        expect(await payable(event.id)).toBe(0);
+      } finally {
+        list.restore();
+      }
+    });
+
+    it('a transfer still not found on its second lookup is never asked about again', async () => {
+      const hostP = await host('Xia');
+      await trust(hostP);
+      const event = await confirmedEvent(hostP);
+      const payouts = await h.worker.resolve(Payouts);
+      // The row is claimed and the call never reaches the provider.
+      h.fake.failNext('createTransfer', new Error('socket hang up') as never);
+      await expect(payouts.early(event.id)).rejects.toThrow('socket hang up');
+      await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+      await h.relay();
+
+      const list = laggingList();
+      list.lagging = false;
+      try {
+        await age(event.id);
+        await sweep();
+        const [row] = await transfers(event.id);
+        expect(row).toMatchObject({ part: 'early', status: 'failed' });
+        expect(row!.failedUnseenAt).toBeInstanceOf(Date);
+
+        await dayOld(row!.id);
+        const asked = list.lookups;
+        expect((await sweep()).rechecked).toBe(1);
+        expect(list.lookups).toBe(asked + 1);
+        expect(await transfers(event.id)).toMatchObject([
+          { part: 'early', status: 'failed', failedUnseenAt: null },
+        ]);
+        await sweep();
+        expect(list.lookups).toBe(asked + 1);
+        expect(h.fake.transfersTo((await accountOf(hostP)).providerAccountId)).toHaveLength(0);
+        expect(await payable(event.id)).toBe(0);
+      } finally {
+        list.restore();
+      }
+    });
+  });
+
   it('a final payout that finds the early transfer in flight books itself again, a bounded number of times', async () => {
     const hostP = await host('Joss');
     await trust(hostP);

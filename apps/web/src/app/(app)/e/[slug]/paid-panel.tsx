@@ -18,7 +18,14 @@ import {
 import { useTearOff } from '@/components/spots-bar';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
-import { chosenCard, commitView } from '@/lib/paid-state';
+import {
+  cancelledLines,
+  chargedLine,
+  chosenCard,
+  commitView,
+  goNoGoNote,
+  refundLines,
+} from '@/lib/paid-state';
 import {
   commitPaid,
   fixCard,
@@ -230,6 +237,7 @@ export function PaidPanel(props: PaidPanelProps) {
     spots: props.spots,
   });
   const amount = money(view.amountCents, price.currency);
+  const goNoGo = goNoGoNote(props.eventStatus, price, props.spots.min);
   // Never an id that is not in the list: a card removed since the last attempt is dropped.
   const [picked, setCard] = useState<string | undefined>();
   const card = chosenCard(props.cards, picked, mine.paymentMethodId);
@@ -246,22 +254,29 @@ export function PaidPanel(props: PaidPanelProps) {
     return <Status tone="wait">{t('pay.notHappening')}</Status>;
   }
 
-  const refundLines = (
+  const lines = refundLines(mine, props.eventStatus);
+  const refundBlock = (
     <>
-      {mine.refundPendingCents > 0 && (
+      {lines.refund && (
         <p className="text-sm text-text">
-          {mine.refundedCents === 0 && mine.paymentState === 'refund_pending'
+          {lines.refund === 'pending'
             ? t('pay.refundPending', { amount: money(mine.refundPendingCents) })
             : t('pay.refundWaiting')}
         </p>
       )}
-      {mine.refundedCents > 0 && (
+      {lines.refunded && (
         <p className="text-sm text-text">
           {t('pay.refunded', { amount: money(mine.refundedCents) })}
         </p>
       )}
     </>
   );
+
+  // The host called it off: the banner says so, and only the money is still true. What the
+  // person's spot said before (going, held, waitlisted) is over.
+  if (props.eventStatus === 'cancelled_by_host') {
+    return cancelledLines(mine) ? <div className="flex flex-col gap-1">{refundBlock}</div> : null;
+  }
 
   if (mine.status === 'going') {
     // 3-D Secure still to finish (4.2).
@@ -325,7 +340,7 @@ export function PaidPanel(props: PaidPanelProps) {
         </p>
         <p className="text-sm text-text">
           {captured
-            ? t('pay.state_captured', { amount })
+            ? t(chargedLine(props.eventStatus), { amount })
             : state === 'held'
               ? t('pay.state_held', { amount })
               : state === 'hold_pending'
@@ -336,7 +351,12 @@ export function PaidPanel(props: PaidPanelProps) {
                   )
                 : t('pay.state_committed')}
         </p>
-        {refundLines}
+        {goNoGo && (
+          <p className="text-sm text-text-muted">
+            {t('pay.happensIf', { min: goNoGo.min, when: shortDateTime(goNoGo.when) })}
+          </p>
+        )}
+        {refundBlock}
         {props.joinable || props.eventStatus === 'confirmed' ? <CancelSpot props={props} /> : null}
       </div>
     );
@@ -406,7 +426,7 @@ export function PaidPanel(props: PaidPanelProps) {
         {mine.paymentState === 'capture_failed' && (
           <p className="text-sm text-text">{t('pay.state_capture_failed')}</p>
         )}
-        {refundLines}
+        {refundBlock}
       </div>
     ) : null;
   if (!props.joinable) return history;

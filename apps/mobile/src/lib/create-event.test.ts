@@ -194,7 +194,10 @@ describe('paid create', () => {
     if (!rich.ok) expect(rich.errors.priceCents).toBe('errors.event.priceMax');
     const garbled = toEventInput({ ...ready, price: 'ten' }, on);
     expect(garbled.ok).toBe(false);
-    if (!garbled.ok) expect(garbled.errors.priceCents).toBe('errors.event.priceMin');
+    if (!garbled.ok) expect(garbled.errors.priceCents).toBe('errors.event.priceUnreadable');
+    const trailingDot = toEventInput({ ...ready, price: '15.' }, on);
+    expect(trailingDot.ok).toBe(false);
+    if (!trailingDot.ok) expect(trailingDot.errors.priceCents).toBe('errors.event.priceUnreadable');
   });
 
   it('holds the decision time to 2..336 hours like the web number field, even when hidden', () => {
