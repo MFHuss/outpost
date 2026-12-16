@@ -25,6 +25,7 @@ locals {
 }
 
 resource "aws_s3_bucket" "this" {
+  #checkov:skip=CKV_AWS_21:Not versioned on purpose. A copy the app deletes must be gone, not kept as an old version (ADR 0051).
   bucket        = local.bucket_name
   force_destroy = var.force_destroy
 }
@@ -66,9 +67,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     id     = "safety-net"
     status = "Enabled"
 
-    filter {
-      prefix = "${var.prefix}/"
-    }
+    # The whole bucket: it holds nothing but copies under the prefix.
+    filter {}
 
     expiration {
       days = local.expiration_days

@@ -5,7 +5,7 @@ Private S3 bucket for copies of people's data (personal data export, [ADR 0051](
 - public access fully blocked, bucket-owner-enforced ownership, SSE-S3 (AES256) encryption, TLS-only policy;
 - no versioning, so a deleted copy is really gone;
 - no CloudFront and no CORS: the API hands out a 60 second presigned `GET` link and the browser navigates to it;
-- a lifecycle rule that deletes everything under `exports/` after `ceil(retention_hours / 24) + 1` days, and abandoned multipart uploads after one day.
+- a lifecycle rule that deletes everything in the bucket (which holds only `exports/`) after `ceil(retention_hours / 24) + 1` days, and abandoned multipart uploads after one day.
 
 ## Retention is a required input
 

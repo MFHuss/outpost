@@ -67,8 +67,8 @@ run "lifecycle_is_one_day_behind_the_app" {
   }
 
   assert {
-    condition     = one(aws_s3_bucket_lifecycle_configuration.this.rule).status == "Enabled" && one(one(aws_s3_bucket_lifecycle_configuration.this.rule).expiration).days == 3 && one(aws_s3_bucket_lifecycle_configuration.this.rule).filter[0].prefix == "exports/"
-    error_message = "The lifecycle rule should expire objects under exports/ after the safety-net days."
+    condition     = one(aws_s3_bucket_lifecycle_configuration.this.rule).status == "Enabled" && one(one(aws_s3_bucket_lifecycle_configuration.this.rule).expiration).days == 3
+    error_message = "The lifecycle rule should expire objects after the safety-net days."
   }
 }
 

@@ -9,7 +9,7 @@ Data export is off everywhere. It needs two settings in the API and the worker, 
 | `EXPORTS_BUCKET` | The private bucket that holds copies. |
 | `DATA_EXPORT_RETENTION_HOURS` | How long a copy is kept before the app deletes it (1 to 720). The owner decides it (`docs/open-questions.md`, OQ-5). It has no default. |
 
-In AWS both come from one Terraform input, `data_export_retention_hours` (null means off). The bucket's lifecycle rule expires everything under `exports/` after `ceil(hours / 24) + 1` days. It is a safety net behind the app's own deletion, not the retention promise.
+In AWS both come from one Terraform input, `data_export_retention_hours` (null means off). The bucket's lifecycle rule expires everything in the bucket after `ceil(hours / 24) + 1` days. It is a safety net behind the app's own deletion, not the retention promise.
 
 ## Switching on
 
