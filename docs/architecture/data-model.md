@@ -93,6 +93,8 @@ erDiagram
 
 **`consents`**: `id, user_id, purpose (enum: sensitive_interests, marketing_email, ...), policy_version, granted_at, withdrawn_at`.
 
+**`policy_acceptances`** ([ADR 0052](../adr/0052-policy-acceptance-records.md)): `id, user_id, document (enum `policy_document`: terms, privacy_notice), version, content_sha256, accepted_at`. Unique on `(user_id, document, version)`. `version` is the publication date of the text; `content_sha256` is the hash of the text the person was shown. Empty until a notice is published. Deleted with the account (explicit `deleteMany`, listed in `ACCOUNT_DELETION_COVERAGE`); the audit row `policy.accepted` stays.
+
 ### profiles
 
 **`profiles`** (1:1 with users)
@@ -305,7 +307,8 @@ When A saves B and B has saved A, the service creates a **`friendships`** row (`
 | `outbox_messages` | `id, aggregate_type, aggregate_id, message_type, payload, created_at, published_at, attempts`. Written in the same transaction as the change. |
 | `webhook_inbox` | `id, provider (stripe, square, ...), external_event_id, payload, received_at, processed_at, error`. Unique on `(provider, external_event_id)`. |
 | `scheduled_jobs` | `id, event_id, kind (hold_window, go_no_go, reminder_24h, reminder_2h, recap_prompt, early_payout, payout, series_materialize), schedule_name, run_at, status`. Mirrors EventBridge schedules so they can be updated or cancelled when a host edits times. |
-| `audit_log` | `id, actor_id, action, subject_type, subject_id, metadata, at`. Records sensitive reads, admin actions and money movements. Append-only. |
+| `audit_log` | `id, actor_id, action, subject_type, subject_id, metadata, at`. Records sensitive reads, admin actions and money movements. Append-only: UPDATE, DELETE and TRUNCATE are refused by triggers. |
+| `audit_log_unshipped` | `audit_id (pk), queued_at`. One row per audit row not yet copied to the log stream, filled by a trigger on `audit_log` and emptied by the worker's audit shipper ([ADR 0057](../adr/0057-audit-log-copy-outside-the-database.md)). No foreign key, so the append-only table gains no dependent lock. Normally near empty; cleared by the shipper, not by a purge job. |
 
 ## State machines
 
@@ -416,3 +419,4 @@ This is the single source for both state machines; [payments.md](payments.md) re
   - `identity_verifications` is not built (screen 9.5 is M5).
   - **No tax columns,** on purpose: the accountant hasn't answered. They will be added as nullable columns, with a `tax` ledger account, without rewriting anything.
 - **Chat links (2026-12-11, [ADR 0047](../adr/0047-links-first-messaging-integrations.md)).** Migration `20261212130000_event_chat_link` adds `events.chat_link` and `events.chat_link_set_by_user_id` (FK to users, `ON DELETE SET NULL`, indexed) and prints a count of community chat links on hosts outside the registry (a `NOTICE`; nothing is changed). The registry is `CHAT_LINK_TYPES` in `packages/validation/src/chat-links.ts`.
+- **Audit integrity and policy acceptance (2026-12-16, [ADR 0057](../adr/0057-audit-log-copy-outside-the-database.md), [ADR 0052](../adr/0052-policy-acceptance-records.md), both Proposed).** Migration `20261216210000_audit_integrity` adds `BEFORE TRUNCATE` triggers on `audit_log`, `ledger_transactions` and `ledger_entries`, the table `audit_log_unshipped` and an `AFTER INSERT` trigger on `audit_log` that queues each row (existing rows are backfilled). Migration `20261216210100_policy_acceptances` adds the `policy_document` enum and `policy_acceptances`. Both are additive. Retention of `audit_log` by age is not built.
