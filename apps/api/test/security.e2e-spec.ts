@@ -622,7 +622,9 @@ describe('Security review fixes (e2e)', () => {
     const { seriesId } = await prisma.event.findUniqueOrThrow({ where: { id: weekly.id } });
     expect(await prisma.event.count({ where: { seriesId: seriesId! } })).toBeGreaterThan(1);
 
-    await (await staffRemove('event', reported.id))();
+    await (
+      await staffRemove('event', reported.id)
+    )();
 
     expect(await mediaExists(cover)).toBe(false);
     expect(await coverOf(fine.id)).toBeNull();
@@ -640,7 +642,9 @@ describe('Security review fixes (e2e)', () => {
     const reported = await community(owner, cover);
     const other = await community(owner, cover);
 
-    await (await staffRemove('community', reported.id))();
+    await (
+      await staffRemove('community', reported.id)
+    )();
 
     expect(await mediaExists(cover)).toBe(false);
     const after = await prisma.community.findUniqueOrThrow({ where: { id: other.id } });
@@ -808,10 +812,10 @@ describe('Security review fixes (e2e)', () => {
       .then((r) => r);
     await waitForLockWait('%profiles%');
     // The waiting save must not be holding the photo: deletion could never get it.
-    const photoFree = await prisma
-      .$queryRaw`SELECT id FROM media WHERE id = ${avatar}::uuid FOR UPDATE NOWAIT`
-      .then(() => true)
-      .catch(() => false);
+    const photoFree =
+      await prisma.$queryRaw`SELECT id FROM media WHERE id = ${avatar}::uuid FOR UPDATE NOWAIT`
+        .then(() => true)
+        .catch(() => false);
     deletion.commit();
     await deletion.done;
     expect((await saving).status).toBe(200);

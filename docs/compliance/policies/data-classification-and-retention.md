@@ -54,6 +54,7 @@ Periods marked **proposed** wait for OQ-5 ([open questions](../../open-questions
 | Outbox and processed-message rows | 90 days | Job | In place |
 | Read notifications | 180 days | Job | In place |
 | Unfinished photo uploads | 7 days in S3; rejected ones 1 day | S3 lifecycle and job | In place |
+| Photos nothing shows any more (removed, replaced, or left by a deleted draft) | Purged with the change; one a crossing change missed is purged by the hourly job once it is a day old (the day the job already gives an unfinished upload before deleting its row). A photo on content a moderator removed goes at once from every page that shows it | Code and job ([`purge.ts`](../../../apps/api/src/media/purge.ts)) | In place |
 | Deleted photo versions | 30 days | S3 lifecycle | In place |
 | Reports and moderation actions after the reported or reporting account is deleted | **Proposed:** 2 years, for repeat-offender checks | Job | Proposed |
 | Removed sign-in hashes (`removed_identities`) | 15 days after the deletion, the longest a token issued before it can still be refreshed (as of 2026-12-16; awaiting confirmation with OQ-5) | Job ([`housekeeping.ts`](../../../apps/api/src/worker/housekeeping.ts)) | In place, period awaiting OQ-5 |
@@ -61,7 +62,7 @@ Periods marked **proposed** wait for OQ-5 ([open questions](../../open-questions
 | Financial records (payments, refunds, payouts) | **Proposed:** 6 years after the tax year, pseudonymised after account deletion (CRA requirement UNVERIFIED; confirm with the accountant) | Job | Proposed |
 | Application, VPC flow and WAF logs | 90 days in staging and prod; 14 in dev | CloudWatch retention (Terraform) | In place |
 | CloudTrail logs | 365 days, locked | S3 Object Lock and lifecycle | In place |
-| Database backups | 35 days (point in time); pre-deploy snapshots are kept until deleted by hand, with no end date yet | RDS; manual snapshots from the deploy workflow | Automated backups in place; snapshot retention Proposed (OQ-5) |
+| Database backups | 35 days (point in time); pre-deploy snapshots are kept until deleted by hand, with no end date yet | RDS; manual snapshots from the deploy workflow | Automated backups in place; snapshot retention Open (OQ-5) |
 | Breach records | At least 24 months (PIPEDA, UNVERIFIED); keep 36 | Manual | In place (runbook) |
 | Evidence bundles and access reviews | 7 years (covers several audit periods) | Private store | Proposed |
 | Under-18 waitlist entries | Until the person turns 18 and is notified, or 2 years, whichever is first | Job | Proposed |
