@@ -7023,6 +7023,11 @@
           },
           "privateFollow": {
             "type": "boolean"
+          },
+          "askAgainFrom": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A host declined the request: the viewer can ask again from then."
           }
         },
         "required": [
@@ -7421,13 +7426,21 @@
             "items": {
               "$ref": "#/components/schemas/PersonDto"
             }
+          },
+          "declined": {
+            "description": "Hosts only: requests declined in the last 30 days, which a host can still approve.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonDto"
+            }
           }
         },
         "required": [
           "visible",
           "count",
           "members",
-          "pending"
+          "pending",
+          "declined"
         ]
       },
       "FollowBody": {

@@ -18,6 +18,7 @@ import { MediaUrls } from '../media/media.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { toTagDto } from '../taxonomy/taxonomy.js';
+import { emailHash } from '../identity/email-hash.js';
 import { ensureUserSettings } from '../identity/user-settings.js';
 import { friendPair, SocialGraph } from './graph.js';
 import { personSelect, toPerson } from './person.js';
@@ -37,8 +38,8 @@ export class PeopleService {
     private readonly participation: ParticipationService,
   ) {}
 
-  /** Finds an active person by username, never someone who blocked the viewer. */
-  private async target(viewer: User, username: string) {
+  /** Finds an active person by username, whatever they did about the viewer. */
+  private async anyone(username: string) {
     const profile = await this.prisma.profile.findUnique({
       where: { username },
       include: { user: true, avatarMedia: true },
@@ -46,6 +47,12 @@ export class PeopleService {
     if (!profile || profile.user.status !== 'active') {
       throw new NotFoundException({ code: 'person_not_found' });
     }
+    return profile;
+  }
+
+  /** Finds an active person by username, never someone who blocked the viewer. */
+  private async target(viewer: User, username: string) {
+    const profile = await this.anyone(username);
     const blockedByThem = await this.prisma.block.findUnique({
       where: { blockerId_blockedId: { blockerId: profile.userId, blockedId: viewer.id } },
     });
@@ -261,9 +268,13 @@ export class PeopleService {
     });
   }
 
-  /** Screen 10.2. */
+  /**
+   * Screen 10.2. Works whoever blocked first (D002): someone who blocked you
+   * must not be able to stop you blocking them. A block is silent, so this
+   * tells the viewer nothing about the other person's choices.
+   */
   async block(viewer: User, username: string) {
-    const p = await this.target(viewer, username);
+    const p = await this.anyone(username);
     if (p.userId === viewer.id) throw new BadRequestException({ code: 'cannot_block_self' });
     await this.prisma.$transaction(async (tx) => {
       await tx.block.createMany({
@@ -330,16 +341,27 @@ export class PeopleService {
   }
 
   async unblock(viewer: User, username: string) {
-    const profile = await this.prisma.profile.findUnique({ where: { username } });
-    if (!profile) throw new NotFoundException({ code: 'person_not_found' });
-    await this.prisma.block.deleteMany({
-      where: { blockerId: viewer.id, blockedId: profile.userId },
+    const profile = await this.prisma.profile.findUnique({
+      where: { username },
+      include: { user: { select: { email: true } } },
     });
+    if (!profile) throw new NotFoundException({ code: 'person_not_found' });
+    await this.prisma.$transaction([
+      this.prisma.block.deleteMany({
+        where: { blockerId: viewer.id, blockedId: profile.userId },
+      }),
+      // A block carried over from their deleted account (WRK-15) is lifted too,
+      // or it would come back if they deleted this one and signed up again (D025).
+      this.prisma.blockTombstone.deleteMany({
+        where: { blockerId: viewer.id, blockedEmailHash: emailHash(profile.user.email) },
+      }),
+    ]);
     return { blocked: false };
   }
 
+  /** Like block, this works whoever blocked whom (D002). */
   async muteInvites(viewer: User, username: string, mute: boolean) {
-    const p = await this.target(viewer, username);
+    const p = await this.anyone(username);
     if (mute) {
       await this.prisma.inviteMute.createMany({
         data: [{ userId: viewer.id, mutedUserId: p.userId }],

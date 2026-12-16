@@ -88,6 +88,30 @@ export default async function MembersPage({ params }: Props) {
         </section>
       )}
 
+      {hosting && list.declined.length > 0 && (
+        <section className="flex flex-col gap-3" aria-labelledby="declined">
+          <SectionHeading id="declined">{t('community.declinedRequests')}</SectionHeading>
+          <p className="text-sm text-text-muted">{t('community.declinedRequestsHelp')}</p>
+          <ul className="flex flex-col gap-3">
+            {list.declined.map((p) => (
+              <li
+                key={p.username}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-hand bg-surface p-4 shadow-card"
+              >
+                <PersonChip person={{ name: p.displayName, avatarUrl: p.avatarUrl ?? undefined }} />
+                <ActionButton
+                  action={decideMember}
+                  args={[c.slug, p.username, true]}
+                  tone="secondary"
+                >
+                  {t('community.approve')}
+                </ActionButton>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="flex flex-col gap-3" aria-labelledby="everyone">
         <h2 id="everyone" className={hosting ? 'text-xl font-bold text-text' : 'sr-only'}>
           {t('community.members')}

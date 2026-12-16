@@ -2435,6 +2435,11 @@ export interface components {
             /** @enum {string} */
             role: "owner" | "host" | "member" | "pending" | "none";
             privateFollow: boolean;
+            /**
+             * Format: date-time
+             * @description A host declined the request: the viewer can ask again from then.
+             */
+            askAgainFrom?: string;
         };
         CommunitySummaryDto: {
             /** Format: uuid */
@@ -2543,6 +2548,8 @@ export interface components {
             members: components["schemas"]["MemberDto"][];
             /** @description Hosts only. */
             pending: components["schemas"]["PersonDto"][];
+            /** @description Hosts only: requests declined in the last 30 days, which a host can still approve. */
+            declined: components["schemas"]["PersonDto"][];
         };
         FollowBody: {
             /** @description Hide this membership from everyone else. */

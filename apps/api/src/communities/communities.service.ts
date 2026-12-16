@@ -39,6 +39,15 @@ type SummaryCommunity = Prisma.CommunityGetPayload<{ include: typeof summaryComm
 const isHost = (m: CommunityMember | null | undefined) =>
   !!m && m.status === 'active' && (m.role === 'owner' || m.role === 'host');
 
+/**
+ * A declined request is kept, so the person can ask again only this long after
+ * the decline; a host can let them in before then (open-questions.md, D006).
+ */
+export const ASK_AGAIN_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** When someone whose request was declined may ask again (a declined row keeps the time in joinedAt). */
+const askAgainFrom = (m: CommunityMember) => new Date(m.joinedAt.getTime() + ASK_AGAIN_AFTER_MS);
+
 @Injectable()
 export class CommunitiesService {
   constructor(
@@ -65,7 +74,12 @@ export class CommunitiesService {
   }
 
   private viewerOf(m: CommunityMember | null): CommunityViewerDto {
-    if (!m || m.status === 'removed') return { role: 'none', privateFollow: false };
+    if (m?.status === 'declined' && askAgainFrom(m) > new Date()) {
+      return { role: 'none', privateFollow: false, askAgainFrom: askAgainFrom(m).toISOString() };
+    }
+    if (!m || m.status === 'removed' || m.status === 'declined') {
+      return { role: 'none', privateFollow: false };
+    }
     if (m.status === 'pending') return { role: 'pending', privateFollow: m.privateFollow };
     return { role: m.role, privateFollow: m.privateFollow };
   }
@@ -301,19 +315,34 @@ export class CommunitiesService {
     const count = await this.prisma.communityMember.count({
       where: { communityId: c.id, status: 'active' },
     });
-    const pending = host
-      ? await this.prisma.communityMember.findMany({
-          where: { communityId: c.id, status: 'pending' },
-          include: { user: { select: personSelect } },
-          orderBy: { joinedAt: 'asc' },
-        })
-      : [];
+    const [pending, declinedRows] = host
+      ? await Promise.all([
+          this.prisma.communityMember.findMany({
+            where: { communityId: c.id, status: 'pending' },
+            include: { user: { select: personSelect } },
+            orderBy: { joinedAt: 'asc' },
+          }),
+          this.prisma.communityMember.findMany({
+            where: {
+              communityId: c.id,
+              status: 'declined',
+              joinedAt: { gt: new Date(Date.now() - ASK_AGAIN_AFTER_MS) },
+              user: { status: 'active' },
+            },
+            include: { user: { select: personSelect } },
+            orderBy: { joinedAt: 'desc' },
+            take: 50,
+          }),
+        ])
+      : [[], []];
+    const declined = declinedRows.map((p) => toPerson(p.user.profile, this.urls));
     if (!this.listVisibleTo(c.memberListVisibility, member, host)) {
       return {
         visible: false,
         count,
         members: [],
         pending: pending.map((p) => toPerson(p.user.profile, this.urls)),
+        declined,
       };
     }
     const [rows, friends, blocked] = await Promise.all([
@@ -344,6 +373,7 @@ export class CommunitiesService {
         // Hosts first, then friends, then everyone else (social-model.md).
         .sort((a, b) => order[a.role] - order[b.role] || Number(b.friend) - Number(a.friend)),
       pending: pending.map((p) => toPerson(p.user.profile, this.urls)),
+      declined,
     };
   }
 
@@ -417,11 +447,27 @@ export class CommunitiesService {
     }
     if (existing?.status === 'removed')
       throw new ForbiddenException({ code: 'removed_from_community' });
-    const status = c.joinPolicy === 'open' ? 'active' : 'pending';
+    // A decline holds for a while, so asking again does not put the same request
+    // back in front of every host at once (D006). Once the community is open,
+    // following asks nobody, so the decline no longer stands in the way.
+    if (
+      c.joinPolicy !== 'open' &&
+      existing?.status === 'declined' &&
+      askAgainFrom(existing) > new Date()
+    ) {
+      throw new ConflictException({ code: 'community_request_declined' });
+    }
+    const status = c.joinPolicy === 'open' ? ('active' as const) : ('pending' as const);
     const m = await this.prisma.$transaction(async (tx) => {
-      const row = await tx.communityMember.create({
-        data: { communityId: c.id, userId: user.id, status, privateFollow },
-      });
+      const data = { status, privateFollow, joinedAt: new Date() };
+      const row = existing
+        ? await tx.communityMember.update({
+            where: { communityId_userId: { communityId: c.id, userId: user.id } },
+            data: { ...data, role: 'member' },
+          })
+        : await tx.communityMember.create({
+            data: { communityId: c.id, userId: user.id, ...data },
+          });
       if (status === 'pending') {
         await this.outbox.add(
           tx,
@@ -467,7 +513,10 @@ export class CommunitiesService {
   async decide(user: User, slug: string, username: string, approve: boolean) {
     const { community } = await this.hostedCommunity(slug, user);
     const m = await this.memberByUsername(community.id, username);
-    if (m.status !== 'pending') throw new ConflictException({ code: 'request_already_decided' });
+    // A host can still let in someone they declined (D006); a decline needs a request.
+    if (!(m.status === 'pending' || (approve && m.status === 'declined'))) {
+      throw new ConflictException({ code: 'request_already_decided' });
+    }
     await this.prisma.$transaction(async (tx) => {
       if (approve) {
         await tx.communityMember.update({
@@ -484,8 +533,10 @@ export class CommunitiesService {
           },
         );
       } else {
-        await tx.communityMember.delete({
+        // Kept, with the time of the decline, so the request can't be sent again at once.
+        await tx.communityMember.update({
           where: { communityId_userId: { communityId: community.id, userId: m.userId } },
+          data: { status: 'declined', joinedAt: new Date() },
         });
       }
     });
