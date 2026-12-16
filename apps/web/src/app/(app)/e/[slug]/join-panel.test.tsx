@@ -33,6 +33,18 @@ const press = (name: string) =>
   act(async () => fireEvent.click(screen.getByRole('button', { name })));
 const done = () => act(async () => finish());
 
+describe('JoinPanel request note', () => {
+  it('keeps what was typed when the request fails', async () => {
+    joinEvent.mockImplementationOnce(async () => ({ error: 'errors.generic' }));
+    render(<JoinPanel {...props} mode="approval" status="none" />);
+    const note = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: 'I run the Bow River group' } });
+    await press(t('event.sendRequest'));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(note.value).toBe('I run the Bow River group');
+  });
+});
+
 describe('JoinPanel focus', () => {
   it('moves focus to "You\'re in" once the person\'s own join lands', async () => {
     const { rerender } = render(<JoinPanel {...props} status="none" />);

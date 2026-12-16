@@ -2,6 +2,7 @@
 // Mirrors apps/mobile/src/lib/paid-state.ts: the two screens say the same things for the same
 // state, and the shared wording lives in @outpost/i18n (pay.*).
 import type { Schemas } from '@outpost/api-client';
+import { isOverStatus } from './event-status';
 
 type Mine = Schemas['MyPaymentDto'];
 
@@ -113,6 +114,27 @@ export function cancelledLines(
   return lines.refund || lines.refunded
     ? { refund: lines.refund && 'pending', refunded: lines.refunded }
     : null;
+}
+
+const CHARGED_STATES = ['captured', 'refund_pending', 'partially_refunded', 'refunded'];
+const NOT_CHARGED_STATES = ['capture_failed', 'hold_failed', 'released'];
+
+/**
+ * What a person reads about their money once the event is over. The API then reports their spot
+ * as `none` (a paid spot that was captured is `attended`, one that was not stays `going`, and
+ * neither is a spot to act on), but the payment fields are still true. Null when the event is not
+ * over, or there is no money to say anything about.
+ */
+export function afterEventLines(
+  mine: Pick<Mine, 'status' | 'paymentState' | 'refundPendingCents' | 'refundedCents'>,
+  eventStatus: string,
+): { charged: boolean; notCharged: boolean } | null {
+  if (!isOverStatus(eventStatus) || mine.status !== 'none') return null;
+  const state = mine.paymentState ?? '';
+  const charged = CHARGED_STATES.includes(state);
+  const notCharged = NOT_CHARGED_STATES.includes(state);
+  const lines = refundLines(mine, eventStatus);
+  return charged || notCharged || lines.refund || lines.refunded ? { charged, notCharged } : null;
 }
 
 /**

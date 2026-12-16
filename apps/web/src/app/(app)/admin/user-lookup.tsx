@@ -1,9 +1,10 @@
 'use client';
 
 import { useActionState, useState, useTransition } from 'react';
-import { FieldError, Form, Input, Label, TextArea, TextField } from 'react-aria-components';
+import { FieldError, Input, Label, TextArea, TextField } from 'react-aria-components';
 import { t, tDynamic } from '@outpost/i18n';
 import type { Schemas } from '@outpost/api-client';
+import { ActionForm } from '@/components/action-form';
 import { Button } from '@/components/button';
 import { PersonChip } from '@/components/person-chip';
 import { shortDateTime } from '@/lib/format';
@@ -18,7 +19,11 @@ export function UserLookup() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Form action={action} className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
+      <ActionForm
+        action={action}
+        state={state}
+        className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
+      >
         <p className="rounded-hand bg-surface-muted px-4 py-3 shadow-card text-sm text-text">
           {t('admin.lookupLogged')}
         </p>
@@ -34,7 +39,7 @@ export function UserLookup() {
         <Button type="submit" tone="secondary" isDisabled={pending} className="self-start">
           {t('admin.search')}
         </Button>
-      </Form>
+      </ActionForm>
 
       {state.done && state.users?.length === 0 && (
         <p role="status" className="rounded-hand bg-surface p-5 text-text-muted shadow-card">
