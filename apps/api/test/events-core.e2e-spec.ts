@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import { randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { v7 as uuidv7 } from 'uuid';
+import { wallTimeIn } from '@outpost/validation';
 
 process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
@@ -536,13 +537,11 @@ describe('Events core (e2e)', () => {
     });
     expect(dates.length).toBeGreaterThanOrEqual(2);
     const tz = dates[0]!.timezone;
-    const local = (t: Date) =>
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: tz,
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-      }).format(t);
+    // The app's own wall clock (pinned offsets, ADR 0035), not the runtime's data.
+    const local = (t: Date) => {
+      const w = wallTimeIn(t, tz);
+      return `${String(w.hour).padStart(2, '0')}:${String(w.minute).padStart(2, '0')}`;
+    };
     // The first date starts in about 20 minutes; the new time is 10 minutes from
     // now, on the same local day (so never across midnight).
     let soon = new Date(Math.floor((Date.now() + 20 * 60_000) / 60_000) * 60_000);
