@@ -850,9 +850,10 @@ describe('Worker correctness (e2e)', () => {
     async (state) => {
       const notifier = worker.get(Notifier);
       const tag = () => randomUUID().slice(0, 6);
-      const [host, guest, asker, invitee] = await Promise.all(
-        ['Hostess', 'Guestling', 'Asker', 'Invitee'].map((n) => person(`${n}${tag()}`)),
-      );
+      const host = await person(`Hostess${tag()}`);
+      const guest = await person(`Guestling${tag()}`);
+      const asker = await person(`Asker${tag()}`);
+      const invitee = await person(`Invitee${tag()}`);
       const ev = await event(host.auth, { visibility: 'approval' });
       const ask = async (who: { auth: Record<string, string>; id: string }) => {
         await request(server())
@@ -891,7 +892,10 @@ describe('Worker correctness (e2e)', () => {
       expect(people.map((p) => [pushesTo(p.id), emails.to(p.email).length])).toEqual(before);
       expect(
         await prisma.notification.count({
-          where: { userId: { in: people.map((p) => p.id) }, payload: { path: ['eventId'], equals: ev.id } },
+          where: {
+            userId: { in: people.map((p) => p.id) },
+            payload: { path: ['eventId'], equals: ev.id },
+          },
         }),
       ).toBe(0);
     },

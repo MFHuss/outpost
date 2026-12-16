@@ -489,7 +489,11 @@ describe('Events core (e2e)', () => {
     expect(before.length).toBeGreaterThanOrEqual(4);
     // The host skips one date themselves; it must stay skipped.
     const skipped = before[2]!;
-    await request(server()).post(`/v1/events/${skipped.id}/cancel`).set(host.auth).send({}).expect(200);
+    await request(server())
+      .post(`/v1/events/${skipped.id}/cancel`)
+      .set(host.auth)
+      .send({})
+      .expect(200);
 
     const mod = await person('Moderator');
     await prisma.userRole.create({ data: { userId: mod.id, role: 'admin' } });
