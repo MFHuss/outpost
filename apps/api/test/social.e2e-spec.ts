@@ -752,7 +752,13 @@ describe('M4 social and safety (e2e)', () => {
     const { body: c } = await request(server())
       .post('/v1/communities')
       .set(owner.auth)
-      .send({ name: 'Bowness Paddlers', description: '', tagIds: [], joinPolicy: 'request' })
+      .send({
+        name: 'Bowness Paddlers',
+        description: '',
+        tagIds: [],
+        joinPolicy: 'request',
+        memberListVisibility: 'members',
+      })
       .expect(201);
     const ask = () =>
       request(server()).post(`/v1/communities/${c.slug}/membership`).set(asker.auth).send({});
@@ -813,7 +819,13 @@ describe('M4 social and safety (e2e)', () => {
     const { body: c } = await request(server())
       .post('/v1/communities')
       .set(owner.auth)
-      .send({ name: 'Inglewood Sketchers', description: '', tagIds: [], joinPolicy: 'request' })
+      .send({
+        name: 'Inglewood Sketchers',
+        description: '',
+        tagIds: [],
+        joinPolicy: 'request',
+        memberListVisibility: 'members',
+      })
       .expect(201);
     const e = await event(owner.auth, { visibility: 'approval' });
     for (let i = 0; i < 3; i++) {
