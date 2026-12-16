@@ -1007,7 +1007,7 @@
       "title": "Sign in again",
       "body": "Moderation locks after 15 minutes without use, and 12 hours after you signed in. Sign in again to carry on.",
       "action": "Sign in again",
-      "locked": "This page locked after 15 minutes without use. Sign in again to carry on."
+      "locked": "Moderation is locked. It locks after 15 minutes without use, and 12 hours after you sign in. Sign in again to carry on."
     },
     "target": {
       "user": "Person",

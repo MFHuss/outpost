@@ -243,6 +243,24 @@ describe('staff console idle timeout', () => {
     expect(await where('/admin/other?tab=people')).toBe(`${APP}/admin/sign-in-again`);
   });
 
+  it('lets a locked action post through to the action, which refuses it', async () => {
+    const old = { '__Host-op_id': signedIn(2 * 3600) };
+    const post = (headers: Record<string, string>, method = 'POST') =>
+      proxy(
+        new NextRequest(new URL('/admin', APP), {
+          method,
+          headers: { ...headers, cookie: `__Host-op_id=${old['__Host-op_id']}` },
+        }),
+      );
+    const action = await post({ 'next-action': 'abc' });
+    expect(action.status).toBe(200);
+    // It does not count as use.
+    expect(seenCookie(action)).toBeUndefined();
+    // Without the header, or as a GET, the console stays locked.
+    expect((await post({})).status).toBe(303);
+    expect((await post({ 'next-action': 'abc' }, 'GET')).status).toBe(303);
+  });
+
   it('checks the refreshed token when the proxy refreshes one', async () => {
     vi.stubGlobal('fetch', async () => Response.json({ id_token: signedIn(3 * 3600) }));
     const response = await proxy(

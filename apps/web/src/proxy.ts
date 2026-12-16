@@ -68,6 +68,10 @@ export async function proxy(request: NextRequest) {
     if (!staffConsole) return response();
     const lastSeen = request.cookies.get(names.staffSeen)?.value;
     if (!staffConsoleOpen({ idToken: token, lastSeen })) {
+      // A locked action post goes on to the action, which refuses it itself and
+      // answers in a form the page can show. A redirect would crash the client.
+      // It gets no renewed cookie, and the action refuses it whatever the header says.
+      if (request.method === 'POST' && request.headers.has('next-action')) return response();
       // Only an allowed tab name is carried over, never the URL itself.
       const tab =
         request.nextUrl.pathname.replace(/\/$/, '') === '/admin'

@@ -1,12 +1,11 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { t, type MessageKey } from '@outpost/i18n';
-import { ActionButton } from '@/components/action-button';
 import { currentMe, serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { safeNextPath } from '@/lib/session';
 import { isStaff } from '@/lib/staff-session';
-import { decideTagRequest } from './actions';
+import { TagDecision } from './tag-decision';
 import { ReportActions } from './report-actions';
 import { UserLookup } from './user-lookup';
 import { PageTitle } from '@/components/board';
@@ -171,16 +170,7 @@ async function TagRequests({ isAdmin }: { isAdmin: boolean }) {
               {r.reason && (
                 <p className="text-sm text-text">{t('admin.tagReason', { reason: r.reason })}</p>
               )}
-              {isAdmin && (
-                <div className="flex flex-wrap gap-2">
-                  <ActionButton action={decideTagRequest} args={[r.id, true]} tone="secondary">
-                    {t('admin.approve')}
-                  </ActionButton>
-                  <ActionButton action={decideTagRequest} args={[r.id, false]} tone="quiet">
-                    {t('admin.decline')}
-                  </ActionButton>
-                </div>
-              )}
+              {isAdmin && <TagDecision id={r.id} />}
             </li>
           ))}
         </ul>
