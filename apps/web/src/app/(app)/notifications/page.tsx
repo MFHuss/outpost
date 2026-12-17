@@ -63,6 +63,7 @@ function text(n: Notification): string {
     case 'payment_charged':
       return t('inbox.paymentCharged', { title });
     case 'payment_not_charged':
+      if (p.paymentHoldCancelled) return t('inbox.paymentHoldCancelled', { title });
       return p.paymentChecking
         ? t('inbox.paymentNotChargedChecking', { title })
         : t('inbox.paymentNotCharged', { title });

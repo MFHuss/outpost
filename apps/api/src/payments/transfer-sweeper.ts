@@ -1,6 +1,7 @@
 import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PaymentEngine } from './engine.js';
 import { PaymentJobs } from './payment-jobs.js';
 import { PaymentsWorker } from './payments-worker.js';
 import { Payouts } from './payouts.js';
@@ -37,6 +38,7 @@ export class TransferSweeper implements OnApplicationBootstrap {
     private readonly prisma: PrismaService,
     private readonly jobs: PaymentJobs,
     private readonly payouts: Payouts,
+    private readonly engine: PaymentEngine,
     private readonly logger: PinoLogger,
     worker: PaymentsWorker,
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider | null,
@@ -44,6 +46,13 @@ export class TransferSweeper implements OnApplicationBootstrap {
     logger.setContext(TransferSweeper.name);
     worker.onJob('pay_transfer_sweep', async (job) => {
       await this.sweep();
+      // Not a transfer: a payment check nobody has answered for a day. Here
+      // because this is the payments' hourly job.
+      try {
+        await this.engine.overdueChecks();
+      } catch (error) {
+        this.logger.error({ err: error }, 'payout_transfer_sweep_failed');
+      }
       await this.book(new Date(Math.max(Date.now(), job.runAt.getTime()) + HOUR_MS));
     });
   }

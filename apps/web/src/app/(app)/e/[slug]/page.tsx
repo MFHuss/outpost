@@ -26,6 +26,7 @@ import { serverApi, viewerKind } from '@/lib/api';
 import { env } from '@/lib/env';
 import { eventBannerKey, isCalledOff, isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes } from '@/lib/format';
+import { goingRest } from '@/lib/going';
 import { money } from '@/lib/money';
 import { eventReturnPath } from '@/lib/session';
 import { finishSetup } from '../actions';
@@ -114,7 +115,7 @@ export default async function EventPage({ params, searchParams }: Props) {
     `/e/${event.slug}${event.visibility === 'invite_link' && event.inviteLinkToken ? `?invite=${event.inviteLinkToken}` : inviteQuery}`,
     env().APP_URL,
   ).toString();
-  const quiet = event.going.count - event.going.named.length;
+  const rest = goingRest(event.going);
   const status = event.viewer.participationStatus;
   const calledOff = isCalledOff(event.status);
   const going = status === 'going' && !calledOff;
@@ -450,8 +451,12 @@ export default async function EventPage({ params, searchParams }: Props) {
                 ))}
               </ul>
             )}
-            {quiet > 0 && event.going.named.length > 0 && (
-              <p className="text-sm text-text-muted">{t('event.goingQuietly', { count: quiet })}</p>
+            {rest.count > 0 && event.going.named.length > 0 && (
+              <p className="text-sm text-text-muted">
+                {t(rest.kind === 'more' ? 'event.goingMore' : 'event.goingQuietly', {
+                  count: rest.count,
+                })}
+              </p>
             )}
           </>
         )}

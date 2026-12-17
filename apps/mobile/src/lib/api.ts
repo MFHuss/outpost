@@ -2,11 +2,17 @@
 // session's ID token attached, plus small helpers for TanStack Query.
 import { createApiClient, type ApiError } from '@outpost/api-client';
 import { config } from './config';
+import { RequestTimeoutError, withTimeout } from './fetch-timeout';
 import { pushTokenResult, type PushTokenResult } from './push-unregister';
 import { clearSession, getValidToken, hasSession } from './session';
 import { sessionRefused } from './session-refused';
 
-export const api = createApiClient({ baseUrl: config.apiUrl, getToken: getValidToken });
+// Every request gets a deadline (fetch-timeout.ts); the default fetch is looked up per call.
+export const api = createApiClient({
+  baseUrl: config.apiUrl,
+  getToken: getValidToken,
+  fetch: withTimeout((input, init) => globalThis.fetch(input, init)),
+});
 
 // A refused token (a 401, or a 429 with code invalid_token) with a session means it
 // expired, was revoked, or the account was removed: sign out rather than retrying forever.
@@ -47,6 +53,8 @@ export function errorCode(error: unknown): string | undefined {
 
 /** The i18n key for an error, for tDynamic(). */
 export function errorKey(error: unknown): string {
+  // No answer in time: a change may still have gone through, so never say it failed.
+  if (error instanceof RequestTimeoutError) return 'errors.timeout';
   const code = errorCode(error);
   return code ? `errors.api.${code}` : 'errors.generic';
 }

@@ -101,6 +101,16 @@ describe('eventState', () => {
 
   it('counts people going quietly', () => {
     expect(eventState(event(), true, before).quietCount).toBe(5);
+    expect(eventState(event(), true, before).moreCount).toBe(0);
+  });
+
+  it('calls the rest of a cut-short list "more", never quiet (G019)', () => {
+    const named = Array.from({ length: 30 }, (_, i) => ({
+      displayName: `P${i}`,
+      username: `p${i}`,
+    }));
+    const big = event({ going: { count: 45, named, more: 15 } } as never);
+    expect(eventState(big, true, before)).toMatchObject({ moreCount: 15, quietCount: 0 });
   });
 });
 

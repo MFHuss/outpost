@@ -71,6 +71,12 @@ class NotificationPayloadDto {
    * anything about money.
    */
   @ApiPropertyOptional() paymentChecking?: boolean;
+  /**
+   * The answer to a payment check: a hold landed on the card with no spot
+   * behind it and is being cancelled. The apps say so instead of "it didn't go
+   * through".
+   */
+  @ApiPropertyOptional() paymentHoldCancelled?: boolean;
 }
 
 class NotificationDto {

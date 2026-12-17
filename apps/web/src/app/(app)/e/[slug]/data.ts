@@ -1,15 +1,17 @@
 import 'server-only';
 import { cache } from 'react';
 import { serverApi } from '@/lib/api';
+import { foundOrThrow } from '@/lib/found-or-throw';
 import { cardProvider } from '@/lib/payments';
 
 /** One fetch per request, shared by the page and its metadata. */
 export const getEvent = cache(async (slug: string, invite?: string) => {
   const api = await serverApi();
-  const { data } = await api.GET('/v1/events/by-slug/{slug}', {
+  const answer = await api.GET('/v1/events/by-slug/{slug}', {
     params: { path: { slug }, query: invite ? { invite } : {} },
   });
-  return data ?? null;
+  // Null only when the API said no (404, or a refusal that must look like one).
+  return foundOrThrow(answer, 'the event');
 });
 
 /** Friends who can be invited, plus the viewer's crews (screen 4.10). */

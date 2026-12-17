@@ -2061,6 +2061,8 @@ export interface components {
             count: number;
             /** @description People this viewer may see: public attendance, friends who share with friends, never quiet. */
             named: components["schemas"]["PersonDto"][];
+            /** @description How many people the list leaves out because it stops at 30 (count minus the named people, quiet or not), or 0 when the list is not cut short. Show "N more" for these; only when this is 0 are the people missing from the list the ones going quietly. Added in December 2026: older apps ignore it. */
+            more: number;
         };
         EventPhotosDto: {
             /** @description This viewer can open the gallery. */
@@ -2459,6 +2461,7 @@ export interface components {
             /** @enum {string} */
             reason?: "host" | "person_in_photo" | "moderator";
             paymentChecking?: boolean;
+            paymentHoldCancelled?: boolean;
         };
         NotificationDto: {
             /** Format: uuid */

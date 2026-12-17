@@ -11,6 +11,10 @@ describe('settle-refund arguments', () => {
     ).toEqual({ refundId: ID, paidBy: 'host', reason: 'Cash at the door' });
   });
 
+  it('reads a check-only run, which needs no payer or reason', () => {
+    expect(parseSettleRefundArgs([ID, '--check-only'])).toEqual({ refundId: ID, checkOnly: true });
+  });
+
   it.each([
     ['no refund', ['--paid-by', 'host', '--reason', 'x']],
     ['not an id', ['refund-1', '--paid-by', 'host', '--reason', 'x']],
@@ -19,6 +23,7 @@ describe('settle-refund arguments', () => {
     ['no reason', [ID, '--paid-by', 'host']],
     ['a blank reason', [ID, '--paid-by', 'host', '--reason', '  ']],
     ['an unknown flag', [ID, '--paid-by', 'host', '--reason', 'x', '--force']],
+    ['a check that would also record', [ID, '--check-only', '--paid-by', 'host', '--reason', 'x']],
   ])('refuses %s', (_name, args) => {
     expect(parseSettleRefundArgs(args)).toBeNull();
   });
