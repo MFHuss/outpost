@@ -1,0 +1,82 @@
+import Link from 'next/link';
+import type { Schemas } from '@outpost/api-client';
+import { t } from '@outpost/i18n';
+import { SectionHeading } from '@/components/board';
+import { PersonChip } from '@/components/person-chip';
+import { shortDateTime } from '@/lib/format';
+import { attendeeGroups, hostPaymentKey } from '@/lib/payment-words';
+
+type Manage = Schemas['ManageEventDto'];
+
+/**
+ * Who is going (or went), and for the event's own host on a paid event, where each person's
+ * payment stands. After a paid event the API's four lists each get a section. Its own file so the
+ * manage page's other sections can change without touching it.
+ */
+export function AttendeeSections({
+  data,
+  ended,
+  final,
+}: {
+  data: Pick<Manage, 'event' | 'attendees' | 'pending' | 'unpaid' | 'refunded'>;
+  /** The list is who went, not who is going. */
+  ended: boolean;
+  /** Over or called off: nothing is about to happen to the money. */
+  final: boolean;
+}) {
+  const { event } = data;
+  const groups = attendeeGroups({
+    primaryHost: event.viewer.primaryHost,
+    paid: !!event.price,
+    ended,
+    attendees: data.attendees,
+    pending: data.pending,
+    unpaid: data.unpaid,
+    refunded: data.refunded,
+  });
+  return (
+    <>
+      {groups.map((g) => {
+        const headingId = `people-${g.id}`;
+        return (
+          <section key={g.id} aria-labelledby={headingId} className="flex flex-col gap-3">
+            <SectionHeading id={headingId}>
+              {t(g.heading)} ({g.people.length})
+            </SectionHeading>
+            {g.people.length === 0 ? (
+              g.empty && <p className="text-text-muted">{t(g.empty)}</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {g.people.map((a) => {
+                  const state = g.rowStates ? hostPaymentKey(a.paymentState, final) : null;
+                  return (
+                    <li
+                      key={a.participationId}
+                      className="flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <Link href={`/u/${a.person.username}`} className="inline-flex rounded-pill">
+                        <PersonChip
+                          person={{
+                            name: a.person.displayName,
+                            avatarUrl: a.person.avatarUrl ?? undefined,
+                          }}
+                          detail={`@${a.person.username}`}
+                        />
+                      </Link>
+                      <span className="flex flex-col items-end text-sm text-text-muted">
+                        {state && <span className="font-semibold text-text">{t(state)}</span>}
+                        <span>
+                          {t('manage.joined', { when: shortDateTime(a.joinedAt, event.timezone) })}
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+    </>
+  );
+}

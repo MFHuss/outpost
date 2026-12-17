@@ -21,6 +21,7 @@ import {
   chargedLine,
   goingLine,
   goNoGoNote,
+  afterEventLines,
   historyLines,
   onboardingRequired,
   paidKind,
@@ -431,6 +432,23 @@ export function PaidPanel({
       );
     case 'history':
     case 'commit': {
+      // The event is over: nothing to join or give up, but what happened to the money is true.
+      const after = kind === 'history' ? afterEventLines(mine, event.status) : null;
+      if (after) {
+        return (
+          <View style={styles.gap}>
+            {after.chargedCents !== null && (
+              <Text variant="small">
+                {t('pay.state_captured_over', {
+                  amount: money(after.chargedCents, price.currency),
+                })}
+              </Text>
+            )}
+            {after.notCharged && <Text variant="small">{t(after.notChargedLine)}</Text>}
+            {refunds}
+          </View>
+        );
+      }
       const h = historyLines(mine);
       const history =
         h.checking || h.released || h.captureFailed || h.refund || h.refunded ? (

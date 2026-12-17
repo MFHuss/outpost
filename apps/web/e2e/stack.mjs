@@ -157,6 +157,23 @@ const actions = {
     await drain();
     return {};
   },
+  /** { eventId, email } Makes the person a co-host (there is no API for it yet). */
+  async 'add-cohost'({ eventId, email }) {
+    const user = await prisma.user.findFirstOrThrow({ where: { email }, select: { id: true } });
+    await prisma.eventCohost.create({ data: { eventId, userId: user.id } });
+    return {};
+  },
+  /**
+   * { eventId, email, paymentState?, status? } Puts one person's spot in a given state, for
+   * screens that show states the fake provider cannot reach in a test (a partial refund).
+   */
+  async 'set-participation'({ eventId, email, paymentState, status }) {
+    await prisma.participation.updateMany({
+      where: { eventId, user: { email } },
+      data: { ...(paymentState && { paymentState }), ...(status && { status }) },
+    });
+    return {};
+  },
   /**
    * { email } A local sign-in token, from the same code as POST /local-auth/token. Set-up
    * calls come here so they don't use up the API's per-IP limit for signed-out requests

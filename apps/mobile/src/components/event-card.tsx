@@ -7,6 +7,7 @@ import { badgeFor, isJoinableNow, showsNoChargeNotice, type BadgeTone } from '@/
 import { dateBlock } from '@/lib/format';
 import { money } from '@/lib/money';
 import { paidSpotsMode } from '@/lib/paid-state';
+import { isFinal, myPaymentKey } from '@/lib/payment-words';
 import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 import { Tag } from './chip';
 import { Fastener, usePinning } from './pinning';
@@ -28,6 +29,9 @@ const BADGE: Record<BadgeTone, { bg: string; fg: string }> = {
 export function EventCard({ event }: { event: Summary }) {
   const d = dateBlock(event.startsAtLocal, event.timezone);
   const badge = badgeFor(event);
+  // The viewer's own payment, when there is something to say (the API sends null for hosts).
+  const payKey = event.price ? myPaymentKey(event.viewer.paymentState, isFinal(event)) : null;
+  const payNote = payKey ? t(payKey) : null;
   const place = event.placeName ?? event.cityName;
   const tags = event.tags.filter((tag) => tag.category !== 'activity').slice(0, 3);
   const pin = usePinning(`/e/${event.slug}`);
@@ -35,7 +39,7 @@ export function EventCard({ event }: { event: Summary }) {
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${event.title}. ${d.weekday} ${d.month} ${d.day}, ${d.time}. ${place}.${badge ? ` ${badge.label}.` : ''}`}
+      accessibilityLabel={`${event.title}. ${d.weekday} ${d.month} ${d.day}, ${d.time}. ${place}.${badge ? ` ${badge.label}.` : ''}${payNote ? ` ${payNote}.` : ''}`}
       // Not <Link asChild>: it drops a style function, and the card loses its paper.
       onPress={() => router.navigate({ pathname: '/e/[slug]', params: { slug: event.slug } })}
       // Pinned to the board: a tilt (straight with reduce motion) and tape or a pin.
@@ -94,6 +98,7 @@ export function EventCard({ event }: { event: Summary }) {
         waitlist={!!event.price}
         closed={!isJoinableNow(event)}
       />
+      {payNote && <Text variant="smallStrong">{payNote}</Text>}
       {event.price && showsNoChargeNotice(event) && (
         <Text variant="caption" tone="muted">
           {t('event.chargeNotice')}

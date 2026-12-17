@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
-import { EventSummaryCard, badgeFor } from './event-summary-card';
+import { t } from '@outpost/i18n';
+import { EventSummaryCard, badgeFor, paymentNote } from './event-summary-card';
 
 type Summary = Schemas['EventSummaryDto'];
 
@@ -59,6 +60,28 @@ describe('badgeFor', () => {
 
   it('has no label for a request that was declined', () => {
     expect(badgeFor(card('open', 'declined'), live)).toBeUndefined();
+  });
+});
+
+describe('EventSummaryCard payment note', () => {
+  const paid = (paymentState: string | null, status = 'confirmed') =>
+    ({
+      ...base,
+      status,
+      endsAt: '2099-01-01T04:30:00Z',
+      price: { allInCents: 1650, currency: 'CAD' },
+      viewer: { role: 'participant', participationStatus: 'going', paymentState },
+    }) as unknown as Summary;
+
+  it('shows the viewer their own payment state on a paid card', () => {
+    expect(paymentNote(paid('refund_pending'))).toBe(t('plans.pay_refund_pending'));
+    const html = renderToStaticMarkup(<EventSummaryCard event={paid('held')} />);
+    expect(html).toContain(t('plans.pay_held'));
+  });
+
+  it('says nothing for no state, and "not charged yet" never once it is called off', () => {
+    expect(paymentNote(paid(null))).toBeNull();
+    expect(paymentNote(paid('committed', 'cancelled_by_host'))).toBe(t('plans.pay_notCharged'));
   });
 });
 

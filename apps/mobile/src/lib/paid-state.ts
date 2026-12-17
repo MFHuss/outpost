@@ -104,7 +104,7 @@ export function canGiveUp(i: { eventStatus: string; joinable: boolean }): boolea
  * cancelled, a pending refund is always on its way: "if someone takes your spot" is never true.
  */
 export function refundLines(
-  mine: Mine,
+  mine: Pick<Mine, 'refundPendingCents' | 'refundedCents' | 'paymentState'>,
   eventStatus?: string,
 ): {
   refund: 'pending' | 'waiting' | null;
@@ -147,6 +147,52 @@ export function historyLines(mine: Mine) {
     captureFailed: unpaid && !mine.paymentChecking && mine.paymentState === 'capture_failed',
     ...(cancelled ? refundLines(mine) : { refund: null, refunded: false }),
   };
+}
+
+const CHARGED_STATES = ['captured', 'refund_pending', 'partially_refunded', 'refunded'];
+const NOT_CHARGED_STATES = ['capture_failed', 'hold_failed', 'released'];
+
+/**
+ * What a person reads about their money once the event is over (the web's `afterEventLines`).
+ * The API then reports their spot as `none`, but the payment fields are still true. Null when
+ * the event is not over or there is nothing to say. `chargedCents` is null when they were not
+ * charged or the API sent no amount: no amount is ever made up. While the payment is being
+ * checked (`paymentChecking`) "not charged" may not be true: `notChargedLine` says we're still
+ * checking instead (the web's `unpaidLine(mine, 'over')`).
+ */
+export function afterEventLines(
+  mine: Pick<
+    Mine,
+    | 'status'
+    | 'paymentState'
+    | 'paymentChecking'
+    | 'refundPendingCents'
+    | 'refundedCents'
+    | 'amountCents'
+  >,
+  eventStatus: string,
+): {
+  chargedCents: number | null;
+  notCharged: boolean;
+  notChargedLine: 'pay.checking' | 'pay.state_notCharged_over';
+} | null {
+  if ((eventStatus !== 'completed' && eventStatus !== 'paid_out') || mine.status !== 'none') {
+    return null;
+  }
+  const state = mine.paymentState ?? '';
+  const chargedCents =
+    CHARGED_STATES.includes(state) && typeof mine.amountCents === 'number'
+      ? mine.amountCents
+      : null;
+  const notCharged = NOT_CHARGED_STATES.includes(state);
+  const lines = refundLines(mine, eventStatus);
+  return chargedCents !== null || notCharged || lines.refund || lines.refunded
+    ? {
+        chargedCents,
+        notCharged,
+        notChargedLine: mine.paymentChecking ? 'pay.checking' : 'pay.state_notCharged_over',
+      }
+    : null;
 }
 
 /**

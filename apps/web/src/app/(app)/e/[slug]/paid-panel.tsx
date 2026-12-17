@@ -480,9 +480,9 @@ export function PaidPanel(props: PaidPanelProps) {
   if (after) {
     return (
       <div className="flex flex-col gap-1">
-        {after.charged && (
+        {after.chargedCents !== null && (
           <p className="text-sm text-text">
-            {t('pay.state_captured_over', { amount: money(mine.amountCents ?? 0, price.currency) })}
+            {t('pay.state_captured_over', { amount: money(after.chargedCents, price.currency) })}
           </p>
         )}
         {after.notCharged && <p className="text-sm text-text">{t(unpaidLine(mine, 'over')!)}</p>}

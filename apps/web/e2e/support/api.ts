@@ -20,14 +20,23 @@ export async function api<T = any>(
   path: string,
   { token, method = 'GET', body }: { token?: string; method?: string; body?: unknown } = {},
 ): Promise<T> {
-  const res = await fetch(new URL(path, API), {
-    method,
-    headers: {
-      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  const send = () =>
+    fetch(new URL(path, API), {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  let res = await send();
+  // The whole suite shares one address, so set-up calls can meet the API's 120-a-minute
+  // limit. Wait as long as the API asks (at most 20 s) and try again, a few times.
+  for (let i = 0; i < 3 && res.status === 429; i++) {
+    const wait = Math.min(Number(res.headers.get('retry-after') ?? 5) || 5, 20);
+    await new Promise((r) => setTimeout(r, wait * 1000));
+    res = await send();
+  }
   const text = await res.text();
   if (!res.ok)
     throw new ApiError(
@@ -222,6 +231,17 @@ export const runJobs = (kind: string, match: string) =>
   control<{ ran: string[] }>('run-jobs', { kind, match });
 
 export const drain = () => control('drain');
+
+/** Makes a person a co-host of an event. */
+export const addCohost = (p: Person, eventId: string) =>
+  control('add-cohost', { eventId, email: p.email });
+
+/** Sets one person's spot to a payment state (and status), straight in the database. */
+export const setParticipation = (
+  p: Person,
+  eventId: string,
+  data: { paymentState?: string; status?: string },
+) => control('set-participation', { eventId, email: p.email, ...data });
 
 /** The event page's data as one person sees it (the host also gets the invite-link token). */
 export const eventView = (p: Person | undefined, slug: string, invite?: string) =>
