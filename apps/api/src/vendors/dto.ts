@@ -19,6 +19,7 @@ const LINK_STATES = [
   'changed',
   'expired',
   'closed',
+  'moved',
 ] as const;
 const LINK_ENDINGS = [
   'said_no',
@@ -37,7 +38,7 @@ export class VenueBookingDto {
     type: String,
     nullable: true,
     description:
-      'Why it ended: host_withdrew, host_cancelled, removed_by_staff, host_suspended, account_deleted, not_happening, place_changed, changed_too_late, no_answer, not_sent, wrong_contact, vendor_suspended.',
+      'Why it ended: host_withdrew, host_cancelled, removed_by_staff, host_suspended, account_deleted, not_happening, place_changed, changed_too_late, no_answer, not_sent, wrong_contact, vendor_suspended, not_asked, date_moved.',
   })
   endedReason!: string | null;
   @ApiProperty() venueName!: string;

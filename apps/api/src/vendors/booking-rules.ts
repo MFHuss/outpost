@@ -46,6 +46,30 @@ export function isActive(status: BookingStatus): boolean {
   return (ACTIVE_STATUSES as readonly string[]).includes(status);
 }
 
+/**
+ * The one rule for "this booking is in the past": its event has started. A past
+ * booking happened as agreed (or not at all) and stays as it is. Nothing ends it,
+ * neither the venue nor the host is sent anything about it, and it holds nothing
+ * up (a vendor's venues can move, a vendor can be suspended without closing it).
+ */
+export function isPast(booking: { startsAt: Date }, now: Date): boolean {
+  return booking.startsAt.getTime() <= now.getTime();
+}
+
+/**
+ * Whether a started event's new start is a different date from the one the venue
+ * agreed to: at or after the agreed end. A delay inside the agreed time, even one
+ * past midnight, is not; every real move to another day starts after that end.
+ */
+export function movedToAnotherDate(booking: { endsAt: Date }, event: { startsAt: Date }): boolean {
+  return event.startsAt.getTime() >= booking.endsAt.getTime();
+}
+
+/** The database form of `isActive(status) && !isPast(booking, now)`. */
+export function activeAndUpcoming(now: Date) {
+  return { status: { in: [...ACTIVE_STATUSES] }, startsAt: { gt: now } };
+}
+
 export const ENDED_REASONS = [
   'host_withdrew',
   'host_cancelled',
@@ -59,6 +83,13 @@ export const ENDED_REASONS = [
   'not_sent',
   'wrong_contact',
   'vendor_suspended',
+  // The vendor checks a first ask makes (vendor active, address usable, host not
+  // muted, not a host's own address) failed for a re-ask or a queued send. The
+  // host is told only that it can't go ahead; the venue is told nothing.
+  'not_asked',
+  // The event had started and was then moved to a later date: the agreed date is
+  // over and the booking does not carry over. Nobody is told.
+  'date_moved',
   // Declines that came from "Something wrong?", not from the no button. Only the
   // venue's own page tells them apart from a no. `venue_flagged`: "this request
   // isn't OK" on this request. `venue_stopped_emails`: the address asked for no
@@ -102,6 +133,8 @@ export function linkEnding(
     case 'expired':
       return 'no_answer';
     case 'cancelled':
+      // The agreed date happened (or began) before the event moved: nothing was called off.
+      if (b.endedReason === 'date_moved') return null;
       // "We're not this venue" closes with the same reason staff use for a wrong
       // contact; only the venue's own flag marks the booking.
       return b.endedReason === 'wrong_contact' && b.flaggedAt ? 'flagged' : 'called_off';
@@ -199,7 +232,7 @@ export function withdrawOutcome(
   if (booking.status !== 'held' && booking.status !== 'confirmed') {
     return { kind: 'refuse', code: 'request_closed' };
   }
-  if (now.getTime() >= booking.startsAt.getTime()) return { kind: 'refuse', code: 'event_started' };
+  if (isPast(booking, now)) return { kind: 'refuse', code: 'event_started' };
   return { kind: 'move' };
 }
 
@@ -215,7 +248,9 @@ export type LinkState =
   | 'withdrawn'
   | 'changed'
   | 'expired'
-  | 'closed';
+  | 'closed'
+  /** The link went to an address that staff have since replaced as the venue's contact. */
+  | 'moved';
 
 /** Only these states carry the event's details; every other state is a status line. */
 export const STATES_WITH_DETAILS: readonly LinkState[] = ['open', 'accepted', 'withdrawable'];
@@ -238,7 +273,10 @@ export function linkState(
   }
   if (link.purpose === 'withdraw') {
     const agreed = booking.status === 'held' || booking.status === 'confirmed';
-    return agreed && now.getTime() < booking.startsAt.getTime() ? 'withdrawable' : 'closed';
+    // An agreed booking's withdraw link is revoked only when staff change the
+    // venue's contact: the old address can no longer act or read the details.
+    if (agreed && link.revokedAt) return 'moved';
+    return agreed && !isPast(booking, now) ? 'withdrawable' : 'closed';
   }
   switch (booking.status) {
     case 'requested':

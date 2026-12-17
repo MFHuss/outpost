@@ -4,7 +4,9 @@ import {
   changeEffect,
   HOUR,
   hostEndedReason,
+  isPast,
   linkEnding,
+  movedToAnotherDate,
   linkState,
   MAX_ANSWER_MS,
   MINUTE,
@@ -178,6 +180,32 @@ describe('linkEnding (the venue page)', () => {
   });
 });
 
+describe('movedToAnotherDate', () => {
+  // 7:00 to 9:30 p.m. in Calgary on 2027-01-16.
+  const booking = { startsAt: at('2027-01-17T02:00:00Z'), endsAt: at('2027-01-17T04:30:00Z') };
+  const to = (iso: string) => ({ startsAt: at(iso), timezone: 'America/Edmonton' });
+  it('a move a little later the same evening keeps the date', () => {
+    expect(movedToAnotherDate(booking, to('2027-01-17T02:30:00Z'))).toBe(false);
+  });
+  it('a delay past midnight inside the agreed time keeps the date', () => {
+    // 11:30 p.m. to 2:00 a.m. in Calgary, delayed at 11:40 p.m. to 12:05 a.m.
+    const late = { startsAt: at('2027-01-17T06:30:00Z'), endsAt: at('2027-01-17T09:00:00Z') };
+    expect(movedToAnotherDate(late, to('2027-01-17T07:05:00Z'))).toBe(false);
+  });
+  it('a start at or after the agreed end is another date', () => {
+    expect(movedToAnotherDate(booking, to('2027-01-17T04:30:00Z'))).toBe(true);
+    expect(movedToAnotherDate(booking, to('2027-01-17T03:00:00Z'))).toBe(false);
+    expect(movedToAnotherDate(booking, to('2027-01-18T02:00:00Z'))).toBe(true);
+  });
+});
+
+describe('isPast', () => {
+  it('a booking is in the past from the moment its event starts', () => {
+    expect(isPast({ startsAt: plus(MINUTE) }, now)).toBe(false);
+    expect(isPast({ startsAt: now }, now)).toBe(true);
+  });
+});
+
 describe('linkState', () => {
   const b = (status: BookingStatus, over: Partial<Parameters<typeof linkState>[1]> = {}) => ({
     status,
@@ -216,6 +244,13 @@ describe('linkState', () => {
     expect(linkState(withdraw, b('confirmed', { startsAt: now }), now)).toBe('closed');
     expect(linkState(withdraw, b('cancelled_by_venue'), now)).toBe('withdrawn');
     expect(linkState(withdraw, b('requested'), now)).toBe('closed');
+  });
+
+  it('a withdraw link revoked under an agreed booking (contact changed) offers nothing', () => {
+    const revoked = { ...withdraw, revokedAt: now };
+    expect(linkState(revoked, b('confirmed'), now)).toBe('moved');
+    expect(linkState(revoked, b('held'), now)).toBe('moved');
+    expect(linkState(revoked, b('cancelled_by_venue'), now)).toBe('withdrawn');
   });
 });
 

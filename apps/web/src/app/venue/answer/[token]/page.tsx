@@ -271,6 +271,10 @@ function LinkPage({
           </>
         )}
 
+        {withdrawable && !r && (
+          // Before the start the API withholds details only while the vendor is paused.
+          <p className="text-text-muted">{t('venueAnswer.detailsHidden')}</p>
+        )}
         {withdrawable && (
           <form method="post" action={action} className="flex flex-col gap-4">
             <input type="hidden" name="op" value="withdraw" />

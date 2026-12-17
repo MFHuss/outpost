@@ -153,6 +153,7 @@ export const VENUE_HOST_NOTICES = [
   'withdrawn',
   'cannot_reask',
   'closed_by_staff',
+  'not_asked',
 ] as const;
 export type VenueHostNotice = (typeof VENUE_HOST_NOTICES)[number];
 export const VENUE_FLAG_KINDS = ['not_us', 'bad_request', 'stop_emails'] as const;

@@ -42,6 +42,12 @@ export function t(key: MessageKey, options?: TOptions): string {
 }
 
 /** For codes that come from the API or validation (e.g. `errors.username.taken`). */
-export function tDynamic(key: string, fallback: MessageKey = 'errors.generic'): string {
-  return instance.exists(key) ? oneFullStop(instance.t(key) as string) : t(fallback);
+export function tDynamic(
+  key: string,
+  fallback: MessageKey = 'errors.generic',
+  options?: TOptions,
+): string {
+  return instance.exists(key)
+    ? oneFullStop(instance.t(key, options) as string)
+    : t(fallback, options);
 }

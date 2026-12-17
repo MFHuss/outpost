@@ -9,7 +9,7 @@ import type { Prisma, User } from '../generated/prisma/client.js';
 import { emailHash } from '../identity/email-hash.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type { VendorCreate, VendorUpdate } from '@outpost/validation';
-import { ACTIVE_STATUSES, answerBy, goNoGoFor } from './booking-rules.js';
+import { ACTIVE_STATUSES, activeAndUpcoming, answerBy, goNoGoFor } from './booking-rules.js';
 import { VendorBookings } from './vendor-bookings.js';
 
 const PAGE = 50;
@@ -160,7 +160,7 @@ export class VendorAdminService {
         const removed = vendor.venues.map((v) => v.id).filter((v) => !input.venueIds!.includes(v));
         if (removed.length) {
           const busy = await tx.vendorBooking.count({
-            where: { venueId: { in: removed }, status: { in: [...ACTIVE_STATUSES] } },
+            where: { venueId: { in: removed }, ...activeAndUpcoming(now) },
           });
           if (busy) throw new ConflictException({ code: 'venue_has_bookings' });
         }
@@ -240,10 +240,10 @@ export class VendorAdminService {
     }
   }
 
-  /** Suspended: every active booking closes and its host is told. */
+  /** Suspended: every active booking still to come closes and its host is told. Past ones stand. */
   private async suspended(tx: Tx, vendorId: string, now: Date) {
     const rows = await tx.vendorBooking.findMany({
-      where: { vendorId, status: { in: [...ACTIVE_STATUSES] } },
+      where: { vendorId, ...activeAndUpcoming(now) },
       select: { id: true },
       orderBy: { id: 'asc' },
     });
