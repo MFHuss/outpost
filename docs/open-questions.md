@@ -250,6 +250,16 @@ Defaults taken, to confirm:
   - Follow-ups to the reviews of #91 and #93 (defaults chosen 2026-12-16): (a) in the last hour, when no offer can be made, someone joining the waitlist is not added first: if ending a run-out offer frees a spot, the join is refused with `join_changed` (`waitlist: false`) so they can choose to pay for it, rather than waiting on a list that will never offer it. (b) Someone offered a spot in the same request that put them on the waitlist gets `offerExpiresAt` in the answer, and is still sent the "a spot is yours" notice (it is a real offer that lasts up to 2 hours). Nothing is charged until they take it. (c) A `join_changed` refusal keeps the offers it passed on (the transaction commits them, then the API refuses); the invite the join would have accepted stays open. (d) Someone on the waitlist who takes a free spot directly is offered it in their turn, so the charge still counts as a refill, but is not sent the "a spot is yours" notice. Requests without the expectation fields (older clients) follow what is true after the offers are passed on, unchecked, as before.
 - [ ] **`spots.open` is per viewer:** the person holding an offer sees the offered spot as open; everyone else sees it as taken.
 
+## From the host payment screens PR (2026-12-16)
+
+Defaults taken, to confirm:
+
+- [ ] **Words for each state.** Host (manage list): "Not charged yet" (`committed`), "Payment in progress" (`hold_pending`), "Hold on their card" (`held`), "Payment not through yet" (`hold_failed`), "Paid" (`captured`), "Not charged" (`released`, `capture_failed`), "Refund on its way" (`refund_pending`), "Refunded", "Partly refunded". The person's own card says the same with "your card", and "Payment needs attention" for `hold_failed`. Once the event is over or called off, `committed` and `hold_failed` read "Not charged", since nothing will charge them. No reasons, no card details.
+- [ ] **After-event headings:** "Paid", "Payment still open", "Not charged", "Refunded" (not "Didn't pay"). "Paid" is always shown, with "Nobody was charged for this one." when empty; the other three only when they have someone in them. Rows in "Paid" and "Not charged" carry no state line, because the heading already says it.
+- [ ] **Payment states show while the event is on as well**, for the event's own host on a paid event. The after-event sections need the event to have ended as well.
+- [ ] **The person's own state shows on every event card**, not only Plans, because the card component is shared and the state is the viewer's own. It is shown only on paid events.
+- [ ] **Chat link setter** reads "Added by <display name>", inside the field's description, so a screen reader hears it with the field. It is shown only when a link is stored and the API names a setter. It does not say "you" when the viewer set it, because the page does not compare the viewer's id with the setter's.
+
 ## From the API security tickets (2026-12-16)
 Defaults taken in PR #59 without a decision; each can be changed later.
 - [x] Restore drill counts are public (SOC-APP-10). **Decided in the review of #59:** the public report and artifact say only that the tables were readable and the schema matched; the numbers stay in the task's CloudWatch log.

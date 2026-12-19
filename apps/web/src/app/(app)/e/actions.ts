@@ -14,6 +14,8 @@ export interface ActionState {
   done?: boolean;
   /** The chat link as the server stored it (setChatLink), which may differ from what was typed. */
   chatLink?: string | null;
+  /** Who the server says set that link (setChatLink); null when none is recorded. */
+  chatLinkSetBy?: { displayName: string } | null;
   /** A series edit: dates that kept their old time (keptTimeDates). */
   keptTime?: string[];
   /** A refused paid cancel (409 `cancel_changed`): the refunds cancelling gives now. */
@@ -129,7 +131,13 @@ export async function setChatLink(
   if (error) return { error: errorKey(error) };
   refresh(ids.slug);
   // The server may tidy the link (WhatsApp's query string is dropped), so show what it kept.
-  return { done: true, chatLink: data?.chatLink ?? null };
+  // And who it says set it: re-saving the same link keeps the first setter.
+  const setBy = data?.chatLinkSetBy;
+  return {
+    done: true,
+    chatLink: data?.chatLink ?? null,
+    chatLinkSetBy: setBy ? { displayName: setBy.displayName } : null,
+  };
 }
 
 export async function rotateInviteLink(ids: { eventId: string; slug: string }): Promise<void> {

@@ -965,6 +965,20 @@
     "approve": "Approve",
     "decline": "Decline",
     "joined": "Joined {{when}}",
+    "paidGroup": "Paid",
+    "nobodyPaid": "Nobody was charged for this one.",
+    "pendingGroup": "Payment still open",
+    "unpaidGroup": "Not charged",
+    "refundedGroup": "Refunded",
+    "pay_committed": "Not charged yet",
+    "pay_hold_pending": "Payment in progress",
+    "pay_held": "Hold on their card",
+    "pay_hold_failed": "Payment not through yet",
+    "pay_captured": "Paid",
+    "pay_notCharged": "Not charged",
+    "pay_refund_pending": "Refund on its way",
+    "pay_refunded": "Refunded",
+    "pay_partially_refunded": "Partly refunded",
     "inviteLink": "Invite link",
     "inviteLinkHelp": "Anyone with this link can see and join. Making a new one stops the old link working.",
     "newLink": "Make a new link",
@@ -1002,7 +1016,16 @@
     "draft": "Draft",
     "notHappening": "Not happening",
     "went": "You went",
-    "ended": "Ended"
+    "ended": "Ended",
+    "pay_committed": "Not charged yet",
+    "pay_hold_pending": "Payment in progress",
+    "pay_held": "Hold on your card",
+    "pay_hold_failed": "Payment needs attention",
+    "pay_captured": "Paid",
+    "pay_notCharged": "Not charged",
+    "pay_refund_pending": "Refund on its way",
+    "pay_refunded": "Refunded",
+    "pay_partially_refunded": "Partly refunded"
   },
   "inbox": {
     "title": "Notifications",
@@ -1879,6 +1902,7 @@
     "hostForwarded": "A forwarded invite link works for anyone who has it. Outpost cannot see the group or who joins it.",
     "save": "Save link",
     "remove": "Remove link",
-    "saved": "Saved."
+    "saved": "Saved.",
+    "setBy": "Added by {{name}}"
   }
 }

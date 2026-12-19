@@ -293,25 +293,41 @@ describe('refund lines on every status and payment state', () => {
 
 describe('afterEventLines', () => {
   // The API reports an attended (or unpaid, still going) spot as 'none' once the event is over.
-  const row = (paymentState: string | null, refundedCents = 0, refundPendingCents = 0) =>
-    ({ status: 'none', paymentState, refundedCents, refundPendingCents }) as {
+  const row = (
+    paymentState: string | null,
+    refundedCents = 0,
+    refundPendingCents = 0,
+    amountCents: number | null = 1650,
+  ) =>
+    ({ status: 'none', paymentState, refundedCents, refundPendingCents, amountCents }) as {
       status: 'none' | 'going';
       paymentState: never;
       refundedCents: number;
       refundPendingCents: number;
+      amountCents: number | null;
     };
 
   it('keeps the charge, the failure and the refund on show after the event', () => {
     expect(afterEventLines(row('captured'), 'completed')).toEqual({
-      charged: true,
+      chargedCents: 1650,
       notCharged: false,
     });
     expect(afterEventLines(row('capture_failed'), 'paid_out')).toEqual({
-      charged: false,
+      chargedCents: null,
       notCharged: true,
     });
-    expect(afterEventLines(row('refund_pending', 0, 800), 'completed')?.charged).toBe(true);
-    expect(afterEventLines(row('refunded', 1650), 'completed')?.charged).toBe(true);
+    expect(afterEventLines(row('refund_pending', 0, 800), 'completed')?.chargedCents).toBe(1650);
+    expect(afterEventLines(row('refunded', 1650), 'completed')?.chargedCents).toBe(1650);
+  });
+
+  it('never prints an amount the API did not send', () => {
+    // Captured with no amount: there is no true charged line, so nothing at all.
+    expect(afterEventLines(row('captured', 0, 0, null), 'completed')).toBeNull();
+    // The refund is still true and still said; the charged line is not.
+    expect(afterEventLines(row('refunded', 1650, 0, null), 'completed')).toEqual({
+      chargedCents: null,
+      notCharged: false,
+    });
   });
 
   it('says nothing while the event is still on, or when there was no money', () => {

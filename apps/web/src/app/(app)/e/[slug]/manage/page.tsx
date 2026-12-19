@@ -11,7 +11,9 @@ import { foundOrThrow } from '@/lib/found-or-throw';
 import { env } from '@/lib/env';
 import { isLiveNow, isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
+import { isFinal } from '@/lib/payment-words';
 import { getEvent } from '../data';
+import { AttendeeSections } from './attendee-sections';
 import {
   CancelEvent,
   ChatLinkForm,
@@ -130,7 +132,7 @@ export default async function ManagePage({
       {event.status !== 'cancelled_by_host' && event.status !== 'not_happening' && (
         <section className="flex flex-col gap-2">
           <SectionHeading>{t('chatLink.hostTitle')}</SectionHeading>
-          <ChatLinkForm {...ids} current={event.chatLink} />
+          <ChatLinkForm {...ids} current={event.chatLink} setBy={event.chatLinkSetBy} />
         </section>
       )}
 
@@ -181,36 +183,7 @@ export default async function ManagePage({
         </section>
       )}
 
-      <section className="flex flex-col gap-3">
-        <SectionHeading>
-          {t(ended ? 'manage.went' : 'manage.going')} ({attendees.length})
-        </SectionHeading>
-        {attendees.length === 0 ? (
-          <p className="text-text-muted">{t(ended ? 'manage.nobodyWent' : 'manage.noOneYet')}</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {attendees.map((a) => (
-              <li
-                key={a.participationId}
-                className="flex flex-wrap items-center justify-between gap-2"
-              >
-                <Link href={`/u/${a.person.username}`} className="inline-flex rounded-pill">
-                  <PersonChip
-                    person={{
-                      name: a.person.displayName,
-                      avatarUrl: a.person.avatarUrl ?? undefined,
-                    }}
-                    detail={`@${a.person.username}`}
-                  />
-                </Link>
-                <span className="text-sm text-text-muted">
-                  {t('manage.joined', { when: shortDateTime(a.joinedAt, event.timezone) })}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <AttendeeSections data={data} ended={ended} final={isFinal(event)} />
 
       {event.visibility === 'invite_link' && live && (
         <section className="flex flex-col gap-2">

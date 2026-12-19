@@ -4,7 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Pressable, Share, StyleSheet, View } from 'react-native';
 import { t, tDynamic } from '@outpost/i18n';
-import { PersonChip } from '@/components/avatar';
+import { AttendeeSections } from '@/components/attendee-sections';
 import { Button } from '@/components/button';
 import { Card, SectionTitle } from '@/components/card';
 import { ErrorNotice, Notice } from '@/components/notice';
@@ -35,6 +35,7 @@ import {
 } from '@/lib/manage-state';
 import { money } from '@/lib/money';
 import { paidSpotsMode } from '@/lib/paid-state';
+import { isFinal } from '@/lib/payment-words';
 import { useEventPayouts } from '@/lib/payments';
 import { useEvent, useMe } from '@/lib/queries';
 import { colors, space } from '@/lib/theme';
@@ -167,26 +168,7 @@ export default function Manage() {
           )}
           {!live && status && <Text variant="small">{say(status)}</Text>}
 
-          <View style={styles.block}>
-            <SectionTitle>{`${t(ended ? 'manage.went' : 'manage.going')} (${attendees.length})`}</SectionTitle>
-            {attendees.length === 0 ? (
-              <Text tone="muted">{t(ended ? 'manage.nobodyWent' : 'manage.noOneYet')}</Text>
-            ) : (
-              attendees.map((a) => (
-                <View key={a.participationId} style={styles.person}>
-                  <View style={styles.flex}>
-                    <PersonChip name={a.person.displayName} />
-                    <Text variant="small" tone="muted">
-                      @{a.person.username}
-                    </Text>
-                  </View>
-                  <Text variant="small" tone="muted">
-                    {t('manage.joined', { when: shortDateTime(a.joinedAt, detail.timezone) })}
-                  </Text>
-                </View>
-              ))
-            )}
-          </View>
+          <AttendeeSections data={manage.data} ended={ended} final={isFinal(detail)} />
 
           {detail.photos.available && typeof detail.photos.allowed === 'boolean' && (
             <PhotosSwitch
