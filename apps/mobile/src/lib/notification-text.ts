@@ -76,6 +76,15 @@ export function notificationText(n: Notification): string {
       return t('inbox.waitlistOfferExpired', { title });
     case 'data_export_ready':
       return t('inbox.dataExportReady');
+    // Recap photos (ADR 0050). The removal notice says who took it down by role, never by name.
+    case 'recap_photos':
+      return t('inbox.recapPhotos', { title });
+    case 'recap_removed':
+      return p.reason === 'person_in_photo'
+        ? t('inbox.recapRemovedPerson', { title })
+        : p.reason === 'moderator'
+          ? t('inbox.recapRemovedOutpost', { title })
+          : t('inbox.recapRemovedHost', { title });
     case 'venue_booking':
       // Names the venue and says what happened, as the web inbox does. Names are
       // isolated: one saved before #103 can still hold direction marks.
@@ -119,6 +128,11 @@ export function notificationPath(n: Pick<Notification, 'kind' | 'payload'>): str
     case 'venue_booking':
       // The venue section lives on the manage screen, as on the web.
       return event && `${event}/manage`;
+    case 'recap_photos':
+      return event && `${event}/photos`;
+    case 'recap_removed':
+      // Your photos lists your own in every state, even after you lose access to the event.
+      return '/my-photos';
     default:
       return event;
   }
@@ -154,7 +168,8 @@ export function appPath(path: string): string | null {
   if (pathname === '/you/settings/your-data') return '/your-data';
   if (pathname === '/you/people') return '/people';
   if (pathname === '/you/crews') return '/crews';
-  if (/^\/e\/[^/]+\/manage$/.test(pathname)) return withQuery(pathname);
+  if (pathname === '/you/photos') return '/my-photos';
+  if (/^\/e\/[^/]+\/(manage|photos)$/.test(pathname)) return withQuery(pathname);
   if (/^\/(e|u)\/[^/]+$/.test(pathname)) return withQuery(pathname);
   if (/^\/c(\/[^/]+(\/members)?)?$/.test(pathname)) return withQuery(pathname);
   const same = ['/plans', '/people', '/crews', '/settings', '/notifications', '/open-to-plans'];

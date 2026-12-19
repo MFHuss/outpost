@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (Fahad accepted the proposals on 2026-12-11)
 - **Date:** 2026-12-06
+- **Changed in part by:** [ADR 0059](0059-photo-reports-in-the-app.md) (reports on recap photos, and `photo_consent` reports on an event, are filed in the app)
 
 ## Context
 
