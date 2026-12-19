@@ -225,12 +225,18 @@ jobs:
         if: steps.image.outputs.runtime != 'true' || steps.image.outputs.migrate != 'true'
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.image.outputs.runtime != 'true' || steps.image.outputs.migrate != 'true'
+      # The Dockerfile's Debian update layer is rebuilt when this date changes;
+      # without it the build cache would serve the packages of an earlier day.
+      - name: Date for the Debian update layer
+        id: updates
+        run: echo "as_of=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - name: Build and push the API image (linux/arm64)
         if: steps.image.outputs.runtime != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/api/Dockerfile
+          build-args: APT_UPDATES_AS_OF=${{ steps.updates.outputs.as_of }}
           target: runtime
           platforms: linux/arm64 # ECS tasks run on Graviton
           push: true
@@ -247,6 +253,7 @@ jobs:
         with:
           context: .
           file: apps/api/Dockerfile
+          build-args: APT_UPDATES_AS_OF=${{ steps.updates.outputs.as_of }}
           target: migrate
           platforms: linux/arm64
           push: true
