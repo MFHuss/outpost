@@ -6450,7 +6450,7 @@
           "endedReason": {
             "type": "string",
             "nullable": true,
-            "description": "Why it ended: host_withdrew, host_cancelled, removed_by_staff, host_suspended, account_deleted, not_happening, place_changed, changed_too_late, no_answer, not_sent, wrong_contact, vendor_suspended."
+            "description": "Why it ended: host_withdrew, host_cancelled, removed_by_staff, host_suspended, account_deleted, not_happening, place_changed, changed_too_late, no_answer, not_sent, wrong_contact, vendor_suspended, not_asked, date_moved."
           },
           "venueName": {
             "type": "string"
@@ -6959,7 +6959,8 @@
               "not_sent",
               "withdrawn",
               "cannot_reask",
-              "closed_by_staff"
+              "closed_by_staff",
+              "not_asked"
             ],
             "description": "venue_booking only."
           },
@@ -9793,7 +9794,8 @@
               "withdrawn",
               "changed",
               "expired",
-              "closed"
+              "closed",
+              "moved"
             ]
           },
           "venueName": {

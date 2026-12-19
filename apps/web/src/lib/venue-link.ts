@@ -136,6 +136,8 @@ export function stateLine(
       return { key: 'venueAnswer.changed' };
     case 'expired':
       return { key: 'venueAnswer.expired' };
+    case 'moved':
+      return { key: 'venueAnswer.moved' };
     case 'closed':
       // Never says who ended it or why: the host's account and staff are not the venue's business.
       return view.ended === 'called_off'

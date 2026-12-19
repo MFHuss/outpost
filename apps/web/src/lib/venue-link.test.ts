@@ -30,6 +30,7 @@ describe('stateLine', () => {
         'changed',
         'expired',
         'closed',
+        'moved',
       ] as const
     ).map((state) => stateLine({ state, answeredAt: '2027-01-15T02:00:00.000Z' }, when).key);
     expect(keys).toEqual([
@@ -41,6 +42,7 @@ describe('stateLine', () => {
       'venueAnswer.changed',
       'venueAnswer.expired',
       'venueAnswer.closed',
+      'venueAnswer.moved',
     ]);
     expect(
       stateLine({ state: 'accepted', answeredAt: '2027-01-15T02:00:00.000Z' }, when).vars,

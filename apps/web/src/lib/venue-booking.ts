@@ -46,6 +46,8 @@ export function venueBookingLine(b: VenueBooking, timeZone: string): Line {
     case 'cancelled':
       if (b.endedReason === 'host_withdrew') return { key: 'venueBooking.hostWithdrew' };
       if (b.endedReason === 'changed_too_late') return { key: 'venueBooking.changedTooLate' };
+      if (b.endedReason === 'not_asked') return { key: 'venueBooking.notAsked' };
+      if (b.endedReason === 'date_moved') return { key: 'venueBooking.dateMoved' };
       return { key: 'venueBooking.closed' };
   }
 }
@@ -98,6 +100,7 @@ export function venueSection(
   /** viewer.primaryHost: false for a co-host. Decided from who the viewer is, not from
    *  cannotAskReason, which reports the feature setting first. */
   primaryHost: boolean,
+  now: Date = new Date(),
 ): SectionMode {
   if (!vb) return { kind: 'hidden' };
   const latest = vb.latest ?? null;
@@ -116,8 +119,14 @@ export function venueSection(
     canAsk,
     reason,
     latest,
-    canWithdraw: !isCohost && isActiveBooking(latest),
+    // Once the event has started the booking happened as agreed: nothing to withdraw.
+    canWithdraw: !isCohost && !!latest && isActiveBooking(latest) && !isPastBooking(latest, now),
   };
+}
+
+/** The API's rule (booking-rules `isPast`): a booking is in the past once its event has started. */
+export function isPastBooking(b: Pick<VenueBooking, 'startsAt'>, now: Date): boolean {
+  return Date.parse(b.startsAt) <= now.getTime();
 }
 
 /** Withdraw confirm: "We'll email the venue." only if something was sent and they can be emailed. */

@@ -461,7 +461,8 @@
     "not_sent": "We couldn't reach {{venue}} about {{title}}. Call them, or pick another place.",
     "withdrawn": "{{venue}} can no longer host {{title}}. Change the place or cancel the event.",
     "cannot_reask": "You changed {{title}} and there isn't time to ask {{venue}} again. Contact them directly.",
-    "closed_by_staff": "Your request to {{venue}} for {{title}} was closed. Contact the venue directly, or pick another place."
+    "closed_by_staff": "Your request to {{venue}} for {{title}} was closed. Contact the venue directly, or pick another place.",
+    "not_asked": "Your request to {{venue}} for {{title}} can't go ahead through Outpost. You can pick another place."
   },
   "venueBooking": {
     "title": "The venue",
@@ -487,6 +488,8 @@
     "hostWithdrew": "You withdrew this request.",
     "changedTooLate": "You changed the event and there wasn't time to ask again. Contact the venue directly.",
     "closed": "This request is closed.",
+    "notAsked": "This request can't go ahead through Outpost.",
+    "dateMoved": "This request was for the earlier date.",
     "group": "Group: {{size}}, hosts included",
     "sizeRange": "{{min}} to {{max}} people",
     "sizeOne": "{{min}} people",
@@ -551,12 +554,14 @@
     "emailsStopped": "This email address asked us to stop sending emails, so this request is closed. You don't need to do anything.",
     "calledOff": "This request was called off. You don't need to do anything.",
     "withdrawable": "You agreed to host this group.",
+    "detailsHidden": "The event details are hidden while Outpost checks this venue's contact address.",
     "withdrawNoteLabel": "Note to the host (optional)",
     "withdraw": "We can't host after all",
     "withdrawn": "You've told us you can't host. We'll let the host know.",
     "changed": "The host changed this event. Use the link in our newest email.",
     "expired": "The time to answer has passed.",
     "closed": "This request is closed. You don't need to do anything.",
+    "moved": "This link no longer works because the venue's contact address on Outpost changed. You don't need to do anything.",
     "notValid": "This link doesn't work. Check that you opened the whole link from our email.",
     "slowDown": "Too many tries with this link in a short time. Wait a minute, then reload the page.",
     "wrongTitle": "Something wrong?",
