@@ -244,11 +244,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The Dockerfile's Debian update layer is rebuilt when this date changes;
+      # without it the build cache would serve the packages of an earlier day.
+      - name: Date for the Debian update layer
+        id: updates
+        run: echo "as_of=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - name: Build the API image (deploy.yml pushes it to ECR)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/api/Dockerfile
+          build-args: APT_UPDATES_AS_OF=${{ steps.updates.outputs.as_of }}
           target: runtime
           platforms: linux/arm64
           load: true
@@ -260,6 +266,7 @@ jobs:
         with:
           context: .
           file: apps/api/Dockerfile
+          build-args: APT_UPDATES_AS_OF=${{ steps.updates.outputs.as_of }}
           target: migrate
           platforms: linux/arm64
           load: true
