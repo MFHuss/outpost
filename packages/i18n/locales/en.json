@@ -928,6 +928,12 @@
     "signIn": "Sign in",
     "skipToContent": "Skip to content"
   },
+  "shell": {
+    "makePlan": "Make a plan",
+    "yourProfile": "Your profile",
+    "people": "People",
+    "searchPlaceholder": "Search plans in Calgary"
+  },
   "explore": {
     "title": "Find something to do",
     "searchLabel": "Search events",

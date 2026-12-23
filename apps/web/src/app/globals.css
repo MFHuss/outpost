@@ -48,6 +48,19 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  /* The header stays at the top (components/nav.tsx), so anything the browser scrolls to, an
+     anchor or a field that takes focus, stops below it: the phone's two rows (6.25rem) and a
+     little air. In a short window the header is at most one row (4.25rem). */
+  html:has([data-shell-header]) {
+    scroll-padding-top: 7.25rem;
+  }
+
+  @media (max-height: 30rem) {
+    html:has([data-shell-header]) {
+      scroll-padding-top: 5rem;
+    }
+  }
+
   h1,
   h2,
   h3 {
