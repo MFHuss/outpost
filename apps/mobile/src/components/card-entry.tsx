@@ -7,7 +7,7 @@ import { errorKey } from '@/lib/api';
 import type { CardMode } from '@/lib/paid-state';
 import { FAKE_CARDS, useCardActions, type FakeCard } from '@/lib/payments';
 import { confirmCard } from '@/lib/stripe';
-import { colors, handRadius, space } from '@/lib/theme';
+import { colors, radius, space } from '@/lib/theme';
 import { Button } from './button';
 import { ErrorBoundary } from './error-boundary';
 import { Notice } from './notice';
@@ -197,5 +197,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   gap: { gap: space[2] },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space[2] },
-  box: { gap: space[3], padding: space[4], ...handRadius, backgroundColor: colors.surfaceMuted },
+  box: {
+    gap: space[3],
+    padding: space[4],
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceMuted,
+  },
 });

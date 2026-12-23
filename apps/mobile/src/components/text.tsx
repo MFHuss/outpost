@@ -2,20 +2,27 @@ import type { Ref } from 'react';
 import { StyleSheet, Text as RNText, type TextProps } from 'react-native';
 import { colors, fonts, fontSize } from '@/lib/theme';
 
-// Shantell Sans needs 1.34 of its size per line (hhea ascent 1.02, descent 0.32). With less,
-// Android cuts off the bottom of g, p and y on the last line.
-const heading = (size: number) => ({ fontSize: size, lineHeight: Math.ceil(size * 1.34) });
+// The bold face draws from 0.92 above the baseline to 0.25 below it. A line of 1.2 holds that;
+// 1.1, as on the web, cuts off the bottom of g, p and y on Android's last line.
+const heading = (size: number) => ({
+  fontFamily: fonts.heading,
+  fontSize: size,
+  lineHeight: Math.ceil(size * 1.2),
+  letterSpacing: size * -0.015,
+});
 
 const variants = StyleSheet.create({
-  display: { fontFamily: fonts.heading, ...heading(fontSize['3xl']) },
-  title: { fontFamily: fonts.heading, ...heading(fontSize['2xl']) },
-  heading: { fontFamily: fonts.heading, ...heading(fontSize.xl) },
-  subheading: { fontFamily: fonts.headingSemibold, ...heading(fontSize.lg) },
+  display: heading(fontSize['3xl']),
+  title: heading(fontSize['2xl']),
+  heading: heading(fontSize.xl),
+  // A little more room: plan titles can be Arabic, whose system font is taller.
+  subheading: { fontFamily: fonts.heading, fontSize: fontSize.lg, lineHeight: 25 },
   body: { fontFamily: fonts.body, fontSize: fontSize.base, lineHeight: 24 },
-  bodyStrong: { fontFamily: fonts.bodySemibold, fontSize: fontSize.base, lineHeight: 24 },
+  bodyStrong: { fontFamily: fonts.bodyBold, fontSize: fontSize.base, lineHeight: 24 },
   small: { fontFamily: fonts.body, fontSize: fontSize.sm, lineHeight: 20 },
-  smallStrong: { fontFamily: fonts.bodySemibold, fontSize: fontSize.sm, lineHeight: 20 },
-  caption: { fontFamily: fonts.bodyMedium, fontSize: fontSize.xs, lineHeight: 16 },
+  smallStrong: { fontFamily: fonts.bodyBold, fontSize: fontSize.sm, lineHeight: 20 },
+  caption: { fontFamily: fonts.body, fontSize: fontSize.caption, lineHeight: 18 },
+  captionStrong: { fontFamily: fonts.bodyBold, fontSize: fontSize.caption, lineHeight: 18 },
   wordmark: { fontFamily: fonts.wordmark, fontSize: fontSize.xl, letterSpacing: -0.3 },
 });
 
@@ -23,6 +30,7 @@ const tones = {
   default: colors.text,
   muted: colors.textMuted,
   accent: colors.accentPressed,
+  signal: colors.signal,
   success: colors.success,
   danger: colors.danger,
   onAccent: colors.onAccent,
@@ -31,17 +39,22 @@ const tones = {
 export type TextVariant = keyof typeof variants;
 export type TextTone = keyof typeof tones;
 
+/** Text follows the phone's size setting up to this. */
+const MAX_SCALE = 1.6;
+/** The two big headings start large, so they stop sooner: a long word still fits a narrow phone. */
+const MAX_SCALE_BIG = 1.4;
+
 export function Text({
   variant = 'body',
   tone = 'default',
   style,
   ...props
 }: TextProps & { variant?: TextVariant; tone?: TextTone; ref?: Ref<RNText> }) {
-  const isHeading = variant === 'display' || variant === 'title' || variant === 'heading';
+  const big = variant === 'display' || variant === 'title';
   return (
     <RNText
-      accessibilityRole={isHeading ? 'header' : undefined}
-      maxFontSizeMultiplier={1.6}
+      accessibilityRole={big || variant === 'heading' ? 'header' : undefined}
+      maxFontSizeMultiplier={big ? MAX_SCALE_BIG : MAX_SCALE}
       {...props}
       style={[variants[variant], { color: tones[tone] }, style]}
     />

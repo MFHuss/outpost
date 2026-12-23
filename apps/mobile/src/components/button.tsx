@@ -1,9 +1,9 @@
 import type { ReactNode, Ref } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type PressableProps } from 'react-native';
-import { colors, radius, shadows, space, tapTarget } from '@/lib/theme';
+import { colors, controlBorder, radius, space, tapTarget } from '@/lib/theme';
 import { Text } from './text';
 
-export type ButtonTone = 'primary' | 'secondary' | 'quiet';
+export type ButtonTone = 'primary' | 'secondary' | 'line' | 'quiet';
 
 export interface ButtonProps extends Omit<PressableProps, 'children' | 'style'> {
   label: string;
@@ -15,10 +15,16 @@ export interface ButtonProps extends Omit<PressableProps, 'children' | 'style'> 
   ref?: Ref<View>;
 }
 
+const LABEL_TONE = {
+  primary: 'onAccent',
+  secondary: 'default',
+  line: 'accent',
+  quiet: 'accent',
+} as const;
+
 /**
- * Marker green is for the one primary action on a screen; everything else is
- * secondary or quiet. Buttons are plain (ADR 0028): `md` corners, a flat 2px
- * shadow on primary that goes when pressed. Never tilted or taped.
+ * Pills. Green is for the one main action on a screen; `line` is the green outline for joining
+ * from a card ("I'm in too"); everything else is secondary or quiet (underlined words).
  */
 export function Button({
   label,
@@ -37,21 +43,15 @@ export function Button({
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!off, busy: !!loading }}
       disabled={off}
+      // 44 points high, 52 to the finger: Android asks for 48.
       hitSlop={4}
       {...props}
       style={({ pressed }) => [
         styles.base,
         size === 'lg' && styles.lg,
         block ? styles.block : styles.inline,
-        tone === 'primary' &&
-          (pressed
-            ? [styles.pressedDown, { backgroundColor: colors.accentPressed }]
-            : [shadows.card, { backgroundColor: colors.accent }]),
-        tone === 'secondary' && [
-          styles.secondary,
-          pressed && { backgroundColor: colors.surfaceMuted },
-        ],
-        tone === 'quiet' && [styles.quiet, pressed && { opacity: 0.6 }],
+        styles[tone],
+        pressed && PRESSED[tone],
         off && styles.disabled,
       ]}
     >
@@ -63,9 +63,9 @@ export function Button({
         )}
         <Text
           variant="bodyStrong"
-          tone={tone === 'primary' ? 'onAccent' : tone === 'quiet' ? 'accent' : 'default'}
+          tone={LABEL_TONE[tone]}
           // A long name wraps instead of running off the screen.
-          style={styles.label}
+          style={[styles.label, tone === 'quiet' && styles.underlined]}
         >
           {label}
         </Text>
@@ -78,17 +78,36 @@ const styles = StyleSheet.create({
   base: {
     minHeight: tapTarget,
     paddingHorizontal: space[5],
-    borderRadius: radius.md,
+    // Only seen when a label wraps.
+    paddingVertical: space[2],
+    borderRadius: radius.pill,
     justifyContent: 'center',
     alignItems: 'center',
   },
   lg: { minHeight: 52, paddingHorizontal: space[6] },
   block: { alignSelf: 'stretch' },
   inline: { alignSelf: 'flex-start' },
-  secondary: { backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.borderStrong },
-  pressedDown: { transform: [{ translateY: 2 }] },
-  quiet: { backgroundColor: 'transparent', paddingHorizontal: space[2] },
+  primary: { backgroundColor: colors.accent },
+  secondary: {
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: controlBorder,
+    borderColor: colors.borderStrong,
+  },
+  line: {
+    backgroundColor: colors.surface,
+    borderWidth: controlBorder,
+    borderColor: colors.accent,
+  },
+  quiet: { paddingHorizontal: space[2] },
   disabled: { opacity: 0.5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   label: { flexShrink: 1 },
+  underlined: { textDecorationLine: 'underline' },
+});
+
+const PRESSED = StyleSheet.create({
+  primary: { backgroundColor: colors.accentPressed },
+  secondary: { backgroundColor: colors.surfaceMuted },
+  line: { backgroundColor: colors.accentSurface },
+  quiet: { opacity: 0.6 },
 });

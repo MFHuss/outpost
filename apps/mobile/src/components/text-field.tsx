@@ -1,6 +1,6 @@
 import { useState, type Ref } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
-import { colors, fonts, fontSize, radius, space } from '@/lib/theme';
+import { colors, controlBorder, fonts, fontSize, radius, space } from '@/lib/theme';
 import { fieldHint } from '@/lib/form';
 import { Text } from './text';
 
@@ -57,10 +57,10 @@ const styles = StyleSheet.create({
   field: { gap: space[2] },
   input: {
     minHeight: 48,
-    borderWidth: 2,
+    borderWidth: controlBorder,
     borderColor: colors.borderStrong,
     borderRadius: radius.md,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
     paddingHorizontal: space[4],
     paddingVertical: space[3],
     fontFamily: fonts.body,

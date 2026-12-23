@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { colors, radius, space, tapTarget } from '@/lib/theme';
 import { Text } from './text';
 
-/** One choice in a radio group: a ring that fills with Ember, a label and optional help. */
+/** One choice in a radio group: a ring that fills with green, a label and optional help. */
 export function OptionRow({
   label,
   help,
@@ -47,7 +47,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: 2,
     borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
   },
   ringOn: { borderWidth: 7, borderColor: colors.accent },
   text: { flex: 1 },

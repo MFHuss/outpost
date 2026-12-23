@@ -100,6 +100,7 @@ export function spotsStatus(
   const left = Math.max(spots.open ?? spots.max - spots.taken, 0);
   const full = left === 0;
   const happening = !closed && mode === 'threshold' && needed === 0;
+  const short = !closed && !full && mode === 'threshold' && needed > 0;
   const status = closed
     ? ''
     : full
@@ -113,12 +114,14 @@ export function spotsStatus(
     label: t('event.spots', { count: spots.taken, max: spots.max }),
     status,
     happening,
+    /** Paid, and it needs more people to go ahead. */
+    short,
     full,
     fraction: spots.max > 0 ? Math.min(spots.taken / spots.max, 1) : 0,
   };
 }
 
-export type BadgeTone = 'success' | 'muted' | 'accent';
+export type BadgeTone = 'success' | 'muted';
 
 /** The status line a person most needs about their relationship to an event. */
 export function badgeFor(e: Summary, now = new Date()): { label: string; tone: BadgeTone } | null {
@@ -126,7 +129,7 @@ export function badgeFor(e: Summary, now = new Date()): { label: string; tone: B
   // Go/no-go said no. People stay `going` on the row, but nothing is happening.
   if (e.status === 'not_happening') return { label: t('plans.notHappening'), tone: 'muted' };
   if (e.status === 'draft') return { label: t('plans.draft'), tone: 'muted' };
-  if (e.viewer.role === 'host') return { label: t('event.youreHosting'), tone: 'accent' };
+  if (e.viewer.role === 'host') return { label: t('event.youreHosting'), tone: 'muted' };
   const status = e.viewer.participationStatus;
   if (!status || status === 'declined' || status === 'cancelled') return null;
   // Once it has ended no "in", "waitlisted" or "waiting for the host" is still true. A spot

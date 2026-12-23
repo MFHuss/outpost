@@ -319,5 +319,5 @@ const styles = StyleSheet.create({
     paddingVertical: space[1],
     borderRadius: radius.pill,
   },
-  open: { padding: space[4], borderRadius: radius.sm, backgroundColor: colors.note },
+  open: { padding: space[4], borderRadius: radius.lg, backgroundColor: colors.accentSurface },
 });
