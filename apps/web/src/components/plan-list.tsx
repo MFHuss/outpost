@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import type { Schemas } from '@outpost/api-client';
-import { tagStyles } from './chip-styles';
 import { EventSummaryCard } from './event-summary-card';
 import { eventDay } from '@/lib/format';
 
@@ -33,29 +32,16 @@ export function PlanRows({
   events: Summary[];
   /** Off under a heading that gives the day. */
   showDate?: boolean;
-  /** For someone choosing: "Beginner friendly", who a plan is for. The row has no tags of its own. */
+  /** For someone choosing: "Beginner friendly", who a plan is for. */
   showTags?: boolean;
 }) {
   return (
     <ul className="grid min-w-0 grid-cols-1 gap-x-8 gap-y-6 @min-[58rem]:grid-cols-2">
-      {events.map((e) => {
-        const tags = showTags ? e.tags.filter((tag) => tag.category !== 'activity') : [];
-        return (
-          <li key={e.id} className="flex min-w-0 flex-col gap-2">
-            <EventSummaryCard event={e} variant="row" showDate={showDate} />
-            {tags.length > 0 && (
-              // In line with the text: past the 76 px picture and its gap.
-              <ul className="flex flex-wrap gap-1.5 ps-22.5">
-                {tags.slice(0, 3).map((tag) => (
-                  <li key={tag.id} className={tagStyles}>
-                    {tag.label}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        );
-      })}
+      {events.map((e) => (
+        <li key={e.id} className="flex min-w-0">
+          <EventSummaryCard event={e} variant="row" showDate={showDate} showTags={showTags} />
+        </li>
+      ))}
     </ul>
   );
 }

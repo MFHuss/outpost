@@ -83,7 +83,7 @@ export function DateField<T extends DateValue>({
   return (
     <AriaDateField {...props} className="flex flex-col gap-1.5">
       <Label className={labelClass}>{label}</Label>
-      <DateInput className={`${boxClass} flex items-center gap-1`}>
+      <DateInput className={`${boxClass} flex flex-wrap items-center gap-1`}>
         {(segment) => <DateSegment segment={segment} className={segmentClass} />}
       </DateInput>
       {description && (
@@ -115,7 +115,7 @@ export function Checkbox({ children, ...props }: CheckboxProps & { children: Rea
           className="size-4 text-on-accent opacity-0 group-data-[selected]:opacity-100"
         />
       </span>
-      <span>{children}</span>
+      <span className="min-w-0 wrap-anywhere">{children}</span>
     </AriaCheckbox>
   );
 }

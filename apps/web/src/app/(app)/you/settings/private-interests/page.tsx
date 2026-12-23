@@ -4,7 +4,7 @@ import { t } from '@outpost/i18n';
 import { currentMe } from '@/lib/api';
 import { loadPrivateInterests } from './load';
 import { PrivateInterestsForm } from './private-interests-form';
-import { PageTitle } from '@/components/board';
+import { PageTitle, Paper } from '@/components/board';
 
 export const metadata = { title: t('privacy.privateInterestsLink') };
 
@@ -20,7 +20,7 @@ export default async function PrivateInterestsPage() {
       <div className="flex flex-col gap-2">
         <Link
           href="/you/settings"
-          className="tap-link self-start text-sm font-semibold text-text-muted underline-offset-4 hover:underline"
+          className="tap-link self-start text-sm font-semibold text-accent-pressed underline-offset-4 hover:underline"
         >
           {t('you.settings')}
         </Link>
@@ -28,13 +28,13 @@ export default async function PrivateInterestsPage() {
         <p className="text-text-muted">{t('privateInterests.body')}</p>
       </div>
       {unavailable ? (
-        <p className="rounded-hand bg-surface p-5 text-text shadow-card">
+        <Paper as="p" tone="slip" className="px-4 py-3">
           {t('privateInterests.unavailableBody')}
-        </p>
+        </Paper>
       ) : (
-        <section className="rounded-hand bg-surface p-5 shadow-card">
+        <Paper as="section">
           <PrivateInterestsForm tags={tags} current={current} mode="settings" />
-        </section>
+        </Paper>
       )}
     </div>
   );

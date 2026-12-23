@@ -5,6 +5,7 @@ import { ChatsCircle } from '@phosphor-icons/react';
 import { t } from '@outpost/i18n';
 import { chatLinkType, type ChatLinkType } from '@outpost/validation';
 import { safeExternalHref } from '@/lib/safe-href';
+import { paperStyles } from './board';
 import { Button } from './button';
 import { buttonStyles } from './button-styles';
 import { useSwapFocus } from './swap-focus';
@@ -55,7 +56,7 @@ export function ChatNotice({
       tabIndex={-1}
       role="group"
       aria-labelledby="chat-notice-title"
-      className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
+      className={paperStyles('paper', 'flex flex-col gap-3 p-5')}
     >
       <p id="chat-notice-title" className="text-lg font-bold text-text">
         {t('chatLink.noticeTitle')}

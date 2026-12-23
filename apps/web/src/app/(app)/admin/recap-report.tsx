@@ -4,6 +4,8 @@ import { useState, useTransition } from 'react';
 import { t, tDynamic, type MessageKey } from '@outpost/i18n';
 import type { Schemas } from '@outpost/api-client';
 import { Button } from '@/components/button';
+import { badgeStyles } from '@/components/chip-styles';
+import { fieldBox } from '@/components/field-styles';
 import { useSwapFocus } from '@/components/swap-focus';
 import { shortDateTime } from '@/lib/format';
 import { moderate, staffRecapPhoto } from './actions';
@@ -48,7 +50,7 @@ export function StaffPhoto({ recapId, hasPhoto }: { recapId: string; hasPhoto: b
               setUrl(undefined);
               setMessage({ key: 'admin.photoFailed', error: true });
             }}
-            className="max-h-80 w-full max-w-md rounded-sm bg-surface-muted object-contain"
+            className="max-h-80 w-full max-w-md rounded-lg bg-surface-muted object-contain"
           />
           <Button tone="quiet" className="self-start px-0" onPress={() => setUrl(undefined)}>
             {t('admin.hidePhoto')}
@@ -82,7 +84,7 @@ export function CoverPhotos({
 }) {
   const left = photos.filter((p) => !p.handledAt).length;
   return (
-    <div className="flex flex-col gap-3 rounded-hand border-2 border-border p-4">
+    <div className="flex flex-col gap-3 rounded-lg border border-border p-4">
       <p className="font-semibold text-text">{t('admin.coverTitle')}</p>
       <p className="text-sm text-text">{t('admin.coverIntro')}</p>
       <p className="text-sm font-semibold text-text">
@@ -94,7 +96,7 @@ export function CoverPhotos({
             <p className="text-sm text-text">
               <span className="font-semibold">{`${i + 1}. `}</span>
               {p.recapId === targetId && (
-                <span className="mr-2 rounded-sm bg-note px-2 py-0.5 font-semibold">
+                <span className={`${badgeStyles} me-2 bg-accent-surface text-accent-pressed`}>
                   {t('admin.ownPhoto')}
                 </span>
               )}
@@ -146,7 +148,7 @@ function CoverPhotoActions({ reportId, recapId }: { reportId: string; recapId: s
           value={note}
           onChange={(e) => setNote(e.target.value)}
           maxLength={1000}
-          className="min-h-11 rounded-md border-2 border-border-strong bg-surface px-3 text-base font-normal text-text outline-none focus:border-info"
+          className={`${fieldBox} font-normal`}
         />
       </label>
       {asking ? (

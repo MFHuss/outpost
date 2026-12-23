@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
+import { PageTitle, Paper } from '@/components/board';
 import { FormError } from '@/components/fields';
 import { LegalLinks } from '@/components/legal-links';
 import { LinkButton } from '@/components/link-button';
@@ -36,17 +37,11 @@ export default async function WelcomePage({
         <p className="font-wordmark text-lg font-semibold text-accent-pressed">
           {t('brand.tagline')}
         </p>
-        <div className="flex flex-col gap-2">
-          <h1 className="text-4xl leading-tight font-bold text-text sm:text-5xl">
-            {t('welcome.title')}
-          </h1>
-          <span aria-hidden className="h-2.5 w-24 -rotate-1 rounded-pill bg-highlight" />
-        </div>
+        <PageTitle>{t('welcome.title')}</PageTitle>
         <p className="text-lg text-text-muted">{t('welcome.body')}</p>
-        {/* The promise, as a sticky note on the board. Text, so it stays straight. */}
-        <p className="rounded-hand bg-note px-4 py-3 text-base font-bold text-text shadow-card">
+        <Paper as="p" tone="note" className="px-4 py-3 font-bold">
           {t('welcome.promise')}
-        </p>
+        </Paper>
       </section>
 
       <div className="mt-10 flex max-w-sm flex-col gap-3">

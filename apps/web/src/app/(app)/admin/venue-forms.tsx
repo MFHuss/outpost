@@ -8,15 +8,16 @@ import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { VENDOR_CHECK_METHODS } from '@outpost/validation';
 import { ActionForm, ActionFormError } from '@/components/action-form';
+import { SectionHeading, paperStyles } from '@/components/board';
 import { Button } from '@/components/button';
+import { fieldBox } from '@/components/field-styles';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
 import { createVendor, updateVendor, type VendorFormState } from './vendor-actions';
 
 type Vendor = Schemas['VendorAdminDto'];
 type Place = { id: string; name: string };
 
-const input =
-  'min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info';
+const input = `${fieldBox} py-3`;
 const labelCls = 'text-sm font-semibold text-text';
 const help = 'text-sm text-text-muted';
 const err = 'text-sm font-medium text-danger';
@@ -41,9 +42,9 @@ function Places({
       ) : (
         <ul className="flex flex-col gap-1">
           {places.map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-2">
+            <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-2">
               <input type="hidden" name="venueId" value={p.id} />
-              <span className="text-text">{isolate(p.name)}</span>
+              <span className="min-w-0 wrap-anywhere text-text">{isolate(p.name)}</span>
               <Button tone="quiet" onPress={() => setPlaces(places.filter((x) => x.id !== p.id))}>
                 {t('adminVenues.removePlace', { name: isolate(p.name) })}
               </Button>
@@ -136,11 +137,9 @@ export function AddVendorForm() {
       action={action}
       state={state}
       aria-labelledby="add-vendor-title"
-      className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card"
+      className={paperStyles('paper', 'flex flex-col gap-4 p-5')}
     >
-      <h3 id="add-vendor-title" className="text-lg font-bold text-text">
-        {t('adminVenues.add')}
-      </h3>
+      <SectionHeading id="add-vendor-title">{t('adminVenues.add')}</SectionHeading>
       <TextField
         name="name"
         isRequired

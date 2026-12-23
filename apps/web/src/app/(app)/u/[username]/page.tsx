@@ -1,16 +1,15 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { SealCheck } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
 import { EventList } from '@/components/event-summary-card';
 import { LinkButton } from '@/components/link-button';
 import { ReportButton } from '@/components/report-button';
 import { currentMe, errorCode, serverApi } from '@/lib/api';
-import { ProfileAvatar } from '../profile-avatar';
+import { ProfileHeader } from '../profile-header';
 import { BlockedActions, RelationshipActions } from './relationship-actions';
-import { SectionHeading } from '@/components/board';
-import { chipStyles } from '@/components/chip-styles';
+import { EmptyNote, Paper, SectionHeading } from '@/components/board';
+import { badgeStyles, chipStyles, tagStyles } from '@/components/chip-styles';
 
 export async function generateMetadata({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
@@ -43,26 +42,15 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
   const name = person.displayName;
 
   const header = (
-    <header className="flex items-center gap-4">
-      <ProfileAvatar name={name} avatarUrl={rel.blocked ? null : person.avatarUrl} />
-      <div className="flex min-w-0 flex-col">
-        <h1 className="flex items-center gap-2 text-3xl font-bold text-text">
-          <span className="truncate">{name}</span>
-          {person.verified && !rel.blocked && (
-            <SealCheck
-              weight="fill"
-              className="size-6 shrink-0 text-info"
-              aria-label={t('people.verified')}
-            />
-          )}
-        </h1>
-        <p className="text-text-muted">
-          @{person.username}
-          {!rel.blocked && person.pronouns && ` · ${person.pronouns}`}
-          {!rel.blocked && person.neighbourhood && ` · ${person.neighbourhood}`}
-        </p>
-      </div>
-    </header>
+    <ProfileHeader
+      name={name}
+      avatarUrl={rel.blocked ? null : person.avatarUrl}
+      verified={person.verified && !rel.blocked}
+    >
+      @{person.username}
+      {!rel.blocked && person.pronouns && ` · ${person.pronouns}`}
+      {!rel.blocked && person.neighbourhood && ` · ${person.neighbourhood}`}
+    </ProfileHeader>
   );
 
   // 10.2: once blocked, only the way back out is shown.
@@ -70,11 +58,11 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
     return (
       <div className="flex flex-col gap-6">
         {header}
-        <section className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
-          <p className="font-semibold text-text">{t('people.blocked', { name })}</p>
+        <Paper as="section" className="flex flex-col gap-3 p-5">
+          <p className="font-semibold wrap-anywhere text-text">{t('people.blocked', { name })}</p>
           <p className="text-sm text-text-muted">{t('people.blockedBody')}</p>
           <BlockedActions username={person.username} />
-        </section>
+        </Paper>
       </div>
     );
   }
@@ -83,18 +71,20 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
     <div className="flex flex-col gap-6">
       {header}
 
-      <div className="flex flex-wrap gap-2">
-        {person.newToCity && (
-          <span className="rounded-sm border border-border-strong bg-surface-muted px-2.5 py-0.5 text-sm font-bold text-info">
-            {t('people.newToCity')}
-          </span>
-        )}
-        {rel.friends && (
-          <span className="rounded-sm bg-success-surface px-2.5 py-0.5 text-sm font-bold text-success">
-            {t('people.friends')}
-          </span>
-        )}
-      </div>
+      {(person.newToCity || rel.friends) && (
+        <div className="flex flex-wrap gap-2">
+          {person.newToCity && (
+            <span className={`${badgeStyles} border border-border bg-surface-muted text-text`}>
+              {t('people.newToCity')}
+            </span>
+          )}
+          {rel.friends && (
+            <span className={`${badgeStyles} bg-success-surface text-success`}>
+              {t('people.friends')}
+            </span>
+          )}
+        </div>
+      )}
 
       {rel.metAt && (
         <p className="text-sm text-text-muted">
@@ -108,11 +98,11 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
       {person.bio && <p className="text-text">{person.bio}</p>}
 
       {openToPlans && (
-        <p className="rounded-md bg-note px-4 py-3 font-semibold text-text">
+        <Paper as="p" tone="note" className="px-4 py-3 font-semibold wrap-anywhere">
           {rel.self
             ? t('openToPlans.yours', { text: openToPlans.text })
             : t('people.openToPlans', { text: openToPlans.text })}
-        </p>
+        </Paper>
       )}
 
       {rel.self ? (
@@ -140,13 +130,10 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
 
       {interests.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="font-body text-sm font-bold text-text-muted">{t('people.interests')}</h2>
+          <h2 className="text-sm font-bold text-text-muted">{t('people.interests')}</h2>
           <ul className="flex flex-wrap gap-2">
             {interests.map((tag) => (
-              <li
-                key={tag.id}
-                className="rounded-sm border border-border-strong bg-surface-muted px-2.5 py-1 text-sm font-bold text-text"
-              >
+              <li key={tag.id} className={tagStyles}>
                 {tag.label}
               </li>
             ))}
@@ -156,11 +143,14 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
 
       {communities.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="font-body text-sm font-bold text-text-muted">{t('people.communities')}</h2>
+          <h2 className="text-sm font-bold text-text-muted">{t('people.communities')}</h2>
           <ul className="flex flex-wrap gap-2">
             {communities.map((c) => (
-              <li key={c.slug}>
-                <Link href={`/c/${c.slug}`} className={chipStyles(false)}>
+              <li key={c.slug} className="max-w-full">
+                <Link
+                  href={`/c/${c.slug}`}
+                  className={chipStyles(false, 'max-w-full py-1 wrap-anywhere')}
+                >
                   {c.name}
                 </Link>
               </li>
@@ -172,7 +162,7 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
       <section className="flex flex-col gap-3">
         <SectionHeading>{t('people.plans')}</SectionHeading>
         {plans.length === 0 ? (
-          <p className="text-text-muted">{t('people.noPlans')}</p>
+          <EmptyNote>{t('people.noPlans')}</EmptyNote>
         ) : (
           <EventList events={plans} />
         )}

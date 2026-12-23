@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { Label, Text, TextArea, TextField } from 'react-aria-components';
 import { t } from '@outpost/i18n';
 import { Button } from '@/components/button';
+import { fieldBox } from '@/components/field-styles';
 import { useSwapFocus } from '@/components/swap-focus';
 import { moderate } from './actions';
 import { StaffMessageLine, type StaffMessage } from './staff-message';
@@ -88,10 +89,7 @@ export function ReportActions({
       )}
       <TextField value={note} onChange={setNote} maxLength={1000} className="flex flex-col gap-1.5">
         <Label className="text-sm font-semibold text-text">{t('admin.reasonLabel')}</Label>
-        <TextArea
-          rows={2}
-          className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
-        />
+        <TextArea rows={2} className={`${fieldBox} py-3`} />
         <Text slot="description" className="text-sm text-text-muted">
           {t('admin.noteHelp')}
         </Text>
@@ -159,6 +157,7 @@ export function ReportActions({
             <Button
               ref={asked === 'restore' ? trigger : undefined}
               tone="quiet"
+              className="px-0"
               isDisabled={pending}
               onPress={() => run('restore')}
             >

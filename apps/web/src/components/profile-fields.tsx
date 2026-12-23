@@ -15,6 +15,7 @@ import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { CALGARY_NEIGHBOURHOODS } from '@outpost/validation';
 import { ChoiceTag } from './choice-tag';
+import { fieldBox } from './field-styles';
 import { Checkbox } from './fields';
 
 const items = CALGARY_NEIGHBOURHOODS.map((name) => ({ id: name, name }));
@@ -40,12 +41,9 @@ export function NeighbourhoodField({
       className="flex flex-col gap-1.5"
     >
       <Label className="text-sm font-semibold text-text">{t('onboarding.area.label')}</Label>
-      <Input
-        placeholder={t('onboarding.area.placeholder')}
-        className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger"
-      />
+      <Input placeholder={t('onboarding.area.placeholder')} className={fieldBox} />
       <FieldError className="text-sm font-medium text-danger">{errorMessage}</FieldError>
-      <Popover className="w-(--trigger-width) rounded-md bg-surface shadow-raised">
+      <Popover className="w-(--trigger-width) rounded-md border border-border bg-surface shadow-raised">
         <ListBox className="max-h-72 overflow-auto p-1 outline-none">
           {(item: { id: string; name: string }) => (
             <ListBoxItem

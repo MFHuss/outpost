@@ -5,7 +5,7 @@ import { LinkButton } from '@/components/link-button';
 export default function PersonNotFound() {
   return (
     <div className="flex flex-col gap-4 py-12">
-      <p className="text-lg text-text">{t('people.notFound')}</p>
+      <h1 className="text-xl font-bold text-text">{t('people.notFound')}</h1>
       <LinkButton href="/you/people" tone="secondary" className="self-start">
         {t('people.title')}
       </LinkButton>

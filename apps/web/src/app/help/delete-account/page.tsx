@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { t, type MessageKey } from '@outpost/i18n';
-import { PageTitle, SectionHeading } from '@/components/board';
+import { PageTitle, Paper, SectionHeading } from '@/components/board';
 import { LinkButton } from '@/components/link-button';
 import { SupportContact } from '@/components/support-contact';
 import { hasSession } from '@/lib/api';
@@ -92,14 +92,15 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section
+    <Paper
+      as="section"
       id={id}
       aria-labelledby={`${id}-title`}
-      className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
+      className="flex flex-col gap-3 p-5 wrap-anywhere"
     >
       <SectionHeading id={`${id}-title`}>{title}</SectionHeading>
       {children}
-    </section>
+    </Paper>
   );
 }
 

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { t, type MessageKey } from '@outpost/i18n';
-import { PageTitle, SectionHeading } from '@/components/board';
+import { PageTitle, Paper, SectionHeading } from '@/components/board';
 
 export const metadata = { title: t('help.guidelinesTitle') };
 
@@ -27,18 +27,19 @@ export default function GuidelinesPage() {
         <p className="text-lg text-text">{t('help.guidelines.intro')}</p>
       </header>
 
-      <section className="flex flex-col gap-5 rounded-hand bg-surface p-5 shadow-card">
+      <Paper as="section" className="flex flex-col gap-5 p-5 wrap-anywhere">
         {RULES.map((rule) => (
           <div key={rule} className="flex flex-col gap-1">
             <SectionHeading>{t(`help.guidelines.${rule}Title` as MessageKey)}</SectionHeading>
             <p className="text-text">{t(`help.guidelines.${rule}` as MessageKey)}</p>
           </div>
         ))}
-      </section>
+      </Paper>
 
-      <section
+      <Paper
+        as="section"
         aria-labelledby="consequences-title"
-        className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
+        className="flex flex-col gap-3 p-5 wrap-anywhere"
       >
         <SectionHeading id="consequences-title">
           {t('help.guidelines.consequencesTitle')}
@@ -48,7 +49,7 @@ export default function GuidelinesPage() {
             <li key={c}>{t(`help.guidelines.${c}` as MessageKey)}</li>
           ))}
         </ul>
-      </section>
+      </Paper>
 
       <p className="text-text">{t('help.guidelines.reportCta')}</p>
       <p className="font-semibold text-danger">{t('help.emergency')}</p>

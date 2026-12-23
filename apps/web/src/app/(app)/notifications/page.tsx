@@ -9,7 +9,7 @@ import { redirectIfSuspended } from '@/lib/suspended';
 import { shortDateTime } from '@/lib/format';
 import { isolate } from '@/lib/venue-link';
 import { MarkAllRead } from './mark-all-read';
-import { PageTitle } from '@/components/board';
+import { EmptyNote, PageTitle, paperStyles } from '@/components/board';
 
 export const metadata = { title: t('inbox.title') };
 
@@ -161,16 +161,14 @@ export default async function NotificationsPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
         <PageTitle>{t('inbox.title')}</PageTitle>
         {unread && <MarkAllRead />}
       </div>
       {items.length === 0 ? (
-        <p className="rounded-hand bg-surface p-6 text-text-muted shadow-card">
-          {t('inbox.empty')}
-        </p>
+        <EmptyNote>{t('inbox.empty')}</EmptyNote>
       ) : (
-        <ul className="flex flex-col divide-y divide-border rounded-hand bg-surface shadow-card">
+        <ul className={paperStyles('paper', 'flex flex-col divide-y divide-border')}>
           {items.map((n) => {
             const to = href(n);
             const body = (
@@ -179,7 +177,7 @@ export default async function NotificationsPage({
                   aria-hidden
                   className={`mt-2 size-2.5 shrink-0 rounded-pill ${n.read ? 'bg-transparent' : 'bg-accent'}`}
                 />
-                <span className="flex flex-col gap-0.5">
+                <span className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
                   <span className={n.read ? 'text-text' : 'font-semibold text-text'}>
                     {/* The dot and the weight are visual only. */}
                     {!n.read && <span className="sr-only">{t('inbox.unread')} </span>}
@@ -201,7 +199,8 @@ export default async function NotificationsPage({
                 {to ? (
                   <Link
                     href={to}
-                    className="flex items-start gap-3 px-4 py-4 hover:bg-surface-muted focus-visible:outline-3 focus-visible:outline-info"
+                    // The ring goes inside: the rows touch each other and the card's edge.
+                    className="flex items-start gap-3 rounded-lg px-4 py-4 hover:bg-surface-muted focus-visible:-outline-offset-3"
                   >
                     {body}
                   </Link>
@@ -209,11 +208,12 @@ export default async function NotificationsPage({
                   <div className="flex items-start gap-3 px-4 py-4">{body}</div>
                 )}
                 {requester && (
-                  <div className="px-4 pb-3 pl-9">
+                  <div className="ps-9.5 pe-4 pb-3">
                     <ActionButton
                       action={setBlocked}
                       args={[requester, true]}
                       tone="quiet"
+                      className="self-start px-0 text-start wrap-anywhere"
                       confirm={t('people.blockConfirm', { name: n.payload.personName ?? '' })}
                       confirmLabel={t('people.block')}
                       cancelLabel={t('common.cancel')}
@@ -234,7 +234,7 @@ export default async function NotificationsPage({
           className={buttonStyles({
             tone: 'secondary',
             className:
-              'self-center focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info',
+              'self-start focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info',
           })}
         >
           {t('inbox.older')}

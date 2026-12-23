@@ -70,7 +70,7 @@ export function ActionButton<A extends unknown[]>({
         aria-labelledby={questionId}
         className="flex flex-col gap-3 rounded-md bg-surface-muted p-4"
       >
-        <p id={questionId} className="text-sm text-text">
+        <p id={questionId} className="text-sm wrap-anywhere text-text">
           {confirm}
         </p>
         <div className="flex flex-wrap gap-2">

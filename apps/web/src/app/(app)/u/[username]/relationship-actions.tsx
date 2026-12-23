@@ -29,7 +29,7 @@ export function RelationshipActions({
   return (
     <div className="flex flex-col gap-4">
       {savedMe && !saved && (
-        <p className="text-sm text-text">{t('people.savedYouNote', { name })}</p>
+        <p className="text-sm wrap-anywhere text-text">{t('people.savedYouNote', { name })}</p>
       )}
       <div className="flex flex-wrap items-start gap-2">
         {saved ? (
@@ -55,12 +55,13 @@ export function RelationshipActions({
           </ActionButton>
         )}
       </div>
-      <div className="flex flex-wrap items-start gap-2">
+      <div className="flex flex-wrap items-start gap-x-5 gap-y-2">
         {friends && <MuteInvites username={username} name={name} initial={invitesMuted} />}
         <ActionButton
           action={setBlocked}
           args={[username, true]}
           tone="quiet"
+          className="self-start px-0"
           confirm={t('people.blockConfirm', { name })}
           confirmLabel={t('people.block')}
           cancelLabel={cancel}
@@ -93,7 +94,7 @@ function MuteInvites({
     });
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
       {muted ? (
         <>
           <p role="status" className="text-sm text-text">
@@ -101,7 +102,7 @@ function MuteInvites({
           </p>
           <Button
             tone="quiet"
-            className="self-start px-0"
+            className="self-start px-0 text-start"
             isDisabled={pending}
             onPress={() => run(false)}
           >

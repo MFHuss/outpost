@@ -1,5 +1,11 @@
 import { t } from '@outpost/i18n';
 import type { Email } from '../notifications/email.js';
+import {
+  emailButtons,
+  emailFooter,
+  emailPage,
+  emailParagraph,
+} from '../notifications/email-layout.js';
 import { escapeHtml } from '../notifications/email-templates.js';
 
 /**
@@ -30,15 +36,14 @@ export function venueEmail(opts: {
     ...(tail.length ? [''] : []),
     ...footer,
   ].join('\n');
-  const p = (s: string) =>
-    `<p style="font-size:16px;line-height:1.5;margin:0 0 12px">${escapeHtml(s)}</p>`;
-  const html = `<!doctype html><html><body style="margin:0;background:#FFF8F4;font-family:Helvetica,Arial,sans-serif;color:#2D1608">
-<div style="max-width:520px;margin:0 auto;padding:32px 20px">
-<p style="font-weight:700;font-size:18px;margin:0 0 24px">Outpost</p>
-${opts.paragraphs.map(p).join('\n')}
-${buttons.length ? `<p style="margin:20px 0 20px">${buttons.map((b) => `<a href="${escapeHtml(b.url)}" style="display:inline-block;background:#C84A26;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:999px;margin:0 8px 8px 0">${escapeHtml(b.label)}</a>`).join('')}</p>` : ''}
-${tail.map(p).join('\n')}
-${footer.map((f) => `<p style="font-size:13px;color:#7A4030;line-height:1.5;margin:0 0 6px">${escapeHtml(f)}</p>`).join('\n')}
-</div></body></html>`;
+  const p = (s: string) => emailParagraph(escapeHtml(s));
+  const html = emailPage([
+    ...opts.paragraphs.map(p),
+    ...(buttons.length
+      ? [emailButtons(buttons.map((b) => ({ label: escapeHtml(b.label), url: escapeHtml(b.url) })))]
+      : []),
+    ...tail.map(p),
+    ...footer.map((f) => emailFooter(escapeHtml(f))),
+  ]);
   return { to: opts.to, subject: opts.subject, text, html };
 }
