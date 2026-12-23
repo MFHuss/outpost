@@ -202,3 +202,47 @@ export function stripDays(week: Pick<Week, 'days'>): WeekStripDay[] {
     decisions: d.decisions.length,
   }));
 }
+
+/** One thing to say about a day, for the client to put into words. */
+export type DayWord =
+  | { key: 'today' | 'open' | 'nothingOn' | 'nothingFromPeople' }
+  | { key: 'in' | 'people' | 'decision'; count: number };
+
+/** Nothing of the person's, nothing decided, nothing from their people. */
+export const isEmptyDay = (day: Pick<WeekDay, 'mine' | 'decisions' | 'people'>): boolean =>
+  !day.mine.length && !day.decisions.length && !day.people.length;
+
+/**
+ * The line under a day, in order: "Today. You're in for 1 plan." or "Open. 2 plans from your
+ * people.". A day is "open" when the person has nothing of their own on it, a request and a
+ * waitlist place included, and there is more than one plan to choose from.
+ */
+export function dayWords(day: WeekDay): DayWord[] {
+  const today: DayWord[] = day.isToday ? [{ key: 'today' }] : [];
+  if (isEmptyDay(day)) return [...today, { key: day.isToday ? 'nothingOn' : 'nothingFromPeople' }];
+  const words: DayWord[] = [];
+  const going = day.mine.filter(isInPlan).length;
+  if (going) words.push({ key: 'in', count: going });
+  else if (!day.mine.length && day.people.length > 1) words.push({ key: 'open' });
+  if (day.people.length) words.push({ key: 'people', count: day.people.length });
+  if (!words.length && day.decisions.length) {
+    words.push({ key: 'decision', count: day.decisions.length });
+  }
+  return [...today, ...words];
+}
+
+/**
+ * The plans that show their host's note: the first two with one, among those drawn as a photo
+ * card (the first from the person's people on each day). A screen never has more.
+ */
+export function notedPlans<E extends WeekEvent & { hostNote?: string | null }>(
+  days: readonly WeekDay<E>[],
+): Set<string> {
+  const leads = days.flatMap((d) => d.people.slice(0, 1));
+  return new Set(
+    leads
+      .filter((e) => e.hostNote)
+      .slice(0, 2)
+      .map((e) => e.id),
+  );
+}
