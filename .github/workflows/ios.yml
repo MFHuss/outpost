@@ -1,0 +1,173 @@
+# Builds the iOS app for the simulator, opens it on an iPhone simulator against a real
+# API and database on the same machine, and walks through it with Maestro. The screenshots,
+# logs and any crash report come back as an artifact (docs/architecture/mobile.md, "iOS").
+#
+# No Apple account and no secrets: a simulator build is signed "to run locally". Standard
+# macOS runners are free for public repositories, but few run at once, so this starts only
+# when the app or the dependencies change. It is not a required check.
+name: ios
+
+on:
+  pull_request:
+    paths:
+      - apps/mobile/**
+      - pnpm-lock.yaml
+      - .github/workflows/ios.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    name: iPhone simulator
+    # Expo SDK 57 needs Xcode 26.4 or newer; this image's default is 26.6 (as of 2026-12-22).
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      OUT: ${{ github.workspace }}/ios-results
+      APP: ${{ github.workspace }}/ios-app/Outpost.app
+      DATABASE_URL: postgresql://outpost:outpost@localhost:5432/outpost
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      EXPO_NO_TELEMETRY: '1'
+      MAESTRO_CLI_NO_ANALYTICS: '1'
+      MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: mkdir -p "$OUT" "$(dirname "$APP")"
+
+      # The native app only changes with the native code and config. Expo's fingerprint covers
+      # both, so a change to the screens alone reuses the last build and gets its JavaScript
+      # from Metro below.
+      - name: Fingerprint of the native project
+        id: native
+        working-directory: apps/mobile
+        run: |
+          xcodebuild -version
+          pnpm exec fingerprint fingerprint:generate --platform ios > "$OUT/fingerprint.json"
+          hash=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hash' "$OUT/fingerprint.json")
+          test -n "$hash" && test "$hash" != undefined
+          echo "key=$(xcodebuild -version | tail -1 | awk '{print $NF}')-$hash" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: app
+        with:
+          path: ios-app
+          key: ios-app-${{ steps.native.outputs.key }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ios-pods-${{ steps.native.outputs.key }}
+          restore-keys: ios-pods-
+      - name: Generate the iOS project
+        if: steps.app.outputs.cache-hit != 'true'
+        working-directory: apps/mobile
+        run: |
+          pnpm exec expo prebuild --platform ios --no-install
+          cd ios && pod install
+      # Signed "to run locally" (identity "-"), which needs no account. Building with no
+      # signature at all drops the entitlements, and the keychain then refuses every call.
+      - name: Build for the simulator
+        if: steps.app.outputs.cache-hit != 'true'
+        working-directory: apps/mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace Outpost.xcworkspace -scheme Outpost -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/derived" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO build \
+            > "$OUT/xcodebuild.log" 2>&1 || {
+              grep -E 'error:|\*\* BUILD FAILED' "$OUT/xcodebuild.log" | sort -u | head -40
+              exit 1
+            }
+          ditto "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Outpost.app" "$APP"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          path: ios-app
+          key: ios-app-${{ steps.native.outputs.key }}
+      - name: Info.plist and entitlements of the built app
+        run: |
+          plutil -convert xml1 -o "$OUT/Info.plist" "$APP/Info.plist"
+          codesign -d --entitlements - --xml "$APP" > "$OUT/entitlements.plist" 2> /dev/null || true
+
+      # macOS runners have no Docker, so Postgres and PostGIS come from Homebrew. The API,
+      # the worker and the fake payment provider run in one process, as for the web suite.
+      - name: Postgres with PostGIS
+        run: |
+          brew install --quiet postgresql@17 postgis
+          bin="$(brew --prefix postgresql@17)/bin"
+          "$bin/initdb" -D "$RUNNER_TEMP/pg" -U outpost --auth=trust --encoding=UTF8 > /dev/null
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$OUT/postgres.log" -o '-c fsync=off' -w start
+          "$bin/createdb" -h localhost -U outpost outpost
+      - name: Build the API and the shared packages
+        run: pnpm turbo run build --filter=@outpost/api... --filter=@outpost/mobile^...
+      - run: pnpm --filter @outpost/api db:deploy
+      - run: pnpm --filter @outpost/api db:seed --dev
+      - name: Start the API and Metro
+        env:
+          APP_ENV: local
+          AUTH_MODE: local
+          PORT: '3001'
+          LOG_LEVEL: warn
+          APP_URL: http://localhost:3000
+          CORS_ORIGINS: http://localhost:3000
+          FIELD_ENCRYPTION: local
+          MEDIA_MODERATION: none
+          PAYMENTS_PROVIDER: fake
+          EMAIL_FROM: ''
+          EXPO_PUBLIC_API_URL: http://localhost:3001
+          EXPO_PUBLIC_WEB_URL: http://localhost:3000
+          EXPO_PUBLIC_AUTH_MODE: local
+        run: |
+          export LOCAL_AUTH_SECRET="$(openssl rand -hex 32)"
+          export LOCAL_FIELD_KEY="$(openssl rand -base64 32)"
+          nohup node apps/web/e2e/stack.mjs > "$OUT/api.log" 2>&1 &
+          cd apps/mobile
+          nohup env CI=1 pnpm exec expo start --port 8081 > "$OUT/metro.log" 2>&1 &
+          for url in http://localhost:3001/health http://localhost:8081/status; do
+            curl -sf --retry 60 --retry-delay 2 --retry-all-errors -o /dev/null "$url" ||
+              { echo "::error::$url did not start"; tail -n 50 "$OUT"/api.log "$OUT"/metro.log; exit 1; }
+          done
+          # Bundle once here, so the first launch does not wait for it.
+          curl -sf --max-time 600 -o "$RUNNER_TEMP/bundle.js" \
+            'http://localhost:8081/.expo/.virtual-metro-entry.bundle?platform=ios&dev=true' ||
+            { echo '::error::Metro could not bundle the app'; tail -n 50 "$OUT/metro.log"; exit 1; }
+
+      - name: Install Maestro
+        run: |
+          curl -sfL --retry 3 -o "$RUNNER_TEMP/maestro.zip" \
+            https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.14.0/maestro.zip
+          echo "8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Walk through the app
+        working-directory: apps/mobile/e2e
+        run: ./ios-walk.sh
+
+      - name: Crash reports
+        if: always()
+        run: |
+          mkdir -p "$OUT/crashes"
+          find ~/Library/Logs/DiagnosticReports -name 'Outpost*' -exec cp {} "$OUT/crashes/" \; || true
+          if [ -n "$(ls "$OUT/crashes")" ]; then echo '::error::The app crashed: see crashes/ in the artifact'; exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-simulator
+          path: ios-results
+          retention-days: 14
