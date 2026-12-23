@@ -108,6 +108,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   if (!event) return { title: t('brand.name') };
   const summary = `${eventDay(event.startsAtLocal, event.timezone)} · ${event.placeName ?? event.cityName}`;
   return {
+    // The link picture's address has to be the public one, whatever host served this page.
+    metadataBase: new URL(env().APP_URL),
     title: event.title,
     description: summary,
     // Private events stay out of search engines.
