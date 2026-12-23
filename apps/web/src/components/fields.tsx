@@ -24,7 +24,8 @@ const errorClass = 'text-sm font-medium text-danger';
 const boxClass = [
   'min-h-12 w-full rounded-md border-[1.5px] border-border-strong bg-surface-raised px-4 text-base text-text',
   'outline-none transition-colors',
-  'data-[focused]:border-info data-[focus-within]:border-info',
+  'data-[focused]:border-info data-[focused]:ring-1 data-[focused]:ring-info',
+  'data-[focus-within]:border-info data-[focus-within]:ring-1 data-[focus-within]:ring-info',
   'data-[invalid]:border-danger',
 ].join(' ');
 

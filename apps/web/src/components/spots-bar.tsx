@@ -29,7 +29,7 @@ export interface SpotsBarProps {
 /** Not used since the tabs went (ADR 0062). Removed in the clean-up (X1). */
 export const MAX_TABS = 12;
 
-const NO_TEAR = { tearing: false, setTearing: (_on: boolean) => {} };
+const NO_TEAR = { tearing: false, setTearing: (() => {}) as (on: boolean) => void };
 
 /** Does nothing now: kept with useTearOff for the join panels until the clean-up (X1). */
 export function TearOffProvider({ children }: { children: ReactNode }) {

@@ -57,3 +57,14 @@
     outline-offset: 2px;
   }
 }
+
+/* An h1 is 31px on a phone and 40px from 768px. <PageTitle> says so itself; screens that
+   are not rebuilt yet ask for text-3xl at every width, which breaks words at 320px. Goes
+   with them, in the clean-up (X1). */
+@layer utilities {
+  @media (width < 48rem) {
+    h1.text-3xl {
+      font-size: var(--text-2xl);
+    }
+  }
+}
