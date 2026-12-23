@@ -219,6 +219,37 @@
     "cover": "Cover photo (optional)",
     "shareTelegram": "Send on Telegram"
   },
+  "planCard": {
+    "isHosting": "{{name}} is hosting",
+    "timeAt": "{{time}} at {{place}}",
+    "timeNear": "{{time}}. {{place}}",
+    "timePlaceHidden": "{{time}}. The place is shared once you're in.",
+    "dateTime": "{{date}}, {{time}}",
+    "dayAt": "{{day}} at {{place}}",
+    "dayNear": "{{day}}. {{place}}",
+    "metaFree": "Free. {{count}} of {{max}} in.",
+    "metaPaid": "{{price}} all in. {{count}} of {{max}} in.",
+    "hopingFor": "{{name}} is hoping for {{min}}.",
+    "happensIf_one": "Happens if {{count}} more is in by {{when}}.",
+    "happensIf_other": "Happens if {{count}} more are in by {{when}}.",
+    "enoughIn": "Enough people are in. It's decided {{when}}.",
+    "seePlan": "See the plan",
+    "inToo": "I'm in too"
+  },
+  "weekStrip": {
+    "label": "The next seven days",
+    "today": "Today",
+    "selected": "Chosen day",
+    "in_one": "You're in for {{count}} plan",
+    "in_other": "You're in for {{count}} plans",
+    "people_one": "{{count}} plan from your people",
+    "people_other": "{{count}} plans from your people",
+    "decision_one": "{{count}} go or no-go",
+    "decision_other": "{{count}} go or no-go decisions",
+    "keyIn": "You're in",
+    "keyPeople": "From your people",
+    "keyDecision": "Go or no-go"
+  },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
     "pageFailedTitle": "This page didn't load",

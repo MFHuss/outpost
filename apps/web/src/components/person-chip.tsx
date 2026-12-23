@@ -1,10 +1,9 @@
 // Role pairs from the contrast test, so initials stay readable in light and dark.
 const AVATAR_TONES = [
-  'bg-note text-text',
+  'bg-signal-surface text-text',
   'bg-surface-muted text-text',
   'bg-accent-surface text-accent-pressed',
   'bg-success-surface text-success',
-  'bg-highlight text-on-highlight',
 ];
 
 function toneFor(name: string): string {
@@ -27,8 +26,17 @@ export interface Person {
   avatarUrl?: string;
 }
 
-export function Avatar({ person, size = 'md' }: { person: Person; size?: 'sm' | 'md' }) {
-  const box = size === 'sm' ? 'size-7 text-xs' : 'size-9 text-sm';
+export function Avatar({
+  person,
+  size = 'md',
+  square = false,
+}: {
+  person: Person;
+  size?: 'sm' | 'md';
+  /** A community, not a person. */
+  square?: boolean;
+}) {
+  const box = `${size === 'sm' ? 'size-7 text-xs' : 'size-9 text-sm'} ${square ? 'rounded-sm' : 'rounded-pill'} shrink-0`;
   if (person.avatarUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element -- uploads come from our own CDN
@@ -37,27 +45,24 @@ export function Avatar({ person, size = 'md' }: { person: Person; size?: 'sm' | 
         decoding="async"
         src={person.avatarUrl}
         alt=""
-        className={`${box} rounded-pill object-cover ring-2 ring-surface`}
+        className={`${box} object-cover ring-2 ring-surface`}
       />
     );
   }
   return (
     <span
       aria-hidden
-      className={`${box} ${toneFor(person.name)} inline-flex items-center justify-center rounded-pill font-bold ring-2 ring-surface`}
+      className={`${box} ${toneFor(person.name)} inline-flex items-center justify-center font-bold ring-2 forced-colors:border ring-surface`}
     >
       {initials(person.name)}
     </span>
   );
 }
 
-/**
- * A person you know or met. The social layer's smallest unit. A paper chip, never
- * tilted: it is often a link.
- */
+/** A person you know or met. The social layer's smallest unit, and often a link. */
 export function PersonChip({ person, detail }: { person: Person; detail?: string }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-2 rounded-pill border border-border bg-surface py-1 pr-3 pl-1 shadow-card">
+    <span className="inline-flex max-w-full items-center gap-2 rounded-pill border border-border bg-surface py-1 ps-1 pe-3">
       <Avatar person={person} size="sm" />
       <span className="flex min-w-0 flex-col leading-tight">
         <span className="truncate text-sm font-bold text-text">{person.name}</span>
@@ -70,9 +75,10 @@ export function PersonChip({ person, detail }: { person: Person; detail?: string
 /** Overlapping faces, e.g. friends who are going. */
 export function AvatarStack({ people, max = 3 }: { people: Person[]; max?: number }) {
   return (
-    <span className="flex -space-x-2">
-      {people.slice(0, max).map((p) => (
-        <Avatar key={p.name} person={p} size="sm" />
+    <span className="flex shrink-0 -space-x-1">
+      {people.slice(0, max).map((p, i) => (
+        // Two friends can have the same name.
+        <Avatar key={`${i}:${p.name}`} person={p} size="sm" />
       ))}
     </span>
   );
