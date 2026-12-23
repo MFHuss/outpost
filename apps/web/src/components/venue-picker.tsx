@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import {
   ComboBox,
+  ComboBoxStateContext,
   Input,
   Label,
   ListBox,
@@ -13,6 +14,7 @@ import {
 } from 'react-aria-components';
 import { MapPin } from '@phosphor-icons/react';
 import { t } from '@outpost/i18n';
+import { FormError } from './fields';
 
 interface Candidate {
   placeId: string;
@@ -27,6 +29,20 @@ export interface PickedVenue {
   /** Set when picked here; the private-place form uses it as the rough area. */
   lat?: number;
   lng?: number;
+}
+
+/**
+ * Closes the list when a search or a pick fails. The message sits under the field, where
+ * an open list covers it and hides it from screen readers. It can be opened again.
+ */
+function CloseListOn({ failure }: { failure: boolean }) {
+  const list = useContext(ComboBoxStateContext);
+  const seen = useRef(false);
+  useEffect(() => {
+    if (failure && !seen.current) list?.setOpen(false);
+    seen.current = failure;
+  }, [failure, list]);
+  return null;
 }
 
 /**
@@ -48,7 +64,12 @@ export function VenuePicker({
 }) {
   const [query, setQuery] = useState(value?.name ?? '');
   const [items, setItems] = useState<Candidate[]>([]);
-  const [loading, setLoading] = useState(false);
+  // The last search that finished: what it asked for, and whether it failed. A failed search
+  // is not "no places match", and neither is one that has not answered yet.
+  const [answer, setAnswer] = useState<{ query: string; failed: boolean }>();
+  const [pickFailed, setPickFailed] = useState(false);
+  // Each pick gets a number; the answer to one that was typed over is ignored.
+  const picks = useRef(0);
 
   const searching = query.trim().length >= 2 && query !== value?.name;
   // The picked place stays in the list, so the combo box keeps showing it when focus leaves.
@@ -56,22 +77,25 @@ export function VenuePicker({
     ? { placeId: `venue:${value.id}`, name: value.name, address: value.address }
     : null;
   const shown = searching ? items : selected ? [selected] : [];
+  const answered = searching && answer?.query === query;
+  const searchFailed = answered && answer.failed;
 
   useEffect(() => {
     if (!searching) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      setLoading(true);
+      let found: Candidate[] | null = null;
       try {
         const res = await fetch(`/api/venues/search?q=${encodeURIComponent(query)}`, {
           signal: controller.signal,
         });
-        setItems(res.ok ? await res.json() : []);
+        if (res.ok) found = await res.json();
       } catch {
-        // Aborted by the next keystroke.
-      } finally {
-        setLoading(false);
+        // No connection, or aborted by the next keystroke (which answers for itself).
       }
+      if (controller.signal.aborted) return;
+      setItems(found ?? []);
+      setAnswer({ query, failed: !found });
     }, 250);
     return () => {
       clearTimeout(timer);
@@ -83,22 +107,30 @@ export function VenuePicker({
     if (placeId === selected?.placeId) return;
     const candidate = items.find((c) => c.placeId === placeId);
     if (!candidate) return;
+    const n = ++picks.current;
     setQuery(candidate.name);
-    const res = await fetch('/api/venues/search', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ placeId }),
-    });
-    if (res.ok) {
-      const venue = (await res.json()) as PickedVenue;
-      onChange({
-        id: venue.id,
-        name: venue.name,
-        address: venue.address,
-        lat: venue.lat,
-        lng: venue.lng,
+    setPickFailed(false);
+    let venue: PickedVenue | null = null;
+    try {
+      const res = await fetch('/api/venues/search', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ placeId }),
       });
+      if (res.ok) venue = await res.json();
+    } catch {
+      // No connection: said below like any other failure.
     }
+    if (n !== picks.current) return;
+    if (!venue) return setPickFailed(true);
+    setQuery(venue.name);
+    onChange({
+      id: venue.id,
+      name: venue.name,
+      address: venue.address,
+      lat: venue.lat,
+      lng: venue.lng,
+    });
   }
 
   return (
@@ -108,6 +140,10 @@ export function VenuePicker({
       inputValue={query}
       onInputChange={(v) => {
         setQuery(v);
+        if (v !== query) {
+          picks.current++;
+          setPickFailed(false);
+        }
         // Typing something else clears the pick; a blur that restores the name doesn't.
         if (value && v !== value.name) onChange(null);
       }}
@@ -117,6 +153,7 @@ export function VenuePicker({
       isInvalid={!!errorMessage}
       className="flex flex-col gap-1.5"
     >
+      <CloseListOn failure={searchFailed || pickFailed} />
       <Label className="text-sm font-semibold text-text">
         {labelText ?? t('create.venueLabel')}
       </Label>
@@ -135,11 +172,20 @@ export function VenuePicker({
         </Text>
       )}
       <FieldError className="text-sm font-medium text-danger">{errorMessage}</FieldError>
+      <FormError
+        message={
+          searchFailed
+            ? t('create.venueSearchFailed')
+            : pickFailed
+              ? t('create.venuePickFailed')
+              : undefined
+        }
+      />
       <Popover className="w-(--trigger-width) rounded-md bg-surface shadow-raised">
         <ListBox<Candidate>
           className="max-h-72 overflow-auto p-1 outline-none"
           renderEmptyState={() =>
-            query.trim().length >= 2 && !loading ? (
+            answered ? (
               <p className="p-3 text-sm text-text-muted">{t('create.venueEmpty')}</p>
             ) : null
           }
