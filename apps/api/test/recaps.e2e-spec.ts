@@ -5,6 +5,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
+import { backendPid, waitUntilBlockedBy } from './support/locks.js';
 
 process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
@@ -1172,11 +1173,13 @@ describe('event recaps (e2e)', () => {
       async (tx) => {
         // The attach holds the media row, as POST /v1/events/:id/recaps does.
         await tx.$queryRaw`SELECT id FROM media WHERE id = ${mediaId}::uuid FOR UPDATE`;
+        const holder = await backendPid(tx);
         sweep = worker.get(Housekeeping).run();
-        await new Promise((r) => setTimeout(r, 500));
+        // Attach only once the sweep really waits on the photo's row (E026).
+        await waitUntilBlockedBy(prisma, holder);
         await tx.recap.create({ data: { eventId: e.id, uploaderId: guest.id, mediaId } });
       },
-      { timeout: 20_000 },
+      { timeout: 30_000 },
     );
     await sweep;
     expect(await prisma.media.count({ where: { id: mediaId } })).toBe(1);
