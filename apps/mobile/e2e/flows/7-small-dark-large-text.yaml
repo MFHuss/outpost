@@ -33,16 +33,18 @@ appId: app.outpost.mobile
 - takeScreenshot: 706-request-keyboard-large
 - tapOn: 'Back|Explore'
 - runFlow: { file: common/tab.yaml, env: { TAB: 'Create' } }
-- extendedWaitUntil: { visible: 'The basics', timeout: 20000 }
-- tapOn: { text: 'Title', index: 1 }
-- inputText: Sunday coffee and cards
-- takeScreenshot: 707-create-keyboard-large
-- scrollUntilVisible: { element: '.*Pick a date', timeout: 90000, centerElement: true }
-- tapOn: '.*Pick a date'
-- scrollUntilVisible: { element: '.*Pick a time', timeout: 90000, centerElement: true }
-- tapOn: '.*Pick a time'
+- extendedWaitUntil: { visible: '1. Which day.', timeout: 20000 }
+- takeScreenshot: 707-create-large
+- scrollUntilVisible: { element: 'Pick a later date', timeout: 90000, centerElement: true }
+- tapOn: 'Pick a later date'
 - waitForAnimationToEnd
 - takeScreenshot: 708-create-date-large
+- scrollUntilVisible: { element: 'Title', timeout: 90000 }
+- tapOn: { text: 'Title', index: 1 }
+- inputText: Sunday coffee and cards
+- waitForAnimationToEnd
+- takeScreenshot: 710-create-keyboard-large
+- pressKey: Enter
 - runFlow: { file: common/tab.yaml, env: { TAB: 'You' } }
 - extendedWaitUntil: { visible: '@maya_r.*', timeout: 20000 }
 - takeScreenshot: 709-you-large
