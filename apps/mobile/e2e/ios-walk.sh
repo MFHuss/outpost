@@ -43,6 +43,14 @@ walk 2-explore-join
 walk 3-create
 walk 5-photos
 walk 4-account
+xcrun simctl ui "$udid" appearance dark
+walk 7-dark
+kill "$logger"
+xcrun simctl shutdown "$udid"
+
+boot 'Outpost iPhone SE' 'iPhone SE (3rd generation)' se
+xcrun simctl ui "$udid" content_size accessibility-extra-large
+walk 6-small-large-text
 kill "$logger"
 
 if [ ${#failed[@]} -gt 0 ]; then

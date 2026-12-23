@@ -1,0 +1,22 @@
+# With the phone in dark mode. The app is light only (userInterfaceStyle), so everything,
+# including the system pickers and the keyboard, should stay readable on the paper background.
+appId: app.outpost.mobile
+---
+- launchApp:
+    permissions: { all: unset }
+- extendedWaitUntil: { visible: 'Get started|Hi, Maya', timeout: 60000 }
+- takeScreenshot: 701-start-dark
+- tapOn: { text: 'Get started', optional: true }
+- tapOn: { text: 'Email', index: 1, optional: true }
+- takeScreenshot: 702-sign-in-dark
+- inputText: maya@example.com
+- tapOn: 'Continue'
+- extendedWaitUntil: { visible: 'Hi, Maya', timeout: 30000 }
+- waitForAnimationToEnd
+- takeScreenshot: 703-home-dark
+- tapOn: 'Create, tab.*'
+- scrollUntilVisible: { element: 'Pick a date', centerElement: true }
+- tapOn: '.*Pick a date'
+- tapOn: '.*Pick a time'
+- waitForAnimationToEnd
+- takeScreenshot: 704-date-dark

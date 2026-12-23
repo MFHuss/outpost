@@ -1,0 +1,43 @@
+# The smallest iPhone still sold with iOS 26 support, at a large accessibility text size
+# (set by ios-walk.sh): the screens where a covered button or cut-off text would stop someone.
+appId: app.outpost.mobile
+---
+- launchApp:
+    permissions: { all: unset }
+- extendedWaitUntil: { visible: 'Get started', timeout: 180000 }
+- takeScreenshot: 601-welcome-large
+- scrollUntilVisible: { element: 'Get started', centerElement: true }
+- tapOn: 'Get started'
+- extendedWaitUntil: { visible: 'Sign in or create an account', timeout: 20000 }
+- inputText: maya@example.com
+- takeScreenshot: 602-sign-in-large
+- pressKey: Enter
+- extendedWaitUntil: { visible: 'Hi, Maya', timeout: 30000 }
+- waitForAnimationToEnd
+- takeScreenshot: 603-home-large
+- tapOn: 'Explore, tab.*'
+- extendedWaitUntil: { visible: 'Find something to do', timeout: 20000 }
+- takeScreenshot: 604-explore-large
+- scrollUntilVisible: { element: '.*Board games in Kensington.*' }
+- tapOn: '.*Board games in Kensington.*'
+- extendedWaitUntil: { visible: 'Hosted by Daniel Okafor', timeout: 20000 }
+- takeScreenshot: 605-event-large
+- scrollUntilVisible: { element: 'Send request', centerElement: true }
+- tapOn: { text: 'A note for the host .optional.', index: 1 }
+- inputText: First time, looking forward to it
+- takeScreenshot: 606-request-keyboard-large
+- tapOn: 'Back|Explore'
+- tapOn: 'Create, tab.*'
+- extendedWaitUntil: { visible: 'The basics', timeout: 20000 }
+- tapOn: { text: 'Title', index: 1 }
+- inputText: Sunday coffee and cards
+- takeScreenshot: 607-create-keyboard-large
+- scrollUntilVisible: { element: 'Pick a date', centerElement: true }
+- tapOn: '.*Pick a date'
+- scrollUntilVisible: { element: 'Pick a time', centerElement: true }
+- tapOn: '.*Pick a time'
+- waitForAnimationToEnd
+- takeScreenshot: 608-create-date-large
+- tapOn: 'You, tab.*'
+- extendedWaitUntil: { visible: '@maya_r.*', timeout: 20000 }
+- takeScreenshot: 609-you-large
