@@ -1,7 +1,14 @@
 // The pieces of "Make a plan" (app/(tabs)/create.tsx).
 import { useQueryClient } from '@tanstack/react-query';
 import * as WebBrowser from 'expo-web-browser';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { Keyboard, Platform, StyleSheet, TextInput, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
@@ -32,6 +39,7 @@ import { OptionRow } from './option-row';
 import { useRevealWhen } from './screen';
 import { Text } from './text';
 import { TextField, type TextFieldProps } from './text-field';
+import { VenueSearch } from './venue-search';
 
 export type Change = (change: Partial<CreateDraft>) => void;
 
@@ -90,6 +98,25 @@ export function PlanField({ name, error, ...props }: TextFieldProps & { name: st
           setFocused(false);
           props.onBlur?.(e);
         }}
+      />
+    </At>
+  );
+}
+
+/** A place search with its error, like `PlanField`. */
+export function PlaceField({
+  name,
+  ...props
+}: Omit<ComponentProps<typeof VenueSearch>, 'error'> & { name: string }) {
+  const { errors } = useContext(PlanFormContext);
+  const [focused, setFocused] = useState(false);
+  return (
+    <At field={name} focused={focused}>
+      <VenueSearch
+        {...props}
+        error={errors[name]}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
       />
     </At>
   );

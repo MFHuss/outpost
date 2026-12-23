@@ -31,6 +31,7 @@ import {
   ErrorLine,
   HostNoteField,
   longError,
+  PlaceField,
   PlanField,
   PlanFormContext,
   PriceFields,
@@ -41,7 +42,6 @@ import { Screen } from '@/components/screen';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { ToggleRow } from '@/components/toggle-row';
-import { VenueSearch } from '@/components/venue-search';
 import { WeekStrip } from '@/components/week-strip';
 import { useAnnounceOnIos } from '@/lib/announce';
 import { api, errorCode, errorKey, unwrap } from '@/lib/api';
@@ -529,28 +529,24 @@ function PlanForm({
                 autoCorrect={false}
                 maxLength={PRIVATE_ADDRESS_MAX}
               />
-              <At field="privateArea">
-                <VenueSearch
-                  key="area"
-                  label={t('create.privateArea')}
-                  help={t('create.privateAreaHelp')}
-                  value={draft.area}
-                  error={errors.privateArea}
-                  onPick={(area) => set({ area })}
-                />
-              </At>
+              <PlaceField
+                key="area"
+                name="privateArea"
+                label={t('create.privateArea')}
+                help={t('create.privateAreaHelp')}
+                value={draft.area}
+                onPick={(area) => set({ area })}
+              />
             </>
           ) : (
-            <At field="venueId">
-              <VenueSearch
-                key="venue"
-                label={t('create.venueLabel')}
-                help={t('create.venueHelp')}
-                value={draft.venue}
-                error={errors.venueId}
-                onPick={(venue) => set({ venue })}
-              />
-            </At>
+            <PlaceField
+              key="venue"
+              name="venueId"
+              label={t('create.venueLabel')}
+              help={t('create.venueHelp')}
+              value={draft.venue}
+              onPick={(venue) => set({ venue })}
+            />
           )}
           <ToggleRow
             label={t('create.privateToggle')}
