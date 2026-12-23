@@ -553,7 +553,24 @@ describe('M4 social and safety (e2e)', () => {
     await prisma.block.deleteMany({ where: block });
     await prisma.user.update({ where: { id: other.id }, data: { status: 'suspended' } });
     const suspended = await answers();
-    expect(suspended).toEqual(blocked);
+    // Their plans' pages are a 404 only across a block, so only then is the link gone.
+    const theirs = new Set([plan.slug, asked.slug, gone.slug]);
+    const withoutLinks = (a: typeof blocked) => ({
+      ...a,
+      page: {
+        ...a.page,
+        items: a.page.items.map((n: { payload: { eventSlug?: string } }) => {
+          const { eventSlug, ...payload } = n.payload;
+          return { ...n, payload: theirs.has(eventSlug ?? '') ? payload : n.payload };
+        }),
+      },
+    });
+    expect(withoutLinks(suspended)).toEqual(blocked);
+    expect(
+      suspended.page.items
+        .slice(0, 3)
+        .map((n: { payload: { eventSlug?: string } }) => n.payload.eventSlug),
+    ).toEqual([asked.slug, plan.slug, gone.slug]);
 
     // Requests keep the name, so the host can block back; the rest is money and own plans.
     const items = blocked.page.items as { kind: string; payload: Record<string, string> }[];
@@ -583,13 +600,103 @@ describe('M4 social and safety (e2e)', () => {
       mine.slug,
     ]);
 
-    // Once the viewer blocks them too, the requests go, in both cases alike.
+    // Once the viewer blocks them too, the requests go, and both cases are a block.
     await request(server()).post(`/v1/people/${other.username}/block`).set(me.auth).expect(200);
     const mineToo = await answers();
     expect(JSON.stringify(mineToo)).not.toContain('Olu Inbox');
     await prisma.user.update({ where: { id: other.id }, data: { status: 'active' } });
     await prisma.block.create({ data: block });
     expect(await answers()).toEqual(mineToo);
+  });
+
+  it('a row links to its plan while the page opens: always but across a block with the host', async () => {
+    const me = await person('Gia Guest');
+    const usual = await person('Hal Host');
+    const other = await person('Hoa Host');
+    const plans = async (host: typeof usual) => {
+      const [still, left, off] = [
+        await event(host.auth),
+        await event(host.auth),
+        await event(host.auth),
+      ];
+      await prisma.event.update({ where: { id: off.id }, data: { status: 'cancelled_by_host' } });
+      for (const [e, status, paymentState] of [
+        [still, 'going', null],
+        [left, 'cancelled', 'refunded'],
+        [off, 'going', null],
+      ] as const) {
+        await prisma.participation.create({
+          data: { eventId: e.id, userId: me.id, status, paymentState },
+        });
+      }
+      return { still, left, off };
+    };
+    const [usualPlans, otherPlans] = [await plans(usual), await plans(other)];
+    await relay();
+    await prisma.notification.deleteMany({ where: { userId: me.id } });
+    let at = Date.now();
+    for (const { still, left, off } of [usualPlans, otherPlans]) {
+      for (const [e, kind] of [
+        [still, 'reminder'],
+        [left, 'payment_refunded'],
+        [left, 'event_changed'],
+        [off, 'event_cancelled'],
+      ] as const) {
+        at += 1000;
+        await prisma.notification.create({
+          data: {
+            userId: me.id,
+            kind,
+            payload: { eventId: e.id, eventSlug: e.slug, eventTitle: 'Board games night' },
+            createdAt: new Date(at),
+          },
+        });
+      }
+    }
+    /** The rows of one host's plans, newest first, and what their pages answer. */
+    const rows = async (of: typeof usualPlans, from: number) => {
+      const { body } = await request(server()).get('/v1/notifications').set(me.auth).expect(200);
+      const pages = [];
+      for (const { slug } of [of.off, of.left, of.still]) {
+        pages.push((await request(server()).get(`/v1/events/by-slug/${slug}`).set(me.auth)).status);
+      }
+      const names = new Map(Object.entries(of).map(([name, e]) => [e.slug, name]));
+      return {
+        pages,
+        rows: body.items
+          .slice(from, from + 4)
+          .map((n: { kind: string; payload: { eventSlug?: string } }) => ({
+            kind: n.kind,
+            payload: { ...n.payload, eventSlug: names.get(n.payload.eventSlug ?? '') },
+          })),
+      };
+    };
+    const ordinary = await rows(usualPlans, 4);
+    expect(ordinary.pages).toEqual([200, 200, 200]);
+    expect(
+      ordinary.rows.map((n: { payload: { eventSlug?: string } }) => n.payload.eventSlug),
+    ).toEqual(['off', 'left', 'left', 'still']);
+
+    // The cancelled plan included: nothing in its row tells why.
+    for (const status of ['suspended', 'deleted'] as const) {
+      await prisma.user.update({ where: { id: other.id }, data: { status } });
+      expect(await rows(otherPlans, 0), status).toEqual(ordinary);
+    }
+    await prisma.user.update({ where: { id: other.id }, data: { status: 'active' } });
+
+    for (const [blockerId, blockedId] of [
+      [other.id, me.id],
+      [me.id, other.id],
+    ] as const) {
+      await prisma.block.create({ data: { blockerId, blockedId } });
+      const across = await rows(otherPlans, 0);
+      expect(across.pages).toEqual([404, 404, 404]);
+      expect(across.rows.map((n: { kind: string }) => n.kind)).toEqual(
+        ordinary.rows.map((n: { kind: string }) => n.kind),
+      );
+      expect(JSON.stringify(across.rows)).not.toContain('eventSlug');
+      await prisma.block.deleteMany({ where: { blockerId, blockedId } });
+    }
   });
 
   it('blocking back works, and says nothing that tells a block, a suspension or an unknown name apart (D002)', async () => {

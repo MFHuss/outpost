@@ -12,16 +12,19 @@ type Client = Tx | PrismaService;
  * One rule for a person the viewer can't see: they are in a block with the
  * viewer, either way, or their account isn't active. Their profile is the same
  * 404 in each case (PeopleService.target), so the inbox, its unread count and the
- * data export answer the same too, and never tell a block from a suspension
- * (D002 review).
+ * data export show the same rows and names too (D002 review).
  *
  * Not shown: a row that names such a person, and a row about a plan they host.
  * What stays:
  * - rows about money. The host's "a card couldn't be charged" loses the name;
- * - rows about a plan the viewer is still in, without the link (a paid spot and a
- *   plan they went to outlive a block; for a co-host the page still opens);
+ * - rows about a plan the viewer is still in (a paid spot and a plan they went to
+ *   outlive a block);
  * - requests to join, with the name, unless the viewer did the blocking: the
  *   host can block the person back from there (D002).
+ * A row that stays keeps the link to its plan, unless the page is a 404 for the
+ * viewer (mayViewEvent): across a block with the host, except for a co-host. The
+ * plans of a suspended or deleted host still open, so their rows still link, and a
+ * cancelled one reads like any other.
  * Nothing is deleted, so the rows are back once the block is lifted, and "told
  * once per pair" (Notifier.alreadyTold) still holds.
  *
@@ -46,14 +49,17 @@ const EVENT_BY_SLUG = Prisma.sql`LEFT JOIN events s ON s.slug = k.slug AND k.eve
 const viewerBlocked = (userId: string) =>
   Prisma.sql`u.id IN (SELECT blocked_id FROM blocks WHERE blocker_id = ${userId}::uuid)`;
 
-/** Whether the viewer can't see the account `u`, whatever the reason. */
-const unseen = (userId: string) => Prisma.sql`(u.status <> 'active' OR ${viewerBlocked(userId)}
+/** Whether the viewer and the account `u` are in a block, either way. */
+const inBlock = (userId: string) => Prisma.sql`(${viewerBlocked(userId)}
   OR u.id IN (SELECT blocker_id FROM blocks WHERE blocked_id = ${userId}::uuid))`;
 
-/** The event a row (`n`) is about, when it is hosted by someone the viewer can't see and doesn't co-host with. */
-const closedEvent = (userId: string) => Prisma.sql`
+/** Whether the viewer can't see the account `u`, whatever the reason. */
+const unseen = (userId: string) => Prisma.sql`(u.status <> 'active' OR ${inBlock(userId)})`;
+
+/** The event a row (`n`) is about, when `host` is true of its host (`u`) and the viewer doesn't host it with them. */
+const eventHostedBy = (userId: string, host: Prisma.Sql) => Prisma.sql`
   FROM events e JOIN users u ON u.id = e.host_user_id
-  WHERE e.id = n.event AND e.host_user_id <> ${userId}::uuid AND ${unseen(userId)}
+  WHERE e.id = n.event AND e.host_user_id <> ${userId}::uuid AND ${host}
     AND NOT EXISTS (SELECT 1 FROM event_cohosts c
       WHERE c.event_id = e.id AND c.user_id = ${userId}::uuid)`;
 
@@ -63,7 +69,7 @@ const shown = (userId: string) => Prisma.sql`
     WHERE u.id = n.person AND n.kind <> 'payment_host_shortfall'
       AND CASE WHEN n.kind IN ('join_request', 'community_request')
         THEN ${viewerBlocked(userId)} ELSE ${unseen(userId)} END)
-  AND NOT EXISTS (SELECT 1 ${closedEvent(userId)}
+  AND NOT EXISTS (SELECT 1 ${eventHostedBy(userId, unseen(userId))}
     AND n.kind NOT LIKE 'payment\\_%'
     AND NOT EXISTS (SELECT 1 FROM participations p
       WHERE p.event_id = e.id AND p.user_id = ${userId}::uuid
@@ -118,7 +124,7 @@ export async function inboxRows(
   >`
     SELECT n.id, n.kind, n.payload, n.read_at AS "readAt", n.created_at AS "createdAt",
       EXISTS (SELECT 1 FROM events e WHERE e.id = n.event AND e.removed_at IS NOT NULL) AS removed,
-      EXISTS (SELECT 1 ${closedEvent(userId)}) AS closed,
+      EXISTS (SELECT 1 ${eventHostedBy(userId, inBlock(userId))}) AS closed,
       (n.kind = 'payment_host_shortfall' AND EXISTS (
         SELECT 1 FROM users u WHERE u.id = n.person AND ${unseen(userId)})) AS unnamed
     FROM (SELECT * FROM (SELECT k.id, k.kind, k.payload, k.read_at, k.created_at, ${ABOUT} FROM (
