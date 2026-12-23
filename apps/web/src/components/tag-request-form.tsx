@@ -5,7 +5,7 @@ import { Label, Radio, RadioGroup } from 'react-aria-components';
 import { t, tDynamic, type MessageKey } from '@outpost/i18n';
 import { requestTag, type Result } from '@/app/(app)/social-actions';
 import { ActionForm } from './action-form';
-import { paperStyles } from './board';
+import { paperStyles } from './surfaces';
 import { Button } from './button';
 import { FormError, TextField } from './fields';
 

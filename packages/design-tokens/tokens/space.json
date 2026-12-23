@@ -48,11 +48,6 @@
     },
     "pill": {
       "$value": "999px"
-    },
-    "hand": {
-      "$value": "16px 16px 16px 16px",
-      "$description": "The same corners as lg. Four values, because the Expo app reads four. Kept until the clean-up (X1).",
-      "$type": "other"
     }
   },
   "shadow": {
@@ -99,10 +94,6 @@
       },
       "slow": {
         "$value": "360ms"
-      },
-      "tear": {
-        "$value": "520ms",
-        "$description": "Not used any more. Kept until the clean-up (X1)."
       }
     },
     "easing": {
@@ -125,19 +116,6 @@
   },
   "rotate": {
     "$type": "dimension",
-    "$description": "Cards are straight (ADR 0062): card-1 to card-4 are kept until the clean-up (X1).",
-    "card-1": {
-      "$value": "0deg"
-    },
-    "card-2": {
-      "$value": "0deg"
-    },
-    "card-3": {
-      "$value": "0deg"
-    },
-    "card-4": {
-      "$value": "0deg"
-    },
     "note": {
       "$value": "-1.4deg",
       "$description": "The yellow note, and nothing else."

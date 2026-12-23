@@ -49,19 +49,13 @@ const pairs = [
   ['on-signal-surface', 'signal-surface', TEXT, 'icon and small text on the peach block'],
   ['on-note', 'note', TEXT, 'text on the yellow note'],
   ['on-note-muted', 'note', TEXT, 'the name under a note'],
-  // The website is done with these; the phone app still puts them on the note colour. Remove
-  // each with its last use there (M2 to M4).
-  ['text', 'note', TEXT, 'date block on event cards'],
-  ['text-muted', 'note', TEXT, 'secondary text on the old notes'],
-  ['accent-pressed', 'note', TEXT, 'icon and links on the old notes'],
-  ['on-highlight', 'highlight', TEXT, 'initials'],
   ['on-inverse', 'inverse', TEXT, 'map pin labels'],
   ['success', 'success-surface', TEXT, 'confirmed badge'],
   ['success', 'canvas', TEXT, '"You\'re in" on the page'],
   ['success', 'surface', TEXT, '"It\'s happening" on cards'],
   ['danger', 'danger-surface', TEXT, 'error message'],
   ['info', 'surface-muted', TEXT, 'informational pills ("Open to plans")'],
-  ['pin', 'surface', NON_TEXT, 'map pins'],
+  ['brand', 'surface', NON_TEXT, 'the logo and map pins'],
   ['border', 'canvas', 1.1, 'dividers are visible at all'],
 ];
 

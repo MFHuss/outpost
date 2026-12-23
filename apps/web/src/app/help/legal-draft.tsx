@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { t } from '@outpost/i18n';
-import { PageTitle, Paper } from '@/components/board';
+import { PageTitle, Paper } from '@/components/surfaces';
 import { SupportContact } from '@/components/support-contact';
 import { env } from '@/lib/env';
 

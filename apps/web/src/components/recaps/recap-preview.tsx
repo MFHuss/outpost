@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { t } from '@outpost/i18n';
-import { Polaroid, SectionHeading } from '@/components/board';
+import { Polaroid, SectionHeading } from '@/components/surfaces';
 import { LinkButton } from '@/components/link-button';
 import { addBlocked, altText, showable, type Recap, type RecapGallery } from '@/lib/recap-state';
 
@@ -70,7 +70,6 @@ export function RecapPreview({
               >
                 <Polaroid
                   src={r.url!}
-                  pinKey={r.id}
                   aspect="square"
                   lazy
                   alt={altText(t, eventTitle, r)}

@@ -14,7 +14,7 @@ import {
   sendInvites,
   setAttendanceVisibility,
 } from '../../social-actions';
-import { SectionHeading } from '@/components/board';
+import { SectionHeading } from '@/components/surfaces';
 
 type Invitable = {
   person: Schemas['PersonDto'];

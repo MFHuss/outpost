@@ -4,8 +4,6 @@
 /* next/font hashes family names, so point the token families at its variables. */
 @theme inline {
   --font-body: var(--font-atkinson), var(--font-naskh), system-ui, sans-serif;
-  /* The same face (ADR 0062). The name stays until the clean-up, X1. */
-  --font-heading: var(--font-atkinson), var(--font-naskh), system-ui, sans-serif;
   --font-wordmark: var(--font-outfit), system-ui, sans-serif;
 }
 
@@ -70,13 +68,12 @@
   h1,
   h2,
   h3 {
-    font-family: var(--font-heading);
     line-height: 1.2;
     letter-spacing: -0.015em;
     text-wrap: balance;
   }
 
-  /* The heading face runs a little tight, but Arabic letters join: never track them. */
+  /* Headings are set a little tight, but Arabic letters join: never track them. */
   :is(h1, h2, h3):is(:lang(ar), :lang(ur)) {
     letter-spacing: normal;
   }

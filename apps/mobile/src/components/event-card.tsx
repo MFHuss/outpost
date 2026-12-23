@@ -224,7 +224,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.signalSurface,
   },
   noPhotoWords: { marginTop: 'auto', paddingHorizontal: space[1], paddingBottom: space[1] },
-  bigTime: { fontFamily: fonts.heading, fontSize: 40, lineHeight: 48, letterSpacing: -0.6 },
+  bigTime: { fontFamily: fonts.bodyBold, fontSize: 40, lineHeight: 48, letterSpacing: -0.6 },
   from: {
     alignSelf: 'flex-start',
     maxWidth: '100%',

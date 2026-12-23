@@ -33,7 +33,7 @@ export function pinColours() {
   const css = getComputedStyle(document.documentElement);
   const read = (name: string) => css.getPropertyValue(`--color-${name}`).trim() || role[name]!;
   return {
-    pin: read('pin'),
+    pin: read('brand'),
     ring: read('surface'),
     inverse: read('inverse'),
     onInverse: read('on-inverse'),

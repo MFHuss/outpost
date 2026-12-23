@@ -8,7 +8,7 @@ import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { VENDOR_CHECK_METHODS } from '@outpost/validation';
 import { ActionForm, ActionFormError } from '@/components/action-form';
-import { SectionHeading, paperStyles } from '@/components/board';
+import { SectionHeading, paperStyles } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { fieldBox } from '@/components/field-styles';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';

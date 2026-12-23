@@ -16,7 +16,6 @@ import { Button } from '@/components/button';
 import { buttonStyles } from '@/components/button-styles';
 import { fieldBox } from '@/components/field-styles';
 import { FormError } from '@/components/fields';
-import { useTearOff } from '@/components/spots-bar';
 import { useSwapFocus } from '@/components/swap-focus';
 import { joinEvent, leaveEvent, type ActionState } from '../actions';
 
@@ -96,17 +95,13 @@ export function JoinPanel(props: JoinPanelProps) {
     joinEvent.bind(null, { eventId: props.eventId, slug: props.slug, invite: props.invite }),
     {} as ActionState,
   );
-  const { setTearing } = useTearOff();
 
-  // The Count me in moment: while the join is on its way, the next tab tears off the
-  // flyer (spots-bar.tsx), with a short buzz where the browser supports it. If the
-  // join fails the tab comes back.
+  // The Count me in moment: a short buzz as the join sets off, where the browser supports it.
   useEffect(() => {
-    setTearing(pending);
     if (pending && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate(12);
     }
-  }, [pending, setTearing]);
+  }, [pending]);
 
   // The button pressed is replaced by the result, so focus would fall to the page
   // and nothing would be said. When the person's own join or leave changes the

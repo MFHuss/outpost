@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Label, Radio, RadioGroup, Text } from 'react-aria-components';
 import { Camera } from '@phosphor-icons/react';
 import { t, tDynamic } from '@outpost/i18n';
-import { Paper, paperStyles } from '@/components/board';
+import { Paper, paperStyles } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { ReportButton } from '@/components/report-button';
 import { useSwapFocus } from '@/components/swap-focus';

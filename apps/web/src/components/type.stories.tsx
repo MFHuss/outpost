@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { Paper } from './board';
+import { Paper } from './surfaces';
 
 /**
  * One family for everything, Atkinson Hyperlegible Next (ADR 0062), and what Arabic and

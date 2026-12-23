@@ -1,5 +1,5 @@
 import { t } from '@outpost/i18n';
-import { PageTitle } from './board';
+import { PageTitle } from './surfaces';
 import { LinkButton } from './link-button';
 
 /**

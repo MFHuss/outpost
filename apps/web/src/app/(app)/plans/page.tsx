@@ -6,7 +6,7 @@ import { PlanDays } from '@/components/plan-list';
 import { serverApi } from '@/lib/api';
 import { listOrLeave } from '@/lib/found-or-throw';
 import { redirectIfSuspended } from '@/lib/suspended';
-import { EmptyNote, PageTitle } from '@/components/board';
+import { EmptyNote, PageTitle } from '@/components/surfaces';
 
 export const metadata = { title: t('plans.title') };
 

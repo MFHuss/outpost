@@ -5,7 +5,7 @@ import { currentMe, serverApi } from '@/lib/api';
 import { savePerson } from '../../social-actions';
 import { PeopleList, PersonRow } from '../person-row';
 import { PeopleHub } from './people-hub';
-import { PageTitle, Paper, SectionHeading } from '@/components/board';
+import { PageTitle, Paper, SectionHeading } from '@/components/surfaces';
 
 export const metadata = { title: t('people.title') };
 

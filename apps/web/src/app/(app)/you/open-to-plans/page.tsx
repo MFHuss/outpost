@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { currentMe, serverApi } from '@/lib/api';
 import { OpenToPlansForm } from './open-to-plans-form';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 
 export const metadata = { title: t('openToPlans.title') };
 

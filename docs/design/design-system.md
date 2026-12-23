@@ -1,6 +1,6 @@
 # Design system: looking made by people, not generated
 
-*Last updated 2026-12-22. Status: **the look changed on 2026-12-22 and is being rebuilt**. This page describes the look chosen in [ADR 0062](../adr/0062-your-week-and-plain-look.md) (a plain, warm page with one type family, and Trailhead's map). Until the first pull request of [your-week-build-plan.md](your-week-build-plan.md) merges, the code still carries the Corkboard look of [ADR 0028](../adr/0028-corkboard-visual-direction.md), which 0062 supersedes. Library choices are recorded in [ADR 0009](../adr/0009-ui-foundation.md) and do not change. Check each library's licence and current version when adding it.*
+*Last updated 2026-12-23. Status: **built, on the web and in the app**. This page describes the look chosen in [ADR 0062](../adr/0062-your-week-and-plain-look.md) (a plain, warm page with one type family, and Trailhead's map). It replaced the Corkboard look of [ADR 0028](../adr/0028-corkboard-visual-direction.md), and nothing of that is left in the code. How it was built is in [your-week-build-plan.md](your-week-build-plan.md). Library choices are recorded in [ADR 0009](../adr/0009-ui-foundation.md) and do not change. Check each library's licence and current version when adding it.*
 
 There's no designer, so the design system has to do the work. It must stop Outpost from looking like every AI-generated app and match the brand: warm, daylight, community centre, not nightclub ([brand-and-differentiation.md](../product/brand-and-differentiation.md)).
 
@@ -87,7 +87,7 @@ Recorded in [ADR 0062](../adr/0062-your-week-and-plain-look.md) (as of 2026-12-2
 
 ## 3. Brand rules that stop the generic look
 
-*Rules 1 to 3 and 7 to 10 were rewritten on 2026-12-22 for [ADR 0062](../adr/0062-your-week-and-plain-look.md). They describe the target; [your-week-build-plan.md](your-week-build-plan.md) says which pull request brings each into the code.*
+*Rules 1 to 3 and 7 to 10 were rewritten on 2026-12-22 for [ADR 0062](../adr/0062-your-week-and-plain-look.md).*
 
 1. **Content-first layouts.** The plan card is the hero element: photo with who is hosting, when and where, the title, "6 of 8 in", friends' faces. A plan with no photo shows its start time large instead, never a stock picture. Build screens around the card.
 2. **Warm neutrals, never grey.** Sand (`#F4EADA`) behind, paper (`#FFFDF6`) cards, white for the header and inputs, ink and moss-grey text. Never slate.
@@ -98,7 +98,7 @@ Recorded in [ADR 0062](../adr/0062-your-week-and-plain-look.md) (as of 2026-12-2
 7. **One hand-made touch: the note.** A pale yellow note, tilted 1.4 degrees, holds words a person wrote themselves (a host's note, what happens on arrival). At most two on a screen, never for a hint from Outpost, never on a control. Nothing else is tilted, taped or pinned.
 8. **Use roles, never raw colours.** Classes like `bg-signal-surface` and `text-accent-pressed` switch for dark mode; the raw scales aren't Tailwind classes at all. A new pairing gets a line in the contrast test.
 9. **Spots are a sentence.** "6 of 11 in", and while a paid plan is short, "Needs 2 more by Thu, 7:00 p.m." in orange. A plain meter may sit under it; there are no tear-off tabs. The count is guests: the host is never in it.
-10. **Screens are built from a few plain pieces (web).** Use the pieces in `apps/web/src/components/board.tsx` rather than one-off panels: `PageTitle`, `SectionHeading`, `Paper` (a bordered card for anything with controls; tone `note` is a green hint panel, `slip` a quiet banner), `Note` (the yellow note of rule 7), and `chipStyles` for filters and tag links. Home is the next seven days: `WeekStrip` and one section per day. The event page tells the money and the day as one ordered list, "What happens, in order", with Count me in always in reach. Inputs, radios and secondary buttons use `border-strong`, never `border`, so their edge passes 3:1.
+10. **Screens are built from a few plain pieces (web).** Use the pieces in `apps/web/src/components/surfaces.tsx` rather than one-off panels: `PageTitle`, `SectionHeading`, `Paper` (a bordered card for anything with controls; tone `note` is a green hint panel, `slip` a quiet banner), `Note` (the yellow note of rule 7), and `chipStyles` for filters and tag links. Home is the next seven days: `WeekStrip` and one section per day. The event page tells the money and the day as one ordered list, "What happens, in order", with Count me in always in reach. Inputs, radios and secondary buttons use `border-strong`, never `border`, so their edge passes 3:1.
 11. **Never show what the product does not know.** No distance, no "others are coming alone too", no availability of friends, unless the data is there. A line with no value is left out.
 
 ## 4. Copy and voice enforcement

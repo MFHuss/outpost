@@ -3,7 +3,7 @@ import { t } from '@outpost/i18n';
 import { currentMe, serverApi } from '@/lib/api';
 import { AvatarField } from './avatar-field';
 import { ProfileEditForm } from './profile-edit-form';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 
 export const metadata = { title: t('you.editProfile') };
 

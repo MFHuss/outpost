@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { formatInZone, todayIn, weekDays } from '@outpost/validation';
-import { Paper, SectionHeading } from '@/components/board';
+import { Paper, SectionHeading } from '@/components/surfaces';
 import { EventSummaryCard } from '@/components/event-summary-card';
 import { Avatar } from '@/components/person-chip';
 import { shortDateTime } from '@/lib/format';

@@ -1,7 +1,6 @@
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { EventCard, type EventCardProps } from './event-card';
-import { eventDay } from '@/lib/format';
 import { isJoinableNow, isOverStatus } from '@/lib/event-status';
 import { isFinal, myPaymentKey } from '@/lib/payment-words';
 
@@ -102,47 +101,16 @@ const person = (p: Summary['host']) => ({
   avatarUrl: p.avatarUrl ?? undefined,
 });
 
-/** Cards in one or two columns. `showDate` is off inside a day. */
-export function EventList({ events, showDate = true }: { events: Summary[]; showDate?: boolean }) {
+/** Cards in one or two columns, each with its date. */
+export function EventList({ events }: { events: Summary[] }) {
   return (
     // grid-cols-1 and min-w-0 let a card be narrower than its longest line (320px screens).
     <ul className="grid grid-cols-1 gap-x-5 gap-y-9 sm:grid-cols-2">
       {events.map((e) => (
         <li key={e.id} className="flex min-w-0">
-          <EventSummaryCard event={e} showDate={showDate} />
+          <EventSummaryCard event={e} />
         </li>
       ))}
     </ul>
-  );
-}
-
-/**
- * Plans by day: each day is a heading with its cards under it, so the cards leave the date
- * out. Events arrive soonest first, so days come out in order. `dayHeading` is h2 where the
- * list sits straight under the page title, h3 inside a section with its own heading.
- */
-export function EventBoard({
-  events,
-  dayHeading: DayHeading = 'h3',
-}: {
-  events: Summary[];
-  dayHeading?: 'h2' | 'h3';
-}) {
-  const days: { day: string; events: Summary[] }[] = [];
-  for (const e of events) {
-    const day = eventDay(e.startsAtLocal, e.timezone);
-    const last = days.at(-1);
-    if (last?.day === day) last.events.push(e);
-    else days.push({ day, events: [e] });
-  }
-  return (
-    <div className="flex flex-col gap-10">
-      {days.map((d) => (
-        <section key={d.day} className="flex flex-col gap-4">
-          <DayHeading className="text-lg font-bold text-text">{d.day}</DayHeading>
-          <EventList events={d.events} showDate={false} />
-        </section>
-      ))}
-    </div>
   );
 }

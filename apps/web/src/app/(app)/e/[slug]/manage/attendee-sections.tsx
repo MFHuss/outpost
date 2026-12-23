@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
-import { SectionHeading } from '@/components/board';
+import { SectionHeading } from '@/components/surfaces';
 import { PersonChip } from '@/components/person-chip';
 import { shortDateTime } from '@/lib/format';
 import { attendeeGroups, hostPaymentKey } from '@/lib/payment-words';

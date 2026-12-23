@@ -65,7 +65,7 @@ export function EventMap({ events, styleUrl }: { events: MapEvent[]; styleUrl: s
         // Colours come from the design tokens, so the map follows the app and dark mode.
         const colours = pinColours();
 
-        // A cluster is a stack of flyers: an ink disc with the count on it.
+        // A cluster of plans: an ink disc with the count on it.
         map.addLayer({
           id: 'clusters',
           type: 'circle',
@@ -88,7 +88,7 @@ export function EventMap({ events, styleUrl }: { events: MapEvent[]; styleUrl: s
             paint: { 'text-color': colours.onInverse },
           });
         }
-        // Single events are push pins in pin red (ADR 0028).
+        // Single events are pins in the logo's red.
         for (const layer of pushPinLayers('events', ['!', ['has', 'point_count']])) {
           map.addLayer(layer);
         }

@@ -1,5 +1,5 @@
 import { t } from '@outpost/i18n';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 
 const block = 'rounded-md bg-surface-muted forced-colors:border';
 

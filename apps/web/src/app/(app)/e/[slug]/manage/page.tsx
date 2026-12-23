@@ -25,7 +25,7 @@ import {
 } from './controls';
 import { VenueBookingSection } from './venue-booking';
 import { PhotosSwitch } from './photos-switch';
-import { PageTitle, Paper, SectionHeading, paperStyles } from '@/components/board';
+import { PageTitle, Paper, SectionHeading, paperStyles } from '@/components/surfaces';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const REQUEST = 'flex flex-col items-start gap-3 p-4';
