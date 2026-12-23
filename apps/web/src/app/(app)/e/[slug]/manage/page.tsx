@@ -114,10 +114,13 @@ export default async function ManagePage({
       {isDraft && <PublishButton {...ids} />}
 
       {live && (
-        <Paper as="section" className="flex flex-col gap-4 p-5">
-          <SpotsBar {...event.spots} mode="free" waitlist={!!event.price} />
+        <section className="flex flex-col gap-4">
+          <Paper>
+            <SpotsBar {...event.spots} mode="free" waitlist={!!event.price} />
+          </Paper>
+          {/* Not in the card: at twice the text size a button is as wide as a phone's page. */}
           <ShareButtons url={shareUrl} title={event.title} />
-        </Paper>
+        </section>
       )}
 
       {/* People first: who is waiting for an answer, then who is in. The rest follows. */}

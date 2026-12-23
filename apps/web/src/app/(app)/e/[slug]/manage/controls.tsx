@@ -52,7 +52,7 @@ export function RequestActions(ids: { eventId: string; slug: string; participati
     });
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button isDisabled={pending} onPress={() => decide(true)}>
           {t('manage.approve')}
         </Button>
@@ -96,7 +96,7 @@ export function InviteLink({ eventId, slug, url }: { eventId: string; slug: stri
   const [pending, start] = useTransition();
   return (
     <div className="flex flex-col gap-2">
-      <code className="block overflow-x-auto rounded-md bg-surface-muted px-3 py-2 text-sm text-text">
+      <code className="block wrap-anywhere rounded-md bg-surface-muted px-3 py-2 text-sm text-text">
         {url}
       </code>
       <div className="flex flex-wrap gap-2">
@@ -166,10 +166,7 @@ export function ChatLinkForm({
         className="flex flex-col gap-1.5"
       >
         <Label className="text-sm font-semibold text-text">{t('chatLink.hostLabel')}</Label>
-        <Input
-          placeholder="https://chat.whatsapp.com/…"
-          className={fieldBox}
-        />
+        <Input placeholder="https://chat.whatsapp.com/…" className={fieldBox} />
         <Text slot="description" className="flex flex-col gap-1 text-sm text-text-muted">
           {setter && (
             <span className="font-semibold text-text">{t('chatLink.setBy', { name: setter })}</span>
@@ -184,7 +181,7 @@ export function ChatLinkForm({
         </FieldError>
       </TextField>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" name="intent" value="save" isDisabled={pending}>
+        <Button type="submit" name="intent" value="save" tone="secondary" isDisabled={pending}>
           {t('chatLink.save')}
         </Button>
         {current && (
@@ -343,7 +340,7 @@ export function SeriesEdit({
           </p>
         </div>
       ))}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="series-time" className={label}>
             {t('manage.seriesTimeLabel')}
@@ -385,7 +382,7 @@ export function SeriesEdit({
           </p>
         )}
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <NumberField
           value={minSpots}
           onChange={(n) => setMinSpots(Number.isNaN(n) ? 1 : n)}
@@ -546,10 +543,7 @@ export function CancelEvent({
       {!isDraft && (
         <TextField name="reason" maxLength={500} className="flex flex-col gap-1.5">
           <Label className="text-sm font-semibold text-text">{t('manage.cancelReasonLabel')}</Label>
-          <TextArea
-            rows={3}
-            className={`${fieldBox} py-3`}
-          />
+          <TextArea rows={3} className={`${fieldBox} py-3`} />
         </TextField>
       )}
       <ActionFormError state={state} />

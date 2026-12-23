@@ -61,7 +61,7 @@ export function AskVenue({ eventId, slug }: { eventId: string; slug: string }) {
 
   if (!open) {
     return (
-      <Button ref={trigger} className="self-start" onPress={() => setOpen(true)}>
+      <Button ref={trigger} tone="secondary" className="self-start" onPress={() => setOpen(true)}>
         {t('venueBooking.ask')}
       </Button>
     );
@@ -97,10 +97,7 @@ export function AskVenue({ eventId, slug }: { eventId: string; slug: string }) {
         className="flex flex-col gap-1.5"
       >
         <Label className="text-sm font-semibold text-text">{t('venueBooking.noteLabel')}</Label>
-        <TextArea
-          rows={2}
-          className={`${fieldBox} py-3`}
-        />
+        <TextArea rows={2} className={`${fieldBox} py-3`} />
         <FieldError className="text-sm font-medium text-danger">
           {noteError ? tDynamic(noteError) : null}
         </FieldError>

@@ -50,7 +50,7 @@ export function AttendeeSections({
             {g.people.length === 0 ? (
               g.empty && <p className="text-text-muted">{t(g.empty)}</p>
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="flex flex-col divide-y divide-border">
                 {g.people.map((a) => {
                   const state = g.rowStates
                     ? hostPaymentKey(a.paymentState, final, a.paymentChecking)
@@ -58,7 +58,7 @@ export function AttendeeSections({
                   return (
                     <li
                       key={a.participationId}
-                      className="flex flex-wrap items-center justify-between gap-2"
+                      className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-2 first:pt-0"
                     >
                       <Link href={`/u/${a.person.username}`} className={personLink}>
                         <PersonChip
@@ -69,7 +69,7 @@ export function AttendeeSections({
                           detail={`@${a.person.username}`}
                         />
                       </Link>
-                      <span className="flex flex-col items-end text-sm text-text-muted">
+                      <span className="ms-auto flex flex-col items-end text-end text-sm text-text-muted">
                         {state && <span className="font-semibold text-text">{t(state)}</span>}
                         <span>
                           {t('manage.joined', { when: shortDateTime(a.joinedAt, event.timezone) })}
