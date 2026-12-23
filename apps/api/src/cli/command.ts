@@ -20,8 +20,7 @@ export function databaseConfig() {
   return poolConfigFor(databaseEnv());
 }
 
-/** A database client for a script. The caller disconnects it. */
-export function openDatabase(): PrismaClient {
+function openDatabase(): PrismaClient {
   return new PrismaClient({ adapter: new PrismaPg(databaseConfig()) });
 }
 

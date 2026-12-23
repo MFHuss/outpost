@@ -187,6 +187,8 @@ jobs:
       - run: pnpm turbo run build --filter=@outpost/api... --filter=@outpost/web...
       - run: pnpm --filter @outpost/api db:deploy
       - run: pnpm --filter @outpost/api db:seed --dev
+        env:
+          APP_ENV: local
       - name: Wait for the browser install
         run: |
           while [ ! -f /tmp/pw-install.exit ]; do sleep 2; done

@@ -38,6 +38,8 @@ jobs:
       - run: pnpm turbo run build --filter=@outpost/api... --filter=@outpost/web...
       - run: pnpm --filter @outpost/api db:deploy
       - run: pnpm --filter @outpost/api db:seed --dev
+        env:
+          APP_ENV: local
       - name: Start the API
         working-directory: apps/api
         env:

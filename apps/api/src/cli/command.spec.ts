@@ -36,6 +36,7 @@ vi.mock('../generated/prisma/client.js', async (original) => {
       user = { findUnique };
       profile = { findUnique };
       refund = { findUnique };
+      city = { upsert: () => Promise.reject(state.failWith ?? new Error('refused')) };
       $transaction = (run: (tx: unknown) => unknown) => run(this);
       $queryRaw = async () => [];
       $disconnect = async () => {
@@ -66,12 +67,14 @@ const LOAD: Record<string, () => Promise<unknown>> = {
   'trust-host': () => import('./trust-host.js'),
   'settle-refund': () => import('./settle-refund.js'),
   'restore-check': () => import('./restore-check.js'),
+  seed: () => import('../seed.js'),
 };
 const COMMANDS: [string, string[], number][] = [
   ['grant-role', ['someone@example.com', 'admin'], 1],
   ['trust-host', ['someone@example.com'], 1],
   ['settle-refund', [REFUND, '--check-only'], 1],
   ['restore-check', [], 2],
+  ['seed', [], 1],
 ];
 const PARTS = { DB_HOST: 'db.internal', DB_PORT: '5432', DB_NAME: 'outpost', DB_USER: 'app' };
 const IAM = { ...PARTS, DB_AUTH: 'iam', DB_REGION: 'ca-west-1' };
@@ -96,22 +99,22 @@ async function run(name: string, args: string[], env: Record<string, string>) {
   await LOAD[name]!();
 }
 
+const argv = process.argv;
+beforeEach(() => {
+  Object.assign(state, { configs: [], signers: [], closed: 0, failWith: undefined });
+  printed = [];
+  for (const method of ['error', 'warn'] as const)
+    vi.spyOn(console, method).mockImplementation((...args) => void printed.push(args.join(' ')));
+});
+afterEach(() => {
+  process.argv = argv;
+  process.exitCode = undefined;
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
 // Each run loads its command afresh, and the first load is slow on a cold cache.
 describe('operator commands', { timeout: 30_000 }, () => {
-  const argv = process.argv;
-  beforeEach(() => {
-    Object.assign(state, { configs: [], signers: [], closed: 0, failWith: undefined });
-    printed = [];
-    for (const method of ['error', 'warn'] as const)
-      vi.spyOn(console, method).mockImplementation((...args) => void printed.push(args.join(' ')));
-  });
-  afterEach(() => {
-    process.argv = argv;
-    process.exitCode = undefined;
-    vi.unstubAllEnvs();
-    vi.restoreAllMocks();
-  });
-
   it.each(COMMANDS)('%s signs in with an IAM token when DB_AUTH=iam', async (name, args, code) => {
     await run(name, args, IAM);
     expect(state.configs).toHaveLength(1);
@@ -158,6 +161,22 @@ describe('operator commands', { timeout: 30_000 }, () => {
     expect(printed.join('\n')).toContain('Set DATABASE_URL, or DB_HOST');
     expect(state.configs).toHaveLength(0);
     expect(process.exitCode).toBe(code);
+  });
+});
+
+describe('seed --dev', { timeout: 30_000 }, () => {
+  const DATABASE_URL = 'postgresql://u:p@localhost:5432/db';
+
+  it.each(['staging', 'prod', ''])('is refused before connecting when APP_ENV=%j', async (env) => {
+    await run('seed', ['--dev'], { DATABASE_URL, APP_ENV: env });
+    expect(printed.join('\n')).toContain('only allowed when APP_ENV is local or dev');
+    expect(state.configs).toHaveLength(0);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it.each(['local', 'dev'])('goes ahead when APP_ENV=%s', async (env) => {
+    await run('seed', ['--dev'], { DATABASE_URL, APP_ENV: env });
+    expect(state.configs).toHaveLength(1);
   });
 });
 
