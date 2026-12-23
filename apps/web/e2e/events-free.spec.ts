@@ -60,16 +60,12 @@ test.describe('free events', () => {
 
     await page.getByRole('button', { name: t('event.commit') }).click();
     await expect(page.getByText(t('event.youreIn'))).toBeVisible();
-    await expect(
-      page.getByRole('meter', { name: t('event.spots', { count: 1, max: 8 }) }),
-    ).toBeVisible();
+    await expect(page.getByText(t('event.spots', { count: 1, max: 8 })).first()).toBeVisible();
 
     await page.getByRole('button', { name: t('event.leave') }).click();
     await page.getByRole('button', { name: t('event.leaveYes') }).click();
     await expect(page.getByRole('button', { name: t('event.commit') })).toBeVisible();
-    await expect(
-      page.getByRole('meter', { name: t('event.spots', { count: 0, max: 8 }) }),
-    ).toBeVisible();
+    await expect(page.getByText(t('event.spots', { count: 0, max: 8 })).first()).toBeVisible();
   });
 
   test('a full free event says so and offers no spot', async ({ page, me }) => {
@@ -83,9 +79,7 @@ test.describe('free events', () => {
     await A.join(await A.person('Eli'), ev.id);
 
     await page.goto(`/e/${ev.slug}`);
-    await expect(
-      page.getByRole('meter', { name: t('event.spots', { count: 1, max: 1 }) }),
-    ).toBeVisible();
+    await expect(page.getByText(t('event.spots', { count: 1, max: 1 })).first()).toBeVisible();
     await expect(page.getByRole('button', { name: t('event.commit') })).toHaveCount(0);
     // Free events have no waitlist (B122): the disabled button says Full, not "join the waitlist".
     await expect(page.getByRole('button', { name: t('event.fullFree') })).toBeDisabled();

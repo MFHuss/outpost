@@ -142,6 +142,10 @@ export interface EventOpts {
   goNoGoHoursBefore?: number;
   privatePlace?: { address: string; areaName: string; lat: number; lng: number };
   communityId?: string;
+  /** The host's three texts (ADR 0062). Day plan: one step per line. */
+  hostNote?: string;
+  arrivalNote?: string;
+  dayPlan?: string;
   /** Free events only: paid events can't repeat yet. */
   repeat?: 'none' | 'weekly' | 'biweekly';
 }
@@ -164,6 +168,9 @@ export async function event(host: Person, o: EventOpts = {}): Promise<CreatedEve
     locationReveal: o.locationReveal ?? 'public',
     tagIds: await tagIds([o.tag ?? 'pickleball']),
     repeat: o.repeat ?? 'none',
+    hostNote: o.hostNote,
+    arrivalNote: o.arrivalNote,
+    dayPlan: o.dayPlan,
   };
   if (o.privatePlace) body.privatePlace = o.privatePlace;
   else body.venueId = await venueId(host);
