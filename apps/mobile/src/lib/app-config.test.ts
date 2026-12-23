@@ -1,9 +1,16 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import appConfig, { ANDROID_BLOCKED_PERMISSIONS, ANDROID_PERMISSIONS } from '../../app.config';
 
 // Mobile review MOB-10 (docs/security/mobile-review-2026-12.md): the Android permission
 // allow-list and what is blocked from the template and library manifests.
 const config = appConfig({ config: {} } as Parameters<typeof appConfig>[0]);
+
+it('gives the splash screen an image that exists, or the Android build fails', () => {
+  const splash = config.plugins?.find((p) => Array.isArray(p) && p[0] === 'expo-splash-screen');
+  const { image } = splash?.[1] as { image: string };
+  expect(existsSync(new URL(`../../${image}`, import.meta.url))).toBe(true);
+});
 
 describe('Android permissions', () => {
   it('asks for the allow-list and nothing it also blocks', () => {

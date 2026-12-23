@@ -105,7 +105,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // and adds no entitlement. Expo lists the module as included in Expo Go; this app is only
     // expected to take cards in a development build (UNVERIFIED either way).
     ['@stripe/stripe-react-native', { merchantIdentifier: '', enableGooglePay: false }],
-    ['expo-splash-screen', { backgroundColor: CANVAS, imageWidth: 120 }],
+    // Android's splash theme always points at an image, so without one the build fails
+    // ("drawable/splashscreen_logo not found"). A transparent pixel until there is a logo.
+    [
+      'expo-splash-screen',
+      { backgroundColor: CANVAS, image: './assets/splash-blank.png', imageWidth: 120 },
+    ],
     ['expo-notifications', { color: BRAND }],
     [
       'expo-location',
