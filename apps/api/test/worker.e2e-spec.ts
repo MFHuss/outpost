@@ -28,7 +28,7 @@ const { IMAGE_MODERATOR } = await import('../src/media/moderation.js');
 const { PUSH_SENDER } = await import('../src/notifications/push.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
 const { JobRunner, JobPoller } = await import('../src/worker/jobs-runtime.js');
-const { Notifier, communityEventPartId } = await import('../src/worker/notifier.js');
+const { Notifier, fanOutPartId } = await import('../src/worker/notifier.js');
 const { NewerWorkerNeeded } = await import('../src/worker/newer-worker.js');
 const { withMessage } = await import('../src/worker/message-context.js');
 const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
@@ -1169,7 +1169,7 @@ describe('Worker correctness (e2e)', () => {
     /** Handles every part queued, each delivered twice; returns how many there were. */
     const runParts = async () => {
       const handled = new Set<string>();
-      let expectedId = communityEventPartId(first.id, first.id);
+      let expectedId = fanOutPartId(first.id, first.id);
       for (let i = 0; i < 10; i++) {
         const next = (await parts()).find((p) => !handled.has(p.id));
         if (!next) break;
@@ -1177,7 +1177,7 @@ describe('Worker correctness (e2e)', () => {
         const payload = next.payload as OutboxMessages['notifications.community_event_part'];
         // Keyed on where the part before it starts.
         expect(next.id).toBe(expectedId);
-        expectedId = communityEventPartId(first.id, payload.after);
+        expectedId = fanOutPartId(first.id, payload.after);
         const e = envelope('notifications.community_event_part', payload, next.id);
         await dispatcher.dispatch(e);
         // The same part delivered twice is handled once.

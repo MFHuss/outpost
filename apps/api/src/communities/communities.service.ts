@@ -26,7 +26,7 @@ async function lockCommunity(tx: Tx, id: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM communities WHERE id = ${id}::uuid FOR UPDATE`;
 }
 import { SocialGraph } from '../social/graph.js';
-import { personSelect, toPerson } from '../social/person.js';
+import { activeAccount, personSelect, toPerson } from '../social/person.js';
 import { TaxonomyService, toTagDto } from '../taxonomy/taxonomy.js';
 import type {
   CommunityDetailDto,
@@ -143,6 +143,7 @@ export class CommunitiesService {
             userId: { in: [...friends] },
             status: 'active',
             privateFollow: false,
+            user: activeAccount,
             community: { memberListVisibility: { not: 'hidden' } },
           },
           include: { user: { select: personSelect } },
@@ -271,7 +272,12 @@ export class CommunitiesService {
     const [summary] = await this.summaries([c], user);
     const [hostRows, upcoming, announcements, pendingRows, regulars] = await Promise.all([
       this.prisma.communityMember.findMany({
-        where: { communityId: c.id, status: 'active', role: { in: ['owner', 'host'] } },
+        where: {
+          communityId: c.id,
+          status: 'active',
+          user: activeAccount,
+          role: { in: ['owner', 'host'] },
+        },
         include: { user: { select: personSelect } },
       }),
       this.prisma.event.findMany({
@@ -293,7 +299,7 @@ export class CommunitiesService {
       }),
       host
         ? this.prisma.communityMember.findMany({
-            where: { communityId: c.id, status: 'pending', user: { status: 'active' } },
+            where: { communityId: c.id, status: 'pending', user: activeAccount },
             select: { userId: true },
           })
         : [],
@@ -375,7 +381,7 @@ export class CommunitiesService {
     const [pending, declinedRows] = host
       ? await Promise.all([
           this.prisma.communityMember.findMany({
-            where: { communityId: c.id, status: 'pending', user: { status: 'active' } },
+            where: { communityId: c.id, status: 'pending', user: activeAccount },
             include: { user: { select: personSelect } },
             orderBy: { joinedAt: 'asc' },
           }),
@@ -385,7 +391,7 @@ export class CommunitiesService {
               status: 'declined',
               // A little more than the window; declineHolds below is exact.
               joinedAt: { gt: new Date(Date.now() - (ASK_AGAIN_AFTER_DAYS + 2) * 86_400_000) },
-              user: { status: 'active' },
+              user: activeAccount,
             },
             include: { user: { select: personSelect } },
             orderBy: { joinedAt: 'desc' },
