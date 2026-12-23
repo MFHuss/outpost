@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import type { VenueHostNotice } from '../outbox/messages.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import { inboxBlocks, inboxPayload, inboxView, shownDifferently } from './inbox-view.js';
+import { inboxRows, markInboxRead, unreadInInbox } from './inbox-view.js';
 
 /** Inbox kinds (screen 8.2). The web app renders each from its payload. */
 export type NotificationKind =
@@ -103,37 +103,16 @@ export class NotificationsService {
   }
 
   async list(userId: string, before?: string) {
-    const { people, hidden } = await inboxBlocks(this.prisma, userId);
-    const rows = await this.prisma.notification.findMany({
-      where: {
-        userId,
-        ...(hidden.length && { id: { notIn: hidden } }),
-        ...(before && { createdAt: { lt: new Date(before) } }),
-      },
-      orderBy: { createdAt: 'desc' },
+    const rows = await inboxRows(this.prisma, userId, {
       take: PAGE + 1,
+      before: before ? new Date(before) : undefined,
     });
     const items = rows.slice(0, PAGE);
-    const payloads = items.map((n) => n.payload as unknown as StoredPayload);
-    const present = (xs: (string | undefined)[]) => [
-      ...new Set(xs.filter((s): s is string => !!s)),
-    ];
-    const events = await this.prisma.event.findMany({
-      where: {
-        OR: [
-          { slug: { in: present(payloads.map((p) => p.eventSlug)) } },
-          { id: { in: present(payloads.map((p) => p.eventId)) } },
-        ],
-        AND: shownDifferently(userId, people),
-      },
-      select: { slug: true, id: true, removedAt: true },
-    });
-    const view = inboxView(events, people);
     return {
-      items: items.map((n, i) => ({
+      items: items.map((n) => ({
         id: n.id,
-        kind: n.kind as NotificationKind,
-        payload: inboxPayload(payloads[i]!, view),
+        kind: n.kind,
+        payload: n.payload,
         read: n.readAt !== null,
         createdAt: n.createdAt.toISOString(),
       })),
@@ -141,20 +120,12 @@ export class NotificationsService {
     };
   }
 
-  async unreadCount(userId: string) {
-    return this.prisma.notification.count({ where: await this.unread(userId) });
+  /** Only rows the inbox shows: one it leaves out is neither counted nor marked read. */
+  unreadCount(userId: string) {
+    return unreadInInbox(this.prisma, userId);
   }
 
-  /** The unread rows the inbox shows: a hidden one is neither counted nor marked read. */
-  private async unread(userId: string) {
-    const { hidden } = await inboxBlocks(this.prisma, userId);
-    return { userId, readAt: null, ...(hidden.length && { id: { notIn: hidden } }) };
-  }
-
-  async markRead(userId: string, ids?: string[]) {
-    await this.prisma.notification.updateMany({
-      where: { AND: [await this.unread(userId), ids ? { id: { in: ids } } : {}] },
-      data: { readAt: new Date() },
-    });
+  markRead(userId: string, ids?: string[]) {
+    return markInboxRead(this.prisma, userId, ids);
   }
 }

@@ -3,13 +3,7 @@ import type { Env } from '../config/env.js';
 import { MediaUrls } from '../media/media.js';
 import { TAKEDOWN_COVER_PRIORITY } from '../moderation/report-filing.js';
 import { shownCancelReason } from '../events/cancel-reason.js';
-import {
-  inboxBlocks,
-  inboxPayload,
-  inboxView,
-  shownDifferently,
-} from '../notifications/inbox-view.js';
-import type { StoredPayload } from '../notifications/notifications.service.js';
+import { inboxRows } from '../notifications/inbox-view.js';
 import type { Tx } from '../prisma/prisma.service.js';
 import { hostEndedReason } from '../vendors/booking-rules.js';
 import { companiesFor } from './companies.js';
@@ -656,39 +650,8 @@ export async function readExport(
   const metAtById = new Map(metAt.map((e) => [e.id, e]));
 
   // Notifications, devices, reports, moderation, tags -------------------------
-  // The rows the inbox shows, as it shows them: nothing about someone in a block.
-  const inbox = await inboxBlocks(tx, userId);
-  const notifications = capped(
-    'notifications',
-    await tx.notification.findMany({
-      where: { userId, ...(inbox.hidden.length && { id: { notIn: inbox.hidden } }) },
-      select: { kind: true, payload: true, readAt: true, createdAt: true },
-      orderBy: { createdAt: 'desc' },
-      take: TAKE,
-    }),
-  );
-  const payloads = notifications.map((n) => n.payload as unknown as StoredPayload);
-  const different = shownDifferently(userId, inbox.people);
-  const rowEvent = { slug: true, id: true, removedAt: true } as const;
-  const rowEvents = [
-    ...(await inChunks(
-      payloads.map((p) => p.eventSlug).filter((x): x is string => !!x),
-      (slugs) =>
-        tx.event.findMany({
-          where: { slug: { in: slugs }, ...different },
-          select: rowEvent,
-        }),
-    )),
-    ...(await inChunks(
-      payloads.map((p) => p.eventId).filter((x): x is string => !!x),
-      (ids) =>
-        tx.event.findMany({
-          where: { id: { in: ids }, ...different },
-          select: rowEvent,
-        }),
-    )),
-  ];
-  const view = inboxView(rowEvents, inbox.people);
+  // The rows the inbox shows, as it shows them.
+  const notifications = capped('notifications', await inboxRows(tx, userId, { take: TAKE }));
   const devices = capped(
     'devices',
     await tx.pushToken.findMany({
@@ -1183,9 +1146,9 @@ export async function readExport(
       })),
       muted: muted.map((m) => ({ person: people.name(m.mutedUserId), mutedAt: iso(m.createdAt) })),
     },
-    notifications: notifications.map((n, i) => ({
+    notifications: notifications.map((n) => ({
       kind: n.kind,
-      payload: inboxPayload(payloads[i]!, view),
+      payload: n.payload,
       readAt: iso(n.readAt),
       createdAt: iso(n.createdAt),
     })),

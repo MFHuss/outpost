@@ -108,8 +108,8 @@ export default function Inbox() {
 }
 
 /**
- * The person behind a request can be blocked from the inbox item, without
- * opening their profile (D002). While a block stands the item isn't shown.
+ * A request can come from someone whose profile the host can't open (they
+ * blocked the host): blocking them back works from the inbox item (D002).
  */
 function BlockRequester({ n }: { n: Notification }) {
   const block = useSocialAction((username: string) => setBlocked({ username, blocked: true }));

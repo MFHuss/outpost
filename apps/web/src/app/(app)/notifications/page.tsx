@@ -196,8 +196,8 @@ export default async function NotificationsPage({
                 </span>
               </>
             );
-            // The person behind a request can be blocked from here, without opening
-            // their profile (D002). While a block stands the row isn't shown.
+            // A request can come from someone whose profile the host can't open
+            // (they blocked the host): blocking them back works from here (D002).
             const requester =
               (n.kind === 'join_request' || n.kind === 'community_request') &&
               !n.payload.eventRemoved

@@ -428,8 +428,12 @@ describe('M4 social and safety (e2e)', () => {
     await prisma.participation.create({
       data: { eventId: plan.id, userId: b.id, status: 'going', paymentState: 'held' },
     });
+    // A second apart, so the order is the one written here.
+    let at = Date.now();
     const row = (userId: string, kind: string, payload: Record<string, string | number>) =>
-      prisma.notification.create({ data: { userId, kind, payload } });
+      prisma.notification.create({
+        data: { userId, kind, payload, createdAt: new Date((at += 1000)) },
+      });
     const about = (e: { id: string; slug: string }) => ({
       eventId: e.id,
       eventSlug: e.slug,
@@ -487,6 +491,105 @@ describe('M4 social and safety (e2e)', () => {
     await request(server()).delete(`/v1/people/${b.username}/block`).set(a.auth).expect(200);
     expect((await inbox(a.auth)).map((n) => n.kind)).toEqual(before.a.map((n) => n.kind));
     expect(await unread(a.auth)).toBe(before.a.length - 1);
+  });
+
+  it('the inbox reads the same whether the other person blocked you or was suspended (D002)', async () => {
+    const me = await person('Mia Inbox');
+    const other = await person('Olu Inbox');
+    const [plan, asked, gone] = [
+      await event(other.auth),
+      await event(other.auth),
+      await event(other.auth),
+    ];
+    const mine = await event(me.auth);
+    await befriend(me, other);
+    await relay();
+    for (const [e, status, paymentState] of [
+      [plan, 'going', 'held'],
+      [asked, 'requested', null],
+    ] as const) {
+      await prisma.participation.create({
+        data: { eventId: e.id, userId: me.id, status, paymentState },
+      });
+    }
+    const about = (e: { id: string; slug: string }) => ({
+      eventId: e.id,
+      eventSlug: e.slug,
+      eventTitle: 'Board games night',
+    });
+    const names = { personId: other.id, personUsername: other.username, personName: 'Olu Inbox' };
+    // A second apart, so the order is the one written here.
+    let at = Date.now();
+    for (const [kind, payload] of [
+      ['join_request', { ...about(mine), ...names }],
+      ['community_request', { ...names, communitySlug: 'bow', communityName: 'Bow Walkers' }],
+      ['payment_host_shortfall', { ...about(mine), ...names }],
+      ['invited', { ...about(gone), ...names }],
+      ['community_event', about(gone)],
+      ['payment_refunded', about(gone)],
+      ['reminder', { ...about(plan), when: '24h' }],
+      ['event_cancelled', about(asked)],
+    ] as const) {
+      at += 1000;
+      await prisma.notification.create({
+        data: { userId: me.id, kind, payload, createdAt: new Date(at) },
+      });
+    }
+    const answers = async () => {
+      const get = async (path: string) =>
+        (await request(server()).get(path).set(me.auth).expect(200)).body;
+      return {
+        page: await get('/v1/notifications'),
+        unread: await get('/v1/notifications/unread-count'),
+      };
+    };
+    const open = await answers();
+    expect(open.page.items).toHaveLength(9);
+
+    // The same rows, first across their block, then with their account suspended.
+    const block = { blockerId: other.id, blockedId: me.id };
+    await prisma.block.create({ data: block });
+    const blocked = await answers();
+    await prisma.block.deleteMany({ where: block });
+    await prisma.user.update({ where: { id: other.id }, data: { status: 'suspended' } });
+    const suspended = await answers();
+    expect(suspended).toEqual(blocked);
+
+    // Requests keep the name, so the host can block back; the rest is money and own plans.
+    const items = blocked.page.items as { kind: string; payload: Record<string, string> }[];
+    expect(items.map((n) => n.kind)).toEqual([
+      'event_cancelled',
+      'reminder',
+      'payment_refunded',
+      'payment_host_shortfall',
+      'community_request',
+      'join_request',
+    ]);
+    expect(blocked.unread).toEqual({ count: 6 });
+    expect(items.map((n) => n.payload.personName ?? null)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      'Olu Inbox',
+      'Olu Inbox',
+    ]);
+    expect(items.map((n) => n.payload.eventSlug ?? null)).toEqual([
+      null,
+      null,
+      null,
+      mine.slug,
+      null,
+      mine.slug,
+    ]);
+
+    // Once the viewer blocks them too, the requests go, in both cases alike.
+    await request(server()).post(`/v1/people/${other.username}/block`).set(me.auth).expect(200);
+    const mineToo = await answers();
+    expect(JSON.stringify(mineToo)).not.toContain('Olu Inbox');
+    await prisma.user.update({ where: { id: other.id }, data: { status: 'active' } });
+    await prisma.block.create({ data: block });
+    expect(await answers()).toEqual(mineToo);
   });
 
   it('blocking back works, and says nothing that tells a block, a suspension or an unknown name apart (D002)', async () => {

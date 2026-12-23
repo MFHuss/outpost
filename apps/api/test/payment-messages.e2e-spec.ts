@@ -13,6 +13,7 @@ process.env.FIELD_ENCRYPTION = 'local';
 process.env.LOCAL_FIELD_KEY = randomBytes(32).toString('base64');
 
 const { DAY, PaymentsHarness } = await import('./support/payments-harness.js');
+const { PrivatePlaces } = await import('../src/events/private-place.js');
 const { PaymentNotices, money } = await import('../src/payments/notices.js');
 const { Refunds, LATE_REFUND_LOOKS } = await import('../src/payments/refunds.js');
 const { Ledger } = await import('../src/payments/ledger.js');
@@ -1111,6 +1112,34 @@ describe('Payment messages (e2e)', () => {
           `LOCATION:${place}`,
         );
       }
+    });
+
+    it('an address that cannot be read: the receipt still goes out, without it, and it is logged', async () => {
+      const { event, charged } = await confirmed('Zoe');
+      await h.prisma.event.update({ where: { id: event.id }, data: { venueId: null } });
+      const row = await part(event.id, charged[0]!.id);
+      const places = h.worker.get(PrivatePlaces, { strict: false });
+      places.address = () => Promise.reject(new Error(`cannot decrypt ${PLACE.address}`));
+      const logged: unknown[] = [];
+      const error = PinoLogger.prototype.error;
+      PinoLogger.prototype.error = function (...args: unknown[]) {
+        logged.push(args);
+      } as typeof error;
+      const before = (await mailTo(charged[0]!)).length;
+      try {
+        await h.worker.get(PaymentNotices).send(row.id, 'happening');
+      } finally {
+        PinoLogger.prototype.error = error;
+        delete (places as Partial<typeof places>).address;
+      }
+      const mails = (await mailTo(charged[0]!)).slice(before);
+      expect(mails).toHaveLength(1);
+      expect(mails[0]!.text).toContain('$16.50');
+      expect(mails[0]!.attachments).toHaveLength(1);
+      expect(mails[0]!.attachments![0]!.content).not.toContain('LOCATION');
+      expect(JSON.stringify(logged)).toContain('payment_notice_address_unreadable');
+      expect(JSON.stringify(logged)).toContain(event.id);
+      expect(JSON.stringify([logged, mails])).not.toContain(PLACE.address);
     });
 
     it('neither across a block, nor once the event was cancelled or the spot was given up', async () => {

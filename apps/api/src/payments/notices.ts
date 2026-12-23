@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { t, type MessageKey } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
+import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
 import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
 import { eventEmail, plainEmail } from '../notifications/email-templates.js';
@@ -249,6 +250,7 @@ export class PaymentNotices {
     @Inject(PUSH_SENDER) private readonly push: PushSender,
     @Inject(ENV) private readonly env: Env,
     private readonly privatePlaces: PrivatePlaces,
+    private readonly logger: PinoLogger,
   ) {}
 
   async send(
@@ -401,8 +403,7 @@ export class PaymentNotices {
         notice === 'happening' && opens && part.status === 'going' && isUpcoming(event);
       const viewer = viewerFor(event, userId, own);
       const mayHavePlace = event.venue ? canSeeLocation(event, viewer) : canSeeAddress(viewer);
-      const place =
-        confirms && mayHavePlace ? await placeLine(this.privatePlaces, event) : undefined;
+      const place = confirms && mayHavePlace ? await this.placeFor(event) : undefined;
       await this.email.send(
         opens
           ? eventEmail({
@@ -431,6 +432,23 @@ export class PaymentNotices {
             }),
       );
     });
+  }
+
+  /**
+   * The place, or nothing when it can't be read (a private address that doesn't
+   * decrypt): this email is the receipt for a charge, and must go out either way.
+   * Only the kind of error is logged, never its text, which could hold the address.
+   */
+  private async placeFor(event: Parameters<typeof placeLine>[1]) {
+    try {
+      return await placeLine(this.privatePlaces, event);
+    } catch (err) {
+      this.logger.error(
+        { eventId: event.id, error: (err as Error)?.name },
+        'payment_notice_address_unreadable',
+      );
+      return undefined;
+    }
   }
 
   /**

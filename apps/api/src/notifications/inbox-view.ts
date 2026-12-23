@@ -1,105 +1,153 @@
 import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService, Tx } from '../prisma/prisma.service.js';
-import type { NotificationPayload, StoredPayload } from './notifications.service.js';
+import type {
+  NotificationKind,
+  NotificationPayload,
+  StoredPayload,
+} from './notifications.service.js';
 
 type Client = Tx | PrismaService;
 
-/** What a person's inbox leaves out while blocks stand, in either direction. */
-export interface InboxBlocks {
-  people: Set<string>;
-  /** Ids of the person's rows that are not shown, nor counted as unread. */
-  hidden: string[];
-}
-
-/**
- * The inbox side of a block (OQ-3: it hides two people from each other
- * everywhere). Not shown while it stands: a row that names the other person, and
- * a row about a plan they host. What stays:
+/*
+ * One rule for a person the viewer can't see: they are in a block with the
+ * viewer, either way, or their account isn't active. Their profile is the same
+ * 404 in each case (PeopleService.target), so the inbox, its unread count and the
+ * data export answer the same too, and never tell a block from a suspension
+ * (D002 review).
+ *
+ * Not shown: a row that names such a person, and a row about a plan they host.
+ * What stays:
  * - rows about money. The host's "a card couldn't be charged" loses the name;
- * - rows about a plan the person is still in: a paid spot and co-hosting outlive
- *   a block, and a plan they went to stays under Past.
- * Nothing is deleted, so lifting the block shows the rows again, and "told once
- * per pair" (Notifier.alreadyTold) still holds.
+ * - rows about a plan the viewer is still in, without the link (a paid spot and a
+ *   plan they went to outlive a block; for a co-host the page still opens);
+ * - requests to join, with the name, unless the viewer did the blocking: the
+ *   host can block the person back from there (D002).
+ * Nothing is deleted, so the rows are back once the block is lifted, and "told
+ * once per pair" (Notifier.alreadyTold) still holds.
+ *
+ * Each condition is asked by index, for a page only until it is full, and for the
+ * unread count once per person and event, not once per row (`unreadInInbox`).
  */
-export async function inboxBlocks(client: Client, userId: string): Promise<InboxBlocks> {
-  const blocks = await client.block.findMany({
-    where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
-    select: { blockerId: true, blockedId: true },
-  });
-  if (!blocks.length) return { people: new Set(), hidden: [] };
-  const ids = blocks.map((b) => (b.blockerId === userId ? b.blockedId : b.blockerId));
-  const rows = await client.$queryRaw<{ id: string }[]>`
-    SELECT n.id FROM notifications n
-    WHERE n.user_id = ${userId}::uuid
-      AND ((n.kind <> 'payment_host_shortfall'
-          AND n.payload->>'personId' IN (${Prisma.join(ids)}))
-        OR (n.kind NOT LIKE 'payment\\_%' AND EXISTS (
-          SELECT 1 FROM events e
-          WHERE e.host_user_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
-            AND (e.id::text = n.payload->>'eventId' OR e.slug = n.payload->>'eventSlug')
-            AND NOT EXISTS (
-              SELECT 1 FROM event_cohosts c WHERE c.event_id = e.id AND c.user_id = n.user_id)
-            AND NOT EXISTS (
-              SELECT 1 FROM participations p
-              WHERE p.event_id = e.id AND p.user_id = n.user_id
-                AND (p.status IN ('going', 'attended') OR p.payment_state IS NOT NULL)))))`;
-  return { people: new Set(ids), hidden: rows.map((r) => r.id) };
+
+/** What the rule reads from a stored payload, as text: who the row names and its event. */
+const KEYS = Prisma.sql`
+  payload->>'personId' AS person_id, payload->>'eventId' AS event_id, payload->>'eventSlug' AS slug`;
+
+/** A stored id as a uuid, or null: a malformed one must not fail the whole inbox. */
+const asId = (column: 'person_id' | 'event_id') => {
+  const value = Prisma.raw(`k.${column}`);
+  return Prisma.sql`CASE WHEN ${value} ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN ${value}::uuid END`;
+};
+
+/** `KEYS` ready to look up; `EVENT_BY_SLUG` finds the event of a row that has only its slug. */
+const ABOUT = Prisma.sql`${asId('person_id')} AS person, COALESCE(${asId('event_id')}, s.id) AS event`;
+const EVENT_BY_SLUG = Prisma.sql`LEFT JOIN events s ON s.slug = k.slug AND k.event_id IS NULL`;
+
+const viewerBlocked = (userId: string) =>
+  Prisma.sql`u.id IN (SELECT blocked_id FROM blocks WHERE blocker_id = ${userId}::uuid)`;
+
+/** Whether the viewer can't see the account `u`, whatever the reason. */
+const unseen = (userId: string) => Prisma.sql`(u.status <> 'active' OR ${viewerBlocked(userId)}
+  OR u.id IN (SELECT blocker_id FROM blocks WHERE blocked_id = ${userId}::uuid))`;
+
+/** The event a row (`n`) is about, when it is hosted by someone the viewer can't see and doesn't co-host with. */
+const closedEvent = (userId: string) => Prisma.sql`
+  FROM events e JOIN users u ON u.id = e.host_user_id
+  WHERE e.id = n.event AND e.host_user_id <> ${userId}::uuid AND ${unseen(userId)}
+    AND NOT EXISTS (SELECT 1 FROM event_cohosts c
+      WHERE c.event_id = e.id AND c.user_id = ${userId}::uuid)`;
+
+/** Whether the inbox shows `n`: one of this person's rows, or several alike, with its `ABOUT`. */
+const shown = (userId: string) => Prisma.sql`
+  NOT EXISTS (SELECT 1 FROM users u
+    WHERE u.id = n.person AND n.kind <> 'payment_host_shortfall'
+      AND CASE WHEN n.kind IN ('join_request', 'community_request')
+        THEN ${viewerBlocked(userId)} ELSE ${unseen(userId)} END)
+  AND NOT EXISTS (SELECT 1 ${closedEvent(userId)}
+    AND n.kind NOT LIKE 'payment\\_%'
+    AND NOT EXISTS (SELECT 1 FROM participations p
+      WHERE p.event_id = e.id AND p.user_id = ${userId}::uuid
+        AND (p.status IN ('going', 'attended', 'requested', 'waitlisted')
+          OR p.payment_state IS NOT NULL)))`;
+
+/** How many unread rows the inbox shows. */
+export async function unreadInInbox(client: Client, userId: string): Promise<number> {
+  const [row] = await client.$queryRaw<{ count: number }[]>`
+    SELECT COALESCE(sum(n.alike), 0)::int AS count
+    FROM (SELECT k.kind, k.alike, ${ABOUT} FROM (
+      SELECT kind, ${KEYS}, count(*) AS alike FROM notifications
+      WHERE user_id = ${userId}::uuid AND read_at IS NULL
+      GROUP BY 1, 2, 3, 4) k ${EVENT_BY_SLUG}) n
+    WHERE ${shown(userId)}`;
+  return row!.count;
 }
 
-/** What decides how a stored row is shown to its owner now. */
-export interface InboxView {
-  /** Slugs and ids of events staff removed (ADR 0056). */
-  removed: Set<string>;
-  /** Slugs of events whose host is in a block with the person: their pages are a 404. */
-  closed: Set<string>;
-  /** Everyone in a block with the person. */
-  blocked: Set<string>;
+/** Marks the unread rows the inbox shows as read, or only those of `ids`. */
+export async function markInboxRead(client: Client, userId: string, ids?: string[]): Promise<void> {
+  if (ids && !ids.length) return;
+  await client.$executeRaw`
+    UPDATE notifications SET read_at = now() WHERE id IN (
+      SELECT n.id FROM (SELECT k.id, k.kind, ${ABOUT} FROM (
+        SELECT id, kind, ${KEYS} FROM notifications
+        WHERE user_id = ${userId}::uuid AND read_at IS NULL
+          ${ids ? Prisma.sql`AND id = ANY(${ids}::uuid[])` : Prisma.empty}) k ${EVENT_BY_SLUG}) n
+      WHERE ${shown(userId)})`;
+}
+
+export interface InboxRow {
+  id: string;
+  kind: NotificationKind;
+  payload: NotificationPayload;
+  readAt: Date | null;
+  createdAt: Date;
+}
+
+/** This person's inbox, newest first, as the app shows it. The data export uses it too (ADR 0051). */
+export async function inboxRows(
+  client: Client,
+  userId: string,
+  { take, before }: { take: number; before?: Date },
+): Promise<InboxRow[]> {
+  const rows = await client.$queryRaw<
+    (Omit<InboxRow, 'payload'> & {
+      payload: StoredPayload;
+      removed: boolean;
+      closed: boolean;
+      unnamed: boolean;
+    })[]
+  >`
+    SELECT n.id, n.kind, n.payload, n.read_at AS "readAt", n.created_at AS "createdAt",
+      EXISTS (SELECT 1 FROM events e WHERE e.id = n.event AND e.removed_at IS NOT NULL) AS removed,
+      EXISTS (SELECT 1 ${closedEvent(userId)}) AS closed,
+      (n.kind = 'payment_host_shortfall' AND EXISTS (
+        SELECT 1 FROM users u WHERE u.id = n.person AND ${unseen(userId)})) AS unnamed
+    FROM (SELECT * FROM (SELECT k.id, k.kind, k.payload, k.read_at, k.created_at, ${ABOUT} FROM (
+        SELECT *, ${KEYS} FROM notifications
+        WHERE user_id = ${userId}::uuid
+          ${before ? Prisma.sql`AND created_at < ${before}` : Prisma.empty}) k ${EVENT_BY_SLUG}) n
+      WHERE ${shown(userId)}
+      ORDER BY n.created_at DESC, n.id DESC LIMIT ${take}) n
+    ORDER BY n.created_at DESC, n.id DESC`;
+  return rows.map(({ removed, closed: noPage, unnamed, payload, ...n }) => ({
+    ...n,
+    payload: shownPayload(payload, { removed, closed: noPage, unnamed }),
+  }));
 }
 
 /**
- * The events whose rows show differently: those staff removed, and those of a host
- * in a block with the person, whose page is a 404 for them (not for a co-host).
+ * A stored payload as its owner sees it: without the ids it is never sent with,
+ * with a removed event's text replaced (ADR 0056), without a link to a page that
+ * is closed to them, and without the name of someone they can't see.
  */
-export function shownDifferently(userId: string, blocked: Set<string>): Prisma.EventWhereInput {
-  return {
-    OR: [
-      { removedAt: { not: null } },
-      { hostUserId: { in: [...blocked] }, cohosts: { none: { userId } } },
-    ],
-  };
-}
-
-/** What `inboxPayload` needs, from the events `shownDifferently` found. */
-export function inboxView(
-  events: { id: string; slug: string; removedAt: Date | null }[],
-  blocked: Set<string>,
-): InboxView {
-  return {
-    removed: new Set(events.filter((e) => e.removedAt).flatMap((e) => [e.slug, e.id])),
-    closed: new Set(events.filter((e) => !e.removedAt).map((e) => e.slug)),
-    blocked,
-  };
-}
-
-/**
- * A stored payload as the inbox shows it: without the ids it is never sent with,
- * with a removed event's text replaced (ADR 0056), and across a block without the
- * other person's name or a link to their event. The data export uses the same
- * view (ADR 0051).
- */
-export function inboxPayload(
-  { personId, eventId, ...p }: StoredPayload,
-  view: InboxView,
+function shownPayload(
+  { personId: _p, eventId: _e, ...payload }: StoredPayload,
+  row: { removed: boolean; closed: boolean; unnamed: boolean },
 ): NotificationPayload {
-  const { removed, closed, blocked } = view;
-  if ((p.eventSlug && removed.has(p.eventSlug)) || (eventId && removed.has(eventId))) {
-    return { eventRemoved: true };
+  if (row.removed) return { eventRemoved: true };
+  if (row.closed) delete payload.eventSlug;
+  if (row.unnamed) {
+    delete payload.personName;
+    delete payload.personUsername;
   }
-  const shown = { ...p };
-  if (personId && blocked.has(personId)) {
-    delete shown.personName;
-    delete shown.personUsername;
-  }
-  if (shown.eventSlug && closed.has(shown.eventSlug)) delete shown.eventSlug;
-  return shown;
+  return payload;
 }
