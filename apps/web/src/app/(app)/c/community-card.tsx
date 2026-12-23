@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { UsersThree } from '@phosphor-icons/react/dist/ssr';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
+import { paperStyles } from '@/components/board';
 import { AvatarStack } from '@/components/person-chip';
-import { Fastener, pinning } from '@/components/pinning';
 
 type Summary = Schemas['CommunitySummaryDto'];
 
@@ -27,15 +27,15 @@ function roleBadge(role: Summary['viewer']['role']): string | null {
 export function CommunityCard({ community: c }: { community: Summary }) {
   const friends = friendsLine(c.friendsInIt);
   const badge = roleBadge(c.viewer.role);
-  const pin = pinning(`/c/${c.slug}`);
   return (
-    // Pinned to the board like an event card: a card, so it may tilt (ADR 0028).
     <Link
       href={`/c/${c.slug}`}
-      className={`relative flex w-full gap-4 rounded-hand bg-surface p-4 shadow-card transition-transform duration-200 ease-out focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info motion-safe:hover:rotate-0 ${pin.tilt}`}
+      className={paperStyles(
+        'paper',
+        'flex w-full gap-4 p-4 hover:border-border-strong focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info',
+      )}
     >
-      <Fastener tape={pin.tape} />
-      <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-note">
+      <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-signal-surface text-on-signal-surface">
         {c.coverUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- our CDN, already resized
           <img
@@ -46,13 +46,11 @@ export function CommunityCard({ community: c }: { community: Summary }) {
             className="size-full object-cover"
           />
         ) : (
-          <UsersThree aria-hidden className="size-7 text-accent-pressed" />
+          <UsersThree aria-hidden className="size-7" />
         )}
       </span>
-      <span className="flex min-w-0 flex-col gap-1">
-        <span className="font-heading text-lg leading-snug font-bold wrap-anywhere text-text">
-          {c.name}
-        </span>
+      <span className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+        <span className="text-lg leading-snug font-bold text-text">{c.name}</span>
         <span className="text-sm text-text-muted">
           {t('community.membersCount', { count: c.memberCount })}
           {c.neighbourhood && ` · ${c.neighbourhood}`}
@@ -84,7 +82,8 @@ export function CommunityCard({ community: c }: { community: Summary }) {
 
 export function CommunityList({ communities }: { communities: Summary[] }) {
   return (
-    <ul className="grid grid-cols-1 gap-x-5 gap-y-7 pt-2 sm:grid-cols-2">
+    // As many across as fit: one on a phone, two in a column of text, four on a wide page.
+    <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-5">
       {communities.map((c) => (
         <li key={c.id} className="flex min-w-0">
           <CommunityCard community={c} />

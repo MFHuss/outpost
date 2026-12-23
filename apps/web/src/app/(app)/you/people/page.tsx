@@ -1,20 +1,20 @@
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { ActionButton } from '@/components/action-button';
-import { LinkButton } from '@/components/link-button';
 import { currentMe, serverApi } from '@/lib/api';
 import { savePerson } from '../../social-actions';
 import { PeopleList, PersonRow } from '../person-row';
-import { PageTitle, SectionHeading } from '@/components/board';
+import { PeopleHub } from './people-hub';
+import { PageTitle, Paper, SectionHeading } from '@/components/board';
 
 export const metadata = { title: t('people.title') };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card">
+    <Paper as="section" className="flex flex-col gap-2 p-5">
       <SectionHeading>{title}</SectionHeading>
       {children}
-    </section>
+    </Paper>
   );
 }
 
@@ -28,12 +28,8 @@ export default async function PeoplePage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <PageTitle>{t('people.title')}</PageTitle>
-        <LinkButton href="/you/crews" tone="secondary">
-          {t('crews.title')}
-        </LinkButton>
-      </div>
+      <PeopleHub current="friends" />
+      <PageTitle>{t('people.title')}</PageTitle>
 
       <Section title={t('people.friendsTab')}>
         {data.friends.length === 0 ? (

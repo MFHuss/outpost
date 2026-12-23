@@ -8,7 +8,7 @@ import { Button } from '@/components/button';
 import { Avatar } from '@/components/person-chip';
 import { useKeepFocusInList, useSwapFocus } from '@/components/swap-focus';
 import { deleteCrew, setCrewMember } from '../../../social-actions';
-import { SectionHeading } from '@/components/board';
+import { SectionHeading, paperStyles } from '@/components/board';
 
 type Person = Schemas['PersonDto'];
 
@@ -67,7 +67,7 @@ export function CrewEditor({ crew, friends }: { crew: Schemas['CrewDto']; friend
         ref={membersList}
         tabIndex={-1}
         aria-labelledby="crew-members"
-        className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card outline-none"
+        className={paperStyles('paper', 'flex flex-col gap-2 p-5 outline-none')}
       >
         <SectionHeading id="crew-members">{t('crews.inCrew')}</SectionHeading>
         {crew.members.length === 0 ? (
@@ -96,7 +96,7 @@ export function CrewEditor({ crew, friends }: { crew: Schemas['CrewDto']; friend
         ref={addList}
         tabIndex={-1}
         aria-labelledby="crew-add"
-        className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card outline-none"
+        className={paperStyles('paper', 'flex flex-col gap-2 p-5 outline-none')}
       >
         <SectionHeading id="crew-add">{t('crews.add')}</SectionHeading>
         {friends.length === 0 ? (
