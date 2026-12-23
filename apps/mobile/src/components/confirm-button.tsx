@@ -12,6 +12,7 @@ import { Text } from './text';
  */
 export function ConfirmButton({
   label,
+  accessibilityLabel = label,
   question,
   confirmLabel,
   tone = 'secondary',
@@ -19,6 +20,8 @@ export function ConfirmButton({
   onConfirm,
 }: {
   label: string;
+  /** Names the thing, where a list has several buttons with the same `label`. */
+  accessibilityLabel?: string;
   question: string;
   confirmLabel: string;
   tone?: ButtonTone;
@@ -43,7 +46,15 @@ export function ConfirmButton({
   // Stays open while the request runs (and after a failure, so it can be retried). Every use is
   // something that disappears or changes screen on success.
   if (!asking)
-    return <Button ref={triggerRef} tone={tone} label={label} onPress={() => toggle(true)} />;
+    return (
+      <Button
+        ref={triggerRef}
+        tone={tone}
+        label={label}
+        accessibilityLabel={accessibilityLabel}
+        onPress={() => toggle(true)}
+      />
+    );
   return (
     <View style={styles.box} accessibilityRole="alert">
       <Text ref={questionRef} variant="small">

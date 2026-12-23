@@ -30,7 +30,12 @@ import {
 } from '@/lib/explore-query';
 import { useAnnounce } from '@/lib/announce';
 import { useExplore, useTags } from '@/lib/queries';
-import { nextPageFailed, resultsLine, showsLoadError } from '@/lib/query-state';
+import {
+  nextPageFailed,
+  resultsAnnouncement,
+  resultsLine,
+  showsLoadError,
+} from '@/lib/query-state';
 import { colors, fontSize, fonts, handRadius, radius, space, tapTarget } from '@/lib/theme';
 
 const WHEN_LABEL: Record<When, () => string> = {
@@ -97,6 +102,14 @@ export default function Explore() {
   const results = resultsLine(items.length, page.hasNextPage);
   useAnnounce(nextPageFailed(page) ? t('common.moreFailed') : null);
   const filtered = isFiltered(filters);
+  const said = resultsAnnouncement({
+    loading: page.isPending,
+    failed: showsLoadError(page),
+    filtered,
+    results,
+  });
+  useAnnounce(said && t(said.key, { count: said.count }));
+  useAnnounce(locationDenied ? t('explore.locationDenied') : null);
   const update = (change: Partial<ExploreFilters>) => {
     // Once the tag is changed here, forget the ?tag= that brought it, so tapping the
     // same tag on an event page again applies it again.
@@ -111,6 +124,8 @@ export default function Explore() {
       return;
     }
     setLocating(true);
+    // Cleared first, so a second refusal shows and is read out again.
+    setLocationDenied(false);
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
@@ -120,7 +135,6 @@ export default function Explore() {
       const pos =
         (await Location.getLastKnownPositionAsync({ maxAge: 10 * 60_000 })) ??
         (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
-      setLocationDenied(false);
       update({
         near: {
           lat: roundCoordinate(pos.coords.latitude),
@@ -212,7 +226,7 @@ export default function Explore() {
         </ChipRow>
       </View>
 
-      <View style={styles.section} accessibilityLiveRegion="polite">
+      <View style={styles.section}>
         {filtered && !page.isPending && (
           <View style={styles.resultsHead}>
             <Text variant="smallStrong" tone="muted">

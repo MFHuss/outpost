@@ -40,6 +40,21 @@ export function resultsLine(
   return { key: hasNextPage ? 'explore.resultsShowing' : 'explore.results', count: loaded };
 }
 
+/**
+ * What Explore reads out when its results change: only the count or the error, never the cards.
+ * Null while loading, so the same count after another filter is read again.
+ */
+export function resultsAnnouncement(s: {
+  loading: boolean;
+  failed: boolean;
+  filtered: boolean;
+  results: ReturnType<typeof resultsLine>;
+}): { key: ReturnType<typeof resultsLine>['key'] | 'errors.generic'; count: number } | null {
+  if (s.loading) return null;
+  if (s.failed) return { key: 'errors.generic', count: 0 };
+  return s.filtered ? s.results : null;
+}
+
 /** The note under the venue field: a failed search is not "no places match". */
 export function venueSearchNote(s: {
   searching: boolean;

@@ -29,6 +29,8 @@ export function cookieNames(appUrl: string) {
      * sign-in, so a cancelled one keeps it, like mobile's logoutOwed.
      */
     conflict: `${prefix}op_conflict`,
+    /** The policy versions answered with "Not now" (ADR 0052); see policyLaterCookie. */
+    policyLater: `${prefix}op_policy_later`,
   };
 }
 
@@ -37,6 +39,14 @@ const CONFLICT_SECONDS = 10 * 60;
 
 export function conflictCookie(appUrl: string): SessionCookie {
   return sessionCookie(cookieNames(appUrl).conflict, '1', CONFLICT_SECONDS, appUrl);
+}
+
+/**
+ * "Not now" to a policy lasts until the next sign-in: signing out and signing in both clear it,
+ * so it never carries over to someone else on this browser either.
+ */
+export function policyLaterCookie(versions: string, appUrl: string): SessionCookie {
+  return sessionCookie(cookieNames(appUrl).policyLater, versions, REFRESH_TOKEN_MAX_AGE, appUrl);
 }
 
 /** The sign-in state cookie is only ever sent here. */
@@ -118,11 +128,16 @@ export function expiredSessionCookies(appUrl: string): SessionCookie[] {
 }
 
 /**
- * Signing out on purpose: the session plus the post-sign-up destination, so the
- * next person on this browser doesn't land on the page the last one came from.
+ * Signing out on purpose: the session plus the post-sign-up destination and "Not now" to a
+ * policy, so the next person on this browser doesn't land on the page the last one came from.
  */
 export function signedOutCookies(appUrl: string): SessionCookie[] {
-  return [...expiredSessionCookies(appUrl), expiredCookie(cookieNames(appUrl).nextPath, appUrl)];
+  const names = cookieNames(appUrl);
+  return [
+    ...expiredSessionCookies(appUrl),
+    expiredCookie(names.nextPath, appUrl),
+    expiredCookie(names.policyLater, appUrl),
+  ];
 }
 
 /** Seconds until the token's `exp`, read without verification (the API verifies). */

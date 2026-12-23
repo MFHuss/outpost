@@ -753,6 +753,8 @@ describe('venue booking requests (e2e)', () => {
     const v = await place();
     const suspended = await h.person('Priya');
     const e1 = await freeEvent(suspended, v.venueId);
+    const cohost = await h.person('Lena');
+    await h.prisma.eventCohost.create({ data: { eventId: e1.id, userId: cohost.id } });
     await asked(suspended, e1.id, v.contact, { note: 'Back room please.' });
     await api()
       .post(`/v1/admin/users/${suspended.id}/suspend`)
@@ -765,6 +767,13 @@ describe('venue booking requests (e2e)', () => {
       eventTitle: '',
       hostNote: null,
     });
+    // The co-host sees that it ended, not that staff suspended the host (F012).
+    const manage = await api().get(`/v1/events/${e1.id}/manage`).set(cohost.auth).expect(200);
+    expect(manage.body.venueBooking.latest).toMatchObject({
+      status: 'cancelled',
+      endedReason: null,
+    });
+    expect(JSON.stringify(manage.body)).not.toContain('suspended');
     await relay();
 
     const leaver = await h.person('Raj');

@@ -21,6 +21,28 @@
     "draftBody": "This page isn't final. The text will be published here, with a date, once it's ready. Until then, nothing on this page applies.",
     "privacyContact": "Questions about your information? Write to our privacy contact:"
   },
+  "policies": {
+    "firstTitle": "Please read and agree",
+    "firstBody": "Open the full text, then tell us if you agree.",
+    "updatedTitle": "There's a new version to read",
+    "updatedBody": "Something you agreed to before has changed. Open the full text, then tell us if you agree.",
+    "whatChanged": "What changed: {{summary}}",
+    "version": "Version {{version}}",
+    "document": "{{document}}, version {{version}}",
+    "documentNewTab": "{{document}}, version {{version}} (opens in a new tab)",
+    "statementTerms": "I agree to the Terms of use.",
+    "statementPrivacy": "I have read the Privacy notice.",
+    "statementBoth": "I agree to the Terms of use and have read the Privacy notice.",
+    "required": "Tick the box to continue.",
+    "agree": "I agree",
+    "notNow": "Not now",
+    "notNowHelp": "You can keep using Outpost if you choose Not now. We'll ask again later, and you can answer in Settings at any time.",
+    "withoutAgreeing": "You don't have to agree to sign out, or to open Settings for your data and your account.",
+    "settingsLink": "Open Settings",
+    "waitingTitle": "Waiting for your answer",
+    "recordTitle": "What you agreed to",
+    "recordRow": "{{document}}, version {{version}}. You agreed on {{date}}."
+  },
   "signIn": {
     "title": "Sign in or create an account",
     "withEmail": "Continue with email",
@@ -151,6 +173,7 @@
     "youreIn": "You're in",
     "youreInBody": "Add it to your calendar so you don't miss it.",
     "addToCalendar": "Add to calendar",
+    "tags": "Tags",
     "leave": "I can't make it",
     "leaveConfirm": "Give up your spot? Someone else can take it.",
     "leaveYes": "Give up my spot",
@@ -263,6 +286,7 @@
       "noteLong": "Keep the note to 280 characters."
     },
     "api": {
+      "policy_changed": "There's a newer version now. Please read it before you agree.",
       "export_too_soon": "You can ask for one copy a day. Please try again later.",
       "export_not_ready": "Your copy isn't ready yet.",
       "export_expired": "That copy has been deleted. You can ask for a new one.",
@@ -830,6 +854,7 @@
     }
   },
   "nav": {
+    "main": "Main",
     "home": "Home",
     "explore": "Explore",
     "create": "Create",

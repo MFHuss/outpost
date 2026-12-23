@@ -18,6 +18,16 @@
   --text-4xl--line-height: 1.1;
 }
 
+/* A text link that stands alone ("Back to help", "See all"): a 44px tap target that
+   takes no more room than the text, because the margins give the height back. Leave
+   12px of clear space above and below it. */
+@utility tap-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-block: -0.75rem;
+}
+
 @layer base {
   :root {
     color-scheme: light dark;
@@ -67,4 +77,15 @@
       font-size: var(--text-2xl);
     }
   }
+}
+
+/* Fields get the same ring as everything else. Outside the layers on purpose: their class
+   lists carry outline-none, and a border that only changes colour is easy to lose (1.55:1).
+   A date is typed in segments, so the ring goes round the whole field. */
+input:not([type='radio'], [type='checkbox']):focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[role='group']:has(> [role='spinbutton']:focus-visible) {
+  outline: 3px solid var(--color-info);
+  outline-offset: 2px;
 }

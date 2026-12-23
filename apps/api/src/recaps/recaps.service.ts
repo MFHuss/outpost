@@ -321,6 +321,8 @@ export class RecapsService {
    * - anyone else who can see it: hidden, and a photo_consent report filed.
    * The last two need a moderator, so they are capped per person per day
    * (`takedown_cap_reached`); the normal report stays open to them.
+   * A block with the uploader or the host doesn't stop someone who was there
+   * (`actorOf`): the photo stays hidden from them, the request goes through.
    *
    * One person's requests run one at a time (`lockTakedowns`, taken before the
    * photo's row lock; account deletion takes it first too), so parallel requests
@@ -334,7 +336,7 @@ export class RecapsService {
     if (r.uploaderId === user.id) throw new BadRequestException({ code: 'own_photo' });
     // Read before the transaction: it uses other connections, and a transaction
     // waiting on the lock below already holds one.
-    const viewer = await this.access.viewerOf(r, user.id);
+    const viewer = await this.access.actorOf(r, user.id);
     const done = await this.prisma.$transaction(async (tx) => {
       await lockTakedowns(tx, user.id);
       // A take-down files reports too: one at a time with the person's plain

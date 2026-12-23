@@ -150,12 +150,21 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
 
       <section className="flex flex-col gap-3" aria-labelledby="clusters">
         <SectionHeading id="clusters">{t('explore.clusters')}</SectionHeading>
-        <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-          <Link href={href({ tag: undefined })} className={chip(!sp.tag)}>
+        <nav aria-labelledby="clusters" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+          <Link
+            href={href({ tag: undefined })}
+            className={chip(!sp.tag)}
+            aria-current={!sp.tag ? 'true' : undefined}
+          >
             {t('explore.all')}
           </Link>
           {clusters.map((c) => (
-            <Link key={c.slug} href={href({ tag: c.slug })} className={chip(sp.tag === c.slug)}>
+            <Link
+              key={c.slug}
+              href={href({ tag: c.slug })}
+              className={chip(sp.tag === c.slug)}
+              aria-current={sp.tag === c.slug ? 'true' : undefined}
+            >
               {c.label}
             </Link>
           ))}
@@ -212,7 +221,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
             </p>
             <Link
               href="/explore"
-              className="text-sm font-semibold text-accent-pressed hover:underline"
+              className="tap-link text-sm font-semibold text-accent-pressed hover:underline"
             >
               {t('explore.clear')}
             </Link>
@@ -278,7 +287,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
           <CommunityList communities={communities.slice(0, SHELF)} />
           <Link
             href={sp.tag ? `/c?tag=${encodeURIComponent(sp.tag)}` : '/c'}
-            className="self-start text-sm font-semibold text-accent-pressed hover:underline"
+            className="tap-link self-start text-sm font-semibold text-accent-pressed hover:underline"
           >
             {t('explore.seeAllCommunities')}
           </Link>
@@ -298,7 +307,11 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
         <ul className="flex flex-wrap gap-2">
           {focus.map((tag) => (
             <li key={tag.slug}>
-              <Link href={href({ tag: tag.slug })} className={chip(sp.tag === tag.slug)}>
+              <Link
+                href={href({ tag: tag.slug })}
+                className={chip(sp.tag === tag.slug)}
+                aria-current={sp.tag === tag.slug ? 'true' : undefined}
+              >
                 {tag.label}
               </Link>
             </li>

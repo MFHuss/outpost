@@ -171,7 +171,10 @@ export class RecapModeration {
     return !!(await this.prisma.recap.findUnique({ where: { id }, select: { id: true } }));
   }
 
-  /** A reporter must be able to see the photo; their own photo is a 400. */
+  /**
+   * A reporter must be able to see the photo, or have been there on the other side
+   * of a block (`actorOf`); their own photo is a 400.
+   */
   async assertReportable(user: User, id: string) {
     const r = await this.prisma.recap.findUnique({
       where: { id },
@@ -179,7 +182,7 @@ export class RecapModeration {
     });
     if (!r) throw new NotFoundException({ code: 'report_target_not_found' });
     if (r.uploaderId === user.id) throw new BadRequestException({ code: 'own_photo' });
-    if (!(await this.access.viewerOf(r, user.id))) {
+    if (!(await this.access.actorOf(r, user.id))) {
       throw new NotFoundException({ code: 'report_target_not_found' });
     }
   }

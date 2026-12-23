@@ -96,6 +96,8 @@ export function MyRecaps({ initial }: { initial: Page }) {
                 {showable(r) && !broken.has(r.id) && (
                   // eslint-disable-next-line @next/next/no-img-element -- a signed private link: never through the image optimizer or any cache
                   <img
+                    loading="lazy"
+                    decoding="async"
                     src={r.url}
                     alt={altText(t, title, { uploader: null })}
                     referrerPolicy="no-referrer"

@@ -76,6 +76,7 @@ export default function Crew() {
                 <Button
                   tone="quiet"
                   label={t('crews.remove')}
+                  accessibilityLabel={t('crews.removePerson', { name: m.displayName })}
                   loading={busy(m.username)}
                   onPress={() => change.mutate({ id: crew.id, username: m.username, add: false })}
                 />
@@ -97,6 +98,7 @@ export default function Crew() {
                 <Button
                   tone="secondary"
                   label={t('crews.add')}
+                  accessibilityLabel={t('crews.addPerson', { name: f.displayName })}
                   loading={busy(f.username)}
                   onPress={() => change.mutate({ id: crew.id, username: f.username, add: true })}
                 />
