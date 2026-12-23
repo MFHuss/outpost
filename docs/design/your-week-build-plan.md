@@ -254,7 +254,7 @@ Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread
 - **`row`.** A 76 px thumbnail (or the time on `signal-surface`), then status chip, "when" line at 13 px, title, meta, optional button. For plans the person is in, and for the second and later plans of a day.
 - **`column`.** For the seven-column board: photo at 116 px, the same text, a full-width button.
 
-**What the old card showed and where it goes.** The badge ("You're in", "You're hosting", "Cancelled by the host", "Waiting for the host", "You're on the waitlist", "Draft") is a chip above the "when" line: `bg-accent-surface text-accent-pressed` with a check for "You're in", `bg-surface-muted text-text-muted` for the rest. "Full" and "Full, join the waitlist" replace the count's second half. The payment note and "You won't be charged unless it happens." stay as the last lines. The date block goes: lists are grouped by day, and an ungrouped list puts the date in the "when" line.
+**What the old card showed and where it goes.** The badge ("You're in", "You're hosting", "Cancelled", "Waiting for the host", "You're on the waitlist", "Draft") is a chip above the "when" line: `bg-accent-surface text-accent-pressed` with a check for "You're in", `bg-surface-muted text-text-muted` for the rest. "Full" and "Full, join the waitlist" replace the count's second half. The payment note and "You won't be charged unless it happens." stay as the last lines. The date block goes: lists are grouped by day, and an ungrouped list puts the date in the "when" line.
 
 **`WeekStrip`.** An `<ol aria-label>` of seven links, each at least 44 px wide and 66 px high: weekday at `text-xs`, day number at `text-lg font-bold`, and one mark. Marks: a filled `accent` dot (you're in), a `signal-line` ring (from your people), a `signal-line` diamond (go or no-go). One mark shows, in that order of priority; the link's words say all of them ("Thu 13. You're in for 1 plan. 1 go or no-go"). The link has no `aria-label`: its name starts with the "Thu 13" on the screen, so it can be spoken to, and the full date is the heading of the day it leads to. Today has `bg-surface-raised` and a border and `aria-current="date"`. A `selected` day (the create form) is `bg-accent text-on-accent`. Under 360 px the strip scrolls sideways so each day keeps 44 px. A key under it names the marks in use.
 
@@ -369,7 +369,7 @@ Reused: `weekStrip.*`, `planCard.*`, `explore.forYou` and `explore.popular` (the
 7. **`#join`: the join section.** The existing `JoinPanel` or `PaidPanel`, the host's buttons (Manage, Edit), "Sign in to join", "Finish setting up to join", the suspended line, "Paid events aren't available yet.", then `GoQuietly` and `InviteFriends`. Rendered once.
 8. "What happens, in order" (see below).
 9. "Coming on your own?", when `arrivalNote` is returned: the heading, one sentence, and the note signed "Sam, your host".
-10. "Who's in": faces and names from `going.named`, "N more going" and "N more going quietly" by the existing `goingRest`, and "8 makes it happen. Room for 11." for a paid plan or "Room for 11." for a free one.
+10. "Who's in": faces and names from `going.named`, "N more going" by the existing `goingRest`, and "8 makes it happen. Room for 11." for a paid plan or "Room for 11." for a free one.
 11. Where: the place line, the venue-confirmed label, "Open in maps", the Trailhead map for a public place, or "The place is shared once you're in."
 12. About (the description), then what leaving costs.
 13. After the event: `AfterEvent`, the recap section, the chat link.

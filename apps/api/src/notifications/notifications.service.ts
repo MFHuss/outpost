@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import type { VenueHostNotice } from '../outbox/messages.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import { inboxBlocks, inboxPayload, inboxView } from './inbox-view.js';
+import { inboxBlocks, inboxPayload, inboxView, shownDifferently } from './inbox-view.js';
 
 /** Inbox kinds (screen 8.2). The web app renders each from its payload. */
 export type NotificationKind =
@@ -124,9 +124,9 @@ export class NotificationsService {
           { slug: { in: present(payloads.map((p) => p.eventSlug)) } },
           { id: { in: present(payloads.map((p) => p.eventId)) } },
         ],
-        AND: { OR: [{ removedAt: { not: null } }, { hostUserId: { in: [...people] } }] },
+        AND: shownDifferently(userId, people),
       },
-      select: { slug: true, id: true, hostUserId: true, removedAt: true },
+      select: { slug: true, id: true, removedAt: true },
     });
     const view = inboxView(events, people);
     return {

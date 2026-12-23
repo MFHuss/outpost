@@ -16,8 +16,8 @@ export interface InboxBlocks {
  * everywhere). Not shown while it stands: a row that names the other person, and
  * a row about a plan they host. What stays:
  * - rows about money. The host's "a card couldn't be charged" loses the name;
- * - rows about a plan the person is still in: a paid spot outlives a block, and
- *   a plan they went to stays under Past.
+ * - rows about a plan the person is still in: a paid spot and co-hosting outlive
+ *   a block, and a plan they went to stays under Past.
  * Nothing is deleted, so lifting the block shows the rows again, and "told once
  * per pair" (Notifier.alreadyTold) still holds.
  */
@@ -38,6 +38,8 @@ export async function inboxBlocks(client: Client, userId: string): Promise<Inbox
           WHERE e.host_user_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
             AND (e.id::text = n.payload->>'eventId' OR e.slug = n.payload->>'eventSlug')
             AND NOT EXISTS (
+              SELECT 1 FROM event_cohosts c WHERE c.event_id = e.id AND c.user_id = n.user_id)
+            AND NOT EXISTS (
               SELECT 1 FROM participations p
               WHERE p.event_id = e.id AND p.user_id = n.user_id
                 AND (p.status IN ('going', 'attended') OR p.payment_state IS NOT NULL)))))`;
@@ -54,14 +56,27 @@ export interface InboxView {
   blocked: Set<string>;
 }
 
-/** Sorts the events rows are about into those `inboxPayload` treats differently. */
+/**
+ * The events whose rows show differently: those staff removed, and those of a host
+ * in a block with the person, whose page is a 404 for them (not for a co-host).
+ */
+export function shownDifferently(userId: string, blocked: Set<string>): Prisma.EventWhereInput {
+  return {
+    OR: [
+      { removedAt: { not: null } },
+      { hostUserId: { in: [...blocked] }, cohosts: { none: { userId } } },
+    ],
+  };
+}
+
+/** What `inboxPayload` needs, from the events `shownDifferently` found. */
 export function inboxView(
-  events: { id: string; slug: string; hostUserId: string; removedAt: Date | null }[],
+  events: { id: string; slug: string; removedAt: Date | null }[],
   blocked: Set<string>,
 ): InboxView {
   return {
     removed: new Set(events.filter((e) => e.removedAt).flatMap((e) => [e.slug, e.id])),
-    closed: new Set(events.filter((e) => blocked.has(e.hostUserId)).map((e) => e.slug)),
+    closed: new Set(events.filter((e) => !e.removedAt).map((e) => e.slug)),
     blocked,
   };
 }

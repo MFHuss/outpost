@@ -56,6 +56,7 @@ import { eventDay, eventTimes } from '@/lib/format';
 import { refreshPaidEvent, usePaidStanding } from '@/lib/payments';
 import { useEvent } from '@/lib/queries';
 import { useSessionStatus } from '@/lib/session';
+import { profilePath } from '@/lib/social';
 import { colors, radius, space, tapTarget } from '@/lib/theme';
 
 /**

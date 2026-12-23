@@ -3,7 +3,12 @@ import type { Env } from '../config/env.js';
 import { MediaUrls } from '../media/media.js';
 import { TAKEDOWN_COVER_PRIORITY } from '../moderation/report-filing.js';
 import { shownCancelReason } from '../events/cancel-reason.js';
-import { inboxBlocks, inboxPayload, inboxView } from '../notifications/inbox-view.js';
+import {
+  inboxBlocks,
+  inboxPayload,
+  inboxView,
+  shownDifferently,
+} from '../notifications/inbox-view.js';
 import type { StoredPayload } from '../notifications/notifications.service.js';
 import type { Tx } from '../prisma/prisma.service.js';
 import { hostEndedReason } from '../vendors/booking-rules.js';
@@ -663,16 +668,14 @@ export async function readExport(
     }),
   );
   const payloads = notifications.map((n) => n.payload as unknown as StoredPayload);
-  const shownDifferently = {
-    OR: [{ removedAt: { not: null } }, { hostUserId: { in: [...inbox.people] } }],
-  };
-  const rowEvent = { slug: true, id: true, hostUserId: true, removedAt: true } as const;
+  const different = shownDifferently(userId, inbox.people);
+  const rowEvent = { slug: true, id: true, removedAt: true } as const;
   const rowEvents = [
     ...(await inChunks(
       payloads.map((p) => p.eventSlug).filter((x): x is string => !!x),
       (slugs) =>
         tx.event.findMany({
-          where: { slug: { in: slugs }, ...shownDifferently },
+          where: { slug: { in: slugs }, ...different },
           select: rowEvent,
         }),
     )),
@@ -680,7 +683,7 @@ export async function readExport(
       payloads.map((p) => p.eventId).filter((x): x is string => !!x),
       (ids) =>
         tx.event.findMany({
-          where: { id: { in: ids }, ...shownDifferently },
+          where: { id: { in: ids }, ...different },
           select: rowEvent,
         }),
     )),

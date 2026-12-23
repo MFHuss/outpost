@@ -420,13 +420,15 @@ describe('M4 social and safety (e2e)', () => {
     const c = await person('Cam Inbox');
     await befriend(a, b);
     await befriend(c, b);
-    const [plan, other] = [await event(a.auth), await event(a.auth)];
+    const [plan, other, shared] = [await event(a.auth), await event(a.auth), await event(a.auth)];
+    // Co-hosting outlives a block too, and the page still opens.
+    await prisma.eventCohost.create({ data: { eventId: shared.id, userId: b.id } });
     await relay();
     // Ben holds a paid spot at one of Ana's plans, which a block leaves in place.
     await prisma.participation.create({
       data: { eventId: plan.id, userId: b.id, status: 'going', paymentState: 'held' },
     });
-    const row = (userId: string, kind: string, payload: Record<string, string>) =>
+    const row = (userId: string, kind: string, payload: Record<string, string | number>) =>
       prisma.notification.create({ data: { userId, kind, payload } });
     const about = (e: { id: string; slug: string }) => ({
       eventId: e.id,
@@ -441,6 +443,7 @@ describe('M4 social and safety (e2e)', () => {
     await row(b.id, 'reminder', { ...about(plan), when: '24h' });
     await row(b.id, 'payment_refunded', about(other));
     await row(b.id, 'community_event', about(other));
+    await row(b.id, 'host_happening', { ...about(shared), peopleIn: 6 });
     await row(b.id, 'invited', { ...about(plan), ...names(a, 'Ana Inbox') });
     await row(a.id, 'join_request', { ...about(other), ...names(b, 'Ben Inbox') });
     await row(a.id, 'payment_host_shortfall', { ...about(plan), ...names(b, 'Ben Inbox') });
@@ -460,6 +463,7 @@ describe('M4 social and safety (e2e)', () => {
     // What is about money stays, without the name; so do Ben's own plan and other friend.
     expect(mine.map((n) => n.kind)).toEqual(['payment_host_shortfall']);
     expect(theirs.map((n) => n.kind)).toEqual([
+      'host_happening',
       'payment_refunded',
       'reminder',
       'new_friend',
@@ -472,9 +476,10 @@ describe('M4 social and safety (e2e)', () => {
       expect(JSON.stringify(theirs)).not.toContain(shown);
     }
     // The plan's page is a 404 for him now, so his rows link nowhere.
-    for (const n of theirs.slice(0, 2)) expect(n.payload).not.toHaveProperty('eventSlug');
+    expect(theirs[0]!.payload.eventSlug).toBe(shared.slug);
+    for (const n of theirs.slice(1, 3)) expect(n.payload).not.toHaveProperty('eventSlug');
     expect(await unread(a.auth)).toBe(1);
-    expect(await unread(b.auth)).toBe(4);
+    expect(await unread(b.auth)).toBe(5);
 
     // Marking all read leaves the hidden ones as they were; lifting the block shows them again.
     await request(server()).post('/v1/notifications/read').set(a.auth).send({}).expect(204);

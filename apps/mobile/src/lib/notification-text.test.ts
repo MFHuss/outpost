@@ -102,6 +102,15 @@ describe('notificationText', () => {
     expect(notificationText(n('venue_booking'))).toBe('About the venue for Pottery night');
   });
 
+  it('tells a host how go/no-go went, and opens the manage screen', () => {
+    const on = n('host_happening', { peopleIn: 6 });
+    expect(notificationText(on)).toBe('Pottery night is happening. 6 people are in.');
+    expect(notificationPath(on)).toBe('/e/pottery-night/manage');
+    const off = n('host_not_happening');
+    expect(notificationText(off)).toContain('Nobody was charged');
+    expect(notificationPath(off)).toBe('/e/pottery-night/manage');
+  });
+
   it('words a data copy that is ready, and opens the Your data screen', () => {
     const copy = n('data_export_ready', { eventSlug: undefined, eventTitle: undefined });
     expect(notificationText(copy)).not.toBe('');

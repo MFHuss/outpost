@@ -169,7 +169,8 @@ Bottom tabs: **Home · Explore · ＋ (Create) · Plans · You**. A notification
 | New event from a community you follow | Push (can be turned off) | M4 |
 | Join request (to host) / request approved or declined | Push + email | M2 |
 | Hold failed: fix your card | Push + email + SMS (SMS not built: no provider chosen) | M3 |
-| It's happening (receipt) / not happening (nobody charged) | Push + email | M3 |
+| It's happening (receipt, with the place and calendar file) / not happening (nobody charged) | Push + email | M3 |
+| It's happening / not happening, to the host and co-hosts (no amounts) | Push + email | M3 |
 | Reminders 24 h and 2 h before | Push | M2 |
 | Waitlist spot offer | Push + SMS (SMS not built: no provider chosen) | M3 |
 | After the event: save people, recap | Push | M4 |
