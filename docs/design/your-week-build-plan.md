@@ -607,6 +607,16 @@ States, copy keys and tests are those of the matching web pull request. Each scr
 - A screen's footer bar stays on the canvas colour, because the safe area under it does.
 - `pinning.tsx`, `Fastener`, `TearOffProvider`, `useTearOff` and the uses of `radius.hand`, `pin`, `tape` and `highlight` are gone from the app already.
 
+**Settled while building M4 (2026-12-23).**
+
+- The form starts with three fields: the day, the title and the place. The rest is five folded parts in the W7 order, each with its value under its title. The start time is one of them, right under the day: it starts at 6:30 p.m., as on the web.
+- The web's form rules (`plan-form.ts`, `price.ts`) and the day grouping of Explore and Plans moved to `packages/validation`. The web uses them from there and does what it did.
+- The app's form now has everything the web's has but the cover photo, which stays on the web with editing: uploading one needs the check for approved photos, and is a piece of its own. The defaults (4 to 12 people) and the lengths are the web's.
+- A refusal to publish that one field can answer keeps the form open on the draft the API already holds, where the web goes to its edit page: the app has none.
+- "Pick a later date" opens Android's own dialog. iOS has no dialog, so its date field shows with the first day after the strip.
+- Explore and Plans draw only the rows near the screen. "By area" and the communities on Explore stay on the web; the app has communities under You.
+- A row can show its tags (`showTags`), as on the web.
+
 ### X1. Clean up
 
 After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx`, `Fastener`, `TearOffProvider` and `useTearOff` on the web (M1 removed them from the app); `EventBoard` (no page uses it since W8); the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
