@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { PolicyStatus } from '@outpost/validation';
 import { t } from '@outpost/i18n';
 import { staysOpen } from '@/lib/policy-ask';
-import { PageTitle, Paper } from './board';
+import { PageTitle, Paper } from './surfaces';
 import { Button } from './button';
 import { PolicyAnswer } from './policy-answer';
 

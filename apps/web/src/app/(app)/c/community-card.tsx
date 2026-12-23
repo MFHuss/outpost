@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { UsersThree } from '@phosphor-icons/react/dist/ssr';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
-import { paperStyles } from '@/components/board';
+import { paperStyles } from '@/components/surfaces';
 import { AvatarStack } from '@/components/person-chip';
 
 type Summary = Schemas['CommunitySummaryDto'];

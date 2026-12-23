@@ -1,6 +1,5 @@
 'use client';
 
-import type { ReactNode } from 'react';
 import { Label, Meter } from 'react-aria-components';
 import { t } from '@outpost/i18n';
 
@@ -18,26 +17,11 @@ export interface SpotsBarProps {
    * free: free events go ahead whatever the numbers, so only room is shown.
    */
   mode?: 'threshold' | 'free';
-  /** Does nothing since the tear-off tabs went (ADR 0062). Removed in the clean-up (X1). */
-  tearing?: boolean;
   /** No longer open to joining (over, called off, started): no "Full" or "N left" line. */
   closed?: boolean;
   /** A full event offers a waitlist. Only paid events have one; defaults to threshold mode. */
   waitlist?: boolean;
 }
-
-/** Not used since the tabs went (ADR 0062). Removed in the clean-up (X1). */
-export const MAX_TABS = 12;
-
-const NO_TEAR = { tearing: false, setTearing: (() => {}) as (on: boolean) => void };
-
-/** Does nothing now: kept with useTearOff for the join panels until the clean-up (X1). */
-export function TearOffProvider({ children }: { children: ReactNode }) {
-  return <>{children}</>;
-}
-
-/** Always the same object, so an effect that depends on setTearing runs once. */
-export const useTearOff = () => NO_TEAR;
 
 /**
  * How full an event is: a sentence and a thin meter with a mark at the minimum. The

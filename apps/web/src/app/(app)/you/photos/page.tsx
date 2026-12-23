@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { t, tDynamic } from '@outpost/i18n';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 import { MyRecaps } from '@/components/recaps/my-recaps';
 import { errorKey, serverApi } from '@/lib/api';
 

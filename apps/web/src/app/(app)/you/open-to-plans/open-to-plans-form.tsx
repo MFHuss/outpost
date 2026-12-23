@@ -7,7 +7,7 @@ import { t, tDynamic, type MessageKey } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
 import { ActionButton } from '@/components/action-button';
 import { ActionForm } from '@/components/action-form';
-import { paperStyles } from '@/components/board';
+import { paperStyles } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { FormError, TextField } from '@/components/fields';
 import { clearOpenToPlans, setOpenToPlans, type Result } from '../../social-actions';

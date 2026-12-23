@@ -25,7 +25,7 @@ import {
   COMMUNITY_NAME_MAX,
 } from '@outpost/validation';
 import type { Result } from '@/app/(app)/social-actions';
-import { paperStyles } from '@/components/board';
+import { paperStyles } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { ChoiceTag } from '@/components/choice-tag';
 import { ActionForm, ActionFormError } from '@/components/action-form';

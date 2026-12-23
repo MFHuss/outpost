@@ -2,10 +2,6 @@
   "font": {
     "$type": "fontFamily",
     "wordmark": { "$value": ["Outfit", "system-ui", "sans-serif"] },
-    "heading": {
-      "$value": ["Atkinson Hyperlegible Next", "Noto Naskh Arabic", "system-ui", "sans-serif"],
-      "$description": "The body face, as everywhere (ADR 0062). The name is kept until the clean-up (X1)."
-    },
     "body": {
       "$value": ["Atkinson Hyperlegible Next", "Noto Naskh Arabic", "system-ui", "sans-serif"],
       "$description": "Every heading, label, button and paragraph. Noto Naskh Arabic covers Arabic and Urdu, which Atkinson has no glyphs for."

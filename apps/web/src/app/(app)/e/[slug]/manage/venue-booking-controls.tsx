@@ -4,7 +4,7 @@ import { useActionState, useEffect, useRef, useState, useTransition } from 'reac
 import { FieldError, Label, TextArea, TextField } from 'react-aria-components';
 import { t, tDynamic } from '@outpost/i18n';
 import { ActionForm, ActionFormError } from '@/components/action-form';
-import { paperStyles } from '@/components/board';
+import { paperStyles } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { fieldBox } from '@/components/field-styles';
 import { FormError } from '@/components/fields';

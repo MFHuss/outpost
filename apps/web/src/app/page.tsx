@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
-import { PageTitle, Paper } from '@/components/board';
+import { PageTitle, Paper } from '@/components/surfaces';
 import { FormError } from '@/components/fields';
 import { LegalLinks } from '@/components/legal-links';
 import { LinkButton } from '@/components/link-button';

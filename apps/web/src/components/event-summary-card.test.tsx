@@ -2,13 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
-import {
-  EventBoard,
-  EventList,
-  EventSummaryCard,
-  badgeFor,
-  paymentNote,
-} from './event-summary-card';
+import { EventList, EventSummaryCard, badgeFor, paymentNote } from './event-summary-card';
 
 type Summary = Schemas['EventSummaryDto'];
 
@@ -216,9 +210,8 @@ describe('EventSummaryCard lines', () => {
     expect(text(event(), { showNote: true })).toContain('Thursday pickup soccer');
   });
 
-  it('leaves the date to the heading in a list by day, and keeps it elsewhere', () => {
-    const words = (html: string) => html.split('Dec 17').length - 1;
-    expect(words(renderToStaticMarkup(<EventBoard events={[event()]} />))).toBe(0);
-    expect(words(renderToStaticMarkup(<EventList events={[event()]} />))).toBe(1);
+  it('writes the date on each card of a list', () => {
+    const html = renderToStaticMarkup(<EventList events={[event()]} />);
+    expect(html.split('Dec 17').length - 1).toBe(1);
   });
 });

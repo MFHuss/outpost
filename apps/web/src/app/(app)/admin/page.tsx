@@ -11,7 +11,7 @@ import { CoverPhotos, StaffPhoto } from './recap-report';
 import { ReportActions } from './report-actions';
 import { UserLookup } from './user-lookup';
 import { VenuesTab } from './venues';
-import { EmptyNote, PageTitle, paperStyles } from '@/components/board';
+import { EmptyNote, PageTitle, paperStyles } from '@/components/surfaces';
 import { badgeStyles, chipStyles, titleLink } from '@/components/chip-styles';
 
 /** The tab's title must not name the console to someone who gets the 404 below. */

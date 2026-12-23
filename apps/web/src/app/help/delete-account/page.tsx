@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { t, type MessageKey } from '@outpost/i18n';
-import { PageTitle, Paper, SectionHeading } from '@/components/board';
+import { PageTitle, Paper, SectionHeading } from '@/components/surfaces';
 import { LinkButton } from '@/components/link-button';
 import { SupportContact } from '@/components/support-contact';
 import { hasSession } from '@/lib/api';

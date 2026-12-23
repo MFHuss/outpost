@@ -1,6 +1,8 @@
 # "Your week": build plan
 
-*Written 2026-12-22. Status: **plan, nothing built yet**. The decision is [ADR 0062](../adr/0062-your-week-and-plain-look.md), chosen by Fahad on 2026-12-22. Progress is tracked in [build-plan.md](../build-plan.md#progress), not here.*
+*Written 2026-12-22. Status: **finished 2026-12-23**, with the clean-up (X1). What was left out is [under X1](#x1-clean-up). The decision is [ADR 0062](../adr/0062-your-week-and-plain-look.md), chosen by Fahad on 2026-12-22.*
+
+This page is now the record of the build. Below, "until X1" means gone, and `board.tsx` is `surfaces.tsx`.
 
 This cuts the redesign into pull requests an engineer can take as written. Every one leaves `main` working: there is no flag and no long branch. The first pull request changes the tokens and the shared pieces **in place, keeping their names**, so the 50 or so files that use `rounded-hand`, `shadow-card`, `pinning()`, `Paper` or `font-heading` pick up the new look without being edited. Screens are then rebuilt one at a time.
 
@@ -639,6 +641,20 @@ States, copy keys and tests are those of the matching web pull request. Each scr
 ### X1. Clean up
 
 After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx`, `Fastener`, `TearOffProvider` and `useTearOff` on the web (M1 removed them from the app); `EventBoard` (no page uses it since W8); the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
+
+**Settled while building X1 (2026-12-23).** Nothing a person sees changed.
+
+- The wordmark and the map pins used `pin`. They now use `brand`, which has the same two values.
+- Headings take their typeface from the page, since it is the same one. The app's `fonts.heading` is `fonts.bodyBold`.
+- No font file was left to remove: W1 and M1 took Shantell Sans out.
+- 52 strings that no code named were removed, older ones included. `errors.event.chatLinkQuery` and `errors.community.chatLinkQuery` look unused but are built from a prefix in `packages/validation/src/chat-links.ts`.
+- The photo piece keeps the name `Polaroid`: it is a plain photo.
+
+**Left out of the build:**
+
+- Nothing shows how many people come on their own, how far a plan is, which friends are free, or an email with a calendar file: the data does not exist ([open-questions.md](../open-questions.md#from-the-your-week-plan-2026-12-22)).
+- The host's page does not say when a paid plan is decided or how many it still needs. The event page does.
+- The app is light only. It has no edit page and no cover photo on the form, no map on the event page, and no "By area" or communities on Explore.
 
 ## Decisions the screens depend on
 

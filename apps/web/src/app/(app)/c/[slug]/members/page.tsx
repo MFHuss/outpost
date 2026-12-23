@@ -8,7 +8,7 @@ import { PersonChip } from '@/components/person-chip';
 import { currentMe, hasSession, serverApi } from '@/lib/api';
 import { foundOrThrow } from '@/lib/found-or-throw';
 import { getCommunity, isHostRole } from '../data';
-import { PageTitle, SectionHeading, paperStyles } from '@/components/board';
+import { PageTitle, SectionHeading, paperStyles } from '@/components/surfaces';
 
 type Props = { params: Promise<{ slug: string }> };
 

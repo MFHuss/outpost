@@ -83,16 +83,6 @@
       "800": { "$value": "#4A4120", "$description": "Dark mode note." },
       "900": { "$value": "#2B2620", "$description": "Text on a note." }
     },
-    "highlighter": {
-      "300": { "$value": "#FFE978", "$description": "Highlighter. Kept until the clean-up (X1)." }
-    },
-    "tape": {
-      "light": {
-        "$value": "#BFD6E2D9",
-        "$description": "Washi tape. Kept until the clean-up (X1)."
-      },
-      "dark": { "$value": "#5D7480B3", "$description": "Washi tape in dark mode. Kept until X1." }
-    },
     "moss": {
       "100": { "$value": "#E3F1E6" },
       "300": { "$value": "#9AD5A8", "$description": "Dark mode confirmed." },
@@ -151,13 +141,12 @@
     },
     "on-note": { "$value": "{color.note.900}" },
     "on-note-muted": { "$value": "{color.note.600}" },
-    "highlight": { "$value": "{color.highlighter.300}" },
-    "on-highlight": { "$value": "{color.note.900}" },
     "inverse": { "$value": "{color.ink.900}" },
     "on-inverse": { "$value": "{color.paper.50}" },
-    "brand": { "$value": "{color.pin.600}" },
-    "pin": { "$value": "{color.pin.600}" },
-    "tape": { "$value": "{color.tape.light}" },
+    "brand": {
+      "$value": "{color.pin.600}",
+      "$description": "The logo's red and map pins. Never an error (that is danger)."
+    },
     "success": { "$value": "{color.moss.600}" },
     "success-surface": { "$value": "{color.moss.100}" },
     "info": { "$value": "{color.bow.700}" },
@@ -188,13 +177,9 @@
       "note": { "$value": "{color.note.800}" },
       "on-note": { "$value": "{color.note.300}" },
       "on-note-muted": { "$value": "{color.note.200}" },
-      "highlight": { "$value": "{color.highlighter.300}" },
-      "on-highlight": { "$value": "{color.note.900}" },
       "inverse": { "$value": "{color.ink.100}" },
       "on-inverse": { "$value": "{color.night.900}" },
       "brand": { "$value": "{color.pin.400}" },
-      "pin": { "$value": "{color.pin.400}" },
-      "tape": { "$value": "{color.tape.dark}" },
       "success": { "$value": "{color.moss.300}" },
       "success-surface": { "$value": "{color.moss.900}" },
       "info": { "$value": "{color.bow.300}" },

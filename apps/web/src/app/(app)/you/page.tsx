@@ -3,7 +3,7 @@ import { t } from '@outpost/i18n';
 import { LinkButton } from '@/components/link-button';
 import { currentMe, serverApi } from '@/lib/api';
 import { ProfileHeader } from '../u/profile-header';
-import { Paper } from '@/components/board';
+import { Paper } from '@/components/surfaces';
 import { badgeStyles, tagStyles } from '@/components/chip-styles';
 
 export const metadata = { title: t('you.title') };

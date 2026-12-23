@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { EmptyNote, Note, PageTitle, Paper, Polaroid, SectionHeading } from './board';
+import { EmptyNote, Note, PageTitle, Paper, Polaroid, SectionHeading } from './surfaces';
 import { Button } from './button';
 import { chipStyles, tagStyles } from './chip-styles';
 import { EventCard } from './event-card';

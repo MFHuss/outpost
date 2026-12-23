@@ -1,5 +1,5 @@
 import { t } from '@outpost/i18n';
-import { Note, Paper, SectionHeading } from '@/components/board';
+import { Note, Paper, SectionHeading } from '@/components/surfaces';
 
 /**
  * "Coming on your own?": what happens on arrival, in the host's words. The API returns the note
