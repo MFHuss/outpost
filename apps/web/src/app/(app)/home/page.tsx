@@ -66,7 +66,7 @@ export default async function HomePage() {
               yours.length > YOURS_SHOWN && (
                 <Link
                   href="/plans"
-                  className="text-sm font-bold text-accent-pressed underline-offset-4 hover:underline"
+                  className="tap-link text-sm font-bold text-accent-pressed underline-offset-4 hover:underline"
                 >
                   {t('home.seeYourPlans')}
                 </Link>

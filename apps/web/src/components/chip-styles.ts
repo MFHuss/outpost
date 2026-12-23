@@ -5,7 +5,7 @@
  */
 export function chipStyles(on = false, className = '') {
   return [
-    'inline-flex min-h-10 shrink-0 items-center gap-2 rounded-md border-2 px-3.5 text-sm font-bold',
+    'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md border-2 px-3.5 text-sm font-bold',
     // outline-solid: outline-none sets the ring's style to none otherwise. Not
     // outline-hidden: in forced colours that draws an outline on every chip, all the time.
     'outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info',

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
-import { notificationPath, notificationText, pathFromPushData } from './notification-text';
+import {
+  notificationLabel,
+  notificationPath,
+  notificationText,
+  pathFromPushData,
+} from './notification-text';
 
 const n = (
   kind: Schemas['NotificationDto']['kind'],
@@ -13,6 +18,16 @@ const n = (
     createdAt: '2026-10-01T16:00:00Z',
     payload: { eventSlug: 'pottery-night', eventTitle: 'Pottery night', ...payload },
   }) as Schemas['NotificationDto'];
+
+describe('notificationLabel', () => {
+  it('tells unread rows from read ones, which look different but read the same', () => {
+    const row = n('reminder', { when: '24h' });
+    expect(notificationLabel(row, 'Oct 1')).toBe('New: Pottery night is tomorrow, Oct 1');
+    expect(notificationLabel({ ...row, read: true }, 'Oct 1')).toBe(
+      'Pottery night is tomorrow, Oct 1',
+    );
+  });
+});
 
 describe('notificationText', () => {
   it('words each kind', () => {

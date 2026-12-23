@@ -82,6 +82,7 @@ Name per-environment files after the environment (`.env.development`, `.env.stag
 | `/payment-methods` | Saved cards (9.4): list, make default, remove, add a card |
 | `/payouts` | Payouts (9.6), read only: status, early-payout terms, history; setup opens the web |
 | `/notifications` | Inbox (8.2), opened from the bell in the Home and Explore headers |
+| `/agree` | The terms or privacy notice to accept, over the screen someone is going to (ADR 0052). Only once a version is published; see [Accepting policies](#accepting-policies-adr-0052) |
 | `/edit-profile`, `/settings` | Edit profile (9.1); privacy, private interests (view and delete), blocked and muted, email toggles, phone notifications and sign out (9.2, 9.7, 9.3, 9.8) |
 | `/u/[username]` | Person (7.1): save, save back, remove, mute invites, block and unblock (10.2) |
 | `/people` | Friends, people who saved you, people you met (7.3) |
@@ -144,6 +145,16 @@ The app has no chat link field (ADR 0047's host field is web only), so `chatLink
 - **Inbox.** `recap_photos` opens the event's photos; `recap_removed` opens Your photos, which works even after the person lost access to the event. Both are inbox only (no push), but a push path of `/e/<slug>/photos` or `/you/photos` would open the same screens.
 - **Permissions.** iOS gets `NSPhotoLibraryUsageDescription` ("Outpost opens your photos only to add the ones you choose to an event."); the system picker on iOS 14 and later and Android's photo picker need no permission (UNVERIFIED on a device). Android blocks `CAMERA`, `RECORD_AUDIO` and `ACCESS_NETWORK_STATE` (from `expo-image`'s Glide set-up) on top of the storage and media permissions already blocked. If the picker still reports a refused permission, the screen says so and offers the phone's settings.
 - **Only on a phone:** a portrait photo stays upright after the redraw (the API does not apply EXIF orientation), HEIC photos from an iPhone convert, multi-select limits, the Android picker on Android 12 and older without the storage permission, that `cachePolicy="memory"` writes nothing to disk on iOS, an expired link is fetched again, where the picker really writes its copies and that the sweep finds and deletes them, the app switcher's picture with the gallery or viewer open, the "Photo n of m" announcement, and one full run from picking to the photo showing for another guest.
+
+## Accepting policies (ADR 0052)
+
+As of 2026-12-22 no policy is published, so none of this shows.
+
+- **What is asked.** `GET /v1/me` lists the published versions. `components/policy-prompt.tsx`, mounted once next to the navigator, opens `/agree` over the next screen when one is not accepted, so a shared link or a tapped notification is still there underneath. A screen that is already open is left alone (someone may be filling in a form).
+- **Answers.** "I agree" sends exactly the versions on screen. "Not now", or going back, lasts until the app starts again, the person signs out, or a newer version is published (`lib/policy-later.ts`, in memory only). Nothing is locked: Settings and the copy of your data never bring up the question, and `/agree` has Sign out and a way to Settings, which can also take the answer and lists what was agreed to.
+- **Sign-up.** The age step shows the links and an empty checkbox, and sends `acceptedPolicies`. The API refuses the date of birth without them once something is published.
+- **Failures.** If the account can't be read, nobody is asked. If agreeing fails, the screen says so and stays.
+- **The text** opens in the browser from the web (`/help/terms/<version>`), so the web has to be deployed with a version before the API asks about it.
 
 ## Auth flow
 
@@ -235,6 +246,35 @@ Each blocked permission was checked against the installed modules' Android sourc
 3. On an iPhone: a session written by an older build is still read after the update, and is moved to this-device-only on the next refresh.
 4. On a release build: each problem code shows the screen, and a correct build starts normally.
 5. When EAS Update is added, turn on update code signing (MOB-15).
+
+## Making a build
+
+*Added 2026-12-22. Checked with `expo config`, `expo prebuild` (Android), `expo export` for both platforms and EAS CLI 28.5's own reader of `eas.json`. No EAS build has run, because no Expo account exists.* This section replaces older lines on this page that call the icon, the splash image and `assetlinks.json` missing.
+
+| Profile in `eas.json` | What it is | Talks to | Values come from the EAS environment |
+|---|---|---|---|
+| `development` | Development client for a phone; loads the JavaScript from Metro | Whatever `.env.local` says | `development` |
+| `preview` | A release build for testers, installed from a link | Staging | `preview` |
+| `production` | The store build | Production | `production` |
+
+**Once, when the accounts exist** (in `apps/mobile`, with [EAS CLI](https://docs.expo.dev/eas/cli/) 28.5 or later):
+
+1. `eas init`. It creates the project, prints its ID and **ends with an error**, because it cannot write to a TypeScript config. Paste the ID into `COMMITTED_PROJECT_ID` in `app.config.ts` and commit it. It is an identifier, not a secret.
+2. Store the values with `eas env:set --name <name> --value <value> --environment preview --visibility plaintext`, then again for `production`:
+   - `EXPO_PUBLIC_AUTH_MODE` (`cognito`), `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WEB_URL`, `EXPO_PUBLIC_COGNITO_DOMAIN`, `EXPO_PUBLIC_COGNITO_CLIENT_ID`. Required.
+   - `APP_BUNDLE_ID`. Required for `production`. It can never change after the first upload.
+   - `APP_LINK_DOMAIN`, `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `EXPO_PUBLIC_SUPPORT_EMAIL`. Optional: without them, web links stay in the browser, payments say they are off, and no support address shows.
+3. Android push: download `google-services.json` from the Firebase project (its Android app must have the same package as `APP_BUNDLE_ID`) and store it as a file: `eas env:set --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --environment preview --visibility secret`, then for `production`, and for `development` if pushes should work there. Then give Expo the [FCM V1 key](https://docs.expo.dev/push-notifications/fcm-credentials/) with `eas credentials`.
+4. Links: on the web app, set `ANDROID_PACKAGE`, `ANDROID_CERT_SHA256`, `APPLE_TEAM_ID` and `IOS_BUNDLE_ID` (`apps/web/.env.example`). Until then both `.well-known` files answer 404.
+
+**Each time:** `eas build --profile preview --platform android` (or `ios`, after registering each iPhone with `eas device:create`), and for the stores `eas build --profile production` then `eas submit --profile production`. Android goes to Play's internal testing track as a draft.
+
+- **A build with a missing value stops** and lists every missing name. The project ID is checked on your machine; the rest on Expo's, before anything compiles, because EAS CLI reads the config before it has the stored values.
+- **Build from a clean checkout.** `requireCommit` uploads the last commit only, so local files and other worktrees never go to Expo. EAS CLI counts untracked files as changes and offers to commit them: say no, and use a fresh clone or worktree.
+- **Versions.** Raise `version` in `app.config.ts` by hand for each store release. Expo counts the iOS build number and Android version code and raises them for `preview` and `production` ([docs](https://docs.expo.dev/build-reference/app-versions/)).
+- **Artwork.** Every size is drawn from `assets/mark.svg`, the same signpost as `src/components/wordmark.tsx`. For a new logo, replace that file (any `viewBox`), run `pnpm --filter @outpost/mobile icons`, look at the results at small sizes and commit the PNGs. It also draws the web's `favicon.ico`.
+- **iOS permission texts and privacy manifest.** Apple wants a text for every protected resource a linked library can reach, [even one the app never uses](https://developer.apple.com/documentation/uikit/requesting-access-to-protected-resources), so camera, reminders, motion and Face ID say plainly that Outpost does not use them. The manifest repeats the reasons from the libraries' own `PrivacyInfo.xcprivacy` files, as [Expo advises](https://docs.expo.dev/guides/apple-privacy/). Add a library, check for its file. The store privacy answers are in [store-listing.md](../operations/store-listing.md).
+- **Still to check on the first iOS build:** the merged `Info.plist`, Xcode's privacy report, and whether Apple's upload email asks for more reasons.
 
 ## Styling recommendation
 

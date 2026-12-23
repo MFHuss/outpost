@@ -12,7 +12,7 @@ import { Text } from '@/components/text';
 import { useAnnounce } from '@/lib/announce';
 import { api } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
-import { notificationPath, notificationText } from '@/lib/notification-text';
+import { notificationLabel, notificationPath, notificationText } from '@/lib/notification-text';
 import { keys, useMarkAllRead, useNotifications, useSocialAction } from '@/lib/queries';
 import { nextPageFailed, showsLoadError } from '@/lib/query-state';
 import { setBlocked } from '@/lib/social-api';
@@ -68,6 +68,7 @@ export default function Inbox() {
             <View key={n.id} style={i > 0 && styles.divider}>
               <Pressable
                 accessibilityRole="link"
+                accessibilityLabel={notificationLabel(n, shortDateTime(n.createdAt))}
                 onPress={() => open(n)}
                 style={({ pressed }) => [
                   styles.row,

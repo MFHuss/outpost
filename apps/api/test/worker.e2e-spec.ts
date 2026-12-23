@@ -28,7 +28,7 @@ const { IMAGE_MODERATOR } = await import('../src/media/moderation.js');
 const { PUSH_SENDER } = await import('../src/notifications/push.js');
 const { EMAIL_SENDER } = await import('../src/notifications/email.js');
 const { JobRunner, JobPoller } = await import('../src/worker/jobs-runtime.js');
-const { Notifier, communityEventPartId } = await import('../src/worker/notifier.js');
+const { Notifier, fanOutPartId } = await import('../src/worker/notifier.js');
 const { NewerWorkerNeeded } = await import('../src/worker/newer-worker.js');
 const { withMessage } = await import('../src/worker/message-context.js');
 const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
@@ -1169,7 +1169,7 @@ describe('Worker correctness (e2e)', () => {
     /** Handles every part queued, each delivered twice; returns how many there were. */
     const runParts = async () => {
       const handled = new Set<string>();
-      let expectedId = communityEventPartId(first.id, first.id);
+      let expectedId = fanOutPartId(first.id, first.id);
       for (let i = 0; i < 10; i++) {
         const next = (await parts()).find((p) => !handled.has(p.id));
         if (!next) break;
@@ -1177,7 +1177,7 @@ describe('Worker correctness (e2e)', () => {
         const payload = next.payload as OutboxMessages['notifications.community_event_part'];
         // Keyed on where the part before it starts.
         expect(next.id).toBe(expectedId);
-        expectedId = communityEventPartId(first.id, payload.after);
+        expectedId = fanOutPartId(first.id, payload.after);
         const e = envelope('notifications.community_event_part', payload, next.id);
         await dispatcher.dispatch(e);
         // The same part delivered twice is handled once.
@@ -1238,6 +1238,74 @@ describe('Worker correctness (e2e)', () => {
     } finally {
       notifier.communityEventPage = 200;
       pushes.failOnce.clear();
+    }
+  });
+
+  it('F006: a new recap photo reaches the people who were there a page per message, each once', async () => {
+    const host = await person('Recap Host');
+    const guests: Person[] = [];
+    for (let i = 0; i < 4; i++) guests.push(await person(`Recap Guest ${i}`));
+    const ev = await event(host.auth);
+    await prisma.participation.createMany({
+      data: guests.map((g) => ({ eventId: ev.id, userId: g.id, status: 'attended' as const })),
+    });
+    const ends = Date.now() - 60_000;
+    await prisma.event.update({
+      where: { id: ev.id },
+      data: {
+        status: 'completed',
+        startsAt: new Date(ends - 2 * 3600_000),
+        endsAt: new Date(ends),
+      },
+    });
+    const uploader = guests[0]!;
+    const mediaId = uuidv7();
+    await prisma.media.create({
+      data: {
+        id: mediaId,
+        ownerId: uploader.id,
+        purpose: 'recap',
+        mime: 'image/jpeg',
+        byteSize: 1000,
+        s3Key: `uploads/${mediaId}`,
+        moderationStatus: 'approved',
+      },
+    });
+    const recap = await prisma.recap.create({
+      data: { eventId: ev.id, uploaderId: uploader.id, mediaId },
+    });
+    // The host and three guests hear about it; the uploader doesn't.
+    const hears = [host, ...guests.slice(1)];
+    const told = async () => {
+      let n = 0;
+      for (const p of hears) n += await notices(p.id, 'recap_photos');
+      return n;
+    };
+    const parts = () =>
+      prisma.outboxMessage.findMany({
+        where: { messageType: 'notifications.recap_posted_part', aggregateId: recap.id },
+      });
+    const first = envelope('notifications.recap_posted', { recapId: recap.id });
+    const notifier = worker.get(Notifier);
+    notifier.recapPostedPage = 3;
+    try {
+      await dispatcher.dispatch(first);
+      expect(await told()).toBe(3);
+      // Handled again before it was marked done: the same one next part.
+      await withMessage(first.id, () => notifier.recapPosted(recap.id));
+      expect(await told()).toBe(3);
+      const [next, ...more] = await parts();
+      expect(more).toEqual([]);
+      const payload = next!.payload as OutboxMessages['notifications.recap_posted_part'];
+      expect(payload).toMatchObject({ recapId: recap.id, origin: first.id });
+      const e = envelope('notifications.recap_posted_part', payload, next!.id);
+      await dispatcher.dispatch(e);
+      await dispatcher.dispatch(e);
+      for (const p of hears) expect(await notices(p.id, 'recap_photos')).toBe(1);
+      expect(await notices(uploader.id, 'recap_photos')).toBe(0);
+      expect(await parts()).toHaveLength(1);
+    } finally {
+      notifier.recapPostedPage = 200;
     }
   });
 });

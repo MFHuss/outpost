@@ -2,10 +2,25 @@ import { describe, expect, it } from 'vitest';
 import {
   nextPageFailed,
   refused,
+  resultsAnnouncement,
   resultsLine,
   showsLoadError,
   venueSearchNote,
 } from './query-state';
+
+describe('resultsAnnouncement', () => {
+  const base = { loading: false, failed: false, filtered: true, results: resultsLine(7, false) };
+
+  it('reads the count for a filter, and the error when the load failed', () => {
+    expect(resultsAnnouncement(base)).toEqual({ key: 'explore.results', count: 7 });
+    expect(resultsAnnouncement({ ...base, failed: true })?.key).toBe('errors.generic');
+  });
+
+  it('says nothing while loading or before any filter is chosen', () => {
+    expect(resultsAnnouncement({ ...base, loading: true })).toBeNull();
+    expect(resultsAnnouncement({ ...base, filtered: false })).toBeNull();
+  });
+});
 
 describe('showsLoadError', () => {
   it('shows the error screen when the first load failed', () => {

@@ -12,7 +12,6 @@ import {
   Radio,
   RadioGroup,
   Switch,
-  Tag,
   TagGroup,
   TagList,
   Text,
@@ -25,10 +24,12 @@ import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { EVENT_TAGS_MAX } from '@outpost/validation';
 import { Button } from '@/components/button';
+import { ChoiceTag } from '@/components/choice-tag';
 import { ClientOnly } from '@/components/client-only';
 import { ActionForm, ActionFormError } from '@/components/action-form';
 import { PhotoUpload, type PhotoValue } from '@/components/photo-upload';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
+import { segmentClass, wholeNumber } from '@/components/fields';
 import { money } from '@/lib/money';
 import type { EventFormState } from './actions';
 import { centsFrom } from './price';
@@ -184,14 +185,7 @@ function TagPicker({
       )}
       <TagList className="flex flex-wrap gap-2">
         {tags.map((tg) => (
-          <Tag
-            key={tg.id}
-            id={tg.id}
-            textValue={tg.label}
-            className="min-h-9 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
-          >
-            {tg.label}
-          </Tag>
+          <ChoiceTag key={tg.id} id={tg.id} label={tg.label} />
         ))}
       </TagList>
     </TagGroup>
@@ -309,6 +303,7 @@ function PriceSection({
           <NumberField
             value={v.goNoGoHoursBefore}
             onChange={(n) => set('goNoGoHoursBefore', Number.isNaN(n) ? 48 : n)}
+            formatOptions={wholeNumber}
             minValue={2}
             maxValue={336}
             isDisabled={setup.locked}
@@ -495,12 +490,7 @@ export function EventForm({
             >
               <Label className={label}>{t('create.dateLabel')}</Label>
               <DateInput className={`${box} flex min-h-12 items-center gap-1`}>
-                {(segment) => (
-                  <DateSegment
-                    segment={segment}
-                    className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-accent-surface data-[placeholder]:text-text-muted"
-                  />
-                )}
+                {(segment) => <DateSegment segment={segment} className={segmentClass} />}
               </DateInput>
               <FieldError className={errorText}>{err('startsAt')}</FieldError>
             </DateField>
@@ -512,12 +502,7 @@ export function EventForm({
             >
               <Label className={label}>{t('create.timeLabel')}</Label>
               <DateInput className={`${box} flex min-h-12 items-center gap-1`}>
-                {(segment) => (
-                  <DateSegment
-                    segment={segment}
-                    className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-accent-surface data-[placeholder]:text-text-muted"
-                  />
-                )}
+                {(segment) => <DateSegment segment={segment} className={segmentClass} />}
               </DateInput>
             </TimeField>
           </div>
@@ -618,6 +603,7 @@ export function EventForm({
           <NumberField
             value={v.minSpots}
             onChange={(n) => set('minSpots', Number.isNaN(n) ? 1 : n)}
+            formatOptions={wholeNumber}
             minValue={1}
             maxValue={500}
             isInvalid={!!err('minSpots')}
@@ -630,6 +616,7 @@ export function EventForm({
           <NumberField
             value={v.maxSpots}
             onChange={(n) => set('maxSpots', Number.isNaN(n) ? 1 : n)}
+            formatOptions={wholeNumber}
             minValue={1}
             maxValue={500}
             isInvalid={!!err('maxSpots')}
