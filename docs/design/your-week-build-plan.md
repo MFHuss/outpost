@@ -221,7 +221,7 @@ Built in W1 (first five) and W3 (the rest). Each has Storybook stories in light 
 - **Large text.** The steps follow the header's own width in rem (a container query), so at twice the text size a wide window gets the phone layout. In a window under 480 px high the phone header keeps only the tabs row in view.
 - **What it covers.** The page's scroll padding in `globals.css` keeps anchors and focused fields below the header. Do not add `scroll-mt-*` for it.
 - **People** links to `/you/people` and is current for `/you/people`, `/you/crews` and `/c`. The avatar gets a 2 px `signal-line` ring on the other `/you` pages.
-- **Page width.** `main` keeps `max-w-3xl` and gains `has-[[data-page=wide]]:max-w-[90rem]`, so a page opts in to the wide layout with `data-page="wide"` on its root. Only Home and the event page do.
+- **Page width.** `main` keeps `max-w-3xl` and gains `has-[[data-page=wide]]:max-w-[90rem]`, so a page opts in to the wide layout with `data-page="wide"` on its root. Only Home, the event page and (since W8) Explore do.
 - The skip link stays first. The footer stays, without the padding that cleared the bottom bar, and links to Communities, which has no tab of its own.
 
 **Why the mockup's search button is not on the phone header.** The mockup has search, plus and avatar, and no notifications. Go/no-go results arrive as notifications, so that button stays. Four 44 px buttons and the wordmark do not fit in 320 px. Search is the first field on Explore, one tab away.
@@ -545,16 +545,23 @@ Reused: every `create.*` and `pay.*` key the form uses today, `shell.makePlan` a
 
 **Scope.** These already carry the new look. This pull request fixes what the in-place change left odd.
 
-- **Explore:** the search field on `surface-raised` with `border-strong`; day headings in the plain style; the "Find your people" block as a hint panel; nothing else moves.
-- **Plans:** the three tabs become a row of filter chips (`aria-current` as today); the empty state is a sentence and a button.
-- **People:** a row of three chips at the top of `/you/people`, `/you/crews` and `/c` (Friends, Crews, Communities), so the People tab reaches all three.
-- Community cards: flat, the cover with `rounded-lg`.
+- **Explore:** uses the wide layout (`data-page="wide"`), so a day with one plan doesn't leave half a grid empty and the page is shorter.
+  - Search: one field. From 62rem of header width a member has it in the header, so the page's own field steps aside. The header's field searches everything, so while a date, an interest or "Near me" is on, a second field beside the count says "Search within these filters". Every search on the page keeps the filters that are on, "Near me" and "By area" included. "Clear filters" empties the field.
+  - "Near me" is a chip after the dates, and the date chips wrap on a phone, so none is off the screen. In the rows that swipe (interests, "For you", "Popular"), Tab brings the whole chip or card into view.
+  - "For you" and "Popular" keep the photo card: a row to swipe on a phone, two across, then four across. A plan in "For you" isn't repeated in "Popular".
+  - "All events" is a visible heading with "List" and "By area" beside it. With a filter on, the heading is the count.
+  - The list itself is `PlanDays` (`components/plan-list.tsx`): the day beside its plans, each plan a `row` card, with its tags under it. "By area" and "Near me" use the same rows.
+  - "Find your people" is a hint panel.
+- **Plans:** the three tabs are filter chips (`aria-current` as before), the list is `PlanDays`, and the empty state is a sentence and a button.
+- **People:** a row of three chips at the top of `/you/people`, `/you/crews` and `/c` (Friends, Crews, Communities), so the People tab reaches all three. On `/c` only a member gets them: two of the three need an account.
+- Community cards: flat, the cover with `rounded-lg`, as many across as fit.
+- **No `loading.tsx` on Explore or `/c`.** They work without JavaScript today, and a streamed page would stay on its skeleton there.
 
-**Files.** `app/(app)/{explore,plans}/**`, `you/people/**`, `you/crews/**`, `c/**`.
+**Files.** `app/(app)/{explore,plans}/**`, `you/people/**`, `you/crews/**`, `c/**`, new `components/plan-list.tsx`.
 
-**Copy.** New section `peopleHub`, after `shell` (a `people` section already exists and is not touched): `peopleHub.friends` "Friends", `peopleHub.crews` "Crews", `peopleHub.communities` "Communities".
+**Copy.** New section `peopleHub`, after `shell` (a `people` section already exists and is not touched): `peopleHub.friends` "Friends", `peopleHub.crews` "Crews", `peopleHub.communities` "Communities". New section `exploreList`, after it: `exploreList.searchWithin` "Search within these filters".
 
-**Tests.** `explore` and `communities` specs; the existing `a11y.spec.ts` stays green.
+**Tests.** `explore` and `communities` specs, new `a11y-explore.spec.ts`; the existing `a11y.spec.ts` stays green.
 
 ### W9. The other web screens
 
@@ -587,7 +594,7 @@ States, copy keys and tests are those of the matching web pull request. Each scr
 
 ### X1. Clean up
 
-After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx`, `Fastener`, `TearOffProvider` and `useTearOff` on the web (M1 removed them from the app); the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
+After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx`, `Fastener`, `TearOffProvider` and `useTearOff` on the web (M1 removed them from the app); `EventBoard` (no page uses it since W8); the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
 
 ## Decisions the screens depend on
 
