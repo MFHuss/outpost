@@ -28,7 +28,11 @@ export function CommunityCard({ community: c }: { community: Summary }) {
       ]}
     >
       <Fastener tape={pin.tape} />
-      <View style={styles.cover} importantForAccessibility="no-hide-descendants">
+      <View
+        style={styles.cover}
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+      >
         <UsersThree size={28} color={colors.accentPressed} />
       </View>
       <View style={styles.body}>

@@ -119,7 +119,11 @@ export default function EventPage() {
           sits right above Count me in, so it stays straight (ADR 0028). */}
         <View style={styles.flyer}>
           <View style={styles.headRow}>
-            <View style={styles.dateNote} importantForAccessibility="no-hide-descendants">
+            <View
+              style={styles.dateNote}
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
+            >
               <Text variant="caption">{date.weekday.toUpperCase()}</Text>
               <Text variant="title">{date.day}</Text>
               <Text variant="caption">{date.month}</Text>

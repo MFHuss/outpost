@@ -11,7 +11,6 @@ import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { confirmsDeletion, deleteAccount } from '@/lib/account-deletion';
 import { startAgainFrom } from '@/lib/start-again';
-import { useAnnounceOnIos } from '@/lib/announce';
 import { errorKey } from '@/lib/api';
 import { useDataExport } from '@/lib/data-export-api';
 import { holdBack } from '@/lib/hold-back';
@@ -64,7 +63,6 @@ function Confirm({ username }: { username: string }) {
   // A second tap can land before the button has re-rendered as busy.
   const running = useRef(false);
   const problem = unknown ? t('account.deleteUnknown') : error ? tDynamic(errorKey(error)) : null;
-  useAnnounceOnIos(problem);
 
   // No way back while it runs: leaving would look like stopping it, and a refusal or a lost
   // answer is said on this screen. The header's button and the swipe are turned off below.

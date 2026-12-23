@@ -1,4 +1,4 @@
-# A link that opens the app on a past event, its photos, and the note before adding one.
+# A link that opens the app on a past event, its photos, and adding one from the library.
 appId: app.outpost.mobile
 ---
 - runFlow: common/open.yaml
@@ -16,3 +16,12 @@ appId: app.outpost.mobile
 - extendedWaitUntil: { visible: 'Before you post', timeout: 20000 }
 - waitForAnimationToEnd
 - takeScreenshot: 404-before-you-post
+- tapOn: 'Choose photos'
+- waitForAnimationToEnd: { timeout: 8000 }
+- takeScreenshot: 405-photo-picker
+- tapOn: { text: 'Photo.*|Image.*', index: 0 }
+- takeScreenshot: 406-photo-chosen
+- tapOn: 'Add|Done'
+- extendedWaitUntil:
+    { visible: '.*Checking this photo.*|Open photo 3.*|.*photo 3 of.*', timeout: 60000 }
+- takeScreenshot: 407-photo-added

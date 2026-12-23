@@ -178,7 +178,8 @@ const styles = StyleSheet.create({
     paddingTop: 2,
     borderTopWidth: 2,
     borderStyle: 'dashed',
-    borderTopColor: colors.borderStrong,
+    // Not borderTopColor: iOS draws a dashed line only when all four colours match.
+    borderColor: colors.borderStrong,
   },
   tab: {
     flex: 1,

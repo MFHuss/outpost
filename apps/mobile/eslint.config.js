@@ -29,6 +29,19 @@ module.exports = defineConfig([
         'error',
         { object: 'console', message: 'Log through logWarning or logError in src/lib/log.ts.' },
       ],
+      // On iOS a bare Modal has no safe area: its top sits under the clock.
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'react-native',
+              importNames: ['Modal'],
+              message: 'Use FullScreen from src/components/full-screen.tsx.',
+            },
+          ],
+        },
+      ],
       // asChild merges styles by spreading them, so a style function or array on the child
       // vanishes. Typecheck and tests don't notice; event cards lost their paper that way.
       'no-restricted-syntax': [

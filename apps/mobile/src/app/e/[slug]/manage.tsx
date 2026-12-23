@@ -16,7 +16,6 @@ import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text, type TextTone } from '@/components/text';
 import { TextField } from '@/components/text-field';
-import { useAnnounceOnIos } from '@/lib/announce';
 import { errorKey } from '@/lib/api';
 import { config } from '@/lib/config';
 import { eventShareUrl } from '@/lib/event-state';
@@ -252,7 +251,6 @@ function PublishDraft({
   // A second tap can land before the button has re-rendered as busy.
   const running = useRef(false);
   const problem = publish.error ? tDynamic(errorKey(publish.error)) : null;
-  useAnnounceOnIos(problem);
   return (
     <Card>
       <Text variant="small" tone="muted">

@@ -69,7 +69,11 @@ export default function NotificationsStep() {
         </View>
       }
     >
-      <View style={styles.icon} importantForAccessibility="no-hide-descendants">
+      <View
+        style={styles.icon}
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+      >
         <BellRinging size={48} color={colors.accent} weight="duotone" />
       </View>
       <Notice message={denied ? t('onboarding.push.denied') : null} />

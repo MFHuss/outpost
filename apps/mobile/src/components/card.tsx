@@ -54,6 +54,7 @@ const styles = StyleSheet.create({
     paddingBottom: space[1],
     borderBottomWidth: 2,
     borderStyle: 'dashed',
-    borderBottomColor: colors.borderStrong,
+    // Not borderBottomColor: iOS draws a dashed line only when all four colours match.
+    borderColor: colors.borderStrong,
   },
 });

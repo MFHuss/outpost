@@ -37,10 +37,10 @@ export function JoinRequests({
   const [settled, setSettled] = useState<{ tone: 'success' | 'neutral'; message: string } | null>(
     null,
   );
-  const [spoken, setSpoken] = useState<string | null>(null);
   // A second tap can land before the buttons have re-rendered as busy.
   const running = useRef(new Set<string>());
-  useAnnounceOnIos(spoken);
+  // The other outcomes are announced by their notice.
+  useAnnounceOnIos(settled?.tone === 'neutral' ? settled.message : null);
 
   const view = requestsView(event, requests.length);
   // The last request may just have been answered on an event that is over: still say so.
@@ -54,19 +54,16 @@ export function JoinRequests({
     setBusy((b) => ({ ...b, [id]: approve ? 'approve' : 'decline' }));
     setProblems((p) => ({ ...p, [id]: undefined }));
     setSettled(null);
-    setSpoken(null);
     try {
       await decide.mutateAsync({ participationId: id, approve });
       const message = t(approve ? 'manage.approvedOne' : 'manage.declinedOne', { name });
       setSettled({ tone: 'success', message });
-      setSpoken(message);
     } catch (e) {
       const code = errorCode(e);
       const line = decisionProblem(code, name);
       const message = line ? t(line.key, line.values) : tDynamic(errorKey(e));
       if (requestGone(code)) setSettled({ tone: 'neutral', message });
       else setProblems((p) => ({ ...p, [id]: message }));
-      setSpoken(message);
     } finally {
       running.current.delete(id);
       setBusy((b) => ({ ...b, [id]: undefined }));

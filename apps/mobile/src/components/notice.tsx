@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 import { tDynamic } from '@outpost/i18n';
+import { useAnnounceOnIos } from '@/lib/announce';
 import { errorKey } from '@/lib/api';
 import { colors, handRadius, space } from '@/lib/theme';
 import { Text } from './text';
@@ -12,7 +13,10 @@ const surfaces: Record<Tone, string> = {
   success: colors.successSurface,
 };
 
-/** A short status or error line. Announced to screen readers when it appears. */
+/**
+ * A short status or error line. Announced to screen readers when it appears: TalkBack reads
+ * every one, VoiceOver the outcomes (a neutral one is usually part of the page).
+ */
 export function Notice({
   message,
   detail,
@@ -22,6 +26,7 @@ export function Notice({
   detail?: string | null;
   tone?: Tone;
 }) {
+  useAnnounceOnIos(tone === 'neutral' ? null : (message ?? null));
   if (!message) return null;
   return (
     <View

@@ -11,6 +11,7 @@ import { OnboardingShell } from '@/components/onboarding-shell';
 import { PolicyLinks } from '@/components/policy-links';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
+import { useAnnounceOnIos } from '@/lib/announce';
 import { api, errorCode, errorKey, unwrap } from '@/lib/api';
 import { revokeRefreshToken, sessionRevocation } from '@/lib/auth';
 import { parseDob } from '@/lib/date-of-birth';
@@ -89,6 +90,8 @@ export default function AgeStep() {
       setPending(false);
     }
   }
+
+  useAnnounceOnIos(fieldError ?? (tickError ? t('policies.required') : null));
 
   return (
     <OnboardingShell

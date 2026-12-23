@@ -12,8 +12,8 @@ export function useAnnounce(message: string | null): void {
 }
 
 /**
- * The same for a message shown in a live region (Notice): TalkBack reads that itself, but
- * VoiceOver has no live regions, so only iOS is told.
+ * The same for a message in a live region: TalkBack reads that itself, but VoiceOver has no
+ * live regions, so only iOS is told. A danger or success Notice already does this.
  */
 export function useAnnounceOnIos(message: string | null): void {
   useAnnounce(Platform.OS === 'ios' ? message : null);
