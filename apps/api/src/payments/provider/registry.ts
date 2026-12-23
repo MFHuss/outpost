@@ -15,6 +15,7 @@ export const PAYMENT_PROVIDERS: Record<ProviderName, Factory> = {
       env.STRIPE_SECRET_KEY!,
       env.STRIPE_WEBHOOK_SECRET!,
       env.STRIPE_API_BASE,
+      env.STRIPE_CONNECT_WEBHOOK_SECRET,
     ),
   fake: (env) => new FakePaymentProvider(env.FAKE_WEBHOOK_SECRET),
 };

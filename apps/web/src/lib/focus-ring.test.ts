@@ -43,8 +43,7 @@ describe('focus rings', () => {
           ringsWithoutStyle(line).length ? [`${file.slice(root.length)}:${i + 1}`] : [],
         ),
     );
-    // paid-panel.tsx belongs to another change in flight; see the PR notes.
-    expect(offenders.filter((o) => !o.includes('paid-panel'))).toEqual([]);
+    expect(offenders).toEqual([]);
   });
 
   it('never uses outline-hidden, which outlines every control in forced colours', () => {

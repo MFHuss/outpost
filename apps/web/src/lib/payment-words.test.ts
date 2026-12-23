@@ -98,6 +98,24 @@ describe('isFinal', () => {
   });
 });
 
+describe('a payment still being checked', () => {
+  it('is never "Not charged", for the host or the person', () => {
+    for (const s of ['committed', 'hold_failed', 'released', 'capture_failed']) {
+      expect(hostPaymentKey(s, true, true)).toBe('manage.pay_checking');
+      expect(myPaymentKey(s, true, true)).toBe('plans.pay_checking');
+    }
+    expect(hostPaymentKey('committed', false, true)).toBe('manage.pay_checking');
+    expect(myPaymentKey('committed', false, true)).toBe('plans.pay_checking');
+  });
+
+  it('leaves a known state, a missing one and a card to fix alone', () => {
+    expect(hostPaymentKey('captured', true, true)).toBe('manage.pay_captured');
+    expect(myPaymentKey('refunded', true, true)).toBe('plans.pay_refunded');
+    expect(myPaymentKey('hold_failed', false, true)).toBe('plans.pay_hold_failed');
+    expect(myPaymentKey(null, true, true)).toBeNull();
+  });
+});
+
 describe('attendeeGroups', () => {
   const person = (id: string, paymentState: PaymentState | null = null) =>
     ({

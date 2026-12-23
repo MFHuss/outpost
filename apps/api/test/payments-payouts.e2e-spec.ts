@@ -2,7 +2,7 @@
 // early part for trusted hosts, the final part after the dispute buffer, taking
 // an early payout back when the host cancels, and netting a debt the provider
 // wouldn't return against the next payout.
-import { DAY, PaymentsHarness, type Person } from './support/payments-harness.js';
+import { DAY, HOUR, PaymentsHarness, type Person } from './support/payments-harness.js';
 
 const { Reconciliation } = await import('../src/payments/reconciliation.js');
 const { PAYMENT_PROVIDER, ProviderError, ProviderUnknownOutcome } =
@@ -158,6 +158,31 @@ describe('M3 payments: Connect payouts (e2e)', () => {
     expect(await job('pay_payout_final', event.id)).toMatchObject({ status: 'cancelled' });
     const acct = (await accountOf(hostP)).providerAccountId;
     expect(h.fake.transfersTo(acct)[0]).toMatchObject({ amountCents: 1500, reversedCents: 1500 });
+  });
+
+  // G001: under policy `none` the late leaver's price stood as the host's, so the
+  // reversal took back only what the others were refunded.
+  it('host cancels after an early payout and a late leave: all of the payout is taken back', async () => {
+    const hostP = await host('Gwen');
+    await trust(hostP);
+    const event = await paidEvent(hostP, 10 * DAY, {
+      minSpots: 1,
+      maxSpots: 4,
+      refundPolicy: 'none',
+    });
+    const leaver = await player('Hopper');
+    await join(leaver, event.id).expect(200);
+    await runJob('pay_hold_window', event.id);
+    await runJob('pay_go_no_go', event.id);
+    await h.moveEvent(event.id, new Date(Date.now() + 40 * HOUR));
+    await h.leave(leaver, event.id).expect(200);
+    await runJob('pay_payout_early', event.id);
+    expect(await transfers(event.id)).toMatchObject([{ amountCents: 750, status: 'paid' }]);
+
+    await api().post(`/v1/events/${event.id}/cancel`).set(hostP.auth).send({}).expect(200);
+    await h.relay();
+    expect(await transfers(event.id)).toMatchObject([{ status: 'reversed', reversedCents: 750 }]);
+    expect(await payable(event.id)).toBe(0);
   });
 
   it("nets a debt the provider wouldn't return against the host's next payout", async () => {
