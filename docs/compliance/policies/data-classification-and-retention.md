@@ -40,6 +40,8 @@ Personal information Outpost collects, why, and where it goes. The privacy notic
 | Venue requests (host's note, party size, dates, the venue's answer) | Asking a venue to hold the space ([ADR 0049](../../adr/0049-venue-booking-requests.md)) | The host; the venue's answer | Confidential | RDS `vendor_bookings`; the host's note is cleared on account deletion | The venue's contact, by email (the host's email only if they chose to share it). The venue's contact address, the links sent to it and a venue's muted-hosts list are not in a person's data export |
 | Push tokens | Notifications | The device | Confidential | RDS | Expo, Apple, Google (delivery) |
 | Consent records | Proving consent | The person | Confidential | RDS | None |
+| Policy acceptances (terms and privacy notice version, hash of the text, time) | Showing which version a person agreed to ([ADR 0052](../../adr/0052-policy-acceptance-records.md)); empty until a notice is published | The person | Confidential | RDS; deleted with the account (the audit row `policy.accepted` stays). In the person's data export, with their consents | None |
+| Audit log copy (action, who, what, time, listed metadata keys) | A copy outside the database ([ADR 0057](../../adr/0057-audit-log-copy-outside-the-database.md)) | Automatic | Confidential | CloudWatch Logs, in the worker log group; retention not decided (OQ-5) | AWS |
 | Payment details (M3) | Paying and paying out | The person | Card data: never held by Outpost | Stripe; Outpost keeps references and amounts. After account deletion the provider's id of each saved card stays in its `scheduled_jobs` row (`pay_detach_card`) until the card is detached (see the retention schedule) | Stripe |
 | IP address, user agent, request logs | Security, abuse prevention, debugging | Automatic | Confidential | CloudWatch, WAF logs, Vercel logs | AWS, Vercel |
 | Waitlist entries (under 18) | Telling under-18s when they can join | The person | Confidential | RDS, with its own consent | None |
@@ -61,8 +63,11 @@ Periods marked **proposed** wait for OQ-5 ([open questions](../../open-questions
 | Deleted photo versions | 30 days | S3 lifecycle | In place |
 | Event recap photos, removed or old | **Proposed:** a removed photo's file 14 days (30 while a report is open); every photo 12 months after its event. Nothing deletes them on a timer yet; recap uploads never added to an event go after a day | Job | Proposed (OQ-5) |
 | Reports and moderation actions after the reported or reporting account is deleted | **Proposed:** 2 years, for repeat-offender checks | Job | Proposed |
+| App audit log | **Proposed:** 2 years. Includes staff lookups (email hash and the user ids found), which outlive the account they name until then; nothing deletes them today | Job (SOC-APP-07); not built | Proposed (OQ-5) |
+| Audit log copy in CloudWatch Logs | Not decided; today it shares the worker log group's retention (OQ-5) | CloudWatch retention (Terraform); a separate group is not built | Proposed |
+| Policy acceptances | Until the account is deleted; then deleted at once (default, OQ-5) | Deletion flow | In place (empty until a notice is published) |
+| Audit shipping queue (`audit_log_unshipped`) | Until the row is copied, normally seconds | Audit shipper | In place |
 | Removed sign-in hashes (`removed_identities`) | 15 days after the deletion, the longest a token issued before it can still be refreshed (as of 2026-12-16; awaiting confirmation with OQ-5) | Job ([`housekeeping.ts`](../../../apps/api/src/worker/housekeeping.ts)) | In place, period awaiting OQ-5 |
-| App audit log | **Proposed:** 2 years. Includes staff lookups (email hash and the user ids found), which outlive the account they name until then; nothing deletes them today | Job (SOC-APP-07) | Proposed (OQ-5) |
 | Financial records (payments, refunds, payouts) | **Proposed:** 6 years after the tax year, pseudonymised after account deletion (CRA requirement UNVERIFIED; confirm with the accountant) | Job | Proposed |
 | Application, VPC flow and WAF logs | 90 days in staging and prod; 14 in dev | CloudWatch retention (Terraform) | In place |
 | CloudTrail logs | 365 days, locked | S3 Object Lock and lifecycle | In place |

@@ -271,6 +271,7 @@ describe('Data export (e2e)', () => {
       vendorConnector: marker('connector'),
       vendorContact: `${marker('vendoremail')}@venue.example`,
       vendorLinkHash: marker('linkhash'),
+      policyHash: marker('policyhash'),
     };
 
     // Account, profile, settings, interests, consents, roles, waiting list.
@@ -324,6 +325,14 @@ describe('Data export (e2e)', () => {
         purpose: 'marketing_email',
         policyVersion: 'v-test-1',
         withdrawnAt: new Date(),
+      },
+    });
+    await prisma.policyAcceptance.create({
+      data: {
+        userId: a.id,
+        document: 'terms',
+        version: 'terms-v-test',
+        contentSha256: m.policyHash,
       },
     });
     await prisma.userRole.create({ data: { userId: a.id, role: 'moderator', grantedBy: b.id } });
