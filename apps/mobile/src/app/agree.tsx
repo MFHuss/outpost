@@ -11,7 +11,7 @@ import { policiesKey, waitingPolicies } from '@/lib/policies';
 import { arePutOff, putOffPolicies } from '@/lib/policy-later';
 import { useMe } from '@/lib/queries';
 import { startAgainFrom } from '@/lib/start-again';
-import { handRadius, colors, space } from '@/lib/theme';
+import { radius, colors, space } from '@/lib/theme';
 
 /**
  * The terms and privacy notice to accept, over the screen the person was going to (ADR 0052).
@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
   others: {
     gap: space[3],
     padding: space[5],
-    ...handRadius,
+    borderRadius: radius.lg,
     backgroundColor: colors.surfaceMuted,
   },
 });

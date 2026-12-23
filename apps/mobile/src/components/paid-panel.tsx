@@ -41,11 +41,10 @@ import {
   usePaidActions,
 } from '@/lib/payments';
 import { authenticate } from '@/lib/stripe';
-import { colors, handRadius, space } from '@/lib/theme';
+import { colors, radius, space } from '@/lib/theme';
 import { Button } from './button';
 import { CardPicker } from './card-entry';
 import { Notice } from './notice';
-import { useTearOff } from './spots-bar';
 import { CardSkeletons, ErrorState } from './states';
 import { Text } from './text';
 
@@ -154,15 +153,12 @@ export function PaidPanel({
   const preview = useCancelPreview(event.id, configured && mine?.status === 'going');
   const actions = usePaidActions(event.id, event.slug);
   const router = useRouter();
-  const { setTearing } = useTearOff();
 
   const [card, setCard] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<ReturnType<typeof changedNotice> | null>(null);
   const mode = config.mode;
-
-  useEffect(() => setTearing(busy && mine?.status === 'none'), [busy, mine?.status, setTearing]);
 
   // Signed in but not through onboarding yet: the API refuses these requests until it is
   // done, so a retry never helps. Finish it, then come back here, as a free join does.
@@ -649,5 +645,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space[2] },
   status: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2] },
-  sheet: { gap: space[3], padding: space[4], ...handRadius, backgroundColor: colors.surfaceMuted },
+  sheet: {
+    gap: space[3],
+    padding: space[4],
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceMuted,
+  },
 });

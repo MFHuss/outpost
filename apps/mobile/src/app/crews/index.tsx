@@ -12,7 +12,7 @@ import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { useCrews, useSocialAction } from '@/lib/queries';
 import { createCrew } from '@/lib/social-api';
-import { colors, handRadius, shadows, space } from '@/lib/theme';
+import { colors, paper, space } from '@/lib/theme';
 
 const CREW_NAME_MAX = 40;
 
@@ -97,8 +97,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space[3],
     padding: space[4],
-    ...handRadius,
-    backgroundColor: colors.surface,
-    ...shadows.card,
+    ...paper,
   },
 });

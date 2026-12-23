@@ -22,7 +22,7 @@ import {
 } from '@/lib/push';
 import { PrivacyCards } from '@/components/privacy-cards';
 import { useMe, useSetEmailPref, useSettings } from '@/lib/queries';
-import { colors, handRadius, shadows, space } from '@/lib/theme';
+import { paper, space } from '@/lib/theme';
 
 /** Keys match NOTIFICATION_KINDS in @outpost/validation and the worker's prefs, as on the web. */
 const PREFS: { key: string; label: MessageKey }[] = [
@@ -217,9 +217,7 @@ const styles = StyleSheet.create({
   card: {
     gap: space[3],
     padding: space[5],
-    ...handRadius,
-    backgroundColor: colors.surface,
-    ...shadows.card,
+    ...paper,
   },
   linkRow: { gap: space[2] },
 });
