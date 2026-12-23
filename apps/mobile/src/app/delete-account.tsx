@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
@@ -11,6 +10,7 @@ import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { confirmsDeletion, deleteAccount } from '@/lib/account-deletion';
+import { startAgainFrom } from '@/lib/start-again';
 import { useAnnounceOnIos } from '@/lib/announce';
 import { errorKey } from '@/lib/api';
 import { useDataExport } from '@/lib/data-export-api';
@@ -56,7 +56,6 @@ export default function DeleteAccount() {
 }
 
 function Confirm({ username }: { username: string }) {
-  const queryClient = useQueryClient();
   const dataExport = useDataExport();
   const [typed, setTyped] = useState('');
   const [pending, setPending] = useState(false);
@@ -79,11 +78,14 @@ function Confirm({ username }: { username: string }) {
     setPending(true);
     setUnknown(false);
     setError(null);
-    const result = await deleteAccount(queryClient);
+    const result = await deleteAccount();
     running.current = false;
     // Both of these end the session, which closes this screen. The root layout has said that
     // the account is deleted; a session that ended first is said here, in a system alert.
-    if (result.outcome === 'deleted') return;
+    if (result.outcome === 'deleted') {
+      startAgainFrom('/welcome');
+      return;
+    }
     if (result.outcome === 'signedOut') {
       Alert.alert(t('account.signedOutTitle'), t('account.signedOutBody'));
       return;

@@ -2,7 +2,7 @@
 // session's ID token attached, plus small helpers for TanStack Query.
 import { createApiClient, type ApiError } from '@outpost/api-client';
 import { config } from './config';
-import { RequestTimeoutError, withTimeout } from './fetch-timeout';
+import { RequestTimeoutError, UnreachableError, withTimeout } from './fetch-timeout';
 import { pushTokenResult, type PushTokenResult } from './push-unregister';
 import { clearSession, getValidToken, hasSession } from './session';
 import { sessionRefused } from './session-refused';
@@ -18,7 +18,9 @@ export const api = createApiClient({
 // expired, was revoked, or the account was removed: sign out rather than retrying forever.
 api.use({
   async onResponse({ response }) {
-    if (!hasSession() || (response.status !== 401 && response.status !== 429)) return response;
+    // Returns nothing, which means "unchanged": openapi-fetch refuses a returned response that
+    // is not a global Response, and Expo's fetch (SDK 57, iOS and Android) has its own class.
+    if (!hasSession() || (response.status !== 401 && response.status !== 429)) return;
     const body: unknown = await response
       .clone()
       .json()
@@ -30,7 +32,6 @@ api.use({
         accountDeleted: (body as { code?: string } | undefined)?.code === 'account_deleted',
       });
     }
-    return response;
   },
 });
 
@@ -61,6 +62,7 @@ export function errorCode(error: unknown): string | undefined {
 export function errorKey(error: unknown): string {
   // No answer in time: a change may still have gone through, so never say it failed.
   if (error instanceof RequestTimeoutError) return 'errors.timeout';
+  if (error instanceof UnreachableError) return 'errors.unreachable';
   const code = errorCode(error);
   return code ? `errors.api.${code}` : 'errors.generic';
 }

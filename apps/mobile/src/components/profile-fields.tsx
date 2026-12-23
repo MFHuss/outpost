@@ -5,6 +5,7 @@ import { t } from '@outpost/i18n';
 import { CALGARY_NEIGHBOURHOODS } from '@outpost/validation';
 import { colors, radius, space } from '@/lib/theme';
 import { ToggleTag } from './chip';
+import { useRevealWhen } from './screen';
 import { Text } from './text';
 import { TextField } from './text-field';
 
@@ -27,8 +28,10 @@ export function NeighbourhoodField({
     return CALGARY_NEIGHBOURHOODS.filter((n) => n.toLowerCase().includes(q)).slice(0, 6);
   }, [query, value]);
 
+  const root = useRevealWhen(matches.length > 0);
+
   return (
-    <View style={styles.field}>
+    <View ref={root} style={styles.field}>
       <TextField
         label={label}
         placeholder={t('onboarding.area.placeholder')}

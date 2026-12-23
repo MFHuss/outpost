@@ -43,8 +43,12 @@ async function ensureAndroidChannel() {
 }
 
 export async function permissionState(): Promise<PermissionState> {
-  const { status } = await Notifications.getPermissionsAsync();
-  return status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
+  const { status, canAskAgain } = await Notifications.getPermissionsAsync();
+  if (status === 'granted') return 'granted';
+  // Android 13 and later: expo-notifications says "denied" for a permission nobody has been
+  // asked for yet, because notifications are off until then. What tells the two apart is
+  // whether the phone would still ask. On iOS a refusal always means it would not.
+  return status === 'denied' && !canAskAgain ? 'denied' : 'undetermined';
 }
 
 // Registrations under way, and the session that is being signed out. While that session is

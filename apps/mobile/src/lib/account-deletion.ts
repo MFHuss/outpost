@@ -1,7 +1,6 @@
 // Deleting the account from the app (screen 9.8), as the web does. The API's deletion can't
 // be refused for events being hosted or payments still open: it deals with those itself
 // (AccountService.delete). So the only outcomes are gone, not allowed, or no clear answer.
-import type { QueryClient } from '@tanstack/react-query';
 import { api, ApiRequestError, unwrap } from './api';
 import { sessionRevocation, signOutOffline } from './auth';
 
@@ -35,9 +34,7 @@ export function outcomeOfError(error: unknown): DeletionOutcome {
  * a slow network must not keep a deleted account on the phone. The next sign-in opens the
  * sign-out page first.
  */
-export async function deleteAccount(
-  queryClient: QueryClient,
-): Promise<{ outcome: DeletionOutcome; error?: unknown }> {
+export async function deleteAccount(): Promise<{ outcome: DeletionOutcome; error?: unknown }> {
   // Captured first: a 401 clears the session before this function hears about it.
   const revoke = sessionRevocation();
   try {
@@ -46,6 +43,6 @@ export async function deleteAccount(
     const outcome = outcomeOfError(error);
     if (outcome !== 'deleted') return { outcome, error };
   }
-  await signOutOffline(queryClient, { revoke, accountDeleted: true });
+  await signOutOffline({ revoke, accountDeleted: true });
   return { outcome: 'deleted' };
 }

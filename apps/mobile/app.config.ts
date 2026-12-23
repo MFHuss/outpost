@@ -226,6 +226,8 @@ const appConfig = (config: Partial<ExpoConfig>): ExpoConfig => ({
     // and adds no entitlement. Expo lists the module as included in Expo Go; this app is only
     // expected to take cards in a development build (UNVERIFIED either way).
     ['@stripe/stripe-react-native', { merchantIdentifier: '', enableGooglePay: false }],
+    // Keep an image here: without one the Android build fails (drawable/splashscreen_logo not
+    // found), because the splash theme always points at it.
     [
       'expo-splash-screen',
       { backgroundColor: CANVAS, image: './assets/splash.png', imageWidth: 120 },

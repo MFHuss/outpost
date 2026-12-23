@@ -2,15 +2,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { t } from '@outpost/i18n';
+import { t, tDynamic } from '@outpost/i18n';
 import { profileUpdateSchema } from '@outpost/validation';
 import { Button } from '@/components/button';
 import { Checkbox } from '@/components/checkbox';
 import { Notice } from '@/components/notice';
 import { OnboardingShell } from '@/components/onboarding-shell';
 import { NeighbourhoodField } from '@/components/profile-fields';
-import { api, unwrap } from '@/lib/api';
-import { RequestTimeoutError } from '@/lib/fetch-timeout';
+import { api, errorKey, unwrap } from '@/lib/api';
 import { fieldErrors } from '@/lib/form';
 import { keys } from '@/lib/queries';
 import { space } from '@/lib/theme';
@@ -38,7 +37,7 @@ export default function AreaStep() {
       await qc.invalidateQueries({ queryKey: keys.me });
       next();
     } catch (e) {
-      setError(t(e instanceof RequestTimeoutError ? 'errors.timeout' : 'errors.generic'));
+      setError(tDynamic(errorKey(e)));
     } finally {
       setPending(false);
     }

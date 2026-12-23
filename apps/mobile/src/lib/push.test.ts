@@ -46,8 +46,25 @@ vi.mock('./api', () => ({
   }),
 }));
 
-const { isRegistered, registerIfPermitted, stopDeviceSide, unregisterThisDevice } =
+const Notifications = await import('expo-notifications');
+const { isRegistered, permissionState, registerIfPermitted, stopDeviceSide, unregisterThisDevice } =
   await import('./push');
+
+describe('permissionState', () => {
+  const answer = (status: string, canAskAgain: boolean) =>
+    vi
+      .mocked(Notifications.getPermissionsAsync)
+      .mockResolvedValueOnce({ status, canAskAgain } as never);
+
+  it('asks on Android 13, which says denied before anyone was asked', async () => {
+    answer('denied', true);
+    expect(await permissionState()).toBe('undetermined');
+    answer('denied', false);
+    expect(await permissionState()).toBe('denied');
+    answer('granted', true);
+    expect(await permissionState()).toBe('granted');
+  });
+});
 
 describe('sign-out and push registration', () => {
   beforeEach(() => {

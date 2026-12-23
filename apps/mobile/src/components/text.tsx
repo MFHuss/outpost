@@ -2,11 +2,15 @@ import type { Ref } from 'react';
 import { StyleSheet, Text as RNText, type TextProps } from 'react-native';
 import { colors, fonts, fontSize } from '@/lib/theme';
 
+// Shantell Sans needs 1.34 of its size per line (hhea ascent 1.02, descent 0.32). With less,
+// Android cuts off the bottom of g, p and y on the last line.
+const heading = (size: number) => ({ fontSize: size, lineHeight: Math.ceil(size * 1.34) });
+
 const variants = StyleSheet.create({
-  display: { fontFamily: fonts.heading, fontSize: fontSize['3xl'], lineHeight: 40 },
-  title: { fontFamily: fonts.heading, fontSize: fontSize['2xl'], lineHeight: 34 },
-  heading: { fontFamily: fonts.heading, fontSize: fontSize.xl, lineHeight: 28 },
-  subheading: { fontFamily: fonts.headingSemibold, fontSize: fontSize.lg, lineHeight: 24 },
+  display: { fontFamily: fonts.heading, ...heading(fontSize['3xl']) },
+  title: { fontFamily: fonts.heading, ...heading(fontSize['2xl']) },
+  heading: { fontFamily: fonts.heading, ...heading(fontSize.xl) },
+  subheading: { fontFamily: fonts.headingSemibold, ...heading(fontSize.lg) },
   body: { fontFamily: fonts.body, fontSize: fontSize.base, lineHeight: 24 },
   bodyStrong: { fontFamily: fonts.bodySemibold, fontSize: fontSize.base, lineHeight: 24 },
   small: { fontFamily: fonts.body, fontSize: fontSize.sm, lineHeight: 20 },
@@ -33,10 +37,10 @@ export function Text({
   style,
   ...props
 }: TextProps & { variant?: TextVariant; tone?: TextTone; ref?: Ref<RNText> }) {
-  const heading = variant === 'display' || variant === 'title' || variant === 'heading';
+  const isHeading = variant === 'display' || variant === 'title' || variant === 'heading';
   return (
     <RNText
-      accessibilityRole={heading ? 'header' : undefined}
+      accessibilityRole={isHeading ? 'header' : undefined}
       maxFontSizeMultiplier={1.6}
       {...props}
       style={[variants[variant], { color: tones[tone] }, style]}
