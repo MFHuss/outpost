@@ -13,7 +13,7 @@ import {
   TOO_MANY_PIXELS,
   tooManyPixels,
 } from './image-bytes.js';
-import { CannotCheck, imagesToCheck } from './shrink.js';
+import { CannotCheck, imagesToCheck, plainCopy } from './shrink.js';
 import { MEDIA_STORAGE, MediaStorage } from './storage.js';
 
 export interface ModerationVerdict {
@@ -119,8 +119,10 @@ export function createModerator(env: Env): ImageModerator {
  * 1. read the uploaded bytes once;
  * 2. the bytes must be the declared type (magic bytes, not the client's word);
  * 3. strip camera and location metadata;
- * 4. moderate those bytes;
- * 5. write those same bytes to the public prefix.
+ * 4. redraw a file that could look different from one decoder to the next
+ *    (a colour profile, CMYK, transparency) as a plain one (ADR 0063);
+ * 5. moderate those bytes;
+ * 6. write those same bytes to the public prefix.
  * A row the worker never manages to finish stays `pending` and is rejected by
  * housekeeping after a day.
  */
@@ -171,6 +173,12 @@ export class MediaModeration {
     // file can still claim a huge frame (a decompression bomb).
     if (tooManyPixels(dimensionsOf(clean, type))) {
       return this.reject(media.id, TOO_MANY_PIXELS);
+    }
+    try {
+      clean = await plainCopy(clean);
+    } catch (error) {
+      if (error instanceof CannotCheck) return this.reject(media.id, error.label);
+      throw error;
     }
 
     const verdict = await this.moderator.check({ bytes: clean });

@@ -1,5 +1,12 @@
 import sharp from 'sharp';
-import { dimensionsOf, sniffImageType, TOO_MANY_PIXELS, tooManyPixels } from './image-bytes.js';
+import {
+  dimensionsOf,
+  isPlain,
+  sniffImageType,
+  stripMetadata,
+  TOO_MANY_PIXELS,
+  tooManyPixels,
+} from './image-bytes.js';
 
 /**
  * What Rekognition takes, for image bytes sent with the call
@@ -34,63 +41,101 @@ export class CannotCheck extends Error {
 let last: Promise<unknown> = Promise.resolve();
 
 /**
- * The images to have checked in place of an upload (ADR 0063). Every one must
- * pass. Throws CannotCheck when there is nothing safe to send.
+ * One photo at a time: the worker takes up to ten jobs at once, and each could
+ * need a large part of its memory.
+ */
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const run = last.then(work);
+  last = run.catch(() => undefined);
+  return run;
+}
+
+/**
+ * The file to check and to publish, given an upload without its metadata
+ * (ADR 0063). A plain one (isPlain) comes back byte for byte. Any other needs a
+ * step to turn its data into colours (a colour profile, CMYK, transparency), and
+ * a browser, a phone and Rekognition may each do that differently. So it is done
+ * once, here: the result is a plain sRGB file, and nobody sees another version.
+ */
+export function plainCopy(bytes: Uint8Array): Promise<Uint8Array> {
+  return inTurn(async () => {
+    const type = sniffImageType(bytes);
+    if (!type) throw new CannotCheck('unreadable');
+    if (isPlain(bytes, type)) return bytes;
+    await openSafely(bytes);
+    try {
+      const image = sharp(bytes, { failOn: 'none', sequentialRead: true }).toColourspace('srgb');
+      // Optimised coding would hold the whole picture in memory: the largest JPEG
+      // accepted took 482 MB with it and 138 without.
+      const jpeg = { quality: 92, optimiseCoding: false };
+      const encoded = type === 'image/png' ? image.png() : image.jpeg(jpeg);
+      return stripMetadata(await encoded.toBuffer(), type);
+    } catch {
+      throw new CannotCheck('unreadable');
+    }
+  });
+}
+
+/**
+ * The images to have checked for a file from plainCopy (ADR 0063). Every one
+ * must pass. Throws CannotCheck when there is nothing safe to send.
  *
  * Usually one: the exact bytes that will be published, or a smaller copy when
  * they are over Rekognition's limit. A PNG with transparent parts gives two,
  * laid on white and on black, since what people see depends on what is behind
  * it: a picture drawn only in the transparency is plain on one background.
- *
- * One upload at a time: the worker takes up to ten jobs at once, and each could
- * need a large part of its memory.
  */
 export function imagesToCheck(bytes: Uint8Array): Promise<Uint8Array[]> {
-  const run = last.then(() => prepare(bytes));
-  last = run.catch(() => undefined);
-  return run;
+  return inTurn(async () => {
+    const { type, long, short } = headerOf(bytes);
+    if (short < REKOGNITION_SIDE_MIN) throw new CannotCheck('unreadable');
+    if (bytes.length <= REKOGNITION_BYTES_MAX && isPlain(bytes, type)) return [bytes];
+
+    const { hasAlpha } = await openSafely(bytes);
+    if (Math.round(short * Math.min(1, CHECK_COPY_SIDE / long)) < REKOGNITION_SIDE_MIN) {
+      throw new CannotCheck('unreadable');
+    }
+    const onWhite = await copyOn('#ffffff', bytes);
+    if (!hasAlpha) return [onWhite];
+    const onBlack = await copyOn('#000000', bytes);
+    // The same on both: nothing shows through (most screenshots have an alpha
+    // channel that is opaque everywhere), so one check is enough.
+    return onWhite.equals(onBlack) ? [onWhite] : [onWhite, onBlack];
+  });
 }
 
-async function prepare(bytes: Uint8Array): Promise<Uint8Array[]> {
-  // From the file's header, before any image library sees it: a small file can
-  // claim a frame that takes gigabytes to decode.
+/**
+ * The type and size, from the file's header, before any image library sees it:
+ * a small file can claim a frame that takes gigabytes to decode.
+ */
+function headerOf(bytes: Uint8Array) {
   const type = sniffImageType(bytes);
   const size = type && dimensionsOf(bytes, type);
   if (!size) throw new CannotCheck('unreadable');
   const long = Math.max(size.width, size.height);
   const short = Math.min(size.width, size.height);
   if (long > REKOGNITION_SIDE_MAX || tooManyPixels(size)) throw new CannotCheck(TOO_MANY_PIXELS);
-  if (short < REKOGNITION_SIDE_MIN) throw new CannotCheck('unreadable');
+  return { type, size, long, short };
+}
 
-  const small = bytes.length <= REKOGNITION_BYTES_MAX;
-  // A JPEG has no transparency.
-  if (small && type === 'image/jpeg') return [bytes];
-
-  // Reads the header only. A damaged file is read as far as it goes, here and in
-  // the copy, as a browser does.
+/** Throws unless the photo can be decoded within the worker's memory. Reads headers only. */
+async function openSafely(bytes: Uint8Array) {
+  const { size } = headerOf(bytes);
+  // A damaged file is read as far as it goes, here and when decoding, as a
+  // browser does.
   const meta = await sharp(bytes, { failOn: 'none' })
     .metadata()
     .catch(() => {
       throw new CannotCheck('unreadable');
     });
-  // The limits above hold only if the decoder sees the same frame.
+  // The limits hold only if the decoder sees the same frame.
   if (meta.width !== size.width || meta.height !== size.height) {
     throw new CannotCheck('unreadable');
   }
-  if (small && !meta.hasAlpha) return [bytes];
-
   if (meta.isProgressive && size.width * size.height > WHOLE_DECODE_PIXELS_MAX) {
     throw new CannotCheck(TOO_MANY_PIXELS);
   }
-  if (Math.round(short * Math.min(1, CHECK_COPY_SIDE / long)) < REKOGNITION_SIDE_MIN) {
-    throw new CannotCheck('unreadable');
-  }
-  const onWhite = await copyOn('#ffffff', bytes);
-  if (!meta.hasAlpha) return [onWhite];
-  const onBlack = await copyOn('#000000', bytes);
-  // The same on both: nothing shows through (most screenshots have an alpha
-  // channel that is opaque everywhere), so one check is enough.
-  return onWhite.equals(onBlack) ? [onWhite] : [onWhite, onBlack];
+  return meta;
 }
 
 async function copyOn(background: string, bytes: Uint8Array): Promise<Buffer> {

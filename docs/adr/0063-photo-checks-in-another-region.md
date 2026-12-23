@@ -30,20 +30,26 @@ Read 2026-12-22. This is what the pages say, not a legal opinion.
 2. **The app's setting, `MEDIA_MODERATION_REGION`, has no default.** It decides that photos leave Canada, so it is always written down. An API or worker started without it (any `APP_ENV` but `local`) refuses to start, with a message that names it.
 3. **Only the four US regions that offer the call are accepted**, by Terraform and by the app. That is what was agreed and what people are told; another country is a new decision.
 4. **The worker sends the image itself.** Up to 5 MB, the exact bytes that will be published. Above that, a JPEG copy made with `sharp`, at most 2,048 pixels on its longest side, used for the check and then dropped. This replaces ADR 0029's reading of large files from S3.
+
+   **What is checked has to look like what people see**, so a file that decoders may colour differently is never published as it came:
+   - A **plain** file is published byte for byte, without its metadata: a grey, RGB or palette PNG, or an ordinary 8-bit grey or YCbCr JPEG.
+   - PNG's other colour chunks (`gAMA`, `cHRM`, `sRGB`, `cICP`, `sBIT`, `bKGD` and the HDR ones) are dropped, and so are a JPEG's gain maps. Browsers apply some of these and the check did not: a near-white PNG with a gamma of 0.003 was checked as nearly blank and shown as a full picture. A PNG with one of them now shows as sRGB.
+   - Anything with a **colour profile, CMYK or Adobe colour data, or transparency** is decoded once by the worker and written again as a plain sRGB file of the same type. That file is the one checked and published, so it does not matter how anyone else would have read the original.
 5. **A PNG with transparent parts is checked twice, at any size:** as a copy laid on white and as one laid on black. Either failing hides the photo. What people see depends on what is behind the picture, and a picture drawn only in the transparency is one plain colour on some background. When the two copies come out the same, nothing shows through (a screenshot with an opaque alpha channel), and only one is sent.
 6. **What cannot be checked is rejected for good, never published unchecked and not retried.** Read from the file's header, before anything is decoded:
    - a side over 10,000 pixels or under 80, Rekognition's limits for this call ([limits](https://docs.aws.amazon.com/rekognition/latest/dg/limits.html)), and more than 67 megapixels (ADR 0050's limit);
-   - when a copy is needed, one that would come out under 80 pixels on its short side, or an interlaced PNG or progressive JPEG above about 16.8 megapixels, which is decoded whole in memory.
+   - when it has to be decoded, a copy that would come out under 80 pixels on its short side, or an interlaced PNG or progressive JPEG above about 16.8 megapixels, which is decoded whole in memory.
 
    A file `sharp` cannot read is rejected too.
-7. **Copies are made one at a time, on one thread.** The worker has 512 MB and also runs the payment jobs. For the whole Node process, measured on Windows on 2026-12-22 with 16-bit PNGs with transparency:
+7. **Photos are decoded one at a time, on one thread.** The worker has 512 MB and also runs the payment jobs. For the whole Node process, measured on Windows on 2026-12-22 and 23 (the PNGs are 16-bit with transparency; figures vary with the picture, and the highest seen is given):
 
    | File | Peak memory |
    | --- | --- |
-   | Accepted, 10,000 x 6,700 | 210 MB (461 MB with one thread per core) |
-   | Accepted, interlaced, 10,000 x 1,677 | 273 MB |
-   | Refused, 65,536 x 1,024 | 501 MB |
-   | Refused, 800,000 x 83 (a 6.6 MB file) | 1,647 MB |
+   | Accepted, PNG, 10,000 x 6,700 | 210 MB (461 MB with one thread per core) |
+   | Accepted, interlaced PNG, 10,000 x 1,677 | 273 MB |
+   | Accepted, JPEG with a colour profile, 10,000 x 6,700 | 138 MB (482 MB with optimised JPEG coding, so it is off) |
+   | Refused, PNG, 65,536 x 1,024 | 501 MB |
+   | Refused, PNG, 800,000 x 83 (a 6.6 MB file) | 1,647 MB |
 
    About 66 MB of each accepted figure is Node before the photo. The refused figures are from before the header check. Not measured in the worker's own container.
 
@@ -57,6 +63,7 @@ Read 2026-12-22. This is what the pages say, not a legal opinion.
 - **Every uploaded photo is sent to the United States**: avatars, event and community covers, and recap photos, including those that are then rejected. The bucket, the published copies and the database stay in `ca-west-1`. The [vendor register](../compliance/vendor-register.md), the [data inventory](../compliance/policies/data-classification-and-retention.md#data-inventory) and the list of companies in a person's data export say so.
 - **Still to do before the first real photo:** set the AI services opt-out policy in the AWS Organization (management account, not in this Terraform), and have the privacy notice say it. The notice's wording is for the owner and a lawyer.
 - Checking a smaller copy can miss detail that only shows at full size. Up to 5 MB the original is checked, unless it is a PNG with transparency.
+- A photo with a colour profile, such as an iPhone's Display P3, is published in sRGB: its colours stay right, but the most vivid ones are toned down. A JPEG redrawn this way is compressed a second time (quality 92).
 - A PNG with real transparency costs two checks.
 - A panorama over 10,000 pixels wide is refused as too large. The web and mobile apps shrink photos to 1,600 pixels first, so only a direct API client meets this.
 - The API image gains `sharp` (already in the repository through Next.js) and its prebuilt libvips.
@@ -66,6 +73,8 @@ Read 2026-12-22. This is what the pages say, not a legal opinion.
 
 - **A default region in the app.** Simplest, but photos would leave Canada without anyone having written it down.
 - **Photos off until the region is set.** See above.
+- **Redraw every upload.** One rule for all files, but every ordinary JPEG would lose some quality for nothing.
+- **Convert only the copy that is checked, and publish the original.** The check would then rely on our reading of a colour profile matching every browser's and phone's.
 - **Reject files over 5 MB** in place of shrinking them. No new dependency, but the app accepts up to 8 MB, and a phone photo over 5 MB is ordinary.
 - **A copy bucket in the other region.** A second place where photos are stored, with its own deletion rules.
 - **Another moderation service, or a model in our own container.** Could keep photos in Canada, at the cost of a new vendor, or a model to run and tune.

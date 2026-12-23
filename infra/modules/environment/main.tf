@@ -587,7 +587,7 @@ data "aws_iam_policy_document" "worker" {
   # delete the upload afterwards or when it is rejected or abandoned.
   statement {
     sid       = "MediaUploads"
-    actions   = ["s3:GetObject", "s3:GetObjectVersion", "s3:DeleteObject"]
+    actions   = ["s3:GetObject", "s3:DeleteObject"]
     resources = [module.media.uploads_objects_arn]
   }
 

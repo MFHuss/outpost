@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { crc32 } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
 import sharp from 'sharp';
 import { MediaModeration, NoModeration, RekognitionModerator, verdictFor } from './moderation.js';
-import { imagesToCheck } from './shrink.js';
+import { isPlain, sniffImageType, stripMetadata } from './image-bytes.js';
+import { imagesToCheck, plainCopy } from './shrink.js';
 
 // Security review WRK-8: moderation fails closed. A confident label it doesn't
 // know blocks the photo; only listed everyday categories may pass.
@@ -103,6 +104,148 @@ function pngHeader(width: number, height: number): Buffer {
   ]);
 }
 
+/** An RGB colour profile with the sRGB primaries and any gamma. */
+function profile(gamma: number): Buffer {
+  const s15 = (...xs: number[]) => {
+    const b = Buffer.alloc(xs.length * 4);
+    xs.forEach((x, i) => b.writeInt32BE(Math.round(x * 65536), i * 4));
+    return b;
+  };
+  const xyz = (...xs: number[]) =>
+    Buffer.concat([Buffer.from('XYZ \0\0\0\0', 'latin1'), s15(...xs)]);
+  const curve = Buffer.concat([Buffer.from('curv\0\0\0\0\0\0\0\x01', 'latin1'), Buffer.alloc(4)]);
+  curve.writeUInt16BE(Math.round(gamma * 256), 12);
+  const tags: [string, Buffer][] = [
+    ['wtpt', xyz(0.9642, 1, 0.8249)],
+    ['rXYZ', xyz(0.4361, 0.2225, 0.0139)],
+    ['gXYZ', xyz(0.3851, 0.7169, 0.0971)],
+    ['bXYZ', xyz(0.1431, 0.0606, 0.7141)],
+    ['rTRC', curve],
+    ['gTRC', curve],
+    ['bTRC', curve],
+  ];
+  const head = Buffer.alloc(132 + tags.length * 12);
+  head.writeUInt32BE(0x02100000, 8);
+  head.write('mntrRGB XYZ ', 12, 'latin1');
+  head.set([0x07, 0xea, 0, 1, 0, 1], 24); // 1 January 2026
+  head.write('acsp', 36, 'latin1');
+  head.set(s15(0.9642, 1, 0.8249), 68);
+  head.writeUInt32BE(tags.length, 128);
+  let at = head.length;
+  tags.forEach(([name, body], i) => {
+    head.write(name, 132 + i * 12, 'latin1');
+    head.writeUInt32BE(at, 136 + i * 12);
+    head.writeUInt32BE(body.length, 140 + i * 12);
+    at += body.length;
+  });
+  head.writeUInt32BE(at, 0);
+  return Buffer.concat([head, ...tags.map(([, body]) => body)]);
+}
+
+/** Puts chunks after a PNG's IHDR. */
+const withChunks = (png: Buffer, ...chunks: Buffer[]) =>
+  Buffer.concat([png.subarray(0, 33), ...chunks, png.subarray(33)]);
+const iccp = (icc: Buffer) =>
+  pngChunk('iCCP', Buffer.concat([Buffer.from('p\0\0', 'latin1'), deflateSync(icc)]));
+
+function jpegWithProfile(jpeg: Buffer, icc: Buffer): Buffer {
+  const head = Buffer.from('\xff\xe2\0\0ICC_PROFILE\0\x01\x01', 'latin1');
+  head.writeUInt16BE(head.length - 2 + icc.length, 2);
+  return Buffer.concat([jpeg.subarray(0, 2), head, icc, jpeg.subarray(2)]);
+}
+
+/** What the worker does with an upload before the check. */
+const toPublish = (bytes: Uint8Array) => plainCopy(stripMetadata(bytes, sniffImageType(bytes)!));
+
+describe('plainCopy (ADR 0063)', () => {
+  /** Near-white noise: all but plain, unless a gamma or profile spreads it out. */
+  const nearWhite = () =>
+    sharp(Buffer.from(randomBytes(200 * 200 * 3).map((v) => 250 + (v % 6))), {
+      raw: { width: 200, height: 200, channels: 3 },
+    });
+  const spread = async (bytes: Uint8Array) => (await sharp(bytes).stats()).channels[0]!.stdev;
+
+  it('publishes a plain photo byte for byte', async () => {
+    const jpeg = await nearWhite().jpeg().toBuffer();
+    expect(Buffer.from(await toPublish(jpeg)).equals(jpeg)).toBe(true);
+    // sharp writes a pixel size, which stripMetadata drops.
+    const png = stripMetadata(await nearWhite().png().toBuffer(), 'image/png');
+    expect(Buffer.from(await toPublish(png)).equals(png)).toBe(true);
+  });
+
+  it('publishes a PNG without the gamma that would bring out a hidden picture', async () => {
+    const made = await nearWhite().png().toBuffer();
+    const gamma = Buffer.from([0, 0, 1, 44]); // 0.003
+    const bytes = withChunks(made, pngChunk('gAMA', gamma), pngChunk('cHRM', Buffer.alloc(32)));
+    const file = Buffer.from(await toPublish(bytes));
+    expect(isPlain(file, 'image/png')).toBe(true);
+    expect(file.equals(stripMetadata(made, 'image/png'))).toBe(true);
+  });
+
+  it('checks and publishes the picture a colour profile brings out', async () => {
+    const icc = profile(200);
+    for (const bytes of [
+      withChunks(await nearWhite().png().toBuffer(), iccp(icc)),
+      jpegWithProfile(
+        await nearWhite().jpeg({ quality: 100, chromaSubsampling: '4:4:4' }).toBuffer(),
+        icc,
+      ),
+    ]) {
+      expect(await spread(bytes)).toBeLessThan(5);
+      const file = await toPublish(bytes);
+      expect(await spread(file)).toBeGreaterThan(20);
+      expect((await sharp(file).metadata()).icc).toBeUndefined();
+      expect(await imagesToCheck(file)).toEqual([file]);
+    }
+  });
+
+  it('keeps the colours of a Display P3 photo right in sRGB', async () => {
+    const orange = { r: 200, g: 120, b: 60 };
+    const p3 = await sharp({ create: { width: 100, height: 100, channels: 3, background: orange } })
+      .withIccProfile('p3')
+      .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
+      .toBuffer();
+    expect(await sharp(p3).metadata()).toHaveProperty('icc');
+    const { channels } = await sharp(await toPublish(p3)).stats();
+    expect(Math.abs(channels[0]!.mean - orange.r)).toBeLessThan(4);
+    expect(Math.abs(channels[1]!.mean - orange.g)).toBeLessThan(4);
+    expect(Math.abs(channels[2]!.mean - orange.b)).toBeLessThan(4);
+  });
+
+  it('turns a CMYK JPEG into an RGB one', async () => {
+    const cmyk = await nearWhite().toColourspace('cmyk').jpeg().toBuffer();
+    expect((await sharp(cmyk).metadata()).channels).toBe(4);
+    const file = await toPublish(cmyk);
+    expect((await sharp(file).metadata()).space).toBe('srgb');
+    expect(isPlain(file, 'image/jpeg')).toBe(true);
+  });
+
+  it('keeps transparency, in a file of its own making', async () => {
+    const half = { r: 200, g: 40, b: 90, alpha: 0.5 };
+    const bytes = await sharp({
+      create: { width: 100, height: 100, channels: 4, background: half },
+    })
+      .toColourspace('rgb16')
+      .png()
+      .toBuffer();
+    const file = await toPublish(withChunks(bytes, iccp(profile(2.2))));
+    const meta = await sharp(file).metadata();
+    expect([meta.format, meta.hasAlpha, meta.depth, meta.icc]).toEqual([
+      'png',
+      true,
+      'uchar',
+      undefined,
+    ]);
+    expect(await imagesToCheck(file)).toHaveLength(2);
+  });
+
+  it('refuses from the header what it would have to decode', async () => {
+    await expect(plainCopy(pngHeader(800_000, 83))).rejects.toMatchObject({
+      label: 'too_many_pixels',
+    });
+  });
+});
+
 describe('imagesToCheck (ADR 0063)', () => {
   const flat = (width: number, height: number, alpha?: number) =>
     sharp({
@@ -119,7 +262,7 @@ describe('imagesToCheck (ADR 0063)', () => {
   it('sends a small photo as it is', async () => {
     for (const bytes of [
       await flat(100, 100).jpeg().toBuffer(),
-      await flat(100, 100).png().toBuffer(),
+      stripMetadata(await flat(100, 100).png().toBuffer(), 'image/png'),
     ]) {
       expect(await imagesToCheck(bytes)).toEqual([bytes]);
     }
@@ -200,7 +343,9 @@ describe('MediaModeration.moderate', () => {
     0xff, 0xd8, 0xff, 0xda, 0x00, 0x08, 1, 1, 0, 0, 0x3f, 0, 0x12, 0x34, 0xff, 0xd9,
   ]);
 
-  function setup(verdicts: boolean[] = []) {
+  function setup(verdicts: boolean[] = [], upload: Uint8Array = jpeg) {
+    const published: Uint8Array[] = [];
+    const checked: Uint8Array[] = [];
     const row = { id: 'm1', mime: 'image/jpeg', byteSize: 16, moderationStatus: 'pending' };
     const ops: string[] = [];
     let failUpdate = true;
@@ -219,8 +364,11 @@ describe('MediaModeration.moderate', () => {
       $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
     };
     const storage = {
-      readUpload: async () => (uploaded ? { bytes: jpeg } : null),
-      putPublic: async () => void ops.push('putPublic'),
+      readUpload: async () => (uploaded ? { bytes: upload } : null),
+      putPublic: async (_id: string, _mime: string, bytes: Uint8Array) => {
+        ops.push('putPublic');
+        published.push(bytes);
+      },
       deletePublic: async () => void ops.push('deletePublic'),
       discardUpload: async () => {
         uploaded = false;
@@ -230,7 +378,10 @@ describe('MediaModeration.moderate', () => {
     const logger = { setContext: () => {}, info: () => {} };
     // Each check gives the next verdict in the list; approve once it runs out.
     const moderator = {
-      check: async () => ({ approved: verdicts.shift() ?? true, labels: [] }),
+      check: async ({ bytes }: { bytes: Uint8Array }) => {
+        checked.push(bytes);
+        return { approved: verdicts.shift() ?? true, labels: [] };
+      },
     };
     const moderation = new MediaModeration(
       prisma as never,
@@ -239,8 +390,24 @@ describe('MediaModeration.moderate', () => {
       logger as never,
       { add: async () => {} } as never,
     );
-    return { moderation, ops, row };
+    return { moderation, ops, row, published, checked };
   }
+
+  it('publishes the same redrawn file it checked when an upload has a colour profile', async () => {
+    const plain = await sharp({
+      create: { width: 100, height: 100, channels: 3, background: '#c06040' },
+    })
+      .jpeg()
+      .toBuffer();
+    const { moderation, published, checked } = setup(
+      [true, true],
+      jpegWithProfile(plain, profile(2.2)),
+    );
+    await expect(moderation.moderate('m1')).rejects.toThrow('connection reset');
+    expect(published).toHaveLength(1);
+    expect(published).toEqual(checked);
+    expect(isPlain(published[0]!, 'image/jpeg')).toBe(true);
+  });
 
   it('keeps the upload until the verdict is saved, so a retry approves it', async () => {
     const { moderation, ops, row } = setup();
