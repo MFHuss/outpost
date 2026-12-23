@@ -23,6 +23,9 @@ export type PushSetup =
   | { status: 'skipped'; reason: string; error?: unknown };
 
 const TOKEN_KEY = 'outpost.pushToken';
+// Set once the person said no here. Android reports one refusal the same way as never having
+// been asked. Belongs to the phone, not the account, so a sign-out keeps it.
+const REFUSED_KEY = 'outpost.pushRefused';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -48,7 +51,10 @@ export async function permissionState(): Promise<PermissionState> {
   // Android 13 and later: expo-notifications says "denied" for a permission nobody has been
   // asked for yet, because notifications are off until then. What tells the two apart is
   // whether the phone would still ask. On iOS a refusal always means it would not.
-  return status === 'denied' && !canAskAgain ? 'denied' : 'undetermined';
+  if (status !== 'denied') return 'undetermined';
+  // After a refusal the way back is the phone's settings, on both systems.
+  if (!canAskAgain || (await readSecure(REFUSED_KEY).catch(() => null))) return 'denied';
+  return 'undetermined';
 }
 
 // Registrations under way, and the session that is being signed out. While that session is
@@ -119,7 +125,10 @@ async function doRegister(): Promise<PushSetup> {
 export async function requestAndRegister(): Promise<PushSetup> {
   await ensureAndroidChannel();
   const { status } = await Notifications.requestPermissionsAsync();
-  if (status !== 'granted') return { status: 'denied' };
+  if (status !== 'granted') {
+    await writeSecure(REFUSED_KEY, '1').catch(() => {});
+    return { status: 'denied' };
+  }
   return logged(await register());
 }
 
