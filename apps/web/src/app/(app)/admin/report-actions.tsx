@@ -157,6 +157,7 @@ export function ReportActions({
             <Button
               ref={asked === 'restore' ? trigger : undefined}
               tone="quiet"
+              className="px-0"
               isDisabled={pending}
               onPress={() => run('restore')}
             >

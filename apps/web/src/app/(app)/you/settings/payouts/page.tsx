@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { t, tDynamic } from '@outpost/i18n';
 import { ActionButton } from '@/components/action-button';
 import { EmptyNote, PageTitle, Paper, SectionHeading } from '@/components/board';
-import { badgeStyles } from '@/components/chip-styles';
+import { badgeStyles, titleLink } from '@/components/chip-styles';
 import { currentMe, serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
@@ -101,10 +101,7 @@ export default async function PayoutsPage({
             {payouts.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <span className="flex min-w-0 flex-col wrap-anywhere">
-                  <Link
-                    href={`/e/${p.event.slug}`}
-                    className="font-semibold text-text underline-offset-4 hover:underline"
-                  >
+                  <Link href={`/e/${p.event.slug}`} className={titleLink}>
                     {p.event.title}
                   </Link>
                   <span className="text-sm text-text-muted">

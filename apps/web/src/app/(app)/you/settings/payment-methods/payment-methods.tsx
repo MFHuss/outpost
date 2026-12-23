@@ -47,7 +47,8 @@ export function PaymentMethods({
                     args={[card.id]}
                     tone="quiet"
                     className="px-0"
-                    aria-label={t('pay.makeDefaultNamed', { card: cardLabel(card) })}
+                    // Starts with the words on the button, so saying them presses it (WCAG 2.5.3).
+                    aria-label={`${t('pay.makeDefault')}: ${cardLabel(card)}`}
                   >
                     {t('pay.makeDefault')}
                   </ActionButton>

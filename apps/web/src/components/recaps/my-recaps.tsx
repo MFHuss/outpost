@@ -6,6 +6,7 @@ import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { EmptyNote, paperStyles } from '@/components/board';
 import { Button } from '@/components/button';
+import { titleLink } from '@/components/chip-styles';
 import { altText, audienceLine, mergeFresh, showable, stateLine } from '@/lib/recap-state';
 import { PhotoActions } from './recap-tile';
 
@@ -84,10 +85,7 @@ export function MyRecaps({ initial }: { initial: Page }) {
             return (
               <li key={r.id} className={paperStyles('paper', 'flex min-w-0 flex-col gap-2 p-4')}>
                 {r.event ? (
-                  <Link
-                    href={`/e/${r.event.slug}/photos`}
-                    className="font-semibold break-words text-text underline-offset-4 hover:underline"
-                  >
+                  <Link href={`/e/${r.event.slug}/photos`} className={titleLink}>
                     {title}
                   </Link>
                 ) : (

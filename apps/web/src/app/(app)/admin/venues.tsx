@@ -28,7 +28,14 @@ export async function VenuesTab({ q, cursor }: { q?: string; cursor?: string }) 
   return (
     <section className="flex flex-col gap-4">
       <p className="text-sm text-text-muted">{t('adminVenues.intro')}</p>
-      <form method="get" action="/admin" role="search" className="flex flex-wrap items-end gap-2">
+      {/* Named, because the header has a search of its own. */}
+      <form
+        method="get"
+        action="/admin"
+        role="search"
+        aria-label={t('adminVenues.search')}
+        className="flex flex-wrap items-end gap-2"
+      >
         <input type="hidden" name="tab" value="venues" />
         <div className="flex min-w-0 flex-[0_1_18rem] flex-col gap-1.5">
           <label htmlFor="vendor-q" className="text-sm font-semibold text-text">

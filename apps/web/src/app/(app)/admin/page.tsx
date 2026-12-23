@@ -12,7 +12,7 @@ import { ReportActions } from './report-actions';
 import { UserLookup } from './user-lookup';
 import { VenuesTab } from './venues';
 import { EmptyNote, PageTitle, paperStyles } from '@/components/board';
-import { badgeStyles, chipStyles } from '@/components/chip-styles';
+import { badgeStyles, chipStyles, titleLink } from '@/components/chip-styles';
 
 export const metadata = { title: t('admin.title') };
 
@@ -142,10 +142,7 @@ async function ReportsQueue({ status }: { status: 'open' | 'actioned' | 'dismiss
                 {t(`admin.target.${r.targetType}` as MessageKey)}
               </span>
               {safeNextPath(r.target.link) ? (
-                <Link
-                  href={safeNextPath(r.target.link)!}
-                  className="tap-link self-start text-lg font-bold text-text underline-offset-4 hover:underline"
-                >
+                <Link href={safeNextPath(r.target.link)!} className={`${titleLink} text-lg`}>
                   {r.target.label}
                 </Link>
               ) : (

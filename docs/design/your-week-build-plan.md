@@ -567,6 +567,17 @@ Reused: every `create.*` and `pay.*` key the form uses today, `shell.makePlan` a
 
 A pass over notifications, profile, You and settings, onboarding, help, the venue answer page, the admin console, error and not-found pages: remove the leftovers of the old look (a heading that relied on the dashed rule, a panel that relied on tilt for separation, the highlighter mark), check each at 320 px and in dark. Rename the `screenshots.yml` job and its script labels, and the stories that name the old look. No behaviour changes. Size M, mostly small edits in many files, which is why it runs beside anything except W2.
 
+**Settled while building (2026-12-23).**
+
+- Shared classes: `fieldBox` (`components/field-styles.ts`) for every plain field, `badgeStyles` for a short state ("Default", "Paid"), `titleLink` for a title in a list that may take two lines.
+- Yellow is gone from Outpost's own words: the welcome promise, the draft notice on legal pages and "open to plans" are green hint panels.
+- A root `not-found.tsx` replaces Next's bare white page. The staff console shows the same page to anyone who isn't staff. New section `notFoundPage`, after `exploreList`.
+- Emails have one layout, `apps/api/src/notifications/email-layout.ts`, with the light and dark values of the roles written out: inline for light, a `prefers-color-scheme` rule for apps that support it. The data export's page uses the same colours. The words are unchanged.
+- The header's avatar link is named "Your profile, JM" while it shows initials. Tags on an Explore row are inside the card, so tapping one opens the plan.
+- At 320 px with 200% text no page here scrolls sideways. On Home the cause was the start time on a plan with no photo; it now shrinks with its card.
+- No story named the old look, so only the workflow's job and artifact were renamed.
+- Not done here: the manage page (`e/[slug]/manage/**`) and the join panels still have old fields and panels.
+
 ### M1 to M4. The Expo app
 
 The app keeps its five bottom tabs (Home, Explore, Create, Plans, You) and its header with the wordmark and the bell, as settled on 2026-12-11. It takes the look, the Home, the event page, the moment after joining and the create order. It stays light only.

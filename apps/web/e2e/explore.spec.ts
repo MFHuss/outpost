@@ -93,6 +93,19 @@ test.describe('explore', () => {
     await context.close();
   });
 
+  test('a tag on a row opens the plan, like the rest of the row @phone', async ({ page, me }) => {
+    void me;
+    const word = `Zq${randomUUID().slice(0, 6)}`;
+    const ev = await A.event(await A.person('Dana'), {
+      title: `Doubles at Shouldice ${word}`,
+      tags: ['pickleball', 'come-solo'],
+    });
+    await page.goto(`/explore?q=${word}`);
+    // force: the plan's link lies over the tag, which is the point.
+    await page.getByText('Come solo, lots do').click({ force: true });
+    await expect(page).toHaveURL(new RegExp(`/e/${ev.slug}$`));
+  });
+
   test('an invite-link event never shows in Explore', async ({ page, me }) => {
     void me;
     const word = `Zq${randomUUID().slice(0, 6)}`;

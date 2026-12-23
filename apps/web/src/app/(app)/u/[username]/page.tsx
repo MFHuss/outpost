@@ -146,10 +146,10 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
           <h2 className="text-sm font-bold text-text-muted">{t('people.communities')}</h2>
           <ul className="flex flex-wrap gap-2">
             {communities.map((c) => (
-              <li key={c.slug} className="flex min-w-0">
+              <li key={c.slug} className="max-w-full">
                 <Link
                   href={`/c/${c.slug}`}
-                  className={chipStyles(false, 'min-w-0 py-1 wrap-anywhere')}
+                  className={chipStyles(false, 'max-w-full py-1 wrap-anywhere')}
                 >
                   {c.name}
                 </Link>

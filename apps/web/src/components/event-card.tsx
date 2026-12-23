@@ -191,13 +191,16 @@ export function EventCard({
           // The lines under it say the same, so it is hidden from screen readers.
           <div
             aria-hidden
-            className={`flex flex-col justify-end rounded-lg bg-signal-surface text-text forced-colors:border ${
+            className={`@container flex flex-col justify-end rounded-lg bg-signal-surface text-text forced-colors:border ${
               photo
                 ? `min-h-[150px] gap-1 px-3 pt-13 ${note ? 'pb-10' : 'pb-3'}`
                 : 'min-h-[116px] p-3'
             }`}
           >
-            <span className={`leading-none font-bold ${photo ? 'text-3xl' : 'text-xl'}`}>
+            {/* cqi: at twice the text size on a phone, "10:00" is wider than the whole card. */}
+            <span
+              className={`leading-none font-bold ${photo ? 'text-[length:min(var(--text-3xl),40cqi)]' : 'text-xl'}`}
+            >
               {time}
             </span>
             <span className={`wrap-anywhere ${small}`}>
@@ -281,10 +284,11 @@ export function EventCard({
         )}
         {firstFriend && (
           <div
-            className={`mt-1 flex items-center gap-x-2 gap-y-1 text-text-muted ${small} ${photo ? '' : 'flex-wrap'}`}
+            className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-text-muted ${small}`}
           >
             <AvatarStack people={friendsGoing} />
-            <span>
+            {/* Beside the faces while 8rem are left, under them with large text. */}
+            <span className={photo ? 'min-w-0 flex-[1_1_8rem]' : ''}>
               {t('event.friendsGoing', { name: firstFriend.name, count: friendsGoing.length - 1 })}
             </span>
           </div>
