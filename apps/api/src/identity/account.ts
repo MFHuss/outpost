@@ -288,9 +288,6 @@ export class AccountService {
       await tx.paymentMethod.deleteMany({ where: { userId: user.id } });
       await tx.userSensitiveInterest.deleteMany({ where: { userId: user.id } });
       await tx.consent.deleteMany({ where: { userId: user.id } });
-      // Which policy versions they agreed to (ADR 0052); the audit log keeps
-      // `policy.accepted` with the account id.
-      await tx.policyAcceptance.deleteMany({ where: { userId: user.id } });
       await tx.userInterest.deleteMany({ where: { userId: user.id } });
       await tx.personSave.deleteMany({
         where: { OR: [{ saverId: user.id }, { savedId: user.id }] },
@@ -370,6 +367,10 @@ export class AccountService {
           homeCityId: null,
         },
       });
+      // Which policy versions they agreed to (ADR 0052); the audit log keeps
+      // `policy.accepted` with the account id. After the user row update, which an
+      // acceptance being stored holds locked: its row is there to delete by now.
+      await tx.policyAcceptance.deleteMany({ where: { userId: user.id } });
       // Copies of their data go, files included (ADR 0051). After the user row update,
       // so this path and a new export request both lock the user row first. A build
       // still running finds its row gone when it finishes and deletes its own files.

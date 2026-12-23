@@ -89,6 +89,8 @@ export class AuditShipper {
   private running = false;
   private stopped?: Promise<void>;
   private lastStaleWarning = 0;
+  /** When the current run of full batches began. */
+  private backlogSince?: number;
   private wake?: () => void;
 
   constructor(
@@ -126,8 +128,7 @@ export class AuditShipper {
     while (this.running) {
       let shipped = 0;
       try {
-        shipped = await this.shipBatch();
-        await this.warnIfStale();
+        shipped = await this.tick();
       } catch (error) {
         this.logger.error({ err: error }, 'Audit shipper batch failed');
       }
@@ -141,6 +142,21 @@ export class AuditShipper {
         });
       }
     }
+  }
+
+  /**
+   * One round: a batch, then the check for rows left waiting. Full batches mean a
+   * backlog is going out, such as the one the migration queues with old times, so
+   * the check waits until it is done, or until it has taken AUDIT_STALE_MS.
+   */
+  async tick(now = Date.now()): Promise<number> {
+    const shipped = await this.shipBatch();
+    if (shipped < AUDIT_BATCH_SIZE) this.backlogSince = undefined;
+    else this.backlogSince ??= now;
+    if (this.backlogSince === undefined || now - this.backlogSince > AUDIT_STALE_MS) {
+      await this.warnIfStale(now);
+    }
+    return shipped;
   }
 
   /** Returns how many rows were written to the sink and removed from the queue. */
@@ -164,17 +180,19 @@ export class AuditShipper {
     );
   }
 
-  /** Warns, at most once per AUDIT_STALE_MS, when rows have waited longer than that. */
+  /**
+   * Warns, at most once per AUDIT_STALE_MS, when rows have waited longer than that.
+   * Rows another worker is shipping right now are locked, and not counted.
+   */
   async warnIfStale(now = Date.now()): Promise<boolean> {
     if (now - this.lastStaleWarning < AUDIT_STALE_MS) return false;
-    const oldest = await this.prisma.auditLogUnshipped.findFirst({
-      orderBy: { queuedAt: 'asc' },
-      select: { queuedAt: true },
-    });
-    if (!oldest || now - oldest.queuedAt.getTime() <= AUDIT_STALE_MS) return false;
+    const [oldest] = await this.prisma.$queryRaw<{ queued_at: Date }[]>`
+      SELECT queued_at FROM audit_log_unshipped
+      ORDER BY queued_at LIMIT 1 FOR UPDATE SKIP LOCKED`;
+    if (!oldest || now - oldest.queued_at.getTime() <= AUDIT_STALE_MS) return false;
     this.lastStaleWarning = now;
     this.logger.warn(
-      { oldestQueuedAt: oldest.queuedAt.toISOString() },
+      { oldestQueuedAt: oldest.queued_at.toISOString() },
       'Audit rows are waiting to be shipped to the log stream',
     );
     return true;

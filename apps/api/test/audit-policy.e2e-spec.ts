@@ -5,6 +5,8 @@ import { Test } from '@nestjs/testing';
 import type { PinoLogger } from 'nestjs-pino';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { backendPid, waitUntilBlockedBy } from './support/locks.js';
 import type { PolicyVersion } from '@outpost/validation';
 
 process.env.APP_ENV = 'local';
@@ -184,15 +186,66 @@ describe('Audit integrity and policy acceptance (e2e)', () => {
   });
 
   it('ships rows from before the queue existed (the migration backfill)', async () => {
-    const row = await auditRow();
+    const at = new Date('2026-10-02T15:00:00Z');
+    const row = await prisma.auditLogEntry.create({
+      data: { action: 'user.deleted', subjectType: 'test', subjectId: randomUUID(), at },
+    });
     // As if written before the migration: not queued yet.
     await prisma.auditLogUnshipped.delete({ where: { auditId: row.id } });
+    const migration = readFileSync(
+      new URL('../prisma/migrations/20261222090000_audit_integrity/migration.sql', import.meta.url),
+      'utf8',
+    );
+    const backfill = migration.slice(migration.lastIndexOf('INSERT INTO "audit_log_unshipped"'));
+    // The whole table is queued, so it is rolled back.
+    let queuedAt: Date | undefined;
+    await prisma
+      .$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(backfill);
+        queuedAt = (await tx.auditLogUnshipped.findUnique({ where: { auditId: row.id } }))
+          ?.queuedAt;
+        throw new Error('roll back');
+      })
+      .catch((error: Error) => expect(error.message).toBe('roll back'));
+    // Its own time, so a batch reads the oldest rows without sorting the backlog.
+    expect(queuedAt).toEqual(at);
+  });
+
+  it('does not warn about old rows while the backlog is going out', async () => {
+    await drain(shipper(collectingSink([])));
+    await prisma.auditLogEntry.createMany({
+      data: Array.from({ length: 2 * AUDIT_BATCH_SIZE + 50 }, () => ({
+        action: 'user.deleted',
+        subjectType: 'test-backlog',
+        subjectId: randomUUID(),
+      })),
+    });
+    await prisma.$executeRaw`UPDATE audit_log_unshipped SET queued_at = '2026-10-02T15:00:00Z'`;
+    const s = shipper(collectingSink([]));
+    const now = Date.now();
+    const before = warnings.length;
+    expect(await s.tick(now)).toBe(AUDIT_BATCH_SIZE);
+    expect(warnings.length).toBe(before);
+    // Still not done after the stale interval: that is worth a warning.
+    expect(await s.tick(now + AUDIT_STALE_MS + 1_000)).toBe(AUDIT_BATCH_SIZE);
+    expect(warnings.length).toBe(before + 1);
+    await drain(s);
+  });
+
+  it('does not warn about rows another worker is shipping', async () => {
+    await drain(shipper(collectingSink([])));
+    const row = await auditRow();
     await prisma.$executeRaw`
-      INSERT INTO "audit_log_unshipped" ("audit_id") SELECT "id" FROM "audit_log"
-      WHERE "id" = ${row.id}::uuid ON CONFLICT DO NOTHING`;
-    const lines: AuditLine[] = [];
-    await drain(shipper(collectingSink(lines)));
-    expect(lines.map((l) => l.auditId)).toContain(row.id);
+      UPDATE audit_log_unshipped SET queued_at = '2026-10-02T15:00:00Z'
+      WHERE audit_id = ${row.id}::uuid`;
+    const s = shipper(collectingSink([]));
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT audit_id FROM audit_log_unshipped WHERE audit_id = ${row.id}::uuid FOR UPDATE`;
+      expect(await s.warnIfStale()).toBe(false);
+    });
+    expect(await s.warnIfStale()).toBe(true);
+    await drain(s);
   });
 
   it('warns about rows waiting too long, at most once per interval', async () => {
@@ -411,6 +464,70 @@ describe('Audit integrity and policy acceptance (e2e)', () => {
       } finally {
         registry.terms = [v1];
       }
+    });
+
+    describe('when the account is deleted at the same moment', () => {
+      async function member() {
+        const a = await signIn();
+        await request(server())
+          .post('/v1/onboarding/date-of-birth')
+          .set(a.auth)
+          .send({ dateOfBirth: '1994-07-08', acceptedPolicies: both })
+          .expect(200);
+        return a;
+      }
+
+      it('refuses an acceptance that waited for the deletion', async () => {
+        const a = await member();
+        await prisma.policyAcceptance.deleteMany({ where: { userId: a.id } });
+        let accept: Promise<request.Response> | undefined;
+        await prisma.$transaction(
+          async (tx) => {
+            await tx.user.update({ where: { id: a.id }, data: { status: 'deleted' } });
+            const holder = await backendPid(tx);
+            accept = request(server())
+              .post('/v1/me/policies')
+              .set(a.auth)
+              .send({ accept: both })
+              .then((r) => r);
+            await waitUntilBlockedBy(prisma, holder);
+          },
+          { timeout: 30_000 },
+        );
+        const res = await accept!;
+        expect(res.status).toBe(401);
+        expect(res.body).toMatchObject({ code: 'account_deleted' });
+        expect(await prisma.policyAcceptance.count({ where: { userId: a.id } })).toBe(0);
+      });
+
+      it('deletes an acceptance stored while the deletion waited', async () => {
+        const a = await member();
+        let deletion: Promise<request.Response> | undefined;
+        await prisma.$transaction(
+          async (tx) => {
+            // What `accept` does, held open before its commit.
+            await tx.$queryRaw`SELECT id FROM users WHERE id = ${a.id}::uuid FOR NO KEY UPDATE`;
+            await tx.policyAcceptance.create({
+              data: {
+                userId: a.id,
+                document: 'terms',
+                version: v2.version,
+                contentSha256: v2.sha256,
+              },
+            });
+            const holder = await backendPid(tx);
+            deletion = request(server())
+              .post('/v1/me/delete-account')
+              .set(a.auth)
+              .send({ confirm: true })
+              .then((r) => r);
+            await waitUntilBlockedBy(prisma, holder);
+          },
+          { timeout: 30_000 },
+        );
+        expect((await deletion!).status).toBe(204);
+        expect(await prisma.policyAcceptance.count({ where: { userId: a.id } })).toBe(0);
+      });
     });
 
     it('stores nothing for someone under 18', async () => {

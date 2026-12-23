@@ -7,6 +7,7 @@ import {
   type PolicyRegistry,
   type PolicyStatus,
 } from '@outpost/validation';
+import { refuseInactive } from '../common/refuse-inactive.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -32,8 +33,9 @@ const policyChanged = () => new ConflictException({ code: 'policy_changed' });
 
 /**
  * Policy acceptance records (ADR 0052, SOC-APP-06). Dormant until a version is
- * published: with an empty registry nothing is read, asked or stored, and every
- * route behaves as it did before.
+ * published: with an empty registry nobody is asked and nothing is stored, and
+ * every route that existed before behaves as it did. Only `GET /v1/me/policies`
+ * still queries the table, for a history that is empty.
  */
 @Injectable()
 export class PoliciesService {
@@ -135,7 +137,14 @@ export class PoliciesService {
   /** `POST /v1/me/policies`. */
   async accept(userId: string, accepted: readonly PolicyAcceptanceInput[]) {
     const items = this.check(accepted, { requireAll: false });
-    await this.prisma.$transaction((tx) => this.record(tx, userId, items));
+    await this.prisma.$transaction(async (tx) => {
+      // Account deletion updates this row before it deletes the acceptances, so
+      // either it finds the row stored here, or this finds the account gone.
+      const [locked] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status::text AS status FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+      refuseInactive(locked?.status);
+      await this.record(tx, userId, items);
+    });
     return this.overview(userId);
   }
 

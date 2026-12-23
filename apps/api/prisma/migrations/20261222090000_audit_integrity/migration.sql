@@ -37,6 +37,7 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER audit_log_queue_shipping AFTER INSERT ON "audit_log"
   FOR EACH ROW EXECUTE FUNCTION audit_log_queue_shipping();
 
--- Rows written before this migration are shipped too.
-INSERT INTO "audit_log_unshipped" ("audit_id") SELECT "id" FROM "audit_log"
+-- Rows written before this migration are shipped too, oldest first. Each keeps its
+-- own time: with one time for all of them, every batch would sort the whole backlog.
+INSERT INTO "audit_log_unshipped" ("audit_id", "queued_at") SELECT "id", "at" FROM "audit_log"
   ON CONFLICT DO NOTHING;
