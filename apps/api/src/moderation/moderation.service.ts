@@ -843,6 +843,7 @@ export class ModerationService {
           cancelReason: 'The host is no longer available.',
           chatLink: null,
           chatLinkSetByUserId: null,
+          arrivalNote: null,
         },
       });
       // A private address goes with the event, as when the host cancels (ADR 0023).

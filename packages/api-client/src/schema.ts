@@ -2097,6 +2097,8 @@ export interface components {
             friendsGoing: components["schemas"]["PersonDto"][];
             /** @description Part of a recurring series. */
             recurring: boolean;
+            /** @description The host's note: one line in their own words, as public as the title (ADR 0062). Null when there is none. Added in December 2026: older apps ignore it. */
+            hostNote?: string | null;
             viewer: components["schemas"]["ViewerDto"];
         };
         EventPageDto: {
@@ -2170,8 +2172,14 @@ export interface components {
             friendsGoing: components["schemas"]["PersonDto"][];
             /** @description Part of a recurring series. */
             recurring: boolean;
+            /** @description The host's note: one line in their own words, as public as the title (ADR 0062). Null when there is none. Added in December 2026: older apps ignore it. */
+            hostNote?: string | null;
             viewer: components["schemas"]["ViewerDto"];
             description: string;
+            /** @description How the day goes, one step per item, up to 6; empty when the host wrote none (ADR 0062). Added in December 2026: older apps ignore it. */
+            dayPlan?: string[];
+            /** @description The host's note for people arriving (ADR 0062). It may describe a private place, so it is returned only where `place` is: to everyone for a venue shown publicly, otherwise to hosts and people who are going. Staff also get it on a reported or removed event. Null for everyone else, and when there is none; the two look the same. */
+            arrivalNote?: string | null;
             /** @description The exact place. For a private place only hosts and people who are going get it (the address is the street address; lat and lng stay the rounded area point). */
             place: components["schemas"]["EventPlaceDto"] | null;
             /** @description Host only: the neighbourhood saved with a private place, for the edit form. */
@@ -2233,6 +2241,12 @@ export interface components {
         EventInputDto: {
             title: string;
             description: string;
+            /** @description The host's note, one line, for everyone who can see the event. No links. Empty or null clears it. */
+            hostNote?: string | null;
+            /** @description For people arriving, returned only where the exact place is. No links. Empty or null clears it. */
+            arrivalNote?: string | null;
+            /** @description How the day goes: up to 6 lines of up to 60 characters, one step per line, for everyone who can see the event. No links. Empty or null clears it. */
+            dayPlan?: string | null;
             /**
              * Format: uuid
              * @description A public venue. Send this or privatePlace, not both.
@@ -2269,6 +2283,12 @@ export interface components {
         EventUpdateDto: {
             title?: string;
             description?: string;
+            /** @description The host's note, one line, for everyone who can see the event. No links. Empty or null clears it. */
+            hostNote?: string | null;
+            /** @description For people arriving, returned only where the exact place is. No links. Empty or null clears it. Left out of an edit that replaces a private place, or shows a hidden place to everyone, it is cleared. */
+            arrivalNote?: string | null;
+            /** @description How the day goes: up to 6 lines of up to 60 characters, one step per line, for everyone who can see the event. No links. Empty or null clears it. */
+            dayPlan?: string | null;
             /** Format: uuid */
             venueId?: string;
             privatePlace?: components["schemas"]["PrivatePlaceInputDto"];
@@ -2458,6 +2478,12 @@ export interface components {
         SeriesUpdateDto: {
             title?: string;
             description?: string;
+            /** @description The host's note, one line, for everyone who can see the event. No links. Empty or null clears it. */
+            hostNote?: string | null;
+            /** @description For people arriving, returned only where the exact place is. No links. Empty or null clears it. */
+            arrivalNote?: string | null;
+            /** @description How the day goes: up to 6 lines of up to 60 characters, one step per line, for everyone who can see the event. No links. Empty or null clears it. */
+            dayPlan?: string | null;
             /** Format: uuid */
             venueId?: string;
             /**
@@ -2833,8 +2859,16 @@ export interface components {
             /** Format: date-time */
             until: string;
         };
+        HomePickDto: {
+            event: components["schemas"]["EventSummaryDto"];
+            /**
+             * @description The Explore list it came from. Never which interest matched: that can be a private one.
+             * @enum {string}
+             */
+            reason: "for_you" | "popular";
+        };
         HomeDto: {
-            /** @description Your own upcoming plans. */
+            /** @description Your own plans, soonest first, up to 30: any in progress, and those starting within 30 days that you host, are going to, asked to join or are on the waitlist for. */
             yours: components["schemas"]["EventSummaryDto"][];
             /** @description Events friends are going to or your communities posted, soonest first. Each card carries friendsGoing and community. */
             events: components["schemas"]["EventSummaryDto"][];
@@ -2842,6 +2876,8 @@ export interface components {
             openToPlans: components["schemas"]["HomeOpenToPlansDto"][];
             /** @description True when the person has no friends or communities yet. */
             newHere: boolean;
+            /** @description Up to three open plans from Explore, starting within seven Calgary days, with a spot free. Only for a person with nothing of their own: newHere is true and they host, are in, asked for or wait for no upcoming plan. Empty for everyone else. Show them as coming from Explore. Added in December 2026: older apps ignore it. */
+            picks?: components["schemas"]["HomePickDto"][];
         };
         RecapCommunityDto: {
             slug: string;

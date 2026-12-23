@@ -1,6 +1,9 @@
 import { PAYMENT_STATES } from './dto.js';
 import {
   afterEventPayment,
+  arrivalNoteAfterEdit,
+  canSeeArrivalNote,
+  canSeeExactPlace,
   countsAsThere,
   countsAsThereWhere,
   holdsOffer,
@@ -10,6 +13,73 @@ import {
   wasThere,
 } from './event-view.js';
 import { goingMore } from './event-views.js';
+
+// ADR 0062: the arrival note follows the exact place, for every kind of viewer.
+describe('canSeeExactPlace and canSeeArrivalNote', () => {
+  const event = {
+    hostUserId: 'host',
+    cohosts: [{ userId: 'cohost' }],
+    status: 'open',
+    endsAt: new Date(Date.now() + 3600_000),
+    allInPriceCents: 0,
+  };
+  const viewer = (userId: string | undefined, status?: string) =>
+    viewerFor(event, userId, status ? { status, paymentState: null } : null);
+  const outside = [
+    viewer(undefined),
+    ...[undefined, 'requested', 'waitlisted', 'declined', 'cancelled'].map((s) => viewer('p', s)),
+  ];
+  const inside = [viewer('host'), viewer('cohost'), viewer('p', 'going'), viewer('p', 'attended')];
+
+  it('a private place, or a venue shown after approval: hosts and people going only', () => {
+    for (const place of [
+      { venueId: null, privatePlace: {}, locationReveal: 'after_approval' },
+      // A private place never opens up, whatever the reveal says.
+      { venueId: null, privatePlace: {}, locationReveal: 'public' },
+      { venueId: 'v', privatePlace: null, locationReveal: 'after_approval' },
+    ]) {
+      for (const v of inside) {
+        expect(canSeeExactPlace(place, v)).toBe(true);
+        expect(canSeeArrivalNote(place, v)).toBe(true);
+      }
+      for (const v of outside) {
+        expect(canSeeExactPlace(place, v)).toBe(false);
+        expect(canSeeArrivalNote(place, v)).toBe(false);
+      }
+    }
+  });
+
+  it('a venue shown publicly: everyone', () => {
+    const place = { venueId: 'v', privatePlace: null, locationReveal: 'public' };
+    for (const v of [...inside, ...outside]) expect(canSeeArrivalNote(place, v)).toBe(true);
+  });
+
+  it('once a private place is gone, the hosts only', () => {
+    const place = { venueId: null, privatePlace: null, locationReveal: 'after_approval' };
+    expect(canSeeArrivalNote(place, viewer('host'))).toBe(true);
+    for (const v of [...inside, ...outside].filter((x) => x.role !== 'host')) {
+      expect(canSeeArrivalNote(place, v)).toBe(false);
+    }
+  });
+});
+
+describe('arrivalNoteAfterEdit', () => {
+  const home = { venueId: null, locationReveal: 'after_approval' };
+  const hidden = { venueId: 'v', locationReveal: 'after_approval' };
+  const shown = { venueId: 'v', locationReveal: 'public' };
+  it('clears a note left out of an edit that would show it to more people', () => {
+    expect(arrivalNoteAfterEdit(home, { venueId: 'v' }, 'public')).toBeNull();
+    expect(arrivalNoteAfterEdit(home, { venueId: 'v' }, 'after_approval')).toBeNull();
+    expect(arrivalNoteAfterEdit(hidden, {}, 'public')).toBeNull();
+  });
+  it('otherwise leaves it alone, and always takes what was sent', () => {
+    expect(arrivalNoteAfterEdit(home, {}, 'after_approval')).toBeUndefined();
+    expect(arrivalNoteAfterEdit(hidden, { venueId: 'w' }, 'after_approval')).toBeUndefined();
+    expect(arrivalNoteAfterEdit(shown, { venueId: 'w' }, 'public')).toBeUndefined();
+    expect(arrivalNoteAfterEdit(home, { arrivalNote: 'New', venueId: 'v' }, 'public')).toBe('New');
+    expect(arrivalNoteAfterEdit(shown, { arrivalNote: null }, 'public')).toBeNull();
+  });
+});
 
 describe('goingMore (G019: a long going list says "N more", not "going quietly")', () => {
   it('is 0 when the list is not cut short, so the rest really are quiet', () => {

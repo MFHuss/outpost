@@ -54,6 +54,30 @@ export class EventInputDto {
   @ApiProperty({ maxLength: 80 }) title!: string;
   @ApiProperty({ maxLength: 2000 }) description!: string;
   @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: 80,
+    description:
+      "The host's note, one line, for everyone who can see the event. No links. Empty or null clears it.",
+  })
+  hostNote?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: 280,
+    description:
+      'For people arriving, returned only where the exact place is. No links. Empty or null clears it.',
+  })
+  arrivalNote?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: 400,
+    description:
+      'How the day goes: up to 6 lines of up to 60 characters, one step per line, for everyone who can see the event. No links. Empty or null clears it.',
+  })
+  dayPlan?: string | null;
+  @ApiPropertyOptional({
     format: 'uuid',
     description: 'A public venue. Send this or privatePlace, not both.',
   })
@@ -91,6 +115,30 @@ export class EventInputDto {
 export class EventUpdateDto {
   @ApiPropertyOptional({ maxLength: 80 }) title?: string;
   @ApiPropertyOptional({ maxLength: 2000 }) description?: string;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: 80,
+    description:
+      "The host's note, one line, for everyone who can see the event. No links. Empty or null clears it.",
+  })
+  hostNote?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: 280,
+    description:
+      'For people arriving, returned only where the exact place is. No links. Empty or null clears it. Left out of an edit that replaces a private place, or shows a hidden place to everyone, it is cleared.',
+  })
+  arrivalNote?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: 400,
+    description:
+      'How the day goes: up to 6 lines of up to 60 characters, one step per line, for everyone who can see the event. No links. Empty or null clears it.',
+  })
+  dayPlan?: string | null;
   @ApiPropertyOptional({ format: 'uuid' }) venueId?: string;
   @ApiPropertyOptional({ type: PrivatePlaceInputDto }) privatePlace?: PrivatePlaceInputDto;
   @ApiPropertyOptional({ format: 'date-time' }) startsAt?: string;
@@ -315,6 +363,13 @@ export class EventSummaryDto {
   })
   friendsGoing!: PersonDto[];
   @ApiProperty({ description: 'Part of a recurring series.' }) recurring!: boolean;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description:
+      "The host's note: one line in their own words, as public as the title (ADR 0062). Null when there is none. Added in December 2026: older apps ignore it.",
+  })
+  hostNote?: string | null;
   @ApiProperty({ type: ViewerDto }) viewer!: ViewerDto;
 }
 
@@ -338,6 +393,19 @@ export class GoingDto {
 
 export class EventDetailDto extends EventSummaryDto {
   @ApiProperty() description!: string;
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'How the day goes, one step per item, up to 6; empty when the host wrote none (ADR 0062). Added in December 2026: older apps ignore it.',
+  })
+  dayPlan?: string[];
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description:
+      "The host's note for people arriving (ADR 0062). It may describe a private place, so it is returned only where `place` is: to everyone for a venue shown publicly, otherwise to hosts and people who are going. Staff also get it on a reported or removed event. Null for everyone else, and when there is none; the two look the same.",
+  })
+  arrivalNote?: string | null;
   @ApiProperty({
     type: EventPlaceDto,
     nullable: true,
@@ -525,6 +593,30 @@ export class SeriesDto {
 export class SeriesUpdateDto {
   @ApiPropertyOptional({ maxLength: 80 }) title?: string;
   @ApiPropertyOptional({ maxLength: 2000 }) description?: string;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: 80,
+    description:
+      "The host's note, one line, for everyone who can see the event. No links. Empty or null clears it.",
+  })
+  hostNote?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: 280,
+    description:
+      'For people arriving, returned only where the exact place is. No links. Empty or null clears it.',
+  })
+  arrivalNote?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: 400,
+    description:
+      'How the day goes: up to 6 lines of up to 60 characters, one step per line, for everyone who can see the event. No links. Empty or null clears it.',
+  })
+  dayPlan?: string | null;
   @ApiPropertyOptional({ format: 'uuid' }) venueId?: string;
   @ApiPropertyOptional({
     example: '18:30',

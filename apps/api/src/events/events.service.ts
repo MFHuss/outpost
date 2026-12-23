@@ -36,16 +36,18 @@ import type {
   EventSummaryDto,
   ManageEventDto,
   SeriesDto,
+  ViewerDto,
 } from './dto.js';
 import {
   type ChatLinkOwners,
   afterEventPayment,
   type AfterEventPayment,
-  canSeeAddress,
+  arrivalNoteAfterEdit,
+  canSeeArrivalNote,
   mayViewEvent,
   canSeeChatLink,
   chatLinkSetter,
-  canSeeLocation,
+  canSeeExactPlace,
   countsAsThereWhere,
   eventHasEnded,
   hasOpenInvite,
@@ -78,6 +80,9 @@ const LIVE: Prisma.EventWhereInput['status'] = { in: ['open', 'confirmed'] };
 export interface SeriesTemplate {
   title: string;
   description: string;
+  hostNote: string | null;
+  arrivalNote: string | null;
+  dayPlan: string | null;
   cityId: string;
   venueId: string;
   durationMinutes: number;
@@ -96,6 +101,9 @@ export function seriesTemplateOf(
   event: {
     title: string;
     description: string;
+    hostNote: string | null;
+    arrivalNote: string | null;
+    dayPlan: string | null;
     cityId: string;
     venueId: string | null;
     startsAt: Date;
@@ -113,6 +121,9 @@ export function seriesTemplateOf(
   return {
     title: event.title,
     description: event.description,
+    hostNote: event.hostNote,
+    arrivalNote: event.arrivalNote,
+    dayPlan: event.dayPlan,
     cityId: event.cityId,
     // A series never has a private place (private_place_no_repeat).
     venueId: event.venueId!,
@@ -234,6 +245,9 @@ export class EventsService {
           seriesId: series?.id,
           title: input.title,
           description: input.description,
+          hostNote: input.hostNote ?? null,
+          arrivalNote: input.arrivalNote ?? null,
+          dayPlan: input.dayPlan ?? null,
           cityId: city.id,
           venueId: input.venueId ?? null,
           // A private address is never public: only people who are in see it.
@@ -269,6 +283,9 @@ export class EventsService {
     return {
       title: input.title,
       description: input.description,
+      hostNote: input.hostNote ?? null,
+      arrivalNote: input.arrivalNote ?? null,
+      dayPlan: input.dayPlan ?? null,
       cityId,
       venueId: input.venueId!,
       durationMinutes: input.durationMinutes,
@@ -326,6 +343,7 @@ export class EventsService {
     this.paid.assertEditable(event, input);
     // Stays hidden until people are in, whatever the host sends.
     const private_ = !!input.privatePlace || (event.venueId === null && !input.venueId);
+    const locationReveal = private_ ? 'after_approval' : input.locationReveal;
 
     const startsAt = input.startsAt ? toMinute(new Date(input.startsAt)) : event.startsAt;
     const duration =
@@ -359,8 +377,11 @@ export class EventsService {
       data: {
         title: input.title,
         description: input.description,
+        hostNote: input.hostNote,
+        arrivalNote: arrivalNoteAfterEdit(event, input, locationReveal ?? event.locationReveal),
+        dayPlan: input.dayPlan,
         venueId: input.privatePlace ? null : input.venueId,
-        locationReveal: private_ ? 'after_approval' : input.locationReveal,
+        locationReveal,
         visibility: input.visibility,
         startsAt,
         endsAt,
@@ -577,9 +598,11 @@ export class EventsService {
           status: 'cancelled_by_host',
           cancelledAt: new Date(),
           cancelReason: reason || null,
-          // A cancelled event never shows its chat link; drop it with the address.
+          // A cancelled event never shows its chat link; drop it with the address,
+          // and the arrival note, which may describe it (ADR 0062).
           chatLink: null,
           chatLinkSetByUserId: null,
+          arrivalNote: null,
         },
       });
       await this.privatePlaces.purge(tx, { eventId: id });
@@ -714,9 +737,10 @@ export class EventsService {
     ]);
 
     let place: EventDetailDto['place'] = null;
+    const exactPlace = canSeeExactPlace(event, viewer);
     if (event.privatePlace) {
       // The area is public (it's in the summary); the street address needs a host or a confirmed guest.
-      const address = canSeeAddress(viewer) ? await this.privatePlaces.address(id) : null;
+      const address = exactPlace ? await this.privatePlaces.address(id) : null;
       if (address) {
         place = {
           name: 'Private address',
@@ -725,13 +749,15 @@ export class EventsService {
           lng: event.privatePlace.areaLng,
         };
       }
-    } else if (event.venueId && canSeeLocation(event, viewer)) {
+    } else if (event.venueId && exactPlace) {
       const v = await this.venues.byId(event.venueId);
       place = v && { name: v.name, address: v.address, lat: v.lat, lng: v.lng };
     }
     return {
       ...summary,
       description: event.description,
+      dayPlan: event.dayPlan ? event.dayPlan.split('\n') : [],
+      arrivalNote: await this.arrivalNoteFor(event, viewer, user, staff),
       place,
       privateAreaName: manager ? (event.privatePlace?.areaName ?? null) : null,
       locationReveal: event.locationReveal === 'after_approval' ? 'after_approval' : 'public',
@@ -766,6 +792,26 @@ export class EventsService {
       venueConfirmed: await this.vendorBookings.venueConfirmed(id, !!place && !event.privatePlace),
       photos: await this.recaps.eventPhotos(id, user?.id),
     };
+  }
+
+  /**
+   * The arrival note, for whoever may read it (canSeeArrivalNote), and for staff
+   * when the event is removed or has been reported: a report covers all of its text
+   * (ADR 0062). A staff read is audited like any other evidence read; the place
+   * itself stays hidden from them. Null does not say whether there is a note.
+   */
+  private async arrivalNoteFor(
+    event: SummaryEvent,
+    viewer: ViewerDto,
+    user: User | undefined,
+    staff: () => Promise<boolean>,
+  ): Promise<string | null> {
+    if (!event.arrivalNote) return null;
+    if (canSeeArrivalNote(event, viewer)) return event.arrivalNote;
+    if (!user || !(await staff())) return null;
+    if (!event.removedAt && !(await this.isReported(event.id))) return null;
+    await this.auditEvidenceRead(user.id, event.id);
+    return event.arrivalNote;
   }
 
   private async personById(userId: string): Promise<PersonDto | null> {
@@ -1194,6 +1240,11 @@ export class EventsService {
       ...template,
       title: input.title ?? template.title,
       description: input.description ?? template.description,
+      // Null clears one; a template saved before December 2026 has none.
+      hostNote: input.hostNote !== undefined ? input.hostNote : (template.hostNote ?? null),
+      arrivalNote:
+        input.arrivalNote !== undefined ? input.arrivalNote : (template.arrivalNote ?? null),
+      dayPlan: input.dayPlan !== undefined ? input.dayPlan : (template.dayPlan ?? null),
       venueId: input.venueId ?? template.venueId,
       // The column is what the materializer reads; a template saved before the
       // publish fix may hold 0 here.
@@ -1245,6 +1296,9 @@ export class EventsService {
       await this.applyUpdate(tx, user, e.id, {
         title: input.title,
         description: input.description,
+        hostNote: input.hostNote,
+        arrivalNote: input.arrivalNote,
+        dayPlan: input.dayPlan,
         venueId: input.venueId,
         durationMinutes: input.durationMinutes,
         minSpots: input.minSpots,

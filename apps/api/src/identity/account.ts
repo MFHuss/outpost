@@ -70,7 +70,8 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'recap_takedowns.user_id',
   ],
   retained: {
-    'events.host_user_id': 'Past hosted events stay for their guests, shown as "Former member".',
+    'events.host_user_id':
+      'Past hosted events stay for their guests, shown as "Former member", without the host\'s note or the arrival note.',
     'participations.user_id':
       'Past attendance stays for hosts and counts, anonymised; notes are cleared.',
     'communities.created_by':
@@ -172,10 +173,11 @@ export class AccountService {
         },
         select: { eventId: true },
       });
-      // And every event with a chat link that is theirs (hosted, or set by them as a
-      // co-host), past ones included: those links are cleared below (ADR 0047).
+      // And every event they host, past ones included, plus any with a chat link they
+      // set as a co-host: those links (ADR 0047) and the host's notes (ADR 0062) are
+      // cleared below.
       const linked = await tx.event.findMany({
-        where: chatLinksOf(user.id),
+        where: { OR: [{ hostUserId: user.id }, chatLinksOf(user.id)] },
         select: { id: true },
       });
       const locked = await lockEvents(tx, [
@@ -225,6 +227,17 @@ export class AccountService {
       await tx.event.updateMany({
         where: { ...chatLinksOf(user.id), id: { in: [...locked.keys()] } },
         data: { chatLink: null, chatLinkSetByUserId: null },
+      });
+      // And what they wrote in the first person, signed with their name: the host's
+      // note, and the arrival note, which may describe their home. How the day goes
+      // stays with the title and description on past events (ADR 0062).
+      await tx.event.updateMany({
+        where: {
+          id: { in: [...locked.keys()] },
+          hostUserId: user.id,
+          OR: [{ hostNote: { not: null } }, { arrivalNote: { not: null } }],
+        },
+        data: { hostNote: null, arrivalNote: null },
       });
 
       // Recurring series stop for good: no more occurrences, and the template (their

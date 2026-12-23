@@ -1767,4 +1767,204 @@ describe('M4 social and safety (e2e)', () => {
     ).toBe(false);
     expect(titles).toContain(`Quiet but fine ${run}`);
   });
+
+  // ADR 0062: a new person's Home offers up to three plans from Explore.
+  describe('Home picks for a new person', () => {
+    type Pick = { reason: string; event: { id: string } };
+    const homeOf = async (p: { auth: Auth }) =>
+      (await request(server()).get('/v1/home').set(p.auth).expect(200)).body as {
+        newHere: boolean;
+        yours: { id: string }[];
+        picks: Pick[];
+      };
+    const join = (e: { id: string }, p: { auth: Auth }) =>
+      request(server()).post(`/v1/events/${e.id}/participation`).set(p.auth).send({}).expect(200);
+    const inDays = (n: number) => new Date(Date.now() + n * DAY).toISOString();
+    /** A tag of this test's own, so nothing else in the shared database matches it. */
+    const ownTag = async () => {
+      const slug = `picks-${randomUUID().slice(0, 8)}`;
+      const tag = await prisma.tag.create({
+        data: { slug, category: 'activity', labelI18n: { en: slug } },
+      });
+      return tag.id;
+    };
+    const newPerson = async (tagId: string) => {
+      const p = await person('New Person');
+      await prisma.userInterest.create({ data: { userId: p.id, tagId } });
+      return p;
+    };
+
+    it('offers only plans anyone can join this week, from "For you" first', async () => {
+      const tag = await ownTag();
+      const viewer = await newPerson(tag);
+      const host = await person('Pick Host');
+      const blockedHost = await person('Blocked Pick Host');
+      const tagIds = [tag];
+      // The ones that must not show come first, so they would fill the list.
+      const no = [
+        await event(host.auth, { tagIds, startsAt: inDays(1), visibility: 'approval' }),
+        await event(host.auth, { tagIds, startsAt: inDays(1), visibility: 'invite_link' }),
+        await event(blockedHost.auth, { tagIds, startsAt: inDays(1) }),
+      ];
+      const full = await event(host.auth, { tagIds, startsAt: inDays(1), maxSpots: 1 });
+      await join(full, await person('Filler'));
+      const off = await event(host.auth, { tagIds, startsAt: inDays(1) });
+      await request(server())
+        .post(`/v1/events/${off.id}/cancel`)
+        .set(host.auth)
+        .send({})
+        .expect(200);
+      const left = await event(host.auth, { tagIds, startsAt: inDays(1) });
+      await join(left, viewer);
+      await request(server())
+        .delete(`/v1/events/${left.id}/participation`)
+        .set(viewer.auth)
+        .expect((r) => expect(r.status).toBeLessThan(300));
+      const later = await event(host.auth, { tagIds, startsAt: inDays(8) });
+      const good = [
+        await event(host.auth, { tagIds, startsAt: inDays(2) }),
+        await event(host.auth, { tagIds, startsAt: inDays(3) }),
+      ];
+      await request(server())
+        .post(`/v1/people/${blockedHost.username}/block`)
+        .set(viewer.auth)
+        .expect(200);
+
+      const home = await homeOf(viewer);
+      expect(home).toMatchObject({ newHere: true, yours: [] });
+      expect(home.picks.length).toBeLessThanOrEqual(3);
+      expect(home.picks.filter((p) => p.reason === 'for_you').map((p) => p.event.id)).toEqual(
+        good.map((e) => e.id),
+      );
+      const ids = home.picks.map((p) => p.event.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const e of [...no, full, off, left, later]) expect(ids).not.toContain(e.id);
+
+      // A third match fills it, and the list stops at three.
+      await event(host.auth, { tagIds, startsAt: inDays(4) });
+      await event(host.auth, { tagIds, startsAt: inDays(5) });
+      const more = (await homeOf(viewer)).picks;
+      expect(more).toHaveLength(3);
+      expect(more.every((p) => p.reason === 'for_you')).toBe(true);
+    });
+
+    it('falls back to what is popular for someone with no interests', async () => {
+      const viewer = await person('No Interests');
+      const e = await event((await person('Popular Pick Host')).auth, { maxSpots: 500 });
+      const top = await prisma.participation.groupBy({
+        by: ['eventId'],
+        where: {
+          status: { in: ['going', 'attended'] },
+          committedAt: { gte: new Date(Date.now() - 7 * DAY) },
+        },
+        _count: { _all: true },
+        orderBy: { _count: { eventId: 'desc' } },
+        take: 1,
+      });
+      const tag = randomUUID();
+      await prisma.user.createMany({
+        data: Array.from({ length: (top[0]?._count._all ?? 0) + 1 }, (_, i) => ({
+          cognitoSub: `popular-${tag}-${i}`,
+          email: `popular-${tag}-${i}@example.com`,
+          status: 'active' as const,
+        })),
+      });
+      const crowd = await prisma.user.findMany({
+        where: { cognitoSub: { startsWith: `popular-${tag}-` } },
+        select: { id: true },
+      });
+      await prisma.participation.createMany({
+        data: crowd.map((u) => ({
+          eventId: e.id,
+          userId: u.id,
+          status: 'going' as const,
+          committedAt: new Date(),
+        })),
+      });
+      const { picks } = await homeOf(viewer);
+      expect(picks[0]).toMatchObject({ reason: 'popular', event: { id: e.id } });
+      expect(picks.every((p) => p.reason === 'popular')).toBe(true);
+    });
+
+    it('stops at the first friend, community, spot, request, waitlist place or hosted plan', async () => {
+      const tag = await ownTag();
+      const host = await person('Pick Host');
+      const offered = await event(host.auth, { tagIds: [tag], startsAt: inDays(2) });
+      const asks = await event(host.auth, { visibility: 'approval' });
+      const c = (
+        await request(server())
+          .post('/v1/communities')
+          .set(host.auth)
+          .send({
+            name: `Picks Club ${randomUUID().slice(0, 6)}`,
+            description: 'Board games on Tuesdays.',
+            joinPolicy: 'open',
+            memberListVisibility: 'members',
+            tagIds: [],
+          })
+          .expect(201)
+      ).body as { slug: string };
+
+      const starts: [string, (p: Awaited<ReturnType<typeof newPerson>>) => Promise<unknown>][] = [
+        ['a friend', async (p) => befriend(p, await person('Friend'))],
+        [
+          'a community',
+          (p) =>
+            request(server())
+              .post(`/v1/communities/${c.slug}/membership`)
+              .set(p.auth)
+              .send({})
+              .expect(200),
+        ],
+        ['a spot', (p) => join(offered, p)],
+        ['a request', (p) => join(asks, p)],
+        [
+          'a waitlist place',
+          (p) =>
+            prisma.participation.create({
+              data: { eventId: offered.id, userId: p.id, status: 'waitlisted' },
+            }),
+        ],
+        // Further off than `yours` reaches, and still a plan of their own.
+        ['a hosted plan', (p) => event(p.auth, { startsAt: inDays(45) })],
+      ];
+      for (const [name, start] of starts) {
+        const p = await newPerson(tag);
+        expect((await homeOf(p)).picks[0], name).toMatchObject({ event: { id: offered.id } });
+        await start(p);
+        expect((await homeOf(p)).picks, name).toEqual([]);
+      }
+    });
+  });
+
+  it('Home returns every plan of the next 30 days, not the first five', async () => {
+    const host = await person('Busy Host');
+    const viewer = await person('Busy Person');
+    const mine: string[] = [];
+    for (let day = 1; day <= 7; day++) {
+      const e = await event(host.auth, {
+        startsAt: new Date(Date.now() + day * DAY).toISOString(),
+      });
+      mine.push(e.id);
+      await prisma.participation.create({
+        data: {
+          eventId: e.id,
+          userId: viewer.id,
+          // A place on the waitlist is one of their plans too, as on Plans (B088).
+          status: day === 7 ? 'waitlisted' : 'going',
+        },
+      });
+    }
+    const far = await event(host.auth, {
+      startsAt: new Date(Date.now() + 40 * DAY).toISOString(),
+    });
+    await request(server())
+      .post(`/v1/events/${far.id}/participation`)
+      .set(viewer.auth)
+      .send({})
+      .expect(200);
+    const { body: home } = await request(server()).get('/v1/home').set(viewer.auth).expect(200);
+    expect(home.yours.map((e: { id: string }) => e.id)).toEqual(mine);
+    expect(home.picks).toEqual([]);
+  });
 });
