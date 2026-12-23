@@ -854,6 +854,7 @@
     "nearMe": "Near me",
     "nearMeOn": "Within {{km}} km of you",
     "locationDenied": "Location is off, so we can't sort by distance. You can still browse everything.",
+    "locationNotFound": "We couldn't find where you are, so we can't sort by distance. You can still browse everything.",
     "clusters": "Browse by interest",
     "all": "Everything",
     "results_one": "{{count}} event",

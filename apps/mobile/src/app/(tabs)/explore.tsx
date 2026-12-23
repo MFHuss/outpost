@@ -1,4 +1,3 @@
-import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MagnifyingGlass, NavigationArrow } from 'phosphor-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -23,11 +22,11 @@ import {
   nowOnResume,
   NO_FILTERS,
   sameExploreQuery,
-  roundCoordinate,
   WHEN_OPTIONS,
   type ExploreFilters,
   type When,
 } from '@/lib/explore-query';
+import { locate } from '@/lib/locate';
 import { useAnnounce } from '@/lib/announce';
 import { useExplore, useTags } from '@/lib/queries';
 import { nextPageFailed, resultsLine, showsLoadError } from '@/lib/query-state';
@@ -49,7 +48,7 @@ export default function Explore() {
     tag: params.tag ?? null,
   });
   const [draft, setDraft] = useState('');
-  const [locationDenied, setLocationDenied] = useState(false);
+  const [locationProblem, setLocationProblem] = useState<'off' | 'notFound' | null>(null);
   const [locating, setLocating] = useState(false);
 
   // A tag tapped on an event page arrives as ?tag= (also while this tab is already open).
@@ -110,25 +109,14 @@ export default function Explore() {
       update({ near: null });
       return;
     }
+    if (locating) return;
     setLocating(true);
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        setLocationDenied(true);
-        return;
-      }
-      const pos =
-        (await Location.getLastKnownPositionAsync({ maxAge: 10 * 60_000 })) ??
-        (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
-      setLocationDenied(false);
-      update({
-        near: {
-          lat: roundCoordinate(pos.coords.latitude),
-          lng: roundCoordinate(pos.coords.longitude),
-        },
-      });
+      const found = await locate();
+      setLocationProblem(found.status === 'found' ? null : found.status);
+      if (found.status === 'found') update({ near: { lat: found.lat, lng: found.lng } });
     } catch {
-      setLocationDenied(true);
+      setLocationProblem('notFound');
     } finally {
       setLocating(false);
     }
@@ -186,9 +174,9 @@ export default function Explore() {
           />
           {locating && <ActivityIndicator color={colors.accent} />}
         </View>
-        {locationDenied && (
+        {locationProblem && (
           <Text variant="small" tone="muted">
-            {t('explore.locationDenied')}
+            {t(locationProblem === 'off' ? 'explore.locationDenied' : 'explore.locationNotFound')}
           </Text>
         )}
       </View>
