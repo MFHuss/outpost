@@ -68,7 +68,7 @@ Steps 2 and 4 are either/or: the app sends the refund again (step 2), or a perso
 
 2. First look in the ticket for this refund for an entry saying a hand payment has started (step 4). If there is one, stop here: do not book the job or redrive its message, and finish step 4 instead. If there is none, and the provider has no record of the refund and is answering again, book the job again so the app sends it under the same key, with a fresh 12 hours: `update scheduled_jobs set status = 'scheduled', run_at = now(), payload = jsonb_build_object('refundId', '<refundId>') where schedule_name = 'pay_refund_retry-<refundId>'`. The poller picks it up on its next pass.
 3. Never refund it from the Stripe Dashboard alone: the app would not record it, and the job above would pay the person a second time.
-4. To pay the person another way (an e-transfer from support, say), check first, pay second, record third (changed 2026-12-16, review of #123). Do not redrive its dead-lettered message while you do this.
+4. To pay the person another way (an e-transfer from support, say), check first, pay second, record third (changed 2026-12-16, review of #123). Do not redrive its dead-lettered message while you do this. The commands on this page are written for a checkout; the deployed image has no pnpm, so there run `node dist/cli/settle-refund.js` with the same arguments as a one-off task from the worker's task definition (a pending refund needs the worker's configuration).
    1. Check, before anyone pays: `pnpm --filter @outpost/api admin:settle-refund <refundId> --check-only`. It refuses while the refund is still queued, still being tried, or less than 12 hours and 15 minutes from its first send (so no call can still be on its way); then it asks the provider for a refund with that `refund_id`. It settles nothing, and says one of three things:
       - the provider refunded it: the app records it as refunded and tells the person. Do not pay. (If someone already paid them by hand, get that back.)
       - the provider has it and has not finished: the app keeps its id and records the answer when it comes. Do not pay; check again later.
@@ -191,3 +191,11 @@ Message `payment_cancel_given_up`. Cancelling a payment at the provider was refu
 1. Find the payment: `select status, provider_payment_intent_id, participation_id from payments where id = '<paymentId>'`.
 2. Look at the PaymentIntent in the Stripe Dashboard (UNVERIFIED). A hold that is still open can be cancelled there; an uncaptured hold also lapses on its own after about 7 days (UNVERIFIED).
 3. If it was charged, check its webhook was recorded (`payments.status = 'captured'`) and that a refund follows when nobody holds the spot (`captured-without-spot`).
+
+## `card-detach-given-up`
+
+Message `payment_card_detach_given_up`. Someone deleted their account and a saved card could not be detached at the provider in ten tries over about three days (`CardsService.detachDeleted`). The account is deleted and the app never uses the card, but it is still attached to the Stripe customer. The line has `cardId`, `attempt` and the last error's `code`.
+
+1. Find the card: `select payload->>'providerPaymentMethodId' from scheduled_jobs where schedule_name = 'pay_detach_card-<cardId>'`.
+2. If the provider is answering again, let the app do it: `update scheduled_jobs set status = 'scheduled', run_at = now(), payload = payload || '{"attempt": 0}' where schedule_name = 'pay_detach_card-<cardId>'`. It starts ten new tries.
+3. If it is refused again, detach the payment method in the Stripe Dashboard (UNVERIFIED), then clear the job's copy of its id: `update scheduled_jobs set payload = '{}' where schedule_name = 'pay_detach_card-<cardId>'`.

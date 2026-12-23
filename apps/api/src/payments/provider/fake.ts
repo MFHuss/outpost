@@ -34,6 +34,7 @@ const CARD_DETAILS: Record<FakeCard, Omit<SavedCard, 'providerPaymentMethodId'>>
 export type FakeOperation =
   | 'createCustomer'
   | 'createSetupIntent'
+  | 'detachPaymentMethod'
   | 'createPayment'
   | 'capturePayment'
   | 'cancelPayment'
@@ -345,6 +346,11 @@ export class FakePaymentProvider implements PaymentProvider {
     return { ...this.pi(id) };
   }
 
+  /** The customer a card is attached to, if any. */
+  cardCustomer(paymentMethodId: string) {
+    return this.s.paymentMethods.get(paymentMethodId)?.customerId;
+  }
+
   /** PaymentIntents that are captured, for checking nobody was charged twice. */
   capturedFor(metadataKey: string, value: string) {
     return [...this.s.paymentIntents.values()].filter(
@@ -506,6 +512,8 @@ export class FakePaymentProvider implements PaymentProvider {
   }
 
   async detachPaymentMethod(pmId: string) {
+    const failure = this.s.failures.get('detachPaymentMethod')?.shift();
+    if (failure) throw failure;
     const pm = this.s.paymentMethods.get(pmId);
     if (pm) pm.customerId = undefined;
   }

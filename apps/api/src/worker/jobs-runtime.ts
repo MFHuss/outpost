@@ -47,6 +47,7 @@ const KNOWN_JOB_KINDS: Record<JobKind | PaymentJobKind | VendorJobKind, true> = 
   pay_transfer_sweep: true,
   pay_hold_retry: true,
   pay_refund_retry: true,
+  pay_detach_card: true,
   vendor_send_request: true,
   vendor_request_nudge: true,
   vendor_request_expire: true,

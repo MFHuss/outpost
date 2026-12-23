@@ -25,6 +25,7 @@ import { CommunityRecaps } from '@/components/recap-card';
 import { EventList } from '@/components/event-card';
 import { ErrorNotice } from '@/components/notice';
 import { PersonChip } from '@/components/avatar';
+import { ReportButton } from '@/components/report-button';
 import { Screen } from '@/components/screen';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
@@ -207,7 +208,7 @@ function Community({
             <Text tone="muted">{t('community.noAnnouncements')}</Text>
           ) : (
             c.announcements.map((a) => (
-              <Announcement key={a.id} slug={c.slug} a={a} hosting={hosting} />
+              <Announcement key={a.id} slug={c.slug} a={a} hosting={hosting} signedIn={signedIn} />
             ))
           )}
         </View>
@@ -270,6 +271,10 @@ function Community({
           />
           <MessagingShareButtons text={t('event.shareText', { title: c.name })} url={pageUrl} />
         </View>
+      )}
+
+      {signedIn && !hosting && (
+        <ReportButton target={{ type: 'community', id: c.id }} label={t('community.report')} />
       )}
     </Screen>
   );
@@ -420,10 +425,12 @@ function Announcement({
   slug,
   a,
   hosting,
+  signedIn,
 }: {
   slug: string;
   a: Schemas['AnnouncementDto'];
   hosting: boolean;
+  signedIn: boolean;
 }) {
   const remove = useSocialAction(deleteAnnouncement);
   return (
@@ -444,6 +451,12 @@ function Announcement({
             onConfirm={() => remove.mutate({ slug, id: a.id })}
           />
         </>
+      )}
+      {signedIn && !hosting && (
+        <ReportButton
+          target={{ type: 'announcement', id: a.id }}
+          label={t('community.reportAnnouncement')}
+        />
       )}
     </Card>
   );
