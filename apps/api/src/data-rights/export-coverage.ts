@@ -707,8 +707,11 @@ export const EXPORT_COVERAGE: {
       'id slug category parent_id label_i18n is_sensitive eligibility_allowed status sort_order',
     ),
     cities: whole('the shared list of cities', 'id slug name province country timezone centre'),
+    // One exception holds something of a person's, and only once their account is
+    // deleted, so no export could include it: `pay_detach_card` keeps the payment
+    // provider's id of a saved card until the card is detached (`CardsService`).
     scheduled_jobs: whole(
-      'event timers',
+      'timers for events and payments, by id; after an account is deleted, also the provider id of each saved card until it is detached there',
       'id event_id kind schedule_name run_at payload status attempts last_error created_at updated_at',
     ),
     vendors: whole(
