@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { auditWrites } from '../../test/support/audit-writes.js';
 import { allowedKeys, auditMeta, LISTED_ACTIONS } from './audit-meta.js';
 import { toAuditLine } from './audit-shipper.js';
 
@@ -71,20 +72,37 @@ describe('audit metadata allow-list (ADR 0057)', () => {
   });
 
   it('lists every audit action written in apps/api/src', () => {
-    const found = new Set<string>();
-    for (const file of sourceFiles(SRC)) {
-      const text = readFileSync(file, 'utf8');
-      if (!text.includes('auditLogEntry.create')) continue;
-      for (const line of text.split('\n')) {
-        if (!/\baction:/.test(line)) continue;
-        for (const m of line.matchAll(/['`]([a-z_]+\.[a-z_]*)(?:\$\{|['`])/g)) found.add(m[1]!);
+    const files = sourceFiles(SRC).map((f) => [f, readFileSync(f, 'utf8')] as const);
+    const { actions, problems } = auditWrites(new Map(files));
+    // A write the scan can't read is a failure, not a gap.
+    expect(problems).toEqual([]);
+    expect([...actions].filter((a) => allowedKeys(a) === null)).toEqual([]);
+    // Nothing listed that no code writes any more.
+    expect(LISTED_ACTIONS.filter((a) => !actions.has(a))).toEqual([]);
+  });
+
+  it('finds actions behind helpers, and reports a write it cannot read', () => {
+    const scan = (text: string) => auditWrites(new Map([['a.ts', text]]));
+    const helper = scan(`
+      class A {
+        private audit(tx, action: string) {
+          return tx.auditLogEntry.create({ data: { action } });
+        }
+        go(tx) { return this.audit(tx, 'vendor.renamed'); }
       }
-    }
-    // The scan itself works: these are known to be written.
-    expect(found).toContain('user.deleted');
-    expect(found).toContain('moderation.');
-    const unlisted = [...found].filter((a) => allowedKeys(a) === null);
-    expect(unlisted).toEqual([]);
-    expect(LISTED_ACTIONS.length).toBeGreaterThan(0);
+      function row(kind) { return { action: \`export.\${kind}\` }; }
+      tx.auditLogEntry.createMany({ data: ids.map((id) => row(id)) });
+      tx.auditLogEntry.create({ data: { action: ok ? 'tag.kept' : 'tag.dropped' } });
+    `);
+    expect(helper.problems).toEqual([]);
+    expect([...helper.actions].sort()).toEqual([
+      'export.',
+      'tag.dropped',
+      'tag.kept',
+      'vendor.renamed',
+    ]);
+    expect(scan('tx.auditLogEntry.create({ data: { action: name } });').problems).toHaveLength(1);
+    expect(scan('const log = tx.auditLogEntry;').problems).toHaveLength(1);
+    expect(scan('sql`INSERT INTO audit_log (id) VALUES (1)`').problems).toHaveLength(1);
   });
 });

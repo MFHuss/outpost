@@ -5,8 +5,8 @@
  * `q`) and hashes of what someone typed stay in the database. Any action or key
  * not listed is dropped, and the line says so with `metaDropped: true`.
  *
- * A new audit action needs an entry here; `audit-meta.spec.ts` fails until it
- * has one.
+ * A new audit action needs an entry here; `audit-meta.spec.ts` finds every place
+ * that writes an audit row and fails until its action has one.
  */
 const EXACT: Record<string, readonly string[]> = {
   'sensitive_interests.read': ['purpose', 'count'],
@@ -16,6 +16,15 @@ const EXACT: Record<string, readonly string[]> = {
   'payouts.trust_revoked': ['via'],
   // Who was found, never what was typed.
   'admin.user_lookup': ['kind', 'matched'],
+  'admin.event_evidence_read': [],
+  'admin.recap_viewed': ['eventId'],
+  'recap.removed_by_host': ['eventId', 'via'],
+  // The new owner is the row's subject.
+  'community.owner_assigned': ['communityId', 'via'],
+  // `venues` is a count. The contact address is never in the audit row.
+  'vendor.created': ['venues', 'checkMethod'],
+  'vendor.contact_changed': ['checkMethod', 'cleared'],
+  'vendor.status_changed': ['from', 'to'],
   // A refund settled by hand from the CLI; `reason` is free text and stays.
   'payments.refund_settled': ['via', 'paidBy', 'eventId', 'amountCents'],
   'policy.accepted': ['document', 'version'],
@@ -27,7 +36,10 @@ const EXACT: Record<string, readonly string[]> = {
 
 /** Families of actions named with a variable suffix, such as `moderation.${kind}`. */
 const PREFIX: Record<string, readonly string[]> = {
-  'moderation.': ['reportId'],
+  // Not `reason` (free text), nor `suspendedUserId` and `stillSuspendedUserId`,
+  // which name a second person: those stay in the database.
+  'moderation.': ['reportId', 'confirmAbuse'],
+  'data_export.': ['exportId', 'format'],
 };
 
 /** The keys copied for an action, or null if the action is not listed. */

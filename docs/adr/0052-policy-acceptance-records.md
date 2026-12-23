@@ -16,6 +16,7 @@ There is no record of which version of the terms of use or the privacy notice a 
 - **Sign-up.** `POST /v1/onboarding/date-of-birth` takes an optional `acceptedPolicies`. Once something is published, a missing or stale list is refused with 409 `policy_changed` before the age is looked at, and nothing is stored, not even the date. In the 18+ branch the status change and the acceptance rows are one transaction. The under-18 branch stores no acceptance. While nothing is published the field is ignored, so every existing client keeps working.
 - **Never blocking for people who already have an account.** Someone who has not agreed to a newer version is asked again at each sign-in and can say "Not now". Nothing is locked (owner question in open-questions.md). **Sign-up does need it:** once something is published, `POST /v1/onboarding/date-of-birth` answers 409 `policy_changed` to a request with no `acceptedPolicies` (`requireAll: true` in `identity.service.ts`), so someone on an app version that does not send the list cannot finish sign-up.
 - **Deletion.** Rows are deleted with the account; the audit log keeps `policy.accepted` with the account id (owner question in open-questions.md).
+- **Data export (2026-12-22).** A person's copy of their data ([ADR 0051](0051-data-export.md)) lists what they agreed to among their consents: the document, the version and the time, without the checksum.
 
 ### Publishing a version
 
@@ -26,7 +27,7 @@ There is no record of which version of the terms of use or the privacy notice a 
 
 ## Consequences
 
-- With empty lists nothing is read, asked or stored; an e2e test proves it, including that sign-up, settings and the rest still work and nobody is asked.
+- With empty lists nobody is asked and nothing is stored; an e2e test proves it, including that sign-up, settings and the rest still work and nobody is asked.
 - Publishing is a reviewed code change, which gives the version history for free.
 - SOC-APP-06 stays open until a notice is published.
 - As of 2026-12-16 the API, the records and the tests are built. The screens (age-step checkbox, the agree screen, the reminder card and the history in Settings) are not; see the pull request.
