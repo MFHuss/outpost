@@ -479,7 +479,7 @@ The RDS master password rotates on its own (every 7 days, UNVERIFIED) and a runn
   then `payments = "stripe"` and a deploy; then `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` in Vercel and one more deploy. The warning in step 20 applies: paste the values in the Secrets Manager console, or clear the history after the commands.
 - **Worked when:** a host can put a price on an event, a guest can pay with a Stripe test card, and the webhook's page in Stripe shows 200 responses.
 - **Optional, after that: payout accounts.** Stripe sends events about hosts' payout accounts only to a second endpoint, with its own signing secret ([payments.md](../architecture/payments.md)). Without it everything works, but a host who finishes payout set-up must press "Check again". To add it: `stripe_connect_webhook = "created"` and a deploy; register a second endpoint at the same address with "Events from" set to connected accounts; put its `whsec_` value in `outpost/dev/app/stripe-connect-webhook-secret`; then `stripe_connect_webhook = "on"` and a deploy. It needs `payments = "stripe"`.
-- **Not covered here:** disputes need an alarm, which is a separate change.
+- **Disputes** raise the `dispute` alarm; the steps are in the [payments runbook](payments-alarms.md#dispute).
 - **Undo:** `payments = "created"` and a deploy. Paid events switch off and no secret is deleted. `stripe_connect_webhook` can stay `on`: its secret is read only while `payments` is `stripe`. Do this freely while only test payments exist. Once anyone has a payment in flight it has side effects: read [Stopping payments or the worker](rollback.md#stopping-payments-or-the-worker) first.
 
 ### 22. Photos

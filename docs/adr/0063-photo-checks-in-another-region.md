@@ -34,24 +34,26 @@ Read 2026-12-22. This is what the pages say, not a legal opinion.
    **What is checked has to look like what people see**, so a file that decoders may colour differently is never published as it came:
    - A **plain** file is published byte for byte, without its metadata: a grey, RGB or palette PNG, or an ordinary 8-bit grey or YCbCr JPEG.
    - PNG's other colour chunks (`gAMA`, `cHRM`, `sRGB`, `cICP`, `sBIT`, `bKGD` and the HDR ones) are dropped, and so are a JPEG's gain maps. Browsers apply some of these and the check did not: a near-white PNG with a gamma of 0.003 was checked as nearly blank and shown as a full picture. A PNG with one of them now shows as sRGB.
-   - Anything with a **colour profile, CMYK or Adobe colour data, or transparency** is decoded once by the worker and written again as a plain sRGB file of the same type. That file is the one checked and published, so it does not matter how anyone else would have read the original.
+   - Anything with a **colour profile, CMYK or Adobe colour data, or transparency** is decoded once by the worker and written again as a plain sRGB file of the same type, at most 2,560 pixels on its longest side. That file is the one checked and published, so it does not matter how anyone else would have read the original. One still over the 8 MB upload limit is rejected: a crafted 1.9 MB PNG came out at 229 MB before these limits.
 5. **A PNG with transparent parts is checked twice, at any size:** as a copy laid on white and as one laid on black. Either failing hides the photo. What people see depends on what is behind the picture, and a picture drawn only in the transparency is one plain colour on some background. When the two copies come out the same, nothing shows through (a screenshot with an opaque alpha channel), and only one is sent.
 6. **What cannot be checked is rejected for good, never published unchecked and not retried.** Read from the file's header, before anything is decoded:
    - a side over 10,000 pixels or under 80, Rekognition's limits for this call ([limits](https://docs.aws.amazon.com/rekognition/latest/dg/limits.html)), and more than 67 megapixels (ADR 0050's limit);
-   - when it has to be decoded, a copy that would come out under 80 pixels on its short side, or an interlaced PNG or progressive JPEG above about 16.8 megapixels, which is decoded whole in memory.
+   - when it has to be decoded, a copy that would come out under 80 pixels on its short side, or a file that is decoded whole in memory and is too big for that: an interlaced PNG above about 8.4 megapixels or a progressive JPEG above about 16.8.
 
    A file `sharp` cannot read is rejected too.
-7. **Photos are decoded one at a time, on one thread.** The worker has 512 MB and also runs the payment jobs. For the whole Node process, measured on Windows on 2026-12-22 and 23 (the PNGs are 16-bit with transparency; figures vary with the picture, and the highest seen is given):
+7. **Photos are decoded one at a time, on one thread.** The worker has 512 MB and also runs the payment jobs. For the whole Node process, measured on Windows on 2026-12-22 and 23 (figures vary with the picture):
 
    | File | Peak memory |
    | --- | --- |
-   | Accepted, PNG, 10,000 x 6,700 | 210 MB (461 MB with one thread per core) |
-   | Accepted, interlaced PNG, 10,000 x 1,677 | 273 MB |
-   | Accepted, JPEG with a colour profile, 10,000 x 6,700 | 138 MB (482 MB with optimised JPEG coding, so it is off) |
-   | Refused, PNG, 65,536 x 1,024 | 501 MB |
-   | Refused, PNG, 800,000 x 83 (a 6.6 MB file) | 1,647 MB |
+   | 16-bit PNG with a colour profile and transparency, 10,000 x 2,300 (7.7 MB, the highest seen) | 282 MB |
+   | The same, interlaced, 10,000 x 838 | 264 MB |
+   | 16-bit PNG with transparency, 10,000 x 6,700, refused once redrawn | 251 MB |
+   | JPEG with a colour profile, 10,000 x 6,700 | 135 MB |
+   | Progressive JPEG with a colour profile, 4,096 x 4,096 | 187 MB |
+   | Refused from the header: PNG, 65,536 x 1,024 | 501 MB before this check |
+   | Refused from the header: PNG, 800,000 x 83 (a 6.6 MB file) | 1,647 MB before this check |
 
-   About 66 MB of each accepted figure is Node before the photo. The refused figures are from before the header check. Not measured in the worker's own container.
+   About 66 MB of each figure is Node before the photo; the worker itself uses more than that. With one thread per core, an early version took 461 MB where one thread took 210. Not measured in the worker's own container.
 
 ### Why refuse to start, rather than run with photos off
 
@@ -64,6 +66,7 @@ Read 2026-12-22. This is what the pages say, not a legal opinion.
 - **Still to do before the first real photo:** set the AI services opt-out policy in the AWS Organization (management account, not in this Terraform), and have the privacy notice say it. The notice's wording is for the owner and a lawyer.
 - Checking a smaller copy can miss detail that only shows at full size. Up to 5 MB the original is checked, unless it is a PNG with transparency.
 - A photo with a colour profile, such as an iPhone's Display P3, is published in sRGB: its colours stay right, but the most vivid ones are toned down. A JPEG redrawn this way is compressed a second time (quality 92).
+- A photo's rotation is stored in its metadata, which is dropped. The web and mobile apps turn photos upright before they upload; a file sent straight to the API is published as its pixels lie.
 - A PNG with real transparency costs two checks.
 - A panorama over 10,000 pixels wide is refused as too large. The web and mobile apps shrink photos to 1,600 pixels first, so only a direct API client meets this.
 - The API image gains `sharp` (already in the repository through Next.js) and its prebuilt libvips.

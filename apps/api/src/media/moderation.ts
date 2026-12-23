@@ -159,25 +159,26 @@ export class MediaModeration {
     if (media.moderationStatus !== 'pending') return;
 
     const upload = await this.storage.readUpload(media.id);
-    if (!upload) return this.reject(media.id, 'upload_missing');
+    const reject = (reason: string) => this.reject(media.id, reason, unpublish);
+    if (!upload) return reject('upload_missing');
     const type = sniffImageType(upload.bytes);
-    if (!type || type !== media.mime) return this.reject(media.id, 'type_mismatch');
+    if (!type || type !== media.mime) return reject('type_mismatch');
     let clean: Uint8Array;
     try {
       clean = stripMetadata(upload.bytes, type);
     } catch (error) {
-      if (error instanceof MalformedImage) return this.reject(media.id, 'malformed');
+      if (error instanceof MalformedImage) return reject('malformed');
       throw error;
     }
     // Before the paid check, and before anyone's device has to decode it: a small
     // file can still claim a huge frame (a decompression bomb).
     if (tooManyPixels(dimensionsOf(clean, type))) {
-      return this.reject(media.id, TOO_MANY_PIXELS);
+      return reject(TOO_MANY_PIXELS);
     }
     try {
       clean = await plainCopy(clean);
     } catch (error) {
-      if (error instanceof CannotCheck) return this.reject(media.id, error.label);
+      if (error instanceof CannotCheck) return reject(error.label);
       throw error;
     }
 
@@ -227,15 +228,24 @@ export class MediaModeration {
     await this.storage.discardUpload(media.id);
   }
 
-  private async reject(mediaId: string, reason: string): Promise<void> {
+  private async reject(
+    mediaId: string,
+    reason: string,
+    unpublish: () => Promise<unknown>,
+  ): Promise<void> {
     this.logger.info({ mediaId, reason }, 'Upload rejected before moderation');
-    await this.prisma.media.updateMany({
+    const { count } = await this.prisma.media.updateMany({
       where: { id: mediaId, moderationStatus: 'pending' },
       data: {
         moderationStatus: 'rejected',
         moderationLabels: [{ name: reason, confidence: 100 }] as Prisma.InputJsonValue,
       },
     });
+    // An earlier run may have published it and failed before saving its verdict
+    // (B135). Not when another run has approved it meanwhile: a second delivery
+    // of the job finds the upload gone, and that photo's copy must stay.
+    const now = count ? null : await this.prisma.media.findUnique({ where: { id: mediaId } });
+    if (now?.moderationStatus !== 'approved') await unpublish();
     await this.storage.discardUpload(mediaId);
   }
 }

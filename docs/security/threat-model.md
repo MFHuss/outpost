@@ -91,7 +91,7 @@ Money is held, captured, refunded and paid out through Stripe; Outpost keeps a l
 | The same action runs twice (retry, duplicate message) and money moves twice | Idempotency keys on provider calls and on ledger transactions; an idempotency conflict is treated as "unknown", never "refused" ([ADR 0031](../adr/0031-payments-ledger.md), [ADR 0048](../adr/0048-transfer-outcome-unknown-and-sweeper.md)) | None known |
 | The ledger and the provider drift apart unnoticed | Entries must sum to zero per currency, enforced by the database; nightly reconciliation with an alarm ([ADR 0032](../adr/0032-nightly-payments-reconciliation.md), [payments-alarms.md](../operations/payments-alarms.md)) | Never run against live Stripe |
 | A host takes an early payout and no event happens | Early payout is a capped share, only for hosts with history or trusted by hand, recovered on cancel ([ADR 0014](../adr/0014-host-payout-timing.md), [ADR 0033](../adr/0033-early-payout-implementation.md)); the fee and the caps are settings | The real fee is undecided. Recovery from a host with no balance depends on Stripe |
-| A guest disputes a charge after attending | Payout of the rest waits for a dispute buffer (`PAYOUT_DISPUTE_BUFFER_DAYS`) | **Disputes are not recorded or alarmed today** (separate change, 2026-12-22). Stripe Radar rules not chosen |
+| A guest disputes a charge after attending | Payout of the rest waits for a dispute buffer (`PAYOUT_DISPUTE_BUFFER_DAYS`) | A dispute raises an alarm with a [runbook](../operations/payments-alarms.md#dispute), but it is not recorded in the ledger, does not stop the payout by itself, and a lost one is not taken back from the host. Stripe Radar rules not chosen |
 | A staff or operator action moves money without a trace | `settle-refund` sends nothing: it records a payment made elsewhere, is audited, and is run as a one-off task that CloudTrail records ([staff-commands.md](../operations/staff-commands.md)) | Audit log integrity work in [SOC-APP-07](../compliance/gaps.md#app-tickets) |
 | The Stripe secret key leaks | Secrets Manager, read only by the API and worker task roles; never in Terraform variables, `TFVARS` or logs ([SOC-APP-09](../compliance/gaps.md#app-tickets)) | Use a restricted key rather than the full secret key (not decided; UNVERIFIED which permissions the calls need) |
 
@@ -175,5 +175,5 @@ Profile, cover and community photos are public after a check; event recap photos
 1. Staff have no MFA (SOC-APP-04).
 2. Reads of a private home address are not audited (SOC-APP-26).
 3. Photo checks send images to the US (agreed 2026-12-22); the AWS opt-out policy and the privacy notice's wording are still to do.
-4. Disputes are neither recorded nor alarmed, and Stripe fraud rules are not chosen (SOC-APP-17).
+4. Disputes raise an alarm but are not recorded in the ledger, and Stripe fraud rules are not chosen (SOC-APP-17).
 5. Recovery from a destroyed database has a rehearsed restore but no rehearsed cut-over (SOC-INF-11).

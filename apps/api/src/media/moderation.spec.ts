@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { crc32, deflateSync } from 'node:zlib';
+import { Readable } from 'node:stream';
+import { crc32, createDeflate, deflateSync } from 'node:zlib';
 import sharp from 'sharp';
 import { MediaModeration, NoModeration, RekognitionModerator, verdictFor } from './moderation.js';
-import { isPlain, sniffImageType, stripMetadata } from './image-bytes.js';
+import { dimensionsOf, isPlain, sniffImageType, stripMetadata } from './image-bytes.js';
 import { imagesToCheck, plainCopy } from './shrink.js';
+import { MAX_UPLOAD_BYTES } from './storage.js';
 
 // Security review WRK-8: moderation fails closed. A confident label it doesn't
 // know blocks the photo; only listed everyday categories may pass.
@@ -101,6 +103,27 @@ function pngHeader(width: number, height: number): Buffer {
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     pngChunk('IHDR', ihdr),
+  ]);
+}
+
+/** An 8-bit RGBA PNG: a row of noise, then each row the one above plus `step`. */
+async function upFilteredPng(width: number, height: number, step: number): Promise<Buffer> {
+  const ihdr = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 6, 0, 0, 0]);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  // One row at a time: whole, it would be hundreds of megabytes.
+  const row = Buffer.concat([Buffer.from([2]), Buffer.alloc(width * 4, step)]);
+  function* rows() {
+    yield Buffer.concat([Buffer.from([0]), randomBytes(width * 4)]);
+    for (let y = 1; y < height; y += 1) yield row;
+  }
+  const idat: Buffer[] = [];
+  for await (const part of Readable.from(rows()).pipe(createDeflate())) idat.push(part as Buffer);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', Buffer.concat(idat)),
+    pngChunk('IEND', Buffer.alloc(0)),
   ]);
 }
 
@@ -239,6 +262,24 @@ describe('plainCopy (ADR 0063)', () => {
     expect(await imagesToCheck(file)).toHaveLength(2);
   });
 
+  it('limits how large a redrawn file can get', async () => {
+    // Every row repeats the first, which only the "up" filter says cheaply: a
+    // small file holding 36 MB of pixels.
+    const small = await upFilteredPng(9000, 1000, 0);
+    expect(small.length).toBeLessThan(200_000);
+    const file = await toPublish(small);
+    expect(dimensionsOf(file, 'image/png')).toEqual({ width: 2560, height: 284 });
+    expect(file.length).toBeLessThan(MAX_UPLOAD_BYTES);
+
+    // Noise stays large at any filter.
+    const noise = await sharp(randomBytes(1500 * 1500 * 4), {
+      raw: { width: 1500, height: 1500, channels: 4 },
+    })
+      .png({ compressionLevel: 0 })
+      .toBuffer();
+    await expect(toPublish(noise)).rejects.toMatchObject({ label: 'too_many_pixels' });
+  }, 30_000);
+
   it('refuses from the header what it would have to decode', async () => {
     await expect(plainCopy(pngHeader(800_000, 83))).rejects.toMatchObject({
       label: 'too_many_pixels',
@@ -312,7 +353,7 @@ describe('imagesToCheck (ADR 0063)', () => {
   });
 
   it('refuses a transparent file it would decode whole, or that is too thin once smaller', async () => {
-    const interlaced = await flat(4200, 4000, 0.5)
+    const interlaced = await flat(3000, 2800, 0.5)
       .png({ progressive: true, compressionLevel: 1 })
       .toBuffer();
     expect(interlaced.length).toBeLessThan(LIMIT);
@@ -364,7 +405,8 @@ describe('MediaModeration.moderate', () => {
       $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
     };
     const storage = {
-      readUpload: async () => (uploaded ? { bytes: upload } : null),
+      readUpload: async (): Promise<{ bytes: Uint8Array } | null> =>
+        uploaded ? { bytes: upload } : null,
       putPublic: async (_id: string, _mime: string, bytes: Uint8Array) => {
         ops.push('putPublic');
         published.push(bytes);
@@ -390,7 +432,7 @@ describe('MediaModeration.moderate', () => {
       logger as never,
       { add: async () => {} } as never,
     );
-    return { moderation, ops, row, published, checked };
+    return { moderation, ops, row, published, checked, storage, prisma };
   }
 
   it('publishes the same redrawn file it checked when an upload has a colour profile', async () => {
@@ -426,6 +468,26 @@ describe('MediaModeration.moderate', () => {
     await moderation.moderate('m1');
     expect(row.moderationStatus).toBe('rejected');
     expect(ops).toEqual(['putPublic', 'status:rejected', 'deletePublic', 'discardUpload']);
+  });
+
+  it('deletes the public copy when a retry refuses the file before the check', async () => {
+    const { moderation, ops, row, storage } = setup();
+    await expect(moderation.moderate('m1')).rejects.toThrow('connection reset');
+    storage.readUpload = async () => ({ bytes: new Uint8Array([1, 2, 3]) });
+    await moderation.moderate('m1');
+    expect(row.moderationStatus).toBe('rejected');
+    expect(ops).toEqual(['putPublic', 'status:rejected', 'deletePublic', 'discardUpload']);
+  });
+
+  it('keeps the public copy when another run approved the photo and took the upload', async () => {
+    const { moderation, ops, row, storage, prisma } = setup();
+    storage.readUpload = async () => {
+      row.moderationStatus = 'approved';
+      return null;
+    };
+    prisma.media.updateMany = async () => ({ count: 0 });
+    await moderation.moderate('m1');
+    expect(ops).not.toContain('deletePublic');
   });
 
   it('tries the public delete again on a retry of a rejected photo', async () => {

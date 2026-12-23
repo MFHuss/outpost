@@ -7,6 +7,7 @@ import {
   TOO_MANY_PIXELS,
   tooManyPixels,
 } from './image-bytes.js';
+import { MAX_UPLOAD_BYTES } from './storage.js';
 
 /**
  * What Rekognition takes, for image bytes sent with the call
@@ -20,11 +21,20 @@ const REKOGNITION_SIDE_MIN = 80;
 export const CHECK_COPY_SIDE = 2048;
 
 /**
+ * The longest side of a photo the worker draws again for publishing: more than the
+ * 1,600 pixels the web and mobile apps upload. Its size may not pass the upload
+ * limit either (MAX_UPLOAD_BYTES). Without these a crafted 1.9 MB PNG came out at
+ * 229 MB, and took 610 MB of memory to write.
+ */
+export const REDRAWN_SIDE = 2560;
+
+/**
  * An interlaced PNG or a progressive JPEG is decoded whole in memory, where any
  * other is read a few rows at a time. The worker has 512 MB and also runs the
- * payment jobs, so a bigger one is refused (figures in ADR 0063).
+ * payment jobs, so a bigger one is refused (figures in ADR 0063). A PNG can take
+ * 8 bytes a pixel, so its limit is the lower one.
  */
-const WHOLE_DECODE_PIXELS_MAX = 2 ** 24;
+const WHOLE_DECODE_PIXELS_MAX = { 'image/jpeg': 2 ** 24, 'image/png': 2 ** 23 };
 
 // Keeps the memory down: one thread (each one holds its own rows of a wide
 // image, which more than doubled the peak), and nothing kept once a check is over.
@@ -55,7 +65,8 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
  * (ADR 0063). A plain one (isPlain) comes back byte for byte. Any other needs a
  * step to turn its data into colours (a colour profile, CMYK, transparency), and
  * a browser, a phone and Rekognition may each do that differently. So it is done
- * once, here: the result is a plain sRGB file, and nobody sees another version.
+ * once, here: the result is a plain sRGB file of limited size, and nobody sees
+ * another version. Throws CannotCheck when that can't be done.
  */
 export function plainCopy(bytes: Uint8Array): Promise<Uint8Array> {
   return inTurn(async () => {
@@ -63,16 +74,25 @@ export function plainCopy(bytes: Uint8Array): Promise<Uint8Array> {
     if (!type) throw new CannotCheck('unreadable');
     if (isPlain(bytes, type)) return bytes;
     await openSafely(bytes);
+    let out: Uint8Array;
     try {
-      const image = sharp(bytes, { failOn: 'none', sequentialRead: true }).toColourspace('srgb');
-      // Optimised coding would hold the whole picture in memory: the largest JPEG
-      // accepted took 482 MB with it and 138 without.
-      const jpeg = { quality: 92, optimiseCoding: false };
-      const encoded = type === 'image/png' ? image.png() : image.jpeg(jpeg);
-      return stripMetadata(await encoded.toBuffer(), type);
+      const image = sharp(bytes, { failOn: 'none', sequentialRead: true })
+        .toColourspace('srgb')
+        .resize({
+          width: REDRAWN_SIDE,
+          height: REDRAWN_SIDE,
+          fit: 'inside',
+          withoutEnlargement: true,
+        });
+      // Adaptive filters keep a photo in a PNG near the size it came in.
+      const encoded =
+        type === 'image/png' ? image.png({ adaptiveFiltering: true }) : image.jpeg({ quality: 92 });
+      out = stripMetadata(await encoded.toBuffer(), type);
     } catch {
       throw new CannotCheck('unreadable');
     }
+    if (out.length > MAX_UPLOAD_BYTES) throw new CannotCheck(TOO_MANY_PIXELS);
+    return out;
   });
 }
 
@@ -120,7 +140,7 @@ function headerOf(bytes: Uint8Array) {
 
 /** Throws unless the photo can be decoded within the worker's memory. Reads headers only. */
 async function openSafely(bytes: Uint8Array) {
-  const { size } = headerOf(bytes);
+  const { type, size } = headerOf(bytes);
   // A damaged file is read as far as it goes, here and when decoding, as a
   // browser does.
   const meta = await sharp(bytes, { failOn: 'none' })
@@ -132,7 +152,7 @@ async function openSafely(bytes: Uint8Array) {
   if (meta.width !== size.width || meta.height !== size.height) {
     throw new CannotCheck('unreadable');
   }
-  if (meta.isProgressive && size.width * size.height > WHOLE_DECODE_PIXELS_MAX) {
+  if (meta.isProgressive && size.width * size.height > WHOLE_DECODE_PIXELS_MAX[type]) {
     throw new CannotCheck(TOO_MANY_PIXELS);
   }
   return meta;

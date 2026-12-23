@@ -1995,7 +1995,7 @@ export interface components {
             /** @description Set once approved. */
             url: string | null;
             /**
-             * @description Why a rejected photo was refused, when the person can fix it: too_many_pixels means over about 67 million pixels (a 50-megapixel photo fits), over 10,000 pixels on a side, or an interlaced or progressive file too big to check. Null otherwise.
+             * @description Why a rejected photo was refused, when the person can fix it: too_many_pixels means over about 67 million pixels (a 50-megapixel photo fits), over 10,000 pixels on a side, an interlaced or progressive file too big to check, or a file over the upload limit once redrawn. Null otherwise.
              * @enum {string|null}
              */
             rejection: "too_many_pixels" | null;
