@@ -4,7 +4,7 @@ How the Explore map gets its tiles (ADR [0024](../adr/0024-self-hosted-map-tiles
 
 ## One-time setup per environment
 
-1. Set `enable_map_tiles = true` in the environment's tfvars (the `TFVARS` variable on the GitHub environment for deploys) and apply `infra/envs/<env>`. This creates the bucket, the CloudFront distribution and the SSM parameter `/outpost/<env>/config/NEXT_PUBLIC_MAP_STYLE_URL`. The bucket is empty, so the style URL returns 403 or 404 until you publish.
+1. Set `enable_map_tiles = true` in the environment's tfvars (the `TFVARS` secret on the GitHub environment for deploys) and apply `infra/envs/<env>`. This creates the bucket, the CloudFront distribution and the SSM parameter `/outpost/<env>/config/NEXT_PUBLIC_MAP_STYLE_URL`. The bucket is empty, so the style URL returns 403 or 404 until you publish.
 2. Publish the tiles (below).
 3. Deploy the web app. The deploy workflow reads the `map_style_url` output and builds the web app with it as `NEXT_PUBLIC_MAP_STYLE_URL`. For a local run, put the same URL in `apps/web/.env.local`.
 

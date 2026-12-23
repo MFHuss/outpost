@@ -19,7 +19,7 @@ locals {
 # ---------------------------------------------------------------------------
 
 # The endpoint URL usually carries an integration key, so it comes from
-# Secrets Manager instead of TFVARS (a GitHub variable). It still ends up in
+# Secrets Manager instead of TFVARS (settings, not credentials). It still ends up in
 # state, which is KMS encrypted and has its reads recorded by CloudTrail.
 data "aws_secretsmanager_secret_version" "oncall" {
   count = var.oncall_endpoint_secret_arn == null ? 0 : 1

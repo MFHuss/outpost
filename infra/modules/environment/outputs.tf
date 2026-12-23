@@ -62,6 +62,19 @@ output "migrate_task" {
   }
 }
 
+output "worker_task" {
+  description = "The same values for the worker task definition, for a one-off command that needs the worker's whole configuration and secrets (admin:settle-refund, docs/operations/staff-commands.md). Same shape as migrate_task, so scripts/deploy/run-one-off-task.sh takes either."
+  value = {
+    cluster                = module.cluster.cluster_name
+    task_definition_family = module.worker.task_definition_family
+    container_name         = module.worker.container_name
+    log_group_name         = module.worker.log_group_name
+    subnet_ids             = module.network.public_subnet_ids
+    security_group_ids     = [aws_security_group.worker.id]
+    assign_public_ip       = true
+  }
+}
+
 output "cognito_user_pool_id" {
   description = "Cognito user pool ID."
   value       = module.cognito.user_pool_id

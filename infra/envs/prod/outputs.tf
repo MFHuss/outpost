@@ -68,6 +68,11 @@ output "migrate_task" {
   value       = module.outpost.migrate_task
 }
 
+output "worker_task" {
+  description = "Values for running a one-off command on the worker task definition (docs/operations/staff-commands.md)."
+  value       = module.outpost.worker_task
+}
+
 output "media_bucket_name" {
   description = "Media bucket."
   value       = module.outpost.media_bucket_name
