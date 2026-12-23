@@ -48,6 +48,14 @@ describe('webhook signatures', () => {
 // Stripe signs events of connected accounts with the secret of their own endpoint.
 describe('the Stripe provider with a Connect endpoint', () => {
   const connect = 'whsec_test_connect';
+  const body = JSON.stringify({
+    id: 'evt_1',
+    object: 'event',
+    type: 'account.updated',
+    created: 1,
+    account: 'acct_1',
+    data: { object: { id: 'acct_1' } },
+  });
   const provider = new StripePaymentProvider('sk_test_unused', secret, undefined, connect);
   const old = Math.floor(Date.now() / 1000) - 600;
 
