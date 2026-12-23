@@ -29,7 +29,7 @@ export interface JoinPanelProps {
   calendarHref: string;
 }
 
-function LeaveButton({
+export function LeaveButton({
   eventId,
   slug,
   label,

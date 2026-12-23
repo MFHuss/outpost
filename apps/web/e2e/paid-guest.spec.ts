@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import * as A from './support/api';
 import { checkA11yLightDark, eventually, expect, t, test } from './support/fixtures';
-import { tRe } from './support/pages';
+import { expectJoined, tRe } from './support/pages';
 
 const token = () => randomUUID().slice(0, 6);
 const ALL_IN = '$16.50';
@@ -70,7 +70,7 @@ test.describe('paid events, guest side', () => {
     // The new card is chosen once the page has it (the list refreshes after the save).
     await expect(page.getByRole('radio', { name: /4242/ })).toBeChecked();
     await commit.click();
-    await expect(page.getByText(t('event.youreIn'))).toBeVisible();
+    await expectJoined(page, ev.slug);
     await eventually(page, async () => {
       await expect(page.getByText(t('pay.state_held', { amount: ALL_IN }))).toBeVisible();
     });
@@ -116,6 +116,7 @@ test.describe('paid events, guest side', () => {
     await checkA11yLightDark(page, 'paid-offer');
 
     await page.getByRole('button', { name: t('pay.takeSpot') }).click();
+    await expectJoined(page, ev.slug);
     await eventually(page, async () => {
       await expect(page.getByText(t('pay.state_captured', { amount: ALL_IN }))).toBeVisible();
     });

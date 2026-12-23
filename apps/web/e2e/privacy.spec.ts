@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import * as A from './support/api';
 import { checkA11yLightDark, expect, t, test } from './support/fixtures';
+import { expectJoined } from './support/pages';
 
 const token = () => randomUUID().slice(0, 6);
 const ADDRESS = '1407 Gladstone Road NW';
@@ -34,6 +35,9 @@ test.describe('privacy', () => {
     await expect(heading(eliPage)).toBeVisible();
     await checkA11yLightDark(eliPage, 'event-invite-only');
     await eliPage.getByRole('button', { name: t('event.commit') }).click();
+    // The invite token is not in the address of the page after joining.
+    await expectJoined(eliPage, ev.slug);
+    await eliPage.goto(`/e/${ev.slug}`);
     await expect(eliPage.getByText(t('event.youreIn'))).toBeVisible();
 
     // Someone the host blocked gets nothing, even with the invite link.
@@ -57,6 +61,8 @@ test.describe('privacy', () => {
     const ev = await A.event(host, { title: `Coffee walk Inglewood ${token()}`, tag: 'coffee' });
     await page.goto(`/e/${ev.slug}`);
     await page.getByRole('button', { name: t('event.commit') }).click();
+    await expectJoined(page, ev.slug);
+    await page.goto(`/e/${ev.slug}`);
     await expect(page.getByText(t('event.youreIn'))).toBeVisible();
 
     const stranger = await pageFor(await A.person('Eli'));
@@ -99,6 +105,8 @@ test.describe('privacy', () => {
     await checkA11yLightDark(page, 'event-private-place');
 
     await page.getByRole('button', { name: t('event.commit') }).click();
+    await expectJoined(page, ev.slug);
+    await page.goto(`/e/${ev.slug}`);
     await expect(page.getByText(t('event.youreIn'))).toBeVisible();
     await page.reload();
     await expect(page.getByText(ADDRESS)).toBeVisible();
