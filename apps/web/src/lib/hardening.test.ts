@@ -187,6 +187,14 @@ describe('web settings', () => {
     ).toBe('privacy@outpost.example');
     expect(() => parseEnv({ ...cognito, PRIVACY_CONTACT_EMAIL: 'ask us' })).toThrow();
   });
+
+  it('has no support address until one is set, and only a real address', () => {
+    expect(parseEnv({ ...cognito, SUPPORT_EMAIL: ' ' }).SUPPORT_EMAIL).toBeUndefined();
+    expect(parseEnv({ ...cognito, SUPPORT_EMAIL: 'help@outpost.example\n' }).SUPPORT_EMAIL).toBe(
+      'help@outpost.example',
+    );
+    expect(() => parseEnv({ ...cognito, SUPPORT_EMAIL: 'ask us' })).toThrow();
+  });
 });
 
 describe('same-origin check', () => {

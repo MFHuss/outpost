@@ -86,7 +86,7 @@ Reconciliation's comparison is unit-tested in [`reconciliation.spec.ts`](../../a
 ## Not covered yet
 
 - **Live Stripe.** No Stripe account exists yet, so nothing has run in Stripe test mode or live mode, and the milestone's "done when" (the paid flows end to end in staging) is open.
-- **Disputes.** `charge.dispute.*` webhooks are not handled. The `dispute_losses` account and `disputePosting` exist; recovering a dispute from the host is an open question.
+- **Disputes.** `charge.dispute.*` webhooks raise an alarm for a person and do nothing else. The `dispute_losses` account and `disputePosting` exist; recovering a dispute from the host is an open question.
 - **Unchecked provider behaviour:** which of `charge.refund.updated` and `refund.updated` an account sends (both are handled), the error Stripe returns for an idempotency conflict, and stripe-node's error field names are UNVERIFIED.
 - **Apple Pay and Google Pay** are not built.
 - **Alerting.** The error lines (reconciliation mismatch, refused transfers, reversals and refunds) each have a CloudWatch alarm that sends to the environment's alerts topic (`infra/modules/environment/alarms.tf`, PR #60). What to check for each is in the [payments alarms runbook](../operations/payments-alarms.md). The alarms have not fired against a real deployment: nothing is deployed yet.
