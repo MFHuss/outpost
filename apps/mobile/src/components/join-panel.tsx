@@ -28,7 +28,7 @@ export function LeaveFree({ event, label }: { event: Detail; label: string }) {
   const { leave } = useParticipation(event.id, event.slug);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  if (!asking) return <Button tone="quiet" label={label} onPress={() => setAsking(true)} />;
+  if (!asking) return <Button tone="quiet" flush label={label} onPress={() => setAsking(true)} />;
   return (
     <View style={styles.confirm} accessibilityLabel={label}>
       <Text variant="small">{t('event.leaveConfirm')}</Text>

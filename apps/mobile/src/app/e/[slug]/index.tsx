@@ -209,6 +209,7 @@ export default function EventPage() {
           (signedIn ? (
             <Button
               tone="quiet"
+              flush
               accessibilityRole="link"
               label={t('event.inCommunity', { name: event.community.name })}
               onPress={() =>
@@ -366,6 +367,7 @@ export default function EventPage() {
             {place && (
               <Button
                 tone="quiet"
+                flush
                 label={t('event.openMap')}
                 onPress={() => {
                   // A private place's point is only the area, so its address is looked up.
@@ -417,7 +419,7 @@ export default function EventPage() {
       )}
 
       {signedIn && !s.hosting && event.status !== 'draft' && (
-        <ReportButton target={{ type: 'event', id: event.id }} label={t('event.report')} />
+        <ReportButton flush target={{ type: 'event', id: event.id }} label={t('event.report')} />
       )}
 
       {!signedIn && (
@@ -432,6 +434,7 @@ export default function EventPage() {
             <Text variant="small">{t('eventPage.newHereBody')}</Text>
             <Button
               tone="quiet"
+              flush
               label={t('eventPage.howItWorks')}
               onPress={() =>
                 void WebBrowser.openBrowserAsync(

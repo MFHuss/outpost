@@ -457,6 +457,7 @@ export function PaidPanel({
           <Notice tone="danger" message={error} />
           <Button
             tone="quiet"
+            flush
             label={t('pay.leaveWaitlist')}
             disabled={busy}
             onPress={leaveWaitlist}
@@ -625,7 +626,8 @@ function GiveUp({
     setChanged(false);
     void preview.refetch();
   }
-  if (openedAt === null) return <Button tone="quiet" label={t('event.leave')} onPress={open} />;
+  if (openedAt === null)
+    return <Button tone="quiet" flush label={t('event.leave')} onPress={open} />;
   const data = preview.data ?? null;
   const copy = cancelCopy(data);
   return (

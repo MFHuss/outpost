@@ -186,7 +186,7 @@ export function CardPicker({
           onCancel={cards.length ? () => setAdding(false) : undefined}
         />
       ) : (
-        <Button tone="quiet" label={t('pay.addCard')} onPress={() => setAdding(true)} />
+        <Button tone="quiet" flush label={t('pay.addCard')} onPress={() => setAdding(true)} />
       )}
     </View>
   );
