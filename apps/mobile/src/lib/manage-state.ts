@@ -147,7 +147,7 @@ export function payoutRows(
   return { rows, unknown: rows.length === 0 && payouts.length >= PAYOUT_HISTORY_LIMIT };
 }
 
-export type WebRowKind = 'edit' | 'publish' | 'deleteDraft' | 'requests' | 'inviteLink' | 'series';
+export type WebRowKind = 'edit' | 'deleteDraft' | 'inviteLink' | 'series';
 
 export interface WebRow {
   kind: WebRowKind;
@@ -160,20 +160,12 @@ export interface WebRow {
  */
 export function webRows(
   event: Pick<Detail, 'status' | 'endsAt' | 'visibility' | 'seriesId'>,
-  requestCount: number,
   now = new Date(),
 ): WebRow[] {
   const live = isLiveNow(event, now);
   const draft = event.status === 'draft';
   const rows: WebRow[] = [];
-  if (draft) rows.push({ kind: 'publish', label: { key: 'create.publish' } });
   if (live || draft) rows.push({ kind: 'edit', label: { key: 'event.edit' } });
-  if (event.visibility === 'approval' && (live || requestCount > 0)) {
-    rows.push({
-      kind: 'requests',
-      label: { key: 'manage.requests' },
-    });
-  }
   if (event.visibility === 'invite_link' && live) {
     rows.push({ kind: 'inviteLink', label: { key: 'manage.inviteLink' } });
   }
