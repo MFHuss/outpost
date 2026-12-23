@@ -67,12 +67,28 @@ module "outpost" {
   alert_email                = var.alert_email
   oncall_endpoint_secret_arn = var.oncall_endpoint_secret_arn
 
-  # Optional (ADR 0058), as in staging and prod. Dev's web app is a Vercel
-  # preview, which shares its variables with staging's (infra/README.md).
-  app_secrets = var.visitor_address_secret == "off" ? {} : {
-    VISITOR_ADDRESS_SECRET = {
-      description = "Signs visitor addresses from the web server to the API (same value in Vercel)"
-      consumers   = var.visitor_address_secret == "on" ? ["api"] : []
-    }
-  }
+  payments_provider = var.payments == "stripe" ? "stripe" : "none"
+
+  app_secrets = merge(
+    # Optional (ADR 0058), as in staging and prod. Dev's web app is a Vercel
+    # preview, which shares its variables with staging's (infra/README.md).
+    var.visitor_address_secret == "off" ? {} : {
+      VISITOR_ADDRESS_SECRET = {
+        description = "Signs visitor addresses from the web server to the API (same value in Vercel)"
+        consumers   = var.visitor_address_secret == "on" ? ["api"] : []
+      }
+    },
+    # Paid events (ADR 0030), in the same three steps: the secrets are created
+    # without consumers first, so an empty one never blocks a task.
+    var.payments == "off" ? {} : {
+      STRIPE_SECRET_KEY = {
+        description = "Stripe secret API key (sk_test_... outside prod)"
+        consumers   = var.payments == "stripe" ? ["api", "worker"] : []
+      }
+      STRIPE_WEBHOOK_SECRET = {
+        description = "Signing secret of the Stripe webhook endpoint (whsec_...)"
+        consumers   = var.payments == "stripe" ? ["api", "worker"] : []
+      }
+    },
+  )
 }

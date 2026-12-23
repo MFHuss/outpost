@@ -24,9 +24,14 @@ cognito_logout_urls   = ["https://dev.example.com/", "http://localhost:3000/", "
 # domain, and the web app's COGNITO_DOMAIN comes from it. Must be unique in the region.
 cognito_domain_prefix = "outpost-dev-<something-unique>"
 
-# After an SES identity is verified (enables email one-time codes):
+# After an SES identity is verified (enables email one-time codes). A user
+# pool in ca-west-1 sends through an identity in ca-central-1, not ca-west-1,
+# and that identity needs a sending authorization policy for
+# cognito-idp.ca-west-1.amazonaws.com (infra/modules/cognito/README.md). The
+# worker's own email (email_from below) is sent from ca-west-1, so the same
+# sender is verified in both Regions.
 # cognito_ses_email = {
-#   identity_arn = "arn:aws:ses:ca-west-1:<account-id>:identity/example.com"
+#   identity_arn = "arn:aws:ses:ca-central-1:<account-id>:identity/example.com"
 #   from_address = "Outpost <no-reply@example.com>"
 # }
 
@@ -53,6 +58,13 @@ cognito_domain_prefix = "outpost-dev-<something-unique>"
 # Own database role with IAM auth (ADR 0022). Keep "master" until the deployed
 # API supports DB_AUTH=iam and a migrate run has created the role.
 db_auth = "master"
+
+# Paid events through Stripe test mode (ADR 0030), in three applies: "created"
+# makes the two empty secrets (outpost/dev/app/stripe-secret-key and
+# stripe-webhook-secret); put the values in; then "stripe". Never "stripe"
+# before both values exist. Stripe needs a public https address for the
+# webhook, so set certificate_arn and api_domain_name first.
+payments = "off"
 
 # Self-hosted map tiles; then run scripts/maps/publish-calgary-tiles.sh.
 enable_map_tiles = false

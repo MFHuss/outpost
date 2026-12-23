@@ -151,8 +151,10 @@ run "plans_with_all_options" {
     alert_email           = "alerts@example.com"
     email_from            = "hello@example.com"
     ops_email             = "ops@example.com"
+    # A Calgary user pool sends through an identity in Canada (Central), see
+    # modules/cognito.
     cognito_ses_email = {
-      identity_arn = "arn:aws:ses:ca-west-1:123456789012:identity/example.com"
+      identity_arn = "arn:aws:ses:ca-central-1:123456789012:identity/example.com"
       from_address = "no-reply@example.com"
     }
     google_identity_provider = {
@@ -892,5 +894,83 @@ run "payment_alarms_are_wired" {
       ])
     ])
     error_message = "A payment alarm matches a log message that no longer appears in apps/api/src/payments."
+  }
+}
+
+# Paid events (ADR 0030): off unless the env root says stripe, and then both
+# processes must get both secrets, or they refuse to start.
+run "payments_are_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = local.shared_config["PAYMENTS_PROVIDER"] == "none"
+    error_message = "PAYMENTS_PROVIDER must be none unless payments_provider is set."
+  }
+}
+
+run "stripe_needs_both_secrets" {
+  command = plan
+
+  variables {
+    payments_provider = "stripe"
+    app_secrets = {
+      STRIPE_SECRET_KEY = {
+        description = "Stripe secret API key"
+        consumers   = ["api", "worker"]
+      }
+    }
+  }
+
+  expect_failures = [var.payments_provider]
+}
+
+run "stripe_needs_the_worker_to_read_the_secrets" {
+  command = plan
+
+  variables {
+    payments_provider = "stripe"
+    app_secrets = {
+      STRIPE_SECRET_KEY = {
+        description = "Stripe secret API key"
+        consumers   = ["api"]
+      }
+      STRIPE_WEBHOOK_SECRET = {
+        description = "Stripe webhook signing secret"
+        consumers   = ["api"]
+      }
+    }
+  }
+
+  expect_failures = [var.payments_provider]
+}
+
+run "stripe_reaches_the_api_and_the_worker" {
+  command = plan
+
+  variables {
+    payments_provider = "stripe"
+    app_secrets = {
+      STRIPE_SECRET_KEY = {
+        description = "Stripe secret API key"
+        consumers   = ["api", "worker"]
+      }
+      STRIPE_WEBHOOK_SECRET = {
+        description = "Stripe webhook signing secret"
+        consumers   = ["api", "worker"]
+      }
+    }
+  }
+
+  assert {
+    condition     = local.shared_config["PAYMENTS_PROVIDER"] == "stripe"
+    error_message = "PAYMENTS_PROVIDER must be stripe when payments_provider is stripe."
+  }
+
+  assert {
+    condition = alltrue([
+      for k in ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"] :
+      contains(keys(local.secrets_for.api), k) && contains(keys(local.secrets_for.worker), k)
+    ])
+    error_message = "Both Stripe secrets must be injected into the api and the worker tasks."
   }
 }

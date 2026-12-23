@@ -171,3 +171,14 @@ variable "visitor_address_secret" {
     error_message = "visitor_address_secret must be off, created or on."
   }
 }
+
+variable "payments" {
+  description = "Paid events through Stripe (ADR 0030), in three steps like visitor_address_secret: off (PAYMENTS_PROVIDER=none, no secrets), created (the two empty secrets outpost/<env>/app/stripe-secret-key and stripe-webhook-secret exist and no task reads them; put the values in), stripe (the API and worker read them and PAYMENTS_PROVIDER=stripe). Never set stripe before both values exist: a task does not start while a secret it references is empty. To stop taking payments, go back to created, not off."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "created", "stripe"], var.payments)
+    error_message = "payments must be off, created or stripe."
+  }
+}

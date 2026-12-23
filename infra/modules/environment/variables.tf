@@ -473,6 +473,25 @@ variable "app_secrets" {
   }
 }
 
+variable "payments_provider" {
+  description = "PAYMENTS_PROVIDER for the API and the worker (ADR 0030). \"none\" (default): paid events are off. \"stripe\": both processes read STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET and refuse to start without them, so app_secrets must declare both for the api and the worker, and both must already hold a value (a task does not start while a secret it references is empty). The env roots turn this on in steps with their payments variable."
+  type        = string
+  default     = "none"
+
+  validation {
+    condition     = contains(["none", "stripe"], var.payments_provider)
+    error_message = "payments_provider must be none or stripe (fake is only for a developer machine)."
+  }
+
+  validation {
+    condition = var.payments_provider != "stripe" || alltrue([
+      for k in ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"] :
+      try(contains(var.app_secrets[k].consumers, "api") && contains(var.app_secrets[k].consumers, "worker"), false)
+    ])
+    error_message = "payments_provider = stripe needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in app_secrets, each with consumers api and worker: both refuse to start on stripe without them."
+  }
+}
+
 variable "secret_recovery_window_days" {
   description = "Days a deleted secret can be restored (0 deletes immediately; 7 to 30 otherwise)."
   type        = number

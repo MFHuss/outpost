@@ -357,6 +357,10 @@ locals {
       SCHEDULER_ROLE_ARN      = module.scheduler.role_arn
       # Venue requests (ADR 0049) stay off until a later deploy turns them on.
       VENUE_REQUESTS = "off"
+      # "none" unless the env root has both Stripe secrets in place (ADR 0030).
+      # Without this the app's own default (none) applied everywhere, and no
+      # deployed environment could take a payment.
+      PAYMENTS_PROVIDER = var.payments_provider
     },
     # S3_ENDPOINT is deliberately never set in AWS (local SeaweedFS only).
     var.enable_media_cdn ? {

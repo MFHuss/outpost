@@ -86,5 +86,19 @@ module "outpost" {
         consumers   = var.visitor_address_secret == "on" ? ["api"] : []
       }
     },
+    # Paid events (ADR 0030), in the same three steps: the secrets are created
+    # without consumers first, so an empty one never blocks a task.
+    var.payments == "off" ? {} : {
+      STRIPE_SECRET_KEY = {
+        description = "Stripe secret API key (sk_live_... in prod)"
+        consumers   = var.payments == "stripe" ? ["api", "worker"] : []
+      }
+      STRIPE_WEBHOOK_SECRET = {
+        description = "Signing secret of the Stripe webhook endpoint (whsec_...)"
+        consumers   = var.payments == "stripe" ? ["api", "worker"] : []
+      }
+    },
   )
+
+  payments_provider = var.payments == "stripe" ? "stripe" : "none"
 }

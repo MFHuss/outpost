@@ -24,6 +24,30 @@ locals {
 
   google_enabled = var.google != null
   apple_enabled  = var.apple != null
+
+  # Which SES Region a user pool may send from depends on the pool's Region.
+  # Canada West (Calgary) is an "Alternate Region" pool: with its own SES
+  # configuration the verified identity must be in Canada (Central), and that
+  # identity's sending authorization policy must trust
+  # cognito-idp.ca-west-1.amazonaws.com. Checked 2026-12-22:
+  # https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html#user-pool-email-developer-region-mapping
+  # Only Regions this project may use are listed. Others are not checked.
+  ses_identity_region_for_pool = {
+    "ca-west-1" = "ca-central-1"
+  }
+  ses_identity_region = local.ses_email ? try(split(":", var.ses_email.identity_arn)[3], "") : ""
+}
+
+# A warning, not an error: the table above is AWS's as of the date in the
+# comment, and SES itself has since opened in Calgary, so AWS may relax it.
+check "ses_identity_region" {
+  assert {
+    condition = (
+      !local.ses_email ||
+      lookup(local.ses_identity_region_for_pool, data.aws_region.current.region, local.ses_identity_region) == local.ses_identity_region
+    )
+    error_message = "ses_email.identity_arn is in ${local.ses_identity_region}, but a user pool in ${data.aws_region.current.region} sends through an SES identity in ${lookup(local.ses_identity_region_for_pool, data.aws_region.current.region, "the same Region")} (infra/modules/cognito/README.md)."
+  }
 }
 
 resource "aws_cognito_user_pool" "this" {
