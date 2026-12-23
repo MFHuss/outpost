@@ -61,17 +61,34 @@ test.describe('paid events', () => {
     await saveTestCard(page);
     await page.getByRole('button', { name: t('pay.commitPaid', { amount: ALL_IN }) }).click();
     await expect(page.getByText(t('pay.state_committed'))).toBeVisible();
+    // Focus follows to the result, which a screen reader reads with the money line.
+    const joined = page.getByRole('group', {
+      name: `${t('event.youreIn')} ${t('pay.state_committed')}`,
+    });
+    await expect(joined).toBeFocused();
 
     // Leaving before anything is charged: the sheet says what happens, then the spot goes.
-    await page.getByRole('button', { name: t('event.leave') }).click();
-    await expect(page.getByRole('group', { name: t('pay.cancelTitle') })).toBeVisible();
-    await page.getByRole('button', { name: t('pay.cancelYes') }).click();
-    await expect(
-      page.getByRole('button', { name: t('pay.commitPaid', { amount: ALL_IN }) }),
-    ).toBeVisible();
+    const leave = page.getByRole('button', { name: t('event.leave') });
+    const sheet = page.getByRole('group', { name: t('pay.cancelTitle') });
+    await leave.press('Enter');
+    await expect(sheet).toBeFocused();
+    await page.getByRole('button', { name: t('pay.keepSpot') }).press('Enter');
+    await expect(leave).toBeFocused();
+    await leave.press('Enter');
+    const giveUp = page.getByRole('button', { name: t('pay.cancelYes') });
+    await expect(giveUp).toBeEnabled();
+    await giveUp.press('Enter');
+    const commit = page.getByRole('button', { name: t('pay.commitPaid', { amount: ALL_IN }) });
+    await expect(commit).toBeFocused();
+
+    // The saved card's radio draws its focus ring on the card, not on the hidden input.
+    const savedCard = page.getByRole('radiogroup', { name: t('pay.payWith') }).locator('label');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(savedCard).toHaveCSS('outline-style', 'solid');
 
     // Rejoin with the saved card.
-    await page.getByRole('button', { name: t('pay.commitPaid', { amount: ALL_IN }) }).click();
+    await commit.click();
     await expect(page.getByText(t('pay.state_committed'))).toBeVisible();
 
     // A second person reaches the minimum, then the go/no-go runs.

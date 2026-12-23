@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 
 /**
  * For a button that swaps itself for an inline confirm or form ("Block Sam?",
@@ -68,4 +68,40 @@ export function useKeepFocusInList<R extends HTMLElement = HTMLElement>(items: u
   }, [items]);
 
   return root;
+}
+
+/**
+ * What the person's own action is doing: 'running' while it is on its way (one action
+ * can change the screen twice, as a bank check does), 'done' once it has finished,
+ * false when there is none or it changed nothing.
+ */
+export type Acted = 'running' | 'done' | false;
+
+/**
+ * For a panel that shows a different screen once its own action lands (a paid join:
+ * the pay button goes, "You're in" and the hold line come). The pressed button
+ * unmounts, so focus would fall to the page and nothing would be said. When `screen`
+ * changes after the person acted, focus moves to the element given the returned ref
+ * (tabIndex={-1} and a name, or a button). A change from a background refresh, or one
+ * that lands while focus is already somewhere, leaves focus alone. `busy` retries a
+ * target that was disabled until the action finished.
+ */
+export function useOutcomeFocus(screen: string, actedRef: RefObject<Acted>, busy: boolean) {
+  const target = useRef<HTMLElement | null>(null);
+  const was = useRef(screen);
+  const owed = useRef(false);
+  useEffect(() => {
+    if (was.current !== screen) {
+      was.current = screen;
+      owed.current = actedRef.current !== false;
+      if (actedRef.current === 'done') actedRef.current = false;
+    }
+    if (!owed.current) return;
+    const active = document.activeElement;
+    if (!active || active === document.body) target.current?.focus();
+    if (!busy || document.activeElement !== document.body) owed.current = false;
+  }, [screen, busy, actedRef]);
+  return useCallback((el: HTMLElement | null) => {
+    target.current = el;
+  }, []);
 }
