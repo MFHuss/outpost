@@ -1,12 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, Share, StyleSheet, View } from 'react-native';
 import { t, tDynamic } from '@outpost/i18n';
 import { AttendeeSections } from '@/components/attendee-sections';
 import { Button } from '@/components/button';
 import { Card, SectionTitle } from '@/components/card';
+import { JoinRequests } from '@/components/join-requests';
 import { ErrorNotice, Notice } from '@/components/notice';
 import { ToggleRow } from '@/components/toggle-row';
 import { useSetPhotosAllowed } from '@/lib/recap-api';
@@ -15,11 +16,18 @@ import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text, type TextTone } from '@/components/text';
 import { TextField } from '@/components/text-field';
+import { useAnnounceOnIos } from '@/lib/announce';
 import { errorKey } from '@/lib/api';
 import { config } from '@/lib/config';
 import { eventShareUrl } from '@/lib/event-state';
 import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
-import { refreshManaged, useCancelEvent, useCancelImpact, useManage } from '@/lib/manage';
+import {
+  refreshManaged,
+  useCancelEvent,
+  useCancelImpact,
+  useManage,
+  usePublishDraft,
+} from '@/lib/manage';
 import {
   cancelView,
   eventGone,
@@ -50,9 +58,10 @@ const STATUS_TONE: Record<string, TextTone> = {
 const say = (l: Line) => t(l.key, l.values);
 
 /**
- * Screens 5.8 and 5.11 for the event's host and co-hosts, read mostly. Who is going,
- * the go/no-go line, this event's payouts and the host's cancel with its money impact
- * shown first. Everything else the web's manage page does is a row that opens it.
+ * Screens 5.8, 5.9 and 5.11 for the event's host and co-hosts. Requests to join, who is
+ * going, the go/no-go line, this event's payouts, publishing a draft, and the host's cancel
+ * with its money impact shown first. Everything else the web's manage page does is a row
+ * that opens it.
  */
 export default function Manage() {
   const router = useRouter();
@@ -101,7 +110,7 @@ export default function Manage() {
     );
   }
 
-  const { event: detail, requests, attendees } = manage.data;
+  const { event: detail, attendees } = manage.data;
   const refresh = () => refreshManaged(qc, event.id, slug);
   // The API says whether this viewer is the event's own host (the one paid), not a co-host.
   const primaryHost = detail.viewer.primaryHost;
@@ -116,7 +125,7 @@ export default function Manage() {
   // Decided from the end time too: a past event can still say `confirmed`.
   const live = isLiveNow(detail);
   const status = goNoGoLine({ status: detail.status, price: detail.price, spots: detail.spots });
-  const rows = webRows(detail, requests.length)
+  const rows = webRows(detail)
     .map((row) => ({ row, url: webRowUrl(row.kind, config.webUrl, slug) }))
     .filter((r): r is { row: (typeof r)['row']; url: string } => r.url !== null);
 
@@ -141,6 +150,15 @@ export default function Manage() {
               {eventTimes(detail.startsAtLocal, detail.endsAtLocal, detail.timezone)}
             </Text>
           </View>
+
+          {detail.status === 'draft' && (
+            <PublishDraft
+              eventId={detail.id}
+              slug={slug}
+              // Replaces the "draft saved" or refusal line the create screen sent along.
+              onPublished={() => router.setParams({ published: '1', saved: '', error: '' })}
+            />
+          )}
 
           {live && (
             <Card>
@@ -168,6 +186,8 @@ export default function Manage() {
           )}
           {!live && status && <Text variant="small">{say(status)}</Text>}
 
+          <JoinRequests event={detail} requests={manage.data.requests} slug={slug} />
+
           <AttendeeSections data={manage.data} ended={ended} final={isFinal(detail)} />
 
           {detail.photos.available && typeof detail.photos.allowed === 'boolean' && (
@@ -187,11 +207,7 @@ export default function Manage() {
                 <Button
                   key={row.kind}
                   tone="secondary"
-                  label={
-                    row.kind === 'requests'
-                      ? `${say(row.label)} (${requests.length})`
-                      : say(row.label)
-                  }
+                  label={say(row.label)}
                   onPress={async () => {
                     // Whatever was done on the website shows here on return. (On Android
                     // this resolves at once; the foreground refetch covers that.)
@@ -218,6 +234,48 @@ export default function Manage() {
         </>
       }
     />
+  );
+}
+
+/** Publish on a draft, as on the web. Deleting one stays there: see docs/architecture/mobile.md. */
+function PublishDraft({
+  eventId,
+  slug,
+  onPublished,
+}: {
+  eventId: string;
+  slug: string;
+  onPublished: () => void;
+}) {
+  const publish = usePublishDraft(eventId, slug);
+  // A second tap can land before the button has re-rendered as busy.
+  const running = useRef(false);
+  const problem = publish.error ? tDynamic(errorKey(publish.error)) : null;
+  useAnnounceOnIos(problem);
+  return (
+    <Card>
+      <Text variant="small" tone="muted">
+        {t('manage.publishHelp')}
+      </Text>
+      <Notice tone="danger" message={problem} />
+      <Button
+        label={t('create.publish')}
+        loading={publish.isPending}
+        onPress={async () => {
+          if (running.current) return;
+          running.current = true;
+          try {
+            await publish.mutateAsync();
+            // Not a mutate() callback: the draft card is gone by the time one would run.
+            onPublished();
+          } catch {
+            // Shown above from publish.error.
+          } finally {
+            running.current = false;
+          }
+        }}
+      />
+    </Card>
   );
 }
 

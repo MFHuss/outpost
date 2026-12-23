@@ -18,7 +18,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { PrivacyModule } from '../privacy/privacy.module.js';
 import { SensitiveInterestsService } from '../privacy/sensitive-interests.js';
 import { SocialGraph } from '../social/graph.js';
-import { PersonDto, toPerson } from '../social/person.js';
+import { activeAccount, PersonDto, toPerson } from '../social/person.js';
 
 const HOME_DAYS_AHEAD = 30;
 const ANNOUNCEMENT_DAYS = 14;
@@ -122,6 +122,7 @@ export class HomeService {
                     participations: {
                       some: {
                         userId: { in: friendList },
+                        user: activeAccount,
                         status: 'going' as const,
                         attendanceVisibility: {
                           in: ['friends', 'public'] as ('friends' | 'public')[],
@@ -156,6 +157,7 @@ export class HomeService {
         ? this.prisma.profile.findMany({
             where: {
               userId: { in: friendList },
+              user: activeAccount,
               openToPlansUntil: { gt: now },
               openToPlansText: { not: null },
             },

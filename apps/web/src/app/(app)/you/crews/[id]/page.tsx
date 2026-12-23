@@ -36,7 +36,7 @@ export default async function CrewPage({ params }: { params: Promise<{ id: strin
       <div className="flex flex-col gap-1">
         <Link
           href="/you/crews"
-          className="text-sm font-semibold text-text-muted underline-offset-4 hover:underline"
+          className="tap-link self-start text-sm font-semibold text-text-muted underline-offset-4 hover:underline"
         >
           {t('crews.title')}
         </Link>

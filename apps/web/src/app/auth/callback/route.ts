@@ -60,6 +60,8 @@ export async function GET(request: NextRequest) {
     // A finished sign-in settles an earlier method conflict (E013); onboarding sets it again
     // if this one is refused the same way.
     response.cookies.set(expiredCookie(cookieNames(APP_URL).conflict, APP_URL));
+    // "Not now" to a policy lasts until the next sign-in, which is this one (ADR 0052).
+    response.cookies.set(expiredCookie(cookieNames(APP_URL).policyLater, APP_URL));
     return finish(response);
   } catch {
     return failed();

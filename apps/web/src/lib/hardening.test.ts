@@ -162,6 +162,12 @@ describe('web settings', () => {
     expect(() => parseEnv({ ...local, APP_URL: 'https://outpost.example' })).toThrow(/localhost/);
   });
 
+  it('refuses made-up policy texts outside local mode', () => {
+    const texts = { LOCAL_POLICY_TEXTS: '{}' };
+    expect(parseEnv({ ...local, ...texts }).LOCAL_POLICY_TEXTS).toBe('{}');
+    expect(() => parseEnv({ ...cognito, ...texts })).toThrow(/LOCAL_POLICY_TEXTS/);
+  });
+
   it('refuses an http app URL outside localhost', () => {
     expect(() => parseEnv({ ...cognito, APP_URL: 'http://outpost.example' })).toThrow(/https/);
   });

@@ -117,6 +117,8 @@ export class Dispatcher {
           refundId,
         }),
       'notifications.recap_posted': ({ recapId }) => notifier.recapPosted(recapId),
+      'notifications.recap_posted_part': ({ recapId, origin, after }) =>
+        notifier.recapPosted(recapId, { origin, after }),
       'notifications.recap_removed': ({ recapId, reason }) =>
         notifier.recapRemoved(recapId, reason),
     };

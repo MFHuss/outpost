@@ -21,7 +21,7 @@ import {
 } from '@outpost/validation';
 import { ActionForm, ActionFormError } from '@/components/action-form';
 import { Button } from '@/components/button';
-import { FormError } from '@/components/fields';
+import { FormError, wholeNumber } from '@/components/fields';
 import { useSwapFocus } from '@/components/swap-focus';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
 import { money } from '@/lib/money';
@@ -350,6 +350,7 @@ export function SeriesEdit({
         <NumberField
           value={minSpots}
           onChange={(n) => setMinSpots(Number.isNaN(n) ? 1 : n)}
+          formatOptions={wholeNumber}
           minValue={1}
           maxValue={EVENT_SPOTS_MAX}
           className="flex flex-col gap-1.5"
@@ -360,6 +361,7 @@ export function SeriesEdit({
         <NumberField
           value={maxSpots}
           onChange={(n) => setMaxSpots(Number.isNaN(n) ? 1 : n)}
+          formatOptions={wholeNumber}
           minValue={1}
           maxValue={EVENT_SPOTS_MAX}
           className="flex flex-col gap-1.5"

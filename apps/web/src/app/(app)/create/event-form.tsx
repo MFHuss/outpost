@@ -29,6 +29,7 @@ import { ClientOnly } from '@/components/client-only';
 import { ActionForm, ActionFormError } from '@/components/action-form';
 import { PhotoUpload, type PhotoValue } from '@/components/photo-upload';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
+import { segmentClass, wholeNumber } from '@/components/fields';
 import { money } from '@/lib/money';
 import type { EventFormState } from './actions';
 import { centsFrom } from './price';
@@ -302,6 +303,7 @@ function PriceSection({
           <NumberField
             value={v.goNoGoHoursBefore}
             onChange={(n) => set('goNoGoHoursBefore', Number.isNaN(n) ? 48 : n)}
+            formatOptions={wholeNumber}
             minValue={2}
             maxValue={336}
             isDisabled={setup.locked}
@@ -488,12 +490,7 @@ export function EventForm({
             >
               <Label className={label}>{t('create.dateLabel')}</Label>
               <DateInput className={`${box} flex min-h-12 items-center gap-1`}>
-                {(segment) => (
-                  <DateSegment
-                    segment={segment}
-                    className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-accent-surface data-[placeholder]:text-text-muted"
-                  />
-                )}
+                {(segment) => <DateSegment segment={segment} className={segmentClass} />}
               </DateInput>
               <FieldError className={errorText}>{err('startsAt')}</FieldError>
             </DateField>
@@ -505,12 +502,7 @@ export function EventForm({
             >
               <Label className={label}>{t('create.timeLabel')}</Label>
               <DateInput className={`${box} flex min-h-12 items-center gap-1`}>
-                {(segment) => (
-                  <DateSegment
-                    segment={segment}
-                    className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-accent-surface data-[placeholder]:text-text-muted"
-                  />
-                )}
+                {(segment) => <DateSegment segment={segment} className={segmentClass} />}
               </DateInput>
             </TimeField>
           </div>
@@ -611,6 +603,7 @@ export function EventForm({
           <NumberField
             value={v.minSpots}
             onChange={(n) => set('minSpots', Number.isNaN(n) ? 1 : n)}
+            formatOptions={wholeNumber}
             minValue={1}
             maxValue={500}
             isInvalid={!!err('minSpots')}
@@ -623,6 +616,7 @@ export function EventForm({
           <NumberField
             value={v.maxSpots}
             onChange={(n) => set('maxSpots', Number.isNaN(n) ? 1 : n)}
+            formatOptions={wholeNumber}
             minValue={1}
             maxValue={500}
             isInvalid={!!err('maxSpots')}

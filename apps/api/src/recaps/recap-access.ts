@@ -65,6 +65,17 @@ export type RecapRow = Prisma.RecapGetPayload<{ include: typeof recapInclude }>;
 /** How a viewer stands towards one photo. */
 export type RecapViewer = RecapRole | 'community' | 'uploader';
 
+/** What decides how someone stands towards one photo. */
+interface PhotoFacts {
+  eventId: string;
+  uploaderId: string;
+  audience: string;
+  createdAt: Date;
+  removedAt: Date | null;
+  heldAt: Date | null;
+  media: { moderationStatus: string };
+}
+
 /** What toDto needs about the viewer and the event. */
 export interface PresentContext {
   viewerId: string;
@@ -120,8 +131,10 @@ export class RecapAccess {
   /**
    * The event page's own rule (mayViewEvent: drafts, blocks with the host,
    * invite-only events), then the photo role on top. `visible: false` is a 404.
+   * `acrossBlocks` leaves the block with the host out of both, for `actorOf` only;
+   * `blockedWithHost` still tells the truth.
    */
-  async access(e: RecapEvent, userId: string) {
+  async access(e: RecapEvent, userId: string, { acrossBlocks = false } = {}) {
     const own = await this.prisma.participation.findUnique({
       where: { eventId_userId: { eventId: e.id, userId } },
       select: { status: true, paymentState: true, attendanceVisibility: true },
@@ -130,7 +143,7 @@ export class RecapAccess {
     const blockedWithHost =
       viewer.role !== 'host' && (await this.graph.isBlocked(userId, e.hostUserId));
     const visible = await mayViewEvent(e, viewer, {
-      blockedWithHost,
+      blockedWithHost: blockedWithHost && !acrossBlocks,
       onList: isOnList(own),
       paymentHistory: hasPaymentHistory(own),
       hasInviteToken: false,
@@ -146,19 +159,26 @@ export class RecapAccess {
 
   /**
    * How this person may see this photo now, or null. The uploader always sees
-   * their own. Used before a take-down, a report and a notice.
+   * their own. Decides who hears about a photo.
    */
-  async viewerOf(
-    r: {
-      eventId: string;
-      uploaderId: string;
-      audience: string;
-      createdAt: Date;
-      removedAt: Date | null;
-      heldAt: Date | null;
-      media: { moderationStatus: string };
-    },
+  viewerOf(r: PhotoFacts, userId: string): Promise<RecapViewer | null> {
+    return this.standing(r, userId, false);
+  }
+
+  /**
+   * How this person may ask for this photo to come down, or report it, or null
+   * (a 404). As `viewerOf`, except that a block with the uploader or the host
+   * doesn't stop someone who was there: they may be in the photo (ADR 0050, E003,
+   * G002). It never makes the photo visible, so use it for those two actions only.
+   */
+  actorOf(r: PhotoFacts, userId: string): Promise<RecapViewer | null> {
+    return this.standing(r, userId, true);
+  }
+
+  private async standing(
+    r: PhotoFacts,
     userId: string,
+    acrossBlocks: boolean,
   ): Promise<RecapViewer | null> {
     if (r.uploaderId === userId) return 'uploader';
     const [me, uploader] = await Promise.all([
@@ -173,15 +193,22 @@ export class RecapAccess {
     const [blockedWithUploader, open, a] = await Promise.all([
       this.graph.isBlocked(userId, r.uploaderId),
       this.hostTeamActive(e).then((active) => galleryOpen(e, active)),
-      this.access(e, userId),
+      this.access(e, userId, { acrossBlocks }),
     ]);
     if (
       a.visible &&
       a.role &&
-      seesInGallery({ role: a.role, open, state, uploaderActive, blockedWithUploader })
+      seesInGallery({
+        role: a.role,
+        open,
+        state,
+        uploaderActive,
+        blockedWithUploader: blockedWithUploader && !acrossBlocks,
+      })
     ) {
       return a.role;
     }
+    // Not there: a block still hides the photo and refuses both actions.
     if (!e.communityId || !a.visible) return null;
     const member = await this.prisma.communityMember.count({
       where: { communityId: e.communityId, userId, status: 'active' },

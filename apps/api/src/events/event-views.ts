@@ -4,7 +4,7 @@ import { MediaUrls } from '../media/media.js';
 import { PaymentEngine } from '../payments/engine.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SocialGraph } from '../social/graph.js';
-import { personSelect, toPerson, type PersonDto } from '../social/person.js';
+import { activeAccount, personSelect, toPerson, type PersonDto } from '../social/person.js';
 import type { EventSummaryDto, GoingDto } from './dto.js';
 import {
   afterEventPayment,
@@ -105,7 +105,7 @@ export class EventViews {
             status: { in: ['going', 'attended'] },
             attendanceVisibility: { in: ['friends', 'public'] },
             // As in going(): suspended and deleted accounts are not named (API-13).
-            user: { status: 'active' },
+            user: activeAccount,
           },
           include: { user: { select: personSelect } },
           orderBy: { committedAt: 'asc' },
@@ -150,7 +150,7 @@ export class EventViews {
   ): Promise<GoingDto> {
     // Suspended and deleted accounts are neither named nor counted (API-13).
     const rows = await this.prisma.participation.findMany({
-      where: { eventId: event.id, ...countsAsThereWhere(event), user: { status: 'active' } },
+      where: { eventId: event.id, ...countsAsThereWhere(event), user: activeAccount },
       include: { user: { select: personSelect } },
       orderBy: { committedAt: 'asc' },
     });

@@ -106,6 +106,7 @@ export function Polaroid({
   className = '',
   alt = '',
   aspect = 'wide',
+  lazy = false,
   onError,
 }: {
   src: string;
@@ -115,6 +116,8 @@ export function Polaroid({
   /** Empty (decorative) unless the photo says something the page doesn't. */
   alt?: string;
   aspect?: keyof typeof ASPECTS;
+  /** Fetch it only when it nears the screen: photos in a list, not a page's cover. */
+  lazy?: boolean;
   /** A signed link that ran out, for instance (event recaps). */
   onError?: () => void;
 }) {
@@ -126,6 +129,8 @@ export function Polaroid({
       <Fastener tape />
       {/* eslint-disable-next-line @next/next/no-img-element -- our CDN or a signed private link, already resized; never through the image optimizer */}
       <img
+        loading={lazy ? 'lazy' : undefined}
+        decoding="async"
         src={src}
         alt={alt}
         referrerPolicy="no-referrer"

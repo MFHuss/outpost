@@ -311,6 +311,10 @@ locals {
       message     = "payment_cancel_given_up"
       description = "Cancelling a payment at the provider was refused too many times, so the app stopped trying."
     }
+    card-detach-given-up = {
+      message     = "payment_card_detach_given_up"
+      description = "The saved card of a deleted account could not be detached at the provider; it is still attached there."
+    }
   }
 
   # The payments code runs in both containers (webhooks in the API, jobs in

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import type { Me } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { BIO_MAX, interestsSchema, profileUpdateSchema } from '@outpost/validation';
@@ -18,9 +18,12 @@ import { CardSkeletons } from '@/components/states';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { api, errorKey, unwrap } from '@/lib/api';
-import { fieldErrors } from '@/lib/form';
+import { fieldErrors, firstFormError } from '@/lib/form';
 import { keys, useMe, useTags } from '@/lib/queries';
 import { space } from '@/lib/theme';
+
+/** The fields as the screen shows them, so the first error read out is the topmost one. */
+const SCREEN_ORDER = ['displayName', 'bio', 'pronouns', 'neighbourhood', 'tagIds'];
 
 /** Screen 9.1. */
 export default function EditProfile() {
@@ -59,10 +62,13 @@ function EditProfileForm({ me }: { me: Me }) {
     });
     const tagIds = interestsSchema.safeParse({ tagIds: interests });
     if (!profile.success || !tagIds.success) {
-      setErrors({
+      const shown = {
         ...(profile.success ? {} : fieldErrors(profile.error.issues)),
         ...(tagIds.success ? {} : fieldErrors(tagIds.error.issues)),
-      });
+      };
+      setErrors(shown);
+      const first = firstFormError(shown, SCREEN_ORDER);
+      if (first) AccessibilityInfo.announceForAccessibility(first);
       return;
     }
     setErrors({});
