@@ -113,7 +113,7 @@ export function PhotoUpload({
     shape === 'round'
       ? 'size-24 rounded-pill'
       : shape === 'thumb'
-        ? 'h-22 w-30 rounded-md'
+        ? 'h-22 w-30 rounded-md border border-border'
         : 'aspect-[16/9] w-full max-w-md rounded-lg';
 
   return (

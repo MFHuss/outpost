@@ -66,6 +66,32 @@ export function dayIs(week: HostWeek, date: string): 'clear' | number | null {
   return day.in || (week.clear.includes(date) ? 'clear' : null);
 }
 
+/** The form's values each error is about, where that is not the one of the same name. */
+const ABOUT: Record<string, string[]> = {
+  startsAt: ['date', 'time'],
+  venueId: ['venue'],
+  privateArea: ['area'],
+  minSpots: ['minSpots', 'maxSpots'],
+  maxSpots: ['minSpots', 'maxSpots'],
+  priceCents: ['price'],
+  goNoGoHoursBefore: ['goNoGoHoursBefore', 'price'],
+  // Refused for a paid event, so a new price answers it too.
+  repeat: ['repeat', 'price'],
+  visibility: ['visibility', 'price'],
+  coverMediaId: ['cover'],
+};
+
+/** The errors whose field has changed since the values the server answered about. */
+export function changedErrors(
+  errors: Record<string, string> | undefined,
+  sent: object,
+  now: object,
+): string[] {
+  const a = sent as Record<string, unknown>;
+  const b = now as Record<string, unknown>;
+  return Object.keys(errors ?? {}).filter((k) => (ABOUT[k] ?? [k]).some((f) => a[f] !== b[f]));
+}
+
 /** Where the event is and who is shown it: the parts of the form the arrival note depends on. */
 export interface PlaceChoice {
   privateMode: boolean;

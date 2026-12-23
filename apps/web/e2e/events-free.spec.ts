@@ -41,7 +41,7 @@ test.describe('free events', () => {
     await expect(field('note')).toHaveValue(texts.hostNote);
     await expect(field('arrival')).toHaveValue(texts.arrivalNote);
     await expect(field('dayPlan')).toHaveValue(texts.dayPlan);
-    await page.getByRole('switch', { name: t('create.privateToggle') }).click();
+    await page.getByText(t('create.privateToggle'), { exact: true }).click();
     await expect(page.getByText(t('createPlan.keepAddressOut'))).toHaveCount(2);
     await page
       .getByRole('textbox', { name: t('create.privateAddress') })

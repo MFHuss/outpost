@@ -1027,6 +1027,7 @@
     "stepSpots": "4. Spots and money",
     "stepSpotsFree": "4. Spots",
     "stepWho": "5. Who can join",
+    "spotsHelpPaid": "A paid event only happens if the minimum is in by the go/no-go time. If not, nobody is charged.",
     "laterDate": "Pick a later date",
     "dayClear": "{{day}} is clear for you.",
     "dayBusy_one": "You're in for {{count}} plan on {{day}}.",

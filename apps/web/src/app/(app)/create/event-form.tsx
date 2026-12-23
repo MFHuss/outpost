@@ -44,6 +44,7 @@ import { money } from '@/lib/money';
 import type { EventFormState } from './actions';
 import {
   arrivalCheck,
+  changedErrors,
   dayIs,
   goNoGoWhen,
   shownToAll,
@@ -179,9 +180,10 @@ function Choice({ value, title, body }: { value: string; title: string; body?: s
 }
 
 /** A hint from Outpost on the green panel, read out when it appears or changes. */
-function Hint({ children }: { children: ReactNode }) {
+function Hint({ children, gap = 'empty:-mt-5' }: { children: ReactNode; gap?: string }) {
   return (
-    <div role="status">
+    // Always there, so a screen reader hears it fill; empty, it gives back the flex gap.
+    <div role="status" className={gap}>
       {children && (
         <Paper tone="note" className="flex flex-col items-start gap-1 px-4 py-3 text-sm">
           {children}
@@ -232,13 +234,15 @@ function DaySection({
 }) {
   const id = useId();
   const dateField = useRef<HTMLInputElement>(null);
-  const [asked, setAsked] = useState(false);
   const inWeek = week.days.some((d) => d.date === v.date);
   // One message covers the two fields: it goes with the empty one.
   const startError = err('startsAt');
   const timeError = !!startError && !!v.date && !v.time;
   const dateError = !!startError && !timeError;
-  const showDate = asked || (!!v.date && !inWeek) || dateError;
+  // Once shown the field stays, so it never goes away under someone typing in it.
+  const [showDate, setShowDate] = useState(false);
+  if (!showDate && ((v.date && !inWeek) || dateError)) setShowDate(true);
+  const [asked, setAsked] = useState(false);
   useEffect(() => {
     if (asked) dateField.current?.focus();
   }, [asked]);
@@ -254,11 +258,18 @@ function DaySection({
       <div className="flex flex-col gap-3">
         <WeekStrip days={week.days} selected={v.date} onPick={(date) => set('date', date)} />
         {!showDate && (
-          <Button tone="quiet" className="self-end px-0 text-sm" onPress={() => setAsked(true)}>
+          <Button
+            tone="quiet"
+            className="self-end px-0 text-sm"
+            onPress={() => {
+              setShowDate(true);
+              setAsked(true);
+            }}
+          >
             {t('createPlan.laterDate')}
           </Button>
         )}
-        <Hint>
+        <Hint gap="empty:-mt-3">
           {is === 'clear'
             ? t('createPlan.dayClear', { day })
             : is
@@ -533,15 +544,18 @@ function PriceFields({
  * form says so and stays, instead of giving way to the error page. A redirect goes through.
  */
 const keepingText =
-  (action: Action): Action =>
-  async (state, formData) => {
+  (action: Action, values: EventFormValues) =>
+  async (state: Answer, formData: FormData): Promise<Answer> => {
     try {
-      return await action(state, formData);
+      return { ...(await action(state, formData)), values };
     } catch (e) {
       unstable_rethrow(e);
-      return { error: 'errors.generic' };
+      return { error: 'errors.generic', values };
     }
   };
+
+/** What the server answered, with the values it was asked about. */
+type Answer = EventFormState & { values?: EventFormValues };
 
 export function EventForm({
   tags,
@@ -581,17 +595,29 @@ export function EventForm({
       visibility,
       guestsCanInvite: inviteTouched ? prev.guestsCanInvite : visibility === 'open',
     }));
-  const [saveState, save, saving] = useActionState(keepingText(action), {});
+  const [saveState, save, saving] = useActionState(keepingText(action, v), {} as Answer);
   const [publishState, publish, publishing] = useActionState(
-    keepingText(publishAction ?? (async (s) => s)),
-    {},
+    keepingText(publishAction ?? (async (s) => s), v),
+    {} as Answer,
   );
   const state = publishState.error || publishState.fieldErrors ? publishState : saveState;
+  // A field's error goes as soon as the host changes that field, and stays gone until the next
+  // submit. Focus and the alert follow `state`, which this leaves alone, so nothing moves or is
+  // read out again.
+  const [settled, setSettled] = useState<{ state: Answer; keys: string[] }>({ state, keys: [] });
+  const changed = state.values ? changedErrors(state.fieldErrors, state.values, v) : [];
+  const before = settled.state === state ? settled.keys : [];
+  if (settled.state !== state || changed.some((k) => !before.includes(k))) {
+    setSettled({ state, keys: [...new Set([...before, ...changed])] });
+  }
   const err = (k: string) => {
-    const key = state.fieldErrors?.[k];
+    const key = settled.keys.includes(k) ? undefined : state.fieldErrors?.[k];
     return key ? tDynamic(key) : undefined;
   };
+  const errorsLeft =
+    !!state.error || Object.keys(state.fieldErrors ?? {}).some((k) => !settled.keys.includes(k));
   const pending = saving || publishing;
+  const cents = centsFrom(v.price);
 
   const arrivalField = useRef<HTMLTextAreaElement>(null);
   const check =
@@ -758,7 +784,7 @@ export function EventForm({
             <TextArea
               rows={2}
               dir="auto"
-              className="block w-full resize-none border-b-[1.5px] border-on-note-muted bg-transparent text-base leading-snug text-on-note outline-none"
+              className="block field-sizing-content min-h-[2lh] w-full resize-none border-b-[1.5px] border-on-note-muted bg-transparent text-base leading-snug text-on-note outline-none"
             />
             <p dir="auto" className="mt-1 text-caption font-bold text-on-note-muted">
               {hostName}
@@ -866,7 +892,12 @@ export function EventForm({
             <FieldError className={errorText}>{err('maxSpots')}</FieldError>
           </NumberField>
         </div>
-        <p className={help}>{t('create.spotsHelp')}</p>
+        {/* Nothing while the price can't be read: it is neither free nor a price yet. */}
+        {!Number.isNaN(cents) && (
+          <p className={help}>
+            {cents > 0 ? t('createPlan.spotsHelpPaid') : t('create.spotsHelp')}
+          </p>
+        )}
         {payments && (
           <PriceFields
             v={v}
@@ -968,7 +999,7 @@ export function EventForm({
         )}
       </Section>
 
-      <ActionFormError state={state} />
+      {errorsLeft && <ActionFormError state={state} />}
       <div className="flex flex-wrap gap-3">
         {mode === 'create' ? (
           <>
@@ -979,7 +1010,7 @@ export function EventForm({
               type="submit"
               formAction={publish}
               size="lg"
-              className="flex-1"
+              className="flex-1 sm:flex-none sm:px-12"
               isDisabled={pending}
             >
               {t('create.publish')}

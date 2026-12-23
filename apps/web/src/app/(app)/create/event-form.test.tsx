@@ -127,6 +127,69 @@ describe('EventForm after a refused publish', () => {
   });
 });
 
+describe('EventForm, what it says as the host types', () => {
+  it('clears the error of a field once it changes, and says nothing twice', async () => {
+    const refuse = async (): Promise<EventFormState> => ({
+      fieldErrors: { title: 'errors.event.titleShort', venueId: 'errors.event.venueRequired' },
+    });
+    render(
+      <EventForm
+        mode="create"
+        tags={[]}
+        communities={[]}
+        initial={{ ...initial, repeat: 'none' }}
+        {...host}
+        action={refuse}
+      />,
+    );
+    const save = () =>
+      act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+      });
+    await save();
+    const alert = screen.getByRole('alert');
+    const title = screen.getByRole('textbox', { name: 'Title' });
+    const place = screen.getByRole('combobox', { name: 'Place' });
+    expect(document.activeElement).toBe(title);
+    act(() => place.focus());
+    fireEvent.change(title, { target: { value: 'Sk' } });
+    expect(title.getAttribute('aria-invalid')).toBeNull();
+    // The other error stays, the alert is the same one, and focus is where it was.
+    expect(place.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('alert')).toBe(alert);
+    expect(document.activeElement).toBe(place);
+    // Typing the refused value again does not bring the error back before a submit.
+    fireEvent.change(title, { target: { value: '' } });
+    expect(title.getAttribute('aria-invalid')).toBeNull();
+    await save();
+    expect(title.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('says what the minimum means for a free event, and for a paid one', () => {
+    render(
+      <EventForm
+        mode="create"
+        tags={[]}
+        communities={[]}
+        initial={{ ...initial, repeat: 'none', price: '' }}
+        {...host}
+        action={noop}
+        payments={{ serviceFeeBps: 800, payoutsReady: true, locked: false }}
+      />,
+    );
+    const free = /Free events go ahead/;
+    const paid = /A paid event only happens if/;
+    const price = screen.getByRole('textbox', { name: /price per person/i });
+    expect(screen.getByText(free)).toBeTruthy();
+    fireEvent.change(price, { target: { value: '15' } });
+    expect(screen.getByText(paid)).toBeTruthy();
+    expect(screen.queryByText(free)).toBeNull();
+    fireEvent.change(price, { target: { value: '' } });
+    expect(screen.getByText(free)).toBeTruthy();
+    expect(screen.queryByText(paid)).toBeNull();
+  });
+});
+
 describe('EventForm for a host without payouts (D007)', () => {
   it('opens payout setup without leaving the form, so nothing typed is lost', () => {
     render(

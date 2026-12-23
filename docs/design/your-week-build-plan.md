@@ -466,7 +466,7 @@ Reused: `event.addToCalendar`, `event.goQuietly`, `event.goQuietlyHelp`, `event.
 
 **Order.**
 
-1. **Which day?** A `WeekStrip` of the host's own week with `selected`, "Pick a later date" opening the existing date picker, a hint panel ("Saturday is clear for you." or "You're in for 1 plan on Saturday."), then start time and duration, then repeat.
+1. **Which day?** A `WeekStrip` of the host's own week with `selected`, "Pick a later date" opening the browser's own date field, a hint panel ("Saturday is clear for you." or "You're in for 1 plan on Saturday."), then start time and duration, then repeat.
 2. **What and where.** Title, place (the venue picker, the private-place switch and its fields as today), cover photo, "A note in your own words" drawn as a `Note` with a counter, description, tags.
 3. **How it goes.** "What happens when people arrive?" and "How the day goes", both optional.
 4. **Spots and money.** Minimum and maximum, price with the all-in preview, go/no-go hours with the date it works out to, refund policy, the payout line. As today, hidden when payments are off.
@@ -474,7 +474,22 @@ Reused: `event.addToCalendar`, `event.goQuietly`, `event.goQuietlyHelp`, `event.
 
 With a private place chosen, a line under the note and the day's steps says they are public.
 
-**Files.** `app/(app)/create/{page,event-form}.tsx`, `app/(app)/e/[slug]/edit/page.tsx`, `create/event-form.test.tsx`, and `components/forms-keep-input.test.tsx` where it names the form's fields.
+**Settled while building (2026-12-23).**
+
+- The strip's days are buttons here (`WeekStrip` with `onPick`), not links: a link followed before the page is ready would lose what was typed. The one chosen has `aria-pressed`.
+- Date and time are the browser's own fields, so a phone opens its own picker. The date field shows after "Pick a later date", for a date past the week, and when the date is missing; then it stays.
+- The day hint says nothing when it isn't known: a day past the week, a day with only a request or a waitlist place, or when Home didn't load. The event being edited doesn't count against its own day.
+- Under the arrival note, who can read it follows the choices made: anyone when the place is shown to everyone, otherwise the host and the people who are in.
+- The form always sends the arrival note, so the API never clears it on a change of place. When a saved plan's place changes, or a hidden place is about to be shown to everyone, the form says to check the note, next to that choice, with a button that goes to it.
+- "Too long" shows while typing, by the API's own rules, and nothing typed is cut off. A link is refused on submit.
+- The change-upcoming-dates form of a series (on the manage page) has the three texts too. It names the dates that kept their old arrival note (`arrivalNoteKept`).
+- The sentence under the minimum fits the price: free, or paid with its go/no-go.
+- A field's error goes when that field changes. Focus and the alert at the end don't move.
+- If the server can't be reached, the form stays with everything in it and says it didn't work.
+- "Save draft" comes before "Publish", as drawn, so Enter in a field saves a draft.
+- With payments off, step 4 is "4. Spots".
+
+**Files.** `app/(app)/create/{page,event-form,plan-form,actions}`, `app/(app)/e/[slug]/edit/page.tsx`, the series edit (`app/(app)/e/{series-form,actions}.ts`, `e/[slug]/manage/{page,controls}.tsx`), `components/week-strip.tsx` (`onPick`), `components/photo-upload.tsx` (a small size), and their tests.
 
 **States.** New, edit, edit with locked fields, a draft, a repeating plan, a private place, payments off, no payout account, a validation error on each new field, a server error with every value kept (`forms-keep-input`), 320 px, dark.
 
@@ -493,13 +508,21 @@ With a private place chosen, a line under the note and the day's steps says they
 | `createPlan.dayBusy_one` / `_other` | You're in for {{count}} plan on {{day}}. / You're in for {{count}} plans on {{day}}. |
 | `createPlan.note` | A note in your own words (optional) |
 | `createPlan.noteHelp` | Shows on the plan as a note from you. Anyone can read it. |
-| `createPlan.count` | {{used}} of {{max}} characters |
+| `createPlan.count` | {{used}} of {{max}} characters. |
 | `createPlan.arrival` | What happens when people arrive? (optional) |
-| `createPlan.arrivalHelp` | People coming on their own read this first. Only people who can see the place can read it. |
+| `createPlan.arrivalHelp` | People coming on their own read this first. |
+| `createPlan.arrivalForAll` | Anyone can read it, because the place is shown to everyone. |
+| `createPlan.arrivalForGoing` | Only you and the people who are in can read it. |
+| `createPlan.arrivalMoved` | The place is different now. Check that your arrival note still fits. It stays as it is until you change it. |
+| `createPlan.arrivalOpened` | Everyone will see the exact place, so anyone can read your arrival note too. Check it before you save. |
+| `createPlan.goToArrival` | Go to the arrival note |
 | `createPlan.dayPlan` | How the day goes (optional) |
 | `createPlan.dayPlanHelp` | One step per line, up to 6. For example: 9:00 a.m. First runs. |
 | `createPlan.keepAddressOut` | Anyone can read the note and the day's steps, so keep your address out of them. |
 | `createPlan.goNoGoDate` | That is {{when}}. |
+| `createPlan.stepSpotsFree` | 4. Spots |
+| `createPlan.spotsHelpPaid` | A paid event only happens if the minimum is in by the go/no-go time. If not, nobody is charged. |
+| `createPlan.seriesNoteMoved`, `createPlan.seriesNoteKept_one` / `_other` | On the series edit: a new place, and the dates that kept their old arrival note |
 
 Reused: every `create.*` and `pay.*` key the form uses today, `shell.makePlan` as the title.
 
