@@ -596,6 +596,17 @@ States, copy keys and tests are those of the matching web pull request. Each scr
 - A screen's footer bar stays on the canvas colour, because the safe area under it does.
 - `pinning.tsx`, `Fastener`, `TearOffProvider`, `useTearOff` and the uses of `radius.hand`, `pin`, `tape` and `highlight` are gone from the app already.
 
+**Settled while building M3 (2026-12-23).**
+
+- The rules for what both pages say are in `packages/validation/src/event-page.ts`, used by the web and the app: the lines under the count, the promise about the card, the steps, the bar, what leaving costs, the money line after joining. So `@outpost/validation` now depends on `@outpost/i18n`. The days, prices and status questions they need moved there too, one copy instead of two.
+- The bar is the screen's footer, above the home indicator and the keyboard. It goes while at least 48 points of the join section are on screen, and jumps there without a slide when pressed. On a phone on its side, or at twice the text size, it is the last thing on the page.
+- While a guest's payment has not been read yet, the event's own `viewer.paymentChecking` decides whether "You won't be charged unless it happens" may be said.
+- There is no map in the app: "Where" has the place line and "Open in maps". A private place is looked up by its address, because its point is only the area.
+- The host, the people who are in and the community open their pages for someone signed in. Those screens need a session, so a visitor sees plain names.
+- Joining opens `/e/[slug]/in` over the event page only when the payment, just read again, says the person is in and still on this screen. Back returns to the event page. Someone who isn't going is taken to the event page, and so is a visitor.
+- After joining, each day is a heading with the go/no-go or the plan under it, in and beyond the week. The strip's days open Home.
+- The screen after joining has the phone's own share sheet beside WhatsApp and Telegram, where the web has "Copy link".
+
 ### X1. Clean up
 
 After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx`, `Fastener`, `TearOffProvider` and `useTearOff` on the web (M1 removed them from the app); `EventBoard` (no page uses it since W8); the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
