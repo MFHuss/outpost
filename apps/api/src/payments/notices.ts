@@ -271,7 +271,7 @@ export class PaymentNotices {
 
     // A hold is only said to be released when there was one. Unsure while a
     // payment is being checked, and then the "checking" text says no more.
-    const outcome = holdOutcome(part.payments[0]);
+    const outcome = holdOutcome(part.payments[0], event);
     const declined = !checking && outcome === 'declined' && !!base.declined;
     if (declined) copy = { ...copy, body: base.declined! };
     else if (!checking && outcome !== 'placed' && base.noHold)
@@ -372,7 +372,7 @@ export class PaymentNotices {
               eventId: event.id,
               // The apps say "we're still checking" instead of anything about money.
               paymentChecking: checking || undefined,
-              // The apps say the card was declined, not only that the spot went.
+              // The apps say the card didn't go through, not only that the spot went.
               paymentDeclined: declined || undefined,
               // A hold was placed and is being cancelled, not a payment that failed.
               paymentHoldCancelled: notice === 'checked_hold_cancelled' || undefined,

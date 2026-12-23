@@ -390,7 +390,7 @@ describe('Payment checks (e2e)', () => {
       await h.relay();
       const says = 'Nothing was held or charged for that payment.';
       const mail = (await mailTo(p)).find((m) => m.subject.startsWith('Your spot was released'));
-      expect(mail!.text).toContain('Your card was declined');
+      expect(mail!.text).toContain("Your card didn't go through");
       expect(mail!.text).toContain(says);
       expect(pushes.some((m) => m.userId === p.id && m.body.includes(says))).toBe(true);
       const inbox = await h.prisma.notification.findFirstOrThrow({

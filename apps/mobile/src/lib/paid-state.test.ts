@@ -171,9 +171,11 @@ describe('money lines', () => {
   });
 
   it('promises nothing about a charge while a payment is being checked', () => {
-    for (const paymentState of ['committed', 'hold_pending', 'held'] as const) {
+    for (const paymentState of ['committed', 'hold_pending'] as const) {
       expect(goingLine(mine({ paymentState, paymentChecking: true }))).toBe('checking');
     }
+    // The hold there is now is known: said, with the earlier payment being checked.
+    expect(goingLine(mine({ paymentState: 'held', paymentChecking: true }))).toBe('held_checking');
     expect(chargeLine({ checking: true })).toBeNull();
     expect(chargeLine({ checking: false })).toBe('pay.noChargeUnless');
     expect(chargeLine({ chargesNow: true, checking: true })).toBe('pay.chargedNow');

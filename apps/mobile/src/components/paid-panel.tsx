@@ -278,8 +278,6 @@ export function PaidPanel({
     />
   );
   const refunds = <RefundLines mine={mine} eventStatus={event.status} />;
-  // Said under "we're still checking", wherever that is said.
-  const checkingWhen = mine.paymentChecking && <Text variant="small">{t('pay.checkingWhen')}</Text>;
   // Passing an offer or leaving the waitlist: nothing is charged or given back, so no figures.
   const leaveWaitlist = () =>
     void run(async () => {
@@ -294,19 +292,13 @@ export function PaidPanel({
       return (
         <View style={styles.gap}>
           {unpaid && <Text variant="small">{t(unpaid)}</Text>}
-          {unpaid && checkingWhen}
           {refunds}
         </View>
       );
     }
     case 'notHappening':
       // While the payment is being checked, nothing is said about money yet.
-      return (
-        <View style={styles.gap}>
-          <Status tone="wait">{t(unpaidLine(mine, 'off')!)}</Status>
-          {checkingWhen}
-        </View>
-      );
+      return <Status tone="wait">{t(unpaidLine(mine, 'off')!)}</Status>;
     case 'verify': {
       const action = mine.action!;
       return (
@@ -375,8 +367,8 @@ export function PaidPanel({
             </Text>
           </View>
           <Text variant="small">
-            {line === 'captured' || line === 'held'
-              ? t(line === 'captured' ? chargedLine(event.status) : 'pay.state_held', { amount })
+            {line === 'captured' || line === 'held' || line === 'held_checking'
+              ? t(line === 'captured' ? chargedLine(event.status) : `pay.state_${line}`, { amount })
               : line === 'hold_pending'
                 ? t(
                     event.status === 'confirmed'
@@ -385,7 +377,6 @@ export function PaidPanel({
                   )
                 : t(line === 'checking' ? 'pay.checking' : 'pay.state_committed')}
           </Text>
-          {line === 'checking' && checkingWhen}
           {goNoGo && (
             <Text variant="small" tone="muted">
               {t('pay.happensIf', { min: goNoGo.min, when: shortDateTime(goNoGo.when) })}
@@ -459,7 +450,6 @@ export function PaidPanel({
               </Text>
             )}
             {after.notCharged && <Text variant="small">{t(after.notChargedLine)}</Text>}
-            {after.notCharged && checkingWhen}
             {refunds}
           </View>
         );
@@ -469,7 +459,6 @@ export function PaidPanel({
         h.unpaid || h.refund || h.refunded ? (
           <View style={styles.gap}>
             {h.unpaid && <Text variant="small">{t(h.unpaid)}</Text>}
-            {h.unpaid && checkingWhen}
             {refunds}
           </View>
         ) : null;

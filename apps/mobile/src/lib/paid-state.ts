@@ -62,18 +62,18 @@ export function paidKind(i: { eventStatus: string; joinable: boolean; mine: Mine
 
 /**
  * Which "you're in" line says where the money is. While a payment is being checked
- * (`paymentChecking`) "nothing is charged unless it happens" may not be true, so only a charge
- * that is known is said.
+ * (`paymentChecking`) "nothing is charged unless it happens" may not be true, so only what is
+ * known is said: a charge, or the hold there is now beside an earlier payment being checked.
  */
 export function goingLine(
   mine: Mine,
-): 'captured' | 'checking' | 'held' | 'hold_pending' | 'committed' {
+): 'captured' | 'checking' | 'held' | 'held_checking' | 'hold_pending' | 'committed' {
   const state = mine.paymentState ?? 'committed';
   if (['captured', 'refund_pending', 'partially_refunded', 'refunded'].includes(state)) {
     return 'captured';
   }
+  if (state === 'held') return mine.paymentChecking ? 'held_checking' : 'held';
   if (mine.paymentChecking) return 'checking';
-  if (state === 'held') return 'held';
   if (state === 'hold_pending') return 'hold_pending';
   return 'committed';
 }
