@@ -580,7 +580,7 @@ A pass over notifications, profile, You and settings, onboarding, help, the venu
 - The header's avatar link is named "Your profile, JM" while it shows initials. Tags on an Explore row are inside the card, so tapping one opens the plan.
 - At 320 px with 200% text no page here scrolls sideways. On Home the cause was the start time on a plan with no photo; it now shrinks with its card.
 - No story named the old look, so only the workflow's job and artifact were renamed.
-- Not done here: the manage page (`e/[slug]/manage/**`) and the join panels still have old fields and panels.
+- The manage page (`e/[slug]/manage/**`) and the join panels followed in a pull request of their own. The host's page now starts with the count and the share buttons, then requests waiting, then who is in, then the venue, the group chat, photos, the invite link, the series and cancelling. It has never said when a paid plan is decided or how many it still needs; the event page tells the host that. Adding it here is new content, so it was left out.
 
 ### M1 to M4. The Expo app
 
