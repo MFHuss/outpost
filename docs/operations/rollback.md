@@ -19,21 +19,24 @@ Commands are for Windows PowerShell from `infra\envs\<env>`, with the quoting ru
 When in doubt, stop the damage before choosing. There are two switches, both set in `<env>.tfvars` and followed by a deploy, and both undone by setting the value back. Neither is free once people have paid, so read [Stopping payments or the worker](#stopping-payments-or-the-worker) first:
 
 - `worker_desired_count = 0` stops background work: payment captures and payouts, emails, deletions.
-- `payments = "created"` stops taking payments.
+- `payments = "created"` stops taking payments. Change that one line only; `stripe_connect_webhook` can stay as it is.
 
 ## Code
 
 **The normal way: revert on `main` and deploy.** A release is a commit, so the rollback is too, and it passes the same checks.
 
 ```powershell
+git switch main
+git pull
+git switch -c revert-<sha>
 git revert --no-commit <sha>
 git checkout HEAD -- apps/api/prisma
 git commit -m "Revert <sha>"
-git push origin HEAD:refs/heads/revert-<sha>
-gh pr create --fill --head revert-<sha>
+git push -u origin revert-<sha>
+gh pr create --fill
 ```
 
-The second line keeps the database schema and the migrations as they are; it does nothing if the release had no migration. A migration that has run is never deleted ([Migrations](#migrations)), and `ci` fails when the schema file and the migrations disagree. If the old code does not compile against the kept schema, the release broke the expand-then-contract rule: fix forward instead. `--head` is needed because the branch was pushed under a different name from the local one.
+The `git checkout` line keeps the database schema and the migrations as they are; it does nothing if the release had no migration. A migration that has run is never deleted ([Migrations](#migrations)), and `ci` fails when the schema file and the migrations disagree. If the old code does not compile against the kept schema, the release broke the expand-then-contract rule: fix forward instead. `gh pr create --fill` needs the local branch it is run from, which is why the branch is made first. (The git lines were run in Windows PowerShell 5.1 on a scratch repository on 2026-12-23.)
 
 Merge when `ci` is green. Dev deploys by itself when `AUTO_DEPLOY_ENVIRONMENT` is `dev`; otherwise `gh workflow run deploy -f environment=<env>`.
 
@@ -108,7 +111,7 @@ GitHub keeps no history of a secret and cannot show its value. Keep `<env>.tfvar
 
 Both switches stop new harm at once. Both leave work behind when people have already paid, so use them for minutes or hours, not days, and clean up after.
 
-**`payments = "created"`** sets `PAYMENTS_PROVIDER=none` on the API and the worker.
+**`payments = "created"`** sets `PAYMENTS_PROVIDER=none` on the API and the worker. It is the only line to change: with `stripe_connect_webhook = "on"` that secret simply stops being read until `payments` is `stripe` again.
 
 - New paid sign-ups are refused. Free events carry on.
 - The webhook address answers 404. Stripe retries a failed delivery for up to three days in live mode (UNVERIFIED), so a short stop loses nothing; a longer one does.

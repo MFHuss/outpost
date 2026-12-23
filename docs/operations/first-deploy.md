@@ -281,7 +281,7 @@ It is a secret, not a variable, because this repository is public and so are its
 - **Worked when:** `gh secret list --env dev` shows `TFVARS` with the time you set it. GitHub cannot show a secret's value, so `dev.tfvars` on your PC is the only copy: back it up somewhere private. The real check is step 11, where the plan step should list no change you did not expect.
 - **Three things to know:**
   - **One setting per line.** The runner hides each line of the secret wherever that exact line appears in a log (read in the runner's source on 2026-12-22). A line that is only `]` or `}` would turn every such character in the log into `***`. Write lists as `cors_origins = ["https://a", "https://b"]`.
-  - **Hiding a line does not hide a value on its own.** An address printed by itself would still show. The workflow is written so that it never is: plan and apply output go nowhere, only the action and address of each changed resource are printed, and Terraform treats the three email settings as sensitive.
+  - **Hiding a line does not hide a value on its own,** so the workflow does three more things. It finds every email address in the file and tells the runner to hide each one by itself, before any step that could print one. The plan is not printed, only the action and address of each changed resource. And Terraform treats the email settings (`alert_email`, `ops_email`, `email_from`, `cognito_ses_email`) as sensitive. The final apply does print its progress lines and any error from AWS, which is where an address could otherwise have appeared. The account id is not hidden: it is in every ARN the log prints.
   - **Passwords and API keys still do not go in this file.** They go in Secrets Manager (steps 20 and 21).
 - **Undo:** `gh secret delete TFVARS --env dev`.
 
@@ -480,7 +480,7 @@ The RDS master password rotates on its own (every 7 days, UNVERIFIED) and a runn
 - **Worked when:** a host can put a price on an event, a guest can pay with a Stripe test card, and the webhook's page in Stripe shows 200 responses.
 - **Optional, after that: payout accounts.** Stripe sends events about hosts' payout accounts only to a second endpoint, with its own signing secret ([payments.md](../architecture/payments.md)). Without it everything works, but a host who finishes payout set-up must press "Check again". To add it: `stripe_connect_webhook = "created"` and a deploy; register a second endpoint at the same address with "Events from" set to connected accounts; put its `whsec_` value in `outpost/dev/app/stripe-connect-webhook-secret`; then `stripe_connect_webhook = "on"` and a deploy. It needs `payments = "stripe"`.
 - **Not covered here:** disputes need an alarm, which is a separate change.
-- **Undo:** `payments = "created"` (and `stripe_connect_webhook = "created"` if it was on) and a deploy. Paid events switch off and no secret is deleted. Do this freely while only test payments exist. Once anyone has a payment in flight it has side effects: read [Stopping payments or the worker](rollback.md#stopping-payments-or-the-worker) first.
+- **Undo:** `payments = "created"` and a deploy. Paid events switch off and no secret is deleted. `stripe_connect_webhook` can stay `on`: its secret is read only while `payments` is `stripe`. Do this freely while only test payments exist. Once anyone has a payment in flight it has side effects: read [Stopping payments or the worker](rollback.md#stopping-payments-or-the-worker) first.
 
 ### 22. Photos
 
