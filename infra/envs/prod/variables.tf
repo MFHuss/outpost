@@ -184,7 +184,7 @@ variable "payments" {
 }
 
 variable "stripe_connect_webhook" {
-  description = "STRIPE_CONNECT_WEBHOOK_SECRET, the signing secret of the Stripe endpoint for events on connected accounts (account.updated), in three steps like visitor_address_secret: off (no secret; a host presses \"Check again\" after payout set-up), created (the empty secret outpost/<env>/app/stripe-connect-webhook-secret exists and no task reads it; put the value in), on (the API reads it; needs payments = stripe). Optional. Never set on before the value exists. To stop using it, go back to created, not off."
+  description = "STRIPE_CONNECT_WEBHOOK_SECRET, the signing secret of the Stripe endpoint for events on connected accounts (account.updated), in three steps like visitor_address_secret: off (no secret; a host presses \"Check again\" after payout set-up), created (the empty secret outpost/<env>/app/stripe-connect-webhook-secret exists and no task reads it; put the value in), on (the API reads it, but only while payments is stripe, so payments can go back to created without changing this). Optional. Never set on before the value exists. To stop using it, go back to created, not off."
   type        = string
   default     = "off"
 

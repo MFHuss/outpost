@@ -41,4 +41,20 @@ Later releases: set `image_tag`, apply, run the migrate task if the release has 
 - `api_url` is plain HTTP until `certificate_arn` is set. Use it for smoke tests only.
 - Email one-time codes need `cognito_ses_email` (see the [infra README](../../README.md)).
 - `cognito_domain_prefix` is always needed: web and mobile sign-in both go through the Cognito hosted domain. Google and Apple sign-in also need the provider settings.
-- **A deleted app secret keeps its name for 7 days.** Setting `payments`, `stripe_connect_webhook`, `places` or `visitor_address_secret` to `off` (or leaving its line out of `TFVARS`) deletes the secret, and so does `terraform destroy`. The value can be brought back for 7 days with `aws secretsmanager restore-secret --secret-id <name>`. Until then an apply that creates the same name again fails with "already scheduled for deletion". Either restore it and bring it back under Terraform (`terraform import "-var-file=dev.tfvars" 'module.outpost.aws_secretsmanager_secret.app["STRIPE_SECRET_KEY"]' <name>`), or, if the value is not needed, delete it for good with `aws secretsmanager delete-secret --secret-id <name> --force-delete-without-recovery` and apply again. To stop using a secret without deleting it, use `created`, not `off`.
+- **A deleted app secret keeps its name for 7 days.** Setting `payments`, `stripe_connect_webhook`, `places` or `visitor_address_secret` to `off` (or leaving its line out of `TFVARS`) deletes the secret, and so does `terraform destroy`. The value can be brought back for 7 days with `aws secretsmanager restore-secret --secret-id <name>`. Until then an apply that creates the same name again fails with "already scheduled for deletion". To stop using a secret without deleting it, use `created`, not `off`.
+
+  To keep the value, restore the secret and bring it back under Terraform. In Windows PowerShell 5.1 (the example is the Stripe key; the name in the brackets is the environment variable, the `--secret-id` is the secret's name):
+
+  ```powershell
+  aws secretsmanager restore-secret --secret-id outpost/dev/app/stripe-secret-key
+  $arn = aws secretsmanager describe-secret --secret-id outpost/dev/app/stripe-secret-key --query ARN --output text
+  terraform import "-var-file=dev.tfvars" 'module.outpost.aws_secretsmanager_secret.app[\"STRIPE_SECRET_KEY\"]' $arn
+  ```
+
+  The backslashes are needed: PowerShell 5.1 drops the inner quotes without them, and Terraform then cannot read the address (checked 2026-12-23). In bash leave them out: `'module.outpost.aws_secretsmanager_secret.app["STRIPE_SECRET_KEY"]'`. The last argument must be the secret's ARN, not its name.
+
+  If the value is not needed, delete the secret for good and apply again:
+
+  ```powershell
+  aws secretsmanager delete-secret --secret-id outpost/dev/app/stripe-secret-key --force-delete-without-recovery
+  ```

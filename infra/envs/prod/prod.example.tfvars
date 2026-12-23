@@ -18,10 +18,9 @@ cognito_logout_urls   = ["https://example.com/", "outpost://auth/signed-out"]
 # domain, and the web app's COGNITO_DOMAIN comes from it. Must be unique in the region.
 cognito_domain_prefix = "outpost-prod-<something-unique>"
 # The identity is in ca-central-1, not ca-west-1 (infra/modules/cognito/README.md).
-# cognito_ses_email = {
-#   identity_arn = "arn:aws:ses:ca-central-1:<account-id>:identity/example.com"
-#   from_address = "Outpost <no-reply@example.com>"
-# }
+# One line, like every setting here: this file is stored as the TFVARS secret,
+# and a line that is only "}" would be hidden everywhere in the deploy log.
+# cognito_ses_email = { identity_arn = "arn:aws:ses:ca-central-1:<account-id>:identity/example.com", from_address = "Outpost <no-reply@example.com>" }
 # google_identity_provider = { client_id = "...", client_secret_arn = "arn:aws:secretsmanager:..." }
 # apple_identity_provider  = { services_id = "...", team_id = "...", key_id = "...", private_key_secret_arn = "arn:aws:secretsmanager:..." }
 
