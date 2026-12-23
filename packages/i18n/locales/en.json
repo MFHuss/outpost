@@ -1252,6 +1252,9 @@
     "body": "It was built without the settings it needs to sign you in safely. Install Outpost again from the App Store or Google Play.",
     "code": "Code: {{code}}"
   },
+  "support": {
+    "questions": "Questions? Write to us:"
+  },
   "suspended": {
     "title": "Your account is suspended",
     "body": "You can't use Outpost while your account is suspended.",
@@ -1799,7 +1802,9 @@
     },
     "guidelinesLink": "Read the community guidelines",
     "contactTitle": "Contact",
-    "contact": "For a problem with an event, a community or a person, use the Report link on it. That sends it to our moderators with the details they need. A support email address is not set up yet.",
+    "contact": "For a problem with an event, a community or a person, use the Report link on it. That sends it to our moderators with the details they need.",
+    "contactNone": "A support email address is not set up yet.",
+    "contactPhoto": "If you're in a photo on Outpost and don't have an account, write to the same address to ask us to take it down. Tell us which event it was and which photo you're in.",
     "backToHelp": "Help and safety",
     "guidelines": {
       "intro": "Outpost is for meeting people in person in Calgary. These rules apply to profiles, events, communities, announcements and photos, and to how you treat people at events.",
