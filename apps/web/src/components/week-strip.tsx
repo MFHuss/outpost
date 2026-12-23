@@ -3,7 +3,7 @@ import { formatWeekDate, type WeekStripDay } from '@outpost/validation';
 
 type Mark = 'in' | 'people' | 'decision';
 
-/** One mark a day, the first that applies. The link's label says all of them. */
+/** One mark a day, the first that applies. The link's words say all of them. */
 function markOf(day: WeekStripDay): Mark | null {
   if (day.in) return 'in';
   if (day.people) return 'people';
@@ -42,16 +42,18 @@ function MarkShape({ mark, chosen = false }: { mark: Mark; chosen?: boolean }) {
   );
 }
 
-function labelOf(day: WeekStripDay, chosen: boolean): string {
-  const date = formatWeekDate(day.date, { weekday: 'long', month: 'long', day: 'numeric' });
-  const said = [
-    day.isToday ? `${t('weekStrip.today')}, ${date}` : date,
+/** What the link says after the "Thu 13" everyone sees, so its name starts with those words. */
+function restOf(day: WeekStripDay, chosen: boolean): string {
+  return [
+    day.isToday && t('weekStrip.today'),
     chosen && t('weekStrip.selected'),
     day.in > 0 && t('weekStrip.in', { count: day.in }),
     day.people > 0 && t('weekStrip.people', { count: day.people }),
     day.decisions > 0 && t('weekStrip.decision', { count: day.decisions }),
-  ].filter(Boolean);
-  return said.length > 1 ? `${said.join('. ')}.` : said.join('');
+  ]
+    .filter(Boolean)
+    .map((said) => `. ${said}`)
+    .join('');
 }
 
 /** Where a day of the strip leads by default: give the day's section this id. */
@@ -86,7 +88,6 @@ export function WeekStrip({
             <li key={day.date} className="flex min-w-11 flex-1">
               <a
                 href={hrefFor(day.date)}
-                aria-label={labelOf(day, chosen)}
                 aria-current={day.isToday ? 'date' : chosen ? 'true' : undefined}
                 className={`flex min-h-[66px] w-full flex-col items-center gap-0.5 rounded-md border px-1 pt-2 pb-1.5 ${
                   chosen
@@ -98,10 +99,11 @@ export function WeekStrip({
               >
                 <span className={`text-xs font-semibold ${chosen ? '' : 'text-text-muted'}`}>
                   {formatWeekDate(day.date, { weekday: 'short' }).replace('.', '')}
-                </span>
+                </span>{' '}
                 <span className="text-lg leading-tight font-bold">
                   {formatWeekDate(day.date, { day: 'numeric' })}
                 </span>
+                <span className="sr-only">{restOf(day, chosen)}</span>
                 {mark && (
                   <span className="flex h-3 items-center">
                     <MarkShape mark={mark} chosen={chosen} />

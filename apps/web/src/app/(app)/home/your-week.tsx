@@ -126,7 +126,7 @@ function DayOne({
         id={FIRST_STEPS}
         className={`grid grid-cols-1 gap-x-16 gap-y-10 ${
           offered && communities.length
-            ? '@min-[74rem]:grid-cols-[minmax(0,42rem)_minmax(0,1fr)]'
+            ? '@min-[74rem]:grid-cols-[minmax(0,36rem)_minmax(0,1fr)]'
             : 'max-w-3xl'
         }`}
       >
