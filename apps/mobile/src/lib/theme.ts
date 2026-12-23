@@ -109,6 +109,12 @@ export const tapTarget = toPx(pick(tokens.size, 'tap-target'));
 export const controlBorder = 1.5;
 
 /**
+ * The corners of buttons and chips: fully round on one line at any text size. A true pill gets
+ * rounder with every line, until its corners cut into the words.
+ */
+export const controlRadius = 30;
+
+/**
  * Custom fonts on Android pick a file by family name, not by fontWeight, so
  * each weight is its own family. Names match the keys loaded in fonts.ts.
  * Arabic and Urdu text falls back to the system's Arabic font, which iOS and

@@ -1,7 +1,7 @@
 import { Check } from 'phosphor-react-native';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { colors, controlBorder, fonts, radius, space, tapTarget } from '@/lib/theme';
+import { colors, controlBorder, controlRadius, fonts, space, tapTarget } from '@/lib/theme';
 import { Text } from './text';
 
 /** A filter chip: a pill you can press, green when it is on, like the web's. */
@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[2],
-    borderRadius: radius.pill,
+    borderRadius: controlRadius,
     borderWidth: controlBorder,
     borderColor: colors.borderStrong,
     backgroundColor: colors.surfaceRaised,
@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: space[3],
     paddingVertical: space[1],
-    borderRadius: radius.pill,
+    borderRadius: controlRadius,
     backgroundColor: colors.accentSurface,
   },
   tagText: { fontFamily: fonts.bodySemibold },

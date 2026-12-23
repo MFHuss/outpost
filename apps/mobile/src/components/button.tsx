@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type PressableProps } from 'react-native';
-import { colors, controlBorder, radius, space, tapTarget } from '@/lib/theme';
+import { colors, controlBorder, controlRadius, space, tapTarget } from '@/lib/theme';
 import { Text } from './text';
 
 export type ButtonTone = 'primary' | 'secondary' | 'line' | 'quiet';
@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[5],
     // Only seen when a label wraps.
     paddingVertical: space[2],
-    borderRadius: radius.pill,
+    borderRadius: controlRadius,
     justifyContent: 'center',
     alignItems: 'center',
   },

@@ -9,7 +9,7 @@ import {
   ShareNetwork,
   UsersThree,
 } from 'phosphor-react-native';
-import { Linking, Pressable, Share, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { t } from '@outpost/i18n';
 import { PersonChip } from '@/components/avatar';
 import { AfterEvent } from '@/components/after-event';
@@ -45,6 +45,7 @@ import { colors, paper, radius, space, tapTarget } from '@/lib/theme';
  */
 export default function EventPage() {
   const router = useRouter();
+  const { fontScale } = useWindowDimensions();
   const { slug, invite } = useLocalSearchParams<{ slug: string; invite?: string }>();
   const signedIn = useSessionStatus() === 'signedIn';
   const query = useEvent(slug, invite);
@@ -117,12 +118,17 @@ export default function EventPage() {
       {/* Date, title, details and how full it is, right above Count me in. */}
       <View style={styles.details}>
         <View style={styles.headRow}>
-          <View style={styles.date} importantForAccessibility="no-hide-descendants">
+          <View
+            style={styles.date}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+          >
             <Text variant="caption">{date.weekday.toUpperCase()}</Text>
             <Text variant="title">{date.day}</Text>
             <Text variant="caption">{date.month}</Text>
           </View>
-          <View style={styles.head}>
+          {/* Room for a long word, or the title goes under the date (large text, narrow phone). */}
+          <View style={[styles.head, { minWidth: 120 * Math.min(fontScale, 1.4) }]}>
             <Text variant="smallStrong" tone="signal">
               {eventDay(event.startsAtLocal, event.timezone)}
             </Text>
@@ -322,7 +328,7 @@ export default function EventPage() {
 
 const styles = StyleSheet.create({
   details: { ...paper, gap: space[5], padding: space[5] },
-  headRow: { flexDirection: 'row', gap: space[4] },
+  headRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space[4] },
   date: {
     width: 72,
     paddingVertical: space[2],

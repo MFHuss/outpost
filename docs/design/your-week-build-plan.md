@@ -566,16 +566,28 @@ The app keeps its five bottom tabs (Home, Explore, Create, Plans, You) and its h
 
 | # | Scope | Files |
 |---|---|---|
-| **M1** | Wait for #140. `fonts.ts` and `theme.ts` without Shantell Sans (`fonts.heading` points at the bold body face until X1); new roles in `colors` (`surfaceRaised`, `signal`, `signalLine`, `signalSurface`, `onSignalSurface`, `onNote`, `onNoteMuted`); `Card`, `Button`, `Chip`, `SpotsBar`, `EventCard` as on the web; `pinning.tsx` with no tilt; tab bar tint `signal`; a `Note` component. `docs/architecture/mobile.md` fonts row. Needs a new development build. | `src/lib/{theme,fonts}.ts`, `src/components/{text,card,button,chip,spots-bar,event-card,pinning,wordmark}.tsx`, `src/app/(tabs)/_layout.tsx` |
-| **M2** | Home as the agenda list (no board). A horizontal `WeekStrip`. `buildWeek` comes from `@outpost/validation`, where W3 put it. Day one shows the picks and the communities as on the web. Buttons follow the W6 rule. | `src/app/(tabs)/index.tsx`, new `src/components/{week-strip,agenda}.tsx` |
+| **M1** | Wait for #140. `fonts.ts` and `theme.ts` without Shantell Sans (`fonts.heading` points at the bold body face until X1); new roles in `colors` (`surfaceRaised`, `signal`, `signalLine`, `signalSurface`, `onSignalSurface`, `onNote`, `onNoteMuted`); `Card`, `Button`, `Chip`, `SpotsBar`, `EventCard` as on the web; no pinning; tab bar tint `signal`; a `Note` and a `WeekStrip` component. `docs/architecture/mobile.md` fonts row. | `src/lib/{theme,fonts}.ts`, new `src/lib/{plan-card,week-strip}.ts`, `src/components/{text,card,button,chip,spots-bar,event-card,wordmark}.tsx`, new `src/components/{note,week-strip}.tsx`, `src/app/(tabs)/_layout.tsx` |
+| **M2** | Home as the agenda list (no board), under the `WeekStrip` from M1. `buildWeek` comes from `@outpost/validation`, where W3 put it. Day one shows the picks and the communities as on the web. Buttons follow the W6 rule. | `src/app/(tabs)/index.tsx`, new `src/components/agenda.tsx` |
 | **M3** | The event page in the W5 order with the join section in the flow and a bottom bar; the after-joining screen as a route. | `src/app/e/[slug]/index.tsx`, new `src/app/e/[slug]/in.tsx`, `src/components/{join-panel,paid-panel,go-quietly,invite-panel}.tsx` |
 | **M4** | The create form in the W7 order with the three fields; Explore and Plans checked. | `src/app/(tabs)/{create,explore,plans}.tsx`, `src/lib/create-event.ts` |
 
-States, copy keys and tests are those of the matching web pull request. Each screen keeps its screen-reader announcements (`lib/announce.ts`) and its 44-point targets. The app has not run on a phone yet, so M1 to M4 are checked by type-check, lint, unit tests and the bundle, as today.
+States, copy keys and tests are those of the matching web pull request. Each screen keeps its screen-reader announcements (`lib/announce.ts`) and its touch targets (44 points, 48 on Android with `hitSlop`). M1 to M4 are checked by type-check, lint, unit tests and the bundle, and on an Android emulator at normal and largest text size ([mobile.md](../architecture/mobile.md)). iOS is not checked yet.
+
+**Settled while building M1 (2026-12-23).**
+
+- Headings have a line height of 1.2, not the web's 1.1: Android cuts off the bottom of g, p and y at 1.1.
+- Android measures a label a little narrower than it draws it and drops its last word or letter. `Text` ends with a tiny space to make room, so every label goes through it.
+- Text grows with the phone's setting up to 1.6 times, the two large headings up to 1.4.
+- The fonts load at start-up, so M1 needed no new development build.
+- A plan card is one link, and its button (`action`) sits under it, not inside: VoiceOver can't reach a button inside a link. The card's words are in `lib/plan-card.ts`.
+- The strip's days are 48 points wide and may use part of the page margin, so seven fit a 360-point phone. On a narrower one the strip scrolls.
+- Buttons and chips have a corner radius of 30, not a full pill: the corners cut into a label of three lines.
+- A screen's footer bar stays on the canvas colour, because the safe area under it does.
+- `pinning.tsx`, `Fastener`, `TearOffProvider`, `useTearOff` and the uses of `radius.hand`, `pin`, `tape` and `highlight` are gone from the app already.
 
 ### X1. Clean up
 
-After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx` and `Fastener` on web and mobile; `TearOffProvider` and `useTearOff`; the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
+After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx`, `Fastener`, `TearOffProvider` and `useTearOff` on the web (M1 removed them from the app); the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
 
 ## Decisions the screens depend on
 

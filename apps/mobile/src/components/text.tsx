@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { Ref } from 'react';
 import { Platform, StyleSheet, Text as RNText, type TextProps } from 'react-native';
 import { colors, fonts, fontSize } from '@/lib/theme';
 
@@ -53,13 +53,9 @@ const MAX_SCALE_BIG = 1.4;
  * as wide as its words (a button, a chip, a line on a card) then wraps, and its last word is cut
  * off: 6 of 340 labels, and half the lines with a time and a place (emulator, 2026-12-23). A
  * space at the end is measured but takes no part in wrapping, which leaves enough room. It is
- * tiny and never underlined, so nothing looks off centre. One word on its own needs none.
+ * tiny and never underlined, so nothing looks off centre.
  */
-function room(children: ReactNode) {
-  if (Platform.OS !== 'android') return null;
-  if (typeof children === 'string' && !children.includes(' ')) return null;
-  return <RNText style={styles.room}> </RNText>;
-}
+const ROOM = Platform.OS === 'android' ? <RNText style={styles.room}> </RNText> : null;
 
 export function Text({
   variant = 'body',
@@ -77,7 +73,7 @@ export function Text({
       style={[variants[variant], { color: tones[tone] }, style]}
     >
       {children}
-      {room(children)}
+      {ROOM}
     </RNText>
   );
 }
