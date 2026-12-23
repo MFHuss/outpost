@@ -21,6 +21,7 @@ import {
   answerBy,
   answerOutcome,
   changeEffect,
+  cohostEndedReason,
   COUNT_BEFORE_START_MS,
   goNoGoFor,
   isActive,
@@ -1021,11 +1022,11 @@ export class VendorBookings {
   // Views for the host's pages
   // -------------------------------------------------------------------------
 
-  async view(b: BookingWithVendor): Promise<VenueBookingView> {
+  async view(b: BookingWithVendor, forHost = true): Promise<VenueBookingView> {
     return {
       id: b.id,
       status: b.status,
-      endedReason: hostEndedReason(b),
+      endedReason: forHost ? hostEndedReason(b) : cohostEndedReason(b),
       venueName: b.vendor.name,
       askedAt: b.askAt.toISOString(),
       sentAt: b.sentAt?.toISOString() ?? null,
@@ -1059,7 +1060,7 @@ export class VendorBookings {
     });
     // A private place has nobody to ask; a booking from before a place change still shows.
     if (!event.venue?.isPublicPlace && !latestRow) return null;
-    const latest = latestRow ? await this.view(latestRow) : null;
+    const latest = latestRow ? await this.view(latestRow, event.hostUserId === user.id) : null;
     const reason = await this.cannotAskReason(event, user, latestRow);
     return { canAsk: reason === null, cannotAskReason: reason, latest };
   }

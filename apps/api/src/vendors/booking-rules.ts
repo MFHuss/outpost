@@ -109,6 +109,22 @@ export function hostEndedReason(b: { endedReason: string | null }): string | nul
   return FLAG_REASONS.includes(b.endedReason) ? null : b.endedReason;
 }
 
+/** What happened to the host's account, or a staff action on their event. */
+const HOST_ONLY_REASONS: readonly (string | null)[] = [
+  'host_suspended',
+  'removed_by_staff',
+  'account_deleted',
+];
+
+/**
+ * As `hostEndedReason`, for a co-host: without the reasons that say what happened
+ * to the host. Null, not `host_cancelled`: the host didn't cancel, and the event
+ * page says only that they are no longer available (F012).
+ */
+export function cohostEndedReason(b: { endedReason: string | null }): string | null {
+  return HOST_ONLY_REASONS.includes(b.endedReason) ? null : hostEndedReason(b);
+}
+
 /** How a request ended, for the venue's own page (ADR 0049). */
 export type LinkEnding =
   'said_no' | 'flagged' | 'emails_stopped' | 'withdrew' | 'no_answer' | 'called_off';

@@ -52,11 +52,28 @@ const eventWithPlace = {
 export const REQUEST_NOTICE_GAP_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Members told about a new community event per message (F006). The rest go in
- * the next part, a message at the back of the queue, so payment, waitlist and
- * join notices take turns with a large community's fan-out.
+ * People told about a new community event, or a new recap photo, per message
+ * (F006). The rest go in the next part, a message at the back of the queue, so
+ * payment, waitlist and join notices take turns with a large fan-out.
  */
-export const COMMUNITY_EVENT_PAGE = 200;
+export const FAN_OUT_PAGE = 200;
+
+/** Part of a recipient list, in user id order: after `after`, up to `upTo`. */
+interface PageRange {
+  after?: string;
+  upTo?: string;
+  take?: number;
+}
+
+/** The outbox message for the next part of a fan-out. */
+type NextPart = {
+  [K in 'notifications.community_event_part' | 'notifications.recap_posted_part']: {
+    messageType: K;
+    aggregateType: string;
+    aggregateId: string;
+    payload: OutboxMessages[K];
+  };
+}['notifications.community_event_part' | 'notifications.recap_posted_part'];
 
 /**
  * The id of the part that follows the one starting after `start` (the first
@@ -65,7 +82,7 @@ export const COMMUNITY_EVENT_PAGE = 200;
  * and the dispatcher a message already done. A version 8 (custom) UUID from a
  * SHA-256 of the two.
  */
-export function communityEventPartId(origin: string, start: string): string {
+export function fanOutPartId(origin: string, start: string): string {
   const h = createHash('sha256').update(`${origin}:${start}`).digest('hex').split('');
   h[12] = '8';
   h[16] = ((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16);
@@ -810,8 +827,9 @@ export class Notifier {
     });
   }
 
-  /** COMMUNITY_EVENT_PAGE; a test sets a smaller page. */
-  communityEventPage = COMMUNITY_EVENT_PAGE;
+  /** FAN_OUT_PAGE; a test sets a smaller page. */
+  communityEventPage = FAN_OUT_PAGE;
+  recapPostedPage = FAN_OUT_PAGE;
 
   /**
    * New event from a community you follow: inbox and push, never email
@@ -831,18 +849,25 @@ export class Notifier {
     if (!community || community.status !== 'active') return;
     const origin = part?.origin ?? currentMessageId();
     const members = origin
-      ? await this.communityPage(eventId, event.hostUserId, community.id, origin, part?.after)
+      ? await this.fanOutPage({
+          origin,
+          after: part?.after,
+          size: this.communityEventPage,
+          read: (range) => this.communityMembers(community.id, event.hostUserId, range),
+          next: (after) => ({
+            messageType: 'notifications.community_event_part',
+            aggregateType: 'event',
+            aggregateId: eventId,
+            payload: { eventId, origin, after },
+          }),
+        })
       : await this.communityMembers(community.id, event.hostUserId);
     const send = () => this.tellMembers(event, community, members);
     await (origin ? withMessage(origin, send) : send());
   }
 
   /** Active members but the host, in user id order, after `after` and up to `upTo`. */
-  private communityMembers(
-    communityId: string,
-    hostUserId: string,
-    range: { after?: string; upTo?: string; take?: number } = {},
-  ) {
+  private communityMembers(communityId: string, hostUserId: string, range: PageRange = {}) {
     return this.prisma.communityMember.findMany({
       where: {
         communityId,
@@ -865,49 +890,34 @@ export class Notifier {
    * part finds the next one it queued and ends where that one starts, so there
    * is one chain of parts and nobody falls between two pages.
    */
-  private async communityPage(
-    eventId: string,
-    hostUserId: string,
-    communityId: string,
-    origin: string,
-    after: string | undefined,
-  ) {
-    const nextId = communityEventPartId(origin, after ?? origin);
+  private async fanOutPage<T extends { userId: string }>(o: {
+    origin: string;
+    after: string | undefined;
+    size: number;
+    /** The recipients in this range, in user id order. */
+    read: (range: PageRange) => Promise<T[]>;
+    /** The message for the part that starts after this user id. */
+    next: (after: string) => NextPart;
+  }): Promise<T[]> {
+    const nextId = fanOutPartId(o.origin, o.after ?? o.origin);
     const queued = async () => {
       const row = await this.prisma.outboxMessage.findUnique({ where: { id: nextId } });
-      return (row?.payload as OutboxMessages['notifications.community_event_part'] | undefined)
-        ?.after;
+      return (row?.payload as NextPart['payload'] | undefined)?.after;
     };
     let upTo = await queued();
     if (!upTo) {
-      const page = await this.communityMembers(communityId, hostUserId, {
-        after,
-        take: this.communityEventPage,
-      });
+      const page = await o.read({ after: o.after, take: o.size });
       const last = page.at(-1);
-      if (!last || page.length < this.communityEventPage) return page;
-      const next: OutboxMessages['notifications.community_event_part'] = {
-        eventId,
-        origin,
-        after: last.userId,
-      };
+      if (!last || page.length < o.size) return page;
       const { count } = await this.prisma.outboxMessage.createMany({
-        data: [
-          {
-            id: nextId,
-            messageType: 'notifications.community_event_part',
-            aggregateType: 'event',
-            aggregateId: eventId,
-            payload: next,
-          },
-        ],
+        data: [{ id: nextId, ...o.next(last.userId) }],
         skipDuplicates: true,
       });
       if (count === 1) return page;
       // Queued by another run of this part in between: end where it starts.
       upTo = (await queued()) ?? last.userId;
     }
-    return this.communityMembers(communityId, hostUserId, { after, upTo });
+    return o.read({ after: o.after, upTo });
   }
 
   private tellMembers(
@@ -1013,9 +1023,11 @@ export class Notifier {
    * there hear it in the inbox only, at most once per event in 24 hours, and only
    * those who can see this photo now (RecapAccess.viewerOf, which applies the
    * strict wasThere rule with the payment state, blocks, suspensions and the
-   * gallery switch). Nothing goes out about a removed event.
+   * gallery switch). Nothing goes out about a removed event. One page of people
+   * per message, as for a community event (F006): each part reads the photo and
+   * the event again, so the rest stop once it is taken down.
    */
-  async recapPosted(recapId: string) {
+  async recapPosted(recapId: string, part?: { origin: string; after: string }) {
     const r = await this.prisma.recap.findUnique({
       where: { id: recapId },
       include: { media: { select: { moderationStatus: true } } },
@@ -1023,19 +1035,56 @@ export class Notifier {
     if (!r || recapState(r, r.media) !== 'visible') return;
     const event = await this.loadEvent(r.eventId);
     if (!event || event.removedAt) return;
+    const read = (range: PageRange = {}) => this.recapPeople(event, r.uploaderId, range);
+    const origin = part?.origin ?? currentMessageId();
+    const people = origin
+      ? await this.fanOutPage({
+          origin,
+          after: part?.after,
+          size: this.recapPostedPage,
+          read,
+          next: (after) => ({
+            messageType: 'notifications.recap_posted_part',
+            aggregateType: 'recap',
+            aggregateId: recapId,
+            payload: { recapId, origin, after },
+          }),
+        })
+      : await read();
+    const send = () => this.tellRecapPeople(r, event, people);
+    await (origin ? withMessage(origin, send) : send());
+  }
+
+  /** The hosts and everyone on the list but the uploader, in user id order. */
+  private async recapPeople(event: EventRow, uploaderId: string, range: PageRange) {
     const guests = await this.prisma.participation.findMany({
       where: { eventId: event.id, status: { in: ['going', 'attended'] } },
       select: { userId: true },
     });
-    const people = [
-      ...new Set([
-        event.hostUserId,
-        ...event.cohosts.map((c) => c.userId),
-        ...guests.map((g) => g.userId),
-      ]),
-    ].filter((id) => id !== r.uploaderId);
+    const ids = new Set([
+      event.hostUserId,
+      ...event.cohosts.map((c) => c.userId),
+      ...guests.map((g) => g.userId),
+    ]);
+    return [...ids]
+      .filter(
+        (id) =>
+          id !== uploaderId &&
+          (!range.after || id > range.after) &&
+          (!range.upTo || id <= range.upTo),
+      )
+      .sort()
+      .slice(0, range.take)
+      .map((userId) => ({ userId }));
+  }
+
+  private tellRecapPeople(
+    r: Parameters<RecapAccess['viewerOf']>[0],
+    event: EventRow,
+    people: { userId: string }[],
+  ) {
     const since = new Date(Date.now() - 86_400_000);
-    await this.each(people, async (userId) => {
+    return this.each(people, async ({ userId }) => {
       const viewer = await this.recaps.viewerOf(r, userId);
       if (viewer !== 'host' && viewer !== 'guest') return;
       await this.notify({
