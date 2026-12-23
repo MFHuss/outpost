@@ -2547,6 +2547,7 @@ export interface components {
             reason?: "host" | "person_in_photo" | "moderator";
             paymentChecking?: boolean;
             paymentHoldCancelled?: boolean;
+            paymentDeclined?: boolean;
         };
         NotificationDto: {
             /** Format: uuid */
@@ -3222,6 +3223,11 @@ export interface components {
             refundPendingCents: number;
             /** @description A payment was given up on with no record at the provider and is being checked again (pay_place_recheck), or a hold with no answer is still being placed again (pay_hold_retry): say nothing about money yet. */
             paymentChecking: boolean;
+            /**
+             * @description What the newest payment came to, to say what happened once paymentState is `released`: `placed` (there was a hold on the card), `declined` (the card or the bank check failed, and certainly nothing was held or charged), `open` (no answer yet), `none` (no payment, one that ended before it was held, or one that may have been held: say only that nothing was charged).
+             * @enum {string}
+             */
+            holdOutcome: "placed" | "declined" | "open" | "none";
             /** @description 3-D Secure still to finish. */
             action?: components["schemas"]["PaymentActionDto"];
         };

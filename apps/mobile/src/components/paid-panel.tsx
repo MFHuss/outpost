@@ -20,6 +20,7 @@ import {
   chosenCard,
   commitView,
   chargedLine,
+  chargeLine,
   goingLine,
   goNoGoNote,
   afterEventLines,
@@ -28,6 +29,7 @@ import {
   paidKind,
   previewState,
   refundLines,
+  unpaidLine,
   webEventUrl,
   type JoinChanged,
   type ShownJoin,
@@ -122,12 +124,9 @@ export function ChargeNow({
   currency: string;
   waitlist: boolean;
 }) {
+  const line = chargeLine({ chargesNow: true, waitlist });
   return (
-    <Text variant="smallStrong">
-      {t(waitlist ? 'pay.waitlistChargeLater' : 'pay.chargedNow', {
-        amount: money(amountCents, currency),
-      })}
-    </Text>
+    line && <Text variant="smallStrong">{t(line, { amount: money(amountCents, currency) })}</Text>
   );
 }
 
@@ -315,16 +314,19 @@ export function PaidPanel({
     });
 
   switch (kind) {
-    case 'cancelled':
-      // Only the refund: the event page already says the host cancelled.
-      return <View style={styles.gap}>{refunds}</View>;
+    case 'cancelled': {
+      // Only the money: the event page already says the host cancelled.
+      const unpaid = unpaidLine(mine, 'history');
+      return (
+        <View style={styles.gap}>
+          {unpaid && <Text variant="small">{t(unpaid)}</Text>}
+          {refunds}
+        </View>
+      );
+    }
     case 'notHappening':
       // While the payment is being checked, nothing is said about money yet.
-      return (
-        <Status tone="wait">
-          {t(mine.paymentChecking ? 'pay.notHappeningChecking' : 'pay.notHappening')}
-        </Status>
-      );
+      return <Status tone="wait">{t(unpaidLine(mine, 'off')!)}</Status>;
     case 'verify': {
       const action = mine.action!;
       return (
@@ -393,15 +395,15 @@ export function PaidPanel({
             </Text>
           </View>
           <Text variant="small">
-            {line === 'captured' || line === 'held'
-              ? t(line === 'captured' ? chargedLine(event.status) : 'pay.state_held', { amount })
+            {line === 'captured' || line === 'held' || line === 'held_checking'
+              ? t(line === 'captured' ? chargedLine(event.status) : `pay.state_${line}`, { amount })
               : line === 'hold_pending'
                 ? t(
                     event.status === 'confirmed'
                       ? 'pay.state_charge_pending'
                       : 'pay.state_hold_pending',
                   )
-                : t('pay.state_committed')}
+                : t(line === 'checking' ? 'pay.checking' : 'pay.state_committed')}
           </Text>
           {goNoGo && (
             <Text variant="small" tone="muted">
@@ -482,11 +484,9 @@ export function PaidPanel({
       }
       const h = historyLines(mine);
       const history =
-        h.checking || h.released || h.captureFailed || h.refund || h.refunded ? (
+        h.unpaid || h.refund || h.refunded ? (
           <View style={styles.gap}>
-            {h.checking && <Text variant="small">{t('pay.checking')}</Text>}
-            {h.released && <Text variant="small">{t('pay.state_released')}</Text>}
-            {h.captureFailed && <Text variant="small">{t('pay.state_capture_failed')}</Text>}
+            {h.unpaid && <Text variant="small">{t(h.unpaid)}</Text>}
             {refunds}
           </View>
         ) : null;

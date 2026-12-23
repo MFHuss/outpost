@@ -64,19 +64,23 @@ describe('inbox texts in the apps that say nobody was charged', () => {
       key.startsWith('payment') && !key.endsWith('Checking') && SAYS_NOT_CHARGED.test(inbox[key]!),
   );
 
+  // The same row as "spot released", so the same text while it is being checked.
+  const checkingKey = (key: string) =>
+    key === 'paymentSpotDeclined' ? 'paymentSpotReleasedChecking' : `${key}Checking`;
+
   it('are found', () => expect(saying.length).toBeGreaterThan(0));
 
   it('each have a "still checking" text that says nothing about money', () => {
     for (const key of saying) {
-      expect(inbox[`${key}Checking`], key).toBeDefined();
-      expect(inbox[`${key}Checking`], key).not.toMatch(SAYS_NOT_CHARGED);
+      expect(inbox[checkingKey(key)], key).toBeDefined();
+      expect(inbox[checkingKey(key)], key).not.toMatch(SAYS_NOT_CHARGED);
     }
   });
 
   it('each app shows that text while the payment is being checked', () => {
     for (const key of saying) {
       for (const [path, source] of apps) {
-        expect(source, `${path}: ${key}`).toContain(`'inbox.${key}Checking'`);
+        expect(source, `${path}: ${key}`).toContain(`'inbox.${checkingKey(key)}'`);
       }
     }
   });
