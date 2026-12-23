@@ -56,15 +56,16 @@ Checks: `pnpm --filter @outpost/mobile typecheck`, `lint`, `test`, and `pnpm --f
    About ten minutes the first time. Prebuild edits `package.json`, `tsconfig.json` and `expo-env.d.ts`: restore them with `git checkout`.
 4. **The API with sample data**: [below](#sample-data-for-a-simulator-or-emulator).
 5. **Emulator**: `avdmanager create avd -n outpost36 -k "system-images;android-36;google_apis;x86_64" -d pixel_6`, then `emulator -avd outpost36`. With little memory, start it only after the build.
-6. **Metro on port 8081** (`npx expo start --port 8081`), and wait for `http://localhost:8081/status`. Then `adb install -r app/build/outputs/apk/debug/app-debug.apk` and open the app. An app opened before Metro is ready shows a red "Unable to load script" screen: open it again.
+6. **Metro on port 8081**: `npx expo start --dev-client --localhost --port 8081`, and wait for `http://localhost:8081/status`. Then `adb reverse tcp:8081 tcp:8081` and `adb install -r app/build/outputs/apk/debug/app-debug.apk`. A development build opens Expo's launcher first: pick the server there, or go straight to the app with
+   `adb shell "am start -a android.intent.action.VIEW -d 'exp+outpost://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081' app.outpost.mobile"`. The grey gear on every screen is Expo's developer button.
 
 ### Sample data for a simulator or emulator
 
 `apps/web/e2e/stack.mjs` starts the API, the worker, fake payments and photo storage in one process. `apps/mobile/scripts/sample-data.mjs` fills it through the public API.
 
 ```bash
-# apps/api/.env: PORT, DATABASE_URL (a database of its own), PAYMENTS_PROVIDER=fake, LOCAL_AUTH_SECRET, LOCAL_FIELD_KEY
-# apps/mobile/.env.local: EXPO_PUBLIC_API_URL=http://localhost:<PORT>
+# apps/api/.env: PORT=3071 (what the sample script expects, or set API_URL), DATABASE_URL (a database of its own), PAYMENTS_PROVIDER=fake, LOCAL_AUTH_SECRET, LOCAL_FIELD_KEY
+# apps/mobile/.env.local: EXPO_PUBLIC_API_URL=http://localhost:3071
 set -a; . apps/api/.env; set +a
 pnpm --filter @outpost/api db:deploy && pnpm --filter @outpost/api db:seed --dev
 (cd apps/web && DATA_EXPORT_RETENTION_HOURS=24 node e2e/stack.mjs)
@@ -80,7 +81,7 @@ node apps/mobile/scripts/sample-data.mjs maya    # after maya@example.com finish
 
 *2026-12-23, a development build with local sign-in and fake payments, API 36.*
 
-- **Walked:** first start, sign-in, all of onboarding with the notification question, Home, Explore with filters, search and Near me, an event page, joining and leaving, asking to join, a paid event (declined card, hold, the host cancelling), Plans, inbox, create and publish, manage, share, communities, crews, people, profiles, settings, payment methods, payouts, recap photos from the system picker to the gallery, sign-out and back in, the back button, a cold start from an `outpost://` link, 200% text, and no connection.
+- **Walked:** first start, sign-in, all of onboarding with the notification question, Home, Explore with filters, search and Near me, an event page, joining and leaving, asking to join, a paid event (declined card, hold, the host cancelling), Plans, inbox, creating a free and a paid event, manage, answering a request to join, share, reporting an event, communities, crews, people, profiles, settings, payment methods, payouts, recap photos from the system picker to the gallery, sign-out and back in, deleting the account, the back button, the icon and splash screen, a cold start from an `outpost://` link, 200% text, and no connection.
 - **Not covered:** a phone, iOS, Android 15 and older, a release build, Cognito, Stripe's own card field and 3-D Secure, a delivered push, https App Links, saving to a calendar (it opens Google Calendar, which wants an account), and a screen reader.
 - The gallery, the photo viewer and Settings (when it lists private interests) come out black in screenshots. That is `FLAG_SECURE` working.
 
@@ -168,7 +169,7 @@ Routing rules live in the root layout with Expo Router's `Stack.Protected`: the 
 
 ## Host side of paid events (M3b)
 
-**Status (2026-12-23): on an Android emulator with fake payments, the guest list with payment states, payouts and cancelling a paid event were run. Creating a paid event was not. Never run on a phone or iOS, and never against Stripe.**
+**Status (2026-12-23): on an Android emulator with fake payments, creating a paid event, the guest list with payment states, the payouts page and cancelling a paid event were run. No payout has been made there. Never run on a phone or iOS, and never against Stripe.**
 
 **Create form (5.4).** The price section is the web's `PriceSection`. It exists only when `GET /v1/payments/config` says payments are on (otherwise it says "Paid events aren't available yet"), and the host's payout account counts as ready only when `GET /v1/me/payout-account` is `active` (a failed read counts as not ready), as the web's `paymentsSetup` does. Fields: price per person (empty means free), then, for a price above zero, "People pay X. You receive Y each." (the fee is `Math.round(cents * serviceFeeBps / 10000)`, the web's own line and rounding), the refund policy, and the go/no-go hours (default 48; an empty or unreadable value falls back to 48 and anything else is held to 2..336, as the web's number field clamps). When payments are on, the request always carries `priceCents` (0 for a free event), `refundPolicy` and `goNoGoHoursBefore`, exactly as the web form posts; when off, none of the three. Validation is `eventInputSchema` from `@outpost/validation`. Typing a price turns "approval" into "open", and the schema refuses paid and approval together (`errors.event.paidNoApproval`). Without finished payouts the form shows "Set up payouts before you publish a paid event" with a button that opens the web's payouts page, and does not block saving (the API refuses the publish, as for the web). Save and publish stay disabled while the config is loading or failed, so a priced event can never go out as free. After the draft is created the app goes to the manage screen (as the web does): "Publish" that fails there shows the API's reason, and the form is already cleared, so a retry cannot create a second event. Logic: `src/lib/create-event.ts`.
 
@@ -294,7 +295,7 @@ Each blocked permission was checked against the installed modules' Android sourc
 
 **Still open (needs a Mac, an Android SDK or a device):**
 
-1. Run `./gradlew :app:processReleaseManifest` and read the merged release manifest. The Stripe SDK and Firebase Messaging come in as Maven artifacts whose manifests are not in `node_modules` (for example `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, the C2DM receive permission; UNVERIFIED), and the blocked entries' effect is only visible after the merge.
+1. *Done 2026-12-23:* the merged release manifest was read (`./gradlew :app:processReleaseManifest`). None of the blocked permissions came back. Besides the kept ones it holds what the libraries add: `WAKE_LOCK` and the C2DM receive permission (Firebase Messaging), `USE_BIOMETRIC` and `USE_FINGERPRINT` (keystore access), the install referrer service, and a list of launcher badge permissions such as `READ_APP_BADGE`. A Play upload has not been tried.
 2. Run `expo prebuild --platform ios` on macOS and check `Info.plist` for `NSAppTransportSecurity` exceptions in the Release configuration.
 3. On an iPhone: a session written by an older build is still read after the update, and is moved to this-device-only on the next refresh.
 4. On a release build: each problem code shows the screen, and a correct build starts normally.
@@ -362,5 +363,5 @@ Plain TanStack Query hooks in `src/lib/queries.ts` call the typed client and thr
 
 - Never run on a phone or on iOS. The Android emulator run is [described above](#what-the-emulator-run-covered).
 - No end-to-end tests (Maestro is the usual choice for Expo; not set up).
-- Map view (3.5), join requests (5.9), editing (5.10) and photos arrive with their milestones. Paid events: [what is not built](#paid-events-m3b).
+- Map view (3.5), editing (5.10) and photos arrive with their milestones. Paid events: [what is not built](#paid-events-m3b).
 - A final logo: the icon, splash and notification artwork is drawn from the signpost in `assets/mark.svg` ([Making a build](#making-a-build)).
