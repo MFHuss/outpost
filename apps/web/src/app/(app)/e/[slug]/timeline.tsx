@@ -1,6 +1,6 @@
 import { t } from '@outpost/i18n';
 import { SectionHeading } from '@/components/board';
-import type { Step } from './view';
+import type { Step } from '@outpost/validation';
 
 /** "What happens, in order": the money and the day as one list, a dot for each step. */
 export function Timeline({ steps }: { steps: Step[] }) {

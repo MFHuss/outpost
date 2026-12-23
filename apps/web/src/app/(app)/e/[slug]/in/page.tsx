@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
+import { confirmsJoin } from '@outpost/validation';
 import { currentMe } from '@/lib/api';
 import { env } from '@/lib/env';
 import { isEventSlug } from '@/lib/filename';
 import { getEvent, getInviteOptions, getPaidState } from '../data';
 import { Joined } from './joined';
-import { confirmsJoin } from './view';
 
 type Props = { params: Promise<{ slug: string }> };
 

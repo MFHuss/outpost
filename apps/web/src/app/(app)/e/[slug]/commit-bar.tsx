@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { buttonStyles } from '@/components/button-styles';
-import type { CommitBarText } from './view';
+import type { CommitBarText } from '@outpost/validation';
 
 const CONTROLS = 'a[href], button, input:not([type="hidden"]), select, textarea';
 

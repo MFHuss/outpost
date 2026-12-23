@@ -31,11 +31,10 @@ export async function joinFromHome(
 }
 
 /**
- * Where the person goes next. THE one place to change when the phone has its own screen after
- * joining (M3): `going` then leads there. `join: 'no'` asks the event page to say it didn't work.
+ * Where the person goes next: the screen after joining (4.5), or the event page. `join: 'no'`
+ * asks the event page to say it didn't work.
  */
 export const pathAfterJoin = (slug: string, answer: 'going' | 'refused') =>
-  ({
-    pathname: '/e/[slug]',
-    params: answer === 'going' ? { slug } : { slug, join: 'no' },
-  }) as const;
+  answer === 'going'
+    ? ({ pathname: '/e/[slug]/in', params: { slug } } as const)
+    : ({ pathname: '/e/[slug]', params: { slug, join: 'no' } } as const);

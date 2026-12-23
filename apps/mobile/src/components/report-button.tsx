@@ -15,9 +15,11 @@ import { Text } from './text';
 export function ReportButton({
   target,
   label,
+  flush,
 }: {
   target: { type: ReportTarget; id: string };
   label: string;
+  flush?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState(false);
@@ -42,6 +44,7 @@ export function ReportButton({
       ) : (
         <Button
           tone="quiet"
+          flush={flush}
           label={label}
           icon={<Flag size={18} color={colors.accentPressed} />}
           onPress={() => setOpen(true)}
