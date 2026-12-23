@@ -11,6 +11,7 @@ import { setBlocked, unblockById } from '../../social-actions';
 import { PeopleList, PersonRow } from '../person-row';
 import { DeleteAccount } from './delete-account';
 import { EmailPrefs } from './email-prefs';
+import { PolicyRecord } from './policy-record';
 import { PrivacySettings, PrivateFollows } from './privacy-settings';
 import { PageTitle, SectionHeading } from '@/components/board';
 
@@ -179,6 +180,7 @@ export default async function SettingsPage() {
       <Card title={t('legal.label')}>
         <LegalLinks nav={false} />
         <PrivacyContact email={env().PRIVACY_CONTACT_EMAIL} />
+        <PolicyRecord />
       </Card>
     </div>
   );
