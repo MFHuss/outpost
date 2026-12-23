@@ -10,7 +10,7 @@ import * as AuthSession from 'expo-auth-session';
 import { useSyncExternalStore } from 'react';
 import { cognitoDiscovery } from './cognito';
 import { config } from './config';
-import { noteReached, UnreachableError } from './fetch-timeout';
+import { noteReached, REQUEST_TIMEOUT_MS, UnreachableError } from './fetch-timeout';
 import { needsRefresh, secondsUntilExpiry } from './jwt';
 import { logWarning } from './log';
 import { deleteSecure, readSecure, writeSecure } from './secure-store';
@@ -36,6 +36,9 @@ let lastEndRefused = false;
 let epoch = 0;
 let status: SessionStatus = 'loading';
 let refreshing: Promise<string | undefined> | null = null;
+let refreshingSince = 0;
+/** A refresh unanswered for this long no longer keeps a new one from starting. */
+const REFRESH_STALE_MS = 60_000;
 const listeners = new Set<() => void>();
 
 /** How a session ended, for the listeners below. */
@@ -121,7 +124,8 @@ export async function saveSession(session: Session): Promise<void> {
       ? writeSecure(KEYS.localEmail, session.localEmail)
       : deleteSecure(KEYS.localEmail),
   ]);
-  emit('signedIn');
+  // Ended or replaced while it was being written: that change sets the status.
+  if (current === session) emit('signedIn');
 }
 
 // Set when a Cognito session ended without the managed login's /logout page having been
@@ -227,15 +231,17 @@ export async function fetchLocalToken(email: string): Promise<string> {
 }
 
 async function refresh(session: Session): Promise<string | undefined> {
-  // The network call can outlast the session (sign-out, another sign-in). Its answer is
-  // stored, or ends the session, only while the session it started from is still current.
+  // The network call can outlast the session (sign-out, another sign-in) or a newer refresh.
+  // Its answer is stored, or ends the session, only while `current` is still the very object
+  // it started from. Otherwise a newer token of the same session is the answer, if there is one.
   const mark = sessionMark();
+  const newer = () => (sessionStillCurrent(mark) ? current?.idToken : undefined);
   let answered = false;
   try {
     if (session.localEmail) {
       const idToken = await fetchLocalToken(session.localEmail);
       answered = true;
-      if (!sessionStillCurrent(mark)) return undefined;
+      if (current !== session) return newer();
       await saveSession({ ...session, idToken });
       return idToken;
     }
@@ -245,7 +251,7 @@ async function refresh(session: Session): Promise<string | undefined> {
         cognitoDiscovery(config.cognito.domain),
       );
       answered = true;
-      if (!sessionStillCurrent(mark)) return undefined;
+      if (current !== session) return newer();
       // expo-auth-session never checks the HTTP status, so a 5xx or 429 with a JSON body
       // and no `error` key arrives here as a token answer. Only an answer that looks like
       // a real one (an access token but no ID token) is a refusal, so an expired session
@@ -264,8 +270,8 @@ async function refresh(session: Session): Promise<string | undefined> {
     }
   } catch (e) {
     logWarning('Token refresh failed', e);
-    // The session has gone meanwhile: a refusal now says nothing about the current one.
-    if (!sessionStillCurrent(mark)) return undefined;
+    // The session has moved on meanwhile: a refusal now says nothing about the current one.
+    if (current !== session) return newer();
     // Offline or a blip: keep using the old token while it still works.
     if (secondsUntilExpiry(session.idToken) > 0) return session.idToken;
     // Only a refusal ends the session. Offline, a 5xx or a throttle keeps the stored
@@ -318,12 +324,31 @@ export async function getValidToken(): Promise<string | undefined> {
   const session = current;
   if (!session) return undefined;
   if (!needsRefresh(session.idToken)) return session.idToken;
-  if (!refreshing) {
+  if (!refreshing || Date.now() - refreshingSince >= REFRESH_STALE_MS) {
     const attempt: Promise<string | undefined> = refresh(session).finally(() => {
       // A later session may have started its own refresh since this one was dropped.
       if (refreshing === attempt) refreshing = null;
     });
     refreshing = attempt;
+    refreshingSince = Date.now();
   }
-  return refreshing;
+  return waitFor(refreshing);
+}
+
+/**
+ * Waits for a refresh as long as for any request. Giving up cancels nothing: the refresh goes
+ * on, still stores a late answer (it may carry a new refresh token), and later requests join it.
+ */
+function waitFor(attempt: Promise<string | undefined>): Promise<string | undefined> {
+  const mark = sessionMark();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (!sessionStillCurrent(mark)) return resolve(undefined);
+      // As after a failed refresh: the token at hand is used while it still works.
+      if (current && secondsUntilExpiry(current.idToken) > 0) return resolve(current.idToken);
+      noteReached(false);
+      reject(new UnreachableError('The token refresh got no answer in time'));
+    }, REQUEST_TIMEOUT_MS);
+    attempt.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
 }
