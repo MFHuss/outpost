@@ -44,7 +44,9 @@ export function AttendeeSections({
           {g.people.length === 0
             ? g.empty && <Text tone="muted">{t(g.empty)}</Text>
             : g.people.map((a) => {
-                const state = g.rowStates ? hostPaymentKey(a.paymentState, final) : null;
+                const state = g.rowStates
+                  ? hostPaymentKey(a.paymentState, final, a.paymentChecking)
+                  : null;
                 const joined = t('manage.joined', {
                   when: shortDateTime(a.joinedAt, event.timezone),
                 });

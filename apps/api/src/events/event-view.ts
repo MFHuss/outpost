@@ -50,6 +50,8 @@ export function isManager(
 export interface OwnSpot {
   status: string;
   paymentState: string | null;
+  /** A payment of theirs is still being checked (`PaymentEngine.checkingPayments`). */
+  paymentChecking?: boolean;
 }
 
 /** What the attendance rules need of an event. */
@@ -93,6 +95,7 @@ export function viewerFor(
       event.allInPriceCents > 0 && status
         ? ((spot?.paymentState as PaymentStateValue) ?? null)
         : null,
+    ...(event.allInPriceCents > 0 && status && spot?.paymentChecking && { paymentChecking: true }),
   };
 }
 
@@ -189,6 +192,9 @@ export function countsAsThereWhere(event: AttendanceEvent, now = new Date()) {
  *   deadline is never past the start, so no new card can come) are closed as
  *   `capture_failed` by the after-event job.
  * - `refunded`: paid, then refunded in full or in part, or a refund on its way.
+ * While a payment of an `unpaid` person is still being checked nobody knows
+ * whether it went through (Fahad, 2026-12-22), so they are `pending` until it is
+ * settled.
  * A null state (no payment on the row) is `paid`'s list with nothing shown: it
  * is not money owed.
  */
@@ -207,8 +213,12 @@ export const AFTER_EVENT_PAYMENT = {
   refunded: 'refunded',
 } as const satisfies Record<PaymentStateValue, AfterEventPayment>;
 
-export function afterEventPayment(state: PaymentStateValue | null): AfterEventPayment {
-  return state ? AFTER_EVENT_PAYMENT[state] : 'paid';
+export function afterEventPayment(
+  state: PaymentStateValue | null,
+  checking = false,
+): AfterEventPayment {
+  const group = state ? AFTER_EVENT_PAYMENT[state] : 'paid';
+  return checking && group === 'unpaid' ? 'pending' : group;
 }
 
 /**

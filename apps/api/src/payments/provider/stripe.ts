@@ -68,6 +68,8 @@ export class StripePaymentProvider implements PaymentProvider {
     private readonly webhookSecret: string,
     /** stripe-mock in CI, e.g. http://localhost:12111. */
     apiBase?: string,
+    /** Of the endpoint for connected accounts, which Stripe signs with its own secret. */
+    private readonly connectWebhookSecret?: string,
   ) {
     const base = apiBase ? new URL(apiBase) : undefined;
     this.stripe = new Stripe(secretKey, {
@@ -333,12 +335,21 @@ export class StripePaymentProvider implements PaymentProvider {
   }
 
   async createConnectedAccount(ref: CustomerRef, idempotencyKey: string) {
-    // Express accounts in Canada, receiving transfers only (separate charges and
-    // transfers, ADR 0005). UNVERIFIED: Connect platform requirements in Canada.
+    // Accounts in Canada with the Express dashboard and Stripe-hosted onboarding,
+    // receiving transfers only (separate charges and transfers, ADR 0005). These
+    // properties are Stripe's own mapping of `type: 'express'`, which is only for
+    // platforms that already use it
+    // (https://docs.stripe.com/connect/migrate-to-controller-properties, read
+    // 2026-12-22). UNVERIFIED: Connect platform requirements in Canada.
     const a = await this.call(() =>
       this.stripe.accounts.create(
         {
-          type: 'express',
+          controller: {
+            stripe_dashboard: { type: 'express' },
+            fees: { payer: 'application' },
+            losses: { payments: 'application' },
+            requirement_collection: 'stripe',
+          },
           country: 'CA',
           email: ref.email,
           capabilities: { transfers: { requested: true } },
@@ -444,11 +455,18 @@ export class StripePaymentProvider implements PaymentProvider {
 
   verifyWebhook(rawBody: Buffer, header: string | undefined): ProviderEvent {
     if (!header) throw new WebhookSignatureError('Missing signature header');
-    try {
-      this.stripe.webhooks.constructEvent(rawBody, header, this.webhookSecret);
-    } catch {
-      throw new WebhookSignatureError();
-    }
+    // Both endpoints point at the same URL, and nothing outside the signature can
+    // be trusted to say which one sent this, so each secret is tried in full.
+    const signed = [this.webhookSecret, this.connectWebhookSecret].some((secret) => {
+      if (!secret) return false;
+      try {
+        this.stripe.webhooks.constructEvent(rawBody, header, secret);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (!signed) throw new WebhookSignatureError();
     return parseEvent(rawBody);
   }
 }
