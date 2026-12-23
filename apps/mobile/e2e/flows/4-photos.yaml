@@ -19,7 +19,7 @@ appId: app.outpost.mobile
 - tapOn: 'Choose photos'
 - waitForAnimationToEnd: { timeout: 8000 }
 - takeScreenshot: 405-photo-picker
-- tapOn: { text: 'Photo.*|Image.*', index: 0 }
+- tapOn: { text: 'Photo, .*|Image, .*', index: 0 }
 - takeScreenshot: 406-photo-chosen
 - tapOn: 'Add|Done'
 - extendedWaitUntil:
