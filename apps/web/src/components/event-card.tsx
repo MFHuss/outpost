@@ -232,7 +232,8 @@ export function EventCard({
   return (
     <article
       className={`relative flex w-full min-w-0 rounded-lg has-[h3_a:focus-visible]:outline-3 has-[h3_a:focus-visible]:outline-offset-4 has-[h3_a:focus-visible]:outline-info ${
-        variant === 'row' ? 'gap-3.5' : 'flex-col gap-2.5'
+        // A row whose words have no room beside the picture (large text) puts them under it.
+        variant === 'row' ? 'flex-wrap gap-3.5' : 'flex-col gap-2.5'
       }`}
     >
       {picture}
@@ -241,7 +242,11 @@ export function EventCard({
           <Note by={note.by}>{note.text}</Note>
         </div>
       )}
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-1 wrap-anywhere">
+      <div
+        className={`flex min-w-0 flex-col items-start gap-1 wrap-anywhere ${
+          variant === 'row' ? 'flex-[1_1_8rem]' : 'flex-1'
+        }`}
+      >
         {variant === 'column' && fromLine && (
           <p className="flex max-w-full items-center gap-2 text-caption font-bold text-text">
             {fromLine}

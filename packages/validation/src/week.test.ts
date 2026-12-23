@@ -3,8 +3,10 @@ import { toZonedIso } from './time.js';
 import {
   buildWeek,
   dayItems,
+  dayWords,
   formatWeekDate,
   isOnNow,
+  notedPlans,
   stripDays,
   weekDays,
   type WeekEvent,
@@ -337,5 +339,54 @@ describe('formatWeekDate', () => {
     const long = { weekday: 'long', month: 'long', day: 'numeric' } as const;
     expect(formatWeekDate('2027-05-13', long)).toBe('Thursday, May 13');
     expect(formatWeekDate('2027-01-01', long)).toBe('Friday, January 1');
+  });
+});
+
+describe('dayWords', () => {
+  const words = (o: Parameters<typeof week>[0], day = 1) =>
+    dayWords(week(o).days[day]!).map((w) => ('count' in w ? `${w.key} ${w.count}` : w.key));
+  const at = (hour: number, o: Partial<Plan> = {}) =>
+    plan(`2027-05-13T${hour}:00:00-06:00`, { id: String(hour), ...o });
+  const own = (participationStatus: string) =>
+    at(12, { viewer: { role: 'participant', participationStatus } });
+
+  it('says when nothing is on, today in its own words', () => {
+    expect(words({}, 0)).toEqual(['today', 'nothingOn']);
+    expect(words({})).toEqual(['nothingFromPeople']);
+  });
+
+  it('calls a day open only with a choice to make and nothing of the person’s own', () => {
+    const two = [at(18), at(19)];
+    expect(words({ events: [at(18)] })).toEqual(['people 1']);
+    expect(words({ events: two })).toEqual(['open', 'people 2']);
+    expect(words({ yours: [own('going')], events: two })).toEqual(['in 1', 'people 2']);
+    expect(words({ yours: [own('requested')], events: two })).toEqual(['people 2']);
+  });
+
+  it('names a go/no-go when it is all there is, and never says "in" for a request', () => {
+    const later = plan('2027-05-15T07:00:00-06:00', paid('2027-05-13T19:00:00-06:00'));
+    expect(words({ events: [later] })).toEqual(['decision 1']);
+    expect(words({ yours: [own('requested')] })).toEqual([]);
+  });
+});
+
+describe('notedPlans', () => {
+  it('is the first two first plans of a day with a note, so never more than two', () => {
+    const noted = (id: string, day: number, hour: number, hostNote: string | null = 'Hi') => ({
+      ...plan(`2027-05-${day}T${hour}:00:00-06:00`, { id }),
+      hostNote,
+    });
+    const { days } = buildWeek({
+      yours: [],
+      events: [
+        noted('none', 13, 18, null),
+        noted('first', 14, 18),
+        noted('second in its day', 14, 19),
+        noted('second', 15, 18),
+        noted('third', 16, 18),
+      ],
+      now: NOW,
+    });
+    expect([...notedPlans(days)]).toEqual(['first', 'second']);
   });
 });
