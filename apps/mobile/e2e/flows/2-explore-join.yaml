@@ -2,12 +2,10 @@
 # search and Near me.
 appId: app.outpost.mobile
 ---
-- launchApp:
-    permissions: { all: unset }
-- extendedWaitUntil: { visible: 'Hi, Maya', timeout: 60000 }
+- runFlow: common/open.yaml
 - waitForAnimationToEnd
 - takeScreenshot: 201-home
-- tapOn: 'Explore, tab.*'
+- runFlow: { file: common/tab.yaml, env: { TAB: 'Explore' } }
 - extendedWaitUntil: { visible: 'Find something to do', timeout: 20000 }
 - takeScreenshot: 202-explore
 - scrollUntilVisible: { element: '.*Thursday pickup pickleball.*', centerElement: true }

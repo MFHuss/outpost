@@ -1,0 +1,18 @@
+# A link that opens the app on a past event, its photos, and the note before adding one.
+appId: app.outpost.mobile
+---
+- runFlow: common/open.yaml
+- openLink: outpost://e/${PAST_SLUG}
+- tapOn: { text: 'Open', optional: true }
+- extendedWaitUntil: { visible: 'Winter skate at Olympic Plaza', timeout: 30000 }
+- takeScreenshot: 401-past-event-from-link
+- scrollUntilVisible: { element: 'See all photos|Add photos', centerElement: true }
+- takeScreenshot: 402-photos-card
+- tapOn: 'See all photos|Add photos'
+- extendedWaitUntil: { visible: 'Add photos', timeout: 20000 }
+- waitForAnimationToEnd
+- takeScreenshot: 403-photos
+- tapOn: 'Add photos'
+- extendedWaitUntil: { visible: 'Before you post', timeout: 20000 }
+- waitForAnimationToEnd
+- takeScreenshot: 404-before-you-post

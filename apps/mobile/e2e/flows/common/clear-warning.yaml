@@ -1,0 +1,8 @@
+# A development build shows its warnings in a bar over the tab bar, where it takes the taps.
+# A store build has no such bar.
+appId: app.outpost.mobile
+---
+- runFlow:
+    when: { visible: '.*Open debugger to view warnings.*' }
+    commands:
+      - tapOn: { point: '91%,93%' }

@@ -5,8 +5,12 @@ appId: app.outpost.mobile
     permissions: { all: unset }
 - extendedWaitUntil: { visible: 'Get started', timeout: 180000 }
 - takeScreenshot: 101-welcome
-- tapOn: 'Get started'
-- extendedWaitUntil: { visible: 'Sign in or create an account', timeout: 20000 }
+# The first tap can land while the app is still settling after its first start.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Get started'
+      - extendedWaitUntil: { visible: 'Sign in or create an account', timeout: 10000 }
 - inputText: maya@example.com
 - takeScreenshot: 102-sign-in-keyboard
 - tapOn: 'Continue'

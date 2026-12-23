@@ -1,0 +1,5 @@
+# Taps the tab named by TAB.
+appId: app.outpost.mobile
+---
+- runFlow: clear-warning.yaml
+- tapOn: '${TAB}, tab.*'

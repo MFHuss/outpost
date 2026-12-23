@@ -1,35 +1,33 @@
 # Plans, people, a profile, the notifications list, settings and signing out.
 appId: app.outpost.mobile
 ---
-- launchApp:
-    permissions: { all: unset }
-- extendedWaitUntil: { visible: 'Hi, Maya', timeout: 60000 }
-- tapOn: 'Plans, tab.*'
+- runFlow: common/open.yaml
+- runFlow: { file: common/tab.yaml, env: { TAB: 'Plans' } }
 - extendedWaitUntil: { visible: '.*Thursday pickup pickleball.*', timeout: 20000 }
-- takeScreenshot: 401-plans
-- tapOn: 'You, tab.*'
+- takeScreenshot: 601-plans
+- runFlow: { file: common/tab.yaml, env: { TAB: 'You' } }
 - extendedWaitUntil: { visible: '@maya_r.*', timeout: 20000 }
-- takeScreenshot: 402-you
+- takeScreenshot: 602-you
 - scrollUntilVisible: { element: 'Your people', centerElement: true }
 - tapOn: 'Your people'
 - extendedWaitUntil: { visible: '.*Daniel Okafor.*', timeout: 20000 }
-- takeScreenshot: 403-people
+- takeScreenshot: 603-people
 - tapOn: 'Back|You'
-- tapOn: 'Home, tab.*'
+- runFlow: { file: common/tab.yaml, env: { TAB: 'Home' } }
 - tapOn: '(\d+ unread notifications?)|Notifications.*'
 - extendedWaitUntil: { visible: '.*(saved you|now friends).*', timeout: 20000 }
-- takeScreenshot: 404-notifications
+- takeScreenshot: 604-notifications
 - swipe: { start: '1%,50%', end: '90%,50%', duration: 400 }
-- tapOn: 'You, tab.*'
+- runFlow: { file: common/tab.yaml, env: { TAB: 'You' } }
 - scrollUntilVisible: { element: 'Settings', centerElement: true }
-- takeScreenshot: 405-you-actions
+- takeScreenshot: 605-you-actions
 - tapOn: 'Settings'
 - extendedWaitUntil: { visible: 'Emails', timeout: 20000 }
-- takeScreenshot: 406-settings
+- takeScreenshot: 606-settings
 - scrollUntilVisible: { element: 'Phone notifications', centerElement: true }
-- takeScreenshot: 407-settings-push
+- takeScreenshot: 607-settings-push
 - scrollUntilVisible: { element: 'Sign out', centerElement: true }
-- takeScreenshot: 408-settings-account
+- takeScreenshot: 608-settings-account
 - tapOn: 'Sign out'
 - extendedWaitUntil: { visible: 'Get started', timeout: 30000 }
-- takeScreenshot: 409-signed-out
+- takeScreenshot: 609-signed-out

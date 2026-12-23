@@ -50,6 +50,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: mkdir -p "$OUT" "$(dirname "$APP")"
 
+      # macOS runners have no Docker, so Postgres and PostGIS come from Homebrew, fetched while
+      # the app builds. Homebrew has PostGIS for Postgres 18 and 19 only, not the 17 everything
+      # else runs on; the database itself is tested on 17 in ci.yml.
+      - name: Start fetching Postgres and PostGIS
+        run: |
+          nohup sh -c 'brew install --quiet postgresql@18 postgis; echo $? > "$RUNNER_TEMP/brew-exit"' \
+            > "$OUT/brew.log" 2>&1 &
+
       # expo-dev-client opens its own launcher before the app and adds a floating button. It is
       # for people developing, so it stays out of this build, as it does out of a store build.
       - name: Leave the development launcher out
@@ -112,13 +120,15 @@ jobs:
           plutil -convert xml1 -o "$OUT/Info.plist" "$APP/Info.plist"
           codesign -d --entitlements - --xml "$APP" > "$OUT/entitlements.plist" 2> /dev/null || true
 
-      # macOS runners have no Docker, so Postgres and PostGIS come from Homebrew. The API,
-      # the worker and the fake payment provider run in one process, as for the web suite.
-      # Homebrew builds PostGIS for Postgres 18 and 19 only, not the 17 everything else runs
-      # on; the database itself is tested on 17 in ci.yml.
+      # The slowest part of a run without a native build, so it goes on behind the next steps.
+      - name: Start the first simulator
+        run: nohup apps/mobile/e2e/ios-walk.sh boot > "$OUT/boot.log" 2>&1 &
+
       - name: Postgres with PostGIS
+        timeout-minutes: 15
         run: |
-          brew install --quiet postgresql@18 postgis
+          until [ -f "$RUNNER_TEMP/brew-exit" ]; do sleep 2; done
+          [ "$(cat "$RUNNER_TEMP/brew-exit")" = 0 ] || { tail -n 30 "$OUT/brew.log"; exit 1; }
           bin="$(brew --prefix postgresql@18)/bin"
           "$bin/initdb" -D "$RUNNER_TEMP/pg" -U outpost --auth=trust --encoding=UTF8 > /dev/null
           "$bin/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$OUT/postgres.log" -o '-c fsync=off' -w start
@@ -127,6 +137,7 @@ jobs:
         run: pnpm turbo run build --filter=@outpost/api... --filter=@outpost/mobile^...
       - run: pnpm --filter @outpost/api db:deploy
       - run: pnpm --filter @outpost/api db:seed --dev
+      # The API, the worker and the fake payment provider run in one process, as for the web suite.
       - name: Start the API and Metro
         env:
           AUTH_MODE: local
@@ -178,4 +189,5 @@ jobs:
         with:
           name: ios-simulator
           path: ios-results
+          include-hidden-files: true # Maestro keeps its own logs under .maestro
           retention-days: 14

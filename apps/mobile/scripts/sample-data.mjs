@@ -3,6 +3,8 @@
 //   node scripts/sample-data.mjs base   on a freshly seeded database, before the first start
 //   node scripts/sample-data.mjs maya   once maya@example.com has finished onboarding in the
 //                                       app: friends, a past event with photos, notifications
+//   node scripts/sample-data.mjs requests   after that: an event Maya hosts, with two people
+//                                       asking to join, one with a very long name
 // API_URL and CONTROL_URL say where the stack is.
 import { Buffer } from 'node:buffer';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -260,4 +262,24 @@ if (mode === 'png') {
   await addPhoto(priya, s.events.past, 40);
   await addPhoto(daniel, s.events.past, 160);
   console.log('maya', maya.username);
+} else if (mode === 'requests') {
+  const s = JSON.parse(readFileSync(STATE, 'utf8'));
+  const maya = { token: await login('maya@example.com') };
+  s.events.hosted = await event(maya, {
+    title: 'Crib night at the community hall',
+    description: 'Bring a board if you have one.',
+    inHours: 96,
+    tag: 'pickleball',
+    venueId: await venue(maya, 'Shouldice'),
+    visibility: 'approval',
+  });
+  const maxi = await person('Maximiliana Featherstonehaugh-Oyelaran', 'maxi_f');
+  for (const token of [maxi.token, await login(s.people.grace.email)])
+    await api(`/v1/events/${s.events.hosted.id}/participation`, {
+      token,
+      method: 'POST',
+      body: { note: 'First time, looking forward to it.' },
+    });
+  writeFileSync(STATE, JSON.stringify(s, null, 1));
+  console.log(s.events.hosted.slug);
 }
