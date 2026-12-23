@@ -14,6 +14,7 @@ import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
+import { CardsService } from '../payments/cards.js';
 import { personRemovalTx } from '../payments/settle-tx.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { JobScheduler } from '../platform/jobs.js';
@@ -135,6 +136,7 @@ export class AccountService {
     private readonly securityEvents: SecurityEvents,
     private readonly paidEvents: PaidEvents,
     private readonly paidCommit: PaidCommit,
+    private readonly cards: CardsService,
     private readonly vendorBookings: VendorBookings,
   ) {}
 
@@ -283,8 +285,8 @@ export class AccountService {
         data: { privateNote: null },
       });
 
-      // Saved cards go (participations keep their frozen amount, not the card).
-      await tx.paymentMethod.deleteMany({ where: { userId: user.id } });
+      // Saved cards go here, and at the payment provider from a worker (G005).
+      await this.cards.onAccountDeleted(tx, user.id);
       await tx.userSensitiveInterest.deleteMany({ where: { userId: user.id } });
       await tx.consent.deleteMany({ where: { userId: user.id } });
       await tx.userInterest.deleteMany({ where: { userId: user.id } });

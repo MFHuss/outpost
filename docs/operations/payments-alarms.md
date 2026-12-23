@@ -191,3 +191,11 @@ Message `payment_cancel_given_up`. Cancelling a payment at the provider was refu
 1. Find the payment: `select status, provider_payment_intent_id, participation_id from payments where id = '<paymentId>'`.
 2. Look at the PaymentIntent in the Stripe Dashboard (UNVERIFIED). A hold that is still open can be cancelled there; an uncaptured hold also lapses on its own after about 7 days (UNVERIFIED).
 3. If it was charged, check its webhook was recorded (`payments.status = 'captured'`) and that a refund follows when nobody holds the spot (`captured-without-spot`).
+
+## `card-detach-given-up`
+
+Message `payment_card_detach_given_up`. Someone deleted their account and a saved card could not be detached at the provider in ten tries over about three days (`CardsService.detachDeleted`). The account is deleted and the app never uses the card, but it is still attached to the Stripe customer. The line has `cardId`, `attempt` and the last error's `code`.
+
+1. Find the card: `select payload->>'providerPaymentMethodId' from scheduled_jobs where schedule_name = 'pay_detach_card-<cardId>'`.
+2. If the provider is answering again, let the app do it: `update scheduled_jobs set status = 'scheduled', run_at = now(), payload = payload || '{"attempt": 0}' where schedule_name = 'pay_detach_card-<cardId>'`. It starts ten new tries.
+3. If it is refused again, detach the payment method in the Stripe Dashboard (UNVERIFIED), then clear the job's copy of its id: `update scheduled_jobs set payload = '{}' where schedule_name = 'pay_detach_card-<cardId>'`.
