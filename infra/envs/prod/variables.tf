@@ -95,6 +95,11 @@ variable "enable_map_tiles" {
   default     = false
 }
 
+variable "media_moderation_region" {
+  description = "AWS region that checks photos (ADR 0063). Required, with no default: no Canadian region offers the check, so any value sends photos out of Canada, and the owner decides that first (docs/open-questions.md)."
+  type        = string
+}
+
 variable "data_export_retention_hours" {
   description = "Personal data export (ADR 0051): hours a copy is kept before the app deletes it. null leaves the feature off. The owner decides the value (docs/open-questions.md, OQ-5)."
   type        = number

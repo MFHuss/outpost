@@ -32,7 +32,7 @@ One complete Outpost environment, composed from the other modules. The roots in 
 
 Plain variables (also written to SSM under `/outpost/<env>/config/`):
 
-`APP_ENV`, `AWS_REGION`, `AUTH_MODE=cognito`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `CORS_ORIGINS` (comma-separated), `LOG_LEVEL`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `MEDIA_BUCKET`, `MEDIA_MODERATION` (`media_moderation`, `rekognition`), `FIELD_ENCRYPTION=kms`, `FIELD_ENCRYPTION_KEY_ID` (the field key ARN), `SCHEDULER_GROUP_NAME`, `SCHEDULER_ROLE_ARN`, `SQS_QUEUE_URL_<NAME>` and `SQS_QUEUE_ARN_<NAME>` for each queue.
+`APP_ENV`, `AWS_REGION`, `AUTH_MODE=cognito`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `CORS_ORIGINS` (comma-separated), `LOG_LEVEL`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `MEDIA_BUCKET`, `MEDIA_MODERATION` (`media_moderation`, `rekognition`), `MEDIA_MODERATION_REGION` (`media_moderation_region`, required, no default: [ADR 0063](../../../docs/adr/0063-photo-checks-in-another-region.md)), `FIELD_ENCRYPTION=kms`, `FIELD_ENCRYPTION_KEY_ID` (the field key ARN), `SCHEDULER_GROUP_NAME`, `SCHEDULER_ROLE_ARN`, `SQS_QUEUE_URL_<NAME>` and `SQS_QUEUE_ARN_<NAME>` for each queue.
 
 Only when set:
 

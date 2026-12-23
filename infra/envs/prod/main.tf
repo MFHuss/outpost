@@ -41,6 +41,8 @@ module "outpost" {
   enable_map_tiles       = var.enable_map_tiles
   map_tiles_cors_origins = var.map_tiles_cors_origins
 
+  media_moderation_region = var.media_moderation_region
+
   data_export_retention_hours = var.data_export_retention_hours
   data_export_paused          = var.data_export_paused
 

@@ -65,7 +65,10 @@ Details in [plan-review-2026-09-29.md](plan-review-2026-09-29.md#9-second-audit)
 
 ## From building M4 and M5 (2026-09-30)
 - [x] **Not yet run against a database.** Resolved 2026-12-06 on GitHub Actions: the M4 migration applies, Prisma reports no drift, the 11 social e2e tests pass, and the M4 Terraform changes pass `fmt`, `validate`, `terraform test` and tflint. Still unverified: the arm64 image build on a PR (it runs only on pushes to `main`).
-- [ ] **Rekognition region and thresholds.** Availability in ca-west-1 is UNVERIFIED; the blocking categories and the 80% confidence are a first guess.
+- [ ] **May photos be checked in a US region? (Fahad; blocks the first deploy, 2026-12-22.)** No Canadian region offers Rekognition's moderation call, so every photo would leave Canada for the check ([ADR 0063](adr/0063-photo-checks-in-another-region.md), Proposed). Nothing is assumed: Terraform and the app refuse to run until `media_moderation_region` is set.
+  - **Yes:** set it (`us-west-2` is suggested as the nearest US region to Calgary), turn on the AI services opt-out policy in the AWS Organization, and add the region to the privacy notice, to `dataExport.companies` in `packages/i18n/locales/en.json` and to the [vendor register](compliance/vendor-register.md).
+  - **No:** photos need another check that runs in Canada (ADR 0063, Alternatives), or a build with photos turned off.
+- [ ] **Rekognition thresholds.** The blocking categories and the 80% confidence are a first guess.
 - [ ] **Map tiles (updated 2026-12-06):** Terraform, a publish script and a runbook for self-hosted PMTiles on S3 + CloudFront are built and accepted in [ADR 0024](adr/0024-self-hosted-map-tiles.md), off by default (`enable_map_tiles`). Left to do once AWS exists: apply with it on, run `scripts/maps/publish-calgary-tiles.sh`, and check range requests, font and sprite paths against [the runbook](operations/map-tiles.md) (vendor details UNVERIFIED). Hosted style instead? Only if self-hosting proves a burden.
 - [ ] **Account deletion keeps moderation records.** Needs a sentence in the privacy policy, and a retention period.
 - [ ] **Community slugs** get a random suffix like events (`bow-river-run-club-k3m9qa`). Readable custom slugs for communities?

@@ -120,6 +120,20 @@ variables {
   app_url               = "https://dev.example.com"
   cors_origins          = ["http://localhost:3000"]
   cognito_callback_urls = ["http://localhost:3000/auth/callback"]
+
+  # A test value, not a decision (ADR 0063).
+  media_moderation_region = "us-west-2"
+}
+
+# ADR 0063: no Canadian region checks photos.
+run "refuses_a_region_that_cannot_check_photos" {
+  command = plan
+
+  variables {
+    media_moderation_region = "ca-central-1"
+  }
+
+  expect_failures = [var.media_moderation_region]
 }
 
 # Plan with unknown values: fails if any count or for_each depends on
@@ -210,6 +224,11 @@ run "applies_and_wires_environment" {
   assert {
     condition     = local.shared_config["MEDIA_PUBLIC_BASE_URL"] == "https://${module.media.cdn_domain_name}" && local.shared_config["MEDIA_MODERATION"] == "rekognition"
     error_message = "MEDIA_PUBLIC_BASE_URL or MEDIA_MODERATION is wrong."
+  }
+
+  assert {
+    condition     = local.shared_config["MEDIA_MODERATION_REGION"] == "us-west-2"
+    error_message = "MEDIA_MODERATION_REGION must reach the API and the worker (ADR 0063)."
   }
 
   assert {

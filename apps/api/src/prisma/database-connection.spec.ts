@@ -31,6 +31,7 @@ const cognito = {
   APP_URL: 'https://outpost.example',
   FIELD_ENCRYPTION: 'kms',
   FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:1:key/x',
+  MEDIA_MODERATION_REGION: 'us-west-2',
 };
 const iam = {
   ...cognito,

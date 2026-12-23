@@ -11,6 +11,15 @@ export const LOCAL_APP_URL = 'http://localhost:3000';
 const LOCAL_MEDIA_PUBLIC_BASE_URL = 'http://localhost:9000/outpost-media/public';
 
 /**
+ * The Canadian regions, neither of which can check photos: ca-west-1 has no
+ * Rekognition endpoint and ca-central-1 has the face operations only
+ * (https://docs.aws.amazon.com/general/latest/gr/rekognition.html, read
+ * 2026-12-22). The same list as `media_moderation_region` in
+ * infra/modules/environment/variables.tf.
+ */
+const REGIONS_WITHOUT_MODERATION = new Set(['ca-west-1', 'ca-central-1']);
+
+/**
  * `value` as a URL when it is an origin and nothing more: http(s), a host and
  * an optional port, at most a trailing slash. No user name or password, path,
  * query or fragment, because links are built from it in several ways (B032).
@@ -152,6 +161,12 @@ const schema = z
     /** rekognition in AWS; none only on a developer machine. */
     MEDIA_MODERATION: z.enum(['rekognition', 'none']).default('rekognition'),
     /**
+     * AWS region that checks photos (ADR 0063). No default: no Canadian region
+     * offers the call, so setting this sends photos out of Canada, and the owner
+     * decides that (open-questions.md). Required unless APP_ENV=local.
+     */
+    MEDIA_MODERATION_REGION: optional,
+    /**
      * Encrypts private identity interests (ADR 0008): kms in AWS, local on a
      * developer machine. Unset: the private-interests feature is unavailable.
      */
@@ -251,6 +266,21 @@ const schema = z
     }
     if (env.MEDIA_MODERATION === 'none' && env.APP_ENV !== 'local') {
       fail('MEDIA_MODERATION=none is only allowed when APP_ENV=local');
+    }
+    // Without it every upload would wait for a check that can never run (ADR 0063).
+    if (!env.MEDIA_MODERATION_REGION) {
+      if (env.APP_ENV !== 'local') {
+        fail(
+          'MEDIA_MODERATION_REGION is required unless APP_ENV=local: the AWS region that checks photos. ' +
+            'No Canadian region offers the check, so it is the owner who decides where photos go (ADR 0063)',
+        );
+      }
+    } else if (!/^[a-z]{2}(-[a-z]+)+-\d$/.test(env.MEDIA_MODERATION_REGION)) {
+      fail('MEDIA_MODERATION_REGION must be an AWS region name');
+    } else if (REGIONS_WITHOUT_MODERATION.has(env.MEDIA_MODERATION_REGION)) {
+      fail(
+        `MEDIA_MODERATION_REGION=${env.MEDIA_MODERATION_REGION} does not offer Rekognition DetectModerationLabels (ADR 0063)`,
+      );
     }
     if (env.FIELD_ENCRYPTION === 'local' && env.APP_ENV !== 'local') {
       fail('FIELD_ENCRYPTION=local is only allowed when APP_ENV=local');

@@ -1,4 +1,7 @@
-import { MediaModeration, NoModeration, verdictFor } from './moderation.js';
+import { randomBytes } from 'node:crypto';
+import sharp from 'sharp';
+import { MediaModeration, NoModeration, RekognitionModerator, verdictFor } from './moderation.js';
+import { shrinkForCheck } from './shrink.js';
 
 // Security review WRK-8: moderation fails closed. A confident label it doesn't
 // know blocks the photo; only listed everyday categories may pass.
@@ -27,13 +30,102 @@ describe('verdictFor', () => {
 
 describe('RekognitionModerator', () => {
   it('refuses to read a large upload from S3 without a pinned version', async () => {
-    const { RekognitionModerator } = await import('./moderation.js');
-    const verdict = await new RekognitionModerator('ca-west-1').check({
+    const verdict = await new RekognitionModerator('us-west-2', 'us-west-2').check({
       bytes: new Uint8Array(6 * 1024 * 1024),
       bucket: 'media',
       key: 'uploads/x',
     });
     expect(verdict.approved).toBe(false);
+  });
+
+  // ADR 0063: Rekognition cannot read a bucket in another region.
+  describe('by region', () => {
+    const LIMIT = 5 * 1024 * 1024;
+    const at = { bucket: 'media', key: 'uploads/x', versionId: 'v1' };
+
+    function moderator(region: string) {
+      const m = new RekognitionModerator(region, 'ca-west-1');
+      const sent: { Bytes?: Uint8Array; S3Object?: { Version?: string } }[] = [];
+      (m as unknown as { client: { send: unknown } }).client.send = async (c: {
+        input: { Image: (typeof sent)[number] };
+      }) => {
+        sent.push(c.input.Image);
+        return { ModerationLabels: [] };
+      };
+      return { m, sent };
+    }
+
+    /** Noise does not compress, so this PNG is over the byte limit. */
+    const bigPng = (progressive = false) =>
+      sharp(randomBytes(1600 * 1200 * 3), { raw: { width: 1600, height: 1200, channels: 3 } })
+        .png({ progressive })
+        .toBuffer();
+
+    it('sends a small photo as it is', async () => {
+      const { m, sent } = moderator('us-west-2');
+      const bytes = new Uint8Array([1, 2, 3]);
+      expect((await m.check({ bytes, ...at })).approved).toBe(true);
+      expect(sent).toEqual([{ Bytes: bytes }]);
+    });
+
+    it('sends a smaller copy of a large photo to another region, never a bucket reference', async () => {
+      const bytes = await bigPng();
+      expect(bytes.length).toBeGreaterThan(LIMIT);
+      const { m, sent } = moderator('us-west-2');
+      expect((await m.check({ bytes, ...at })).approved).toBe(true);
+      expect(sent[0]!.S3Object).toBeUndefined();
+      expect(sent[0]!.Bytes!.length).toBeLessThan(LIMIT);
+      const meta = await sharp(sent[0]!.Bytes!).metadata();
+      expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', 1600, 1200]);
+    });
+
+    it('reads a large photo from the bucket in the same region', async () => {
+      const { m, sent } = moderator('ca-west-1');
+      await m.check({ bytes: new Uint8Array(LIMIT + 1), ...at });
+      expect(sent[0]).toEqual({ S3Object: { Bucket: 'media', Name: 'uploads/x', Version: 'v1' } });
+    });
+
+    it('turns down a large photo it cannot make a copy of, without a call', async () => {
+      const { m, sent } = moderator('us-west-2');
+      expect(await m.check({ bytes: new Uint8Array(LIMIT + 1), ...at })).toEqual({
+        approved: false,
+        labels: [{ name: 'unreadable', confidence: 100 }],
+      });
+      expect(sent).toEqual([]);
+    });
+  });
+});
+
+describe('shrinkForCheck (ADR 0063)', () => {
+  const blank = (width: number, height: number, channels: 3 | 4 = 3) =>
+    sharp({
+      create: { width, height, channels, background: { r: 255, g: 255, b: 255, alpha: 0 } },
+    });
+
+  it('fits the copy inside the longest side it checks', async () => {
+    const meta = await sharp(
+      await shrinkForCheck(await blank(5000, 2500).jpeg().toBuffer()),
+    ).metadata();
+    expect([meta.width, meta.height]).toEqual([2048, 1024]);
+  });
+
+  it('puts transparent parts on grey', async () => {
+    const copy = await shrinkForCheck(await blank(100, 100, 4).png().toBuffer());
+    const { channels } = await sharp(copy).stats();
+    expect(Math.round(channels[0]!.mean)).toBe(128);
+  });
+
+  it('refuses a frame that would be decoded whole in memory', async () => {
+    const bytes = await blank(5000, 4000).png({ progressive: true }).toBuffer();
+    await expect(shrinkForCheck(bytes)).rejects.toMatchObject({ label: 'too_many_pixels' });
+  });
+
+  it('keeps going after a failure', async () => {
+    const [bad, good] = await Promise.allSettled([
+      shrinkForCheck(new Uint8Array(10)),
+      shrinkForCheck(await blank(100, 100).jpeg().toBuffer()),
+    ]);
+    expect([bad.status, good.status]).toEqual(['rejected', 'fulfilled']);
   });
 });
 

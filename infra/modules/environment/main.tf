@@ -351,6 +351,7 @@ locals {
       DB_NAME                 = module.rds.database_name
       MEDIA_BUCKET            = module.media.bucket_name
       MEDIA_MODERATION        = var.media_moderation
+      MEDIA_MODERATION_REGION = var.media_moderation_region
       FIELD_ENCRYPTION        = "kms"
       FIELD_ENCRYPTION_KEY_ID = aws_kms_key.fields.arn
       SCHEDULER_GROUP_NAME    = module.scheduler.group_name
@@ -500,7 +501,7 @@ data "aws_iam_policy_document" "worker" {
     }
   }
 
-  # Photo moderation: read the upload (Rekognition reads it this way too),
+  # Photo moderation: read the upload,
   # copy approved ones to public/ (CopyObject
   # needs GetObject on the source and PutObject on the destination), and
   # delete the upload afterwards or when it is rejected or abandoned.
@@ -567,10 +568,9 @@ data "aws_iam_policy_document" "worker" {
     }
   }
 
-  # DetectModerationLabels takes no resource ARN (UNVERIFIED). Rekognition
-  # reads the S3 object with the caller's permissions (UNVERIFIED), which the
-  # MediaUploads statement grants. Rekognition availability in ca-west-1 is
-  # UNVERIFIED (docs/open-questions.md).
+  # DetectModerationLabels takes no resource ARN (UNVERIFIED). The worker calls
+  # it in media_moderation_region and sends the image bytes, so Rekognition
+  # needs no access to the bucket unless both are in one region (ADR 0063).
   dynamic "statement" {
     for_each = var.media_moderation == "rekognition" ? [1] : []
     content {

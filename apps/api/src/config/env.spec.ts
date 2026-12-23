@@ -27,6 +27,7 @@ describe('loadEnv', () => {
       APP_URL: 'https://outpost.example',
       FIELD_ENCRYPTION: 'kms',
       FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:000000000000:key/x',
+      MEDIA_MODERATION_REGION: 'us-west-2',
     };
 
     it('is on by default only on a developer machine', () => {
@@ -63,6 +64,7 @@ describe('loadEnv', () => {
       APP_URL: 'https://outpost.example',
       FIELD_ENCRYPTION: 'kms',
       FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:000000000000:key/x',
+      MEDIA_MODERATION_REGION: 'us-west-2',
     };
 
     it.each(['staging', 'prod'])('is required when APP_ENV=%s', (APP_ENV) => {
@@ -88,6 +90,7 @@ describe('loadEnv', () => {
       APP_URL: 'https://outpost.example',
       FIELD_ENCRYPTION: 'kms',
       FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:000000000000:key/x',
+      MEDIA_MODERATION_REGION: 'us-west-2',
       MEDIA_PUBLIC_BASE_URL: 'https://d111.cloudfront.example',
       MEDIA_CDN_DISTRIBUTION_ID: 'E2ABC',
     };
@@ -191,6 +194,44 @@ describe('loadEnv', () => {
     });
   });
 
+  // ADR 0063: no Canadian region checks photos, and nothing picks another one by itself.
+  describe('MEDIA_MODERATION_REGION', () => {
+    const deployed = {
+      ...base,
+      AUTH_MODE: 'cognito',
+      COGNITO_USER_POOL_ID: 'ca-west-1_abc',
+      COGNITO_CLIENT_ID: 'client',
+      EXPO_ACCESS_TOKEN: 'token',
+      APP_URL: 'https://outpost.example',
+      FIELD_ENCRYPTION: 'kms',
+      FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:000000000000:key/x',
+    };
+
+    it.each(['dev', 'staging', 'prod'])('is required when APP_ENV=%s', (APP_ENV) => {
+      for (const MEDIA_MODERATION_REGION of [undefined, '']) {
+        expect(() => loadEnv({ ...deployed, APP_ENV, MEDIA_MODERATION_REGION })).toThrow(
+          /MEDIA_MODERATION_REGION is required/,
+        );
+      }
+      expect(
+        loadEnv({ ...deployed, APP_ENV, MEDIA_MODERATION_REGION: 'us-west-2' })
+          .MEDIA_MODERATION_REGION,
+      ).toBe('us-west-2');
+    });
+
+    it.each(['ca-west-1', 'ca-central-1', 'Oregon'])('refuses %s', (MEDIA_MODERATION_REGION) => {
+      expect(() => loadEnv({ ...deployed, APP_ENV: 'prod', MEDIA_MODERATION_REGION })).toThrow(
+        /MEDIA_MODERATION_REGION/,
+      );
+    });
+
+    it('is optional on a developer machine', () => {
+      expect(
+        loadEnv({ ...base, APP_ENV: 'local', AUTH_MODE: 'local' }).MEDIA_MODERATION_REGION,
+      ).toBeUndefined();
+    });
+  });
+
   it('builds a TLS database URL from RDS secret parts', () => {
     const env = loadEnv({
       APP_ENV: 'dev',
@@ -200,6 +241,7 @@ describe('loadEnv', () => {
       APP_URL: 'https://outpost.example',
       FIELD_ENCRYPTION: 'kms',
       FIELD_ENCRYPTION_KEY_ID: 'arn:aws:kms:ca-west-1:000000000000:key/x',
+      MEDIA_MODERATION_REGION: 'us-west-2',
       DB_HOST: 'db.internal',
       DB_NAME: 'outpost',
       DB_USER: 'outpost',

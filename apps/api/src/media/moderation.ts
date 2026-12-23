@@ -1,4 +1,8 @@
-import { DetectModerationLabelsCommand, RekognitionClient } from '@aws-sdk/client-rekognition';
+import {
+  DetectModerationLabelsCommand,
+  type Image,
+  RekognitionClient,
+} from '@aws-sdk/client-rekognition';
 import { Inject, Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
@@ -13,6 +17,7 @@ import {
   TOO_MANY_PIXELS,
   tooManyPixels,
 } from './image-bytes.js';
+import { CannotShrink, shrinkForCheck } from './shrink.js';
 import { MEDIA_STORAGE, MediaStorage, uploadKey } from './storage.js';
 
 export interface ModerationVerdict {
@@ -57,33 +62,50 @@ export function verdictFor(labels: ModerationVerdict['labels']): ModerationVerdi
   return { approved: !blocked, labels };
 }
 
-/** Rekognition takes image bytes up to 5 MB (UNVERIFIED); larger ones are read from S3. */
+/**
+ * Rekognition takes image bytes up to 5 MB
+ * (https://docs.aws.amazon.com/rekognition/latest/dg/limits.html, read 2026-12-22).
+ */
 const REKOGNITION_BYTES_MAX = 5 * 1024 * 1024;
 
-/** Amazon Rekognition content moderation (social-model.md). Availability in ca-west-1 is UNVERIFIED. */
+/**
+ * Amazon Rekognition content moderation (social-model.md), in a region that
+ * offers it (ADR 0063). It can read a photo from S3 only when the bucket is in
+ * its own region; otherwise it gets the bytes, or a smaller copy of a photo over
+ * the byte limit.
+ */
 export class RekognitionModerator implements ImageModerator {
   private readonly client: RekognitionClient;
 
-  constructor(region: string) {
+  constructor(
+    private readonly region: string,
+    private readonly bucketRegion: string,
+  ) {
     this.client = new RekognitionClient({ region });
   }
 
   async check(image: ImageToCheck): Promise<ModerationVerdict> {
-    // Read from S3 only when the version is pinned: the latest object could be
-    // a later upload than the bytes being published.
-    if (image.bytes.length > REKOGNITION_BYTES_MAX && !image.versionId) {
-      return { approved: false, labels: [{ name: 'unpinned_large_upload', confidence: 100 }] };
+    const refuse = (name: string) => ({ approved: false, labels: [{ name, confidence: 100 }] });
+    let input: Image;
+    if (image.bytes.length <= REKOGNITION_BYTES_MAX) {
+      input = { Bytes: image.bytes };
+    } else if (this.region !== this.bucketRegion) {
+      try {
+        input = { Bytes: await shrinkForCheck(image.bytes) };
+      } catch (error) {
+        // Nothing to check, so nothing to publish.
+        if (error instanceof CannotShrink) return refuse(error.label);
+        throw error;
+      }
+    } else if (image.versionId) {
+      input = { S3Object: { Bucket: image.bucket, Name: image.key, Version: image.versionId } };
+    } else {
+      // Read from S3 only when the version is pinned: the latest object could be
+      // a later upload than the bytes being published.
+      return refuse('unpinned_large_upload');
     }
     const res = await this.client.send(
-      new DetectModerationLabelsCommand({
-        Image:
-          image.bytes.length <= REKOGNITION_BYTES_MAX
-            ? { Bytes: image.bytes }
-            : {
-                S3Object: { Bucket: image.bucket, Name: image.key, Version: image.versionId },
-              },
-        MinConfidence: 50,
-      }),
+      new DetectModerationLabelsCommand({ Image: input, MinConfidence: 50 }),
     );
     return verdictFor(
       (res.ModerationLabels ?? []).map((l) => ({
@@ -104,9 +126,12 @@ export class NoModeration implements ImageModerator {
 export const IMAGE_MODERATOR = Symbol('IMAGE_MODERATOR');
 
 export function createModerator(env: Env): ImageModerator {
-  return env.MEDIA_MODERATION === 'none'
-    ? new NoModeration()
-    : new RekognitionModerator(env.AWS_REGION);
+  if (env.MEDIA_MODERATION === 'none') return new NoModeration();
+  // Config already refuses this outside a developer machine.
+  if (!env.MEDIA_MODERATION_REGION) {
+    throw new Error('MEDIA_MODERATION=rekognition needs MEDIA_MODERATION_REGION (ADR 0063)');
+  }
+  return new RekognitionModerator(env.MEDIA_MODERATION_REGION, env.AWS_REGION);
 }
 
 /**

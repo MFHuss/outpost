@@ -38,6 +38,11 @@ db_auth = "master"
 # Self-hosted map tiles; then run scripts/maps/publish-calgary-tiles.sh.
 enable_map_tiles = false
 
+# Required, and left out here on purpose: the region that checks photos (ADR
+# 0063). No Canadian region offers the check, so the owner decides first whether
+# photos may leave Canada for it (docs/open-questions.md). Plans fail until set.
+# media_moderation_region = "<region>"
+
 # Personal data export (ADR 0051). Left unset, the feature is off: no bucket,
 # and the API answers 503. Set it only once the owner has chosen how long a copy
 # is kept (docs/open-questions.md, OQ-5).

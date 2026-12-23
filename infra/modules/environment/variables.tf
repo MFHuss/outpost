@@ -424,13 +424,30 @@ variable "map_tiles_cors_origins" {
 }
 
 variable "media_moderation" {
-  description = "Image moderation provider (MEDIA_MODERATION). Only rekognition is valid in AWS; the app refuses none outside a developer machine. Rekognition availability in ca-west-1 is UNVERIFIED."
+  description = "Image moderation provider (MEDIA_MODERATION). Only rekognition is valid in AWS; the app refuses none outside a developer machine."
   type        = string
   default     = "rekognition"
 
   validation {
     condition     = contains(["rekognition"], var.media_moderation)
     error_message = "media_moderation must be rekognition (none is only allowed on a developer machine)."
+  }
+}
+
+# The refused regions are the ones in apps/api/src/config/env.ts.
+variable "media_moderation_region" {
+  description = "AWS region that checks photos with Rekognition (MEDIA_MODERATION_REGION, ADR 0063). No default on purpose: no Canadian region offers DetectModerationLabels, so any value sends photos out of Canada for the check, and the owner decides that first (docs/open-questions.md)."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]$", var.media_moderation_region))
+    error_message = "media_moderation_region must be an AWS region name."
+  }
+
+  validation {
+    condition     = !contains(["ca-west-1", "ca-central-1"], var.media_moderation_region)
+    error_message = "Rekognition does not offer DetectModerationLabels in ca-west-1 or ca-central-1 (ADR 0063)."
   }
 }
 
