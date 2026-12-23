@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
-import { PlanDays, PlanRows, groupByDay } from './plan-list';
+import { PlanDays, PlanRows } from './plan-list';
 
 type Summary = Schemas['EventSummaryDto'];
 
@@ -30,19 +30,8 @@ const plan = (
     price: null,
   }) as unknown as Summary;
 
-const late = plan('Late show', '2026-12-24T23:30:00-06:00');
 const early = plan('Night walk', '2026-12-25T00:30:00-06:00');
 const lunch = plan('Lunch run', '2026-12-25T12:00:00-06:00');
-
-describe('groupByDay', () => {
-  it('puts each plan on the day it starts, in the order given', () => {
-    expect(groupByDay([late, early, lunch]).map((d) => [d.day, d.events.length])).toEqual([
-      ['Thursday, December 24', 1],
-      ['Friday, December 25', 2],
-    ]);
-    expect(groupByDay([])).toEqual([]);
-  });
-});
 
 describe('PlanDays', () => {
   it('gives the day once, as a heading of the level asked for', () => {

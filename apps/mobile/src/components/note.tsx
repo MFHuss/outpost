@@ -7,9 +7,22 @@ import { Text } from './text';
  * happens when you arrive). Never for a hint from Outpost, which is `<Card tone="warm">`. At
  * most two on a screen. It is the one thing that tilts, and it doesn't move.
  */
-export function Note({ children, by }: { children: string; by: string }) {
+export function Note({
+  children,
+  by,
+  wide = false,
+}: {
+  children: string;
+  by: string;
+  /** As wide as its place, for the longer note on arriving. */
+  wide?: boolean;
+}) {
   return (
-    <View style={styles.note} accessible accessibilityLabel={`${children} ${by}`}>
+    <View
+      style={[styles.note, wide && styles.wide]}
+      accessible
+      accessibilityLabel={`${children} ${by}`}
+    >
       <Text style={styles.words}>{children}</Text>
       <Text variant="captionStrong" style={styles.by}>
         {by}
@@ -29,6 +42,7 @@ const styles = StyleSheet.create({
     transform: [{ rotate: noteTilt }],
     ...shadows.note,
   },
+  wide: { maxWidth: 320 },
   words: { color: colors.onNote, fontSize: fontSize.sm + 1, lineHeight: 21 },
   by: { color: colors.onNoteMuted },
 });

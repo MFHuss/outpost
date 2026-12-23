@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
-import { wallTimeIn } from '@outpost/validation';
+import { decisionLine, wallTimeIn } from '@outpost/validation';
 import { LinkButton } from '@/components/link-button';
 import { PersonChip } from '@/components/person-chip';
 import { ShareButtons } from '@/components/share-buttons';
@@ -13,7 +13,6 @@ import { eventBannerKey, isLiveNow, isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes } from '@/lib/format';
 import { isFinal } from '@/lib/payment-words';
 import { getEvent } from '../data';
-import { decisionLine } from '../view';
 import { AttendeeSections, personLink } from './attendee-sections';
 import {
   CancelEvent,
