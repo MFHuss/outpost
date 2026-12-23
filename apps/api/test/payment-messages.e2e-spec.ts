@@ -203,19 +203,48 @@ describe('Payment messages (e2e)', () => {
       else provider().failNext('createPayment', noAnswer());
       await join(p, event.id).expect(200);
       const pay = await latest(event.id, p);
-      if (when === 'after') {
-        await runJob('event_complete', event.id);
-        await h.prisma.scheduledJob.updateMany({
-          where: { scheduleName: `pay_place_retry-${pay.id}` },
-          data: { status: 'cancelled' },
-        });
-        await runJob('pay_after_event', event.id);
-      } else {
+      if (when === 'after') await endWithout(event.id, pay.id);
+      else {
         await ageOut(pay.id);
+        await lookup(() => runJob('pay_place_retry', pay.id));
       }
-      await lookup(() => runJob('pay_place_retry', pay.id));
       const row = await part(event.id, p.id);
       return { hostP, event, p, pay, row };
+    }
+
+    /** The event ends, and the payment is given up on after it. */
+    async function endWithout(eventId: string, paymentId: string) {
+      await runJob('event_complete', eventId);
+      await h.prisma.scheduledJob.updateMany({
+        where: { scheduleName: `pay_place_retry-${paymentId}` },
+        data: { status: 'cancelled' },
+      });
+      await runJob('pay_after_event', eventId);
+      await lookup(() => runJob('pay_place_retry', paymentId));
+    }
+
+    /** Where the host's list has this person, and what their own card says. */
+    async function listed(hostP: Person, eventId: string, p: Person) {
+      const { body: list } = await h
+        .api()
+        .get(`/v1/events/${eventId}/manage`)
+        .set(hostP.auth)
+        .expect(200);
+      const { body: page } = await h
+        .api()
+        .get(`/v1/events/by-slug/${list.event.slug}`)
+        .set(p.auth)
+        .expect(200);
+      const { id } = await part(eventId, p.id);
+      const find = (g: 'attendees' | 'pending' | 'unpaid' | 'refunded') =>
+        list[g].find((a: { participationId: string }) => a.participationId === id);
+      return {
+        attendees: find('attendees'),
+        pending: find('pending'),
+        unpaid: find('unpaid'),
+        refunded: find('refunded'),
+        viewer: page.viewer,
+      };
     }
 
     const NOTICE = { after: 'not_charged_after', before: 'hold_fix_expired' } as const;
@@ -238,21 +267,7 @@ describe('Payment messages (e2e)', () => {
         expect(inbox.payload).toMatchObject({ paymentChecking: true });
         // Nor "Not charged" on the host's list or the person's own card (only after
         // the event: before it the spot is gone, so neither shows a payment).
-        const shown = async () => {
-          const { body: list } = await h
-            .api()
-            .get(`/v1/events/${event.id}/manage`)
-            .set(hostP.auth)
-            .expect(200);
-          const { body: page } = await h
-            .api()
-            .get(`/v1/events/by-slug/${list.event.slug}`)
-            .set(p.auth)
-            .expect(200);
-          const find = (g: 'pending' | 'unpaid') =>
-            list[g].find((a: { participationId: string }) => a.participationId === row.id);
-          return { pending: find('pending'), unpaid: find('unpaid'), viewer: page.viewer };
-        };
+        const shown = () => listed(hostP, event.id, p);
         if (when === 'after') {
           const during = await shown();
           expect(during.pending).toMatchObject({ paymentChecking: true });
@@ -302,6 +317,78 @@ describe('Payment messages (e2e)', () => {
         });
       }
     }
+
+    it.each(['webhook', 'recheck'] as const)(
+      'a charge found after the event (%s) reads as a refund, on its way and after it fails',
+      async (order) => {
+        const { hostP, event, p, pay, row } = await givenUp(`Fin ${order}`, 'after', true);
+        expect(row.paymentState).toBe('capture_failed');
+        // The provider takes the refund and has not finished it.
+        const fake = provider();
+        fake.refundPayment = (async (_intent: string, amountCents: number) => ({
+          id: `re_slow_${pay.id}`,
+          status: 'pending',
+          amountCents,
+        })) as never;
+        try {
+          if (order === 'webhook') await h.deliverWebhooks();
+          else await runJob('pay_place_recheck', pay.id);
+        } finally {
+          delete (fake as Partial<typeof h.fake>).refundPayment;
+        }
+
+        const reads = async (status: 'pending' | 'failed') => {
+          expect((await latest(event.id, p)).refunds).toMatchObject([
+            { status, amountCents: 1650, reason: 'no_spot' },
+          ]);
+          const now = await listed(hostP, event.id, p);
+          expect(now.refunded).toMatchObject({ paymentState: 'refund_pending' });
+          expect(now.refunded.paymentChecking).toBeUndefined();
+          expect([now.attendees, now.pending, now.unpaid]).toEqual([
+            undefined,
+            undefined,
+            undefined,
+          ]);
+          expect(now.viewer).toMatchObject({ paymentState: 'refund_pending' });
+          expect(now.viewer.paymentChecking).toBeUndefined();
+        };
+        await reads('pending');
+
+        const refund = (await latest(event.id, p)).refunds[0]!;
+        await (
+          await h.worker.resolve(Refunds)
+        ).apply(refund.id, {
+          id: refund.providerRefundId!,
+          status: 'failed',
+          amountCents: refund.amountCents,
+        });
+        await reads('failed');
+      },
+    );
+
+    it('a charge found on an earlier payment leaves the state of the newer one alone', async () => {
+      const { hostP, event, p } = await givenUp('Gia', 'before', true);
+      provider().failNext('createPayment', noAnswer());
+      await join(p, event.id).expect(200);
+      const newer = await latest(event.id, p);
+      await endWithout(event.id, newer.id);
+      const before = await part(event.id, p.id);
+      expect(before).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
+      expect(before.payments).toHaveLength(2);
+
+      // The first charge's webhook: refunded in full, and nothing else changes.
+      await h.deliverWebhooks();
+      const after = await part(event.id, p.id);
+      expect(after.payments[0]!.refunds).toMatchObject([
+        { status: 'succeeded', reason: 'no_spot' },
+      ]);
+      expect(after.payments[1]!.refunds).toHaveLength(0);
+      expect(after).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
+      // The newer one is still being checked, so nobody says "not charged" either.
+      const now = await listed(hostP, event.id, p);
+      expect(now.pending).toMatchObject({ paymentState: 'capture_failed', paymentChecking: true });
+      expect(now.refunded).toBeUndefined();
+    });
 
     /**
      * Someone in on an open event, "fix your card", whose new card's payment was

@@ -280,7 +280,15 @@ export class Refunds {
       reason,
       'pending',
     );
-    if (payment.current && payment.participation.paymentState === 'released') {
+    // Money was taken after all, so "not charged" is no longer true: `released`
+    // (the spot went), or `capture_failed` (closed as unpaid after the event, or
+    // the capture failed and the spot went). Only for their current payment: on
+    // an earlier one, the state belongs to the payment they made since. It stays
+    // `refund_pending` if the refund fails, as they are still owed it.
+    if (
+      payment.current &&
+      ['released', 'capture_failed'].includes(payment.participation.paymentState ?? '')
+    ) {
       await tx.participation.update({
         where: { id: payment.participation.id },
         data: { paymentState: 'refund_pending' },
