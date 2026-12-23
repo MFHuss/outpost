@@ -27,10 +27,19 @@ import {
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import {
+  arrivalCheck,
+  centsFrom,
+  changedErrors,
+  dayIs,
   EVENT_ARRIVAL_NOTE_MAX,
   EVENT_HOST_NOTE_MAX,
   EVENT_TAGS_MAX,
   formatWeekDate,
+  goNoGoWhen,
+  shownToAll,
+  tooLong,
+  usedLength,
+  type HostWeek,
 } from '@outpost/validation';
 import { Paper } from '@/components/board';
 import { Button } from '@/components/button';
@@ -42,17 +51,6 @@ import { wholeNumber } from '@/components/fields';
 import { WeekStrip } from '@/components/week-strip';
 import { money } from '@/lib/money';
 import type { EventFormState } from './actions';
-import {
-  arrivalCheck,
-  changedErrors,
-  dayIs,
-  goNoGoWhen,
-  shownToAll,
-  tooLong,
-  usedLength,
-  type HostWeek,
-} from './plan-form';
-import { centsFrom } from './price';
 
 type TagDto = Schemas['TagDto'];
 
