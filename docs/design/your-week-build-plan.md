@@ -589,7 +589,7 @@ The app keeps its five bottom tabs (Home, Explore, Create, Plans, You) and its h
 | # | Scope | Files |
 |---|---|---|
 | **M1** | Wait for #140. `fonts.ts` and `theme.ts` without Shantell Sans (`fonts.heading` points at the bold body face until X1); new roles in `colors` (`surfaceRaised`, `signal`, `signalLine`, `signalSurface`, `onSignalSurface`, `onNote`, `onNoteMuted`); `Card`, `Button`, `Chip`, `SpotsBar`, `EventCard` as on the web; no pinning; tab bar tint `signal`; a `Note` and a `WeekStrip` component. `docs/architecture/mobile.md` fonts row. | `src/lib/{theme,fonts}.ts`, new `src/lib/{plan-card,week-strip}.ts`, `src/components/{text,card,button,chip,spots-bar,event-card,wordmark}.tsx`, new `src/components/{note,week-strip}.tsx`, `src/app/(tabs)/_layout.tsx` |
-| **M2** | Home as the agenda list (no board), under the `WeekStrip` from M1. `buildWeek` comes from `@outpost/validation`, where W3 put it. Day one shows the picks and the communities as on the web. Buttons follow the W6 rule. | `src/app/(tabs)/index.tsx`, new `src/components/agenda.tsx` |
+| **M2** | Home as the agenda list (no board), under the `WeekStrip` from M1. `buildWeek` comes from `@outpost/validation`, where W3 put it. Day one shows the picks and the communities as on the web. Buttons follow the W6 rule. | `src/app/(tabs)/index.tsx`, new `src/components/{agenda,home-sections}.tsx`, new `src/lib/{home-week,home-join,use-now}.ts` |
 | **M3** | The event page in the W5 order with the join section in the flow and a bottom bar; the after-joining screen as a route. | `src/app/e/[slug]/index.tsx`, new `src/app/e/[slug]/in.tsx`, `src/components/{join-panel,paid-panel,go-quietly,invite-panel}.tsx` |
 | **M4** | The create form in the W7 order with the three fields; Explore and Plans checked. | `src/app/(tabs)/{create,explore,plans}.tsx`, `src/lib/create-event.ts` |
 
@@ -606,6 +606,14 @@ States, copy keys and tests are those of the matching web pull request. Each scr
 - Buttons and chips have a corner radius of 30, not a full pill: the corners cut into a label of three lines.
 - A screen's footer bar stays on the canvas colour, because the safe area under it does.
 - `pinning.tsx`, `Fastener`, `TearOffProvider`, `useTearOff` and the uses of `radius.hand`, `pin`, `tape` and `highlight` are gone from the app already.
+
+**Settled while building M2 (2026-12-23).**
+
+- The rules and words of Home are in `lib/home-week.ts`, without React Native, so they are unit-tested.
+- A day of the strip scrolls to that day and takes the screen reader to its heading. With reduced motion on, the page jumps instead.
+- "I'm in too" follows `joinFromHome` on the web. Where it leads is one function, `pathAfterJoin` in `lib/home-join.ts`: the event page, until M3 has the screen after joining. A refused join opens the event page with `join=no`, for M3 to put into words as the web does. With no connection the person stays on Home and the reason is above the button. Someone who went to another screen meanwhile is not pulled back.
+- Home reads the time again at Calgary's midnight, when the app comes back to the front and when the person returns to the tab. A new date also loads Home again.
+- The pull spinner shows for a pull only. When Home can't load again, what was there stays, with the error above it.
 
 **Settled while building M4 (2026-12-23).**
 

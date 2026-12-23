@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { FilterChip } from '@/components/chip';
+import { ErrorNotice } from '@/components/notice';
 import { PlanDays } from '@/components/plan-list';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { usePlans, type PlansTab } from '@/lib/queries';
@@ -34,15 +35,19 @@ export default function Plans() {
     <PlanDays
       events={plans.data ?? []}
       header={
-        <View style={styles.tabs}>
-          {TABS.map((x) => (
-            <FilterChip
-              key={x}
-              label={t(`plans.${x}`)}
-              selected={x === tab}
-              onPress={() => setTab(x)}
-            />
-          ))}
+        <View style={styles.header}>
+          <View style={styles.tabs}>
+            {TABS.map((x) => (
+              <FilterChip
+                key={x}
+                label={t(`plans.${x}`)}
+                selected={x === tab}
+                onPress={() => setTab(x)}
+              />
+            ))}
+          </View>
+          {/* What was there stays when it can't be loaded again. */}
+          <ErrorNotice error={plans.isRefetchError ? plans.error : null} />
         </View>
       }
       empty={
@@ -60,12 +65,12 @@ export default function Plans() {
           </EmptyCard>
         )
       }
-      refreshing={plans.isRefetching}
-      onRefresh={() => void plans.refetch()}
+      onRefresh={() => plans.refetch()}
     />
   );
 }
 
 const styles = StyleSheet.create({
+  header: { gap: space[4] },
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
 });

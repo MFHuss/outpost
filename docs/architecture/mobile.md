@@ -123,7 +123,7 @@ Name per-environment files after the environment (`.env.development`, `.env.stag
 | `/not-yet` | Under 18 with the optional waitlist email (1.4); public, because the API has already removed the account |
 | `/onboarding/profile`, `/area`, `/interests` | Name and username (1.5), neighbourhood (1.6), interests (1.7) |
 | `/onboarding/notifications` | Notification permission (1.9); skipped if already answered |
-| `/` (tab) | Home feed (2.1): your plans, friends open to plans, friends' and communities' events, announcements; it ends with "You're all caught up" |
+| `/` (tab) | Home, "Your week" (2.1, [ADR 0062](../adr/0062-your-week-and-plain-look.md)): the week strip, seven days with your plans, go/no-go moments and your people's plans, then "Later", friends open to plans and announcements. A new person gets first plans from Explore and communities to follow |
 | `/explore` (tab) | Explore (3.1 to 3.4): search, date chips with Near me beside them, interest clusters, the "For you" and "Popular" shelves to swipe (first page without filters only), then compact rows by day, "Show more" pages, Find your people. Near me sorts by distance, so its rows are not grouped by day |
 | `/create` (tab) | "Make a plan" (5.1 to 5.6), see below |
 | `/plans` (tab) | Plans: Going, Hosting, Past (8.1), as rows by day |

@@ -90,17 +90,17 @@ export default function Explore() {
   const forYou = useForYou(!filtered);
   const shelves = filtered ? null : shelvesFrom(forYou.data ?? [], popular.data ?? []);
   const tags = useTags();
-  function refresh() {
+  async function refresh() {
     const next = new Date();
     // A new range is a new query, which loads by itself; the same range needs a refetch.
-    if (sameExploreQuery(filters, now, next)) void page.refetch();
-    else setNow(next);
+    const again = sameExploreQuery(filters, now, next) ? page.refetch() : setNow(next);
     // The interest chips failed along with the events when there was no connection.
     if (tags.isError) void tags.refetch();
     if (!filtered) {
       void popular.refetch();
       void forYou.refetch();
     }
+    await again;
   }
   const clusters = (tags.data ?? []).filter(
     (tag) => tag.category === 'activity' && !tag.parentSlug,
@@ -308,12 +308,11 @@ export default function Explore() {
         page.isPending ? (
           <CardSkeletons rows />
         ) : showsLoadError(page) ? (
-          <ErrorState onRetry={refresh} />
+          <ErrorState onRetry={() => void refresh()} />
         ) : (
           <EmptyCard message={filtered ? t('explore.empty') : t('explore.emptyCity')} />
         )
       }
-      refreshing={page.isRefetching && !page.isFetchingNextPage}
       onRefresh={refresh}
     />
   );

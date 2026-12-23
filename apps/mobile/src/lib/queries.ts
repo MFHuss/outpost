@@ -292,8 +292,9 @@ export function usePrivacy() {
 }
 
 /** Browse and search communities (Explore's "Communities"). */
-export function useCommunities(q: string, tag: string) {
+export function useCommunities(q: string, tag: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: socialKeys.communities(q, tag),
     queryFn: () =>
       unwrap(

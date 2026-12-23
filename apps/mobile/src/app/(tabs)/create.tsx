@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, Keyboard, Platform, StyleSheet, View } from 'react-native';
@@ -17,7 +17,6 @@ import {
   hostWeek,
   PRIVATE_ADDRESS_MAX,
   shownToAll,
-  todayIn,
   usedLength,
 } from '@outpost/validation';
 import { Button } from '@/components/button';
@@ -78,7 +77,6 @@ import {
 } from '@/lib/create-event';
 import { RequestTimeoutError } from '@/lib/fetch-timeout';
 import { firstFormError } from '@/lib/form';
-import { CITY_TIME_ZONE } from '@/lib/format';
 import { payKeys, usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
 import {
   keys,
@@ -90,6 +88,7 @@ import {
 } from '@/lib/queries';
 import { sessionMark, sessionStillCurrent } from '@/lib/session';
 import { space } from '@/lib/theme';
+import { useNow } from '@/lib/use-now';
 
 const calls: SaveCalls = {
   create: (input) => unwrap(api.POST('/v1/events', { body: input })),
@@ -149,23 +148,6 @@ export default function Create() {
   );
 }
 
-/** The time now, read again on coming back to the tab or the app once Calgary's date has changed. */
-function useCalgaryDay(): Date {
-  const [now, setNow] = useState(() => new Date());
-  const read = useCallback(() => {
-    const day = (d: Date) => todayIn(CITY_TIME_ZONE, d);
-    setNow((prev) => (day(prev) === day(new Date()) ? prev : new Date()));
-  }, []);
-  useFocusEffect(read);
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') read();
-    });
-    return () => sub.remove();
-  }, [read]);
-  return now;
-}
-
 function PlanForm({
   owner,
   initial,
@@ -180,10 +162,11 @@ function PlanForm({
 }) {
   const router = useRouter();
   const qc = useQueryClient();
-  const now = useCalgaryDay();
+
   const keyboardUp = useKeyboardUp();
   const me = useMe();
   const home = useHome();
+  const now = useNow(() => void home.refetch());
   const tags = useTags();
   const hosted = useHostedCommunities();
   const cfg = usePaymentsConfig();

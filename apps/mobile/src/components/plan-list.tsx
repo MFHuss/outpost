@@ -1,5 +1,5 @@
 // Plans as compact rows by day, and shelves to swipe, as on the web (components/plan-list.tsx there).
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import {
   FlatList,
   RefreshControl,
@@ -28,7 +28,6 @@ export function PlanDays({
   header,
   footer,
   empty,
-  refreshing,
   onRefresh,
 }: {
   /** Soonest first. */
@@ -40,9 +39,10 @@ export function PlanDays({
   header?: ReactElement;
   footer?: ReactElement;
   empty: ReactElement;
-  refreshing: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<unknown>;
 }) {
+  // The spinner is for a pull only, not for every load behind the list.
+  const [pulled, setPulled] = useState(false);
   const days = byDay ? groupByDay(events) : [{ day: '', events }];
   return (
     <SectionList
@@ -73,8 +73,11 @@ export function PlanDays({
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
+          refreshing={pulled}
+          onRefresh={() => {
+            setPulled(true);
+            void onRefresh().finally(() => setPulled(false));
+          }}
           tintColor={colors.accent}
           colors={[colors.accent]}
         />
