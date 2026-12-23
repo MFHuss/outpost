@@ -1,66 +1,92 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  centsFrom,
-  paymentsKnown,
-  payoutsUrl,
+  dateForPicker,
+  dateFromPicker,
   emptyDraft,
   feeCents,
+  foldsWith,
+  foldValues,
   goNoGoHours,
+  paymentsKnown,
   paymentsSetupFrom,
+  payoutsUrl,
   pricePreview,
-  startsAtIso,
+  refusedField,
+  savePlan,
+  timeForPicker,
+  timeFromPicker,
   toEventInput,
-  withPrice,
+  withChange,
+  type CreateDraft,
+  type SaveCalls,
 } from './create-event';
 
-const VENUE = '3f1c2b9e-8d4a-4c6b-9e2f-1a2b3c4d5e6f';
+const VENUE = {
+  id: '3f1c2b9e-8d4a-4c6b-9e2f-1a2b3c4d5e6f',
+  name: 'Riley Park',
+  address: '800 12 St NW, Calgary',
+  lat: 51.06,
+  lng: -114.09,
+};
+/** What a host gives in the three fields that are never folded away. */
+const three: CreateDraft = {
+  ...emptyDraft(),
+  title: 'Thursday pickup soccer',
+  venue: VENUE,
+  date: '2026-10-08',
+};
 
 describe('create event', () => {
-  it('reads the picked day and time as Calgary time', () => {
-    // 6:30 pm on 8 October is MDT (UTC-6).
-    expect(startsAtIso({ year: 2026, month: 10, day: 8 }, { hour: 18, minute: 30 })).toBe(
-      '2026-10-09T00:30:00.000Z',
-    );
-    // And so is December: Alberta stays on UTC-6 all year (ADR 0035).
-    expect(startsAtIso({ year: 2026, month: 12, day: 8 }, { hour: 18, minute: 30 })).toBe(
-      '2026-12-09T00:30:00.000Z',
-    );
-    expect(startsAtIso(null, { hour: 1, minute: 0 })).toBeUndefined();
-  });
-
-  it('builds a valid one-off event', () => {
-    const result = toEventInput({
-      ...emptyDraft(),
+  it('makes a whole free event out of three fields', () => {
+    const result = toEventInput(three);
+    expect(result.ok && result.value).toMatchObject({
       title: 'Thursday pickup soccer',
-      venueId: VENUE,
-      day: { year: 2026, month: 10, day: 8 },
-      time: { hour: 18, minute: 30 },
+      venueId: VENUE.id,
+      // 6:30 p.m. in Calgary, whatever zone the phone is in.
+      startsAt: '2026-10-09T00:30:00.000Z',
+      durationMinutes: 120,
+      repeat: 'none',
+      minSpots: 4,
+      maxSpots: 12,
+      visibility: 'open',
+      locationReveal: 'public',
+      guestsCanInvite: true,
+      hostNote: null,
+      communityId: null,
     });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.value).toMatchObject({
-        repeat: 'none',
-        locationReveal: 'public',
-        minSpots: 2,
-        maxSpots: 10,
-        durationMinutes: 120,
-      });
-    }
   });
 
-  it('sends the community when the host started from one, and none otherwise', () => {
-    const base = {
-      ...emptyDraft(),
-      title: 'Saturday Nose Hill run',
-      venueId: VENUE,
-      day: { year: 2026, month: 10, day: 10 },
-      time: { hour: 9, minute: 0 },
-    };
-    const community = '7d1f5c1e-2b6a-4c3e-9a51-0f3b2d4e6a77';
-    const inCommunity = toEventInput({ ...base, communityId: community });
-    expect(inCommunity.ok && inCommunity.value.communityId).toBe(community);
-    const own = toEventInput(base);
-    expect(own.ok && 'communityId' in own.value).toBe(false);
+  it('sends the address and the area of a private place, never a venue picked before', () => {
+    const home = { ...three, privateMode: true, privateAddress: '12 Example Lane NE' };
+    const sent = toEventInput({ ...home, area: { ...VENUE, name: 'Bridgeland' } });
+    expect(sent.ok && sent.value.privatePlace).toEqual({
+      address: '12 Example Lane NE',
+      areaName: 'Bridgeland',
+      lat: 51.06,
+      lng: -114.09,
+    });
+    expect(sent.ok && sent.value.venueId).toBeUndefined();
+    const missing = toEventInput({ ...home, privateAddress: '' });
+    expect(!missing.ok && missing.errors).toEqual({
+      privateAddress: 'errors.event.privateAddress',
+      privateArea: 'errors.event.privateArea',
+    });
+  });
+
+  it('shows the errors of the three texts and never the validator’s own words', () => {
+    const result = toEventInput({
+      ...three,
+      hostNote: 'See https://example.com',
+      dayPlan: 'a'.repeat(61),
+      minSpots: '900',
+      maxSpots: '950',
+    });
+    expect(!result.ok && result.errors).toEqual({
+      hostNote: 'errors.event.noLinks',
+      dayPlan: 'errors.event.dayPlanLong',
+      minSpots: 'errors.event.spotsMax',
+      maxSpots: 'errors.event.spotsMax',
+    });
   });
 
   it('returns i18n keys for what is missing', () => {
@@ -75,53 +101,8 @@ describe('create event', () => {
 });
 
 describe('paid create', () => {
-  const ready = {
-    ...emptyDraft(),
-    title: 'Thursday pottery night',
-    venueId: VENUE,
-    day: { year: 2026, month: 10, day: 8 },
-    time: { hour: 18, minute: 30 },
-  };
+  const ready = { ...three, title: 'Thursday pottery night' };
   const on = { serviceFeeBps: 500, payoutsReady: true };
-
-  it('reads typed prices like the web form', () => {
-    expect(centsFrom('')).toBe(0);
-    expect(centsFrom('15')).toBe(1500);
-    expect(centsFrom('$15.5')).toBe(1550);
-    expect(centsFrom('1,000')).toBe(100_000);
-    expect(centsFrom('abc')).toBeNaN();
-    expect(centsFrom('1.234')).toBeNaN();
-  });
-
-  it('reads a comma as a decimal or thousands separator, never a guess', () => {
-    expect(centsFrom('5,50')).toBe(550);
-    expect(centsFrom('1,5')).toBe(150);
-    expect(centsFrom('19,99')).toBe(1999);
-    expect(centsFrom(' 5,50 ')).toBe(550);
-    expect(centsFrom('1,000')).toBe(100_000);
-    expect(centsFrom('1,000.50')).toBe(100_050);
-    for (const bad of [
-      '1.234,56',
-      '1,00,0',
-      '5,5,5',
-      '5,',
-      ',50',
-      '1,5.5',
-
-      '1e3',
-      '+5',
-      '-5',
-      '5.123',
-    ]) {
-      expect(centsFrom(bad), bad).toBeNaN();
-    }
-  });
-
-  it('round-trips every price from $1.00 to $1000.00', () => {
-    for (let cents = 100; cents <= 100_000; cents++) {
-      expect(centsFrom((cents / 100).toFixed(2))).toBe(cents);
-    }
-  });
 
   it('lets a free event go out when the payments config read fails, with no payment fields', () => {
     const base = { configPending: false, configError: true, enabled: false, accountPending: false };
@@ -156,14 +137,9 @@ describe('paid create', () => {
     expect(pricePreview('nope', 500)).toEqual({ paid: false, priceCents: 0, allInCents: 0 });
   });
 
-  it('sends no payment fields when payments are off', () => {
+  it('never turns a typed price into a free event when payments could not be read', () => {
     const r = toEventInput({ ...ready, price: '20' });
-    expect(r.ok).toBe(true);
-    if (r.ok) {
-      expect(r.value.priceCents).toBeUndefined();
-      expect(r.value.refundPolicy).toBeUndefined();
-      expect(r.value.goNoGoHoursBefore).toBeUndefined();
-    }
+    expect(!r.ok && r.errors).toEqual({ priceCents: 'createPlan.priceHeld' });
   });
 
   it('sends a price of 0 and the defaults for a free event when payments are on', () => {
@@ -180,7 +156,7 @@ describe('paid create', () => {
 
   it('sends the host price, policy and decision time for a paid event', () => {
     const r = toEventInput(
-      { ...ready, price: '$15.50', refundPolicy: 'half', goNoGoHours: '72' },
+      { ...ready, price: '$15.50', refundPolicy: 'half', goNoGoHoursBefore: '72' },
       on,
     );
     expect(r.ok).toBe(true);
@@ -221,9 +197,9 @@ describe('paid create', () => {
     expect(goNoGoHours('999')).toBe(336);
     for (const hours of ['1', '999']) {
       // A price typed and then cleared leaves the field hidden: it must not block saving.
-      expect(toEventInput({ ...ready, price: '', goNoGoHours: hours }, on).ok).toBe(true);
+      expect(toEventInput({ ...ready, price: '', goNoGoHoursBefore: hours }, on).ok).toBe(true);
     }
-    const r = toEventInput({ ...ready, price: '20', goNoGoHours: '1' }, on);
+    const r = toEventInput({ ...ready, price: '20', goNoGoHoursBefore: '1' }, on);
     expect(r.ok && r.value.goNoGoHoursBefore).toBe(2);
   });
 
@@ -231,8 +207,9 @@ describe('paid create', () => {
     const r = toEventInput({ ...ready, price: '20', visibility: 'approval' }, on);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.errors.visibility).toBe('errors.event.paidNoApproval');
-    expect(withPrice({ ...ready, visibility: 'approval' }, '20').visibility).toBe('open');
-    expect(withPrice({ ...ready, visibility: 'approval' }, '').visibility).toBe('approval');
+    const asked: CreateDraft = { ...ready, visibility: 'approval' };
+    expect(withChange(asked, { price: '20' }).visibility).toBe('open');
+    expect(withChange(asked, { price: '' }).visibility).toBe('approval');
   });
 
   it('gates on the API: off, ready, and not ready', () => {
@@ -243,5 +220,158 @@ describe('paid create', () => {
     for (const account of [{ status: 'onboarding' }, { status: 'none' }, undefined]) {
       expect(paymentsSetupFrom(cfg, account)?.payoutsReady).toBe(false);
     }
+  });
+});
+
+describe('what follows from a change', () => {
+  it('drops the repeat for a price or a private address, but not on a draft the API holds', () => {
+    const weekly: CreateDraft = { ...three, repeat: 'weekly' };
+    expect(withChange(weekly, { price: '15' }).repeat).toBe('none');
+    expect(withChange(weekly, { privateMode: true }).repeat).toBe('none');
+    const saved = { ...weekly, saved: { id: '1', slug: 'soccer' } };
+    expect(withChange(saved, { price: '15' }).repeat).toBe('weekly');
+  });
+
+  it('lets guests invite only for open events, until the host chooses', () => {
+    const asked = withChange(three, { visibility: 'approval' });
+    expect(asked.guestsCanInvite).toBe(false);
+    expect(withChange(asked, { visibility: 'open' }).guestsCanInvite).toBe(true);
+    const chosen = withChange(three, { guestsCanInvite: true });
+    expect(withChange(chosen, { visibility: 'invite_link' }).guestsCanInvite).toBe(true);
+  });
+});
+
+describe('the pickers', () => {
+  it('carry a Calgary day and time through the phone’s zone unchanged', () => {
+    for (const date of ['2026-12-24', '2027-03-14', '2027-11-07']) {
+      expect(dateFromPicker(dateForPicker(date))).toBe(date);
+    }
+    // 2:30 a.m. doesn't exist on the night the clocks change in most zones.
+    for (const time of ['00:00', '02:30', '18:30']) {
+      expect(timeFromPicker(timeForPicker(time))).toBe(time);
+    }
+  });
+});
+
+describe('the folded parts', () => {
+  const nothing = { tags: [], community: null, payments: undefined };
+
+  it('say what a plan of three fields will be', () => {
+    expect(foldValues(three, nothing)).toEqual({
+      time: ['6:30 p.m., 2 hours'],
+      more: ['Nothing added yet'],
+      how: ['Nothing added yet'],
+      spots: ['At least 4, room for 12', 'Free'],
+      who: ['Anyone', 'Everyone sees the exact place'],
+    });
+  });
+
+  it('say what was chosen, and that a private address is for the people who are in', () => {
+    const values = foldValues(
+      {
+        ...three,
+        privateMode: true,
+        repeat: 'weekly',
+        hostNote: 'Bring a mug.',
+        tagIds: ['b'],
+        price: '10',
+      },
+      {
+        tags: [
+          { id: 'a', label: 'Hiking' },
+          { id: 'b', label: 'Come solo' },
+        ],
+        community: 'Bow River Run Club',
+        payments: { serviceFeeBps: 1000, payoutsReady: true },
+      },
+    );
+    expect(values.time).toEqual(['6:30 p.m., 2 hours. Every week.']);
+    expect(values.more).toEqual(['Bring a mug.', 'Come solo']);
+    expect(values.spots[1]).toBe('People pay $11.00. You receive $10.00 each.');
+    expect(values.who.slice(1)).toEqual([
+      "People see the exact place once they're in",
+      'Bow River Run Club',
+    ]);
+  });
+
+  it('open for the errors in them, and the time for a start that is refused', () => {
+    expect(foldsWith({ title: 'x', dayPlan: 'x', minSpots: 'x', maxSpots: 'x' }, three)).toEqual([
+      'how',
+      'spots',
+    ]);
+    expect(foldsWith({ startsAt: 'x' }, three)).toEqual(['time']);
+    expect(foldsWith({ startsAt: 'x' }, emptyDraft())).toEqual([]);
+  });
+});
+
+describe('saving', () => {
+  const input = (() => {
+    const r = toEventInput(three);
+    if (!r.ok) throw new Error('not valid');
+    return r.value;
+  })();
+  const HELD = { id: 'e1', slug: 'soccer' };
+  const refusal = (code: string) => Object.assign(new Error(code), { code });
+  const calls = (over: Partial<SaveCalls> = {}) => ({
+    create: vi.fn(async () => HELD),
+    update: vi.fn(async () => {}),
+    publish: vi.fn(async () => {}),
+    codeOf: (e: unknown) => (e as { code?: string }).code,
+    unanswered: (e: unknown) => (e as Error).message === 'timeout',
+    ...over,
+  });
+
+  it('creates and publishes, or only saves', async () => {
+    const c = calls();
+    expect(await savePlan('publish', input, null, c)).toEqual({
+      done: true,
+      slug: 'soccer',
+      outcome: { published: '1' },
+    });
+    expect(await savePlan('draft', input, null, c)).toMatchObject({ outcome: { saved: 'draft' } });
+    expect(c.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the form for a refusal a field can answer, and changes that draft the next time', async () => {
+    const refused = calls({
+      publish: vi.fn().mockRejectedValue(refusal('payout_account_required')),
+    });
+    const first = await savePlan('publish', input, null, refused);
+    expect(first).toMatchObject({ done: false, saved: HELD });
+    expect(refusedField('payout_account_required')?.field).toBe('priceCents');
+    const again = calls();
+    expect(await savePlan('publish', input, HELD, again)).toMatchObject({ done: true });
+    expect(again.create).not.toHaveBeenCalled();
+    expect(again.update).toHaveBeenCalledWith('e1', input);
+  });
+
+  it('starts over when the draft was deleted meanwhile, and only then', async () => {
+    const gone = calls({ update: vi.fn().mockRejectedValue(refusal('event_not_found')) });
+    expect(await savePlan('draft', input, HELD, gone)).toMatchObject({ done: true });
+    expect(gone.create).toHaveBeenCalledTimes(1);
+    const offline = calls({ update: vi.fn().mockRejectedValue(new Error('offline')) });
+    expect(await savePlan('draft', input, HELD, offline)).toMatchObject({
+      done: false,
+      saved: HELD,
+    });
+    expect(offline.create).not.toHaveBeenCalled();
+  });
+
+  it('stays when nothing was saved, and claims nothing when publishing got no answer', async () => {
+    const offline = calls({ create: vi.fn().mockRejectedValue(new Error('offline')) });
+    expect(await savePlan('publish', input, null, offline)).toMatchObject({
+      done: false,
+      saved: null,
+    });
+    const silent = calls({ publish: vi.fn().mockRejectedValue(new Error('timeout')) });
+    expect(await savePlan('publish', input, null, silent)).toEqual({
+      done: true,
+      slug: 'soccer',
+      outcome: {},
+    });
+    const other = calls({ publish: vi.fn().mockRejectedValue(refusal('already_published')) });
+    expect(await savePlan('publish', input, null, other)).toMatchObject({
+      outcome: { error: 'already_published' },
+    });
   });
 });

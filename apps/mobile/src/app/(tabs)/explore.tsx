@@ -13,12 +13,12 @@ import {
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { FilterChip } from '@/components/chip';
-import { EventList } from '@/components/event-card';
-import { Screen } from '@/components/screen';
+import { PlanDays, Shelf } from '@/components/plan-list';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import {
   isFiltered,
+  shelvesFrom,
   nowOnResume,
   NO_FILTERS,
   sameExploreQuery,
@@ -29,7 +29,7 @@ import {
 import { errorKey } from '@/lib/api';
 import { locate } from '@/lib/locate';
 import { useAnnounce } from '@/lib/announce';
-import { useExplore, useTags } from '@/lib/queries';
+import { useExplore, useForYou, usePopular, useTags } from '@/lib/queries';
 import {
   nextPageFailed,
   resultsAnnouncement,
@@ -83,7 +83,12 @@ export default function Explore() {
     return () => sub.remove();
   }, []);
 
+  const filtered = isFiltered(filters);
   const page = useExplore(filters, now);
+  // A shelf that can't be loaded is left out; the list below says when nothing can be.
+  const popular = usePopular(!filtered);
+  const forYou = useForYou(!filtered);
+  const shelves = filtered ? null : shelvesFrom(forYou.data ?? [], popular.data ?? []);
   const tags = useTags();
   function refresh() {
     const next = new Date();
@@ -92,6 +97,10 @@ export default function Explore() {
     else setNow(next);
     // The interest chips failed along with the events when there was no connection.
     if (tags.isError) void tags.refetch();
+    if (!filtered) {
+      void popular.refetch();
+      void forYou.refetch();
+    }
   }
   const clusters = (tags.data ?? []).filter(
     (tag) => tag.category === 'activity' && !tag.parentSlug,
@@ -103,7 +112,6 @@ export default function Explore() {
   const items = page.data?.pages.flatMap((p) => p.items) ?? [];
   const results = resultsLine(items.length, page.hasNextPage);
   useAnnounce(nextPageFailed(page) ? t('common.moreFailed') : null);
-  const filtered = isFiltered(filters);
   const said = resultsAnnouncement({
     loading: page.isPending,
     failed: showsLoadError(page),
@@ -148,8 +156,8 @@ export default function Explore() {
     }
   }
 
-  return (
-    <Screen edges={[]} refreshing={page.isRefetching} onRefresh={refresh}>
+  const header = (
+    <View style={styles.header}>
       <Text variant="title">{activeTag?.label ?? t('explore.title')}</Text>
 
       <View style={styles.search} accessibilityRole="search">
@@ -175,7 +183,8 @@ export default function Explore() {
       </View>
 
       <View style={styles.section}>
-        <ChipRow label={t('explore.when')}>
+        {/* They wrap, so none is off the screen. */}
+        <View style={styles.wrap} accessibilityLabel={t('explore.when')}>
           {WHEN_OPTIONS.map((w) => (
             <FilterChip
               key={w}
@@ -184,8 +193,6 @@ export default function Explore() {
               onPress={() => update({ when: w })}
             />
           ))}
-        </ChipRow>
-        <View style={styles.nearMe}>
           <FilterChip
             label={filters.near ? t('explore.nearMeOn', { km: 15 }) : t('explore.nearMe')}
             selected={!!filters.near}
@@ -208,7 +215,7 @@ export default function Explore() {
       </View>
 
       <View style={styles.section}>
-        <Text variant="subheading">{t('explore.clusters')}</Text>
+        <Text variant="heading">{t('explore.clusters')}</Text>
         <ChipRow label={t('explore.clusters')}>
           <FilterChip
             label={t('explore.all')}
@@ -226,53 +233,51 @@ export default function Explore() {
         </ChipRow>
       </View>
 
-      <View style={styles.section}>
-        {filtered && !page.isPending && (
-          <View style={styles.resultsHead}>
-            <Text variant="smallStrong" tone="muted">
-              {/* A failed search has no count: "0 events" would not be true. */}
-              {showsLoadError(page) ? '' : t(results.key, { count: results.count })}
-            </Text>
-            <Button
-              tone="quiet"
-              label={t('explore.clear')}
-              onPress={() => {
-                setDraft('');
-                if (params.tag) router.setParams({ tag: undefined });
-                setFilters(NO_FILTERS);
-              }}
-            />
-          </View>
-        )}
-        {page.isPending ? (
-          <CardSkeletons />
-        ) : showsLoadError(page) ? (
-          <ErrorState onRetry={refresh} />
-        ) : items.length === 0 ? (
-          <EmptyCard message={filtered ? t('explore.empty') : t('explore.emptyCity')} />
-        ) : (
-          <EventList events={items} />
-        )}
-        {page.hasNextPage && !showsLoadError(page) && (
-          <View style={styles.more}>
-            {nextPageFailed(page) && (
-              <Text variant="small" tone="muted">
-                {t('common.moreFailed')}
-              </Text>
-            )}
-            <Button
-              tone="secondary"
-              label={nextPageFailed(page) ? t('common.retry') : t('explore.more')}
-              loading={page.isFetchingNextPage}
-              onPress={() => void page.fetchNextPage()}
-            />
-          </View>
+      {shelves && <Shelf title={t('explore.forYou')} events={shelves.picked} />}
+      {shelves && <Shelf title={t('explore.popular')} events={shelves.popular} />}
+
+      <View style={styles.resultsHead}>
+        <Text variant="heading" style={styles.shrink}>
+          {/* A failed search has no count: "0 events" would not be true. */}
+          {filtered && !page.isPending && !showsLoadError(page)
+            ? t(results.key, { count: results.count })
+            : t('explore.allEvents')}
+        </Text>
+        {filtered && (
+          <Button
+            tone="quiet"
+            label={t('explore.clear')}
+            onPress={() => {
+              setDraft('');
+              if (params.tag) router.setParams({ tag: undefined });
+              setFilters(NO_FILTERS);
+            }}
+          />
         )}
       </View>
+    </View>
+  );
 
+  const footer = (
+    <View style={styles.footer}>
+      {page.hasNextPage && !showsLoadError(page) && (
+        <View style={styles.more}>
+          {nextPageFailed(page) && (
+            <Text variant="small" tone="muted">
+              {t('common.moreFailed')}
+            </Text>
+          )}
+          <Button
+            tone="secondary"
+            label={nextPageFailed(page) ? t('common.retry') : t('explore.more')}
+            loading={page.isFetchingNextPage}
+            onPress={() => void page.fetchNextPage()}
+          />
+        </View>
+      )}
       {focus.length > 0 && (
         <View style={styles.people}>
-          <Text variant="subheading">{t('explore.findYourPeople')}</Text>
+          <Text variant="heading">{t('explore.findYourPeople')}</Text>
           <Text variant="small" tone="muted">
             {t('explore.findYourPeopleBody')}
           </Text>
@@ -288,7 +293,29 @@ export default function Explore() {
           </View>
         </View>
       )}
-    </Screen>
+    </View>
+  );
+
+  return (
+    <PlanDays
+      events={showsLoadError(page) ? [] : items}
+      // Near me sorts by distance, so grouping by day would scatter the list.
+      byDay={!filters.near}
+      showTags
+      header={header}
+      footer={footer}
+      empty={
+        page.isPending ? (
+          <CardSkeletons rows />
+        ) : showsLoadError(page) ? (
+          <ErrorState onRetry={refresh} />
+        ) : (
+          <EmptyCard message={filtered ? t('explore.empty') : t('explore.emptyCity')} />
+        )
+      }
+      refreshing={page.isRefetching && !page.isFetchingNextPage}
+      onRefresh={refresh}
+    />
   );
 }
 
@@ -333,8 +360,16 @@ const styles = StyleSheet.create({
   section: { gap: space[3] },
   chipScroll: { marginHorizontal: -space[5] },
   chips: { gap: space[2], paddingHorizontal: space[5], paddingVertical: space[1] },
-  nearMe: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  resultsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  header: { gap: space[6] },
+  footer: { gap: space[8] },
+  shrink: { flexShrink: 1 },
+  resultsHead: {
+    minHeight: tapTarget,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: space[3],
+  },
   more: { alignItems: 'center', gap: space[2] },
   people: {
     gap: space[3],
@@ -342,5 +377,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.accentSurface,
   },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space[2] },
 });

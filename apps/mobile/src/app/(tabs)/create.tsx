@@ -1,686 +1,761 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { MapPin } from 'phosphor-react-native';
-import { useEffect, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import type { Schemas } from '@outpost/api-client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, AppState, Keyboard, Platform, StyleSheet, View } from 'react-native';
 import { t, tDynamic } from '@outpost/i18n';
-import { EVENT_DESCRIPTION_MAX, EVENT_TAGS_MAX, EVENT_TITLE_MAX } from '@outpost/validation';
-import { Button } from '@/components/button';
-import { FilterChip, ToggleTag } from '@/components/chip';
-import { DateTimeField } from '@/components/date-time-field';
-import { Notice } from '@/components/notice';
-import { Screen, useRevealWhen } from '@/components/screen';
-import { Text } from '@/components/text';
-import { TextField } from '@/components/text-field';
-import { CardSkeletons, ErrorState } from '@/components/states';
-import { api, ApiRequestError, errorKey, unwrap } from '@/lib/api';
-import { config } from '@/lib/config';
-import { useAnnounce } from '@/lib/announce';
-import { RequestTimeoutError } from '@/lib/fetch-timeout';
-import { venueSearchNote } from '@/lib/query-state';
 import {
+  centsFrom,
+  changedErrors,
+  dayIs,
+  EVENT_ARRIVAL_NOTE_MAX,
+  EVENT_DESCRIPTION_MAX,
+  EVENT_TAGS_MAX,
+  EVENT_TITLE_MAX,
+  eventUpdateSchema,
+  formatWeekDate,
+  hostWeek,
+  PRIVATE_ADDRESS_MAX,
+  shownToAll,
+  todayIn,
+  usedLength,
+} from '@outpost/validation';
+import { Button } from '@/components/button';
+import { Card } from '@/components/card';
+import { FilterChip } from '@/components/chip';
+import { ConfirmButton } from '@/components/confirm-button';
+import { DateTimeField, openAndroidPicker } from '@/components/date-time-field';
+import { Fold } from '@/components/fold';
+import {
+  At,
+  Choices,
+  ErrorLine,
+  HostNoteField,
+  longError,
+  PlanField,
+  PlanFormContext,
+  PriceFields,
+  TagFields,
+  useKeyboardUp,
+} from '@/components/plan-fields';
+import { Screen } from '@/components/screen';
+import { CardSkeletons, ErrorState } from '@/components/states';
+import { Text } from '@/components/text';
+import { ToggleRow } from '@/components/toggle-row';
+import { VenueSearch } from '@/components/venue-search';
+import { WeekStrip } from '@/components/week-strip';
+import { useAnnounceOnIos } from '@/lib/announce';
+import { api, errorCode, errorKey, unwrap } from '@/lib/api';
+import { config } from '@/lib/config';
+import { draftStore } from '@/lib/create-draft';
+import {
+  dateForPicker,
+  dateFromPicker,
   DURATIONS,
-  REFUND_POLICIES,
+  durationText,
   emptyDraft,
-  goNoGoHours,
+  foldsWith,
+  foldValues,
+  inWords,
+  isUntouched,
   paymentsKnown,
   paymentsSetupFrom,
-  payoutsUrl,
-  pricePreview,
+  refusedField,
+  REPEATS,
+  repeatText,
+  savePlan,
+  SCREEN_ORDER,
+  timeForPicker,
+  timeFromPicker,
+  timeText,
   toEventInput,
-  withPrice,
+  VISIBILITIES,
+  visibilityText,
+  withChange,
   type CreateDraft,
-  type PaymentsSetup,
+  type Fold as FoldName,
+  type SaveCalls,
 } from '@/lib/create-event';
+import { RequestTimeoutError } from '@/lib/fetch-timeout';
 import { firstFormError } from '@/lib/form';
-import { money } from '@/lib/money';
+import { CITY_TIME_ZONE } from '@/lib/format';
 import { payKeys, usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
-import { refreshEventChanged, useCommunity, useTags } from '@/lib/queries';
-import { colors, controlBorder, radius, shadows, space } from '@/lib/theme';
+import {
+  keys,
+  refreshEventChanged,
+  useHome,
+  useHostedCommunities,
+  useMe,
+  useTags,
+} from '@/lib/queries';
+import { sessionMark, sessionStillCurrent } from '@/lib/session';
+import { space } from '@/lib/theme';
 
-type Venue = Schemas['VenueDto'];
-
-/** The fields of this screen, top to bottom, for choosing which error to show first. */
-const SCREEN_ORDER = [
-  'title',
-  'description',
-  'communityId',
-  'tagIds',
-  'startsAt',
-  'venueId',
-  'minSpots',
-  'maxSpots',
-  'visibility',
-  'priceCents',
-  'goNoGoHoursBefore',
-];
-
-const dayLabel = (d: Date) =>
-  new Intl.DateTimeFormat('en-CA', { weekday: 'short', month: 'short', day: 'numeric' }).format(d);
-const timeLabel = (d: Date) =>
-  new Intl.DateTimeFormat('en-CA', { hour: 'numeric', minute: '2-digit' }).format(d);
+const calls: SaveCalls = {
+  create: (input) => unwrap(api.POST('/v1/events', { body: input })),
+  update: (id, input) =>
+    unwrap(
+      api.PATCH('/v1/events/{id}', {
+        params: { path: { id } },
+        // The same fields without `repeat`, which only a new event has.
+        body: eventUpdateSchema.parse(input),
+      }),
+    ),
+  publish: (id) => unwrap(api.POST('/v1/events/{id}/publish', { params: { path: { id } } })),
+  codeOf: errorCode,
+  unanswered: (e) => e instanceof RequestTimeoutError,
+};
 
 /**
- * Screens 5.1 to 5.6, simplified for the phone: one-off events that anyone or
- * approved people can join. Repeats, invite links, hidden places and editing
- * stay on the web for now (docs/architecture/mobile.md).
+ * Screens 5.1 to 5.6, "Make a plan": the day, the title and the place, and everything else
+ * folded away with its value shown. Cover photos and editing later stay on the web
+ * (docs/architecture/mobile.md). What is typed is kept on the phone (lib/create-draft.ts).
  */
 export default function Create() {
+  const owner = useMe().data?.id;
+  // The draft to start from, once the phone has said whether it kept one.
+  const [start, setStart] = useState<{ draft: CreateDraft; kept: boolean; n: number } | null>(null);
+  useEffect(() => {
+    if (!owner) return;
+    let stale = false;
+    void draftStore.load(owner, new Date()).then((kept) => {
+      if (!stale)
+        setStart({ draft: kept ?? emptyDraft(), kept: !!kept && !isUntouched(kept), n: 0 });
+    });
+    return () => {
+      stale = true;
+    };
+  }, [owner]);
+
+  if (!owner || !start) {
+    return (
+      <Screen edges={[]}>
+        <CardSkeletons count={2} />
+      </Screen>
+    );
+  }
+  return (
+    <PlanForm
+      // A new form each time, so parts with state of their own (the place search) start empty too.
+      key={start.n}
+      owner={owner}
+      initial={start.draft}
+      kept={start.kept}
+      onFinished={() => {
+        void draftStore.drop();
+        setStart({ draft: emptyDraft(), kept: false, n: start.n + 1 });
+      }}
+    />
+  );
+}
+
+/** The time now, read again on coming back to the tab or the app once Calgary's date has changed. */
+function useCalgaryDay(): Date {
+  const [now, setNow] = useState(() => new Date());
+  const read = useCallback(() => {
+    const day = (d: Date) => todayIn(CITY_TIME_ZONE, d);
+    setNow((prev) => (day(prev) === day(new Date()) ? prev : new Date()));
+  }, []);
+  useFocusEffect(read);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') read();
+    });
+    return () => sub.remove();
+  }, [read]);
+  return now;
+}
+
+function PlanForm({
+  owner,
+  initial,
+  kept,
+  onFinished,
+}: {
+  owner: string;
+  initial: CreateDraft;
+  /** `initial` was on the phone from before. */
+  kept: boolean;
+  onFinished: () => void;
+}) {
   const router = useRouter();
   const qc = useQueryClient();
+  const now = useCalgaryDay();
+  const keyboardUp = useKeyboardUp();
+  const me = useMe();
+  const home = useHome();
   const tags = useTags();
-  const [draft, setDraft] = useState<CreateDraft>(emptyDraft);
-  const [dayValue, setDayValue] = useState<Date | null>(null);
-  const [timeValue, setTimeValue] = useState<Date | null>(null);
-  const [venue, setVenue] = useState<Venue | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<'draft' | 'publish' | null>(null);
-  // The first failed check, shown by the pinned buttons because its field may be scrolled out
-  // of sight. Cleared on the next edit.
-  const [problemState, setProblem] = useState<{
-    message: string;
-    at: [CreateDraft, Date | null, Date | null, Venue | null];
-  } | null>(null);
-  const problem =
-    problemState &&
-    problemState.at[0] === draft &&
-    problemState.at[1] === dayValue &&
-    problemState.at[2] === timeValue &&
-    problemState.at[3] === venue
-      ? problemState.message
-      : null;
-  const set = (change: Partial<CreateDraft>) => setDraft((d) => ({ ...d, ...change }));
-  // Bumped when the form resets, so parts that keep their own state (the place search
-  // text) start empty too.
-  const [formKey, setFormKey] = useState(0);
-  // "Create event" on a community the person hosts opens this tab with that community.
-  // The link carries only the community's slug; its id and name come from the API, so
-  // no link can put a name of its own on the chip.
-  const params = useLocalSearchParams<{ community?: string }>();
-  const [communitySlug, setCommunitySlug] = useState<string | null>(null);
-  const [seenCommunity, setSeenCommunity] = useState<string | undefined>(undefined);
-  if (params.community !== seenCommunity) {
-    setSeenCommunity(params.community);
-    if (params.community) setCommunitySlug(params.community);
-  }
-  const communityQuery = useCommunity(communitySlug ?? '', !!communitySlug);
-  const community = communityQuery.data
-    ? { id: communityQuery.data.id, name: communityQuery.data.name }
-    : null;
-  const communityId = community?.id ?? null;
-  // Pick the community once it has loaded (once per community, so a later "no community"
-  // choice sticks).
-  const [pickedCommunity, setPickedCommunity] = useState<string | null>(null);
-  if (communityId && communityId !== pickedCommunity) {
-    setPickedCommunity(communityId);
-    setDraft((d) => ({ ...d, communityId }));
-  }
-  // Clear the parameter once taken, so the same community can be chosen again later.
-  useEffect(() => {
-    if (params.community) router.setParams({ community: undefined });
-  }, [params.community, router]);
-  // The API decides whether the price section exists (as the web's create page does). The
-  // draft is never saved while that is unknown, or a priced event could go out as free.
+  const hosted = useHostedCommunities();
   const cfg = usePaymentsConfig();
   const account = usePayoutAccount(!!cfg.data?.enabled);
   const payments = paymentsSetupFrom(cfg.data, account.data);
+
+  const [{ draft, errors }, setForm] = useState<{
+    draft: CreateDraft;
+    errors: Record<string, string>;
+  }>({ draft: initial, errors: {} });
+  // About the whole save, not one field. Gone on the next change.
+  const [problem, setProblem] = useState<string | null>(null);
+  const [opened, setOpened] = useState<FoldName[]>([]);
+  const [goTo, setGoTo] = useState<string | null>(null);
+  const [pending, setPending] = useState<'draft' | 'publish' | null>(null);
+  // A second tap can land before the buttons have re-rendered as busy.
+  const running = useRef(false);
+
+  /** An error goes as soon as what it is about changes, and stays gone until the next save. */
+  const set = useCallback((change: Partial<CreateDraft>) => {
+    setProblem(null);
+    setForm((f) => {
+      const next = withChange(f.draft, change);
+      const gone = changedErrors(f.errors, f.draft, next);
+      // The other kind of place has fields, and errors, of its own.
+      if (next.privateMode !== f.draft.privateMode) {
+        gone.push('venueId', 'privateAddress', 'privateArea', 'repeat');
+      }
+      return {
+        draft: next,
+        errors: Object.fromEntries(Object.entries(f.errors).filter(([k]) => !gone.includes(k))),
+      };
+    });
+  }, []);
+
+  // Kept on the phone: shortly after each change, and at once when the app is left.
+  useEffect(() => {
+    if (draft !== initial) draftStore.put(owner, draft);
+  }, [owner, draft, initial]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') void draftStore.flush();
+    });
+    return () => sub.remove();
+  }, []);
+
+  // "Create event" on a community the person hosts opens this tab with its slug. The id and name
+  // come from the API, so no link can put a name of its own here.
+  const params = useLocalSearchParams<{ community?: string }>();
+  const communities = hosted.data ?? [];
+  const [asked, setAsked] = useState<string | null>(null);
+  const [seen, setSeen] = useState<string | undefined>(undefined);
+  if (params.community !== seen) {
+    setSeen(params.community);
+    if (params.community) setAsked(params.community);
+  }
+  const askedFor = communities.find((c) => c.slug === asked);
+  if (askedFor) {
+    setAsked(null);
+    set({ communityId: askedFor.id });
+  }
+  useEffect(() => {
+    // Cleared once taken, so the same community can be asked for again later.
+    if (params.community) router.setParams({ community: undefined });
+  }, [params.community, router]);
+  const community = communities.find((c) => c.id === draft.communityId);
+
+  // Without payments a price can't be meant, however it got there. Tags that no longer exist
+  // can't be unpicked, so they are left out.
+  const known = tags.data && new Set(tags.data.map((tag) => tag.id));
+  const plan: CreateDraft = {
+    ...draft,
+    price: cfg.data && !cfg.data.enabled ? '' : draft.price,
+    tagIds: known ? draft.tagIds.filter((id) => known.has(id)) : draft.tagIds,
+  };
   const saveReady = paymentsKnown({
     configPending: cfg.isPending,
     configError: cfg.isError,
     enabled: !!cfg.data?.enabled,
     accountPending: account.isPending,
   });
-  const activityTags = (tags.data ?? []).filter(
-    (tag) => tag.category === 'activity' && tag.parentSlug,
-  );
-  const inclusionTags = (tags.data ?? []).filter((tag) => tag.category === 'inclusion');
+
+  /** Shows errors where they belong, opens what hides them and goes to the first. */
+  function refuse(found: Record<string, string>) {
+    const words = inWords(found);
+    setForm((f) => ({ ...f, errors: words }));
+    setOpened((o) => [...new Set([...o, ...foldsWith(found, plan)])]);
+    const first = SCREEN_ORDER.find((field) => words[field]);
+    // Next frame: a part that just opened is only there then, and the same field can be gone to again.
+    setGoTo(null);
+    requestAnimationFrame(() => setGoTo(first ?? null));
+    const message = firstFormError(words, SCREEN_ORDER);
+    if (message) AccessibilityInfo.announceForAccessibility(message);
+  }
 
   async function save(intent: 'draft' | 'publish') {
-    const input = toEventInput(draft, payments);
+    if (running.current) return;
+    setProblem(null);
+    const input = toEventInput(plan, payments);
     if (!input.ok) {
-      const shown = Object.fromEntries(
-        Object.entries(input.errors).map(([k, v]) => [k, tDynamic(v)]),
-      );
-      setErrors(shown);
-      setError(null);
-      // The field with the error can be scrolled out of sight behind the pinned button.
-      const first = firstFormError(shown, SCREEN_ORDER);
-      setProblem(first ? { message: first, at: [draft, dayValue, timeValue, venue] } : null);
-      if (first) AccessibilityInfo.announceForAccessibility(first);
+      refuse(input.errors);
       return;
     }
-    setProblem(null);
-    setErrors({});
-    setError(null);
+    running.current = true;
+    Keyboard.dismiss();
+    setForm((f) => ({ ...f, errors: {} }));
     setPending(intent);
-    try {
-      const created = await unwrap(api.POST('/v1/events', { body: input.value }));
-      // The draft now exists, so whatever happens next the form is done: a second tap must
-      // never create a second event. As the web does, a failed publish sends the host to the
-      // draft with the reason (here the manage screen, where they can publish it again).
-      let publishError: string | null = null;
-      // No answer in time: it may have published, so claim neither; manage shows the real status.
-      let publishUnknown = false;
-      if (intent === 'publish') {
-        try {
-          await unwrap(
-            api.POST('/v1/events/{id}/publish', { params: { path: { id: created.id } } }),
-          );
-        } catch (e) {
-          if (e instanceof RequestTimeoutError) publishUnknown = true;
-          else publishError = (e instanceof ApiRequestError && e.code) || 'unknown';
-        }
+    // On the phone before it is sent, whatever becomes of the request.
+    draftStore.put(owner, draft);
+    await draftStore.flush();
+    const mark = sessionMark();
+    const result = await savePlan(intent, input.value, draft.saved, calls);
+    running.current = false;
+    if (!sessionStillCurrent(mark)) {
+      // The session ran out: this screen is gone, and the plan is here after signing in again.
+      if (!result.done) {
+        draftStore.put(owner, { ...draft, saved: result.saved });
+        await draftStore.flush();
       }
-      await refreshEventChanged(qc);
-      setDraft(emptyDraft());
-      setDayValue(null);
-      setTimeValue(null);
-      setVenue(null);
-      setCommunitySlug(null);
-      setPickedCommunity(null);
-      setFormKey((k) => k + 1);
+      return;
+    }
+    setPending(null);
+    if (result.done) {
+      onFinished();
+      void refreshEventChanged(qc);
       router.push({
         pathname: '/e/[slug]/manage',
-        params: {
-          slug: created.slug,
-          ...(publishUnknown
-            ? {}
-            : publishError
-              ? { error: publishError }
-              : intent === 'publish'
-                ? { published: '1' }
-                : { saved: 'draft' }),
-        },
+        params: { slug: result.slug, ...result.outcome },
       });
-    } catch (e) {
-      setError(tDynamic(errorKey(e)));
-    } finally {
-      setPending(null);
+      return;
     }
+    if (result.saved !== draft.saved) {
+      setForm((f) => ({ ...f, draft: { ...f.draft, saved: result.saved } }));
+      void refreshEventChanged(qc);
+    }
+    const code = errorCode(result.error);
+    const refused = refusedField(code);
+    if (refused) {
+      // What the form showed was out of date.
+      if (code === 'payout_account_required')
+        void qc.invalidateQueries({ queryKey: payKeys.account });
+      if (code === 'tag_not_found') void qc.invalidateQueries({ queryKey: keys.tags });
+      refuse({ [refused.field]: refused.message });
+      return;
+    }
+    const message = tDynamic(errorKey(result.error));
+    setProblem(message);
+    AccessibilityInfo.announceForAccessibility(message);
   }
 
-  const toggleTag = (id: string) =>
-    set({
-      tagIds: draft.tagIds.includes(id)
-        ? draft.tagIds.filter((x) => x !== id)
-        : [...draft.tagIds, id].slice(0, EVENT_TAGS_MAX),
-    });
+  const week = useMemo(
+    () => hostWeek(home.data, now, draft.saved?.id),
+    [home.data, now, draft.saved],
+  );
+  const inWeek = week.days.some((d) => d.date === draft.date);
+  const is = dayIs(week, draft.date);
+  const day = inWeek ? formatWeekDate(draft.date, { weekday: 'long' }) : '';
+  const dayHint =
+    is === 'clear'
+      ? t('createPlan.dayClear', { day })
+      : is
+        ? t('createPlan.dayBusy', { day, count: is })
+        : null;
+  useAnnounceOnIos(dayHint);
+  const today = dateForPicker(week.days[0]!.date);
+  /** The first date the strip doesn't have. */
+  const later = dateForPicker(week.days.at(-1)!.date);
+  later.setDate(later.getDate() + 1);
+
+  const values = foldValues(plan, {
+    tags: tags.data ?? [],
+    community: community?.name ?? null,
+    payments,
+  });
+  const tooManyTags = plan.tagIds.length > EVENT_TAGS_MAX;
+  const shown: Record<string, string> = {
+    ...errors,
+    ...(tooManyTags && { tagIds: t('errors.event.tooManyTags') }),
+  };
+  const fold = (name: FoldName, title: string) => ({
+    title,
+    values: values[name],
+    error: SCREEN_ORDER.filter((field) => foldsWith({ [field]: '' }, draft).includes(name))
+      .map((field) => shown[field])
+      .find(Boolean),
+    open: opened.includes(name),
+    onToggle: () =>
+      setOpened((o) => (o.includes(name) ? o.filter((x) => x !== name) : [...o, name])),
+  });
+  const cents = centsFrom(plan.price);
+  const footerError = problem ?? firstFormError(errors, SCREEN_ORDER);
+  const keepAddressOut = draft.privateMode ? (
+    <Text variant="smallStrong">{t('createPlan.keepAddressOut')}</Text>
+  ) : null;
 
   return (
-    <Screen
-      edges={[]}
-      footer={
-        <View style={styles.footerColumn}>
-          {/* Read out by announceForAccessibility in save(), so it is not a live region too. */}
-          {problem ? (
-            <Text variant="smallStrong" tone="danger">
-              {problem}
-            </Text>
-          ) : null}
-          <View style={styles.footer}>
-            <Button
-              tone="secondary"
-              label={t('create.saveDraft')}
-              loading={pending === 'draft'}
-              disabled={!!pending || !saveReady}
-              onPress={() => save('draft')}
-            />
-            <View style={styles.flex}>
-              <Button
-                block
-                label={t('create.publish')}
-                loading={pending === 'publish'}
-                disabled={!!pending || !saveReady}
-                onPress={() => save('publish')}
-              />
-            </View>
-          </View>
-        </View>
-      }
-    >
-      <Notice tone="danger" message={error} />
-
-      <Section title={t('create.basics')}>
-        <TextField
-          label={t('create.titleLabel')}
-          placeholder={t('create.titlePlaceholder')}
-          value={draft.title}
-          onChangeText={(title) => set({ title })}
-          error={errors.title}
-          maxLength={EVENT_TITLE_MAX}
-        />
-        <TextField
-          label={t('create.descriptionLabel')}
-          help={t('create.descriptionHelp')}
-          value={draft.description}
-          onChangeText={(description) => set({ description })}
-          error={errors.description}
-          maxLength={EVENT_DESCRIPTION_MAX}
-          multiline
-        />
-        {community && (
-          <View style={styles.group}>
-            <Text variant="smallStrong">{t('event.communityLabel')}</Text>
-            <View style={styles.wrap}>
-              <FilterChip
-                label={community.name}
-                selected={draft.communityId === community.id}
-                onPress={() => set({ communityId: community.id })}
-              />
-              <FilterChip
-                label={t('event.noCommunity')}
-                selected={draft.communityId === null}
-                onPress={() => set({ communityId: null })}
-              />
-            </View>
-            {errors.communityId ? (
-              <Text variant="small" tone="danger">
-                {errors.communityId}
-              </Text>
-            ) : null}
-          </View>
-        )}
-        {(activityTags.length > 0 || inclusionTags.length > 0) && (
-          <View style={styles.group}>
-            <Text variant="smallStrong">{t('create.tagsLabel')}</Text>
-            <Text variant="small" tone="muted">
-              {t('create.tagsHelp')}
-            </Text>
-            {errors.tagIds ? (
+    <PlanFormContext value={{ errors: shown, goTo, keyboardUp }}>
+      <Screen
+        edges={[]}
+        footer={
+          <View style={styles.footerColumn}>
+            {/* Read out by announceForAccessibility, so it is not a live region too. */}
+            {footerError ? (
               <Text variant="smallStrong" tone="danger">
-                {errors.tagIds}
+                {footerError}
               </Text>
             ) : null}
-            <Text variant="smallStrong" tone="muted">
-              {t('create.tagGroupActivity')}
-            </Text>
-            <View style={styles.wrap}>
-              {activityTags.map((tag) => (
-                <ToggleTag
-                  key={tag.id}
-                  label={tag.label}
-                  selected={draft.tagIds.includes(tag.id)}
-                  onPress={() => toggleTag(tag.id)}
-                />
-              ))}
-            </View>
-            <Text variant="smallStrong" tone="muted">
-              {t('create.tagGroupInclusion')}
-            </Text>
-            <View style={styles.wrap}>
-              {inclusionTags.map((tag) => (
-                <ToggleTag
-                  key={tag.id}
-                  label={tag.label}
-                  selected={draft.tagIds.includes(tag.id)}
-                  onPress={() => toggleTag(tag.id)}
-                />
-              ))}
-            </View>
-          </View>
-        )}
-      </Section>
-
-      <Section title={t('create.whenWhere')}>
-        <View style={styles.row}>
-          <DateTimeField
-            label={t('create.dateLabel')}
-            mode="date"
-            value={dayValue}
-            placeholder={t('create.pickDate')}
-            display={dayLabel}
-            minimumDate={new Date()}
-            error={errors.startsAt}
-            onChange={(d) => {
-              setDayValue(d);
-              set({ day: { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() } });
-            }}
-          />
-          <DateTimeField
-            label={t('create.timeLabel')}
-            mode="time"
-            value={timeValue}
-            placeholder={t('create.pickTime')}
-            display={timeLabel}
-            onChange={(d) => {
-              setTimeValue(d);
-              set({ time: { hour: d.getHours(), minute: d.getMinutes() } });
-            }}
-          />
-        </View>
-        <View style={styles.group}>
-          <Text variant="smallStrong">{t('create.durationLabel')}</Text>
-          <View style={styles.wrap}>
-            {DURATIONS.map((m) => (
-              <FilterChip
-                key={m}
-                label={
-                  m % 60 === 0
-                    ? t('create.duration', { count: m / 60 })
-                    : t('create.durationMinutes', { count: m })
-                }
-                selected={draft.durationMinutes === m}
-                onPress={() => set({ durationMinutes: m })}
-              />
-            ))}
-          </View>
-        </View>
-        <VenueSearch
-          key={formKey}
-          venue={venue}
-          error={errors.venueId}
-          onPick={(v) => {
-            setVenue(v);
-            set({ venueId: v?.id ?? null });
-          }}
-        />
-      </Section>
-
-      <Section title={t('create.spots')}>
-        <View style={styles.row}>
-          <View style={styles.flex}>
-            <TextField
-              label={t('create.minLabel')}
-              value={draft.minSpots}
-              onChangeText={(v) => set({ minSpots: v.replace(/\D/g, '') })}
-              error={errors.minSpots}
-              keyboardType="number-pad"
-              maxLength={3}
-            />
-          </View>
-          <View style={styles.flex}>
-            <TextField
-              label={t('create.maxLabel')}
-              value={draft.maxSpots}
-              onChangeText={(v) => set({ maxSpots: v.replace(/\D/g, '') })}
-              error={errors.maxSpots}
-              keyboardType="number-pad"
-              maxLength={3}
-            />
-          </View>
-        </View>
-        <Text variant="small" tone="muted">
-          {t('create.spotsHelp')}
-        </Text>
-      </Section>
-
-      <Section title={t('pay.createTitle')}>
-        {cfg.isPending || (cfg.data?.enabled && account.isPending) ? (
-          <CardSkeletons count={1} />
-        ) : cfg.isError ? (
-          <ErrorState onRetry={() => void cfg.refetch()} />
-        ) : payments ? (
-          <PriceFields
-            draft={draft}
-            setup={payments}
-            errors={errors}
-            onPrice={(price) => setDraft((d) => withPrice(d, price))}
-            onChange={set}
-          />
-        ) : (
-          <Text variant="small" tone="muted">
-            {t('pay.paymentsOff')}
-          </Text>
-        )}
-      </Section>
-
-      <Section title={t('create.whoCanJoin')}>
-        {errors.visibility ? (
-          <Text variant="smallStrong" tone="danger">
-            {errors.visibility}
-          </Text>
-        ) : null}
-        {(['open', 'approval'] as const).map((v) => (
-          <Pressable
-            key={v}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: draft.visibility === v }}
-            onPress={() => set({ visibility: v })}
-            style={[styles.option, draft.visibility === v && styles.optionOn]}
-          >
-            <Text variant="bodyStrong">
-              {v === 'open' ? t('create.visibilityOpen') : t('create.visibilityApproval')}
-            </Text>
-            <Text variant="small" tone="muted">
-              {v === 'open' ? t('create.visibilityOpenHelp') : t('create.visibilityApprovalHelp')}
-            </Text>
-          </Pressable>
-        ))}
-      </Section>
-
-      <View style={styles.web}>
-        <Text variant="subheading">{t('create.onWebTitle')}</Text>
-        <Text variant="small" tone="muted">
-          {t('create.onWebBody')}
-        </Text>
-        <Button
-          tone="secondary"
-          label={t('create.openWeb')}
-          onPress={() => void WebBrowser.openBrowserAsync(`${config.webUrl}/create`)}
-        />
-      </View>
-    </Screen>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View style={styles.section}>
-      <Text variant="heading">{title}</Text>
-      {children}
-    </View>
-  );
-}
-
-/**
- * Screen 5.4: price per person, the all-in preview, refund policy and go/no-go time, as the
- * web's PriceSection. The fee is the API's `serviceFeeBps`, rounded as the web rounds it.
- */
-function PriceFields({
-  draft,
-  setup,
-  errors,
-  onPrice,
-  onChange,
-}: {
-  draft: CreateDraft;
-  setup: PaymentsSetup;
-  errors: Record<string, string>;
-  onPrice: (price: string) => void;
-  onChange: (change: Partial<CreateDraft>) => void;
-}) {
-  const qc = useQueryClient();
-  const payoutsLink = payoutsUrl(config.webUrl);
-  const preview = pricePreview(draft.price, setup.serviceFeeBps);
-  return (
-    <>
-      <TextField
-        label={t('pay.priceLabel')}
-        help={t('pay.priceHelp')}
-        placeholder="0.00"
-        value={draft.price}
-        onChangeText={onPrice}
-        error={errors.priceCents}
-        keyboardType="decimal-pad"
-        maxLength={10}
-      />
-      {preview.paid && (
-        <>
-          <Text variant="bodyStrong" accessibilityLiveRegion="polite">
-            {t('pay.pricePreview', {
-              allIn: money(preview.allInCents),
-              price: money(preview.priceCents),
-            })}
-          </Text>
-          <View style={styles.group}>
-            <Text variant="smallStrong">{t('pay.policyLabel')}</Text>
-            {REFUND_POLICIES.map((p) => (
-              <Pressable
-                key={p}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: draft.refundPolicy === p }}
-                onPress={() => onChange({ refundPolicy: p })}
-                style={[styles.option, draft.refundPolicy === p && styles.optionOn]}
-              >
-                <Text variant="bodyStrong">{tDynamic(`pay.policy_${p}`)}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <TextField
-            label={t('pay.goNoGoLabel')}
-            help={t('pay.goNoGoHelp')}
-            value={draft.goNoGoHours}
-            onChangeText={(v) => onChange({ goNoGoHours: v.replace(/\D/g, '') })}
-            onBlur={() => onChange({ goNoGoHours: String(goNoGoHours(draft.goNoGoHours)) })}
-            error={errors.goNoGoHoursBefore}
-            keyboardType="number-pad"
-            maxLength={3}
-          />
-          <Text variant="small" tone="muted">
-            {t('pay.paidLimits')}
-          </Text>
-          {!setup.payoutsReady && (
-            <View style={styles.note}>
-              <Text variant="small">{t('pay.payoutNeeded')}</Text>
+            {footerError && draft.saved ? (
+              <Text variant="small" tone="muted">
+                {t('createPlan.draftKept')}
+              </Text>
+            ) : null}
+            <View style={styles.footer}>
               <Button
                 tone="secondary"
-                label={t('pay.setUpPayouts')}
-                disabled={!payoutsLink}
-                onPress={async () => {
-                  if (!payoutsLink) return;
-                  // This tab stays mounted: re-read the payout account on return.
-                  await WebBrowser.openBrowserAsync(payoutsLink).catch(() => {});
-                  void qc.invalidateQueries({ queryKey: payKeys.account });
-                }}
+                label={t('create.saveDraft')}
+                loading={pending === 'draft'}
+                disabled={!!pending || !saveReady}
+                onPress={() => void save('draft')}
+              />
+              <View style={styles.flex}>
+                <Button
+                  block
+                  label={t('create.publish')}
+                  loading={pending === 'publish'}
+                  disabled={!!pending || !saveReady}
+                  onPress={() => void save('publish')}
+                />
+              </View>
+            </View>
+          </View>
+        }
+      >
+        {kept ? (
+          <Card tone="warm">
+            <Text variant="small">{t('createPlan.kept')}</Text>
+            <ConfirmButton
+              label={t('createPlan.startAgain')}
+              question={t('createPlan.startAgainSure')}
+              confirmLabel={t('createPlan.startAgain')}
+              onConfirm={onFinished}
+            />
+          </Card>
+        ) : (
+          <Text tone="muted">{t('createPlan.intro')}</Text>
+        )}
+
+        <View style={styles.section}>
+          <Text variant="heading">{t('createPlan.stepDay')}</Text>
+          <At field="startsAt">
+            <WeekStrip days={week.days} selected={draft.date} onPick={(date) => set({ date })} />
+            {draft.date && !inWeek ? (
+              <View style={styles.row}>
+                <DateTimeField
+                  label={t('create.dateLabel')}
+                  mode="date"
+                  value={dateForPicker(draft.date)}
+                  placeholder={t('create.pickDate')}
+                  display={(d) =>
+                    formatWeekDate(dateFromPicker(d), {
+                      weekday: 'long',
+                      month: 'long',
+                      day: 'numeric',
+                    })
+                  }
+                  minimumDate={today}
+                  onChange={(d) => set({ date: dateFromPicker(d) })}
+                />
+              </View>
+            ) : (
+              <View style={styles.end}>
+                <Button
+                  tone="quiet"
+                  label={t('createPlan.laterDate')}
+                  onPress={() => {
+                    // iOS has no dialog to open: its own field shows, on the first later date.
+                    if (Platform.OS === 'ios') set({ date: dateFromPicker(later) });
+                    else
+                      openAndroidPicker({
+                        value: later,
+                        mode: 'date',
+                        minimumDate: today,
+                        onChange: (d) => set({ date: dateFromPicker(d) }),
+                      });
+                  }}
+                />
+              </View>
+            )}
+            <ErrorLine field="startsAt" />
+            {/* Always there, so TalkBack hears it fill. */}
+            <View accessibilityLiveRegion="polite">
+              {dayHint ? (
+                <Card tone="warm">
+                  <Text variant="small">{dayHint}</Text>
+                </Card>
+              ) : null}
+            </View>
+          </At>
+          <Fold {...fold('time', t('createPlan.foldTime'))}>
+            <DateTimeField
+              label={t('create.timeLabel')}
+              mode="time"
+              value={timeForPicker(draft.time)}
+              placeholder={t('create.pickTime')}
+              display={(d) => timeText(timeFromPicker(d))}
+              onChange={(d) => set({ time: timeFromPicker(d) })}
+            />
+            <At field="durationMinutes">
+              <Text variant="smallStrong">{t('create.durationLabel')}</Text>
+              <View style={styles.wrap}>
+                {DURATIONS.map((m) => (
+                  <FilterChip
+                    key={m}
+                    label={durationText(m)}
+                    selected={draft.durationMinutes === m}
+                    onPress={() => set({ durationMinutes: m })}
+                  />
+                ))}
+              </View>
+              <ErrorLine field="durationMinutes" />
+            </At>
+            <At field="repeat">
+              <Choices
+                title={t('create.repeatLabel')}
+                options={REPEATS.map((r) => ({ value: r, label: repeatText(r) }))}
+                value={draft.repeat}
+                disabled={!!draft.saved}
+                onChange={(repeat) => set({ repeat })}
+              />
+              {draft.saved || draft.repeat !== 'none' ? (
+                <Text variant="small" tone="muted">
+                  {t(draft.saved ? 'createPlan.repeatFixed' : 'create.repeatHelp')}
+                </Text>
+              ) : null}
+              <ErrorLine field="repeat" />
+            </At>
+          </Fold>
+        </View>
+
+        <View style={styles.section}>
+          <Text variant="heading">{t('createPlan.stepWhat')}</Text>
+          <PlanField
+            name="title"
+            label={t('create.titleLabel')}
+            placeholder={t('create.titlePlaceholder')}
+            value={draft.title}
+            onChangeText={(title) => set({ title })}
+            maxLength={EVENT_TITLE_MAX}
+          />
+          {draft.privateMode ? (
+            <>
+              <PlanField
+                name="privateAddress"
+                label={t('create.privateAddress')}
+                placeholder={t('create.privateAddressPlaceholder')}
+                help={t('create.privateHelp')}
+                value={draft.privateAddress}
+                onChangeText={(privateAddress) => set({ privateAddress })}
+                autoComplete="off"
+                autoCorrect={false}
+                maxLength={PRIVATE_ADDRESS_MAX}
+              />
+              <At field="privateArea">
+                <VenueSearch
+                  key="area"
+                  label={t('create.privateArea')}
+                  help={t('create.privateAreaHelp')}
+                  value={draft.area}
+                  error={errors.privateArea}
+                  onPick={(area) => set({ area })}
+                />
+              </At>
+            </>
+          ) : (
+            <At field="venueId">
+              <VenueSearch
+                key="venue"
+                label={t('create.venueLabel')}
+                help={t('create.venueHelp')}
+                value={draft.venue}
+                error={errors.venueId}
+                onPick={(venue) => set({ venue })}
+              />
+            </At>
+          )}
+          <ToggleRow
+            label={t('create.privateToggle')}
+            value={draft.privateMode}
+            onChange={(privateMode) => set({ privateMode })}
+          />
+          <Fold {...fold('more', t('createPlan.foldMore'))}>
+            <HostNoteField
+              value={draft.hostNote}
+              by={me.data?.profile?.displayName ?? ''}
+              onChange={(hostNote) => set({ hostNote })}
+              keepAddressOut={keepAddressOut}
+            />
+            <PlanField
+              name="description"
+              label={t('create.descriptionLabel')}
+              help={t('create.descriptionHelp')}
+              value={draft.description}
+              onChangeText={(description) => set({ description })}
+              maxLength={EVENT_DESCRIPTION_MAX}
+              multiline
+            />
+            <At field="tagIds">
+              <Text variant="smallStrong">{t('create.tagsLabel')}</Text>
+              <Text variant="small" tone="muted">
+                {t('create.tagsHelp')}
+              </Text>
+              <ErrorLine field="tagIds" />
+              {tags.isLoadingError ? <ErrorState onRetry={() => void tags.refetch()} /> : null}
+              <TagFields
+                tags={tags.data ?? []}
+                selected={plan.tagIds}
+                onChange={(tagIds) => set({ tagIds })}
+              />
+            </At>
+          </Fold>
+        </View>
+
+        <Fold {...fold('how', t('createPlan.stepHow'))}>
+          <PlanField
+            name="arrivalNote"
+            label={t('createPlan.arrival')}
+            help={[
+              t('createPlan.arrivalHelp'),
+              t(shownToAll(draft) ? 'createPlan.arrivalForAll' : 'createPlan.arrivalForGoing'),
+              t('createPlan.count', {
+                used: usedLength(draft.arrivalNote),
+                max: EVENT_ARRIVAL_NOTE_MAX,
+              }),
+            ].join(' ')}
+            value={draft.arrivalNote}
+            onChangeText={(arrivalNote) => set({ arrivalNote })}
+            error={longError('arrivalNote', draft.arrivalNote)}
+            multiline
+          />
+          <View style={styles.group}>
+            <PlanField
+              name="dayPlan"
+              label={t('createPlan.dayPlan')}
+              help={t('createPlan.dayPlanHelp')}
+              value={draft.dayPlan}
+              onChangeText={(dayPlan) => set({ dayPlan })}
+              error={longError('dayPlan', draft.dayPlan)}
+              multiline
+            />
+            {keepAddressOut}
+          </View>
+        </Fold>
+
+        <Fold {...fold('spots', t(payments ? 'createPlan.stepSpots' : 'createPlan.stepSpotsFree'))}>
+          <View style={styles.pair}>
+            <View style={styles.half}>
+              <PlanField
+                name="minSpots"
+                label={t('create.minLabel')}
+                value={draft.minSpots}
+                onChangeText={(v) => set({ minSpots: v.replace(/\D/g, '') })}
+                keyboardType="number-pad"
+                maxLength={3}
               />
             </View>
+            <View style={styles.half}>
+              <PlanField
+                name="maxSpots"
+                label={t('create.maxLabel')}
+                value={draft.maxSpots}
+                onChangeText={(v) => set({ maxSpots: v.replace(/\D/g, '') })}
+                keyboardType="number-pad"
+                maxLength={3}
+              />
+            </View>
+          </View>
+          {/* Nothing while the price can't be read: it is neither free nor a price yet. */}
+          {Number.isNaN(cents) ? null : (
+            <Text variant="small" tone="muted">
+              {cents > 0 ? t('createPlan.spotsHelpPaid') : t('create.spotsHelp')}
+            </Text>
           )}
-        </>
-      )}
-    </>
-  );
-}
+          {cfg.isPending || (cfg.data?.enabled && account.isPending) ? (
+            <CardSkeletons count={1} />
+          ) : payments ? (
+            <PriceFields draft={draft} setup={payments} onChange={set} />
+          ) : cfg.isError ? (
+            <At field="priceCents">
+              <ErrorLine field="priceCents" />
+              <ErrorState onRetry={() => void cfg.refetch()} />
+              {draft.price ? (
+                <Button
+                  tone="quiet"
+                  label={t('createPlan.dropPrice')}
+                  onPress={() => set({ price: '' })}
+                />
+              ) : null}
+            </At>
+          ) : (
+            <Text variant="small" tone="muted">
+              {t('pay.paymentsOff')}
+            </Text>
+          )}
+        </Fold>
 
-/** Screen 5.2 place search. The API searches Google Places once its key is set (seed venues locally). */
-function VenueSearch({
-  venue,
-  error,
-  onPick,
-}: {
-  venue: Venue | null;
-  error?: string;
-  onPick: (v: Venue | null) => void;
-}) {
-  const [query, setQuery] = useState(venue?.name ?? '');
-  const [results, setResults] = useState<Schemas['PlaceCandidateDto'][]>([]);
-  const [loading, setLoading] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [pickError, setPickError] = useState<string | null>(null);
-  const searching = query.trim().length >= 2 && query !== venue?.name;
-  const note = venueSearchNote({ searching, loading, failed, count: results.length });
-  useAnnounce(note === 'create.venueSearchFailed' ? t(note) : null);
-
-  useEffect(() => {
-    if (!searching) return;
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const found = await unwrap(
-          api.GET('/v1/venues/search', { params: { query: { q: query.trim() } } }),
-        );
-        if (!cancelled) {
-          setResults(found);
-          setFailed(false);
-        }
-      } catch {
-        if (!cancelled) {
-          setResults([]);
-          setFailed(true);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      // A search cut short never gets to clear its own spinner.
-      setLoading(false);
-    };
-  }, [query, searching]);
-
-  async function pick(placeId: string, name: string) {
-    setPicking(true);
-    setPickError(null);
-    try {
-      const v = await unwrap(api.POST('/v1/venues', { body: { placeId } }));
-      setQuery(v.name || name);
-      onPick(v);
-    } catch (e) {
-      setPickError(tDynamic(errorKey(e)));
-    } finally {
-      setPicking(false);
-    }
-  }
-
-  const showing = searching && results.length > 0;
-  const root = useRevealWhen(showing);
-
-  return (
-    <View ref={root} style={styles.group}>
-      <TextField
-        label={t('create.venueLabel')}
-        placeholder={t('create.venuePlaceholder')}
-        help={venue ? undefined : t('create.venueHelp')}
-        value={query}
-        onChangeText={(v) => {
-          setQuery(v);
-          if (venue && v !== venue.name) onPick(null);
-        }}
-        error={error}
-        autoCorrect={false}
-      />
-      {venue && (
-        <View style={styles.inline}>
-          <MapPin size={16} weight="fill" color={colors.accent} />
-          <Text variant="small" tone="muted">
-            {venue.address}
-          </Text>
-        </View>
-      )}
-      {(loading || picking) && <ActivityIndicator color={colors.accent} />}
-      {note && (
-        <Text variant="small" tone="muted">
-          {t(note)}
-        </Text>
-      )}
-      <Notice tone="danger" message={pickError} />
-      {showing && (
-        <View style={styles.results}>
-          {results.map((r) => (
-            <Pressable
-              key={r.placeId}
-              accessibilityRole="button"
-              onPress={() => void pick(r.placeId, r.name)}
-              style={({ pressed }) => [
-                styles.result,
-                pressed && { backgroundColor: colors.surfaceMuted },
+        <Fold {...fold('who', t('createPlan.stepWho'))}>
+          <At field="visibility">
+            <Choices
+              title={t('create.whoCanJoin')}
+              options={VISIBILITIES.map((v) => ({ value: v, ...visibilityText(v) }))}
+              value={draft.visibility}
+              onChange={(visibility) => set({ visibility })}
+            />
+            <ErrorLine field="visibility" />
+          </At>
+          {/* A private address is only ever for the people who are in, so there is no choice. */}
+          {draft.privateMode ? null : (
+            <Choices
+              title={t('create.revealLabel')}
+              options={[
+                { value: 'public', label: t('create.revealPublic') },
+                { value: 'after_approval', label: t('create.revealAfter') },
               ]}
-            >
-              <Text variant="bodyStrong">{r.name}</Text>
-              <Text variant="small" tone="muted">
-                {r.address}
-              </Text>
-            </Pressable>
-          ))}
+              value={draft.locationReveal}
+              onChange={(locationReveal) => set({ locationReveal })}
+            />
+          )}
+          <View>
+            <ToggleRow
+              label={t('event.guestsCanInvite')}
+              value={draft.guestsCanInvite}
+              onChange={(guestsCanInvite) => set({ guestsCanInvite })}
+            />
+            <Text variant="small" tone="muted">
+              {t('event.guestsCanInviteHelp')}
+            </Text>
+          </View>
+          {communities.length > 0 ? (
+            <At field="communityId">
+              <Choices
+                title={t('event.communityLabel')}
+                options={[
+                  { value: '', label: t('event.noCommunity') },
+                  ...communities.map((c) => ({ value: c.id, label: c.name })),
+                ]}
+                value={draft.communityId ?? ''}
+                onChange={(id) => set({ communityId: id || null })}
+              />
+              <ErrorLine field="communityId" />
+            </At>
+          ) : null}
+        </Fold>
+
+        {asked && hosted.isLoadingError ? (
+          <ErrorState
+            message={t('createPlan.communityFailed')}
+            onRetry={() => void hosted.refetch()}
+          />
+        ) : null}
+
+        <View style={styles.group}>
+          <Text variant="small" tone="muted">
+            {t('createPlan.onWebBody')}
+          </Text>
+          <Button
+            tone="quiet"
+            label={t('create.openWeb')}
+            onPress={() => void WebBrowser.openBrowserAsync(`${config.webUrl}/create`)}
+          />
         </View>
-      )}
-    </View>
+      </Screen>
+    </PlanFormContext>
   );
 }
 
@@ -688,39 +763,12 @@ const styles = StyleSheet.create({
   section: { gap: space[4] },
   group: { gap: space[2] },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
-  row: { flexDirection: 'row', gap: space[3] },
+  row: { flexDirection: 'row' },
+  end: { alignItems: 'flex-end' },
+  // Side by side while there is room for the labels, one under the other at large text.
+  pair: { flexDirection: 'row', flexWrap: 'wrap', gap: space[3] },
+  half: { flexGrow: 1, flexBasis: 130 },
   flex: { flex: 1 },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
   footerColumn: { gap: space[2] },
   footer: { flexDirection: 'row', gap: space[3], alignItems: 'center' },
-  option: {
-    gap: space[1],
-    padding: space[4],
-    borderRadius: radius.md,
-    borderWidth: controlBorder,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surfaceRaised,
-  },
-  optionOn: { borderColor: colors.accent, backgroundColor: colors.accentSurface },
-  results: {
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surfaceRaised,
-    overflow: 'hidden',
-    ...shadows.raised,
-  },
-  result: { padding: space[3], gap: 2 },
-  note: {
-    gap: space[2],
-    padding: space[4],
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceMuted,
-  },
-  web: {
-    gap: space[3],
-    padding: space[5],
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceMuted,
-  },
 });
