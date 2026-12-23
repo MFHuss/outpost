@@ -847,8 +847,8 @@ run "payment_alarms_are_wired" {
   command = plan
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.payments) == 20 && length(aws_cloudwatch_log_metric_filter.payments) == 40
-    error_message = "Expected twenty payment alarms, each fed by a filter on the API and the worker log groups."
+    condition     = length(aws_cloudwatch_metric_alarm.payments) == 21 && length(aws_cloudwatch_log_metric_filter.payments) == 42
+    error_message = "Expected twenty-one payment alarms (the dispute alarm included), each fed by a filter on the API and the worker log groups."
   }
 
   # A refund the bank returned, and a payout that held money back for refunds
@@ -982,12 +982,40 @@ run "feature_secrets_reach_their_consumers_at_the_last_step" {
   }
 }
 
-run "the_connect_webhook_secret_needs_stripe" {
+# The emergency stop for payments is one line, payments = created
+# (docs/operations/rollback.md). It must plan with the connect webhook secret
+# still on, keep every secret, and leave no task reading a Stripe secret.
+run "payments_can_be_stopped_while_the_connect_webhook_secret_is_on" {
   command = plan
 
   variables {
     feature_secrets = {
       payments               = "created"
+      stripe_connect_webhook = "on"
+    }
+  }
+
+  assert {
+    condition     = local.shared_config["PAYMENTS_PROVIDER"] == "none"
+    error_message = "payments = created must turn the payment provider off."
+  }
+
+  assert {
+    condition     = join(" ", sort(keys(aws_secretsmanager_secret.app))) == "STRIPE_CONNECT_WEBHOOK_SECRET STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET"
+    error_message = "Stopping payments must not delete a secret."
+  }
+
+  assert {
+    condition     = length(local.secrets_for.api) == 0 && length(local.secrets_for.worker) == 0
+    error_message = "No task may read a Stripe secret while payments is stopped."
+  }
+}
+
+run "the_connect_webhook_secret_cannot_be_on_with_payments_off" {
+  command = plan
+
+  variables {
+    feature_secrets = {
       stripe_connect_webhook = "on"
     }
   }
