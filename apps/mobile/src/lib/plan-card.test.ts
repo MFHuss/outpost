@@ -66,6 +66,12 @@ describe('planCard', () => {
     expect(on.chargeNotice).toBeNull();
   });
 
+  it('leaves the money and the decision to the page around it when brief', () => {
+    const c = planCard(plan({ price: price() }), { brief: true }, now);
+    expect([c.fate, c.paymentNote, c.chargeNotice]).toEqual([null, null, null]);
+    expect(c.label).not.toMatch(/charged|happens if/i);
+  });
+
   it('says nothing about joining or deciding once it is over or called off', () => {
     for (const over of [
       { status: 'cancelled_by_host' as const },

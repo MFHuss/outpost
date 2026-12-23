@@ -145,6 +145,8 @@ export default function RootLayout() {
           </Stack.Protected>
           {/* Open to everyone: shared event links, and the under-18 screen after the account is gone. */}
           <Stack.Screen name="e/[slug]/index" options={{ title: '' }} />
+          {/* Sends anyone who isn't going, or isn't signed in, to the event page. */}
+          <Stack.Screen name="e/[slug]/in" options={{ title: '' }} />
           <Stack.Screen name="not-yet" options={{ headerShown: false }} />
           <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
           <Stack.Screen name="+not-found" options={{ title: '' }} />

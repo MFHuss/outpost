@@ -20,6 +20,8 @@ export interface PlanCardOptions {
   when?: string;
   /** Why it is here, e.g. "Popular in Calgary this week". */
   reason?: string | null;
+  /** The page around the card says whether it happens and what it costs, so the card doesn't. */
+  brief?: boolean;
 }
 
 /** The lines as one text for a screen reader, each ending in a full stop. */
@@ -32,7 +34,7 @@ function spoken(lines: (string | null | undefined | false)[]): string {
 
 export function planCard(
   event: Summary,
-  { showDate = false, when, reason }: PlanCardOptions = {},
+  { showDate = false, when, reason, brief = false }: PlanCardOptions = {},
   now = new Date(),
 ) {
   const { timezone, spots, price, placeName: place, placePrivate } = event;
@@ -110,11 +112,12 @@ export function planCard(
     : null;
 
   // The viewer's own payment, when there is something to say (the API sends null for hosts).
-  const payKey = price
-    ? myPaymentKey(event.viewer.paymentState, isFinal(event, now), event.viewer.paymentChecking)
-    : null;
+  const payKey =
+    price && !brief
+      ? myPaymentKey(event.viewer.paymentState, isFinal(event, now), event.viewer.paymentChecking)
+      : null;
   const paymentNote = payKey ? t(payKey) : null;
-  const chargeNotice = undecided && !hosting ? t('event.chargeNotice') : null;
+  const chargeNotice = undecided && !hosting && !brief ? t('event.chargeNotice') : null;
 
   return {
     time,
@@ -124,7 +127,7 @@ export function planCard(
     /** The when line is orange while it still matters. */
     ahead: joinable || !!when,
     meta,
-    fate,
+    fate: brief ? null : fate,
     friends,
     tags: event.tags.filter((tag) => tag.category !== 'activity').slice(0, 3),
     paymentNote,
@@ -137,7 +140,7 @@ export function planCard(
       whenLine,
       from?.line,
       meta,
-      fate?.line,
+      !brief && fate?.line,
       friends,
       reason,
       paymentNote,

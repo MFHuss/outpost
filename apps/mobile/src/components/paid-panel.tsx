@@ -1,11 +1,12 @@
-import type { UseQueryResult } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useNavigation, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { CheckCircle, Hourglass, WarningCircle } from 'phosphor-react-native';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
+import { confirmsJoin } from '@outpost/validation';
 import { errorKey } from '@/lib/api';
 import { setPendingPath } from '@/lib/auth';
 import { config as appConfig } from '@/lib/config';
@@ -32,6 +33,7 @@ import {
   type ShownJoin,
 } from '@/lib/paid-state';
 import {
+  payKeys,
   useCancelPreview,
   useCardMode,
   useCards,
@@ -42,6 +44,7 @@ import { authenticate } from '@/lib/stripe';
 import { colors, radius, space } from '@/lib/theme';
 import { Button } from './button';
 import { CardPicker } from './card-entry';
+import type { StartRef } from './join-panel';
 import { Notice } from './notice';
 import { CardSkeletons, ErrorState } from './states';
 import { Text } from './text';
@@ -52,66 +55,79 @@ type Mine = Schemas['MyPaymentDto'];
 type LeaveAnswer = Parameters<typeof afterLeave>[0];
 type Action = NonNullable<Mine['action']>;
 
-/** The price block (4.2): one all-in price, exactly as the API returned it. Nothing is added later. */
-export function PriceBlock({
+/**
+ * What the price is made of and when it is charged, above the button (4.2). The all-in price, and
+ * "You won't be charged unless it happens", are in the box right above the join section, and the
+ * button has the exact amount: each is said once. Same lines as the web's price-lines.tsx.
+ */
+function PriceLines({
   price,
   minSpots,
   amountCents,
   feePaid,
   chargesNow,
   waitlist,
+  startRef,
 }: {
   price: Price;
-  minSpots?: number;
-  /** What joining charges now (the API's joinPriceCents); the all-in price when absent. */
-  amountCents?: number;
+  minSpots: number;
+  /** What joining charges now (the API's joinPriceCents). */
+  amountCents: number;
   /** The Outpost fee was paid on an earlier try, so only the host's price is charged. */
-  feePaid?: boolean;
+  feePaid: boolean;
   /** The event is confirmed, so joining charges the card straight away. */
-  chargesNow?: boolean;
+  chargesNow: boolean;
   /** The event is full, so the button joins the waitlist and nothing is charged until an offer is taken. */
-  waitlist?: boolean;
+  waitlist: boolean;
+  startRef?: StartRef;
 }) {
   return (
     <View style={styles.gap}>
-      <Text variant="title">
-        {t('pay.allIn', { amount: money(amountCents ?? price.allInCents, price.currency) })}
+      <Text ref={startRef} variant="small" tone="muted">
+        {feePaid
+          ? t('pay.feePaidEarlier', { price: money(price.priceCents, price.currency) })
+          : t('pay.breakdown', {
+              price: money(price.priceCents, price.currency),
+              fee: money(price.serviceFeeCents, price.currency),
+            })}
       </Text>
-      {minSpots !== undefined && (
-        <Text variant="small" tone="muted">
-          {feePaid
-            ? t('pay.feePaidEarlier', { price: money(price.priceCents, price.currency) })
-            : t('pay.breakdown', {
-                price: money(price.priceCents, price.currency),
-                fee: money(price.serviceFeeCents, price.currency),
-              })}
-        </Text>
-      )}
       {chargesNow ? (
-        <Text variant="smallStrong">
-          {t(waitlist ? 'pay.waitlistChargeLater' : 'pay.chargedNow', {
-            amount: money(amountCents ?? price.allInCents, price.currency),
-          })}
-        </Text>
+        <ChargeNow amountCents={amountCents} currency={price.currency} waitlist={waitlist} />
       ) : (
-        <Text variant="smallStrong">{t('pay.noChargeUnless')}</Text>
+        price.goNoGoAt && (
+          <Text variant="small" tone="muted">
+            {t('pay.happensIf', { min: minSpots, when: shortDateTime(price.goNoGoAt) })}
+          </Text>
+        )
       )}
-      {minSpots !== undefined && !chargesNow && price.goNoGoAt && (
-        <Text variant="small" tone="muted">
-          {t('pay.happensIf', { min: minSpots, when: shortDateTime(price.goNoGoAt) })}
-        </Text>
-      )}
-      {minSpots !== undefined && (
-        <Text variant="small" tone="muted">
-          {t('pay.policyLabel')}: {tDynamic(`pay.policy_${price.refundPolicy}`)}
-        </Text>
-      )}
-      {chargesNow && !feePaid && minSpots !== undefined && (
+      <Text variant="small" tone="muted">
+        {t('pay.policyLabel')}: {tDynamic(`pay.policy_${price.refundPolicy}`)}
+      </Text>
+      {chargesNow && !feePaid && (
         <Text variant="small" tone="muted">
           {t('pay.feeNotRefunded')}
         </Text>
       )}
     </View>
+  );
+}
+
+/** On a confirmed event joining charges at once, or when an offer from the waitlist is taken. */
+export function ChargeNow({
+  amountCents,
+  currency,
+  waitlist,
+}: {
+  amountCents: number;
+  currency: string;
+  waitlist: boolean;
+}) {
+  return (
+    <Text variant="smallStrong">
+      {t(waitlist ? 'pay.waitlistChargeLater' : 'pay.chargedNow', {
+        amount: money(amountCents, currency),
+      })}
+    </Text>
   );
 }
 
@@ -137,10 +153,12 @@ export function PaidPanel({
   event,
   joinable,
   invite,
+  startRef,
 }: {
   event: Detail;
   joinable: boolean;
   invite?: string;
+  startRef?: StartRef;
 }) {
   const price = event.price!;
   const config = useCardMode();
@@ -151,6 +169,8 @@ export function PaidPanel({
   const preview = useCancelPreview(event.id, configured && mine?.status === 'going');
   const actions = usePaidActions(event.id, event.slug);
   const router = useRouter();
+  const navigation = useNavigation();
+  const qc = useQueryClient();
 
   const [card, setCard] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -211,6 +231,18 @@ export function PaidPanel({
     return undefined;
   }
 
+  /**
+   * The screen after joining (4.5), when that is where the person is now: the payment has just
+   * been read again. A failed hold, a waitlist place or a step left to do stays here, and so does
+   * someone who has moved to another screen meanwhile.
+   */
+  function showJoined() {
+    const now = qc.getQueryData<Mine>(payKeys.mine(event.id));
+    if (now && confirmsJoin(event, now, new Date()) && navigation.isFocused()) {
+      router.push({ pathname: '/e/[slug]/in', params: { slug: event.slug } });
+    }
+  }
+
   async function run(
     fn: () => Promise<{ action?: Action; changed?: JoinChanged }>,
     shown?: ShownJoin,
@@ -225,6 +257,9 @@ export function PaidPanel({
       if (res.action) {
         const failed = await finish(res.action);
         if (failed) setError(failed);
+        else showJoined();
+      } else if (shown && !res.changed) {
+        showJoined();
       }
     } catch (e) {
       setError(tDynamic(errorKey(e)));
@@ -459,13 +494,14 @@ export function PaidPanel({
       return (
         <View style={styles.block}>
           {history}
-          <PriceBlock
+          <PriceLines
             price={price}
             minSpots={event.spots.min}
             amountCents={amountCents}
             feePaid={view.feePaid}
             chargesNow={view.chargesNow}
             waitlist={view.waitlist}
+            startRef={startRef}
           />
           {noticeLine}
           <Notice tone="danger" message={error} />
@@ -490,6 +526,28 @@ export function PaidPanel({
       );
     }
   }
+}
+
+/**
+ * "I can't make it" on a paid plan, for the screen after joining: the same sheet, figures and
+ * answers as in the panel.
+ */
+export function LeavePaid({ event }: { event: Detail }) {
+  const preview = useCancelPreview(event.id, true);
+  const { giveUp } = usePaidActions(event.id, event.slug);
+  return (
+    <GiveUp
+      preview={preview}
+      busy={giveUp.isPending}
+      error={giveUp.error ? tDynamic(errorKey(giveUp.error)) : null}
+      onConfirm={(shown) =>
+        giveUp.mutateAsync(shown).then(
+          (res) => ('leaveChanged' in res ? 'changed' : 'done'),
+          () => 'refused',
+        )
+      }
+    />
+  );
 }
 
 /**
@@ -642,6 +700,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space[2] },
   status: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2] },
   sheet: {
+    width: '100%',
     gap: space[3],
     padding: space[4],
     borderRadius: radius.lg,

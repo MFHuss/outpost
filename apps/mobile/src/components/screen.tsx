@@ -3,9 +3,11 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from 'react';
 import {
   KeyboardAvoidingView,
@@ -33,6 +35,12 @@ export function useRevealWhen(showing: boolean) {
   return ref;
 }
 
+/** What a screen can ask of its own page, through `handle`. */
+export interface ScreenHandle {
+  /** Puts something in the page at the top of it, at once: nothing slides. */
+  jumpTo: (view: View) => void;
+}
+
 /**
  * A scrolling page on the warm canvas. Screens under a navigation header pass
  * `edges={['bottom']}` (or none in tabs) so the header owns the top inset.
@@ -44,6 +52,8 @@ export function Screen({
   onRefresh,
   footer,
   scrollToInput = false,
+  handle,
+  onWindow,
 }: {
   children: ReactNode;
   edges?: Edge[];
@@ -57,6 +67,9 @@ export function Screen({
    * is short by the header's height there and never scrolls. No change on Android.
    */
   scrollToInput?: boolean;
+  handle?: Ref<ScreenHandle>;
+  /** Which part of the page is on screen, as it scrolls and as the room for it changes. */
+  onWindow?: (window: { top: number; bottom: number }) => void;
 }) {
   // KeyboardAvoidingView only knows where it sits inside its parent. Under a navigation header
   // that is too high by the header, and the keyboard covers the footer by as much. So it gets the
@@ -69,6 +82,18 @@ export function Screen({
     if (!content.current) return;
     view.measureLayout(content.current, (_x, y) => scroll.current?.scrollTo({ y: y - space[3] }));
   }, []);
+  useImperativeHandle(handle, () => ({
+    jumpTo: (view) =>
+      view.measureLayout(content.current, (_x, y) =>
+        scroll.current?.scrollTo({ y: y - space[3], animated: false }),
+      ),
+  }));
+  const at = useRef({ top: 0, height: 0 });
+  const moved = (next: Partial<{ top: number; height: number }>) => {
+    if (!onWindow) return;
+    at.current = { ...at.current, ...next };
+    onWindow({ top: at.current.top, bottom: at.current.top + at.current.height });
+  };
   return (
     <SafeAreaView
       ref={root}
@@ -90,6 +115,9 @@ export function Screen({
           automaticallyAdjustKeyboardInsets={scrollToInput}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          scrollEventThrottle={32}
+          onScroll={onWindow && ((e) => moved({ top: e.nativeEvent.contentOffset.y }))}
+          onLayout={onWindow && ((e) => moved({ height: e.nativeEvent.layout.height }))}
           refreshControl={
             onRefresh ? (
               <RefreshControl

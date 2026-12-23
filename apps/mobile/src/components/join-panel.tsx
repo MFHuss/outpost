@@ -1,8 +1,8 @@
-import { useRouter } from 'expo-router';
+import { useNavigation, useRouter } from 'expo-router';
 import { CalendarPlus, CheckCircle } from 'phosphor-react-native';
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type Text as RNText } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { joinEventSchema } from '@outpost/validation';
@@ -16,8 +16,40 @@ import { Button } from './button';
 import { Notice } from './notice';
 import { Text } from './text';
 import { TextField } from './text-field';
+import { useRevealWhen } from './screen';
 
 type Detail = Schemas['EventDetailDto'];
+
+/** Given to the first thing in the join section, for a screen reader the bar sends there. */
+export type StartRef = (node: View | RNText | null) => void;
+
+/** "I can't make it" on a free plan, or taking a request back. Asks first, in place. */
+export function LeaveFree({ event, label }: { event: Detail; label: string }) {
+  const { leave } = useParticipation(event.id, event.slug);
+  const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <Button tone="quiet" label={label} onPress={() => setAsking(true)} />;
+  return (
+    <View style={styles.confirm} accessibilityLabel={label}>
+      <Text variant="small">{t('event.leaveConfirm')}</Text>
+      <Notice tone="danger" message={error} />
+      <View style={styles.row}>
+        <Button
+          tone="secondary"
+          label={t('event.leaveYes')}
+          loading={leave.isPending}
+          onPress={() =>
+            leave.mutate(undefined, {
+              onSuccess: () => setAsking(false),
+              onError: (e) => setError(tDynamic(errorKey(e))),
+            })
+          }
+        />
+        <Button tone="quiet" label={t('event.keep')} onPress={() => setAsking(false)} />
+      </View>
+    </View>
+  );
+}
 
 /** The one primary action on the event page, in whatever state the person is in (4.1, 4.4, 4.5). */
 export function JoinPanel({
@@ -25,17 +57,22 @@ export function JoinPanel({
   state,
   invite,
   shareUrl,
+  startRef,
 }: {
   event: Detail;
   state: JoinPanelState;
   invite?: string;
   shareUrl: string;
+  startRef?: StartRef;
 }) {
   const router = useRouter();
-  const { join, leave } = useParticipation(event.id, event.slug);
+  const navigation = useNavigation();
+  const { join } = useParticipation(event.id, event.slug);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [confirmLeave, setConfirmLeave] = useState(false);
+  // The note opens the keyboard over the lower half of the page, so it moves up out of the way.
+  const [writing, setWriting] = useState(false);
+  const noteRef = useRevealWhen(writing);
   const [calendarSaved, setCalendarSaved] = useState(false);
   const returnPath = `/e/${event.slug}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`;
 
@@ -46,9 +83,15 @@ export function JoinPanel({
       return;
     }
     setError(null);
-    // A light tap as the tab tears. Not every phone has haptics; that's fine.
+    // A light tap. Not every phone has haptics; that's fine.
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     join.mutate(parsed.data, {
+      // Going: the screen after joining (4.5). A request stays here.
+      onSuccess: (res) => {
+        if (res.status === 'going' && navigation.isFocused()) {
+          router.push({ pathname: '/e/[slug]/in', params: { slug: event.slug } });
+        }
+      },
       onError: (e) => {
         // Signed in but not through onboarding yet: finish it, then come back here.
         if (errorCode(e) === 'onboarding_required') {
@@ -60,32 +103,6 @@ export function JoinPanel({
       },
     });
   }
-
-  function leaveNow() {
-    leave.mutate(undefined, {
-      onSuccess: () => setConfirmLeave(false),
-      onError: (e) => setError(tDynamic(errorKey(e))),
-    });
-  }
-
-  const leaveBlock = (label: string) =>
-    confirmLeave ? (
-      <View style={styles.confirm} accessibilityLabel={label}>
-        <Text variant="small">{t('event.leaveConfirm')}</Text>
-        <Notice tone="danger" message={error} />
-        <View style={styles.row}>
-          <Button
-            tone="secondary"
-            label={t('event.leaveYes')}
-            loading={leave.isPending}
-            onPress={leaveNow}
-          />
-          <Button tone="quiet" label={t('event.keep')} onPress={() => setConfirmLeave(false)} />
-        </View>
-      </View>
-    ) : (
-      <Button tone="quiet" label={label} onPress={() => setConfirmLeave(true)} />
-    );
 
   switch (state.kind) {
     case 'none':
@@ -107,15 +124,21 @@ export function JoinPanel({
       );
     case 'signInToJoin':
       return (
-        <Button
-          size="lg"
-          block
-          label={t('event.signInToJoin')}
-          onPress={() => {
-            setPendingPath(returnPath);
-            router.push('/sign-in');
-          }}
-        />
+        <View style={styles.block}>
+          <Button
+            ref={startRef}
+            size="lg"
+            block
+            label={t('event.signInToJoin')}
+            onPress={() => {
+              setPendingPath(returnPath);
+              router.push('/sign-in');
+            }}
+          />
+          <Text variant="small" tone="muted">
+            {t('eventPage.noAccount')}
+          </Text>
+        </View>
       );
     case 'going':
       return (
@@ -138,14 +161,14 @@ export function JoinPanel({
             }
           />
           <Notice tone="success" message={calendarSaved ? t('event.addedToCalendar') : null} />
-          {leaveBlock(t('event.leave'))}
+          <LeaveFree event={event} label={t('event.leave')} />
         </View>
       );
     case 'requested':
       return (
         <View style={styles.block}>
           <Notice message={t('event.requestSent')} />
-          {leaveBlock(t('event.withdraw'))}
+          <LeaveFree event={event} label={t('event.withdraw')} />
         </View>
       );
     case 'declined':
@@ -160,16 +183,22 @@ export function JoinPanel({
         <View style={styles.block}>
           <Notice tone="danger" message={error} />
           {state.mode === 'approval' && (
-            <TextField
-              label={t('event.requestNoteLabel')}
-              placeholder={t('event.requestNotePlaceholder')}
-              value={note}
-              onChangeText={setNote}
-              maxLength={280}
-              multiline
-            />
+            <View ref={noteRef}>
+              <TextField
+                label={t('event.requestNoteLabel')}
+                placeholder={t('event.requestNotePlaceholder')}
+                value={note}
+                onChangeText={setNote}
+                onFocus={() => setWriting(true)}
+                onBlur={() => setWriting(false)}
+                maxLength={280}
+                multiline
+              />
+            </View>
           )}
           <Button
+            // With a note to write first, the line above it is where to start.
+            ref={state.mode === 'approval' ? undefined : startRef}
             size="lg"
             block
             label={state.mode === 'approval' ? t('event.sendRequest') : t('event.commit')}
@@ -185,6 +214,7 @@ const styles = StyleSheet.create({
   block: { gap: space[3] },
   row: { flexDirection: 'row', alignItems: 'center', gap: space[2], flexWrap: 'wrap' },
   confirm: {
+    width: '100%',
     gap: space[3],
     padding: space[4],
     borderRadius: radius.lg,
