@@ -8,7 +8,7 @@ import { PersonChip } from '@/components/person-chip';
 import { currentMe, hasSession, serverApi } from '@/lib/api';
 import { foundOrThrow } from '@/lib/found-or-throw';
 import { getCommunity, isHostRole } from '../data';
-import { PageTitle, SectionHeading } from '@/components/board';
+import { PageTitle, SectionHeading, paperStyles } from '@/components/board';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -65,7 +65,10 @@ export default async function MembersPage({ params }: Props) {
               {list.pending.map((p) => (
                 <li
                   key={p.username}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-hand bg-surface p-4 shadow-card"
+                  className={paperStyles(
+                    'paper',
+                    'flex flex-wrap items-center justify-between gap-3 p-4',
+                  )}
                 >
                   <Link href={`/u/${p.username}`}>
                     <PersonChip
@@ -99,7 +102,10 @@ export default async function MembersPage({ params }: Props) {
             {list.declined.map((p) => (
               <li
                 key={p.username}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-hand bg-surface p-4 shadow-card"
+                className={paperStyles(
+                  'paper',
+                  'flex flex-wrap items-center justify-between gap-3 p-4',
+                )}
               >
                 <PersonChip person={{ name: p.displayName, avatarUrl: p.avatarUrl ?? undefined }} />
                 <ActionButton
@@ -120,7 +126,7 @@ export default async function MembersPage({ params }: Props) {
           {t('community.members')}
         </h2>
         {!list.visible ? (
-          <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">
+          <p className="text-text-muted">
             {c.memberListVisibility === 'hidden'
               ? t('community.hiddenList')
               : t('community.membersOnlyList')}
@@ -144,7 +150,10 @@ export default async function MembersPage({ params }: Props) {
               return (
                 <li
                   key={m.person.username}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-hand bg-surface p-3 shadow-card"
+                  className={paperStyles(
+                    'paper',
+                    'flex flex-wrap items-center justify-between gap-3 p-3',
+                  )}
                 >
                   <Link href={`/u/${m.person.username}`}>
                     <PersonChip

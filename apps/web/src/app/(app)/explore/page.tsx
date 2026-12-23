@@ -1,18 +1,20 @@
 import Link from 'next/link';
-import { ListBullets, MagnifyingGlass, MapTrifold } from '@phosphor-icons/react/dist/ssr';
+import { ListBullets, MapTrifold } from '@phosphor-icons/react/dist/ssr';
+import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { localWeekday, startOfLocalDay } from '@outpost/validation';
 import { EmptyNote, PageTitle, Paper, SectionHeading } from '@/components/board';
-import { Button } from '@/components/button';
 import { buttonStyles } from '@/components/button-styles';
 import { chipStyles } from '@/components/chip-styles';
-import { EventBoard, EventList } from '@/components/event-summary-card';
+import { EventSummaryCard } from '@/components/event-summary-card';
+import { PlanDays, PlanGroup, PlanRows } from '@/components/plan-list';
 import { hasSession, serverApi } from '@/lib/api';
 import { CommunityList } from '../c/community-card';
 import { groupByArea } from './areas';
 import { EventMap } from './event-map';
 import { NearMe } from './near-me';
 import { resultsLine } from './results';
+import { SearchForm } from './search-form';
 
 export const metadata = { title: t('nav.explore') };
 
@@ -47,6 +49,26 @@ type Search = {
 /** Set to a MapLibre style URL to turn the map on; otherwise Explore groups by area (no fake map). */
 const mapStyleUrl = () => process.env.NEXT_PUBLIC_MAP_STYLE_URL || undefined;
 const SHELF = 4;
+
+/**
+ * A few plans with their photos: a row to swipe on a phone, a grid from 36rem, all four across
+ * from 66rem (of the page's own width).
+ */
+function Shelf({ events }: { events: Schemas['EventSummaryDto'][] }) {
+  return (
+    // The padding leaves room for the cards' focus ring, which a scroller would cut off.
+    <ul className="-mx-4 -my-2 flex gap-5 overflow-x-auto px-4 py-2 @min-[36rem]:mx-0 @min-[36rem]:grid @min-[36rem]:grid-cols-2 @min-[36rem]:gap-y-8 @min-[36rem]:overflow-visible @min-[36rem]:px-0 @min-[66rem]:grid-cols-4">
+      {events.map((e) => (
+        <li
+          key={e.id}
+          className="flex w-68 max-w-[85%] min-w-0 shrink-0 @min-[36rem]:w-auto @min-[36rem]:max-w-none"
+        >
+          <EventSummaryCard event={e} />
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** Screens 3.1 to 3.4. No infinite feed: a page at a time, soonest first. */
 export default async function ExplorePage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -104,41 +126,42 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
     const qs = next.toString();
     return qs ? `/explore?${qs}` : '/explore';
   };
-  const chip = (on: boolean) => chipStyles(on);
   // Near me sorts by distance, so grouping by day would scatter the list.
-  const List = sp.lat ? EventList : EventBoard;
+  const list = sp.lat ? <PlanRows events={items} showTags /> : <PlanDays events={items} showTags />;
+  // One shelf after the other shouldn't show the same plan twice.
+  const picked = forYou.slice(0, SHELF);
+  const others = popular.filter((e) => !picked.some((p) => p.id === e.id)).slice(0, SHELF);
+  // A search keeps the filters that are on.
+  const keep = {
+    tag: sp.tag,
+    when: when === 'any' ? undefined : when,
+    ...(sp.lat && sp.lng && { lat: sp.lat, lng: sp.lng }),
+    view: view === 'map' ? 'map' : undefined,
+  };
+  const narrowed = !!(sp.tag || sp.lat || when !== 'any');
 
   return (
-    <div className="flex flex-col gap-6">
+    // Wide, so the 58rem below is the header's 62rem less the page's padding (nav.tsx).
+    <div data-page="wide" className="@container flex flex-col gap-6">
       <PageTitle>{activeTag?.label ?? t('explore.title')}</PageTitle>
 
-      <form action="/explore" className="flex gap-2" role="search">
-        {sp.tag && <input type="hidden" name="tag" value={sp.tag} />}
-        {when !== 'any' && <input type="hidden" name="when" value={when} />}
-        <label className="sr-only" htmlFor="q">
-          {t('explore.searchLabel')}
-        </label>
-        <input
-          id="q"
-          name="q"
-          type="search"
-          defaultValue={sp.q}
-          maxLength={100}
-          placeholder={t('explore.searchPlaceholder')}
-          className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text shadow-card outline-none focus:border-info"
-        />
-        <Button type="submit" tone="secondary" aria-label={t('explore.search')}>
-          <MagnifyingGlass aria-hidden className="size-5" />
-        </Button>
-      </form>
+      {/* From 58rem a member has the search field in the header, and one is enough. */}
+      <SearchForm
+        id="q"
+        q={sp.q}
+        keep={keep}
+        label={t('explore.searchLabel')}
+        placeholder={t('explore.searchPlaceholder')}
+        className={`flex max-w-2xl ${signedIn ? '@min-[58rem]:hidden' : ''}`}
+      />
 
-      <div className="flex flex-col gap-3">
-        <nav aria-label={t('explore.when')} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+      <div className="flex flex-wrap gap-2">
+        <nav aria-label={t('explore.when')} className="contents">
           {(['any', 'today', 'weekend', 'week'] as const).map((w) => (
             <Link
               key={w}
               href={href({ when: w === 'any' ? undefined : w })}
-              className={chip(when === w)}
+              className={chipStyles(when === w)}
               aria-current={when === w ? 'true' : undefined}
             >
               {w === 'any' ? t('explore.anytime') : t(`explore.${w}`)}
@@ -150,10 +173,13 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
 
       <section className="flex flex-col gap-3" aria-labelledby="clusters">
         <SectionHeading id="clusters">{t('explore.clusters')}</SectionHeading>
-        <nav aria-labelledby="clusters" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        <nav
+          aria-labelledby="clusters"
+          className="-mx-4 -my-2 flex gap-2 overflow-x-auto px-4 py-2 @min-[40rem]:mx-0 @min-[40rem]:flex-wrap @min-[40rem]:overflow-visible @min-[40rem]:px-0"
+        >
           <Link
             href={href({ tag: undefined })}
-            className={chip(!sp.tag)}
+            className={chipStyles(!sp.tag)}
             aria-current={!sp.tag ? 'true' : undefined}
           >
             {t('explore.all')}
@@ -162,7 +188,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
             <Link
               key={c.slug}
               href={href({ tag: c.slug })}
-              className={chip(sp.tag === c.slug)}
+              className={chipStyles(sp.tag === c.slug)}
               aria-current={sp.tag === c.slug ? 'true' : undefined}
             >
               {c.label}
@@ -171,62 +197,70 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
         </nav>
       </section>
 
-      {forYou.length > 0 && (
+      {picked.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="for-you">
           <SectionHeading id="for-you">{t('explore.forYou')}</SectionHeading>
-          <EventList events={forYou.slice(0, SHELF)} />
+          <Shelf events={picked} />
         </section>
       )}
 
-      {popular.length > 0 && (
+      {others.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="popular">
           <SectionHeading id="popular">{t('explore.popular')}</SectionHeading>
-          <EventList events={popular.slice(0, SHELF)} />
+          <Shelf events={others} />
         </section>
       )}
 
-      <nav
-        aria-label={t('explore.view')}
-        className="flex gap-2 border-t-2 border-dashed border-border-strong pt-5"
-      >
-        {(['list', 'map'] as const).map((v) => (
-          <Link
-            key={v}
-            href={href({ view: v === 'list' ? undefined : v })}
-            className={chip(view === v)}
-            aria-current={view === v ? 'true' : undefined}
-          >
-            {v === 'list' ? (
-              <ListBullets aria-hidden className="size-5" />
-            ) : (
-              <MapTrifold aria-hidden className="size-5" />
-            )}
-            {v === 'list' ? t('explore.list') : styleUrl ? t('explore.map') : t('explore.byArea')}
-          </Link>
-        ))}
-      </nav>
-
-      <section className="flex flex-col gap-4" aria-labelledby="all-events">
-        <h2 id="all-events" className="sr-only">
-          {t('explore.allEvents')}
-        </h2>
+      <section className="flex flex-col gap-5" aria-labelledby="all-events">
         {/* Only the count is announced when a filter changes, not the whole list. */}
         <p role="status" className="sr-only">
           {filtered ? resultsText : ''}
         </p>
-        {filtered && (
-          <div className="flex items-center justify-between gap-3">
-            <p aria-hidden className="text-sm font-semibold text-text-muted">
-              {resultsText}
-            </p>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <SectionHeading id="all-events">
+            {filtered ? resultsText : t('explore.allEvents')}
+          </SectionHeading>
+          {filtered && (
             <Link
               href="/explore"
               className="tap-link text-sm font-semibold text-accent-pressed hover:underline"
             >
               {t('explore.clear')}
             </Link>
-          </div>
-        )}
+          )}
+          {signedIn && narrowed && (
+            // The header's field searches everything. This one stays inside the filters.
+            <SearchForm
+              id="q-within"
+              q={sp.q}
+              keep={keep}
+              label={t('exploreList.searchWithin')}
+              placeholder={t('exploreList.searchWithin')}
+              className="hidden w-90 @min-[58rem]:flex"
+            />
+          )}
+          <nav aria-label={t('explore.view')} className="flex flex-wrap gap-2 sm:ms-auto">
+            {(['list', 'map'] as const).map((v) => (
+              <Link
+                key={v}
+                href={href({ view: v === 'list' ? undefined : v })}
+                className={chipStyles(view === v)}
+                aria-current={view === v ? 'true' : undefined}
+              >
+                {v === 'list' ? (
+                  <ListBullets aria-hidden className="size-5" />
+                ) : (
+                  <MapTrifold aria-hidden className="size-5" />
+                )}
+                {v === 'list'
+                  ? t('explore.list')
+                  : styleUrl
+                    ? t('explore.map')
+                    : t('explore.byArea')}
+              </Link>
+            ))}
+          </nav>
+        </div>
         {items.length === 0 ? (
           <EmptyNote>{filtered ? t('explore.empty') : t('explore.emptyCity')}</EmptyNote>
         ) : view === 'map' && styleUrl ? (
@@ -249,22 +283,19 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
                 {t('explore.mapPinsHidden', { count: items.length - pinned.length })}
               </p>
             )}
-            <List events={items} />
+            {list}
           </>
         ) : view === 'map' ? (
           <>
             <p className="text-sm text-text-muted">{t('explore.areaNote')}</p>
             {groupByArea(items).map((g) => (
-              <section key={g.area ?? 'hidden'} className="flex flex-col gap-4">
-                <h3 className="self-start rounded-sm bg-surface-muted px-2.5 py-0.5 text-lg font-bold text-text">
-                  {g.area ?? t('explore.placeHidden')}
-                </h3>
-                <EventList events={g.events} />
-              </section>
+              <PlanGroup key={g.area ?? 'hidden'} title={g.area ?? t('explore.placeHidden')}>
+                <PlanRows events={g.events} showTags />
+              </PlanGroup>
             ))}
           </>
         ) : (
-          <List events={items} />
+          list
         )}
         {page?.nextCursor && (
           <Link
@@ -300,7 +331,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
         className="flex flex-col gap-3 p-5"
         aria-labelledby="find-your-people"
       >
-        <h2 id="find-your-people" className="text-lg font-bold text-text">
+        <h2 id="find-your-people" className="text-xl font-bold text-text">
           {t('explore.findYourPeople')}
         </h2>
         <p className="text-sm text-text-muted">{t('explore.findYourPeopleBody')}</p>
@@ -309,7 +340,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
             <li key={tag.slug}>
               <Link
                 href={href({ tag: tag.slug })}
-                className={chip(sp.tag === tag.slug)}
+                className={chipStyles(sp.tag === tag.slug)}
                 aria-current={sp.tag === tag.slug ? 'true' : undefined}
               >
                 {tag.label}

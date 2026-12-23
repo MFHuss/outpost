@@ -908,6 +908,14 @@
     "people": "People",
     "searchPlaceholder": "Search plans in Calgary"
   },
+  "peopleHub": {
+    "friends": "Friends",
+    "crews": "Crews",
+    "communities": "Communities"
+  },
+  "exploreList": {
+    "searchWithin": "Search within these filters"
+  },
   "explore": {
     "title": "Find something to do",
     "searchLabel": "Search events",

@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { t } from '@outpost/i18n';
-import { EventBoard } from '@/components/event-summary-card';
+import { chipStyles } from '@/components/chip-styles';
 import { LinkButton } from '@/components/link-button';
+import { PlanDays } from '@/components/plan-list';
 import { serverApi } from '@/lib/api';
 import { listOrLeave } from '@/lib/found-or-throw';
 import { redirectIfSuspended } from '@/lib/suspended';
-import { PageTitle } from '@/components/board';
+import { EmptyNote, PageTitle } from '@/components/board';
 
 export const metadata = { title: t('plans.title') };
 
@@ -33,37 +34,29 @@ export default async function PlansPage({
         : t('plans.emptyPast');
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="@container flex flex-col gap-6">
       <PageTitle>{t('plans.title')}</PageTitle>
-      {/* Index tabs along the top of the list: the chosen one is paper, joined to the rule. */}
-      <nav
-        aria-label={t('plans.title')}
-        className="flex gap-1.5 border-b-2 border-border-strong px-1"
-      >
+      <nav aria-label={t('plans.title')} className="flex flex-wrap gap-2">
         {TABS.map((x) => (
           <Link
             key={x}
             href={`/plans?tab=${x}`}
             aria-current={x === tab ? 'page' : undefined}
-            className={`-mb-0.5 flex min-h-11 flex-1 items-center justify-center rounded-t-md border-2 text-sm font-bold ${
-              x === tab
-                ? 'border-border-strong border-b-surface bg-surface text-text'
-                : 'border-transparent bg-surface-muted text-text-muted hover:text-text'
-            }`}
+            className={chipStyles(x === tab)}
           >
             {t(`plans.${x}`)}
           </Link>
         ))}
       </nav>
       {events.length === 0 ? (
-        <div className="flex flex-col items-start gap-4 rounded-hand bg-surface p-6 shadow-card">
-          <p className="text-text-muted">{empty}</p>
+        <div className="flex flex-col items-start gap-4">
+          <EmptyNote>{empty}</EmptyNote>
           <LinkButton href={tab === 'hosting' ? '/create' : '/explore'} tone="secondary">
             {tab === 'hosting' ? t('create.title') : t('home.explore')}
           </LinkButton>
         </div>
       ) : (
-        <EventBoard events={events} dayHeading="h2" />
+        <PlanDays events={events} dayHeading="h2" />
       )}
     </div>
   );
