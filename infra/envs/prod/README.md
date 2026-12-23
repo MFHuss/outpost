@@ -10,9 +10,11 @@ It calls the same [`environment`](../../modules/environment/) module as dev. The
 
 To apply it, follow the steps in the [infra README](../../README.md) for the `outpost-prod` account: run bootstrap there, then
 
-```sh
-cp backend.example.hcl backend.hcl        # fill in from bootstrap outputs
-cp prod.example.tfvars prod.tfvars        # fill in
-terraform init -backend-config=backend.hcl
-terraform plan -var-file=prod.tfvars
+```powershell
+Copy-Item backend.example.hcl backend.hcl    # fill in from bootstrap outputs
+Copy-Item prod.example.tfvars prod.tfvars    # fill in
+terraform init "-backend-config=backend.hcl"
+terraform plan "-var-file=prod.tfvars"
 ```
+
+These are for Windows PowerShell 5.1 and the quotes matter there: unquoted, PowerShell splits `-var-file=prod.tfvars` into two arguments. The quoted form works in bash too.

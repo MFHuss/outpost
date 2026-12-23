@@ -171,11 +171,21 @@ jobs:
             exit 1
           fi
 
+      # Hiding the secret's lines does not hide an address printed by itself,
+      # and the last apply below prints its progress and any AWS error text.
+      # So every email address in the file is also masked on its own, here,
+      # before any step that could print one. (The plan steps print nothing,
+      # and Terraform treats the email inputs as sensitive; this covers what
+      # AWS says back.) The account ID is not masked: every ARN carries it.
       - name: Write deploy.tfvars
         working-directory: ${{ env.TF_DIR }}
         env:
           TFVARS: ${{ secrets.TFVARS }}
-        run: printf '%s\n' "$TFVARS" > deploy.tfvars
+        run: |
+          printf '%s\n' "$TFVARS" > deploy.tfvars
+          { grep -Eo '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+' deploy.tfvars || true; } | sort -u | while IFS= read -r address; do
+            echo "::add-mask::$address"
+          done
 
       - name: terraform init
         working-directory: ${{ env.TF_DIR }}

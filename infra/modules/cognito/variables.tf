@@ -49,7 +49,8 @@ variable "ses_email" {
     from_address     = string
     reply_to_address = optional(string)
   })
-  default = null
+  default   = null
+  sensitive = true # holds email addresses; a plan or an error must not print them into a public log
 }
 
 variable "google" {

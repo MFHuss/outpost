@@ -51,7 +51,6 @@ export const Screen: Story = {
           title="After-work frisbee"
           startsAt={new Date('2027-05-14T18:00:00-06:00')}
           place="Riley Park"
-          neighbourhood="Hillhurst"
           spots={{ taken: 4, min: 1, max: 12, open: 8 }}
           priceCents={null}
           tags={['Come solo']}

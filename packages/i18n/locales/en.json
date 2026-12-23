@@ -219,6 +219,37 @@
     "cover": "Cover photo (optional)",
     "shareTelegram": "Send on Telegram"
   },
+  "planCard": {
+    "isHosting": "{{name}} is hosting",
+    "timeAt": "{{time}} at {{place}}",
+    "timeNear": "{{time}}. {{place}}",
+    "timePlaceHidden": "{{time}}. The place is shared once you're in.",
+    "dateTime": "{{date}}, {{time}}",
+    "dayAt": "{{day}} at {{place}}",
+    "dayNear": "{{day}}. {{place}}",
+    "metaFree": "Free. {{count}} of {{max}} in.",
+    "metaPaid": "{{price}} all in. {{count}} of {{max}} in.",
+    "hopingFor": "{{name}} is hoping for {{min}}.",
+    "happensIf_one": "Happens if {{count}} more is in by {{when}}.",
+    "happensIf_other": "Happens if {{count}} more are in by {{when}}.",
+    "enoughIn": "Enough people are in. It's decided {{when}}.",
+    "seePlan": "See the plan",
+    "inToo": "I'm in too"
+  },
+  "weekStrip": {
+    "label": "The next seven days",
+    "today": "Today",
+    "selected": "Chosen day",
+    "in_one": "You're in for {{count}} plan",
+    "in_other": "You're in for {{count}} plans",
+    "people_one": "{{count}} plan from your people",
+    "people_other": "{{count}} plans from your people",
+    "decision_one": "{{count}} go or no-go",
+    "decision_other": "{{count}} go or no-go decisions",
+    "keyIn": "You're in",
+    "keyPeople": "From your people",
+    "keyDecision": "Go or no-go"
+  },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
     "pageFailedTitle": "This page didn't load",
@@ -1256,6 +1287,29 @@
     "body": "It was built without the settings it needs to sign you in safely. Install Outpost again from the App Store or Google Play.",
     "code": "Code: {{code}}"
   },
+  "deletePage": {
+    "title": "Delete your Outpost account",
+    "intro": "You can delete your account and its data yourself, on this website or in the app. It happens straight away and can't be undone.",
+    "howTitle": "How to delete it",
+    "web1": "Sign in on this website. You don't need the app.",
+    "web2": "Open You, then Settings, and choose Delete account.",
+    "web3": "Type your username to confirm.",
+    "open": "Go to Delete account",
+    "signIn": "Sign in to delete it",
+    "app": "In the app: open You, then Settings, and choose Delete account.",
+    "unfinished": "If you stopped partway through signing up, finish that first. Delete account is in Settings after that.",
+    "suspended": "A suspended account can't be deleted from Settings.",
+    "byEmail": "If you can't sign in, or your account is suspended, write to us from the email address you signed up with and ask us to delete it.",
+    "staysLog": "An account number with no name, email or birthday, and a security log that uses it. If staff looked your account up, the log has the username they typed or a scrambled copy of your email address.",
+    "howLongTitle": "How long we keep what stays",
+    "howLong": {
+      "signIn": "A scrambled copy of your sign-in ID: 15 days, so an old session can't bring the account back.",
+      "photos": "Deleted photo files: up to 30 days in storage that only we can reach.",
+      "logs": "Server logs, which can include your address on the internet: 90 days.",
+      "backups": "Daily database backups: 35 days. A backup taken before an update is kept until we delete it.",
+      "rest": "We haven't set an end date yet for anything else under What stays."
+    }
+  },
   "support": {
     "questions": "Questions? Write to us:"
   },
@@ -1805,6 +1859,7 @@
       "outcome": "If something breaks the community guidelines, we may warn the person, remove the content or suspend the account."
     },
     "guidelinesLink": "Read the community guidelines",
+    "deleteLink": "How to delete your account",
     "contactTitle": "Contact",
     "contact": "For a problem with an event, a community or a person, use the Report link on it. That sends it to our moderators with the details they need.",
     "contactNone": "A support email address is not set up yet.",

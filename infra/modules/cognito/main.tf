@@ -11,7 +11,10 @@
 #   passwordless, and threat protection needs the paid Plus tier.
 
 locals {
-  ses_email = var.ses_email != null
+  # var.ses_email is sensitive (it holds addresses). Whether it is set, and
+  # which Region its identity is in, are not secrets, and the pool's shape
+  # and the check below depend on them, so those two facts are unmarked.
+  ses_email = nonsensitive(var.ses_email != null)
 
   # Cognito requires PASSWORD in the allowed list (UNVERIFIED; it is how the
   # API and console behave as of 2026-09). The app does not offer passwords at
@@ -35,7 +38,7 @@ locals {
   ses_identity_region_for_pool = {
     "ca-west-1" = "ca-central-1"
   }
-  ses_identity_region = local.ses_email ? try(split(":", var.ses_email.identity_arn)[3], "") : ""
+  ses_identity_region = local.ses_email ? nonsensitive(try(split(":", var.ses_email.identity_arn)[3], "")) : ""
 }
 
 # A warning, not an error: the table above is AWS's as of the date in the
