@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { t, tDynamic } from '@outpost/i18n';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
+import { t } from '@outpost/i18n';
 import { ageWaitlistSchema } from '@outpost/validation';
 import { Button } from '@/components/button';
 import { Checkbox } from '@/components/checkbox';
@@ -10,6 +10,7 @@ import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { api, unwrap } from '@/lib/api';
+import { fieldErrors, firstFormError } from '@/lib/form';
 import { space } from '@/lib/theme';
 
 /**
@@ -28,11 +29,10 @@ export default function NotYet() {
   async function submit() {
     const parsed = ageWaitlistSchema.safeParse({ email: email.trim(), consent });
     if (!parsed.success) {
-      setErrors(
-        Object.fromEntries(
-          parsed.error.issues.map((i) => [String(i.path[0]), tDynamic(i.message)]),
-        ),
-      );
+      const shown = fieldErrors(parsed.error.issues);
+      setErrors(shown);
+      const first = firstFormError(shown, ['email', 'consent']);
+      if (first) AccessibilityInfo.announceForAccessibility(first);
       return;
     }
     setErrors({});
