@@ -15,7 +15,7 @@ appId: app.outpost.mobile
 - tapOn: { text: 'Description', index: 1 }
 - inputText: Cribbage and rummy at the big table. Bring a deck if you have one.
 - takeScreenshot: 304-description-keyboard
-- scrollUntilVisible: { element: 'Pick a date', centerElement: true }
+- scrollUntilVisible: { element: '.*Pick a date', centerElement: true }
 - takeScreenshot: 305-tags-and-date
 - tapOn: '.*Pick a date'
 - waitForAnimationToEnd

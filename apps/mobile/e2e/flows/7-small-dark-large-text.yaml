@@ -36,9 +36,9 @@ appId: app.outpost.mobile
 - tapOn: { text: 'Title', index: 1 }
 - inputText: Sunday coffee and cards
 - takeScreenshot: 707-create-keyboard-large
-- scrollUntilVisible: { element: 'Pick a date', centerElement: true }
+- scrollUntilVisible: { element: '.*Pick a date', centerElement: true }
 - tapOn: '.*Pick a date'
-- scrollUntilVisible: { element: 'Pick a time', centerElement: true }
+- scrollUntilVisible: { element: '.*Pick a time', centerElement: true }
 - tapOn: '.*Pick a time'
 - waitForAnimationToEnd
 - takeScreenshot: 708-create-date-large

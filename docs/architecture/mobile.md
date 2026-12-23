@@ -59,6 +59,17 @@ Checks: `pnpm --filter @outpost/mobile typecheck`, `lint`, `test`, and `pnpm --f
 6. **Metro on port 8081**: `npx expo start --dev-client --localhost --port 8081`, and wait for `http://localhost:8081/status`. Then `adb reverse tcp:8081 tcp:8081` and `adb install -r app/build/outputs/apk/debug/app-debug.apk`. A development build opens Expo's launcher first: pick the server there, or go straight to the app with
    `adb shell "am start -a android.intent.action.VIEW -d 'exp+outpost://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081' app.outpost.mobile"`. The grey gear on every screen is Expo's developer button.
 
+### Run on an iPhone simulator, in CI
+
+The [`ios` workflow](../../.github/workflows/ios.yml) builds the app on GitHub's `macos-26` runner (Xcode 26.6; Expo SDK 57 needs 26.4 or newer, as of 2026-12-22), opens it on a simulator and walks through it. No Apple account, no secrets, and free for a public repository. It starts when a pull request touches `apps/mobile`, `pnpm-lock.yaml` or the workflow, or by hand from the Actions tab. It is not a required check: macOS runners are few, and a run can wait for one.
+
+1. **The app.** `expo prebuild`, `pod install` and a Debug `xcodebuild`, signed "to run locally". That needs no account; with no signature at all the keychain refuses every call. The result is cached by Expo's fingerprint of the native code and config, so a change to screens alone skips this step. Debug, because a release build refuses local sign-in and plain http. `expo-dev-client` is left out, as in a store build.
+2. **The backend.** The same as [below](#sample-data-for-a-simulator-or-emulator), with Postgres 18 and PostGIS from Homebrew, because macOS runners have no Docker.
+3. **The walk.** `apps/mobile/e2e/ios-walk.sh` runs the flows in `apps/mobile/e2e/flows` with [Maestro](https://docs.maestro.dev): on an iPhone 17, then on an iPhone SE (3rd generation) in dark mode with a large accessibility text size. Maestro because it is the usual tool for Expo apps, taps system prompts and pickers as well as the app, and needs nothing added to the app.
+4. **The results** come as the `ios-simulator` artifact, kept 14 days: `screens/` (every numbered screenshot), `maestro/` (each step, and a picture where one failed), the app, API and Metro logs, `Info.plist`, entitlements and crash reports. A failed step or a crash fails the check. Look at the pictures too: nothing compares them.
+
+On a Mac: `npx expo run:ios`, start the backend and Metro as below, then run the script with `APP` and `OUT` set (its first lines say how; UNVERIFIED outside CI).
+
 ### Sample data for a simulator or emulator
 
 `apps/web/e2e/stack.mjs` starts the API, the worker, fake payments and photo storage in one process. `apps/mobile/scripts/sample-data.mjs` fills it through the public API.
@@ -71,6 +82,7 @@ pnpm --filter @outpost/api db:deploy && pnpm --filter @outpost/api db:seed --dev
 (cd apps/web && DATA_EXPORT_RETENTION_HOURS=24 node e2e/stack.mjs)
 node apps/mobile/scripts/sample-data.mjs base    # hosts, events and a community
 node apps/mobile/scripts/sample-data.mjs maya    # after maya@example.com finished onboarding in the app
+node apps/mobile/scripts/sample-data.mjs requests # then: an event Maya hosts, with two requests to join
 ```
 
 - Photo links point at `127.0.0.1:3072`. The Android emulator needs `adb reverse tcp:3072 tcp:3072`; an iOS simulator shares the Mac's network.
@@ -362,6 +374,6 @@ Plain TanStack Query hooks in `src/lib/queries.ts` call the typed client and thr
 ## Not done yet
 
 - Never run on a phone or on iOS. The Android emulator run is [described above](#what-the-emulator-run-covered).
-- No end-to-end tests (Maestro is the usual choice for Expo; not set up).
+- End-to-end tests run on [iPhone simulators](#run-on-an-iphone-simulator-in-ci) only. The flows have not been tried on Android.
 - Map view (3.5), editing (5.10) and photos arrive with their milestones. Paid events: [what is not built](#paid-events-m3b).
 - A final logo: the icon, splash and notification artwork is drawn from the signpost in `assets/mark.svg` ([Making a build](#making-a-build)).

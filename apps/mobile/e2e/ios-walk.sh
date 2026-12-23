@@ -8,6 +8,8 @@
 # `ios-walk.sh boot` only starts the first simulator, to have it ready.
 set -uo pipefail
 cd "$(dirname "$0")/flows" || exit 1
+# A simulator that has just started can take minutes to be ready for Maestro.
+export MAESTRO_DRIVER_STARTUP_TIMEOUT=400000
 export API_URL=http://localhost:3001 CONTROL_URL=http://127.0.0.1:3002
 failed=()
 

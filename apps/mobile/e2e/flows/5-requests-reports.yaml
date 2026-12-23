@@ -32,7 +32,9 @@ appId: app.outpost.mobile
 - inputText: Only checking that the form works
 - waitForAnimationToEnd
 - takeScreenshot: 508-report-keyboard
-- scrollUntilVisible: { element: 'Send report' }
+# Dragging the page puts the keyboard away.
+- swipe: { start: '50%,45%', end: '50%,25%', duration: 400 }
+- waitForAnimationToEnd
 - takeScreenshot: 509-report-send-reachable
 - tapOn: 'Send report'
 - extendedWaitUntil: { visible: 'Thanks. We.ll look at it.*', timeout: 20000 }
