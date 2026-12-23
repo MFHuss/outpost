@@ -396,6 +396,142 @@ describe('event recaps (e2e)', () => {
     expect((await gallery(quiet, e.id).expect(200)).body.viewerIsQuiet).toBe(true);
   });
 
+  // E003 (block with the uploader) and G002 (block with the host).
+  it('lets someone who was there take a photo down or report it across a block, and shows them nothing', async () => {
+    const host = await person('Hana');
+    const cohost = await person('Raj');
+    const uploader = await person('Una');
+    const e = await pastEvent(host);
+    await prisma.eventCohost.create({ data: { eventId: e.id, userId: cohost.id } });
+    await went(e.id, uploader);
+    const take = (id: string, who: Person) =>
+      request(server()).post(`/v1/recaps/${id}/take-me-out`).set(who.auth);
+    const report = (id: string, who: Person) =>
+      request(server())
+        .post('/v1/reports')
+        .set(who.auth)
+        .send({ targetType: 'recap', targetId: id, reason: 'photo_consent' });
+    const block = (a: Person, b: Person) =>
+      prisma.block.create({ data: { blockerId: a.id, blockedId: b.id } });
+
+    // Each way round, with the uploader and with the host.
+    const pairs: ['uploader' | 'host', 'by' | 'of'][] = [
+      ['uploader', 'by'],
+      ['uploader', 'of'],
+      ['host', 'by'],
+      ['host', 'of'],
+    ];
+    for (const [other, way] of pairs) {
+      const guest = await person('Gus');
+      await went(e.id, guest);
+      const them = other === 'host' ? host : uploader;
+      await (way === 'by' ? block(guest, them) : block(them, guest));
+      const first = await posted(uploader, e.id);
+      const second = await posted(uploader, e.id);
+
+      const seen = await gallery(guest, e.id);
+      if (other === 'host') expect(seen.status).toBe(404);
+      else expect(seen.body.items).toEqual([]);
+
+      const taken = await take(first.id, guest).expect(200);
+      expect(taken.body).toEqual({ result: 'removed' });
+      const row = await prisma.recap.findUniqueOrThrow({ where: { id: first.id } });
+      expect(row.removedReason).toBe('person_in_photo');
+      // A report hides the photo, and its answer says nothing about it.
+      const reported = await report(second.id, guest).expect(201);
+      expect(JSON.stringify(reported.body)).not.toContain(uploader.id);
+      expect(JSON.stringify(reported.body)).not.toContain(uploader.username);
+      expect((await openReport(second.id)).reporterId).toBe(guest.id);
+      const held = await prisma.recap.findUniqueOrThrow({ where: { id: second.id } });
+      expect(held.heldAt).not.toBeNull();
+      // Nothing else opened up, and no notice went to them about photos they can't see.
+      expect((await gallery(guest, e.id)).status).toBe(seen.status);
+      await relay();
+      expect(
+        await prisma.notification.count({ where: { userId: guest.id, kind: 'recap_photos' } }),
+      ).toBe(0);
+    }
+
+    // A co-host across a block with the host takes it down as a host, audited.
+    await block(cohost, host);
+    const third = await posted(host, e.id);
+    expect((await take(third.id, cohost).expect(200)).body.result).toBe('removed');
+    const byCohost = await prisma.recap.findUniqueOrThrow({ where: { id: third.id } });
+    expect(byCohost.removedReason).toBe('host');
+    expect(byCohost.removedByUserId).toBe(cohost.id);
+  });
+
+  it('answers people who were not there across a block as if the photo did not exist', async () => {
+    const host = await person('Hana');
+    const uploader = await person('Una');
+    const { body: c } = await request(server())
+      .post('/v1/communities')
+      .set(host.auth)
+      .send({
+        name: `Bow River Run Club ${randomUUID().slice(0, 6)}`,
+        description: "Sunday 10K at Prince's Island.",
+        tagIds: [tagId],
+        joinPolicy: 'open',
+        memberListVisibility: 'public',
+      })
+      .expect(201);
+    const e = await pastEvent(host);
+    await prisma.event.update({ where: { id: e.id }, data: { communityId: c.id } });
+    await went(e.id, uploader);
+    const photo = (await add(uploader, e.id, await upload(uploader), 'community').expect(201))
+      .body as { id: string };
+    await prisma.recap.update({
+      where: { id: photo.id },
+      data: { createdAt: new Date(Date.now() - 3 * DAY) },
+    });
+
+    const answers = async (who: Person, id: string) => {
+      const t = await request(server()).post(`/v1/recaps/${id}/take-me-out`).set(who.auth);
+      const r = await request(server())
+        .post('/v1/reports')
+        .set(who.auth)
+        .send({ targetType: 'recap', targetId: id, reason: 'photo_consent' });
+      return [t.status, t.body.code, r.status, r.body.code];
+    };
+    const refused = [404, 'recap_not_found', 404, 'report_target_not_found'];
+
+    // A member nobody blocked does see it, so the refusals below come from the block.
+    const unblocked = await person('Lin');
+    await prisma.communityMember.create({
+      data: { communityId: c.id, userId: unblocked.id, status: 'active' },
+    });
+    const shared = await request(server())
+      .get(`/v1/communities/${c.slug}/recaps`)
+      .set(unblocked.auth)
+      .expect(200);
+    expect(shared.body.items.map((i: { id: string }) => i.id)).toEqual([photo.id]);
+
+    for (const them of [host, uploader]) {
+      const outsider = await person('Olu');
+      const goingOnly = await person('Gil');
+      await went(e.id, goingOnly, { status: 'going' });
+      const member = await person('Mei');
+      await prisma.communityMember.create({
+        data: { communityId: c.id, userId: member.id, status: 'active' },
+      });
+      for (const who of [outsider, goingOnly, member]) {
+        await prisma.block.create({ data: { blockerId: them.id, blockedId: who.id } });
+        expect(await answers(who, photo.id)).toEqual(refused);
+        expect(await answers(who, randomUUID())).toEqual(refused);
+      }
+    }
+
+    // Someone who was there, on an event staff removed: gone as for everyone.
+    const guest = await person('Gus');
+    await went(e.id, guest);
+    await prisma.block.create({ data: { blockerId: host.id, blockedId: guest.id } });
+    await prisma.event.update({ where: { id: e.id }, data: { removedAt: new Date() } });
+    expect(await answers(guest, photo.id)).toEqual(refused);
+    expect(
+      (await prisma.recap.findUniqueOrThrow({ where: { id: photo.id } })).removedAt,
+    ).toBeNull();
+  });
+
   it('holds the limits, also under two posts at once', async () => {
     const host = await person('Maya');
     const guest = await person('Gus');
