@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
+import { t } from '@outpost/i18n';
 import {
   notificationLabel,
   notificationPath,
@@ -68,6 +69,15 @@ describe('notificationText', () => {
     );
     expect(notificationText(n('waitlist_offer_expired'))).toBe(
       'Your offer of a spot at Pottery night ran out.',
+    );
+  });
+
+  it('says the card was declined when that is why the spot went', () => {
+    expect(notificationText(n('payment_spot_released', { paymentDeclined: true }))).toBe(
+      t('inbox.paymentSpotDeclined', { title: 'Pottery night' }),
+    );
+    expect(notificationText(n('payment_spot_released'))).toBe(
+      t('inbox.paymentSpotReleased', { title: 'Pottery night' }),
     );
   });
 

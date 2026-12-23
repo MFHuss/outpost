@@ -8,7 +8,7 @@ import { Screen } from '@/components/screen';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { usePlans, type PlansTab } from '@/lib/queries';
-import { colors, radius, space, tapTarget } from '@/lib/theme';
+import { colors } from '@/lib/theme';
 
 const TABS: PlansTab[] = ['going', 'hosting', 'past'];
 
@@ -36,7 +36,7 @@ export default function Plans() {
             onPress={() => setTab(x)}
             style={[styles.tab, x === tab && styles.tabOn]}
           >
-            <Text variant="smallStrong" tone={x === tab ? 'default' : 'muted'}>
+            <Text variant="smallStrong" tone={x === tab ? 'signal' : 'muted'}>
               {t(`plans.${x}`)}
             </Text>
           </Pressable>
@@ -62,29 +62,16 @@ export default function Plans() {
 }
 
 const styles = StyleSheet.create({
-  // Index tabs along the top of the list: the chosen one is paper, joined to the rule.
-  tabs: {
-    flexDirection: 'row',
-    gap: space[1] + 2,
-    paddingHorizontal: space[1],
-    borderBottomWidth: 2,
-    borderBottomColor: colors.borderStrong,
-  },
+  // The chosen tab is orange with a line under it, like the web's header.
+  tabs: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border },
   tab: {
     flex: 1,
-    minHeight: tapTarget,
-    marginBottom: -2,
+    minHeight: 48,
+    marginBottom: -1,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: 'transparent',
-    borderTopLeftRadius: radius.md,
-    borderTopRightRadius: radius.md,
-    backgroundColor: colors.surfaceMuted,
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
   },
-  tabOn: {
-    backgroundColor: colors.surface,
-    borderColor: colors.borderStrong,
-    borderBottomColor: colors.surface,
-  },
+  tabOn: { borderBottomColor: colors.signalLine },
 });

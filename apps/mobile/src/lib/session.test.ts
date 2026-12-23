@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // session.ts talks to the keystore and Cognito; both are replaced here so the
 // test runs under Node. Mobile review MOB-1 (docs/security/mobile-review-2026-12.md).
@@ -33,7 +33,6 @@ const {
   clearSession,
   currentSession,
   getValidToken,
-  justSignedIn,
   logoutDone,
   logoutOwed,
   onSessionCleared,
@@ -42,8 +41,10 @@ const {
   saveSession,
   sessionMark,
   sessionStillCurrent,
+  startPath,
   webLogoutOwed,
 } = await import('./session');
+const { lastRequestReached, UnreachableError } = await import('./fetch-timeout');
 
 function jwt(expSecondsFromNow: number): string {
   const payload = { exp: Math.floor(Date.now() / 1000) + expSecondsFromNow };
@@ -98,7 +99,7 @@ describe('session cleared listeners', () => {
     const cleared = vi.fn();
     const off = onSessionCleared(cleared);
     refreshAsync.mockRejectedValueOnce(new TypeError('Network request failed'));
-    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    await expect(getValidToken()).rejects.toBeInstanceOf(UnreachableError);
     off();
     expect(cleared).not.toHaveBeenCalled();
     expect(currentSession()?.refreshToken).toBe('r');
@@ -110,6 +111,16 @@ describe('session cleared listeners', () => {
     refreshAsync.mockRejectedValueOnce(new TokenError('temporarily_unavailable'));
     await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
     expect(currentSession()).not.toBeNull();
+  });
+
+  it('blames the connection only when the refresh got no answer', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
+    refreshAsync.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await expect(getValidToken()).rejects.toBeInstanceOf(UnreachableError);
+    expect(lastRequestReached()).toBe(false);
+    refreshAsync.mockRejectedValueOnce(new SyntaxError('Unexpected token <')); // a 5xx page
+    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    expect(lastRequestReached()).toBe(true);
   });
 
   it('stops running once unsubscribed, and a throwing listener does not stop the clear', async () => {
@@ -126,12 +137,21 @@ describe('session cleared listeners', () => {
   });
 });
 
-describe('justSignedIn', () => {
-  it('is true only for a sign-in, not for a session restored at start-up', () => {
-    expect(justSignedIn('signedOut', 'signedIn')).toBe(true);
-    expect(justSignedIn('loading', 'signedIn')).toBe(false);
-    expect(justSignedIn('signedIn', 'signedIn')).toBe(false);
-    expect(justSignedIn('signedIn', 'signedOut')).toBe(false);
+describe('startPath', () => {
+  it('is Home only for a sign-in, not for a session restored at start-up', () => {
+    expect(startPath('signedOut', 'signedIn')).toBe('/');
+    expect(startPath('loading', 'signedIn')).toBeNull();
+    expect(startPath('signedIn', 'signedIn')).toBeNull();
+  });
+
+  it('is Welcome when the session was refused, not when the person or the app ended it', async () => {
+    const session = { idToken: jwt(-60), refreshToken: 'r', localEmail: null };
+    await saveSession(session);
+    await getValidToken(); // refused by Cognito
+    expect(startPath('signedIn', 'signedOut')).toBe('/welcome');
+    await saveSession(session);
+    await clearSession();
+    expect(startPath('signedIn', 'signedOut')).toBeNull();
   });
 });
 
@@ -156,7 +176,7 @@ describe('restoreSession', () => {
     store.set('outpost.refreshToken', 'r');
     await restoreSession();
     refreshAsync.mockRejectedValueOnce(new TypeError('Network request failed'));
-    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    await expect(getValidToken()).rejects.toBeInstanceOf(UnreachableError);
     expect(store.get('outpost.refreshToken')).toBe('r');
     await expect(getValidToken()).resolves.toBeUndefined();
     expect(currentSession()).toBeNull();
@@ -228,6 +248,101 @@ describe('refresh answers and session marks', () => {
     await expect(pending).resolves.toBeUndefined();
     expect(currentSession()?.refreshToken).toBe('new');
     expect(store.get('outpost.idToken')).toBe(next);
+  });
+});
+
+describe('a refresh that stalls', () => {
+  type Answer = { idToken: string; refreshToken?: string };
+  const old = { idToken: jwt(-60), refreshToken: 'r', localEmail: null };
+  const answers: ((a: Answer) => void)[] = [];
+  const stall = () =>
+    refreshAsync.mockImplementationOnce(() => new Promise((resolve) => answers.push(resolve)));
+  const gaveUp = (p: Promise<unknown>) => expect(p).rejects.toBeInstanceOf(UnreachableError);
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    refreshAsync.mockClear();
+    answers.length = 0;
+    await saveSession(old);
+    stall();
+  });
+  afterEach(async () => {
+    await clearSession();
+    vi.useRealTimers();
+  });
+
+  it('lets two callers share one refresh and give up, and still stores the late answer', async () => {
+    const both = Promise.all([gaveUp(getValidToken()), gaveUp(getValidToken())]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await both;
+    expect(currentSession()).toEqual(old);
+
+    const fresh = jwt(3600);
+    const joins = getValidToken();
+    answers[0]!({ idToken: fresh, refreshToken: 'r2' });
+    await expect(joins).resolves.toBe(fresh);
+    expect(refreshAsync).toHaveBeenCalledTimes(1);
+    expect(store.get('outpost.refreshToken')).toBe('r2');
+    await expect(getValidToken()).resolves.toBe(fresh);
+  });
+
+  it('ignores a late answer after a sign-out, and after another account signed in', async () => {
+    const waiting = gaveUp(getValidToken());
+    await vi.advanceTimersByTimeAsync(20_000);
+    await waiting;
+    await clearSession();
+    answers[0]!({ idToken: jwt(3600), refreshToken: 'r2' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(currentSession()).toBeNull();
+    expect(store.has('outpost.refreshToken')).toBe(false);
+
+    await saveSession(old);
+    stall();
+    const again = gaveUp(getValidToken());
+    await vi.advanceTimersByTimeAsync(20_000);
+    await again;
+    await clearSession();
+    const other = { idToken: jwt(3600), refreshToken: 'other', localEmail: null };
+    await saveSession(other);
+    answers[1]!({ idToken: jwt(7200), refreshToken: 'r3' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(currentSession()).toEqual(other);
+    expect(store.get('outpost.refreshToken')).toBe('other');
+  });
+
+  it('starts a new refresh after a minute, whose token a late answer cannot overwrite', async () => {
+    const waiting = gaveUp(getValidToken());
+    await vi.advanceTimersByTimeAsync(59_000);
+    await waiting;
+    const joins = getValidToken();
+    expect(refreshAsync).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const fresh = jwt(3600);
+    refreshAsync.mockResolvedValueOnce({ idToken: fresh, refreshToken: 'new' });
+    await expect(getValidToken()).resolves.toBe(fresh);
+    expect(refreshAsync).toHaveBeenCalledTimes(2);
+
+    answers[0]!({ idToken: jwt(1800), refreshToken: 'late' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(currentSession()).toEqual({ ...old, idToken: fresh, refreshToken: 'new' });
+    expect(store.get('outpost.refreshToken')).toBe('new');
+    await expect(joins).resolves.toBe(fresh);
+  });
+
+  it('keeps the token a late answer brought when the newer refresh is then refused', async () => {
+    const waiting = gaveUp(getValidToken());
+    await vi.advanceTimersByTimeAsync(60_000);
+    await waiting;
+    let refuse = (_: unknown) => {};
+    refreshAsync.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    const second = getValidToken();
+    const fresh = jwt(3600);
+    answers[0]!({ idToken: fresh, refreshToken: 'r2' });
+    await vi.advanceTimersByTimeAsync(0);
+    refuse(new TokenError('invalid_grant'));
+    await expect(second).resolves.toBe(fresh);
+    expect(currentSession()?.refreshToken).toBe('r2');
   });
 });
 

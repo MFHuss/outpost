@@ -61,6 +61,12 @@
     }
   }
 
+  /* On a page that asks for the whole screen (viewport-fit=cover: the event page), keep the
+     content beside an iPhone's notch when it is on its side. Zero everywhere else. */
+  body {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+
   h1,
   h2,
   h3 {

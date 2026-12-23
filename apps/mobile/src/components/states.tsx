@@ -2,11 +2,11 @@ import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
 import { lastRequestReached } from '@/lib/fetch-timeout';
-import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
+import { colors, paper, radius, space } from '@/lib/theme';
 import { Button } from './button';
 import { Text } from './text';
 
-/** Loading skeletons shaped like the content, not spinners (screen-inventory.md, section 12). */
+/** Loading skeletons shaped like the plan card, not spinners (screen-inventory.md, section 12). */
 export function CardSkeletons({ count = 3 }: { count?: number }) {
   return (
     <View
@@ -15,13 +15,11 @@ export function CardSkeletons({ count = 3 }: { count?: number }) {
       accessibilityRole="progressbar"
     >
       {Array.from({ length: count }, (_, i) => (
-        <View key={i} style={styles.skeletonCard}>
-          <View style={styles.skeletonDate} />
-          <View style={styles.skeletonLines}>
-            <View style={[styles.line, { width: '80%' }]} />
-            <View style={[styles.line, { width: '50%' }]} />
-            <View style={[styles.line, { width: '65%' }]} />
-          </View>
+        <View key={i} style={styles.skeleton}>
+          <View style={styles.photo} />
+          <View style={[styles.line, { width: '50%' }]} />
+          <View style={[styles.line, { width: '80%' }]} />
+          <View style={[styles.line, { width: '35%' }]} />
         </View>
       ))}
     </View>
@@ -51,29 +49,9 @@ export function EmptyCard({ message, children }: { message: string; children?: R
 }
 
 const styles = StyleSheet.create({
-  list: { gap: space[4] },
-  skeletonCard: {
-    flexDirection: 'row',
-    gap: space[4],
-    padding: space[4],
-    ...handRadius,
-    backgroundColor: colors.surface,
-    ...shadows.card,
-  },
-  skeletonDate: {
-    width: 64,
-    height: 72,
-    borderRadius: radius.md,
-    backgroundColor: colors.note,
-  },
-  skeletonLines: { flex: 1, gap: space[3], justifyContent: 'center' },
-  line: { height: 12, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted },
-  card: {
-    gap: space[4],
-    padding: space[6],
-    ...handRadius,
-    backgroundColor: colors.surface,
-    alignItems: 'flex-start',
-    ...shadows.card,
-  },
+  list: { gap: space[8] },
+  skeleton: { gap: space[3] },
+  photo: { height: 150, borderRadius: radius.lg, backgroundColor: colors.border },
+  line: { height: 12, borderRadius: radius.pill, backgroundColor: colors.border },
+  card: { ...paper, gap: space[4], padding: space[6], alignItems: 'flex-start' },
 });

@@ -348,9 +348,6 @@ importers:
       '@expo-google-fonts/outfit':
         specifier: ^0.4.3
         version: 0.4.3
-      '@expo-google-fonts/shantell-sans':
-        specifier: ^0.4.1
-        version: 0.4.1
       '@outpost/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
@@ -1605,9 +1602,6 @@ packages:
 
   '@expo-google-fonts/outfit@0.4.3':
     resolution: {integrity: sha512-2uQmDVJencWLllxds6SG92E+SjxyZfvg7eZKZ5XLHggmm5AuUyQK7lzMAFOUzT6kheq2kJ7BAiubMdjKT32fJg==}
-
-  '@expo-google-fonts/shantell-sans@0.4.1':
-    resolution: {integrity: sha512-Xt8cLcp2SPHiTMvtAQETebIBTqSKLmTzHrssik8LIsm0//49PC4o904ewysbh7oo9DQlfj3KTLPyXKg7hoK7fw==}
 
   '@expo/cli@57.0.35':
     resolution: {integrity: sha512-Vn2HjwHPMq0JSqaRm/67GbPpYzecfTZ/dz/O3ghpmPodpgqmCed7ubq8LWmtKEzVObKqeqOm5e+RbVpBste36w==}
@@ -10843,8 +10837,6 @@ snapshots:
   '@expo-google-fonts/material-symbols@0.4.48': {}
 
   '@expo-google-fonts/outfit@0.4.3': {}
-
-  '@expo-google-fonts/shantell-sans@0.4.1': {}
 
   '@expo/cli@57.0.35(@expo/dom-webview@57.0.1)(@expo/metro-runtime@57.0.19)(expo-constants@57.0.25)(expo-font@57.0.4)(expo-router@57.0.32)(expo@57.0.34)(react-dom@19.2.3(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2))(react@19.2.3)(supports-color@10.2.2)(typescript@6.0.3)':
     dependencies:

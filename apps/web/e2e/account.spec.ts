@@ -1,5 +1,6 @@
 import * as A from './support/api';
 import { expect, signIn, t, test } from './support/fixtures';
+import { expectJoined } from './support/pages';
 
 test.describe('settings and account', () => {
   test('an email setting stays changed after a reload', async ({ page, me }) => {
@@ -27,6 +28,7 @@ test.describe('settings and account', () => {
     const ev = await A.event(host, { title: 'Coffee meetup Kensington', tag: 'coffee' });
     await page.goto(`/e/${ev.slug}`);
     await page.getByRole('button', { name: t('event.commit') }).click();
+    await expectJoined(page, ev.slug);
     await page.getByText('Go quietly', { exact: true }).click();
     await expect(page.getByRole('switch', { name: 'Go quietly' })).toBeChecked();
 

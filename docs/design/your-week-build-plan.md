@@ -221,7 +221,7 @@ Built in W1 (first five) and W3 (the rest). Each has Storybook stories in light 
 - **Large text.** The steps follow the header's own width in rem (a container query), so at twice the text size a wide window gets the phone layout. In a window under 480 px high the phone header keeps only the tabs row in view.
 - **What it covers.** The page's scroll padding in `globals.css` keeps anchors and focused fields below the header. Do not add `scroll-mt-*` for it.
 - **People** links to `/you/people` and is current for `/you/people`, `/you/crews` and `/c`. The avatar gets a 2 px `signal-line` ring on the other `/you` pages.
-- **Page width.** `main` keeps `max-w-3xl` and gains `has-[[data-page=wide]]:max-w-[90rem]`, so a page opts in to the wide layout with `data-page="wide"` on its root. Only Home and the event page do.
+- **Page width.** `main` keeps `max-w-3xl` and gains `has-[[data-page=wide]]:max-w-[90rem]`, so a page opts in to the wide layout with `data-page="wide"` on its root. Only Home, the event page and (since W8) Explore do.
 - The skip link stays first. The footer stays, without the padding that cleared the bottom bar, and links to Communities, which has no tab of its own.
 
 **Why the mockup's search button is not on the phone header.** The mockup has search, plus and avatar, and no notifications. Go/no-go results arrive as notifications, so that button stays. Four 44 px buttons and the wordmark do not fit in 320 px. Search is the first field on Explore, one tab away.
@@ -362,10 +362,10 @@ Reused: `weekStrip.*`, `planCard.*`, `explore.forYou` and `explore.popular` (the
 
 1. Status banner, when there is one (cancelled, not happening, ended, draft, started).
 2. The cover at 270 px, edge to edge, or the no-photo block.
-3. "When" line, with the repeat label when the plan repeats; the title (h1, 33 px); "Hosted by" with the avatar, and "Posted in" for a community plan.
+3. "When" line (day, start and end), with the repeat label when the plan repeats; the title (h1, `text-2xl`, and `text-3xl` from 768 px); "Hosted by" with the avatar, and "Posted in" for a community plan.
 4. The host's note as a `Note`, when there is one.
 5. Tags.
-6. **The summary box** (`Paper`): two cells, the price ("$33 all in", or "Free") and the count ("6 of 11 in"), with one line under the count: "Needs 2 more by Thu, 7:00 p.m." in `text-signal` while a paid plan is short, "It's happening" once confirmed, "Sam is hoping for 6." for a free plan under its minimum. Under both, for a paid plan that is open: a shield and "You won't be charged unless it happens." Under 360 px the cells stack.
+6. **The summary box** (`Paper`): two cells, the price ("$33 all in", or "Free") and the count ("6 of 11 in"), with one line under the count: "Needs 2 more by Thu, 7:00 p.m." in `text-signal` while a paid plan is short, "It's happening" once confirmed, "Sam is hoping for 6." for a free plan under its minimum. Also "Enough people are in. It's decided Thu, 7:00 p.m." once a paid plan has its number, "N spots left" for any other free plan, and "Full" or "Full, join the waitlist". Under both, for a paid plan that is open: a shield and "You won't be charged unless it happens.", except to the host, and except while a payment of this person's is still being checked. The price is what this person would pay: someone rejoining after go/no-go already paid the Outpost fee, so theirs is "$30 all in". The panel below doesn't repeat the price or the promise; it has the split of host's price and fee, and the exact amount on the button. Someone who can't join without an invite reads nothing about their own card, the waitlist or leaving. Under 360 px the cells stack. A cancelled or called-off plan has no box.
 7. **`#join`: the join section.** The existing `JoinPanel` or `PaidPanel`, the host's buttons (Manage, Edit), "Sign in to join", "Finish setting up to join", the suspended line, "Paid events aren't available yet.", then `GoQuietly` and `InviteFriends`. Rendered once.
 8. "What happens, in order" (see below).
 9. "Coming on your own?", when `arrivalNote` is returned: the heading, one sentence, and the note signed "Sam, your host".
@@ -376,22 +376,24 @@ Reused: `weekStrip.*`, `planCard.*`, `explore.forYou` and `explore.popular` (the
 14. Share, then Report.
 15. For a signed-out viewer: "New to Outpost?".
 
-**The commit bar.** On a phone, when the viewer has no spot and the plan can be joined, a bar is fixed to the foot of the screen (`bg-surface-raised`, a border on top, safe-area padding): the price and "No charge unless it happens." on the left, a "Count me in" button on the right that scrolls to `#join` and moves focus to its first control. It hides while `#join` is on screen. It is a link, not a second copy of the join logic. The page gets bottom padding equal to the bar.
+**The commit bar.** In one column, when the viewer has no spot and the plan can be joined, a bar sticks to the foot of the screen (`bg-surface-raised`, a border on top, safe-area padding): the price and "No charge unless it happens." on the left, a "Count me in" button on the right that scrolls to `#join` and moves focus to its first control. It hides while `#join` is on screen. It is a link, not a second copy of the join logic. It is `sticky` and the last thing in the page, so it comes to rest above the footer and needs no padding; in a window under 480 px high, or on a phone at twice the text size, it does not stick. While it sticks, the page's `scroll-padding-bottom` is its measured height, so keyboard focus is never behind it. The page sets `viewport-fit=cover`, because without it the safe-area insets are zero on an iPhone; the `body` has the left and right insets as padding, so the page stays clear of the notch in landscape. What it says follows the state: "It's happening" once confirmed (joining then charges at once), "Full" and "Join the waitlist" on a full paid plan, "Free" with the count, "Ask to join" where the host approves. No bar on a full free plan, or when payments are off or the account is suspended.
 
-**Wide (1024 px and up).** Two columns, `minmax(0,1fr)` and 384 px, 56 px apart, in a 1168 px frame (`data-page="wide"`). The right column is a sticky `Paper` (`rounded-[20px] shadow-raised`) holding the summary box's content and the join section. There is no bar. The join section is still rendered once: the right column is the same element, placed by the grid.
+**Wide (1024 px and up).** A container query on the page (58rem), so twice the text size gets one column. Two columns, `minmax(0,1fr)` and 384 px, 56 px apart, in a 1168 px frame (`data-page="wide"`). The right column is a sticky `Paper` (`rounded-[20px] shadow-raised`) holding the summary box's content and the join section. There is no bar. The card sticks only in a window at least 44rem high, and scrolls inside itself if it grows past the window. The join section is still rendered once: the right column is the same element, placed by the grid.
 
 **"What happens, in order".** An ordered list with a dot per step: `signal-line` for money steps, `accent` for the day.
 
 | Step | Shown when | Text |
 |---|---|---|
 | Say you're in | paid, open, viewer not in | "Today" over "Say you're in", then "You add a card. Nothing is charged unless it happens." |
-| Go or no-go | paid, not yet decided | the go/no-go date over "Go or no-go", then "If 8 people are in, it's on and your card is charged $33.00. If not, nobody pays." |
-| Meet | always | the start date and time over "Meet at Sunalta LRT station", or over "Meet up" with "The place is shared once you're in." |
+| Go or no-go | paid, not yet decided | the go/no-go date over "Go or no-go", then "If 8 people are in, it's on and your card is charged $33.00. If not, nobody pays." To the host, someone on the waitlist, a visitor to a full plan and someone whose card failed: "each person going is charged $33.00". |
+| Meet | always | the start date and time over "Meet at Sunalta LRT station" (a private place, for those who may see it, by its address), or over "Meet up" with "The place is shared once you're in." |
 | The day | one per line of `dayPlan` | the line as written |
 
-A free plan with no `dayPlan` would have one step, so the section is left out.
+A free plan with no `dayPlan` would have one step, so the section is left out. So is a plan that is over or called off: none of it will happen.
 
-**Files.** `app/(app)/e/[slug]/{page,join-panel,paid-panel,price-lines,social,opengraph-image}.tsx`; new `summary-box.tsx`, `timeline.tsx`, `commit-bar.tsx`, `arrival.tsx` beside them; stories and tests.
+**The link preview** (`opengraph-image.tsx`) reads the event as a signed-out visitor whoever asks, so a private event has no details in it, and is cached for five minutes. It has the day, the title, the times, the public place line and the price. It has no count, because chat apps keep the picture. Its fonts are in `apps/web/assets/og-fonts`.
+
+**Files.** `app/(app)/e/[slug]/{page,join-panel,paid-panel,price-lines,social,opengraph-image}.tsx`; new `summary-box.tsx`, `timeline.tsx`, `commit-bar.tsx`, `arrival.tsx` beside them, and `view.ts`, which holds the rules for what they say; tests.
 
 **States.** Every state in screen 4.1 of the [screen inventory](../product/screen-inventory.md): open, filling, confirmed, full and waitlist, not happening, cancelled, completed, approval required, invite only, place hidden, you're in, you're hosting, after the event. Then: signed out, half set up, suspended; free and paid; payments off; a 3-D Secure step, a failed hold, a waitlist offer; no cover; no note, no arrival note, no day plan (each alone and all together); a private place seen by a stranger and by someone going; 80-character title, 2,000-character description, six day steps of 60 characters; loading and error as today; 320 px; dark.
 
@@ -404,7 +406,8 @@ A free plan with no `dayPlan` would have one step, so the section is left out.
 | `eventPage.sayIn` | Say you're in |
 | `eventPage.sayInBody` | You add a card. Nothing is charged unless it happens. |
 | `eventPage.decision` | Go or no-go |
-| `eventPage.decisionBody` | If {{min}} people are in, it's on and your card is charged {{amount}}. If not, nobody pays. |
+| `eventPage.decisionBody_one` / `_other` | If {{count}} people are in, it's on and your card is charged {{amount}}. If not, nobody pays. |
+| `eventPage.decisionBodyOthers_one` / `_other` | If {{count}} people are in, it's on and each person going is charged {{amount}}. If not, nobody pays. |
 | `eventPage.meetAt` | Meet at {{place}} |
 | `eventPage.meetUp` | Meet up |
 | `eventPage.needs_one` / `_other` | Needs {{count}} more by {{when}}. / Needs {{count}} more by {{when}}. |
@@ -415,6 +418,7 @@ A free plan with no `dayPlan` would have one step, so the section is left out.
 | `eventPage.makesIt` | {{min}} makes it happen. Room for {{max}}. |
 | `eventPage.roomFor` | Room for {{max}}. |
 | `eventPage.leaveFree` | Change of plans? Leaving is free until {{when}}. |
+| `eventPage.leaveAfter` | After that, the refund policy is: {{policy}}. The Outpost fee isn't refunded. |
 | `eventPage.newHere` | New to Outpost? |
 | `eventPage.newHereBody` | It's a Calgary app for plans in real life. A paid plan happens when enough people are in, or nobody pays. |
 | `eventPage.howItWorks` | How go/no-go works |
@@ -426,24 +430,28 @@ Reused: everything in `event.*` and `pay.*` the page uses today, `planCard.hopin
 
 ### W6. After joining (web)
 
-**Scope.** A page at `/e/[slug]/in`, screen 4.5. Joining with the result `going` goes there: from the join panels, after a 3-D Secure step that ends well, and from "I'm in too" on Home. A request, a waitlist place and a failed hold stay on the event page as today. A viewer who is not going is sent back to the event page.
+**Scope.** A page at `/e/[slug]/in`, screen 4.5. Joining with the result `going` goes there: from the join panels, after a 3-D Secure step that ends well, and from "I'm in too" on Home. A request, a waitlist place and a failed hold stay on the event page as today. A viewer who is not going is sent back to the event page, and so is anyone with a bank check to finish or a card that failed, a host, and everyone once the plan is over or called off. The page asks the API each time, so a reload, the back button or a visit a week later shows what is true then. The address is only the plan's: it never carries the invite token, which someone going no longer needs.
 
-**"I'm in too" on Home.** A plan from your people that is free, open to anyone and has room gets "I'm in too" (tone `line`) in place of "See the plan". It posts the existing `joinEvent` action and goes to the new page. If the join is refused (the plan filled up, a block, the account is half set up), the person lands on the event page, which shows why. Paid, approval, full and invite-only plans keep "See the plan".
+**"I'm in too" on Home.** A plan from your people that is free, open to anyone and has room gets "I'm in too" (tone `line`) in place of "See the plan". It posts `joinFromHome`, which reads the plan again (Home may have been open for hours, and a button that said neither price nor "ask" must not join a plan that now has one), runs the existing `joinEvent` and goes to the new page. A second tap ends on the same page: the API counts a person once. If the join is refused, the person lands on the event page. When the page's own state doesn't explain it, a line above the join button does ("It's full. Try another date, ..." or `joined.notYet`), with the focus on it; `?join=no` asks for that line, it is only shown while it is true, and it leaves the address at once. A half set up account finishes setting up first, as from the event page. Paid, approval, full and invite-only plans keep "See the plan", and so do the first plans from Explore on day one: "too" is about people you know. The rule is `joinsInOneStep` in `packages/validation/src/joined.ts`, for M2 as well.
 
 **Two forms.**
 
-- **Paid, open and still short of its minimum after this person joined:** "You're in, Noor." as a kicker, then the h1 "That makes 7. One more and it's on." (or "3 more and it's on."), then "Ski day at Sunshine needs 1 more by Thursday, 7:00 p.m.". Then "Know someone who'd come?" with the link card (cover, title, date, count) and the existing `ShareButtons`. Then the money card, the go/no-go line, "Add to calendar".
-- **Every other case** (free, or paid and at its number, or confirmed): a check in a green circle, the h1 "You're in, Noor.", "Ski day at Sunshine is in your week." (or "is in your plans." beyond seven days). A `WeekStrip` with this plan's marks only, shown when the plan is within the seven days. The go/no-go row for a paid plan not yet decided, and the plan as a `row` card. Then the money card for a paid plan, "Add to calendar" (primary) and "Share the plan" (secondary).
+- **Paid, open and still short of its minimum after this person joined:** "You're in, Noor." as a kicker, then the h1 "That makes 7. One more and it's on." (or "3 more and it's on."), then "Ski day at Sunshine needs 1 more by Thursday, 7:00 p.m.". The kicker is inside the h1, so both are read out together. Then "Know someone who'd come?" with a card of the plan (cover, title, date, count) and the existing `ShareButtons`. Then the money card, the go/no-go line, "Add to calendar".
+- **Every other case** (free, or paid and at its number, or confirmed): a check in a green circle, the h1 "You're in, Noor.", "Ski day at Sunshine is in your week." (or "is in your plans." beyond seven days). A `WeekStrip` with this plan's marks only, shown when the plan is within the seven days. The go/no-go row for a paid plan not yet decided ("Enough people are in so far", since a plan that is short has the first form), and the plan as a `row` card without its money lines, each under its day. The strip's days lead to Home. Then the money card for a paid plan, "Add to calendar" (primary) and "Share the plan" (secondary).
 
-Both end with the existing `GoQuietly` switch and "I can't make it" with what leaving costs now, using the existing leave flow.
+Both end with the existing `GoQuietly` switch and "I can't make it" with what leaving costs now, using the existing leave flow: "Free until Thu, 7:00 p.m." before go/no-go, the refund policy after it, and nothing on a free plan or while a payment is being checked. After leaving, the person is on the event page. Once the plan has started there is no way to leave, so the line goes.
 
-**The money card** uses the existing words for the person's payment state: `pay.state_held`, `pay.state_committed`, `pay.state_captured`, and `pay.checking` while a check is still running. It never says "Not charged" for a payment still being checked.
+**An invite-only plan** has no share buttons here: the API gives its link to hosts only, and the plain address would not open for a friend. Where the host lets guests invite, "Invite friends" stands in their place.
 
-**Not built:** the line about an email with a calendar file. No such email is sent when someone joins (as of 2026-12-22).
+Which form shows, and the numbers in it, is `joinedMoment` in `packages/validation/src/joined.ts`.
 
-**Files.** New `app/(app)/e/[slug]/in/page.tsx` and its pieces; the success paths in `join-panel.tsx`, `paid-panel.tsx` and `app/(app)/e/actions.ts`; the button in `app/(app)/home/{agenda,board}.tsx`.
+**The money card** uses the existing words for the person's payment state: `pay.state_held`, `pay.state_committed`, `pay.state_captured`, and `pay.checking` while a check is still running. It never says "Not charged" for a payment still being checked, and the plan cards on Home and Plans no longer say "You won't be charged unless it happens" to that person either. On a confirmed plan whose charge has not gone through yet it is `pay.state_charge_pending`. The card's name is under it ("Visa ending 4242").
 
-**States.** Free; paid with a hold; paid with a saved card; paid and charged now (already confirmed); payment still being checked; one short, several short, exactly at the minimum; beyond seven days; no cover; opened by someone not going; opened again later (it still works, as a summary); 320 px; dark. Focus lands on the h1, which the page announces once.
+**Not built:** the line about an email with a calendar file. No such email is sent when someone joins (as of 2026-12-22). "This is what they see when you send the link": the real link picture has no count, so the sentence would not be true of the card.
+
+**Files.** New `app/(app)/e/[slug]/in/{page,joined,view,leave,share-plan,card-name}.tsx`, `focus-on-arrival.tsx` beside the event page, `home/in-too.tsx`, and `packages/validation/src/joined.ts`; the success paths in `join-panel.tsx`, `paid-panel.tsx` and `app/(app)/e/actions.ts`; the button in `app/(app)/home/plan.tsx`.
+
+**States.** Free; paid with a hold; paid with a saved card; paid and charged now (already confirmed); payment still being checked; one short, several short, exactly at the minimum; beyond seven days; no cover; opened by someone not going; opened again later (it still works, as a summary); 320 px; dark. Focus lands on the h1 when an action in the app led here, and that is the only announcement. A page loaded from its address starts at the top, like any other.
 
 **Copy.** New section `joined`, after `eventPage`.
 
@@ -456,13 +464,13 @@ Both end with the existing `GoQuietly` switch and "I can't make it" with what le
 | `joined.moreNeeded` | That makes {{count}}. {{need}} more and it's on. |
 | `joined.needsBy_one` / `_other` | {{title}} needs {{count}} more by {{when}}. / {{title}} needs {{count}} more by {{when}}. |
 | `joined.knowSomeone` | Know someone who'd come? |
-| `joined.preview` | This is what they see when you send the link. |
-| `joined.decision` | Go or no-go |
-| `joined.decisionBody` | {{count}} of the {{min}} needed are in. You get a notification either way. |
+| `joined.decisionBody_one` / `_other` | {{count}} of the {{min}} needed is in. You get a notification either way. / {{count}} of the {{min}} needed are in. You get a notification either way. |
+| `joined.decisionEnough` | Enough people are in so far. You get a notification either way. |
 | `joined.share` | Share the plan |
 | `joined.freeUntil` | Free until {{when}}. |
+| `joined.notYet` | That didn't go through, so you're not in yet. Check the plan and try again here. |
 
-Reused: `event.addToCalendar`, `event.goQuietly`, `event.goQuietlyHelp`, `event.leave`, `event.shareWhatsApp`, `event.copyLink`, `pay.state_*`, `pay.checking`, `weekStrip.*`.
+Reused: `eventPage.decision`, `planCard.inToo`, `errors.api.event_full`, `event.addToCalendar`, `event.goQuietly`, `event.goQuietlyHelp`, `event.leave`, `event.shareWhatsApp`, `event.copyLink`, `pay.state_*`, `pay.checking`, `weekStrip.*`.
 
 **Tests.** Which form shows for each case above; the redirect for someone not going; the button rule on Home (free and open with room joins; everything else links); `events-free` and `paid-guest` specs follow the new page; a new `e2e/a11y-joined.spec.ts`.
 
@@ -474,7 +482,7 @@ Reused: `event.addToCalendar`, `event.goQuietly`, `event.goQuietlyHelp`, `event.
 
 **Order.**
 
-1. **Which day?** A `WeekStrip` of the host's own week with `selected`, "Pick a later date" opening the existing date picker, a hint panel ("Saturday is clear for you." or "You're in for 1 plan on Saturday."), then start time and duration, then repeat.
+1. **Which day?** A `WeekStrip` of the host's own week with `selected`, "Pick a later date" opening the browser's own date field, a hint panel ("Saturday is clear for you." or "You're in for 1 plan on Saturday."), then start time and duration, then repeat.
 2. **What and where.** Title, place (the venue picker, the private-place switch and its fields as today), cover photo, "A note in your own words" drawn as a `Note` with a counter, description, tags.
 3. **How it goes.** "What happens when people arrive?" and "How the day goes", both optional.
 4. **Spots and money.** Minimum and maximum, price with the all-in preview, go/no-go hours with the date it works out to, refund policy, the payout line. As today, hidden when payments are off.
@@ -482,7 +490,23 @@ Reused: `event.addToCalendar`, `event.goQuietly`, `event.goQuietlyHelp`, `event.
 
 With a private place chosen, a line under the note and the day's steps says they are public.
 
-**Files.** `app/(app)/create/{page,event-form}.tsx`, `app/(app)/e/[slug]/edit/page.tsx`, `create/event-form.test.tsx`, and `components/forms-keep-input.test.tsx` where it names the form's fields.
+**Settled while building (2026-12-23).**
+
+- The strip's days are buttons here (`WeekStrip` with `onPick`), not links: a link followed before the page is ready would lose what was typed. The one chosen has `aria-pressed`.
+- Date and time are the browser's own fields, so a phone opens its own picker. The date field shows after "Pick a later date", for a date past the week, and when the date is missing; then it stays.
+- The day hint says nothing when it isn't known: a day past the week, a day with only a request or a waitlist place, or when Home didn't load. The event being edited doesn't count against its own day.
+- Under the arrival note, who can read it follows the choices made: anyone when the place is shown to everyone, otherwise the host and the people who are in.
+- The form always sends the arrival note, so the API never clears it on a change of place. When a saved plan's place changes, or a hidden place is about to be shown to everyone, the form says to check the note, next to that choice, with a button that goes to it.
+- "Too long" shows while typing, by the API's own rules, and nothing typed is cut off. A link is refused on submit.
+- The change-upcoming-dates form of a series (on the manage page) has the three texts too. It names the dates that kept their old arrival note (`arrivalNoteKept`).
+- The sentence under the minimum fits the price: free, or paid with its go/no-go.
+- A field's error goes when that field changes. Focus and the alert at the end don't move.
+- If the server can't be reached, the form stays with everything in it and says it didn't work.
+- "Save draft" comes before "Publish", as drawn, so Enter in a field saves a draft.
+- With a private place, "Show the exact place" is not offered: the API only ever shows a private address to the people who are in.
+- With payments off, step 4 is "4. Spots".
+
+**Files.** `app/(app)/create/{page,event-form,plan-form,actions}`, `app/(app)/e/[slug]/edit/page.tsx`, the series edit (`app/(app)/e/{series-form,actions}.ts`, `e/[slug]/manage/{page,controls}.tsx`), `components/week-strip.tsx` (`onPick`), `components/photo-upload.tsx` (a small size), and their tests.
 
 **States.** New, edit, edit with locked fields, a draft, a repeating plan, a private place, payments off, no payout account, a validation error on each new field, a server error with every value kept (`forms-keep-input`), 320 px, dark.
 
@@ -501,13 +525,21 @@ With a private place chosen, a line under the note and the day's steps says they
 | `createPlan.dayBusy_one` / `_other` | You're in for {{count}} plan on {{day}}. / You're in for {{count}} plans on {{day}}. |
 | `createPlan.note` | A note in your own words (optional) |
 | `createPlan.noteHelp` | Shows on the plan as a note from you. Anyone can read it. |
-| `createPlan.count` | {{used}} of {{max}} characters |
+| `createPlan.count` | {{used}} of {{max}} characters. |
 | `createPlan.arrival` | What happens when people arrive? (optional) |
-| `createPlan.arrivalHelp` | People coming on their own read this first. Only people who can see the place can read it. |
+| `createPlan.arrivalHelp` | People coming on their own read this first. |
+| `createPlan.arrivalForAll` | Anyone can read it, because the place is shown to everyone. |
+| `createPlan.arrivalForGoing` | Only you and the people who are in can read it. |
+| `createPlan.arrivalMoved` | The place is different now. Check that your arrival note still fits. It stays as it is until you change it. |
+| `createPlan.arrivalOpened` | Everyone will see the exact place, so anyone can read your arrival note too. Check it before you save. |
+| `createPlan.goToArrival` | Go to the arrival note |
 | `createPlan.dayPlan` | How the day goes (optional) |
 | `createPlan.dayPlanHelp` | One step per line, up to 6. For example: 9:00 a.m. First runs. |
 | `createPlan.keepAddressOut` | Anyone can read the note and the day's steps, so keep your address out of them. |
 | `createPlan.goNoGoDate` | That is {{when}}. |
+| `createPlan.stepSpotsFree` | 4. Spots |
+| `createPlan.spotsHelpPaid` | A paid event only happens if the minimum is in by the go/no-go time. If not, nobody is charged. |
+| `createPlan.seriesNoteMoved`, `createPlan.seriesNoteKept_one` / `_other` | On the series edit: a new place, and the dates that kept their old arrival note |
 
 Reused: every `create.*` and `pay.*` key the form uses today, `shell.makePlan` as the title.
 
@@ -517,16 +549,23 @@ Reused: every `create.*` and `pay.*` key the form uses today, `shell.makePlan` a
 
 **Scope.** These already carry the new look. This pull request fixes what the in-place change left odd.
 
-- **Explore:** the search field on `surface-raised` with `border-strong`; day headings in the plain style; the "Find your people" block as a hint panel; nothing else moves.
-- **Plans:** the three tabs become a row of filter chips (`aria-current` as today); the empty state is a sentence and a button.
-- **People:** a row of three chips at the top of `/you/people`, `/you/crews` and `/c` (Friends, Crews, Communities), so the People tab reaches all three.
-- Community cards: flat, the cover with `rounded-lg`.
+- **Explore:** uses the wide layout (`data-page="wide"`), so a day with one plan doesn't leave half a grid empty and the page is shorter.
+  - Search: one field. From 62rem of header width a member has it in the header, so the page's own field steps aside. The header's field searches everything, so while a date, an interest or "Near me" is on, a second field beside the count says "Search within these filters". Every search on the page keeps the filters that are on, "Near me" and "By area" included. "Clear filters" empties the field.
+  - "Near me" is a chip after the dates, and the date chips wrap on a phone, so none is off the screen. In the rows that swipe (interests, "For you", "Popular"), Tab brings the whole chip or card into view.
+  - "For you" and "Popular" keep the photo card: a row to swipe on a phone, two across, then four across. A plan in "For you" isn't repeated in "Popular".
+  - "All events" is a visible heading with "List" and "By area" beside it. With a filter on, the heading is the count.
+  - The list itself is `PlanDays` (`components/plan-list.tsx`): the day beside its plans, each plan a `row` card, with its tags under it. "By area" and "Near me" use the same rows.
+  - "Find your people" is a hint panel.
+- **Plans:** the three tabs are filter chips (`aria-current` as before), the list is `PlanDays`, and the empty state is a sentence and a button.
+- **People:** a row of three chips at the top of `/you/people`, `/you/crews` and `/c` (Friends, Crews, Communities), so the People tab reaches all three. On `/c` only a member gets them: two of the three need an account.
+- Community cards: flat, the cover with `rounded-lg`, as many across as fit.
+- **No `loading.tsx` on Explore or `/c`.** They work without JavaScript today, and a streamed page would stay on its skeleton there.
 
-**Files.** `app/(app)/{explore,plans}/**`, `you/people/**`, `you/crews/**`, `c/**`.
+**Files.** `app/(app)/{explore,plans}/**`, `you/people/**`, `you/crews/**`, `c/**`, new `components/plan-list.tsx`.
 
-**Copy.** New section `peopleHub`, after `shell` (a `people` section already exists and is not touched): `peopleHub.friends` "Friends", `peopleHub.crews` "Crews", `peopleHub.communities` "Communities".
+**Copy.** New section `peopleHub`, after `shell` (a `people` section already exists and is not touched): `peopleHub.friends` "Friends", `peopleHub.crews` "Crews", `peopleHub.communities` "Communities". New section `exploreList`, after it: `exploreList.searchWithin` "Search within these filters".
 
-**Tests.** `explore` and `communities` specs; the existing `a11y.spec.ts` stays green.
+**Tests.** `explore` and `communities` specs, new `a11y-explore.spec.ts`; the existing `a11y.spec.ts` stays green.
 
 ### W9. The other web screens
 
@@ -538,16 +577,28 @@ The app keeps its five bottom tabs (Home, Explore, Create, Plans, You) and its h
 
 | # | Scope | Files |
 |---|---|---|
-| **M1** | Wait for #140. `fonts.ts` and `theme.ts` without Shantell Sans (`fonts.heading` points at the bold body face until X1); new roles in `colors` (`surfaceRaised`, `signal`, `signalLine`, `signalSurface`, `onSignalSurface`, `onNote`, `onNoteMuted`); `Card`, `Button`, `Chip`, `SpotsBar`, `EventCard` as on the web; `pinning.tsx` with no tilt; tab bar tint `signal`; a `Note` component. `docs/architecture/mobile.md` fonts row. Needs a new development build. | `src/lib/{theme,fonts}.ts`, `src/components/{text,card,button,chip,spots-bar,event-card,pinning,wordmark}.tsx`, `src/app/(tabs)/_layout.tsx` |
-| **M2** | Home as the agenda list (no board). A horizontal `WeekStrip`. `buildWeek` comes from `@outpost/validation`, where W3 put it. Day one shows the picks and the communities as on the web. Buttons follow the W6 rule. | `src/app/(tabs)/index.tsx`, new `src/components/{week-strip,agenda}.tsx` |
+| **M1** | Wait for #140. `fonts.ts` and `theme.ts` without Shantell Sans (`fonts.heading` points at the bold body face until X1); new roles in `colors` (`surfaceRaised`, `signal`, `signalLine`, `signalSurface`, `onSignalSurface`, `onNote`, `onNoteMuted`); `Card`, `Button`, `Chip`, `SpotsBar`, `EventCard` as on the web; no pinning; tab bar tint `signal`; a `Note` and a `WeekStrip` component. `docs/architecture/mobile.md` fonts row. | `src/lib/{theme,fonts}.ts`, new `src/lib/{plan-card,week-strip}.ts`, `src/components/{text,card,button,chip,spots-bar,event-card,wordmark}.tsx`, new `src/components/{note,week-strip}.tsx`, `src/app/(tabs)/_layout.tsx` |
+| **M2** | Home as the agenda list (no board), under the `WeekStrip` from M1. `buildWeek` comes from `@outpost/validation`, where W3 put it. Day one shows the picks and the communities as on the web. Buttons follow the W6 rule. | `src/app/(tabs)/index.tsx`, new `src/components/agenda.tsx` |
 | **M3** | The event page in the W5 order with the join section in the flow and a bottom bar; the after-joining screen as a route. | `src/app/e/[slug]/index.tsx`, new `src/app/e/[slug]/in.tsx`, `src/components/{join-panel,paid-panel,go-quietly,invite-panel}.tsx` |
 | **M4** | The create form in the W7 order with the three fields; Explore and Plans checked. | `src/app/(tabs)/{create,explore,plans}.tsx`, `src/lib/create-event.ts` |
 
-States, copy keys and tests are those of the matching web pull request. Each screen keeps its screen-reader announcements (`lib/announce.ts`) and its 44-point targets. The app has not run on a phone yet, so M1 to M4 are checked by type-check, lint, unit tests and the bundle, as today.
+States, copy keys and tests are those of the matching web pull request. Each screen keeps its screen-reader announcements (`lib/announce.ts`) and its touch targets (44 points, 48 on Android with `hitSlop`). M1 to M4 are checked by type-check, lint, unit tests and the bundle, and on an Android emulator at normal and largest text size ([mobile.md](../architecture/mobile.md)). iOS is not checked yet.
+
+**Settled while building M1 (2026-12-23).**
+
+- Headings have a line height of 1.2, not the web's 1.1: Android cuts off the bottom of g, p and y at 1.1.
+- Android measures a label a little narrower than it draws it and drops its last word or letter. `Text` ends with a tiny space to make room, so every label goes through it.
+- Text grows with the phone's setting up to 1.6 times, the two large headings up to 1.4.
+- The fonts load at start-up, so M1 needed no new development build.
+- A plan card is one link, and its button (`action`) sits under it, not inside: VoiceOver can't reach a button inside a link. The card's words are in `lib/plan-card.ts`.
+- The strip's days are 48 points wide and may use part of the page margin, so seven fit a 360-point phone. On a narrower one the strip scrolls.
+- Buttons and chips have a corner radius of 30, not a full pill: the corners cut into a label of three lines.
+- A screen's footer bar stays on the canvas colour, because the safe area under it does.
+- `pinning.tsx`, `Fastener`, `TearOffProvider`, `useTearOff` and the uses of `radius.hand`, `pin`, `tape` and `highlight` are gone from the app already.
 
 ### X1. Clean up
 
-After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx` and `Fastener` on web and mobile; `TearOffProvider` and `useTearOff`; the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
+After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx`, `Fastener`, `TearOffProvider` and `useTearOff` on the web (M1 removed them from the app); `EventBoard` (no page uses it since W8); the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
 
 ## Decisions the screens depend on
 

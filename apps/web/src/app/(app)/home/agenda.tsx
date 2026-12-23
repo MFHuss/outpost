@@ -5,13 +5,22 @@ import { dayItems, dayWords, formatWeekDate, isEmptyDay, notedPlans } from '@out
 import { SectionHeading } from '@/components/board';
 import { weekDayId } from '@/components/week-strip';
 import { Decision } from './decision';
-import { DayLine, MakePlan, OwnPlan, PeoplesPlan, dayName, spareDay, type Day } from './plan';
+import {
+  DayLine,
+  MakePlan,
+  OwnPlan,
+  PeoplesPlan,
+  dayName,
+  spareDay,
+  type Day,
+  type JoinAction,
+} from './plan';
 
 /** The photo is 150 px high, so on a tablet a wider card would only show a slice of it. */
 const PHOTO = 'max-w-md';
 
 /** The week as a list: a rail with the date, and beside it what is on that day. */
-export function Agenda({ days, now }: { days: Day[]; now: Date }) {
+export function Agenda({ days, join, now }: { days: Day[]; join: JoinAction; now: Date }) {
   const noted = notedPlans(days);
   const spare = spareDay(days);
   return (
@@ -35,6 +44,7 @@ export function Agenda({ days, now }: { days: Day[]; now: Date }) {
                   event={event}
                   variant={i === 0 ? 'photo' : 'row'}
                   showNote={noted.has(event.id)}
+                  join={join}
                   now={now}
                 />
               </div>
@@ -89,7 +99,8 @@ export function Picks({
   );
 }
 
-function DayRow({ day, children }: { day: Day; children: ReactNode }) {
+/** One day: its date on the rail, and beside it what is on. */
+export function DayRow({ day, children }: { day: Day; children: ReactNode }) {
   return (
     <section id={weekDayId(day.date)} className="group/day grid grid-cols-[2.875rem_minmax(0,1fr)]">
       <h2

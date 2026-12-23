@@ -3,7 +3,7 @@ import { Bell } from 'phosphor-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
 import { useUnreadCount } from '@/lib/queries';
-import { colors, radius, tapTarget } from '@/lib/theme';
+import { colors, fonts, radius, tapTarget } from '@/lib/theme';
 import { Text } from './text';
 
 /** The notification bell in the Home and Explore headers. Shows a real unread count only. */
@@ -18,10 +18,11 @@ export function BellButton() {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      hitSlop={4}
       onPress={() => router.push('/notifications')}
-      style={({ pressed }) => [styles.button, pressed && { backgroundColor: colors.surfaceMuted }]}
+      style={({ pressed }) => [styles.button, pressed && { backgroundColor: colors.border }]}
     >
-      <Bell size={26} color={colors.text} weight={unread > 0 ? 'fill' : 'regular'} />
+      <Bell size={24} color={colors.text} weight={unread > 0 ? 'fill' : 'regular'} />
       {unread > 0 && (
         <View style={styles.badge}>
           <Text variant="caption" style={styles.badgeText}>
@@ -38,18 +39,19 @@ const styles = StyleSheet.create({
     width: tapTarget,
     height: tapTarget,
     borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badge: {
     position: 'absolute',
-    top: 4,
-    right: 2,
+    top: -2,
+    end: -4,
     minWidth: 18,
     paddingHorizontal: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.accent,
     alignItems: 'center',
   },
-  badgeText: { color: colors.onAccent, fontSize: 11, lineHeight: 18 },
+  badgeText: { color: colors.onAccent, fontFamily: fonts.bodyBold, fontSize: 11, lineHeight: 18 },
 });

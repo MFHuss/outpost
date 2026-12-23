@@ -139,7 +139,7 @@ describe('build profiles and artwork', () => {
     for (const path of paths)
       expect(existsSync(new URL(`../../${path}`, import.meta.url)), path).toBe(true);
     const mark = read('assets/mark.svg');
-    for (const colour of [colors.text, colors.pin, colors.accent])
+    for (const colour of [colors.text, colors.brand, colors.accent])
       expect(mark).toContain(`fill="${colour}"`);
     expect(read('scripts/make-icons.mjs')).toContain(`BACKGROUND = '${colors.canvas}'`);
   });

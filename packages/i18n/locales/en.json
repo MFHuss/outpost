@@ -81,7 +81,7 @@
       "displayNameLabel": "First name or the name you go by",
       "usernameLabel": "Username",
       "usernameHelp": "Letters, numbers and underscores. It goes in your profile link.",
-      "photoLater": "You can add a photo later. You'll need one before you join your first event.",
+      "photoLater": "You can add a photo later.",
       "photoLabel": "Your photo (optional)",
       "submit": "Save and continue"
     },
@@ -262,6 +262,49 @@
     "enoughIn": "Enough people are in. It's decided {{when}}.",
     "seePlan": "See the plan",
     "inToo": "I'm in too"
+  },
+  "eventPage": {
+    "order": "What happens, in order",
+    "today": "Today",
+    "sayIn": "Say you're in",
+    "sayInBody": "You add a card. Nothing is charged unless it happens.",
+    "decision": "Go or no-go",
+    "decisionBody_one": "If {{count}} person is in, it's on and your card is charged {{amount}}. If not, nobody pays.",
+    "decisionBody_other": "If {{count}} people are in, it's on and your card is charged {{amount}}. If not, nobody pays.",
+    "decisionBodyOthers_one": "If {{count}} person is in, it's on and each person going is charged {{amount}}. If not, nobody pays.",
+    "decisionBodyOthers_other": "If {{count}} people are in, it's on and each person going is charged {{amount}}. If not, nobody pays.",
+    "meetAt": "Meet at {{place}}",
+    "meetUp": "Meet up",
+    "needs_one": "Needs {{count}} more by {{when}}.",
+    "needs_other": "Needs {{count}} more by {{when}}.",
+    "alone": "Coming on your own?",
+    "aloneBody": "Here is what happens when you get there.",
+    "yourHost": "{{name}}, your host",
+    "whosIn": "Who's in",
+    "makesIt": "{{min}} makes it happen. Room for {{max}}.",
+    "roomFor": "Room for {{max}}.",
+    "leaveFree": "Change of plans? Leaving is free until {{when}}.",
+    "leaveAfter": "After that, the refund policy is: {{policy}}. The Outpost fee isn't refunded.",
+    "newHere": "New to Outpost?",
+    "newHereBody": "It's a Calgary app for plans in real life. A paid plan happens when enough people are in, or nobody pays.",
+    "howItWorks": "How go/no-go works",
+    "noAccount": "No account yet? You make one on the way."
+  },
+  "joined": {
+    "title": "You're in, {{name}}.",
+    "inWeek": "{{title}} is in your week.",
+    "inPlans": "{{title}} is in your plans.",
+    "oneMore": "That makes {{count}}. One more and it's on.",
+    "moreNeeded": "That makes {{count}}. {{need}} more and it's on.",
+    "needsBy_one": "{{title}} needs {{count}} more by {{when}}.",
+    "needsBy_other": "{{title}} needs {{count}} more by {{when}}.",
+    "knowSomeone": "Know someone who'd come?",
+    "decisionBody_one": "{{count}} of the {{min}} needed is in. You get a notification either way.",
+    "decisionBody_other": "{{count}} of the {{min}} needed are in. You get a notification either way.",
+    "decisionEnough": "Enough people are in so far. You get a notification either way.",
+    "share": "Share the plan",
+    "freeUntil": "Free until {{when}}.",
+    "notYet": "That didn't go through, so you're not in yet. Check the plan and try again here."
   },
   "weekStrip": {
     "label": "The next seven days",
@@ -828,6 +871,7 @@
       "spotReleased": {
         "subject": "Your spot was released: {{title}}",
         "body": "We couldn't place a hold on your card in time, so your spot for {{title}} was released. You weren't charged.",
+        "declined": "Your card didn't go through, so your spot for {{title}} was released. Nothing was held or charged for that payment.",
         "checking": "We couldn't confirm your payment in time, so your spot for {{title}} was released. We're still checking whether your payment went through, and we'll tell you."
       },
       "checkedNotCharged": {
@@ -879,6 +923,7 @@
       "notHappening": {
         "subject": "Not happening: {{title}}",
         "body": "Not enough people joined {{title}} this time. Nobody was charged, and the hold on your card is released.",
+        "noHold": "Not enough people joined {{title}} this time. Nobody was charged.",
         "checking": "Not enough people joined {{title}} this time. We're still checking whether your payment went through, and we'll tell you."
       },
       "captureFailed": {
@@ -934,6 +979,14 @@
     "yourProfile": "Your profile",
     "people": "People",
     "searchPlaceholder": "Search plans in Calgary"
+  },
+  "peopleHub": {
+    "friends": "Friends",
+    "crews": "Crews",
+    "communities": "Communities"
+  },
+  "exploreList": {
+    "searchWithin": "Search within these filters"
   },
   "explore": {
     "title": "Find something to do",
@@ -1048,6 +1101,37 @@
     "changePlace": "Change place",
     "publishing": "Publishing"
   },
+  "createPlan": {
+    "intro": "Start with the day. The rest follows.",
+    "stepDay": "1. Which day?",
+    "stepWhat": "2. What and where",
+    "stepHow": "3. How it goes",
+    "stepSpots": "4. Spots and money",
+    "stepSpotsFree": "4. Spots",
+    "stepWho": "5. Who can join",
+    "spotsHelpPaid": "A paid event only happens if the minimum is in by the go/no-go time. If not, nobody is charged.",
+    "laterDate": "Pick a later date",
+    "dayClear": "{{day}} is clear for you.",
+    "dayBusy_one": "You're in for {{count}} plan on {{day}}.",
+    "dayBusy_other": "You're in for {{count}} plans on {{day}}.",
+    "note": "A note in your own words (optional)",
+    "noteHelp": "Shows on the plan as a note from you. Anyone can read it.",
+    "count": "{{used}} of {{max}} characters.",
+    "arrival": "What happens when people arrive? (optional)",
+    "arrivalHelp": "People coming on their own read this first.",
+    "arrivalForAll": "Anyone can read it, because the place is shown to everyone.",
+    "arrivalForGoing": "Only you and the people who are in can read it.",
+    "arrivalMoved": "The place is different now. Check that your arrival note still fits. It stays as it is until you change it.",
+    "arrivalOpened": "Everyone will see the exact place, so anyone can read your arrival note too. Check it before you save.",
+    "goToArrival": "Go to the arrival note",
+    "dayPlan": "How the day goes (optional)",
+    "dayPlanHelp": "One step per line, up to 6. For example: 9:00 a.m. First runs.",
+    "keepAddressOut": "Anyone can read the note and the day's steps, so keep your address out of them.",
+    "goNoGoDate": "That is {{when}}.",
+    "seriesNoteMoved": "The place is different now. Check that the arrival note still fits. Each date keeps its own unless you change it here.",
+    "seriesNoteKept_one": "{{dates}} kept its old arrival note, because that date shows its place to everyone and the series doesn't. Open that date to change it there.",
+    "seriesNoteKept_other": "{{dates}} kept their old arrival notes, because those dates show their place to everyone and the series doesn't. Open each one to change it there."
+  },
   "manage": {
     "title": "Manage",
     "onWebTitle": "Do this on the website",
@@ -1161,6 +1245,7 @@
     "warning": "A note from Outpost about your account",
     "paymentHoldFailed": "Your card didn't go through for {{title}}. Update it to keep your spot.",
     "paymentSpotReleased": "Your spot at {{title}} was released. Nothing was charged.",
+    "paymentSpotDeclined": "Your card didn't go through, so your spot at {{title}} was released. Nothing was held or charged for that payment.",
     "paymentSpotReleasedChecking": "Your spot at {{title}} was released. We're still checking whether your payment went through.",
     "paymentNotChargedChecking": "{{title}} is over. We're still checking whether your payment went through.",
     "paymentNotHappeningChecking": "{{title}} isn't happening. We're still checking whether your payment went through.",
@@ -1980,10 +2065,14 @@
     "state_captured_over": "You were charged {{amount}}. The event is over.",
     "state_notCharged_over": "Your last payment for this event didn't go through, so nothing was taken for it.",
     "state_released": "Your hold was released. Nothing was charged.",
+    "state_declined": "Your card didn't go through. Nothing was held or charged for that payment.",
+    "state_nothingCharged": "Nothing was charged.",
     "checking": "We're still checking whether your payment went through.",
+    "state_held_checking": "A hold of {{amount}} is on your card. We're still checking whether your earlier payment went through.",
     "notHappeningChecking": "Not enough people this time. We're still checking whether your payment went through.",
     "state_capture_failed": "We couldn't charge your card when the event confirmed, so your spot was released. Nothing was charged.",
     "notHappening": "Not enough people this time. Nobody was charged.",
+    "notHappeningReleased": "Not enough people this time. Your hold was released. Nobody was charged.",
     "holdFailed": "Your card didn't go through. Update it by {{deadline}} to keep your spot.",
     "fixCard": "Update my card",
     "fixTitle": "Fix your card",

@@ -28,7 +28,7 @@ Bottom tabs: **Home · Explore · ＋ (Create) · Plans · You**. A notification
 | 1.2 | Sign up / sign in | 📱🌐 | M1 | Email code, Google, Apple ([ADR 0013](../adr/0013-sign-in-methods-at-launch.md)) | error, existing account |
 | 1.3 | Verify code | 📱🌐 | M1 | Email one-time code | wrong code, resend, expired |
 | 1.4 | Date of birth | 📱🌐 | M1 | 18+ gate | under 18: friendly "not yet" screen with an optional waitlist email |
-| 1.5 | Name and photo | 📱🌐 | M1 | Display name and avatar (photo can be skipped until first commit) | camera / library, upload failed |
+| 1.5 | Name and photo | 📱🌐 | M1 | Display name and avatar (photo is optional) | camera / library, upload failed |
 | 1.6 | Your area | 📱🌐 | M2 | Neighbourhood; location permission is optional | permission denied |
 | 1.7 | What are you into? | 📱🌐 | M2 | Pick activity and life-stage interests (public) | none picked |
 | 1.8 | Find your people (optional) | 📱🌐 | M4 | Private identity interests with a clear consent sentence ([identity-communities.md](identity-communities.md)) | skipped, consent shown |

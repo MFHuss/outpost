@@ -275,6 +275,12 @@ export function SeriesEdit({
                 dates: new Intl.ListFormat('en-CA', { type: 'conjunction' }).format(state.keptTime),
               })}`
             : null}
+          {state.keptNote?.length
+            ? ` ${t('createPlan.seriesNoteKept', {
+                count: state.keptNote.length,
+                dates: new Intl.ListFormat('en-CA', { type: 'conjunction' }).format(state.keptNote),
+              })}`
+            : null}
         </p>
       )}
       <input type="hidden" name="venueId" value={pickedVenue?.id ?? ''} />
@@ -311,6 +317,31 @@ export function SeriesEdit({
           className={`${box} py-3`}
         />
       </div>
+      {(
+        [
+          ['hostNote', 2, t('createPlan.note'), t('createPlan.noteHelp')],
+          ['arrivalNote', 3, t('createPlan.arrival'), t('createPlan.arrivalHelp')],
+          ['dayPlan', 6, t('createPlan.dayPlan'), t('createPlan.dayPlanHelp')],
+        ] as const
+      ).map(([name, rows, title, help]) => (
+        <div key={name} className="flex flex-col gap-1.5">
+          <label htmlFor={`series-${name}`} className={label}>
+            {title}
+          </label>
+          <textarea
+            id={`series-${name}`}
+            name={name}
+            rows={rows}
+            dir="auto"
+            defaultValue={initial[name]}
+            aria-describedby={`series-${name}-help`}
+            className={`${box} py-3`}
+          />
+          <p id={`series-${name}-help`} className="text-sm text-text-muted">
+            {help}
+          </p>
+        </div>
+      ))}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="series-time" className={label}>
@@ -346,6 +377,13 @@ export function SeriesEdit({
         </div>
       </div>
       <VenuePicker value={pickedVenue} onChange={setPickedVenue} />
+      <div role="status">
+        {initial.arrivalNote && pickedVenue && pickedVenue.id !== initial.venueId && (
+          <p className="rounded-lg bg-accent-surface px-4 py-3 text-sm text-text">
+            {t('createPlan.seriesNoteMoved')}
+          </p>
+        )}
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <NumberField
           value={minSpots}

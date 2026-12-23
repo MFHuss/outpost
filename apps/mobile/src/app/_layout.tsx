@@ -21,9 +21,9 @@ import { stopDeviceSide } from '@/lib/push';
 // Registers its sign-out cleanup (uploads, prepared copies, the photo cache) at start-up.
 import '@/lib/recap-queue';
 import {
-  justSignedIn,
   onSessionCleared,
   restoreSession,
+  startPath,
   useSessionStatus,
   type SessionStatus,
 } from '@/lib/session';
@@ -65,17 +65,20 @@ function useNotificationTaps(enabled: boolean) {
 }
 
 /**
+ * After a refused session, start again from Welcome, as sign-out does.
+ *
  * After a sign-in, start again from Home. The tabs layout is the one place that sends
  * people to onboarding and opens a link saved before sign-in (an event page), and it
  * never mounts when sign-in was opened on top of an event link: the stack keeps the
  * event route and only drops the sign-in screens.
  */
-function useHomeAfterSignIn(status: SessionStatus) {
+function useStartAgain(status: SessionStatus) {
   const previous = useRef(status);
   useEffect(() => {
     const was = previous.current;
     previous.current = status;
-    if (justSignedIn(was, status) && !config.problem) startAgainFrom('/');
+    const path = startPath(was, status);
+    if (path && !config.problem) startAgainFrom(path);
   }, [status]);
 }
 
@@ -92,7 +95,7 @@ export default function RootLayout() {
     if (ready) void SplashScreen.hideAsync();
   }, [ready]);
   useNotificationTaps(ready && signedIn);
-  useHomeAfterSignIn(status);
+  useStartAgain(status);
 
   if (!ready) return null;
   // A release build without Cognito or https never reaches sign-in or the API (MOB-5).
@@ -104,7 +107,7 @@ export default function RootLayout() {
         <StatusBar style="dark" />
         <Stack
           screenOptions={{
-            headerStyle: { backgroundColor: colors.canvas },
+            headerStyle: { backgroundColor: colors.surfaceRaised },
             headerTintColor: colors.text,
             headerTitleStyle: { fontFamily: fonts.bodyBold, color: colors.text },
             headerShadowVisible: false,

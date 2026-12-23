@@ -12,7 +12,7 @@ import { ErrorNotice, Notice } from '@/components/notice';
 import { ToggleRow } from '@/components/toggle-row';
 import { useSetPhotosAllowed } from '@/lib/recap-api';
 import { Screen } from '@/components/screen';
-import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
+import { SpotsBar } from '@/components/spots-bar';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text, type TextTone } from '@/components/text';
 import { TextField } from '@/components/text-field';
@@ -163,13 +163,11 @@ export default function Manage() {
 
           {live && (
             <Card>
-              <TearOffProvider>
-                <SpotsBar
-                  spots={detail.spots}
-                  mode={paidSpotsMode(detail)}
-                  waitlist={!!detail.price}
-                />
-              </TearOffProvider>
+              <SpotsBar
+                spots={detail.spots}
+                mode={paidSpotsMode(detail)}
+                waitlist={!!detail.price}
+              />
               {status && <Text variant="small">{say(status)}</Text>}
               <Button
                 tone="secondary"

@@ -38,7 +38,7 @@ import { firstFormError } from '@/lib/form';
 import { money } from '@/lib/money';
 import { payKeys, usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
 import { refreshEventChanged, useCommunity, useTags } from '@/lib/queries';
-import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
+import { colors, controlBorder, radius, shadows, space } from '@/lib/theme';
 
 type Venue = Schemas['VenueDto'];
 
@@ -697,25 +697,30 @@ const styles = StyleSheet.create({
     gap: space[1],
     padding: space[4],
     borderRadius: radius.md,
-    borderWidth: 2,
+    borderWidth: controlBorder,
     borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
   },
   optionOn: { borderColor: colors.accent, backgroundColor: colors.accentSurface },
   results: {
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
     overflow: 'hidden',
-    ...shadows.card,
+    ...shadows.raised,
   },
   result: { padding: space[3], gap: 2 },
-  note: { gap: space[2], padding: space[4], ...handRadius, backgroundColor: colors.surfaceMuted },
+  note: {
+    gap: space[2],
+    padding: space[4],
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceMuted,
+  },
   web: {
     gap: space[3],
     padding: space[5],
-    ...handRadius,
+    borderRadius: radius.lg,
     backgroundColor: colors.surfaceMuted,
   },
 });

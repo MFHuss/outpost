@@ -4,8 +4,9 @@ import { t } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { LinkButton } from '@/components/link-button';
 import { hasSession, serverApi } from '@/lib/api';
+import { PeopleHub } from '../you/people/people-hub';
 import { CommunityList } from './community-card';
-import { PageTitle, SectionHeading } from '@/components/board';
+import { EmptyNote, PageTitle, SectionHeading } from '@/components/board';
 
 export const metadata = { title: t('community.explore') };
 
@@ -31,10 +32,11 @@ export default async function CommunitiesPage({
   const others = (all ?? []).filter((c) => filtered || !mineIds.has(c.id));
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
+      {signedIn && <PeopleHub current="communities" />}
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <PageTitle>
+          <PageTitle className="min-w-0 wrap-anywhere">
             {activeTag ? `${t('community.explore')}: ${activeTag.label}` : t('community.explore')}
           </PageTitle>
           {signedIn && (
@@ -47,19 +49,25 @@ export default async function CommunitiesPage({
         <p className="text-text-muted">{t('community.exploreBody')}</p>
       </header>
 
-      <form action="/c" className="flex gap-2" role="search">
+      <form
+        action="/c"
+        className="flex gap-2"
+        role="search"
+        aria-label={t('community.searchLabel')}
+      >
         {sp.tag && <input type="hidden" name="tag" value={sp.tag} />}
         <label className="sr-only" htmlFor="cq">
           {t('community.searchLabel')}
         </label>
         <input
+          key={sp.q ?? ''}
           id="cq"
           name="q"
           type="search"
           defaultValue={sp.q}
           maxLength={100}
           placeholder={t('community.searchPlaceholder')}
-          className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none focus:border-info"
+          className="min-h-11 w-full min-w-0 rounded-md border-[1.5px] border-border-strong bg-surface-raised px-4 text-base text-text placeholder:text-text-muted"
         />
         <Button type="submit" tone="secondary" aria-label={t('explore.search')}>
           <MagnifyingGlass aria-hidden className="size-5" />
@@ -89,11 +97,7 @@ export default async function CommunitiesPage({
         {others.length ? (
           <CommunityList communities={others} />
         ) : (
-          (filtered || mine.length === 0) && (
-            <p className="rounded-hand bg-surface p-6 text-text-muted shadow-card">
-              {t('community.none')}
-            </p>
-          )
+          (filtered || mine.length === 0) && <EmptyNote>{t('community.none')}</EmptyNote>
         )}
       </section>
     </div>

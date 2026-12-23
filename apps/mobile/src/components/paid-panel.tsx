@@ -19,6 +19,7 @@ import {
   chosenCard,
   commitView,
   chargedLine,
+  chargeLine,
   goingLine,
   goNoGoNote,
   afterEventLines,
@@ -27,6 +28,7 @@ import {
   paidKind,
   previewState,
   refundLines,
+  unpaidLine,
   webEventUrl,
   type JoinChanged,
   type ShownJoin,
@@ -39,11 +41,10 @@ import {
   usePaidActions,
 } from '@/lib/payments';
 import { authenticate } from '@/lib/stripe';
-import { colors, handRadius, space } from '@/lib/theme';
+import { colors, radius, space } from '@/lib/theme';
 import { Button } from './button';
 import { CardPicker } from './card-entry';
 import { Notice } from './notice';
-import { useTearOff } from './spots-bar';
 import { CardSkeletons, ErrorState } from './states';
 import { Text } from './text';
 
@@ -61,6 +62,7 @@ export function PriceBlock({
   feePaid,
   chargesNow,
   waitlist,
+  checking,
 }: {
   price: Price;
   minSpots?: number;
@@ -72,7 +74,10 @@ export function PriceBlock({
   chargesNow?: boolean;
   /** The event is full, so the button joins the waitlist and nothing is charged until an offer is taken. */
   waitlist?: boolean;
+  /** An earlier payment is still being checked, so "no charge" is not promised. */
+  checking?: boolean;
 }) {
+  const charge = chargeLine({ chargesNow, waitlist, checking });
   return (
     <View style={styles.gap}>
       <Text variant="title">
@@ -88,14 +93,10 @@ export function PriceBlock({
               })}
         </Text>
       )}
-      {chargesNow ? (
+      {charge && (
         <Text variant="smallStrong">
-          {t(waitlist ? 'pay.waitlistChargeLater' : 'pay.chargedNow', {
-            amount: money(amountCents ?? price.allInCents, price.currency),
-          })}
+          {t(charge, { amount: money(amountCents ?? price.allInCents, price.currency) })}
         </Text>
-      ) : (
-        <Text variant="smallStrong">{t('pay.noChargeUnless')}</Text>
       )}
       {minSpots !== undefined && !chargesNow && price.goNoGoAt && (
         <Text variant="small" tone="muted">
@@ -152,15 +153,12 @@ export function PaidPanel({
   const preview = useCancelPreview(event.id, configured && mine?.status === 'going');
   const actions = usePaidActions(event.id, event.slug);
   const router = useRouter();
-  const { setTearing } = useTearOff();
 
   const [card, setCard] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<ReturnType<typeof changedNotice> | null>(null);
   const mode = config.mode;
-
-  useEffect(() => setTearing(busy && mine?.status === 'none'), [busy, mine?.status, setTearing]);
 
   // Signed in but not through onboarding yet: the API refuses these requests until it is
   // done, so a retry never helps. Finish it, then come back here, as a free join does.
@@ -284,16 +282,19 @@ export function PaidPanel({
     });
 
   switch (kind) {
-    case 'cancelled':
-      // Only the refund: the event page already says the host cancelled.
-      return <View style={styles.gap}>{refunds}</View>;
+    case 'cancelled': {
+      // Only the money: the event page already says the host cancelled.
+      const unpaid = unpaidLine(mine, 'history');
+      return (
+        <View style={styles.gap}>
+          {unpaid && <Text variant="small">{t(unpaid)}</Text>}
+          {refunds}
+        </View>
+      );
+    }
     case 'notHappening':
       // While the payment is being checked, nothing is said about money yet.
-      return (
-        <Status tone="wait">
-          {t(mine.paymentChecking ? 'pay.notHappeningChecking' : 'pay.notHappening')}
-        </Status>
-      );
+      return <Status tone="wait">{t(unpaidLine(mine, 'off')!)}</Status>;
     case 'verify': {
       const action = mine.action!;
       return (
@@ -362,15 +363,15 @@ export function PaidPanel({
             </Text>
           </View>
           <Text variant="small">
-            {line === 'captured' || line === 'held'
-              ? t(line === 'captured' ? chargedLine(event.status) : 'pay.state_held', { amount })
+            {line === 'captured' || line === 'held' || line === 'held_checking'
+              ? t(line === 'captured' ? chargedLine(event.status) : `pay.state_${line}`, { amount })
               : line === 'hold_pending'
                 ? t(
                     event.status === 'confirmed'
                       ? 'pay.state_charge_pending'
                       : 'pay.state_hold_pending',
                   )
-                : t('pay.state_committed')}
+                : t(line === 'checking' ? 'pay.checking' : 'pay.state_committed')}
           </Text>
           {goNoGo && (
             <Text variant="small" tone="muted">
@@ -451,11 +452,9 @@ export function PaidPanel({
       }
       const h = historyLines(mine);
       const history =
-        h.checking || h.released || h.captureFailed || h.refund || h.refunded ? (
+        h.unpaid || h.refund || h.refunded ? (
           <View style={styles.gap}>
-            {h.checking && <Text variant="small">{t('pay.checking')}</Text>}
-            {h.released && <Text variant="small">{t('pay.state_released')}</Text>}
-            {h.captureFailed && <Text variant="small">{t('pay.state_capture_failed')}</Text>}
+            {h.unpaid && <Text variant="small">{t(h.unpaid)}</Text>}
             {refunds}
           </View>
         ) : null;
@@ -470,6 +469,7 @@ export function PaidPanel({
             feePaid={view.feePaid}
             chargesNow={view.chargesNow}
             waitlist={view.waitlist}
+            checking={mine.paymentChecking}
           />
           {noticeLine}
           <Notice tone="danger" message={error} />
@@ -645,5 +645,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space[2] },
   status: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2] },
-  sheet: { gap: space[3], padding: space[4], ...handRadius, backgroundColor: colors.surfaceMuted },
+  sheet: {
+    gap: space[3],
+    padding: space[4],
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceMuted,
+  },
 });

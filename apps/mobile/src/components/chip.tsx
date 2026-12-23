@@ -1,10 +1,10 @@
 import { Check } from 'phosphor-react-native';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { colors, radius, space } from '@/lib/theme';
+import { colors, controlBorder, controlRadius, fonts, space, tapTarget } from '@/lib/theme';
 import { Text } from './text';
 
-/** A filter chip: a paper slip with a pencil edge, ink-dark when on, like the web's. */
+/** A filter chip: a pill you can press, green when it is on, like the web's. */
 export function FilterChip({
   label,
   selected,
@@ -20,15 +20,16 @@ export function FilterChip({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
+      hitSlop={4}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.filter,
-        selected ? styles.filterOn : styles.filterOff,
+        styles.chip,
+        selected && styles.on,
         pressed && !selected && { backgroundColor: colors.surfaceMuted },
       ]}
     >
       {icon}
-      <Text variant="smallStrong" style={{ color: selected ? colors.onInverse : colors.text }}>
+      <Text variant="smallStrong" tone={selected ? 'accent' : 'default'} style={styles.label}>
         {label}
       </Text>
     </Pressable>
@@ -49,11 +50,12 @@ export function ToggleTag({
     <Pressable
       accessibilityRole="checkbox"
       accessibilityState={{ checked: selected }}
+      hitSlop={4}
       onPress={onPress}
-      style={[styles.toggle, selected && styles.toggleOn]}
+      style={[styles.chip, selected && styles.on]}
     >
       {selected ? <Check size={16} weight="bold" color={colors.accentPressed} /> : null}
-      <Text variant="smallStrong" style={{ color: selected ? colors.accentPressed : colors.text }}>
+      <Text variant="smallStrong" tone={selected ? 'accent' : 'default'} style={styles.label}>
         {label}
       </Text>
     </Pressable>
@@ -64,42 +66,35 @@ export function ToggleTag({
 export function Tag({ label }: { label: string }) {
   return (
     <View style={styles.tag}>
-      <Text variant="caption">{label}</Text>
+      <Text variant="caption" tone="accent" style={styles.tagText}>
+        {label}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  filter: {
-    minHeight: 40,
-    paddingHorizontal: space[3] + 2,
-    borderRadius: radius.md,
-    borderWidth: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[2],
-  },
-  filterOn: { backgroundColor: colors.inverse, borderColor: colors.inverse },
-  filterOff: { backgroundColor: colors.surface, borderColor: colors.borderStrong },
-  toggle: {
-    minHeight: 40,
+  chip: {
+    minHeight: tapTarget,
     paddingHorizontal: space[4],
+    paddingVertical: space[2],
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[2],
-    justifyContent: 'center',
-    borderRadius: radius.md,
-    borderWidth: 2,
+    borderRadius: controlRadius,
+    borderWidth: controlBorder,
     borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
   },
-  toggleOn: { borderColor: colors.accent, backgroundColor: colors.accentSurface },
+  on: { borderColor: colors.accent, backgroundColor: colors.accentSurface },
+  label: { flexShrink: 1 },
   tag: {
-    paddingHorizontal: space[2],
-    paddingVertical: 2,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surfaceMuted,
+    minHeight: 28,
+    justifyContent: 'center',
+    paddingHorizontal: space[3],
+    paddingVertical: space[1],
+    borderRadius: controlRadius,
+    backgroundColor: colors.accentSurface,
   },
+  tagText: { fontFamily: fonts.bodySemibold },
 });

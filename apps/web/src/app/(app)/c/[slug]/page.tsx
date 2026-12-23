@@ -30,7 +30,7 @@ import { CommunityList, friendsLine } from '../community-card';
 import { AnnouncementForm } from './announcement-form';
 import { getCommunity, isHostRole } from './data';
 import { Membership } from './membership';
-import { PageTitle, Polaroid, SectionHeading } from '@/components/board';
+import { PageTitle, Paper, Polaroid, SectionHeading, paperStyles } from '@/components/board';
 import { chipStyles } from '@/components/chip-styles';
 
 type Props = { params: Promise<{ slug: string }> };
@@ -118,19 +118,13 @@ export default async function CommunityPage({ params }: Props) {
   return (
     <article className="flex flex-col gap-8">
       {!active && (
-        <p
-          role="status"
-          className="rounded-hand bg-surface-muted px-4 py-3 shadow-card font-semibold text-text"
-        >
+        <p role="status" className={paperStyles('slip', 'px-4 py-3 font-semibold')}>
           {t('community.archived')}
         </p>
       )}
 
       <header className="flex flex-col gap-4">
-        {c.coverUrl && (
-          // A photo, so it is pinned up as a polaroid (ADR 0028).
-          <Polaroid src={c.coverUrl} pinKey={`/c/${c.slug}`} className="mx-2 mt-2" />
-        )}
+        {c.coverUrl && <Polaroid src={c.coverUrl} />}
         <div className="flex flex-col gap-2">
           <PageTitle>{c.name}</PageTitle>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base text-text-muted">
@@ -166,7 +160,7 @@ export default async function CommunityPage({ params }: Props) {
               {t('community.signInToFollow')}
             </LinkButton>
           ) : hosting ? (
-            <div className="flex flex-col gap-3 rounded-hand bg-note p-5 shadow-card">
+            <Paper tone="note" className="flex flex-col gap-3 p-5">
               <p className="flex items-center gap-2 text-lg font-bold text-accent-pressed">
                 <CrownSimple aria-hidden weight="fill" className="size-5" />
                 {t('community.youHost')}
@@ -185,7 +179,7 @@ export default async function CommunityPage({ params }: Props) {
                   {t('community.edit')}
                 </LinkButton>
               </div>
-            </div>
+            </Paper>
           ) : (
             <Membership
               slug={c.slug}
@@ -241,19 +235,16 @@ export default async function CommunityPage({ params }: Props) {
             {t('community.announcements')}
           </SectionHeading>
           {hosting && active && (
-            <div className="rounded-hand bg-surface p-5 shadow-card">
+            <Paper>
               <AnnouncementForm slug={c.slug} />
-            </div>
+            </Paper>
           )}
           {c.announcements.length === 0 ? (
             <p className="text-text-muted">{t('community.noAnnouncements')}</p>
           ) : (
             <ul className="flex flex-col gap-3">
               {c.announcements.map((a) => (
-                <li
-                  key={a.id}
-                  className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card"
-                >
+                <li key={a.id} className={paperStyles('paper', 'flex flex-col gap-2 p-5')}>
                   <p className="text-base whitespace-pre-line text-text">{a.body}</p>
                   <p className="text-sm text-text-muted">
                     {t('community.postedBy', {

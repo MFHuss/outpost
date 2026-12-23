@@ -75,7 +75,7 @@ test('the week as seven columns, and as a list again at twice the text size', as
   page,
   me,
 }) => {
-  const { free } = await week(me);
+  const { paid } = await week(me);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/home');
   const strip = page.getByRole('list', { name: t('weekStrip.label') });
@@ -90,8 +90,8 @@ test('the week as seven columns, and as a list again at twice the text size', as
   expect(await sideways(page)).toBe(0);
   await page.evaluate(() => (document.documentElement.style.fontSize = ''));
 
-  await page.getByRole('link', { name: `${t('planCard.seePlan')}: After-work frisbee` }).click();
-  await expect(page).toHaveURL(new RegExp(`/e/${free.slug}$`));
+  await page.getByRole('link', { name: `${t('planCard.seePlan')}: Ski day at Sunshine` }).click();
+  await expect(page).toHaveURL(new RegExp(`/e/${paid.slug}$`));
 });
 
 test('day one: first steps, then following a community starts the week @phone', async ({

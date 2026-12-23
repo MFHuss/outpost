@@ -56,7 +56,9 @@ export default function Communities() {
             autoCorrect={false}
           />
         </View>
-        <Button label={t('explore.search')} onPress={() => setQ(draft.trim())} />
+        <View style={styles.searchButton}>
+          <Button label={t('explore.search')} onPress={() => setQ(draft.trim())} />
+        </View>
       </View>
 
       {!filtered && (mine.data?.length ?? 0) > 0 && (
@@ -97,4 +99,6 @@ const styles = StyleSheet.create({
   gap: { gap: space[4] },
   flex: { flex: 1 },
   search: { flexDirection: 'row', alignItems: 'flex-end', gap: space[2] },
+  // Level with the middle of the field.
+  searchButton: { marginBottom: 2 },
 });

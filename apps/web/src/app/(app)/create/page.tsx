@@ -1,14 +1,15 @@
 import { t } from '@outpost/i18n';
-import { serverApi, viewerKind } from '@/lib/api';
+import { currentMe, serverApi, viewerKind } from '@/lib/api';
 import { redirectIfSuspended } from '@/lib/suspended';
 import { FinishSetupFirst } from '../finish-setup-first';
 import { paymentsSetup } from '@/lib/payments';
 import { createEvent } from './actions';
 import { EventForm } from './event-form';
+import { hostWeek } from './plan-form';
 import { preselectedCommunity } from './preselect';
 import { PageTitle } from '@/components/board';
 
-export const metadata = { title: t('create.title') };
+export const metadata = { title: t('shell.makePlan') };
 
 /** Screens 5.1 to 5.6 on one page: most events take a minute to set up. */
 export default async function CreatePage({
@@ -20,32 +21,43 @@ export default async function CreatePage({
   if ((await viewerKind()) === 'settingUp') {
     return (
       <div className="flex flex-col gap-6">
-        <PageTitle>{t('create.title')}</PageTitle>
+        <PageTitle>{t('shell.makePlan')}</PageTitle>
         <FinishSetupFirst back={{ to: '/create', community }} />
       </div>
     );
   }
   const api = await serverApi();
-  const [{ data: tags }, { data: hosting, error: hostingError }, payments] = await Promise.all([
-    api.GET('/v1/tags'),
-    api.GET('/v1/communities/hosting'),
-    paymentsSetup(api),
-  ]);
+  const [{ data: tags }, { data: hosting, error: hostingError }, payments, { data: home }, me] =
+    await Promise.all([
+      api.GET('/v1/tags'),
+      api.GET('/v1/communities/hosting'),
+      paymentsSetup(api),
+      api.GET('/v1/home'),
+      currentMe(),
+    ]);
   redirectIfSuspended(hostingError);
   const communities = (hosting ?? []).map((c) => ({ id: c.id, name: c.name }));
   return (
-    <div className="flex flex-col gap-6">
-      <PageTitle>{t('create.title')}</PageTitle>
+    <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-1">
+        <PageTitle>{t('shell.makePlan')}</PageTitle>
+        <p className="text-text-muted">{t('createPlan.intro')}</p>
+      </div>
       <EventForm
         mode="create"
         tags={tags ?? []}
         communities={communities}
         payments={payments}
+        week={hostWeek(home, new Date())}
+        hostName={me?.profile?.displayName ?? ''}
         action={createEvent.bind(null, 'draft')}
         publishAction={createEvent.bind(null, 'publish')}
         initial={{
           title: '',
           description: '',
+          hostNote: '',
+          arrivalNote: '',
+          dayPlan: '',
           tagIds: [],
           date: '',
           time: '18:30',

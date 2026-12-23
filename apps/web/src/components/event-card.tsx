@@ -2,7 +2,9 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Check, Info } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
-import { formatInZone, todayIn, weekDays } from '@outpost/validation';
+import { formatInZone } from '@outpost/validation';
+import { deadline } from '@/lib/format';
+import { shortMoney } from '@/lib/money';
 import { Note } from './board';
 import { tagStyles } from './chip-styles';
 import { Avatar, AvatarStack, type Person } from './person-chip';
@@ -56,6 +58,10 @@ export interface EventCardProps {
   reason?: string | null;
   /** The viewer's own payment on this event, in plain words (e.g. "Refund on its way"). */
   paymentNote?: string | null;
+  /** The page around the card says whether it happens and what it costs, so the card doesn't. */
+  brief?: boolean;
+  /** "You won't be charged unless it happens", on an open paid plan. Off while nobody knows. */
+  noChargeLine?: boolean;
   /** One button or link. It sits above the link that covers the card. */
   action?: ReactNode;
   /** Decides whether a deadline needs its date. */
@@ -64,25 +70,6 @@ export interface EventCardProps {
 
 const TIME = { hour: 'numeric', minute: '2-digit' } as const;
 const SHORT_DATE = { weekday: 'short', month: 'short', day: 'numeric' } as const;
-
-/** "$33", or "$12.50" when there are cents. */
-function price(cents: number, currency: string): string {
-  return new Intl.NumberFormat('en-CA', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
-  }).format(cents / 100);
-}
-
-/** "Thu, 7:00 p.m." this week, "Thu, May 27, 7:00 p.m." after it, or null once it has passed. */
-function deadline(at: string | null | undefined, timeZone: string, now: Date): string | null {
-  if (!at || new Date(at) <= now) return null;
-  const thisWeek = weekDays(now).includes(todayIn(timeZone, new Date(at)));
-  return t('planCard.dateTime', {
-    date: formatInZone(at, timeZone, thisWeek ? { weekday: 'short' } : SHORT_DATE),
-    time: formatInZone(at, timeZone, TIME),
-  });
-}
 
 /**
  * A plan: when, what, who is in, and whether it happens (ADR 0062). Everything on it is
@@ -113,6 +100,8 @@ export function EventCard({
   note,
   reason,
   paymentNote,
+  brief = false,
+  noChargeLine = true,
   action,
   now = new Date(),
 }: EventCardProps) {
@@ -161,7 +150,7 @@ export function EventCard({
     variant === 'row' && from && `${from.line}.`,
     free
       ? t('planCard.metaFree', count)
-      : t('planCard.metaPaid', { ...count, price: price(priceCents, currency) }),
+      : t('planCard.metaPaid', { ...count, price: shortMoney(priceCents, currency) }),
     // Only a paid plan has a waitlist, and only someone without a place is offered it.
     joinable && spots.open <= 0 && `${t(free || badge ? 'event.fullFree' : 'event.full')}.`,
     joinable &&
@@ -284,7 +273,7 @@ export function EventCard({
           )}
         </h3>
         <p className={`${small} ${photo ? 'text-text' : 'text-text-muted'}`}>{meta.join(' ')}</p>
-        {fate && (
+        {fate && !brief && (
           <p
             className={`font-bold ${small} ${
               short ? 'text-signal' : stage === 'confirmed' ? 'text-accent-pressed' : 'text-text'
@@ -318,10 +307,10 @@ export function EventCard({
             {reason}
           </p>
         )}
-        {!free && paymentNote && (
+        {!free && paymentNote && !brief && (
           <p className="text-caption font-semibold text-text">{paymentNote}</p>
         )}
-        {undecided && !hosting && (
+        {undecided && !hosting && noChargeLine && !brief && (
           <p className="text-caption text-text-muted">{t('event.chargeNotice')}</p>
         )}
         {action && (

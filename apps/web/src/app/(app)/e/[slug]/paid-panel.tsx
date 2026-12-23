@@ -19,6 +19,7 @@ import { useTearOff } from '@/components/spots-bar';
 import { useOutcomeFocus, useSwapFocus, type Acted } from '@/components/swap-focus';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
+import { joinedPath } from '@/lib/joined-path';
 import {
   afterEventLines,
   cancelledLines,
@@ -86,7 +87,7 @@ function CardPicker({
             <Radio
               key={c.id}
               value={c.id}
-              className="flex min-h-14 cursor-pointer items-center rounded-md border-2 border-border bg-surface px-4 outline-none data-[selected]:border-accent data-[focus-visible]:outline-solid data-[focus-visible]:outline-3data-[focus-visible]:outline-info"
+              className="flex min-h-14 cursor-pointer items-center rounded-md border-2 border-border-strong bg-surface px-4 outline-none data-[selected]:border-accent data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-info"
             >
               <CardLine card={c} />
             </Radio>
@@ -164,7 +165,13 @@ function usePay(provider: CardProvider, slug: string, actedRef: RefObject<Acted>
       }
       if (res.action) {
         const failed = await finishAction(provider, slug, res.action);
-        if (failed) setError(failed);
+        if (!failed) {
+          // The page after joining (screen 4.5). It reads the outcome itself, and sends anyone
+          // whose payment still needs something back here.
+          actedRef.current = false;
+          return router.push(joinedPath(slug));
+        }
+        setError(failed);
       }
       actedRef.current = 'done';
       router.refresh();
@@ -173,7 +180,13 @@ function usePay(provider: CardProvider, slug: string, actedRef: RefObject<Acted>
 }
 
 /** Screen 4.9: what giving up the spot gives back, read again each time the sheet opens. */
-function CancelSpot({ props, actedRef }: { props: PaidPanelProps; actedRef: RefObject<Acted> }) {
+export function CancelSpot({
+  props,
+  actedRef,
+}: {
+  props: Pick<PaidPanelProps, 'eventId' | 'slug' | 'provider'>;
+  actedRef: RefObject<Acted>;
+}) {
   const [asking, setAsking] = useState(false);
   const { trigger, panel } = useSwapFocus(asking);
   const [preview, setPreview] = useState<
@@ -369,7 +382,13 @@ export function PaidPanel(props: PaidPanelProps) {
   // The host called it off: the banner says so, and only the money is still true. What the
   // person's spot said before (going, held, waitlisted) is over.
   if (props.eventStatus === 'cancelled_by_host') {
-    return cancelledLines(mine) ? <div className="flex flex-col gap-1">{refundBlock}</div> : null;
+    const line = unpaidLine(mine, 'history');
+    return line || cancelledLines(mine) ? (
+      <div className="flex flex-col gap-1">
+        {line && <p className="text-sm text-text">{t(line)}</p>}
+        {refundBlock}
+      </div>
+    ) : null;
   }
 
   if (mine.status === 'going') {
@@ -447,14 +466,14 @@ export function PaidPanel(props: PaidPanelProps) {
           {captured
             ? t(chargedLine(props.eventStatus), { amount })
             : state === 'held'
-              ? t('pay.state_held', { amount })
+              ? t(mine.paymentChecking ? 'pay.state_held_checking' : 'pay.state_held', { amount })
               : state === 'hold_pending'
                 ? t(
                     props.eventStatus === 'confirmed'
                       ? 'pay.state_charge_pending'
                       : 'pay.state_hold_pending',
                   )
-                : t('pay.state_committed')}
+                : t(mine.paymentChecking ? 'pay.checking' : 'pay.state_committed')}
         </p>
         {goNoGo && (
           <p className="text-sm text-text-muted">

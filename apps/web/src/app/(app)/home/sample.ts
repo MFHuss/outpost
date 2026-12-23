@@ -35,6 +35,7 @@ export function plan(
     endsAtLocal: toZonedIso(endsAt, CALGARY),
     timezone: CALGARY,
     status: 'open',
+    visibility: 'open',
     placeName: 'Riley Park',
     placePrivate: false,
     cityName: 'Calgary',

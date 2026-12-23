@@ -3,7 +3,7 @@
 import { CardField, initStripe } from '@stripe/stripe-react-native';
 import { useEffect } from 'react';
 import { StyleSheet } from 'react-native';
-import { colors } from '@/lib/theme';
+import { colors, controlBorder, radius } from '@/lib/theme';
 
 export default function StripeCardField({
   publishableKey,
@@ -21,12 +21,12 @@ export default function StripeCardField({
       countryCode="CA"
       style={styles.field}
       cardStyle={{
-        backgroundColor: colors.surface,
+        backgroundColor: colors.surfaceRaised,
         textColor: colors.text,
         placeholderColor: colors.textMuted,
         borderColor: colors.borderStrong,
-        borderWidth: 2,
-        borderRadius: 8,
+        borderWidth: controlBorder,
+        borderRadius: radius.md,
       }}
       onCardChange={(card) => onComplete(card.complete)}
     />
