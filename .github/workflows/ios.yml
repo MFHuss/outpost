@@ -125,7 +125,7 @@ jobs:
         run: nohup apps/mobile/e2e/ios-walk.sh boot > "$OUT/boot.log" 2>&1 &
 
       - name: Postgres with PostGIS
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           until [ -f "$RUNNER_TEMP/brew-exit" ]; do sleep 2; done
           [ "$(cat "$RUNNER_TEMP/brew-exit")" = 0 ] || { tail -n 30 "$OUT/brew.log"; exit 1; }

@@ -30,6 +30,9 @@ appId: app.outpost.mobile
 - takeScreenshot: 705-event-large
 - scrollUntilVisible:
     { element: 'A note for the host .optional.', timeout: 90000, centerElement: true }
+# The label can be the last thing on the screen: bring the field up too.
+- swipe: { start: '50%,70%', end: '50%,30%', duration: 600 }
+- waitForAnimationToEnd
 - tapOn: { text: 'A note for the host .optional.', index: 1 }
 - inputText: First time, looking forward to it
 - takeScreenshot: 706-request-keyboard-large
