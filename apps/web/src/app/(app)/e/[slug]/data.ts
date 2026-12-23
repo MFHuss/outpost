@@ -27,7 +27,7 @@ export async function getInviteOptions(eventId: string) {
     friends: invitable.data,
     crews: (crews.data ?? [])
       .filter((c) => c.members.length > 0)
-      .map((c) => ({ id: c.id, name: c.name, size: c.members.length })),
+      .map((c) => ({ id: c.id, name: c.name, usernames: c.members.map((m) => m.username) })),
   };
 }
 

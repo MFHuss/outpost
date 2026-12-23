@@ -56,6 +56,12 @@ afterEach(() => {
 });
 
 describe('RecapGallery states', () => {
+  it('gives the last day to add photos in Calgary time, UTC-6 all year (ADR 0035)', () => {
+    // Half past midnight on the 27th in Calgary; old time zone data says the 26th.
+    show(gallery([], { addClosesAt: '2099-12-27T06:30:00.000Z' }));
+    expect(screen.getByText(/December 27/)).toBeTruthy();
+  });
+
   it('says there are no photos yet, and still offers the consent check', () => {
     show(gallery([]));
     expect(screen.getByText(/No photos yet/)).toBeTruthy();

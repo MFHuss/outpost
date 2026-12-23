@@ -20,7 +20,7 @@ import { tagStyles } from '@/components/chip-styles';
 import { FormError } from '@/components/fields';
 import { LinkButton } from '@/components/link-button';
 import { EventLocationMap } from '@/components/map/event-location-map';
-import { Avatar, PersonChip } from '@/components/person-chip';
+import { Avatar, PersonChip, ProfileLink } from '@/components/person-chip';
 import { ReportButton } from '@/components/report-button';
 import { ShareButtons } from '@/components/share-buttons';
 import { SignInButton } from '@/components/sign-in-button';
@@ -234,12 +234,12 @@ export default async function EventPage({ params, searchParams }: Props) {
                   <Avatar person={toPerson(event.host)} />
                   <span className="min-w-0 wrap-anywhere">
                     {hostBefore}
-                    <Link
-                      href={`/u/${event.host.username}`}
-                      className="font-bold underline-offset-4 hover:underline"
+                    <ProfileLink
+                      username={event.host.username}
+                      className="font-bold underline-offset-4 [a]:hover:underline"
                     >
                       {event.host.displayName}
-                    </Link>
+                    </ProfileLink>
                     {hostAfter}
                   </span>
                 </p>

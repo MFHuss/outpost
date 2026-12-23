@@ -1,8 +1,7 @@
-import Link from 'next/link';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { SectionHeading } from '@/components/board';
-import { PersonChip } from '@/components/person-chip';
+import { PersonChip, ProfileLink } from '@/components/person-chip';
 import { shortDateTime } from '@/lib/format';
 import { attendeeGroups, hostPaymentKey } from '@/lib/payment-words';
 
@@ -60,15 +59,15 @@ export function AttendeeSections({
                       key={a.participationId}
                       className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-2 first:pt-0"
                     >
-                      <Link href={`/u/${a.person.username}`} className={personLink}>
+                      <ProfileLink username={a.person.username} className={personLink}>
                         <PersonChip
                           person={{
                             name: a.person.displayName,
                             avatarUrl: a.person.avatarUrl ?? undefined,
                           }}
-                          detail={`@${a.person.username}`}
+                          detail={a.person.username ? `@${a.person.username}` : undefined}
                         />
-                      </Link>
+                      </ProfileLink>
                       <span className="ms-auto flex flex-col items-end text-end text-sm text-text-muted">
                         {state && <span className="font-semibold text-text">{t(state)}</span>}
                         <span>

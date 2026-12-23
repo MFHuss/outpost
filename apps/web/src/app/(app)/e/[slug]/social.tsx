@@ -29,7 +29,7 @@ export function InviteFriends({
 }: {
   eventId: string;
   friends: Invitable[];
-  crews: { id: string; name: string; size: number }[];
+  crews: { id: string; name: string; usernames: string[] }[];
 }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -45,9 +45,11 @@ export function InviteFriends({
       const res = await sendInvites(eventId, input);
       if (res.error) return setMessage(tDynamic(res.error));
       setMessage(t('invite.sent', { count: res.sent ?? 0 }));
+      const sentTo = input.usernames ?? crews.find((c) => c.id === input.crewId)?.usernames ?? [];
       setStates((m) => {
         const next = new Map(m);
-        for (const u of input.usernames ?? []) next.set(u, 'invited');
+        // Someone in the crew who is going already, or muted you, was not sent one.
+        for (const u of sentTo) if (next.get(u) === 'can_invite') next.set(u, 'invited');
         return next;
       });
       setPicked([]);
