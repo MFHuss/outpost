@@ -25,9 +25,7 @@ const accepted = async (p: Person) =>
 
 test('nobody is asked while nothing is published', async ({ page, me }) => {
   await page.goto('/home');
-  await expect(
-    page.getByRole('heading', { level: 1, name: t('home.greeting', { name: 'Maya' }) }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: t('week.title') })).toBeVisible();
   await expect(agree(page)).toHaveCount(0);
   await page.goto('/you/settings');
   await expect(page.getByRole('heading', { name: t('legal.label') })).toBeVisible();
@@ -68,13 +66,9 @@ test('"Not now" lasts until a newer version or the next sign-in', async ({ page,
   await publish('first');
   await page.goto('/home');
   await notNow(page).click();
-  await expect(
-    page.getByRole('heading', { level: 1, name: t('home.greeting', { name: 'Maya' }) }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: t('week.title') })).toBeVisible();
   await page.reload();
-  await expect(
-    page.getByRole('heading', { level: 1, name: t('home.greeting', { name: 'Maya' }) }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: t('week.title') })).toBeVisible();
   expect(await accepted(me)).toEqual([]);
 
   await publish('newer terms');
