@@ -645,6 +645,15 @@ model Event {
   /// link points into their group, so attendees see it only while this account is
   /// active, still manages the event and has no block with them.
   chatLinkSetByUserId String?         @map("chat_link_set_by_user_id") @db.Uuid
+  /// Three optional texts the host writes (ADR 0062). host_note (one line) and day_plan
+  /// (up to 6 lines joined by newlines) are as public as the title.
+  hostNote            String?         @map("host_note") @db.VarChar(80)
+  /// Can describe a private place, so it is returned only through canSeeArrivalNote
+  /// (event-view.ts): where the exact place is, and to staff reading a report. Cleared
+  /// when the event is cancelled, when a private place is replaced, and with the
+  /// host's account.
+  arrivalNote         String?         @map("arrival_note") @db.VarChar(280)
+  dayPlan             String?         @map("day_plan") @db.VarChar(400)
   /// The host's price per person, in cents. 0 means a free event.
   priceCents          Int             @default(0) @map("price_cents")
   currency            String          @default("CAD") @db.Char(3)

@@ -5,7 +5,7 @@ import { containsLink, singleLine, text } from './text.js';
 const venueNote = z
   .string()
   .transform((v) => singleLine(v).trim())
-  .pipe(z.string().max(280))
+  .pipe(z.string().max(280, { abort: true }))
   .refine((v) => !containsLink(v), { message: 'note_has_link' });
 
 export const venueBookingAskSchema = z.object({

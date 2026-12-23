@@ -401,6 +401,51 @@ export function canSeeAddress(viewer: ViewerDto): boolean {
   );
 }
 
+/**
+ * Whether this viewer is given the exact place, public venue or private address:
+ * the one rule behind `place` and the arrival note. False when there is no place
+ * left to give (a private one goes when the event is cancelled or removed, ADR 0023).
+ */
+export function canSeeExactPlace(
+  event: { venueId: string | null; privatePlace: object | null; locationReveal: string },
+  viewer: ViewerDto,
+): boolean {
+  if (event.privatePlace) return canSeeAddress(viewer);
+  return event.venueId !== null && canSeeLocation(event, viewer);
+}
+
+/**
+ * The host's arrival note (ADR 0062) can say which door or which house, so it
+ * follows the exact place: whoever is given one is given the other, and the hosts
+ * always see what they wrote. Staff reading a reported or removed event see it
+ * too, audited (EventsService.arrivalNoteFor). It is on the event page only, never
+ * in a summary, a calendar file, a notice or search.
+ */
+export function canSeeArrivalNote(
+  event: Parameters<typeof canSeeExactPlace>[0],
+  viewer: ViewerDto,
+): boolean {
+  return viewer.role === 'host' || canSeeExactPlace(event, viewer);
+}
+
+/**
+ * What an edit does to the arrival note. Sent, it is what the host sent. Left out
+ * (an older app, or an edit of something else), it stays, except when the edit
+ * replaces a private place (with a venue or another address), so the note is about
+ * somewhere else, or shows a hidden place to everyone, so a note written for the
+ * people going would reach strangers. Then it is cleared.
+ */
+export function arrivalNoteAfterEdit(
+  before: { venueId: string | null; locationReveal: string },
+  input: { arrivalNote?: string | null; venueId?: string },
+  after: { locationReveal: string; newAddress: boolean },
+): string | null | undefined {
+  if (input.arrivalNote !== undefined) return input.arrivalNote;
+  const replacesPrivatePlace = before.venueId === null && (!!input.venueId || after.newAddress);
+  const opensUp = before.locationReveal !== 'public' && after.locationReveal === 'public';
+  return replacesPrivatePlace || opensUp ? null : undefined;
+}
+
 /** Over and not called off: what "after the event" means for the chat link and recaps. */
 export function eventHasEnded(event: { status: string; endsAt: Date }, now = new Date()): boolean {
   if (event.status === 'completed' || event.status === 'paid_out') return true;
@@ -538,6 +583,8 @@ export function toSummary(
     coverUrl: extras.urls.url(event.coverMedia),
     friendsGoing: extras.friendsGoing ?? [],
     recurring: event.seriesId !== null,
+    // The arrival note is never here: a card goes to people who may not see the place.
+    hostNote: event.hostNote,
     viewer,
   };
 }

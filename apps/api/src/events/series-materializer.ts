@@ -39,10 +39,10 @@ export class SeriesMaterializer {
       });
       if (!published) return 0;
 
-      // Templates saved before every field was required may lack the last three.
+      // Templates saved before every field was required may lack these.
       const template = series.template as unknown as Omit<
         SeriesTemplate,
-        'communityId' | 'coverMediaId' | 'guestsCanInvite'
+        'communityId' | 'coverMediaId' | 'guestsCanInvite' | 'hostNote' | 'arrivalNote' | 'dayPlan'
       > &
         Partial<SeriesTemplate>;
       // Checked again for every run, as create and publish check them: the host
@@ -80,6 +80,9 @@ export class SeriesMaterializer {
             seriesId,
             title: template.title,
             description: template.description,
+            hostNote: template.hostNote ?? null,
+            arrivalNote: template.arrivalNote ?? null,
+            dayPlan: template.dayPlan ?? null,
             cityId: template.cityId,
             venueId: template.venueId,
             locationReveal: template.locationReveal,
