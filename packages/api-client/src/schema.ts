@@ -2478,6 +2478,8 @@ export interface components {
             upcoming: components["schemas"]["EventSummaryDto"][];
             /** @description After a series edit only: dates that kept their start time because the new time would start them too soon (in under 15 minutes, or already past). Every other change was applied to them. */
             startTimeKept?: string[];
+            /** @description After a series edit only: dates that did not take the new arrival note, because the series hides its place and that date shows it to everyone. Every other change was applied to them. Added in December 2026: older apps ignore it. */
+            arrivalNoteKept?: string[];
         };
         SeriesUpdateDto: {
             title?: string;
@@ -2880,7 +2882,7 @@ export interface components {
             openToPlans: components["schemas"]["HomeOpenToPlansDto"][];
             /** @description True when the person has no friends or communities yet. */
             newHere: boolean;
-            /** @description Up to three open plans from Explore, starting within seven Calgary days, with a spot free. Only for a person with nothing of their own: newHere is true and they host, are in, asked for or wait for no upcoming plan. Empty for everyone else. Show them as coming from Explore. Added in December 2026: older apps ignore it. */
+            /** @description Up to three open plans from Explore, starting within seven Calgary days, with a spot free. Only for a person with nothing here: newHere is true and `yours` is empty. Empty for everyone else. Show them as coming from Explore. Added in December 2026: older apps ignore it. */
             picks?: components["schemas"]["HomePickDto"][];
         };
         RecapCommunityDto: {

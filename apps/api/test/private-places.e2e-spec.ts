@@ -442,7 +442,9 @@ describe('private places (e2e)', () => {
         .set(host.auth)
         .expect(200);
 
-      for (const who of [host, going]) {
+      const cohost = await person('Cora');
+      await prisma.eventCohost.create({ data: { eventId: e.id, userId: await idOf(cohost) } });
+      for (const who of [host, cohost, going]) {
         const d = await detail(e.slug, who);
         expect(d.place).not.toBeNull();
         expect(d.arrivalNote).toBe(NOTE);
@@ -611,13 +613,91 @@ describe('private places (e2e)', () => {
       await get(`/v1/events/by-slug/${e.slug}`, host).expect(404);
     });
 
+    it('after a removal is undone, it is back where its place is, and nowhere else', async () => {
+      const mod = await moderator();
+      const act = async (e: { id: string }, action: string) =>
+        request(server())
+          .post(`/v1/admin/reports/${await report(e)}/actions`)
+          .set(mod.auth)
+          .send({ action, reason: 'Looked into it.' })
+          .expect(200);
+      const host = await person('Maya');
+      const guest = await person('Gus');
+      const home = await hosted(host, { ...TEXTS, visibility: 'open' });
+      const venue = await hosted(host, { ...TEXTS, privatePlace: undefined, venueId });
+      await join(home, guest).expect(200);
+      expect((await detail(home.slug, guest)).arrivalNote).toBe(NOTE);
+      for (const e of [home, venue]) {
+        await act(e, 'remove_content');
+        await get(`/v1/events/by-slug/${e.slug}`, guest).expect(404);
+        await act(e, 'restore');
+      }
+      // The private address went with the removal, so only the host reads the note.
+      expect((await detail(home.slug, host)).arrivalNote).toBe(NOTE);
+      for (const who of [guest, undefined]) {
+        const d = await detail(home.slug, who);
+        expect(d.place).toBeNull();
+        expect(d.arrivalNote).toBeNull();
+        expect(d.hostNote).toBe(TEXTS.hostNote);
+      }
+      expect((await detail(venue.slug)).arrivalNote).toBe(NOTE);
+    });
+
+    it('a series that hides its place never puts its note on a date shown to everyone', async () => {
+      const host = await person('Maya');
+      const e = await hosted(host, {
+        ...TEXTS,
+        privatePlace: undefined,
+        venueId,
+        locationReveal: 'after_approval',
+        repeat: 'weekly',
+      });
+      await relay();
+      const { seriesId } = await prisma.event.findUniqueOrThrow({ where: { id: e.id } });
+      const dates = await prisma.event.findMany({
+        where: { seriesId },
+        orderBy: { startsAt: 'asc' },
+      });
+      const open = dates[1]!;
+      const hidden = dates[2]!;
+      await request(server())
+        .patch(`/v1/events/${open.id}`)
+        .set(host.auth)
+        .send({ locationReveal: 'public' })
+        .expect(200);
+      expect((await detail(open.slug)).arrivalNote).toBeNull();
+
+      const edit = async (data: object) => {
+        const res = await request(server())
+          .patch(`/v1/series/${seriesId}`)
+          .set(host.auth)
+          .send(data)
+          .expect(200);
+        return res.body;
+      };
+      const NEW = 'Buzz 310, the red door.';
+      expect((await edit({ arrivalNote: NEW, hostNote: 'Hi' })).arrivalNoteKept).toEqual([open.id]);
+      const shown = await detail(open.slug);
+      expect(shown.place).not.toBeNull();
+      expect(shown.arrivalNote).toBeNull();
+      expect(shown.hostNote).toBe('Hi');
+      expect((await row(hidden)).arrivalNote).toBe(NEW);
+      expect((await detail(hidden.slug)).arrivalNote).toBeNull();
+      expect((await edit({ arrivalNote: null })).arrivalNoteKept).toEqual([]);
+      expect((await row(hidden)).arrivalNote).toBeNull();
+    });
+
     it('an edit that opens the place up clears a note it does not mention', async () => {
       const host = await person('Maya');
       const patch = (e: { id: string }, data: object) =>
         request(server()).patch(`/v1/events/${e.id}`).set(host.auth).send(data).expect(200);
       const e = await hosted(host, TEXTS);
-      await patch(e, { title: 'Games night, again' });
+      // The same address sent again, as a form does, is not a new place.
+      await patch(e, { title: 'Games night, again', privatePlace: PRIVATE });
       expect((await row(e)).arrivalNote).toBe(NOTE);
+      await patch(e, { privatePlace: { ...PRIVATE, address: '9 Other Street NW' } });
+      expect((await row(e)).arrivalNote).toBeNull();
+      await patch(e, { arrivalNote: NOTE });
       await patch(e, { venueId, locationReveal: 'public' });
       expect((await detail(e.slug)).arrivalNote).toBeNull();
       expect((await row(e)).hostNote).toBe(TEXTS.hostNote);

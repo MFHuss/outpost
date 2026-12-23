@@ -1,7 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import type { Participation, Payment } from '../generated/prisma/client.js';
-import { PrivatePlaces } from '../events/private-place.js';
+import { purgePrivatePlaces } from '../events/private-place.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
@@ -93,7 +93,6 @@ export class PaymentsWorker {
     private readonly payouts: Payouts,
     private readonly jobs: PaymentJobs,
     private readonly vendorBookings: VendorBookings,
-    private readonly privatePlaces: PrivatePlaces,
     private readonly cards: CardsService,
     @Optional() private readonly eventJobs?: JobScheduler,
   ) {
@@ -299,8 +298,9 @@ export class PaymentsWorker {
       await this.eventJobs?.cancelEventJobs(tx, eventId);
       await this.waitlist.close(tx, eventId, 'waitlist_not_happening');
       // The host was told a private home address is deleted if the event does
-      // not go ahead, as on a host cancel (`EventsService.cancel`).
-      await this.privatePlaces.purge(tx, { eventId });
+      // not go ahead, as on a host cancel (`EventsService.cancel`). The arrival
+      // note goes with it.
+      await purgePrivatePlaces(tx, { eventId }, 'clear');
       await this.vendorBookings.onGoNoGo(tx, eventId, 'no_go');
       return { outcome: 'not_happening', decidedNow: true } as const;
     }, BATCH_TX);

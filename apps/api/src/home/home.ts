@@ -72,7 +72,7 @@ class HomeDto {
   @ApiPropertyOptional({
     type: [HomePickDto],
     description:
-      'Up to three open plans from Explore, starting within seven Calgary days, with a spot free. Only for a person with nothing of their own: newHere is true and they host, are in, asked for or wait for no upcoming plan. Empty for everyone else. Show them as coming from Explore. Added in December 2026: older apps ignore it.',
+      'Up to three open plans from Explore, starting within seven Calgary days, with a spot free. Only for a person with nothing here: newHere is true and `yours` is empty. Empty for everyone else. Show them as coming from Explore. Added in December 2026: older apps ignore it.',
   })
   picks?: HomePickDto[];
 }
@@ -107,7 +107,7 @@ export class HomeService {
     const friendList = [...friends].filter((id) => !blocked.has(id));
 
     const [ownPlans, feed, announcements, open] = await Promise.all([
-      this.ownPlans(user, now),
+      this.ownPlans(user, now, horizon),
       this.prisma.event.findMany({
         where: {
           ...LIVE_PUBLIC,
@@ -169,10 +169,7 @@ export class HomeService {
 
     const newHere = !friendList.length && !communityIds.length;
     return {
-      yours: await this.events.summaries(
-        ownPlans.filter((e) => e.startsAt <= horizon),
-        user,
-      ),
+      yours: await this.events.summaries(ownPlans, user),
       // No OR branches means nobody to follow yet; the query above then matches nothing useful.
       events:
         communityIds.length || friendList.length ? await this.events.summaries(feed, user) : [],
@@ -188,20 +185,22 @@ export class HomeService {
         until: p.openToPlansUntil!.toISOString(),
       })),
       newHere,
-      // A plan further off than `yours` reaches still counts as having one.
+      // Exactly when the page has nothing of theirs: someone whose only plan is
+      // further off than `yours` reaches still gets some.
       picks: newHere && !ownPlans.length ? await this.picks(user, now) : [],
     };
   }
 
   /**
-   * The person's own live plans that have not ended, soonest first. Their spots and
+   * The person's own live plans in progress or starting by `horizon`, soonest first. Their spots and
    * co-hosted events are read first, by index: as relation filters inside the OR
    * they became subqueries that read the whole events table (D023, as in plans()).
    */
-  private async ownPlans(user: User, now: Date): Promise<SummaryEvent[]> {
+  private async ownPlans(user: User, now: Date, horizon: Date): Promise<SummaryEvent[]> {
     const live = {
       status: { in: ['open', 'confirmed'] },
       endsAt: { gte: now },
+      startsAt: { lte: horizon },
     } satisfies Prisma.EventWhereInput;
     const [spots, cohosting] = await Promise.all([
       this.prisma.participation.findMany({

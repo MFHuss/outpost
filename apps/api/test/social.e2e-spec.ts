@@ -1925,8 +1925,7 @@ describe('M4 social and safety (e2e)', () => {
               data: { eventId: offered.id, userId: p.id, status: 'waitlisted' },
             }),
         ],
-        // Further off than `yours` reaches, and still a plan of their own.
-        ['a hosted plan', (p) => event(p.auth, { startsAt: inDays(45) })],
+        ['a hosted plan', (p) => event(p.auth, { startsAt: inDays(20) })],
       ];
       for (const [name, start] of starts) {
         const p = await newPerson(tag);
@@ -1934,6 +1933,12 @@ describe('M4 social and safety (e2e)', () => {
         await start(p);
         expect((await homeOf(p)).picks, name).toEqual([]);
       }
+      // Further off than `yours` reaches: Home would be empty, so the picks stay.
+      const far = await newPerson(tag);
+      await event(far.auth, { startsAt: inDays(45) });
+      const home = await homeOf(far);
+      expect(home.yours).toEqual([]);
+      expect(home.picks[0]).toMatchObject({ event: { id: offered.id } });
     });
   });
 

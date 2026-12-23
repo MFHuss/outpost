@@ -598,6 +598,13 @@ export class SeriesDto {
       'After a series edit only: dates that kept their start time because the new time would start them too soon (in under 15 minutes, or already past). Every other change was applied to them.',
   })
   startTimeKept?: string[];
+  @ApiPropertyOptional({
+    type: [String],
+    format: 'uuid',
+    description:
+      'After a series edit only: dates that did not take the new arrival note, because the series hides its place and that date shows it to everyone. Every other change was applied to them. Added in December 2026: older apps ignore it.',
+  })
+  arrivalNoteKept?: string[];
 }
 
 export class SeriesUpdateDto {

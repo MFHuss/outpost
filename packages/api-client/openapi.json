@@ -7070,6 +7070,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "arrivalNoteKept": {
+            "description": "After a series edit only: dates that did not take the new arrival note, because the series hides its place and that date shows it to everyone. Every other change was applied to them. Added in December 2026: older apps ignore it.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "required": [
@@ -8451,7 +8459,7 @@
             "description": "True when the person has no friends or communities yet."
           },
           "picks": {
-            "description": "Up to three open plans from Explore, starting within seven Calgary days, with a spot free. Only for a person with nothing of their own: newHere is true and they host, are in, asked for or wait for no upcoming plan. Empty for everyone else. Show them as coming from Explore. Added in December 2026: older apps ignore it.",
+            "description": "Up to three open plans from Explore, starting within seven Calgary days, with a spot free. Only for a person with nothing here: newHere is true and `yours` is empty. Empty for everyone else. Show them as coming from Explore. Added in December 2026: older apps ignore it.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/HomePickDto"

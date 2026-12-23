@@ -431,18 +431,19 @@ export function canSeeArrivalNote(
 /**
  * What an edit does to the arrival note. Sent, it is what the host sent. Left out
  * (an older app, or an edit of something else), it stays, except when the edit
- * moves the event out of a private place or shows a hidden place to everyone: a
- * note written for the people going would then reach strangers, so it is cleared.
+ * replaces a private place (with a venue or another address), so the note is about
+ * somewhere else, or shows a hidden place to everyone, so a note written for the
+ * people going would reach strangers. Then it is cleared.
  */
 export function arrivalNoteAfterEdit(
   before: { venueId: string | null; locationReveal: string },
   input: { arrivalNote?: string | null; venueId?: string },
-  revealAfter: string,
+  after: { locationReveal: string; newAddress: boolean },
 ): string | null | undefined {
   if (input.arrivalNote !== undefined) return input.arrivalNote;
-  const leavesPrivatePlace = before.venueId === null && !!input.venueId;
-  const opensUp = before.locationReveal !== 'public' && revealAfter === 'public';
-  return leavesPrivatePlace || opensUp ? null : undefined;
+  const replacesPrivatePlace = before.venueId === null && (!!input.venueId || after.newAddress);
+  const opensUp = before.locationReveal !== 'public' && after.locationReveal === 'public';
+  return replacesPrivatePlace || opensUp ? null : undefined;
 }
 
 /** Over and not called off: what "after the event" means for the chat link and recaps. */

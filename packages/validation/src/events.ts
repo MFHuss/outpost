@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { containsLink, singleLine, text } from './text.js';
+import { containsLink, showsNothing, singleLine, text } from './text.js';
 import { chatLinkField, chatLinkValue } from './chat-links.js';
 
 export const EVENT_TITLE_MAX = 80;
@@ -51,15 +51,18 @@ export type PrivatePlaceInput = z.infer<typeof privatePlaceSchema>;
  * left out, an edit leaves it alone.
  */
 function hostText(max: number, tooLong: string) {
-  return z
-    .string()
-    .overwrite(singleLine)
-    .trim()
-    .max(max, tooLong)
-    .refine((v) => !containsLink(v), 'errors.event.noLinks')
-    .nullable()
-    .transform((v) => v || null)
-    .optional();
+  return (
+    z
+      .string()
+      .overwrite(singleLine)
+      .trim()
+      // Stops there: text far over the limit is not read any further.
+      .max(max, { error: tooLong, abort: true })
+      .refine((v) => !containsLink(v), 'errors.event.noLinks')
+      .nullable()
+      .transform((v) => (v === null || showsNothing(v) ? null : v))
+      .optional()
+  );
 }
 
 // eslint-disable-next-line no-control-regex
@@ -70,7 +73,7 @@ function tidyLines(value: string): string {
   return value
     .split(LINE_BREAK)
     .map((line) => singleLine(line).trim())
-    .filter(Boolean)
+    .filter((line) => !showsNothing(line))
     .join('\n');
 }
 
@@ -78,13 +81,16 @@ function tidyLines(value: string): string {
 const dayPlanField = z
   .string()
   .overwrite(tidyLines)
-  .refine((v) => {
-    const lines = v.split('\n');
-    return (
-      lines.length <= EVENT_DAY_PLAN_LINES_MAX &&
-      lines.every((line) => line.length <= EVENT_DAY_PLAN_LINE_MAX)
-    );
-  }, 'errors.event.dayPlanLong')
+  .refine(
+    (v) => {
+      const lines = v.split('\n');
+      return (
+        lines.length <= EVENT_DAY_PLAN_LINES_MAX &&
+        lines.every((line) => line.length <= EVENT_DAY_PLAN_LINE_MAX)
+      );
+    },
+    { error: 'errors.event.dayPlanLong', abort: true },
+  )
   .refine((v) => !v.split('\n').some(containsLink), 'errors.event.noLinks')
   .nullable()
   .transform((v) => v || null)

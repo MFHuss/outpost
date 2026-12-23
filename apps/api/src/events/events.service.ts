@@ -29,7 +29,7 @@ import { TaxonomyService } from '../taxonomy/taxonomy.js';
 import { VenuesService } from '../venues/venues.js';
 import { hostsCommunity } from './community-host.js';
 import { lockEvents } from './event-locks.js';
-import { PrivatePlaces } from './private-place.js';
+import { PrivatePlaces, purgePrivatePlaces } from './private-place.js';
 import type {
   EventDetailDto,
   EventPageDto,
@@ -366,6 +366,13 @@ export class EventsService {
     ) {
       throw new BadRequestException({ code: 'starts_too_soon' });
     }
+    // Read only when it decides something: the address has to be decrypted.
+    const newAddress =
+      !!input.privatePlace &&
+      event.arrivalNote !== null &&
+      input.arrivalNote === undefined &&
+      event.venueId === null &&
+      (await this.privatePlaces.address(id, tx)) !== input.privatePlace.address;
     const tagsBefore = input.tagIds
       ? (await tx.eventTag.findMany({ where: { eventId: id }, select: { tagId: true } })).map(
           (t) => t.tagId,
@@ -378,7 +385,10 @@ export class EventsService {
         title: input.title,
         description: input.description,
         hostNote: input.hostNote,
-        arrivalNote: arrivalNoteAfterEdit(event, input, locationReveal ?? event.locationReveal),
+        arrivalNote: arrivalNoteAfterEdit(event, input, {
+          locationReveal: locationReveal ?? event.locationReveal,
+          newAddress,
+        }),
         dayPlan: input.dayPlan,
         venueId: input.privatePlace ? null : input.venueId,
         locationReveal,
@@ -417,7 +427,8 @@ export class EventsService {
     }
 
     if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
-    else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
+    // The note was settled with the row above (arrivalNoteAfterEdit).
+    else if (input.venueId) await purgePrivatePlaces(tx, { eventId: id }, 'keep');
     if (input.tagIds?.length) await this.applyQuietCategories(tx, id, input.tagIds, tagsBefore);
 
     if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
@@ -598,14 +609,12 @@ export class EventsService {
           status: 'cancelled_by_host',
           cancelledAt: new Date(),
           cancelReason: reason || null,
-          // A cancelled event never shows its chat link; drop it with the address,
-          // and the arrival note, which may describe it (ADR 0062).
+          // A cancelled event never shows its chat link; drop it with the address.
           chatLink: null,
           chatLinkSetByUserId: null,
-          arrivalNote: null,
         },
       });
-      await this.privatePlaces.purge(tx, { eventId: id });
+      await purgePrivatePlaces(tx, { eventId: id }, 'clear');
       await this.jobs.cancelEventJobs(tx, id);
       await this.outbox.add(
         tx,
@@ -1226,7 +1235,7 @@ export class EventsService {
       throw new NotFoundException({ code: 'series_not_found' });
     }
     await this.checkRefs(input);
-    const startTimeKept = await this.prisma.$transaction(
+    const kept = await this.prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${seriesId}::uuid FOR UPDATE`;
         const series = await tx.eventSeries.findUniqueOrThrow({ where: { id: seriesId } });
@@ -1234,7 +1243,7 @@ export class EventsService {
       },
       { timeout: 30_000 },
     );
-    return { ...(await this.series(user, seriesId)), startTimeKept };
+    return { ...(await this.series(user, seriesId)), ...kept };
   }
 
   private async applySeriesUpdate(
@@ -1272,6 +1281,7 @@ export class EventsService {
       orderBy: { startsAt: 'asc' },
     });
     const startTimeKept: string[] = [];
+    const arrivalNoteKept: string[] = [];
     // Every date locked before any edit, by id (the one lock order, ADR 0049): each
     // edit then locks venue bookings, and locking dates one at a time between them
     // could deadlock with a venue answering on another date.
@@ -1302,11 +1312,19 @@ export class EventsService {
           startsAt = moved.toISOString();
         }
       }
+      // A note for a series that hides its place is written for the people going. A
+      // date the host has since shown to everyone would give it to strangers, so that
+      // date keeps what it has and is reported back. Clearing the note is always fine.
+      const skipNote =
+        !!input.arrivalNote &&
+        template.locationReveal !== 'public' &&
+        e.locationReveal === 'public';
+      if (skipNote) arrivalNoteKept.push(e.id);
       await this.applyUpdate(tx, user, e.id, {
         title: input.title,
         description: input.description,
         hostNote: input.hostNote,
-        arrivalNote: input.arrivalNote,
+        arrivalNote: skipNote ? undefined : input.arrivalNote,
         dayPlan: input.dayPlan,
         venueId: input.venueId,
         durationMinutes: input.durationMinutes,
@@ -1331,6 +1349,6 @@ export class EventsService {
         materializedUntil,
       },
     });
-    return startTimeKept;
+    return { startTimeKept, arrivalNoteKept };
   }
 }

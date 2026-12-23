@@ -26,6 +26,8 @@ describe('host note and arrival note', () => {
     for (const field of [hostNote, arrivalNote, dayPlan]) {
       expect(field.parse(' \n ')).toBeNull();
       expect(field.parse('\u202e')).toBeNull();
+      // Only characters that show as blank: joiners, zero-width spaces, fillers.
+      expect(field.parse('\u200b\u200d \u2060\n\u3164')).toBeNull();
       expect(field.parse(null)).toBeNull();
       expect(field.parse(undefined)).toBeUndefined();
     }
@@ -59,6 +61,21 @@ describe('how the day goes', () => {
     expect(messages(dayPlan.safeParse(`${full}\nb`))).toEqual(['errors.event.dayPlanLong']);
     expect(messages(dayPlan.safeParse(`${line}a`))).toEqual(['errors.event.dayPlanLong']);
   });
+});
+
+it('refuses far too long a text at once, without reading it for links', () => {
+  const huge = 'a-'.repeat(100_000);
+  for (const [field, message] of [
+    [hostNote, 'errors.event.hostNoteLong'],
+    [arrivalNote, 'errors.event.arrivalNoteLong'],
+    [dayPlan, 'errors.event.dayPlanLong'],
+  ] as const) {
+    const started = performance.now();
+    expect(messages(field.safeParse(huge))).toEqual([message]);
+    // The length is the only answer: the link check did not run.
+    expect(messages(field.safeParse(`https://example.com/${huge}`))).toEqual([message]);
+    expect(performance.now() - started).toBeLessThan(500);
+  }
 });
 
 it('a series edit takes the same three, with the same rules', () => {

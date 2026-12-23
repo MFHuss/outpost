@@ -9,6 +9,7 @@ import { ZodBody } from '../common/zod-body.pipe.js';
 import { lockEvents } from '../events/event-locks.js';
 import { lockTakedowns } from '../recaps/recap-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
+import { purgePrivatePlaces } from '../events/private-place.js';
 import type { User } from '../generated/prisma/client.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -220,8 +221,9 @@ export class AccountService {
         );
       }
 
-      // Private addresses go for every event they hosted, past ones included (ADR 0019).
-      await tx.eventPrivatePlace.deleteMany({ where: { event: { hostUserId: user.id } } });
+      // Private addresses go for every event they hosted, past ones included (ADR 0019),
+      // and the arrival notes, which may describe their home (ADR 0062).
+      await purgePrivatePlaces(tx, { hostUserId: user.id }, 'clear');
       await this.vendorBookings.onAccountDeleted(tx, user.id);
       // So do their after-event chat links (ADR 0047): on events they host, and the
       // ones they set as a co-host. Only rows locked above; a link set since is not
@@ -230,16 +232,11 @@ export class AccountService {
         where: { ...chatLinksOf(user.id), id: { in: [...locked.keys()] } },
         data: { chatLink: null, chatLinkSetByUserId: null },
       });
-      // And what they wrote in the first person, signed with their name: the host's
-      // note, and the arrival note, which may describe their home. How the day goes
-      // stays with the title and description on past events (ADR 0062).
+      // And the host's note, written in the first person and signed with their name.
+      // How the day goes stays with the title and description on past events (ADR 0062).
       await tx.event.updateMany({
-        where: {
-          id: { in: [...locked.keys()] },
-          hostUserId: user.id,
-          OR: [{ hostNote: { not: null } }, { arrivalNote: { not: null } }],
-        },
-        data: { hostNote: null, arrivalNote: null },
+        where: { hostUserId: user.id, hostNote: { not: null } },
+        data: { hostNote: null },
       });
 
       // Recurring series stop for good: no more occurrences, and the template (their

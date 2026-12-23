@@ -67,17 +67,22 @@ describe('arrivalNoteAfterEdit', () => {
   const home = { venueId: null, locationReveal: 'after_approval' };
   const hidden = { venueId: 'v', locationReveal: 'after_approval' };
   const shown = { venueId: 'v', locationReveal: 'public' };
-  it('clears a note left out of an edit that would show it to more people', () => {
-    expect(arrivalNoteAfterEdit(home, { venueId: 'v' }, 'public')).toBeNull();
-    expect(arrivalNoteAfterEdit(home, { venueId: 'v' }, 'after_approval')).toBeNull();
-    expect(arrivalNoteAfterEdit(hidden, {}, 'public')).toBeNull();
+  const after = (locationReveal: string, newAddress = false) => ({ locationReveal, newAddress });
+  it('clears a note left out of an edit that replaces a private place or opens a hidden one', () => {
+    expect(arrivalNoteAfterEdit(home, { venueId: 'v' }, after('public'))).toBeNull();
+    expect(arrivalNoteAfterEdit(home, { venueId: 'v' }, after('after_approval'))).toBeNull();
+    expect(arrivalNoteAfterEdit(home, {}, after('after_approval', true))).toBeNull();
+    expect(arrivalNoteAfterEdit(hidden, {}, after('public'))).toBeNull();
   });
   it('otherwise leaves it alone, and always takes what was sent', () => {
-    expect(arrivalNoteAfterEdit(home, {}, 'after_approval')).toBeUndefined();
-    expect(arrivalNoteAfterEdit(hidden, { venueId: 'w' }, 'after_approval')).toBeUndefined();
-    expect(arrivalNoteAfterEdit(shown, { venueId: 'w' }, 'public')).toBeUndefined();
-    expect(arrivalNoteAfterEdit(home, { arrivalNote: 'New', venueId: 'v' }, 'public')).toBe('New');
-    expect(arrivalNoteAfterEdit(shown, { arrivalNote: null }, 'public')).toBeNull();
+    const same = after('after_approval');
+    expect(arrivalNoteAfterEdit(home, {}, same)).toBeUndefined();
+    expect(arrivalNoteAfterEdit(hidden, { venueId: 'w' }, same)).toBeUndefined();
+    expect(arrivalNoteAfterEdit(shown, { venueId: 'w' }, after('public'))).toBeUndefined();
+    expect(arrivalNoteAfterEdit(home, { arrivalNote: 'New', venueId: 'v' }, after('public'))).toBe(
+      'New',
+    );
+    expect(arrivalNoteAfterEdit(shown, { arrivalNote: null }, after('public'))).toBeNull();
   });
 });
 

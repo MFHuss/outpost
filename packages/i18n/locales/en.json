@@ -1583,11 +1583,11 @@
     "privateFollowsHelp": "A private follow never shows on your profile or in member lists.",
     "noCommunities": "You don't follow any communities yet.",
     "privateInterestsLink": "Private interests",
-    "privateInterestsHelp": "Cultures, faiths, languages or identities you chose privately to shape Explore. Only you see them."
+    "privateInterestsHelp": "Cultures, faiths, languages or identities you chose privately to shape Explore, and the few plans Home suggests while you're new. Only you see them."
   },
   "privateInterests": {
     "title": "Find your people (optional)",
-    "body": "Pick cultures, faiths, languages or identities you'd like to see more of. This stays private: it only shapes what Explore shows you, it's never on your profile, and you can delete it any time.",
+    "body": "Pick cultures, faiths, languages or identities you'd like to see more of. This stays private: it only shapes what Explore shows you and the few plans Home suggests while you're new, it's never on your profile, and you can delete it any time.",
     "consent": "I agree that Outpost stores these choices, encrypted, only to show me communities and events. I can delete them any time.",
     "save": "Save privately",
     "skip": "Skip",
@@ -1597,7 +1597,7 @@
     "saved": "Saved privately.",
     "none": "You haven't picked any.",
     "consentedOn": "You agreed on {{date}}.",
-    "deleteHelp": "This deletes them for good and withdraws your consent. Explore goes back to using only your public interests.",
+    "deleteHelp": "This deletes them for good and withdraws your consent. Explore and Home go back to using only your public interests.",
     "consentNeeded": "Tick the box to save these privately.",
     "continue": "Continue",
     "unavailableBody": "Private interests aren't switched on yet, so nothing can be saved here for now. You can carry on without them."

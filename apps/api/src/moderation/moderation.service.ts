@@ -23,6 +23,7 @@ import { personRemovalTx, settleTxOptions } from '../payments/settle-tx.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { lockEvents } from '../events/event-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
+import { purgePrivatePlaces } from '../events/private-place.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { MediaUrls } from '../media/media.js';
 import { MediaPurgeQueue } from '../media/purge.js';
@@ -625,7 +626,8 @@ export class ModerationService {
         },
       });
       // A private address goes with the event, as when the host cancels (ADR 0023).
-      await tx.eventPrivatePlace.deleteMany({ where: { eventId } });
+      // The arrival note is text, so it stays for staff with the rest (ADR 0056).
+      await purgePrivatePlaces(tx, { eventId }, 'keep');
       await this.jobs.cancelEventJobs(tx, eventId);
     }
     // One notice for the whole removal, to the hosts and guests of the dates it
@@ -844,11 +846,10 @@ export class ModerationService {
           cancelReason: 'The host is no longer available.',
           chatLink: null,
           chatLinkSetByUserId: null,
-          arrivalNote: null,
         },
       });
       // A private address goes with the event, as when the host cancels (ADR 0023).
-      await tx.eventPrivatePlace.deleteMany({ where: { eventId: e.id } });
+      await purgePrivatePlaces(tx, { eventId: e.id }, 'clear');
       await this.jobs.cancelEventJobs(tx, e.id);
       await this.outbox.add(
         tx,
