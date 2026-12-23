@@ -138,7 +138,7 @@ export const spareDay = (days: Day[]): string | undefined =>
 export function MakePlan() {
   return (
     <LinkButton href="/create" tone="quiet" className="self-start px-0">
-      {t('week.makePlan')}
+      {t('shell.makePlan')}
     </LinkButton>
   );
 }

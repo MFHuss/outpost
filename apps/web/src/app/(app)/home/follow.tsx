@@ -47,7 +47,8 @@ export function FollowButton({ slug, name }: { slug: string; name: string }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
   return (
-    <div className="flex max-w-[40%] shrink-0 flex-col items-end gap-1">
+    // Above the link that covers the row.
+    <div className="relative flex max-w-[40%] shrink-0 flex-col items-end gap-1">
       <Button
         tone="secondary"
         aria-label={t('week.followName', { name })}

@@ -20,6 +20,9 @@ const CALGARY = 'America/Edmonton';
 const NAME_LINK =
   'font-bold text-text underline-offset-4 outline-none hover:underline focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info';
 
+/** The link covers its row, so the whole row is one tap target. */
+const COVERS = "after:absolute after:inset-0 after:content-['']";
+
 /** Plans beyond the seven days, the person's own first. */
 export function Later({ events, now }: { events: Plan[]; now: Date }) {
   if (!events.length) return null;
@@ -81,7 +84,7 @@ export function OpenToPlans({ open, now }: { open: Schemas['HomeOpenToPlansDto']
               />
             }
           >
-            <Link href={`/u/${person.username}`} dir="auto" className={`tap-link ${NAME_LINK}`}>
+            <Link href={`/u/${person.username}`} dir="auto" className={`${NAME_LINK} ${COVERS}`}>
               {person.displayName}
             </Link>
             <q dir="auto" className="text-base text-text">
@@ -111,7 +114,10 @@ export function Announcements({
         {announcements.slice(0, ANNOUNCEMENTS_MAX).map((a) => (
           <li key={a.id} className="min-w-0">
             <Paper className="flex flex-col items-start gap-1 p-4 wrap-anywhere">
-              <Link href={`/c/${a.community.slug}`} className={`tap-link ${NAME_LINK}`}>
+              <Link
+                href={`/c/${a.community.slug}`}
+                className={`-my-2.5 inline-block py-2.5 ${NAME_LINK}`}
+              >
                 {t('home.announcement', { community: a.community.name })}
               </Link>
               <p className="text-sm text-text-muted">{shortDateTime(a.createdAt)}</p>
@@ -150,7 +156,7 @@ export function Communities({
             // Asking to join, or following privately, is on the community's page.
             action={c.joinPolicy === 'open' && <FollowButton slug={c.slug} name={c.name} />}
           >
-            <Link href={`/c/${c.slug}`} dir="auto" className={`tap-link ${NAME_LINK}`}>
+            <Link href={`/c/${c.slug}`} dir="auto" className={`${NAME_LINK} ${COVERS}`}>
               {c.name}
             </Link>
             <span className="text-sm text-text-muted">
@@ -176,7 +182,7 @@ function Row({
   children: ReactNode;
 }) {
   return (
-    <li className={`flex min-w-0 items-start gap-3 ${className}`}>
+    <li className={`relative flex min-h-11 min-w-0 items-start gap-3 ${className}`}>
       {avatar}
       <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5 wrap-anywhere">
         {children}

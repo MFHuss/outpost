@@ -7,6 +7,9 @@ import { weekDayId } from '@/components/week-strip';
 import { Decision } from './decision';
 import { DayLine, MakePlan, OwnPlan, PeoplesPlan, dayName, spareDay, type Day } from './plan';
 
+/** The photo is 150 px high, so on a tablet a wider card would only show a slice of it. */
+const PHOTO = 'max-w-md';
+
 /** The week as a list: a rail with the date, and beside it what is on that day. */
 export function Agenda({ days, now }: { days: Day[]; now: Date }) {
   const noted = notedPlans(days);
@@ -27,13 +30,14 @@ export function Agenda({ days, now }: { days: Day[]; now: Date }) {
               ),
             )}
             {day.people.map((event, i) => (
-              <PeoplesPlan
-                key={event.id}
-                event={event}
-                variant={i === 0 ? 'photo' : 'row'}
-                showNote={noted.has(event.id)}
-                now={now}
-              />
+              <div key={event.id} className={i === 0 ? PHOTO : ''}>
+                <PeoplesPlan
+                  event={event}
+                  variant={i === 0 ? 'photo' : 'row'}
+                  showNote={noted.has(event.id)}
+                  now={now}
+                />
+              </div>
             ))}
             {day.date === spare && <MakePlan />}
           </DayRow>
@@ -65,17 +69,18 @@ export function Picks({
         {days.map((day) => (
           <DayRow key={day.date} day={day}>
             {day.people.map((event) => (
-              <PeoplesPlan
-                key={event.id}
-                event={event}
-                variant="photo"
-                showNote={noted.has(event.id)}
-                // Never which interest matched: it can be a private one (ADR 0008).
-                reason={t(
-                  reasons.get(event.id) === 'for_you' ? 'explore.forYou' : 'explore.popular',
-                )}
-                now={now}
-              />
+              <div key={event.id} className={PHOTO}>
+                <PeoplesPlan
+                  event={event}
+                  variant="photo"
+                  showNote={noted.has(event.id)}
+                  // Never which interest matched: it can be a private one (ADR 0008).
+                  reason={t(
+                    reasons.get(event.id) === 'for_you' ? 'explore.forYou' : 'explore.popular',
+                  )}
+                  now={now}
+                />
+              </div>
             ))}
           </DayRow>
         ))}

@@ -88,7 +88,7 @@ describe('a quiet week', () => {
     expect(words(day('2027-05-14'))).toContain(t('week.nothingFromPeople'));
     expect(screen.getByText(t('week.end'))).toBeTruthy();
     expect(screen.queryByText(t('week.dayOne'))).toBeNull();
-    expect(within(day('2027-05-18')).getByText(t('week.makePlan'))).toBeTruthy();
+    expect(within(day('2027-05-18')).getByText(t('shell.makePlan'))).toBeTruthy();
   });
 });
 

@@ -156,7 +156,6 @@
     "communitiesBody": "Follow a community and its plans show up in your week.",
     "followName": "Follow {{name}}",
     "nowFollowing": "You're following {{name}}. Its plans show up in your week.",
-    "makePlan": "Make a plan",
     "seeExplore": "See everything in Explore"
   },
   "event": {
