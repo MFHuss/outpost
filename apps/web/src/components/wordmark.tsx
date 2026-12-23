@@ -9,7 +9,9 @@ export function Wordmark({ className = '' }: { className?: string }) {
         <path d="M6 8h17l4 4-4 4H6z" fill="var(--color-pin)" />
         <path d="M26 17H9l-4 3.5L9 24h17z" fill="var(--color-accent)" />
       </svg>
-      <span className="font-wordmark text-2xl font-semibold tracking-tight text-text">
+      {/* In a header (a container): smaller at 320px, and at twice a phone's text size the mark
+          stands alone. */}
+      <span className="font-wordmark text-2xl font-semibold tracking-tight text-text @max-[22rem]:text-xl @max-[18rem]:sr-only">
         {t('brand.name')}
       </span>
     </span>
