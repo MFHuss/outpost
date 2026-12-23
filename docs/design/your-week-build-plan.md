@@ -619,11 +619,11 @@ States, copy keys and tests are those of the matching web pull request. Each scr
 
 - The rules for what both pages say are in `packages/validation/src/event-page.ts`, used by the web and the app: the lines under the count, the promise about the card, the steps, the bar, what leaving costs, the money line after joining. So `@outpost/validation` now depends on `@outpost/i18n`. The days, prices and status questions they need moved there too, one copy instead of two.
 - The bar is the screen's footer, above the home indicator and the keyboard. It goes while at least 48 points of the join section are on screen, and jumps there without a slide when pressed. At twice the text size, or in a window under 480 points high, it is the last thing on the page. The app is portrait only, so the second is for split screen.
-- While a guest's payment has not been read yet, the event's own `viewer.paymentChecking` decides whether "You won't be charged unless it happens" may be said.
+- While the payment of someone who has had a spot has not been read, or can't be, neither page says "You won't be charged unless it happens" or that leaving is free. The event's own `viewer.paymentChecking` can't decide it: the API leaves it out for a hold.
 - There is no map in the app: "Where" has the place line and "Open in maps". A private place is looked up by its address, because its point is only the area.
 - The host, the people who are in and the community open their pages for someone signed in. Those screens need a session, so a visitor sees plain names.
 - Joining opens `/e/[slug]/in` over the event page only when the payment, just read again, says the person is in and still on this screen. Back returns to the event page. Someone who isn't going is taken to the event page, and so is a visitor.
-- After joining, each day is a heading with the go/no-go or the plan under it, in and beyond the week. The strip's days open Home.
+- After joining, each day is a heading with the go/no-go or the plan under it, in and beyond the week. The strip's days go back to the Home that is already open.
 - The screen after joining has the phone's own share sheet beside WhatsApp and Telegram, where the web has "Copy link".
 
 ### X1. Clean up

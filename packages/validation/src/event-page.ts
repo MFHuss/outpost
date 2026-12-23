@@ -139,15 +139,23 @@ export function countLines(event: PageEvent, mine: PagePayment | null, now: Date
 }
 
 /**
+ * Whether a payment of theirs may still be going through: it is being checked, or they have had a
+ * spot here and their payment could not be read (yet). Then nothing is promised about a charge.
+ * The event's own `viewer.paymentChecking` is not enough: it is left out for a hold.
+ */
+const chargeUnknown = (event: PageEvent, mine: PagePayment | null) =>
+  mine ? mine.paymentChecking : !!event.viewer.participationStatus;
+
+/**
  * "You won't be charged unless it happens" is a promise to a guest, while the event is open. It
- * is left out while a payment of theirs is still being checked: nobody knows yet.
+ * is left out while nobody knows what became of a payment of theirs (`chargeUnknown`).
  */
 export function promisesNoCharge(event: PageEvent, mine: PagePayment | null, now: Date): boolean {
   return (
     !!event.price &&
     !isHosting(event) &&
     !lacksInvite(event, mine) &&
-    !mine?.paymentChecking &&
+    !chargeUnknown(event, mine) &&
     showsNoChargeNotice(event, now)
   );
 }
@@ -178,7 +186,13 @@ export function timelineSteps(event: PageEvent, viewer: Viewer, now: Date): Step
   const undecided = !!price && (event.status === 'open' || event.status === 'draft');
   const canJoin = isJoinableNow(event, now) && !event.joinNeedsInvite;
 
-  if (undecided && canJoin && !isHosting(event) && standing === 'none' && !mine?.paymentChecking) {
+  if (
+    undecided &&
+    canJoin &&
+    !isHosting(event) &&
+    standing === 'none' &&
+    !chargeUnknown(event, mine)
+  ) {
     steps.push({
       key: 'in',
       tone: 'money',
@@ -264,14 +278,17 @@ export function commitBarText(
       ? t('event.fullFree')
       : event.status === 'confirmed'
         ? t('event.happening')
-        : mine?.paymentChecking
+        : chargeUnknown(event, mine)
           ? t('event.spots', { count: spots.taken, max: spots.max })
           : t('pay.noChargeUnless'),
     label: t(full ? 'pay.joinWaitlist' : 'event.commit'),
   };
 }
 
-/** What leaving costs, for a guest of a paid event that has not started. */
+/**
+ * What leaving costs, for a guest of a paid event that has not started. Not called free while
+ * nobody knows what became of a payment of theirs, like `leaveCost`.
+ */
 export function leavingLine(event: PageEvent, mine: PagePayment | null, now: Date): string | null {
   const { price } = event;
   if (!price || isHosting(event) || !isJoinableNow(event, now)) return null;
@@ -280,6 +297,7 @@ export function leavingLine(event: PageEvent, mine: PagePayment | null, now: Dat
   if (event.status === 'confirmed') {
     return `${t('pay.policyLabel')}: ${policy}. ${t('pay.feeNotRefunded')}`;
   }
+  if (chargeUnknown(event, mine)) return null;
   const when = deadline(price.goNoGoAt, event.timezone, now);
   return when
     ? `${t('eventPage.leaveFree', { when })} ${t('eventPage.leaveAfter', { policy })}`

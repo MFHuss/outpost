@@ -147,6 +147,19 @@ describe('"You won\'t be charged unless it happens"', () => {
     expect(promisesNoCharge(paid({ viewer: { role: 'host' } }), null, NOW)).toBe(false);
     expect(promisesNoCharge(free(), null, NOW)).toBe(false);
   });
+
+  // The event alone can't tell: the API leaves viewer.paymentChecking out for a hold.
+  it.each(['going', 'waitlisted', 'cancelled'] as const)(
+    'is not said to someone %s whose payment has not been read, here, in the bar or in the steps',
+    (participationStatus) => {
+      const event = paid({ viewer: { role: 'participant', participationStatus } });
+      expect(promisesNoCharge(event, null, NOW)).toBe(false);
+      expect(keys(event, member())).not.toContain('in');
+      expect(commitBarText(event, member(), NOW)?.note).not.toBe(t('pay.noChargeUnless'));
+      // Read, with nothing being checked: it is true again.
+      expect(promisesNoCharge(event, mine({ status: participationStatus }), NOW)).toBe(true);
+    },
+  );
 });
 
 describe('the commit bar', () => {
@@ -202,6 +215,18 @@ describe('what leaving costs', () => {
     );
     expect(leavingLine(free(), null, NOW)).toBeNull();
     expect(leavingLine(paid({ status: 'cancelled_by_host' }), null, NOW)).toBeNull();
+  });
+});
+
+describe('what leaving costs while a payment is being checked', () => {
+  const event = paid({ viewer: { role: 'participant', participationStatus: 'going' } });
+
+  it('is not called free, on the event page or after joining, nor before the payment is read', () => {
+    const checking = mine({ status: 'going', paymentState: 'held', paymentChecking: true });
+    expect(leavingLine(event, checking, NOW)).toBeNull();
+    expect(leaveCost(event, checking, NOW)).toBeNull();
+    expect(leavingLine(event, null, NOW)).toBeNull();
+    expect(leavingLine(event, mine({ status: 'going' }), NOW)).toContain(DECIDED);
   });
 });
 

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { Stack, useIsFocused, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { CalendarPlus, Check, Clock, CreditCard, House } from 'phosphor-react-native';
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -36,9 +36,10 @@ import { ApiRequestError } from '@/lib/api';
 import { focusOn } from '@/lib/announce';
 import { addToCalendar } from '@/lib/calendar';
 import { config } from '@/lib/config';
-import { isOverEventPage } from '@/lib/event-page';
+import { wayToEventPage } from '@/lib/event-page';
 import { eventShareUrl } from '@/lib/event-state';
 import { eventDay } from '@/lib/format';
+import { goHome } from '@/lib/go-home';
 import { refreshPaidEvent, useCards, usePaidStanding } from '@/lib/payments';
 import { useEvent, useMe } from '@/lib/queries';
 import { useSessionStatus } from '@/lib/session';
@@ -78,13 +79,17 @@ export default function JoinedScreen() {
   const elsewhere =
     !signedIn || missing || (!!event && !reading && !isIn) || (!!me.data && !profile);
 
+  // Another screen may be open over this one (the plan's own page, from its card).
+  const focused = useIsFocused();
   const left = useRef(false);
   useEffect(() => {
-    if (!elsewhere || signedIn !== cameSignedIn || left.current) return;
+    if (signedIn !== cameSignedIn || left.current) return;
+    const way = wayToEventPage({ elsewhere, focused }, navigation.getState(), slug);
+    if (!way) return;
     left.current = true;
-    if (isOverEventPage(navigation.getState(), slug)) router.back();
+    if (way === 'back') router.back();
     else router.replace({ pathname: '/e/[slug]', params: { slug } });
-  }, [elsewhere, cameSignedIn, signedIn, navigation, router, slug]);
+  }, [elsewhere, focused, cameSignedIn, signedIn, navigation, router, slug]);
 
   const ready = signedIn && !elsewhere && isIn && !!profile;
   return (
@@ -129,7 +134,6 @@ export default function JoinedScreen() {
 
 /** Shown only to someone who is going (`confirmsJoin`). */
 function Joined({ event, name, mine }: { event: Detail; name: string; mine: Mine | null }) {
-  const router = useRouter();
   const [saved, setSaved] = useState(false);
   const now = new Date();
   const { form, decision, inWeek } = joinedMoment(event, now);
@@ -209,7 +213,7 @@ function Joined({ event, name, mine }: { event: Detail; name: string; mine: Mine
             <WeekStrip
               days={stripDays(buildWeek({ yours: [event], events: [], now }))}
               // Home has the rest of the week.
-              onPick={() => router.navigate('/')}
+              onPick={goHome}
             />
           )}
           <Days event={event} decidedAt={decision?.at} />

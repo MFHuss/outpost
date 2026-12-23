@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { ArrowsClockwise, House, Info, LockSimple, MapPin } from 'phosphor-react-native';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Linking,
   Pressable,
@@ -50,7 +50,7 @@ import { Text } from '@/components/text';
 import { focusOn } from '@/lib/announce';
 import { ApiRequestError } from '@/lib/api';
 import { config } from '@/lib/config';
-import { barSticks, joinOnScreen, refusedJoinKey } from '@/lib/event-page';
+import { barSticks, joinOnScreen, refusedJoinKey, stillRefused } from '@/lib/event-page';
 import { eventShareUrl, eventState, socialState } from '@/lib/event-state';
 import { eventDay, eventTimes } from '@/lib/format';
 import { refreshPaidEvent, usePaidStanding } from '@/lib/payments';
@@ -74,6 +74,15 @@ export default function EventPage() {
   const query = useEvent(slug, invite);
   const qc = useQueryClient();
   const { mine } = usePaidStanding(query.data);
+
+  // "I'm in too" on Home was refused. Answered once: the address forgets it, as on the web.
+  const navigation = useNavigation<{ setParams: (params: { join?: string }) => void }>();
+  const [told, setTold] = useState(false);
+  const tell = stillRefused(told, answer, query.data?.viewer.participationStatus);
+  if (tell !== told) setTold(tell);
+  useEffect(() => {
+    if (answer) navigation.setParams({ join: undefined });
+  }, [answer, navigation]);
 
   // The bar at the foot steps aside while the join section is on screen.
   const page = useRef<ScreenHandle>(null);
@@ -139,15 +148,11 @@ export default function EventPage() {
   const shareUrl = eventShareUrl(config.webUrl, event, invite);
   const { spots, price, place, going } = event;
   const upcoming = s.live && !s.started;
-  // Until the payment has been read, the event itself says when one is being checked: then
-  // nothing is promised about a charge.
-  const unknown = !mine && !!event.viewer.paymentChecking;
   const steps = timelineSteps(event, { kind: signedIn ? 'member' : 'visitor', mine }, now);
   const leaving = leavingLine(event, mine, now);
   const bar = commitBarText(event, { kind: signedIn ? 'member' : 'visitor', mine }, now, !!mine);
   // "I'm in too" on Home ended here without a spot.
-  const refused =
-    answer === 'no' ? refusedJoinKey(event, { joinable: s.joinable, bar: !!bar }) : null;
+  const refused = told ? refusedJoinKey(event, { joinable: s.joinable, bar: !!bar }) : null;
   const commitBar = bar && (
     <CommitBar
       {...bar}
@@ -264,7 +269,7 @@ export default function EventPage() {
           price={priceText(event, mine, now)}
           count={t('event.spots', { count: spots.taken, max: spots.max })}
           lines={countLines(event, mine, now)}
-          promise={!unknown && promisesNoCharge(event, mine, now)}
+          promise={promisesNoCharge(event, mine, now)}
         />
       )}
 
@@ -306,7 +311,7 @@ export default function EventPage() {
         {social.canInvite && <InvitePanel eventId={event.id} />}
       </View>
 
-      <Timeline steps={unknown ? steps.filter((step) => step.key !== 'in') : steps} />
+      <Timeline steps={steps} />
       <Arrival note={event.arrivalNote} hostName={event.host.displayName} upcoming={upcoming} />
 
       {/* A cancelled or called-off event has nobody going: the list would count people whose

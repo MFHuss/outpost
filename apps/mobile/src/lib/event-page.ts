@@ -41,6 +41,17 @@ export function refusedJoinKey(
   return bar ? 'joined.notYet' : null;
 }
 
+/**
+ * Whether the page still has a refused join from Home to answer. `join` is only in the address on
+ * arrival (the page clears it), so this remembers it, until they do have a spot or a request.
+ */
+export const stillRefused = (
+  before: boolean,
+  join: string | undefined,
+  status: string | null | undefined,
+): boolean =>
+  !['going', 'waitlisted', 'requested'].includes(status ?? '') && (before || join === 'no');
+
 /** The part of a navigation state this file reads. */
 interface Stack {
   index?: number;
@@ -58,4 +69,17 @@ export function isOverEventPage(stack: Stack | undefined, slug: string): boolean
     under?.name === 'e/[slug]/index' &&
     (under.params as { slug?: string } | undefined)?.slug === slug
   );
+}
+
+/**
+ * How the screen after joining sends someone who isn't going to the event page. Null while another
+ * screen covers it: back and replace act on the screen on top. It is asked again on return.
+ */
+export function wayToEventPage(
+  { elsewhere, focused }: { elsewhere: boolean; focused: boolean },
+  stack: Stack | undefined,
+  slug: string,
+): 'back' | 'replace' | null {
+  if (!elsewhere || !focused) return null;
+  return isOverEventPage(stack, slug) ? 'back' : 'replace';
 }

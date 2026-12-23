@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { barSticks, isOverEventPage, joinOnScreen, refusedJoinKey } from './event-page';
+import {
+  barSticks,
+  isOverEventPage,
+  joinOnScreen,
+  refusedJoinKey,
+  stillRefused,
+  wayToEventPage,
+} from './event-page';
 
 describe('the bar at the foot of the event page', () => {
   const join = { y: 700, height: 300 };
@@ -63,5 +70,39 @@ describe('a join from Home that was refused', () => {
     const going = plan({ spots: { open: 0 }, viewer: { participationStatus: 'going' } });
     expect(refusedJoinKey(going, { joinable: true, bar: false })).toBeNull();
     expect(refusedJoinKey(plan(), { joinable: false, bar: false })).toBeNull();
+  });
+});
+
+describe('answering a refused join once', () => {
+  it('outlives the cleared address, until they have a spot, and does not come back after', () => {
+    let told = stillRefused(false, 'no', null);
+    expect(told).toBe(true);
+    told = stillRefused(told, undefined, null);
+    expect(told).toBe(true);
+    told = stillRefused(told, undefined, 'going');
+    expect(told).toBe(false);
+    expect(stillRefused(told, undefined, 'cancelled')).toBe(false);
+  });
+
+  it('says nothing to someone who opened the page any other way', () => {
+    expect(stillRefused(false, undefined, null)).toBe(false);
+  });
+});
+
+describe('the screen after joining, for someone who is not going', () => {
+  const page = { name: 'e/[slug]/index', params: { slug: 'ski' } };
+  const joined = { name: 'e/[slug]/in', params: { slug: 'ski' } };
+  const over = { index: 1, routes: [page, joined] };
+
+  it('leaves for the event page: back to it, or in its own place', () => {
+    const now = { elsewhere: true, focused: true };
+    expect(wayToEventPage(now, over, 'ski')).toBe('back');
+    expect(wayToEventPage(now, { index: 0, routes: [joined] }, 'ski')).toBe('replace');
+    expect(wayToEventPage({ ...now, elsewhere: false }, over, 'ski')).toBeNull();
+  });
+
+  it('leaves the screen on top of it alone', () => {
+    const covered = { index: 1, routes: [joined, page] };
+    expect(wayToEventPage({ elsewhere: true, focused: false }, covered, 'ski')).toBeNull();
   });
 });
