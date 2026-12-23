@@ -60,6 +60,7 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0058](0058-visitor-address-behind-the-web-server.md) | The visitor's address behind the web server, signed with a shared secret | Proposed |
 | [0059](0059-photo-reports-in-the-app.md) | Reports on photos are filed in the app | Proposed (changes 0021 in part) |
 | [0062](0062-your-week-and-plain-look.md) | Home is "Your week", on a plain look with one type family | Accepted (supersedes 0028) |
+| [0063](0063-photo-checks-in-another-region.md) | Photos are checked in a US region, named by a setting with no default | Accepted (refines 0018, 0029) |
 | [0064](0064-every-report-in-the-app.md) | Reports on people, events and communities are filed in the app | Proposed (changes 0021 in part, extends 0059) |
 
 Numbers 0026 and 0037 to 0039 have no ADR file as of 2026-12-22.
