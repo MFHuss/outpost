@@ -6,7 +6,8 @@ import { AvatarStack } from '@/components/person-chip';
 import { currentMe, serverApi } from '@/lib/api';
 import { listOrLeave } from '@/lib/found-or-throw';
 import { CreateCrewForm } from './create-crew-form';
-import { PageTitle, SectionHeading } from '@/components/board';
+import { PeopleHub } from '../people/people-hub';
+import { EmptyNote, PageTitle, Paper, SectionHeading, paperStyles } from '@/components/board';
 
 export const metadata = { title: t('crews.title') };
 
@@ -19,22 +20,24 @@ export default async function CrewsPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      <PeopleHub current="crews" />
       <div className="flex flex-col gap-2">
         <PageTitle>{t('crews.title')}</PageTitle>
         <p className="text-text-muted">{t('crews.body')}</p>
       </div>
 
       {crews.length === 0 ? (
-        <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">
-          {t('crews.empty')}
-        </p>
+        <EmptyNote>{t('crews.empty')}</EmptyNote>
       ) : (
         <ul className="flex flex-col gap-3">
           {crews.map((c) => (
             <li key={c.id}>
               <Link
                 href={`/you/crews/${c.id}`}
-                className="flex items-center justify-between gap-3 rounded-hand bg-surface p-4 shadow-card outline-none hover:bg-surface-muted focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
+                className={paperStyles(
+                  'paper',
+                  'flex items-center justify-between gap-3 p-4 hover:border-border-strong focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info',
+                )}
               >
                 <span className="flex min-w-0 flex-col gap-1">
                   <span className="truncate text-lg font-semibold text-text">{c.name}</span>
@@ -57,10 +60,10 @@ export default async function CrewsPage() {
         </ul>
       )}
 
-      <section className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
+      <Paper as="section" className="flex flex-col gap-3 p-5">
         <SectionHeading>{t('crews.new')}</SectionHeading>
         <CreateCrewForm />
-      </section>
+      </Paper>
     </div>
   );
 }
