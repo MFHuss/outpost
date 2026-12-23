@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 /**
  * Reads a message out to a screen reader when it appears (or comes back after being
@@ -9,4 +9,12 @@ export function useAnnounce(message: string | null): void {
   useEffect(() => {
     if (message) AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
+}
+
+/**
+ * The same for a message shown in a live region (Notice): TalkBack reads that itself, but
+ * VoiceOver has no live regions, so only iOS is told.
+ */
+export function useAnnounceOnIos(message: string | null): void {
+  useAnnounce(Platform.OS === 'ios' ? message : null);
 }
