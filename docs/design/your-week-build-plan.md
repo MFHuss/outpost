@@ -255,7 +255,7 @@ Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread
 
 **`WeekStrip`.** An `<ol aria-label>` of seven links, each at least 44 px wide and 66 px high: weekday at `text-xs`, day number at `text-lg font-bold`, and one mark. Marks: a filled `accent` dot (you're in), a `signal-line` ring (from your people), a `signal-line` diamond (go or no-go). One mark shows, in that order of priority; the link's label says all of them ("Thursday, May 13. You're in for 1 plan. 1 go or no-go."). Today has `bg-surface-raised` and a border and `aria-current="date"`. A `selected` day (the create form) is `bg-accent text-on-accent`. Under 360 px the strip scrolls sideways so each day keeps 44 px. A key under it names the marks in use.
 
-**`week.ts`** (in `packages/validation/src`, beside `startOfLocalDay` and `formatInZone`, which it uses, so the Expo app can import it in M2). It takes the few fields it reads as a structural type and does not import the API client. `weekDays(now)` gives seven Calgary dates from today. `buildWeek({ yours, events, now })` returns, per day: `mine`, `decisions`, `people`; plus `later` and the count of people's plans in the week. The rules are in [Decisions](#decisions-the-screens-depend-on).
+**`week.ts`** (in `packages/validation/src`, beside `startOfLocalDay` and `formatInZone`, which it uses, so the Expo app can import it in M2). It takes the few fields it reads as a structural type and does not import the API client. `weekDays(now)` gives seven Calgary dates from today. `buildWeek({ yours, events, now })` returns, per day: `mine`, `decisions`, `people`; plus `later` and the count of people's plans in the week (`peopleCount`). `dayItems(day)` puts the person's plans and the go/no-go moments in one list by time, `stripDays(week)` gives `WeekStrip` its counts, `isOnNow(event, now)` picks the "On now" line, and `formatWeekDate(date, options)` writes a day. The rules are in [Decisions](#decisions-the-screens-depend-on).
 
 **Files.** `components/{event-card,event-summary-card,person-chip}.tsx` and their stories and tests; new `components/week-strip.tsx` and story; new `packages/validation/src/week.ts` and `week.test.ts`, exported from the package's `index.ts`.
 
@@ -268,7 +268,9 @@ Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread
 | `planCard.isHosting` | {{name}} is hosting |
 | `planCard.timeAt` | {{time}} at {{place}} |
 | `planCard.timePlaceHidden` | {{time}}. The place is shared once you're in. |
-| `planCard.dateTimeAt` | {{date}}, {{time}} at {{place}} |
+| `planCard.dateTime` | {{date}}, {{time}} (used as the time in the lines above, and for a deadline) |
+| `planCard.timeNear` | {{time}}. {{place}} (a private place, whose name is "Near Bridgeland") |
+| `planCard.dayAt`, `planCard.dayNear` | {{day}} at {{place}}, {{day}}. {{place}} (the block with no photo) |
 | `planCard.metaFree` | Free. {{count}} of {{max}} in. |
 | `planCard.metaPaid` | {{price}} all in. {{count}} of {{max}} in. |
 | `planCard.hopingFor` | {{name}} is hoping for {{min}}. |
@@ -279,6 +281,7 @@ Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread
 | `planCard.inToo` | I'm in too |
 | `weekStrip.label` | The next seven days |
 | `weekStrip.today` | Today |
+| `weekStrip.selected` | Chosen day |
 | `weekStrip.in_one` / `_other` | You're in for {{count}} plan / You're in for {{count}} plans |
 | `weekStrip.people_one` / `_other` | {{count}} plan from your people / {{count}} plans from your people |
 | `weekStrip.decision_one` / `_other` | {{count}} go or no-go / {{count}} go or no-go decisions |
