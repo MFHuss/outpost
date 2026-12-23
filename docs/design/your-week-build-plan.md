@@ -362,10 +362,10 @@ Reused: `weekStrip.*`, `planCard.*`, `explore.forYou` and `explore.popular` (the
 
 1. Status banner, when there is one (cancelled, not happening, ended, draft, started).
 2. The cover at 270 px, edge to edge, or the no-photo block.
-3. "When" line, with the repeat label when the plan repeats; the title (h1, 33 px); "Hosted by" with the avatar, and "Posted in" for a community plan.
+3. "When" line (day, start and end), with the repeat label when the plan repeats; the title (h1, `text-2xl`, and `text-3xl` from 768 px); "Hosted by" with the avatar, and "Posted in" for a community plan.
 4. The host's note as a `Note`, when there is one.
 5. Tags.
-6. **The summary box** (`Paper`): two cells, the price ("$33 all in", or "Free") and the count ("6 of 11 in"), with one line under the count: "Needs 2 more by Thu, 7:00 p.m." in `text-signal` while a paid plan is short, "It's happening" once confirmed, "Sam is hoping for 6." for a free plan under its minimum. Under both, for a paid plan that is open: a shield and "You won't be charged unless it happens." Under 360 px the cells stack.
+6. **The summary box** (`Paper`): two cells, the price ("$33 all in", or "Free") and the count ("6 of 11 in"), with one line under the count: "Needs 2 more by Thu, 7:00 p.m." in `text-signal` while a paid plan is short, "It's happening" once confirmed, "Sam is hoping for 6." for a free plan under its minimum. Also "Enough people are in. It's decided Thu, 7:00 p.m." once a paid plan has its number, "N spots left" for any other free plan, and "Full" or "Full, join the waitlist". Under both, for a paid plan that is open: a shield and "You won't be charged unless it happens.", except to the host, and except while a payment of this person's is still being checked. The price is what this person would pay: someone rejoining after go/no-go already paid the Outpost fee, so theirs is "$30 all in". The panel below doesn't repeat the price or the promise; it has the split of host's price and fee, and the exact amount on the button. Someone who can't join without an invite reads nothing about their own card, the waitlist or leaving. Under 360 px the cells stack. A cancelled or called-off plan has no box.
 7. **`#join`: the join section.** The existing `JoinPanel` or `PaidPanel`, the host's buttons (Manage, Edit), "Sign in to join", "Finish setting up to join", the suspended line, "Paid events aren't available yet.", then `GoQuietly` and `InviteFriends`. Rendered once.
 8. "What happens, in order" (see below).
 9. "Coming on your own?", when `arrivalNote` is returned: the heading, one sentence, and the note signed "Sam, your host".
@@ -376,22 +376,24 @@ Reused: `weekStrip.*`, `planCard.*`, `explore.forYou` and `explore.popular` (the
 14. Share, then Report.
 15. For a signed-out viewer: "New to Outpost?".
 
-**The commit bar.** On a phone, when the viewer has no spot and the plan can be joined, a bar is fixed to the foot of the screen (`bg-surface-raised`, a border on top, safe-area padding): the price and "No charge unless it happens." on the left, a "Count me in" button on the right that scrolls to `#join` and moves focus to its first control. It hides while `#join` is on screen. It is a link, not a second copy of the join logic. The page gets bottom padding equal to the bar.
+**The commit bar.** In one column, when the viewer has no spot and the plan can be joined, a bar sticks to the foot of the screen (`bg-surface-raised`, a border on top, safe-area padding): the price and "No charge unless it happens." on the left, a "Count me in" button on the right that scrolls to `#join` and moves focus to its first control. It hides while `#join` is on screen. It is a link, not a second copy of the join logic. It is `sticky` and the last thing in the page, so it comes to rest above the footer and needs no padding; in a window under 480 px high, or on a phone at twice the text size, it does not stick. While it sticks, the page's `scroll-padding-bottom` is its measured height, so keyboard focus is never behind it. The page sets `viewport-fit=cover`, because without it the safe-area insets are zero on an iPhone; the `body` has the left and right insets as padding, so the page stays clear of the notch in landscape. What it says follows the state: "It's happening" once confirmed (joining then charges at once), "Full" and "Join the waitlist" on a full paid plan, "Free" with the count, "Ask to join" where the host approves. No bar on a full free plan, or when payments are off or the account is suspended.
 
-**Wide (1024 px and up).** Two columns, `minmax(0,1fr)` and 384 px, 56 px apart, in a 1168 px frame (`data-page="wide"`). The right column is a sticky `Paper` (`rounded-[20px] shadow-raised`) holding the summary box's content and the join section. There is no bar. The join section is still rendered once: the right column is the same element, placed by the grid.
+**Wide (1024 px and up).** A container query on the page (58rem), so twice the text size gets one column. Two columns, `minmax(0,1fr)` and 384 px, 56 px apart, in a 1168 px frame (`data-page="wide"`). The right column is a sticky `Paper` (`rounded-[20px] shadow-raised`) holding the summary box's content and the join section. There is no bar. The card sticks only in a window at least 44rem high, and scrolls inside itself if it grows past the window. The join section is still rendered once: the right column is the same element, placed by the grid.
 
 **"What happens, in order".** An ordered list with a dot per step: `signal-line` for money steps, `accent` for the day.
 
 | Step | Shown when | Text |
 |---|---|---|
 | Say you're in | paid, open, viewer not in | "Today" over "Say you're in", then "You add a card. Nothing is charged unless it happens." |
-| Go or no-go | paid, not yet decided | the go/no-go date over "Go or no-go", then "If 8 people are in, it's on and your card is charged $33.00. If not, nobody pays." |
-| Meet | always | the start date and time over "Meet at Sunalta LRT station", or over "Meet up" with "The place is shared once you're in." |
+| Go or no-go | paid, not yet decided | the go/no-go date over "Go or no-go", then "If 8 people are in, it's on and your card is charged $33.00. If not, nobody pays." To the host, someone on the waitlist, a visitor to a full plan and someone whose card failed: "each person going is charged $33.00". |
+| Meet | always | the start date and time over "Meet at Sunalta LRT station" (a private place, for those who may see it, by its address), or over "Meet up" with "The place is shared once you're in." |
 | The day | one per line of `dayPlan` | the line as written |
 
-A free plan with no `dayPlan` would have one step, so the section is left out.
+A free plan with no `dayPlan` would have one step, so the section is left out. So is a plan that is over or called off: none of it will happen.
 
-**Files.** `app/(app)/e/[slug]/{page,join-panel,paid-panel,price-lines,social,opengraph-image}.tsx`; new `summary-box.tsx`, `timeline.tsx`, `commit-bar.tsx`, `arrival.tsx` beside them; stories and tests.
+**The link preview** (`opengraph-image.tsx`) reads the event as a signed-out visitor whoever asks, so a private event has no details in it, and is cached for five minutes. It has the day, the title, the times, the public place line and the price. It has no count, because chat apps keep the picture. Its fonts are in `apps/web/assets/og-fonts`.
+
+**Files.** `app/(app)/e/[slug]/{page,join-panel,paid-panel,price-lines,social,opengraph-image}.tsx`; new `summary-box.tsx`, `timeline.tsx`, `commit-bar.tsx`, `arrival.tsx` beside them, and `view.ts`, which holds the rules for what they say; tests.
 
 **States.** Every state in screen 4.1 of the [screen inventory](../product/screen-inventory.md): open, filling, confirmed, full and waitlist, not happening, cancelled, completed, approval required, invite only, place hidden, you're in, you're hosting, after the event. Then: signed out, half set up, suspended; free and paid; payments off; a 3-D Secure step, a failed hold, a waitlist offer; no cover; no note, no arrival note, no day plan (each alone and all together); a private place seen by a stranger and by someone going; 80-character title, 2,000-character description, six day steps of 60 characters; loading and error as today; 320 px; dark.
 
@@ -404,7 +406,8 @@ A free plan with no `dayPlan` would have one step, so the section is left out.
 | `eventPage.sayIn` | Say you're in |
 | `eventPage.sayInBody` | You add a card. Nothing is charged unless it happens. |
 | `eventPage.decision` | Go or no-go |
-| `eventPage.decisionBody` | If {{min}} people are in, it's on and your card is charged {{amount}}. If not, nobody pays. |
+| `eventPage.decisionBody_one` / `_other` | If {{count}} people are in, it's on and your card is charged {{amount}}. If not, nobody pays. |
+| `eventPage.decisionBodyOthers_one` / `_other` | If {{count}} people are in, it's on and each person going is charged {{amount}}. If not, nobody pays. |
 | `eventPage.meetAt` | Meet at {{place}} |
 | `eventPage.meetUp` | Meet up |
 | `eventPage.needs_one` / `_other` | Needs {{count}} more by {{when}}. / Needs {{count}} more by {{when}}. |
@@ -415,6 +418,7 @@ A free plan with no `dayPlan` would have one step, so the section is left out.
 | `eventPage.makesIt` | {{min}} makes it happen. Room for {{max}}. |
 | `eventPage.roomFor` | Room for {{max}}. |
 | `eventPage.leaveFree` | Change of plans? Leaving is free until {{when}}. |
+| `eventPage.leaveAfter` | After that, the refund policy is: {{policy}}. The Outpost fee isn't refunded. |
 | `eventPage.newHere` | New to Outpost? |
 | `eventPage.newHereBody` | It's a Calgary app for plans in real life. A paid plan happens when enough people are in, or nobody pays. |
 | `eventPage.howItWorks` | How go/no-go works |

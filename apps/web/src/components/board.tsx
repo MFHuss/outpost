@@ -86,9 +86,20 @@ export function SectionHeading({
  * what happens when you arrive). Never for a hint from Outpost, which is
  * <Paper tone="note">. At most two on a screen. It is the one thing that tilts.
  */
-export function Note({ children, by }: { children: ReactNode; by: ReactNode }) {
+export function Note({
+  children,
+  by,
+  wide = false,
+}: {
+  children: ReactNode;
+  by: ReactNode;
+  /** For a longer text: what happens on arrival is up to 280 characters. */
+  wide?: boolean;
+}) {
   return (
-    <figure className="max-w-[236px] rotate-(--rotate-note) bg-note px-3.5 pt-2.5 pb-3 text-on-note shadow-note forced-colors:border">
+    <figure
+      className={`${wide ? 'max-w-[300px]' : 'max-w-[236px]'} rotate-(--rotate-note) bg-note px-3.5 pt-2.5 pb-3 text-on-note shadow-note forced-colors:border`}
+    >
       <blockquote dir="auto" className="text-[0.9375rem] leading-snug wrap-anywhere">
         {children}
       </blockquote>

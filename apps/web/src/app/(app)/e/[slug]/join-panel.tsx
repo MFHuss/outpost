@@ -177,7 +177,7 @@ export function JoinPanel(props: JoinPanelProps) {
           ref={focusTarget}
           tabIndex={-1}
           role="status"
-          className="rounded-hand bg-surface-muted px-4 py-3 shadow-card text-sm font-medium text-text"
+          className="rounded-lg bg-surface-muted px-4 py-3 text-sm font-medium text-text"
         >
           {t('event.requestSent')}
         </p>
