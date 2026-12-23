@@ -1,6 +1,7 @@
 # Confirming while the API is held (ios-walk.sh), then the alert.
 appId: app.outpost.mobile
 ---
+- pressKey: Enter
 - scrollUntilVisible: { element: 'I understand. Delete my account' }
 - tapOn: 'I understand. Delete my account'
 - swipe: { start: '1%,50%', end: '90%,50%', duration: 400 }

@@ -21,13 +21,13 @@ appId: app.outpost.mobile
 - extendedWaitUntil: { visible: 'New Event|New', timeout: 20000, optional: true }
 - waitForAnimationToEnd
 - takeScreenshot: 205-calendar-form
-- tapOn: { text: 'Cancel|Close|close', optional: true }
-- tapOn: { text: 'Discard Changes', optional: true }
-- waitForAnimationToEnd
+# The form belongs to the system: its tick saves the event.
+- tapOn: { point: '90%,11%' }
+- extendedWaitUntil: { visible: 'Added to your calendar.', timeout: 20000 }
 - takeScreenshot: 206-after-calendar
 # Back with the edge swipe, the way most people leave a page on an iPhone.
 - swipe: { start: '1%,50%', end: '90%,50%', duration: 400 }
-- extendedWaitUntil: { visible: 'Find something to do|Search', timeout: 10000 }
+- extendedWaitUntil: { visible: 'Explore, tab.*', timeout: 10000 }
 - takeScreenshot: 207-after-back-swipe
 - scrollUntilVisible: { element: 'Search events', direction: UP }
 - tapOn: 'Search events'
