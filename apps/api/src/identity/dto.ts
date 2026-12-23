@@ -4,9 +4,51 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { Media } from '../generated/prisma/client.js';
 import type { MediaUrls } from '../media/media.js';
 
+export class PolicyAcceptanceDto {
+  @ApiProperty({ enum: ['terms', 'privacy_notice'] })
+  document!: 'terms' | 'privacy_notice';
+
+  @ApiProperty({ example: '2027-01-15' })
+  version!: string;
+}
+
+export class PolicyStatusDto extends PolicyAcceptanceDto {
+  @ApiProperty({ description: 'What changed; empty for the first version.' })
+  summary!: string;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Newest version agreed to.' })
+  acceptedVersion!: string | null;
+}
+
+export class PolicyHistoryDto extends PolicyAcceptanceDto {
+  @ApiProperty({ format: 'date-time' })
+  acceptedAt!: string;
+}
+
+export class PoliciesOverviewDto {
+  @ApiProperty({ type: [PolicyStatusDto], description: 'Empty while nothing is published.' })
+  current!: PolicyStatusDto[];
+
+  @ApiProperty({ type: [PolicyHistoryDto], description: 'Newest first.' })
+  history!: PolicyHistoryDto[];
+}
+
+export class AcceptPoliciesDto {
+  @ApiProperty({ type: [PolicyAcceptanceDto], minItems: 1, maxItems: 2 })
+  accept!: PolicyAcceptanceDto[];
+}
+
 export class DateOfBirthDto {
   @ApiProperty({ example: '1994-07-08', format: 'date' })
   dateOfBirth!: string;
+
+  @ApiPropertyOptional({
+    type: [PolicyAcceptanceDto],
+    maxItems: 2,
+    description:
+      'The current version of every published policy (GET /v1/me, policies). Required only once one is published.',
+  })
+  acceptedPolicies?: PolicyAcceptanceDto[];
 }
 
 export class DateOfBirthResultDto {
@@ -148,4 +190,10 @@ export class MeDto {
 
   @ApiProperty({ type: [String], enum: ['moderator', 'admin'], isArray: true })
   roles!: ('moderator' | 'admin')[];
+
+  @ApiProperty({
+    type: [PolicyStatusDto],
+    description: 'One per published policy (ADR 0052); empty while nothing is published.',
+  })
+  policies!: PolicyStatusDto[];
 }

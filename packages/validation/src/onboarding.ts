@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { POLICY_DOCUMENTS, policyAcceptanceSchema } from './policies.js';
 import { singleLine } from './text.js';
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
@@ -16,6 +17,11 @@ export const dateOfBirthSchema = z.object({
     .regex(isoDate, 'errors.dateOfBirth.format')
     .refine(isRealDate, 'errors.dateOfBirth.format')
     .refine((v) => Number(v.slice(0, 4)) >= 1900, 'errors.dateOfBirth.format'),
+  /**
+   * The policy versions the person ticked the box for (ADR 0052). Optional:
+   * while nothing is published it is ignored, and older clients don't send it.
+   */
+  acceptedPolicies: z.array(policyAcceptanceSchema).max(POLICY_DOCUMENTS.length).optional(),
 });
 export type DateOfBirthInput = z.infer<typeof dateOfBirthSchema>;
 

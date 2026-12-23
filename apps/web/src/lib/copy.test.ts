@@ -28,7 +28,7 @@ describe('the cancel impact line', () => {
     t('pay.cancelImpact', { count: refunded, refunded, amount: '$13.20' });
 
   it('says "1 person", not "1 people"', () => {
-    expect(impact(1)).toMatch(/^Refunded in full: 1 person, \$13\.20\. /);
+    expect(impact(1)).toMatch(/^Refunds: 1 person, \$13\.20\. /);
     expect(impact(3)).toContain('3 people, $13.20 in all');
   });
 
