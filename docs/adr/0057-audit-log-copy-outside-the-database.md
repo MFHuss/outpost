@@ -14,7 +14,7 @@
 - **Queue.** An `AFTER INSERT` trigger on `audit_log` puts each new row's id in `audit_log_unshipped` (no foreign key, so the append-only table gains no dependent lock). The migration backfills existing rows. The trigger runs with the caller's rights; the app role gets INSERT and DELETE through the default privileges in `scripts/deploy/ensure-app-role.sql`.
 - **Shipper.** `apps/api/src/worker/audit-shipper.ts` runs in every worker task. Every 5 seconds, or at once after a full batch of 100, it takes the oldest queued rows with `FOR UPDATE OF q SKIP LOCKED`, writes each to the sink and deletes them from the queue, in one transaction. A sink that throws rolls the batch back. Delivery is at least once; readers de-duplicate on `auditId`.
 - **Sink.** The default writes one pino info line `{event: 'audit', auditId, at, action, actorId, subjectType, subjectId, meta}`, which goes to CloudWatch Logs with the other worker output. If the log level hides info lines the shipper does not start (it would delete rows whose lines were never written), and outside `APP_ENV=local` it says so once at error level.
-- **What leaves.** `meta` is an allow-list per action in `worker/audit-meta.ts`. Free text (`reason`, `q`) and the email hash of a staff lookup stay in the database. Anything unlisted is dropped and the line carries `metaDropped: true`. A unit test fails when an action written in `apps/api/src` is missing from the list.
+- **What leaves.** `meta` is an allow-list per action in `worker/audit-meta.ts`. Free text (`reason`, `q`) and the email hash of a staff lookup stay in the database. Anything unlisted is dropped and the line carries `metaDropped: true`. A unit test fails when an action written as a literal `action: '...'` line next to `auditLogEntry.create` in `apps/api/src` is missing from the list. It cannot see actions written through a helper or built elsewhere (for example a family of `vendor.*` actions); those are not caught, and ship as `metaDropped: true` with empty metadata. That is safe (nothing unlisted leaves the database) but loses the metadata until someone adds the entry.
 - **Stale warning.** The shipper warns when the oldest queued row is over 10 minutes old, at most once per 10 minutes.
 
 ## Consequences
@@ -22,6 +22,8 @@
 - A copy of every audit row exists outside the database, under the log group's own retention. Keeping that group apart from the general worker logs, and its retention period, are not decided (OQ-5); no retention is built here.
 - Nothing purges `audit_log` by age yet. SOC-APP-07 stays open for that.
 - A worker started with `LOG_LEVEL` above info lets the queue grow until it is fixed; nothing is lost.
+- **Migration locks.** `CREATE TRIGGER` takes a SHARE ROW EXCLUSIVE lock on `audit_log`, `ledger_transactions` and `ledger_entries`, and the migration sets no `lock_timeout`; the backfill runs in the same migration. That is fine while nothing is deployed. On a database with traffic it would block writes to those tables until it finished, so set a `lock_timeout` and run it in a quiet period.
+- **The queue can be emptied by the app role.** The app role can delete rows from `audit_log_unshipped`, so whoever controls the app could stop rows being copied to the logs. The audit rows themselves stay protected. Known limit; the copy is a second record, not a tamper-proof one.
 - Not a `SECURITY_EVENTS` entry; documented in its own section of [logging-events.md](../compliance/logging-events.md).
 
 ## Alternatives

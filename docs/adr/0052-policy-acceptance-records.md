@@ -14,7 +14,7 @@ There is no record of which version of the terms of use or the privacy notice a 
 - **Records.** `policy_acceptances` stores one row per person, document and version, with the hash of the text they were shown. Each new row also writes audit `policy.accepted` `{document, version}`. Repeats are harmless.
 - **API.** `GET /v1/me` gains `policies`, one entry per published document with the version agreed to; `[]` while nothing is published. `GET /v1/me/policies` returns that plus the history; `POST /v1/me/policies` records agreement to current versions and answers 409 `policy_changed` for anything else.
 - **Sign-up.** `POST /v1/onboarding/date-of-birth` takes an optional `acceptedPolicies`. Once something is published, a missing or stale list is refused with 409 `policy_changed` before the age is looked at, and nothing is stored, not even the date. In the 18+ branch the status change and the acceptance rows are one transaction. The under-18 branch stores no acceptance. While nothing is published the field is ignored, so every existing client keeps working.
-- **Never blocking.** Someone who has not agreed to a newer version is asked again at each sign-in and can say "Not now". Nothing is locked (owner question in open-questions.md).
+- **Never blocking for people who already have an account.** Someone who has not agreed to a newer version is asked again at each sign-in and can say "Not now". Nothing is locked (owner question in open-questions.md). **Sign-up does need it:** once something is published, `POST /v1/onboarding/date-of-birth` answers 409 `policy_changed` to a request with no `acceptedPolicies` (`requireAll: true` in `identity.service.ts`), so someone on an app version that does not send the list cannot finish sign-up.
 - **Deletion.** Rows are deleted with the account; the audit log keeps `policy.accepted` with the account id (owner question in open-questions.md).
 
 ### Publishing a version
@@ -22,7 +22,7 @@ There is no record of which version of the terms of use or the privacy notice a 
 1. Get the text from a lawyer (OQ-12).
 2. Add the content file and the registry entry, with the text's sha256.
 3. Deploy the web before the API, so the page exists before anyone is asked.
-4. Do not publish until the mobile build that sends `acceptedPolicies` is in the stores: an older build cannot finish sign-up once something is published.
+4. Do not publish until the mobile build that sends `acceptedPolicies` (the one with the checkbox) is in the stores, and older builds are dealt with (for example a forced update, or accepting that new sign-ups on them fail). Until then an older build gets a 409 at sign-up and cannot finish. That build is in the second pull request and does not exist yet.
 
 ## Consequences
 

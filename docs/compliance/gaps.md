@@ -58,6 +58,7 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 - **Status (2026-12-16, [ADR 0057](../adr/0057-audit-log-copy-outside-the-database.md), Proposed): partly built, and the gap stays open.**
   - Built: `BEFORE TRUNCATE` triggers on `audit_log`, `ledger_transactions` and `ledger_entries`; a queue table filled by a trigger on every new audit row (existing rows are backfilled); and a worker loop that writes each row to the log stream as an `audit` line, with an allow-list of metadata keys per action. Tests: e2e for the triggers and the shipper with a fake sink, and a unit test for the allow-list.
   - Left: purging old rows by age (the period is OQ-5, and none is chosen); a separate log group with its own retention for the audit lines (OQ-5); and checking that the lines reach CloudWatch Logs and are kept there. None of those three has been checked or built.
+  - Known limit: the app role can delete rows from the shipping queue (`audit_log_unshipped`), so whoever controls the app could stop rows from being copied to the logs. The audit rows themselves stay protected (no UPDATE, DELETE or TRUNCATE).
   - Not run: a real worker process with the shipper against a real log group. The tests use a fake sink.
 
 ### SOC-APP-08 (P1, closed): Structured security events and error levels
