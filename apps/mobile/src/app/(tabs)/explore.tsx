@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MagnifyingGlass, NavigationArrow } from 'phosphor-react-native';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -56,6 +56,7 @@ export default function Explore() {
   const [draft, setDraft] = useState('');
   const [locationProblem, setLocationProblem] = useState<'off' | 'notFound' | null>(null);
   const [locating, setLocating] = useState(false);
+  const lastAsked = useRef(0);
 
   // A tag tapped on an event page arrives as ?tag= (also while this tab is already open).
   const [seenTag, setSeenTag] = useState(params.tag);
@@ -141,18 +142,21 @@ export default function Explore() {
       update({ near: null });
       return;
     }
-    if (locating) return;
+    // Android never answers a permission question when it rebuilds the app under it (a new text
+    // size, say), so another tap asks again and only the latest answer counts.
+    const asked = ++lastAsked.current;
     setLocating(true);
     // Cleared first, so a second refusal shows and is read out again.
     setLocationProblem(null);
     try {
       const found = await locate();
+      if (asked !== lastAsked.current) return;
       setLocationProblem(found.status === 'found' ? null : found.status);
       if (found.status === 'found') update({ near: { lat: found.lat, lng: found.lng } });
     } catch {
-      setLocationProblem('notFound');
+      if (asked === lastAsked.current) setLocationProblem('notFound');
     } finally {
-      setLocating(false);
+      if (asked === lastAsked.current) setLocating(false);
     }
   }
 
@@ -299,8 +303,6 @@ export default function Explore() {
   return (
     <PlanDays
       events={showsLoadError(page) ? [] : items}
-      // Near me sorts by distance, so grouping by day would scatter the list.
-      byDay={!filters.near}
       showTags
       header={header}
       footer={footer}

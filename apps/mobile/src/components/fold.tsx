@@ -1,6 +1,6 @@
 import { CaretDown } from 'phosphor-react-native';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { colors, paper, space } from '@/lib/theme';
 import { Text } from './text';
 
@@ -34,7 +34,11 @@ export function Fold({
         accessibilityRole="button"
         accessibilityLabel={said}
         accessibilityState={{ expanded: open }}
-        onPress={onToggle}
+        onPress={() => {
+          // Android scrolls back to a field that still has the focus when the page grows.
+          Keyboard.dismiss();
+          onToggle();
+        }}
         style={({ pressed }) => [styles.head, pressed && styles.pressed]}
       >
         <View style={styles.words}>

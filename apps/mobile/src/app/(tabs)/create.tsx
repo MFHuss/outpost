@@ -743,7 +743,7 @@ const styles = StyleSheet.create({
   group: { gap: space[2] },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   row: { flexDirection: 'row' },
-  end: { alignItems: 'flex-end' },
+  end: { flexDirection: 'row', justifyContent: 'flex-end' },
   // Side by side while there is room for the labels, one under the other at large text.
   pair: { flexDirection: 'row', flexWrap: 'wrap', gap: space[3] },
   half: { flexGrow: 1, flexBasis: 130 },

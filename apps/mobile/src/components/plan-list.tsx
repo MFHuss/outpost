@@ -23,7 +23,6 @@ type Summary = Schemas['EventSummaryDto'];
  */
 export function PlanDays({
   events,
-  byDay = true,
   showTags,
   header,
   footer,
@@ -32,8 +31,6 @@ export function PlanDays({
 }: {
   /** Soonest first. */
   events: Summary[];
-  /** Off for a list in another order (by distance): each row then gives its own date. */
-  byDay?: boolean;
   /** For someone choosing: "Beginner friendly", who a plan is for. */
   showTags?: boolean;
   header?: ReactElement;
@@ -43,13 +40,12 @@ export function PlanDays({
 }) {
   // The spinner is for a pull only, not for every load behind the list.
   const [pulled, setPulled] = useState(false);
-  const days = byDay ? groupByDay(events) : [{ day: '', events }];
   return (
     <SectionList
-      sections={events.length ? days.map((d) => ({ title: d.day, data: d.events })) : []}
+      sections={groupByDay(events).map((d) => ({ title: d.day, data: d.events }))}
       keyExtractor={(e) => e.id}
       renderItem={({ item }) => (
-        <EventCard event={item} variant="row" showDate={!byDay} showTags={showTags} />
+        <EventCard event={item} variant="row" showDate={false} showTags={showTags} />
       )}
       renderSectionHeader={({ section }) =>
         section.title ? (
