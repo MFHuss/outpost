@@ -124,6 +124,9 @@ describe('browser error reports', () => {
     reportError(failure('x', 'AbortError'));
     uncaught({ email: 'priya@outpost.example' });
     uncaught(null);
+    const extension = failure('Failed to fetch');
+    extension.stack = 'run@safari-web-extension://1/content.js:1:2';
+    uncaught(extension);
     await settle();
     expect(sent).toEqual([]);
   });

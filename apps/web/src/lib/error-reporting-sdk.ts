@@ -1,5 +1,11 @@
 import { BrowserClient, defaultStackParser, makeFetchTransport } from '@sentry/browser';
-import { limiter, QUIET_OPTIONS, reportingOrigin, safeEvent } from '@outpost/error-reporting';
+import {
+  isOurs,
+  limiter,
+  QUIET_OPTIONS,
+  reportingOrigin,
+  safeEvent,
+} from '@outpost/error-reporting';
 
 /**
  * Sentry's browser client with none of its integrations: no breadcrumbs, page addresses,
@@ -19,7 +25,7 @@ export function createSender(dsn: string) {
     transportOptions: { fetchOptions: { referrerPolicy: 'no-referrer', credentials: 'omit' } },
     beforeSend: (event, hint) => {
       const safe = safeEvent(event, hint);
-      return safe && allowed() ? safe : null;
+      return safe && isOurs(safe) && allowed() ? safe : null;
     },
   });
   client.init();

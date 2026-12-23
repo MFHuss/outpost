@@ -148,8 +148,6 @@ export function safeEvent(event: ErrorEvent, hint: EventHint): ErrorEvent | null
     stacktrace: { frames: (value.stacktrace?.frames ?? []).map(safeFrame) },
     mechanism: { type: 'generic', handled: value.mechanism?.handled ?? true },
   }));
-  // Nothing of ours in the stack: a browser extension, Stripe's or a pasted script.
-  if (!values.some((v) => v.stacktrace.frames.some((f) => f.filename !== '[other]'))) return null;
   // Ties a file to its uploaded source map: a random id per build file.
   const images = (event.debug_meta?.images ?? []).flatMap((image) => {
     if (image.type !== 'sourcemap' || !/^[0-9a-f-]{32,36}$/i.test(image.debug_id)) return [];
@@ -169,6 +167,13 @@ export function safeEvent(event: ErrorEvent, hint: EventHint): ErrorEvent | null
     sdk: { name: 'outpost.error-reporting', settings: { infer_ip: 'never' } },
     ...(images.length ? { debug_meta: { images } } : {}),
   };
+}
+
+/** Whether any of our own code is in the stack: not a browser extension's or Stripe's error. */
+export function isOurs(event: ErrorEvent): boolean {
+  return !!event.exception?.values?.some((v) =>
+    v.stacktrace?.frames?.some((f) => f.filename !== '[other]'),
+  );
 }
 
 /** True for the first `max` calls in each window, so a loop or an outage can't use up the plan. */

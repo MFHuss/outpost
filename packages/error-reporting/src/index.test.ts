@@ -1,6 +1,14 @@
 import type { ErrorEvent } from '@sentry/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isExpected, limiter, reportingOrigin, safeEvent, safeFile, safeMessage } from './index.js';
+import {
+  isExpected,
+  isOurs,
+  limiter,
+  reportingOrigin,
+  safeEvent,
+  safeFile,
+  safeMessage,
+} from './index.js';
 import { createErrorReporter } from './server.js';
 
 const DSN = 'https://abc123@o1.ingest.de.sentry.io/42';
@@ -105,7 +113,7 @@ it('caps how many are sent in a window', () => {
   expect(allowed()).toBe(true);
 });
 
-it('drops an error with none of our code in its stack', () => {
+it('knows an error with none of our code in its stack', () => {
   const event = {
     exception: {
       values: [
@@ -113,7 +121,7 @@ it('drops an error with none of our code in its stack', () => {
       ],
     },
   } as ErrorEvent;
-  expect(safeEvent(event, { originalException: new Error('x') })).toBeNull();
+  expect(isOurs(safeEvent(event, { originalException: new Error('x') })!)).toBe(false);
 });
 
 describe('what a server sends', () => {
@@ -207,6 +215,15 @@ describe('what a server sends', () => {
     expect(String(init.body)).not.toMatch(
       /priya|4242|Ave|SECRETLINK|COOKIE|TOKEN|BODY|QUERY|INVITE|7f0c1f0e/i,
     );
+  });
+
+  it('includes an error with no stack, as a failed fetch in a page has', async () => {
+    const reporter = createErrorReporter({ dsn: DSN, environment: 'dev' })!;
+    const error = new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } });
+    error.stack = undefined;
+    reporter.report(error, { route: '/explore' });
+    await reporter.flush();
+    expect(String(sent[0]?.init.body)).toContain('"route":"/explore","code":"ECONNREFUSED"');
   });
 
   it('is nothing for an expected error, and at most 30 a minute', async () => {

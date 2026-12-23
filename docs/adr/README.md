@@ -59,5 +59,6 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0057](0057-audit-log-copy-outside-the-database.md) | Audit log copy outside the database, and TRUNCATE refused | Proposed |
 | [0058](0058-visitor-address-behind-the-web-server.md) | The visitor's address behind the web server, signed with a shared secret | Proposed |
 | [0059](0059-photo-reports-in-the-app.md) | Reports on photos are filed in the app | Proposed (changes 0021 in part) |
+| [0064](0064-error-reports-with-sentry.md) | Error reports from the web, API and worker with Sentry, off without a DSN | Proposed (refines 0027) |
 
 Numbers 0026 and 0037 to 0039 have no ADR file as of 2026-12-22.
