@@ -8,15 +8,19 @@ It calls [`modules/environment`](../../modules/environment/) with dev settings (
 
 Prerequisite: [bootstrap](../../bootstrap/README.md) has run in the `outpost-dev` account.
 
-```sh
-cd infra/envs/dev
-export AWS_PROFILE=outpost-dev
-cp backend.example.hcl backend.hcl     # bucket and region from the bootstrap outputs
-cp dev.example.tfvars dev.tfvars       # set app_url (required); other values have defaults
-terraform init -backend-config=backend.hcl
-terraform plan -var-file=dev.tfvars
-terraform apply -var-file=dev.tfvars
+For Windows PowerShell 5.1 (in bash, set the profile with `export AWS_PROFILE=outpost-dev`; the rest is the same). The full step, with what to put in `dev.tfvars`, how to tell it worked and what to do when it fails, is [docs/operations/first-deploy.md](../../../docs/operations/first-deploy.md), step 9.
+
+```powershell
+cd infra\envs\dev
+$env:AWS_PROFILE = "outpost-dev"
+Copy-Item backend.example.hcl backend.hcl     # bucket and region from the bootstrap outputs
+Copy-Item dev.example.tfvars dev.tfvars       # set app_url (required); other values have defaults
+terraform init "-backend-config=backend.hcl"
+terraform plan "-var-file=dev.tfvars"
+terraform apply "-var-file=dev.tfvars"
 ```
+
+Keep the quotes: unquoted, PowerShell splits `-var-file=dev.tfvars` into two arguments and Terraform answers `Too many command line arguments`.
 
 `app_url` has no default: dev is deployed and sends real email, so it must be the dev web app's public https origin (its Vercel deployment), never localhost. Plans fail without it.
 

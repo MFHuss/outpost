@@ -22,7 +22,7 @@ Each step has the same five parts.
 2. **Never write a file Terraform reads with `>`.** In Windows PowerShell `>` writes UTF-16, which Terraform cannot parse. Use `Set-Content -Encoding ascii`, as the steps below do.
 3. **`$env:AWS_PROFILE` lasts for one window.** A new PowerShell window needs `$env:AWS_PROFILE = "outpost-dev"` again, and `aws sso login` again after the session expires (the error is `Token has expired` or `The SSO session associated with this profile has expired`).
 
-The copies of `README` commands under `infra/` are written for bash. Use the ones on this page.
+The READMEs under `infra/bootstrap` and `infra/envs` show the same PowerShell commands. Other command lines under `infra/` and `scripts/` may be written for bash; where one differs from this page, use this page.
 
 ## What works after each stage
 
