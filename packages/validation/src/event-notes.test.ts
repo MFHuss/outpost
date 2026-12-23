@@ -70,11 +70,11 @@ it('refuses far too long a text at once, without reading it for links', () => {
     [arrivalNote, 'errors.event.arrivalNoteLong'],
     [dayPlan, 'errors.event.dayPlanLong'],
   ] as const) {
-    const started = performance.now();
+    const started = Date.now();
     expect(messages(field.safeParse(huge))).toEqual([message]);
     // The length is the only answer: the link check did not run.
     expect(messages(field.safeParse(`https://example.com/${huge}`))).toEqual([message]);
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(Date.now() - started).toBeLessThan(500);
   }
 });
 

@@ -37,9 +37,9 @@ describe('containsLink', () => {
     const n = 200_000;
     for (const s of ['a-', 'a.', 'a+', '-', '.', 'a', 'a.aa', 'ab-.', 'www', 'tel']) {
       const text = s.repeat(n / s.length);
-      const started = performance.now();
+      const started = Date.now();
       containsLink(text);
-      expect(performance.now() - started, s).toBeLessThan(500);
+      expect(Date.now() - started, s).toBeLessThan(500);
     }
   });
 
