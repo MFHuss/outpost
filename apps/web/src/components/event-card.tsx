@@ -60,6 +60,10 @@ export interface EventCardProps {
   reason?: string | null;
   /** The viewer's own payment on this event, in plain words (e.g. "Refund on its way"). */
   paymentNote?: string | null;
+  /** The page around the card says whether it happens and what it costs, so the card doesn't. */
+  brief?: boolean;
+  /** "You won't be charged unless it happens", on an open paid plan. Off while nobody knows. */
+  noChargeLine?: boolean;
   /** One button or link. It sits above the link that covers the card. */
   action?: ReactNode;
   /** Decides whether a deadline needs its date. */
@@ -99,6 +103,8 @@ export function EventCard({
   note,
   reason,
   paymentNote,
+  brief = false,
+  noChargeLine = true,
   action,
   now = new Date(),
 }: EventCardProps) {
@@ -273,7 +279,7 @@ export function EventCard({
           )}
         </h3>
         <p className={`${small} ${photo ? 'text-text' : 'text-text-muted'}`}>{meta.join(' ')}</p>
-        {fate && (
+        {fate && !brief && (
           <p
             className={`font-bold ${small} ${
               short ? 'text-signal' : stage === 'confirmed' ? 'text-accent-pressed' : 'text-text'
@@ -308,10 +314,10 @@ export function EventCard({
             {reason}
           </p>
         )}
-        {!free && paymentNote && (
+        {!free && paymentNote && !brief && (
           <p className="text-caption font-semibold text-text">{paymentNote}</p>
         )}
-        {undecided && !hosting && (
+        {undecided && !hosting && noChargeLine && !brief && (
           <p className="text-caption text-text-muted">{t('event.chargeNotice')}</p>
         )}
         {action && (

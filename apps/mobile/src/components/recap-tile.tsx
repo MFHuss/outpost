@@ -11,7 +11,7 @@ import {
   stateLine,
   type Recap,
 } from '@/lib/recap-state';
-import { colors, radius, shadows, space } from '@/lib/theme';
+import { colors, radius, space } from '@/lib/theme';
 import { Text } from './text';
 
 /**
@@ -63,7 +63,7 @@ export function RecapImage({
 }
 
 /**
- * One photo in a grid: a plain print on the board, with the uploader's credit or,
+ * One photo in a grid: the photo with rounded corners, with the uploader's credit or,
  * on your own photo, the state only you can see. Tapping opens the viewer.
  */
 export function RecapTile({
@@ -153,14 +153,14 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     maxWidth: '50%',
     gap: space[2],
-    padding: space[2],
-    paddingBottom: space[3],
-    borderRadius: radius.sm,
-    backgroundColor: colors.surface,
-    ...shadows.card,
   },
   pressed: { opacity: 0.85 },
-  frame: { aspectRatio: 1, overflow: 'hidden', backgroundColor: colors.surfaceMuted },
+  frame: {
+    aspectRatio: 1,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: colors.surfaceMuted,
+  },
   fill: { flex: 1, width: '100%', height: '100%' },
   placeholder: {
     alignItems: 'center',

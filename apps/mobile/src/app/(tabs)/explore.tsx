@@ -36,7 +36,7 @@ import {
   resultsLine,
   showsLoadError,
 } from '@/lib/query-state';
-import { colors, fontSize, fonts, handRadius, radius, space, tapTarget } from '@/lib/theme';
+import { colors, controlBorder, fontSize, fonts, radius, space, tapTarget } from '@/lib/theme';
 
 const WHEN_LABEL: Record<When, () => string> = {
   any: () => t('explore.anytime'),
@@ -193,7 +193,7 @@ export default function Explore() {
             icon={
               <NavigationArrow
                 size={18}
-                color={filters.near ? colors.onInverse : colors.text}
+                color={filters.near ? colors.accentPressed : colors.text}
                 weight={filters.near ? 'fill' : 'regular'}
               />
             }
@@ -311,10 +311,10 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     minHeight: 48,
-    borderWidth: 2,
+    borderWidth: controlBorder,
     borderColor: colors.borderStrong,
     borderRadius: radius.md,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
     paddingHorizontal: space[4],
     fontFamily: fonts.body,
     fontSize: fontSize.base,
@@ -324,9 +324,9 @@ const styles = StyleSheet.create({
     width: 48,
     minHeight: tapTarget,
     borderRadius: radius.md,
-    borderWidth: 2,
+    borderWidth: controlBorder,
     borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -339,8 +339,8 @@ const styles = StyleSheet.create({
   people: {
     gap: space[3],
     padding: space[5],
-    ...handRadius,
-    backgroundColor: colors.note,
+    borderRadius: radius.lg,
+    backgroundColor: colors.accentSurface,
   },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
 });

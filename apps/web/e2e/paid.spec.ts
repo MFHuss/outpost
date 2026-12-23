@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import * as A from './support/api';
 import { eventually, expect, signIn, t, test } from './support/fixtures';
-import { pickDate, pickPlace, tRe } from './support/pages';
+import { expectJoined, pickDate, pickPlace, tRe } from './support/pages';
 
 const token = () => randomUUID().slice(0, 6);
 const ALL_IN = '$16.50';
@@ -61,11 +61,13 @@ test.describe('paid events', () => {
     await saveTestCard(page);
     await page.getByRole('button', { name: t('pay.commitPaid', { amount: ALL_IN }) }).click();
     await expect(page.getByText(t('pay.state_committed'))).toBeVisible();
-    // Focus follows to the result, which a screen reader reads with the money line.
+    await expectJoined(page, ev.slug);
+    // The event page says the same, as one group a screen reader reads with the money line.
+    await page.goto(`/e/${ev.slug}`);
     const joined = page.getByRole('group', {
       name: `${t('event.youreIn')} ${t('pay.state_committed')}`,
     });
-    await expect(joined).toBeFocused();
+    await expect(joined).toBeVisible();
 
     // Leaving before anything is charged: the sheet says what happens, then the spot goes.
     const leave = page.getByRole('button', { name: t('event.leave') });
@@ -89,6 +91,7 @@ test.describe('paid events', () => {
 
     // Rejoin with the saved card.
     await commit.click();
+    await expectJoined(page, ev.slug);
     await expect(page.getByText(t('pay.state_committed'))).toBeVisible();
 
     // A second person reaches the minimum, then the go/no-go runs.

@@ -290,6 +290,22 @@
     "howItWorks": "How go/no-go works",
     "noAccount": "No account yet? You make one on the way."
   },
+  "joined": {
+    "title": "You're in, {{name}}.",
+    "inWeek": "{{title}} is in your week.",
+    "inPlans": "{{title}} is in your plans.",
+    "oneMore": "That makes {{count}}. One more and it's on.",
+    "moreNeeded": "That makes {{count}}. {{need}} more and it's on.",
+    "needsBy_one": "{{title}} needs {{count}} more by {{when}}.",
+    "needsBy_other": "{{title}} needs {{count}} more by {{when}}.",
+    "knowSomeone": "Know someone who'd come?",
+    "decisionBody_one": "{{count}} of the {{min}} needed is in. You get a notification either way.",
+    "decisionBody_other": "{{count}} of the {{min}} needed are in. You get a notification either way.",
+    "decisionEnough": "Enough people are in so far. You get a notification either way.",
+    "share": "Share the plan",
+    "freeUntil": "Free until {{when}}.",
+    "notYet": "That didn't go through, so you're not in yet. Check the plan and try again here."
+  },
   "weekStrip": {
     "label": "The next seven days",
     "today": "Today",

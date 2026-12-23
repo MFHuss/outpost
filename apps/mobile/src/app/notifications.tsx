@@ -16,7 +16,7 @@ import { notificationLabel, notificationPath, notificationText } from '@/lib/not
 import { keys, useMarkAllRead, useNotifications, useSocialAction } from '@/lib/queries';
 import { nextPageFailed, showsLoadError } from '@/lib/query-state';
 import { setBlocked } from '@/lib/social-api';
-import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
+import { colors, paper, radius, space } from '@/lib/theme';
 
 type Notification = Schemas['NotificationDto'];
 
@@ -143,10 +143,8 @@ function BlockRequester({ n }: { n: Notification }) {
 const styles = StyleSheet.create({
   block: { paddingHorizontal: space[4], paddingBottom: space[3], paddingLeft: 38 },
   list: {
-    ...handRadius,
-    backgroundColor: colors.surface,
+    ...paper,
     overflow: 'hidden',
-    ...shadows.card,
   },
   row: { flexDirection: 'row', gap: space[3], padding: space[4], alignItems: 'flex-start' },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },

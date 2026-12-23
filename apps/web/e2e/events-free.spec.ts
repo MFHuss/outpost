@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as A from './support/api';
 import { checkA11yLightDark, expect, t, test } from './support/fixtures';
-import { pickPlace } from './support/pages';
+import { expectJoined, pickPlace } from './support/pages';
 
 const token = () => randomUUID().slice(0, 6);
 
@@ -103,6 +103,11 @@ test.describe('free events', () => {
     await page.goto(`/e/${ev.slug}`);
 
     await page.getByRole('button', { name: t('event.commit') }).click();
+    await expectJoined(page, ev.slug);
+    // Back is the event page, which knows they are in.
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/e/${ev.slug}$`));
+    await expect(page.getByRole('heading', { level: 1, name: /Sunday run club/ })).toBeVisible();
     await expect(page.getByText(t('event.youreIn'))).toBeVisible();
     await expect(page.getByText(t('event.spots', { count: 1, max: 8 })).first()).toBeVisible();
 

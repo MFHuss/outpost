@@ -430,24 +430,28 @@ Reused: everything in `event.*` and `pay.*` the page uses today, `planCard.hopin
 
 ### W6. After joining (web)
 
-**Scope.** A page at `/e/[slug]/in`, screen 4.5. Joining with the result `going` goes there: from the join panels, after a 3-D Secure step that ends well, and from "I'm in too" on Home. A request, a waitlist place and a failed hold stay on the event page as today. A viewer who is not going is sent back to the event page.
+**Scope.** A page at `/e/[slug]/in`, screen 4.5. Joining with the result `going` goes there: from the join panels, after a 3-D Secure step that ends well, and from "I'm in too" on Home. A request, a waitlist place and a failed hold stay on the event page as today. A viewer who is not going is sent back to the event page, and so is anyone with a bank check to finish or a card that failed, a host, and everyone once the plan is over or called off. The page asks the API each time, so a reload, the back button or a visit a week later shows what is true then. The address is only the plan's: it never carries the invite token, which someone going no longer needs.
 
-**"I'm in too" on Home.** A plan from your people that is free, open to anyone and has room gets "I'm in too" (tone `line`) in place of "See the plan". It posts the existing `joinEvent` action and goes to the new page. If the join is refused (the plan filled up, a block, the account is half set up), the person lands on the event page, which shows why. Paid, approval, full and invite-only plans keep "See the plan".
+**"I'm in too" on Home.** A plan from your people that is free, open to anyone and has room gets "I'm in too" (tone `line`) in place of "See the plan". It posts `joinFromHome`, which reads the plan again (Home may have been open for hours, and a button that said neither price nor "ask" must not join a plan that now has one), runs the existing `joinEvent` and goes to the new page. A second tap ends on the same page: the API counts a person once. If the join is refused, the person lands on the event page. When the page's own state doesn't explain it, a line above the join button does ("It's full. Try another date, ..." or `joined.notYet`), with the focus on it; `?join=no` asks for that line, it is only shown while it is true, and it leaves the address at once. A half set up account finishes setting up first, as from the event page. Paid, approval, full and invite-only plans keep "See the plan", and so do the first plans from Explore on day one: "too" is about people you know. The rule is `joinsInOneStep` in `packages/validation/src/joined.ts`, for M2 as well.
 
 **Two forms.**
 
-- **Paid, open and still short of its minimum after this person joined:** "You're in, Noor." as a kicker, then the h1 "That makes 7. One more and it's on." (or "3 more and it's on."), then "Ski day at Sunshine needs 1 more by Thursday, 7:00 p.m.". Then "Know someone who'd come?" with the link card (cover, title, date, count) and the existing `ShareButtons`. Then the money card, the go/no-go line, "Add to calendar".
-- **Every other case** (free, or paid and at its number, or confirmed): a check in a green circle, the h1 "You're in, Noor.", "Ski day at Sunshine is in your week." (or "is in your plans." beyond seven days). A `WeekStrip` with this plan's marks only, shown when the plan is within the seven days. The go/no-go row for a paid plan not yet decided, and the plan as a `row` card. Then the money card for a paid plan, "Add to calendar" (primary) and "Share the plan" (secondary).
+- **Paid, open and still short of its minimum after this person joined:** "You're in, Noor." as a kicker, then the h1 "That makes 7. One more and it's on." (or "3 more and it's on."), then "Ski day at Sunshine needs 1 more by Thursday, 7:00 p.m.". The kicker is inside the h1, so both are read out together. Then "Know someone who'd come?" with a card of the plan (cover, title, date, count) and the existing `ShareButtons`. Then the money card, the go/no-go line, "Add to calendar".
+- **Every other case** (free, or paid and at its number, or confirmed): a check in a green circle, the h1 "You're in, Noor.", "Ski day at Sunshine is in your week." (or "is in your plans." beyond seven days). A `WeekStrip` with this plan's marks only, shown when the plan is within the seven days. The go/no-go row for a paid plan not yet decided ("Enough people are in so far", since a plan that is short has the first form), and the plan as a `row` card without its money lines, each under its day. The strip's days lead to Home. Then the money card for a paid plan, "Add to calendar" (primary) and "Share the plan" (secondary).
 
-Both end with the existing `GoQuietly` switch and "I can't make it" with what leaving costs now, using the existing leave flow.
+Both end with the existing `GoQuietly` switch and "I can't make it" with what leaving costs now, using the existing leave flow: "Free until Thu, 7:00 p.m." before go/no-go, the refund policy after it, and nothing on a free plan or while a payment is being checked. After leaving, the person is on the event page. Once the plan has started there is no way to leave, so the line goes.
 
-**The money card** uses the existing words for the person's payment state: `pay.state_held`, `pay.state_committed`, `pay.state_captured`, and `pay.checking` while a check is still running. It never says "Not charged" for a payment still being checked.
+**An invite-only plan** has no share buttons here: the API gives its link to hosts only, and the plain address would not open for a friend. Where the host lets guests invite, "Invite friends" stands in their place.
 
-**Not built:** the line about an email with a calendar file. No such email is sent when someone joins (as of 2026-12-22).
+Which form shows, and the numbers in it, is `joinedMoment` in `packages/validation/src/joined.ts`.
 
-**Files.** New `app/(app)/e/[slug]/in/page.tsx` and its pieces; the success paths in `join-panel.tsx`, `paid-panel.tsx` and `app/(app)/e/actions.ts`; the button in `app/(app)/home/{agenda,board}.tsx`.
+**The money card** uses the existing words for the person's payment state: `pay.state_held`, `pay.state_committed`, `pay.state_captured`, and `pay.checking` while a check is still running. It never says "Not charged" for a payment still being checked, and the plan cards on Home and Plans no longer say "You won't be charged unless it happens" to that person either. On a confirmed plan whose charge has not gone through yet it is `pay.state_charge_pending`. The card's name is under it ("Visa ending 4242").
 
-**States.** Free; paid with a hold; paid with a saved card; paid and charged now (already confirmed); payment still being checked; one short, several short, exactly at the minimum; beyond seven days; no cover; opened by someone not going; opened again later (it still works, as a summary); 320 px; dark. Focus lands on the h1, which the page announces once.
+**Not built:** the line about an email with a calendar file. No such email is sent when someone joins (as of 2026-12-22). "This is what they see when you send the link": the real link picture has no count, so the sentence would not be true of the card.
+
+**Files.** New `app/(app)/e/[slug]/in/{page,joined,view,leave,share-plan,card-name}.tsx`, `focus-on-arrival.tsx` beside the event page, `home/in-too.tsx`, and `packages/validation/src/joined.ts`; the success paths in `join-panel.tsx`, `paid-panel.tsx` and `app/(app)/e/actions.ts`; the button in `app/(app)/home/plan.tsx`.
+
+**States.** Free; paid with a hold; paid with a saved card; paid and charged now (already confirmed); payment still being checked; one short, several short, exactly at the minimum; beyond seven days; no cover; opened by someone not going; opened again later (it still works, as a summary); 320 px; dark. Focus lands on the h1 when an action in the app led here, and that is the only announcement. A page loaded from its address starts at the top, like any other.
 
 **Copy.** New section `joined`, after `eventPage`.
 
@@ -460,13 +464,13 @@ Both end with the existing `GoQuietly` switch and "I can't make it" with what le
 | `joined.moreNeeded` | That makes {{count}}. {{need}} more and it's on. |
 | `joined.needsBy_one` / `_other` | {{title}} needs {{count}} more by {{when}}. / {{title}} needs {{count}} more by {{when}}. |
 | `joined.knowSomeone` | Know someone who'd come? |
-| `joined.preview` | This is what they see when you send the link. |
-| `joined.decision` | Go or no-go |
-| `joined.decisionBody` | {{count}} of the {{min}} needed are in. You get a notification either way. |
+| `joined.decisionBody_one` / `_other` | {{count}} of the {{min}} needed is in. You get a notification either way. / {{count}} of the {{min}} needed are in. You get a notification either way. |
+| `joined.decisionEnough` | Enough people are in so far. You get a notification either way. |
 | `joined.share` | Share the plan |
 | `joined.freeUntil` | Free until {{when}}. |
+| `joined.notYet` | That didn't go through, so you're not in yet. Check the plan and try again here. |
 
-Reused: `event.addToCalendar`, `event.goQuietly`, `event.goQuietlyHelp`, `event.leave`, `event.shareWhatsApp`, `event.copyLink`, `pay.state_*`, `pay.checking`, `weekStrip.*`.
+Reused: `eventPage.decision`, `planCard.inToo`, `errors.api.event_full`, `event.addToCalendar`, `event.goQuietly`, `event.goQuietlyHelp`, `event.leave`, `event.shareWhatsApp`, `event.copyLink`, `pay.state_*`, `pay.checking`, `weekStrip.*`.
 
 **Tests.** Which form shows for each case above; the redirect for someone not going; the button rule on Home (free and open with room joins; everything else links); `events-free` and `paid-guest` specs follow the new page; a new `e2e/a11y-joined.spec.ts`.
 
@@ -584,16 +588,28 @@ The app keeps its five bottom tabs (Home, Explore, Create, Plans, You) and its h
 
 | # | Scope | Files |
 |---|---|---|
-| **M1** | Wait for #140. `fonts.ts` and `theme.ts` without Shantell Sans (`fonts.heading` points at the bold body face until X1); new roles in `colors` (`surfaceRaised`, `signal`, `signalLine`, `signalSurface`, `onSignalSurface`, `onNote`, `onNoteMuted`); `Card`, `Button`, `Chip`, `SpotsBar`, `EventCard` as on the web; `pinning.tsx` with no tilt; tab bar tint `signal`; a `Note` component. `docs/architecture/mobile.md` fonts row. Needs a new development build. | `src/lib/{theme,fonts}.ts`, `src/components/{text,card,button,chip,spots-bar,event-card,pinning,wordmark}.tsx`, `src/app/(tabs)/_layout.tsx` |
-| **M2** | Home as the agenda list (no board). A horizontal `WeekStrip`. `buildWeek` comes from `@outpost/validation`, where W3 put it. Day one shows the picks and the communities as on the web. Buttons follow the W6 rule. | `src/app/(tabs)/index.tsx`, new `src/components/{week-strip,agenda}.tsx` |
+| **M1** | Wait for #140. `fonts.ts` and `theme.ts` without Shantell Sans (`fonts.heading` points at the bold body face until X1); new roles in `colors` (`surfaceRaised`, `signal`, `signalLine`, `signalSurface`, `onSignalSurface`, `onNote`, `onNoteMuted`); `Card`, `Button`, `Chip`, `SpotsBar`, `EventCard` as on the web; no pinning; tab bar tint `signal`; a `Note` and a `WeekStrip` component. `docs/architecture/mobile.md` fonts row. | `src/lib/{theme,fonts}.ts`, new `src/lib/{plan-card,week-strip}.ts`, `src/components/{text,card,button,chip,spots-bar,event-card,wordmark}.tsx`, new `src/components/{note,week-strip}.tsx`, `src/app/(tabs)/_layout.tsx` |
+| **M2** | Home as the agenda list (no board), under the `WeekStrip` from M1. `buildWeek` comes from `@outpost/validation`, where W3 put it. Day one shows the picks and the communities as on the web. Buttons follow the W6 rule. | `src/app/(tabs)/index.tsx`, new `src/components/agenda.tsx` |
 | **M3** | The event page in the W5 order with the join section in the flow and a bottom bar; the after-joining screen as a route. | `src/app/e/[slug]/index.tsx`, new `src/app/e/[slug]/in.tsx`, `src/components/{join-panel,paid-panel,go-quietly,invite-panel}.tsx` |
 | **M4** | The create form in the W7 order with the three fields; Explore and Plans checked. | `src/app/(tabs)/{create,explore,plans}.tsx`, `src/lib/create-event.ts` |
 
-States, copy keys and tests are those of the matching web pull request. Each screen keeps its screen-reader announcements (`lib/announce.ts`) and its 44-point targets. The app has not run on a phone yet, so M1 to M4 are checked by type-check, lint, unit tests and the bundle, as today.
+States, copy keys and tests are those of the matching web pull request. Each screen keeps its screen-reader announcements (`lib/announce.ts`) and its touch targets (44 points, 48 on Android with `hitSlop`). M1 to M4 are checked by type-check, lint, unit tests and the bundle, and on an Android emulator at normal and largest text size ([mobile.md](../architecture/mobile.md)). iOS is not checked yet.
+
+**Settled while building M1 (2026-12-23).**
+
+- Headings have a line height of 1.2, not the web's 1.1: Android cuts off the bottom of g, p and y at 1.1.
+- Android measures a label a little narrower than it draws it and drops its last word or letter. `Text` ends with a tiny space to make room, so every label goes through it.
+- Text grows with the phone's setting up to 1.6 times, the two large headings up to 1.4.
+- The fonts load at start-up, so M1 needed no new development build.
+- A plan card is one link, and its button (`action`) sits under it, not inside: VoiceOver can't reach a button inside a link. The card's words are in `lib/plan-card.ts`.
+- The strip's days are 48 points wide and may use part of the page margin, so seven fit a 360-point phone. On a narrower one the strip scrolls.
+- Buttons and chips have a corner radius of 30, not a full pill: the corners cut into a label of three lines.
+- A screen's footer bar stays on the canvas colour, because the safe area under it does.
+- `pinning.tsx`, `Fastener`, `TearOffProvider`, `useTearOff` and the uses of `radius.hand`, `pin`, `tape` and `highlight` are gone from the app already.
 
 ### X1. Clean up
 
-After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx` and `Fastener` on web and mobile; `TearOffProvider` and `useTearOff`; `EventBoard` (no page uses it since W8); the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
+After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx`, `Fastener`, `TearOffProvider` and `useTearOff` on the web (M1 removed them from the app); `EventBoard` (no page uses it since W8); the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
 
 ## Decisions the screens depend on
 

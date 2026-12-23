@@ -1,7 +1,7 @@
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { CalendarBlank, Clock } from 'phosphor-react-native';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
-import { colors, radius, space } from '@/lib/theme';
+import { colors, controlBorder, radius, space } from '@/lib/theme';
 import { Text } from './text';
 
 /**
@@ -93,10 +93,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[2],
-    borderWidth: 2,
+    borderWidth: controlBorder,
     borderColor: colors.borderStrong,
     borderRadius: radius.md,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
     paddingHorizontal: space[4],
   },
 });
