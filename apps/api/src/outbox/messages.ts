@@ -125,6 +125,12 @@ export interface OutboxMessages {
     refundId?: string;
   };
 
+  /**
+   * Go/no-go decided a paid event: tell the host and co-hosts, once. Queued with
+   * the decision. `peopleIn` is how many had a spot with a working card then.
+   */
+  'notifications.go_no_go': { eventId: string; happening: boolean; peopleIn: number };
+
   /** Email a venue the request for this revision (ADR 0049). Never carries a token. */
   'vendors.send_request': { bookingId: string; revision: number };
   /** Email a venue one notice about its booking. */
@@ -304,6 +310,11 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
     checking: z.array(id).min(1).max(50).optional(),
     answers: z.array(id).min(1).max(50).optional(),
     refundId: id.optional(),
+  }),
+  'notifications.go_no_go': z.object({
+    eventId: id,
+    happening: z.boolean(),
+    peopleIn: z.number().int().min(0),
   }),
   'vendors.send_request': z.object({ bookingId: id, revision: z.number().int().min(1) }),
   'vendors.send_notice': z.object({

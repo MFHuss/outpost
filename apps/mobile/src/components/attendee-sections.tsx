@@ -58,7 +58,7 @@ export function AttendeeSections({
                     accessible
                     accessibilityLabel={[
                       a.person.displayName,
-                      `@${a.person.username}`,
+                      a.person.username && `@${a.person.username}`,
                       state && t(state),
                       joined,
                     ]
@@ -67,9 +67,11 @@ export function AttendeeSections({
                   >
                     <View style={styles.flex}>
                       <PersonChip name={a.person.displayName} />
-                      <Text variant="small" tone="muted">
-                        @{a.person.username}
-                      </Text>
+                      {a.person.username !== '' && (
+                        <Text variant="small" tone="muted">
+                          @{a.person.username}
+                        </Text>
+                      )}
                     </View>
                     <View style={styles.end}>
                       {state && <Text variant="smallStrong">{t(state)}</Text>}

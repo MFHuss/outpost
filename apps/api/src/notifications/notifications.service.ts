@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import type { VenueHostNotice } from '../outbox/messages.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import { inboxBlocks, inboxPayload, inboxView } from './inbox-view.js';
 
 /** Inbox kinds (screen 8.2). The web app renders each from its payload. */
 export type NotificationKind =
@@ -27,6 +28,9 @@ export type NotificationKind =
   | 'payment_not_charged'
   | 'payment_not_happening'
   | 'payment_host_shortfall'
+  // Go/no-go, to the host and co-hosts; open /e/<slug>/manage
+  | 'host_happening'
+  | 'host_not_happening'
   | 'payment_refunded'
   | 'payment_refund_returned'
   | 'waitlist_offer'
@@ -63,6 +67,8 @@ export interface NotificationPayload {
   paymentHoldCancelled?: boolean;
   /** The spot went because the card was declined: nothing was held or charged. */
   paymentDeclined?: boolean;
+  /** host_happening only: how many were in when it was decided. */
+  peopleIn?: number;
 }
 
 /**
@@ -81,20 +87,6 @@ export interface StoredPayload extends NotificationPayload {
 
 const PAGE = 30;
 
-/**
- * A stored payload as the inbox shows it: without the ids it is never sent with,
- * and with a removed event's text replaced (ADR 0056). `removed` holds the slugs
- * and ids of removed events. The data export uses the same view (ADR 0051).
- */
-export function inboxPayload(
-  { personId: _p, eventId, ...p }: StoredPayload,
-  removed: Set<string>,
-): NotificationPayload {
-  return (p.eventSlug && removed.has(p.eventSlug)) || (eventId && removed.has(eventId))
-    ? { eventRemoved: true }
-    : p;
-}
-
 @Injectable()
 export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -111,8 +103,13 @@ export class NotificationsService {
   }
 
   async list(userId: string, before?: string) {
+    const { people, hidden } = await inboxBlocks(this.prisma, userId);
     const rows = await this.prisma.notification.findMany({
-      where: { userId, ...(before && { createdAt: { lt: new Date(before) } }) },
+      where: {
+        userId,
+        ...(hidden.length && { id: { notIn: hidden } }),
+        ...(before && { createdAt: { lt: new Date(before) } }),
+      },
       orderBy: { createdAt: 'desc' },
       take: PAGE + 1,
     });
@@ -121,22 +118,22 @@ export class NotificationsService {
     const present = (xs: (string | undefined)[]) => [
       ...new Set(xs.filter((s): s is string => !!s)),
     ];
-    const gone = await this.prisma.event.findMany({
+    const events = await this.prisma.event.findMany({
       where: {
         OR: [
           { slug: { in: present(payloads.map((p) => p.eventSlug)) } },
           { id: { in: present(payloads.map((p) => p.eventId)) } },
         ],
-        removedAt: { not: null },
+        AND: { OR: [{ removedAt: { not: null } }, { hostUserId: { in: [...people] } }] },
       },
-      select: { slug: true, id: true },
+      select: { slug: true, id: true, hostUserId: true, removedAt: true },
     });
-    const removed = new Set(gone.flatMap((e) => [e.slug, e.id]));
+    const view = inboxView(events, people);
     return {
       items: items.map((n, i) => ({
         id: n.id,
         kind: n.kind as NotificationKind,
-        payload: inboxPayload(payloads[i]!, removed),
+        payload: inboxPayload(payloads[i]!, view),
         read: n.readAt !== null,
         createdAt: n.createdAt.toISOString(),
       })),
@@ -144,13 +141,19 @@ export class NotificationsService {
     };
   }
 
-  unreadCount(userId: string) {
-    return this.prisma.notification.count({ where: { userId, readAt: null } });
+  async unreadCount(userId: string) {
+    return this.prisma.notification.count({ where: await this.unread(userId) });
+  }
+
+  /** The unread rows the inbox shows: a hidden one is neither counted nor marked read. */
+  private async unread(userId: string) {
+    const { hidden } = await inboxBlocks(this.prisma, userId);
+    return { userId, readAt: null, ...(hidden.length && { id: { notIn: hidden } }) };
   }
 
   async markRead(userId: string, ids?: string[]) {
     await this.prisma.notification.updateMany({
-      where: { userId, readAt: null, ...(ids && { id: { in: ids } }) },
+      where: { AND: [await this.unread(userId), ids ? { id: { in: ids } } : {}] },
       data: { readAt: new Date() },
     });
   }

@@ -5,6 +5,7 @@ import { ENV, type Env } from '../config/env.js';
 import { EMAIL_SENDER, type Email, type EmailSender } from '../notifications/email.js';
 import type { OutboxMessages } from '../outbox/messages.js';
 import { eventEmail, formatWhen, plainEmail } from '../notifications/email-templates.js';
+import { calendarFile, isUpcoming, placeLine } from '../notifications/event-details.js';
 import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
 import { eventHasSensitiveTag, genericEventPush } from '../notifications/push-text.js';
 import { t } from '@outpost/i18n';
@@ -17,6 +18,7 @@ import type { RecapRemovedNotice, VenueHostNotice } from '../outbox/messages.js'
 import { RecapAccess } from '../recaps/recap-access.js';
 import { recapState } from '../recaps/recap-policy.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import { shownCancelReason } from '../events/cancel-reason.js';
 import { PrivatePlaces } from '../events/private-place.js';
 import {
   canSeeAddress,
@@ -128,10 +130,7 @@ export class Notifier {
    */
   private async loadUpcoming(eventId: string) {
     const event = await this.loadEvent(eventId);
-    if (!event || event.removedAt) return null;
-    if (event.status !== 'open' && event.status !== 'confirmed') return null;
-    if (event.endsAt.getTime() <= Date.now()) return null;
-    return event;
+    return event && isUpcoming(event) ? event : null;
   }
 
   /** One step of a notice, at most once per message (delivery-keys.ts, shared with payment notices). */
@@ -273,40 +272,13 @@ export class Notifier {
     return (s?.notificationPrefs as Record<string, boolean> | undefined)?.[pref] !== false;
   }
 
-  /**
-   * The place for an email or calendar file, only when this recipient may have it.
-   * A private address is read (decrypted) only here, and only for `withPlace`.
-   */
-  private async placeText(event: EventRow, withPlace: boolean): Promise<string | undefined> {
-    if (!withPlace) return undefined;
-    if (event.venue) return `${event.venue.name}, ${event.venue.address}`;
-    return (await this.privatePlaces.address(event.id)) ?? undefined;
-  }
-
-  private ics(event: EventRow, opts: { place: string | undefined; cancelled?: boolean }) {
-    return {
-      filename: 'event.ics',
-      contentType: 'text/calendar; method=' + (opts.cancelled ? 'CANCEL' : 'PUBLISH'),
-      content: buildIcs({
-        uid: `${event.id}@outpost`,
-        title: event.title,
-        startsAt: event.startsAt,
-        endsAt: event.endsAt,
-        location: opts.place,
-        url: this.url(`/e/${event.slug}`),
-        sequence: Math.floor(event.updatedAt.getTime() / 1000),
-        cancelled: opts.cancelled,
-      }),
-    };
-  }
-
   private async notify(opts: {
     userId: string;
     kind?: NotificationKind;
     pref: Pref;
     event: EventRow;
     subjectKey: MessageKey;
-    bodyKeys: { key: MessageKey; vars?: Record<string, string> }[];
+    bodyKeys: { key: MessageKey; vars?: Record<string, string | number> }[];
     withPlace: boolean;
     attachIcs?: 'publish' | 'cancel';
     extra?: {
@@ -321,7 +293,11 @@ export class Notifier {
       eventId?: string;
       /** recap_removed: who took the photo down. */
       reason?: string;
+      /** host_happening: how many are in. */
+      peopleIn?: number;
     };
+    /** For hosts: the push and the email open the manage page. */
+    managePage?: boolean;
     /** Inbox and push, no email (community posts, after-event prompts). */
     pushOnly?: boolean;
     /** The inbox row only: no push, no email (recap photos, ADR 0050). */
@@ -375,7 +351,11 @@ export class Notifier {
     if (opts.inboxOnly) return;
     if (!(await this.wants(opts.userId, opts.pref))) return;
     const vars = { title: event.title, ...opts.bodyKeys[0]?.vars };
-    const path = access.page ? `/e/${event.slug}` : '/plans';
+    const path = !access.page
+      ? '/plans'
+      : opts.managePage
+        ? `/e/${event.slug}/manage`
+        : `/e/${event.slug}`;
     await this.once(opts.userId, `${key}:push`, async () => {
       // A lock screen can be read by anyone: an event with a sensitive tag gets
       // generic text, with the same path so a tap still opens it (MOB-7).
@@ -408,7 +388,9 @@ export class Notifier {
         );
         return;
       }
-      const place = await this.placeText(event, opts.withPlace && access.place);
+      // A private address is read (decrypted) only for someone who may have it.
+      const place =
+        opts.withPlace && access.place ? await placeLine(this.privatePlaces, event) : undefined;
       await this.email.send(
         eventEmail({
           to: user.email,
@@ -419,11 +401,17 @@ export class Notifier {
             startsAt: event.startsAt,
             timezone: event.timezone,
             place,
-            url: this.url(`/e/${event.slug}`),
+            url: this.url(path),
           },
           settingsUrl: this.url('/you/settings'),
           attachments: opts.attachIcs
-            ? [this.ics(event, { place, cancelled: opts.attachIcs === 'cancel' })]
+            ? [
+                calendarFile(event, {
+                  url: this.url(`/e/${event.slug}`),
+                  place,
+                  cancelled: opts.attachIcs === 'cancel',
+                }),
+              ]
             : undefined,
         }),
       );
@@ -508,6 +496,8 @@ export class Notifier {
   async eventCancelled(eventId: string) {
     const event = await this.loadEvent(eventId);
     if (!event) return;
+    // Never says who cancelled: staff do too, by suspending the host.
+    const reason = shownCancelReason(event);
     // Everyone who was going or waiting (outbox/messages.ts). Paid waitlists are
     // closed before this runs, so their rows are already 'cancelled' (B081).
     const people = await this.prisma.participation.findMany({
@@ -522,14 +512,7 @@ export class Notifier {
         subjectKey: 'email.eventCancelled.subject',
         bodyKeys: [
           { key: 'email.eventCancelled.body' },
-          ...(event.cancelReason
-            ? [
-                {
-                  key: 'email.eventCancelled.reason' as const,
-                  vars: { reason: event.cancelReason },
-                },
-              ]
-            : []),
+          ...(reason ? [{ key: 'email.eventCancelled.reason' as const, vars: { reason } }] : []),
         ],
         withPlace: true,
         attachIcs: p.status === 'going' ? 'cancel' : undefined,
@@ -643,6 +626,33 @@ export class Notifier {
         bodyKeys: [{ key: `email.${key}.body` }],
         withPlace: true,
         extra: { when },
+      }),
+    );
+  }
+
+  /**
+   * Go/no-go decided a paid event: the host and co-hosts hear the result, by the
+   * same setting as changes to a plan and answers from a venue. No amounts, so
+   * nobody reads one they may not see. Nothing once the host has cancelled an
+   * event that was on, or staff removed it: "it's happening" is not true then.
+   */
+  async goNoGo(eventId: string, happening: boolean, peopleIn: number) {
+    const event = await this.loadEvent(eventId);
+    if (!event || event.removedAt) return;
+    if (happening ? !isUpcoming(event) : event.status !== 'not_happening') return;
+    const hosts = new Set([event.hostUserId, ...event.cohosts.map((c) => c.userId)]);
+    const copy = happening ? 'hostHappening' : 'hostNotHappening';
+    await this.each([...hosts], (userId) =>
+      this.notify({
+        userId,
+        kind: happening ? 'host_happening' : 'host_not_happening',
+        pref: 'event_changes',
+        event,
+        subjectKey: `email.${copy}.subject`,
+        bodyKeys: [{ key: `email.${copy}.body`, vars: { count: peopleIn } }],
+        withPlace: happening,
+        extra: happening ? { peopleIn } : undefined,
+        managePage: true,
       }),
     );
   }

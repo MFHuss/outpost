@@ -27,6 +27,7 @@ import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { TaxonomyService } from '../taxonomy/taxonomy.js';
 import { VenuesService } from '../venues/venues.js';
+import { shownCancelReason } from './cancel-reason.js';
 import { hostsCommunity } from './community-host.js';
 import { lockEvents } from './event-locks.js';
 import { PrivatePlaces, purgePrivatePlaces } from './private-place.js';
@@ -776,7 +777,7 @@ export class EventsService {
       joinNeedsInvite,
       communityId: manager ? event.communityId : null,
       coverMediaId: manager ? event.coverMediaId : null,
-      cancelReason: event.cancelReason,
+      cancelReason: shownCancelReason(event),
       inviteLinkToken: manager ? event.inviteLinkToken : null,
       pendingRequests,
       venueId: manager ? event.venueId : null,

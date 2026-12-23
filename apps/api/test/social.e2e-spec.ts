@@ -414,6 +414,76 @@ describe('M4 social and safety (e2e)', () => {
     await request(server()).post(`/v1/people/${a.username}/save`).set(b.auth).send({}).expect(404);
   });
 
+  it('while a block stands, neither inbox has rows about the other person, nor counts them', async () => {
+    const a = await person('Ana Inbox');
+    const b = await person('Ben Inbox');
+    const c = await person('Cam Inbox');
+    await befriend(a, b);
+    await befriend(c, b);
+    const [plan, other] = [await event(a.auth), await event(a.auth)];
+    await relay();
+    // Ben holds a paid spot at one of Ana's plans, which a block leaves in place.
+    await prisma.participation.create({
+      data: { eventId: plan.id, userId: b.id, status: 'going', paymentState: 'held' },
+    });
+    const row = (userId: string, kind: string, payload: Record<string, string>) =>
+      prisma.notification.create({ data: { userId, kind, payload } });
+    const about = (e: { id: string; slug: string }) => ({
+      eventId: e.id,
+      eventSlug: e.slug,
+      eventTitle: 'Board games night',
+    });
+    const names = (p: { id: string; username: string }, personName: string) => ({
+      personId: p.id,
+      personUsername: p.username,
+      personName,
+    });
+    await row(b.id, 'reminder', { ...about(plan), when: '24h' });
+    await row(b.id, 'payment_refunded', about(other));
+    await row(b.id, 'community_event', about(other));
+    await row(b.id, 'invited', { ...about(plan), ...names(a, 'Ana Inbox') });
+    await row(a.id, 'join_request', { ...about(other), ...names(b, 'Ben Inbox') });
+    await row(a.id, 'payment_host_shortfall', { ...about(plan), ...names(b, 'Ben Inbox') });
+
+    const unread = async (auth: Auth) =>
+      (await request(server()).get('/v1/notifications/unread-count').set(auth).expect(200)).body
+        .count as number;
+    const before = { a: await inbox(a.auth), b: await inbox(b.auth) };
+    expect(before.a.map((n) => n.kind)).toContain('new_friend');
+    expect(before.a.find((n) => n.kind === 'payment_host_shortfall')!.payload.personName).toBe(
+      'Ben Inbox',
+    );
+
+    await request(server()).post(`/v1/people/${b.username}/block`).set(a.auth).expect(200);
+    const mine = await inbox(a.auth);
+    const theirs = await inbox(b.auth);
+    // What is about money stays, without the name; so do Ben's own plan and other friend.
+    expect(mine.map((n) => n.kind)).toEqual(['payment_host_shortfall']);
+    expect(theirs.map((n) => n.kind)).toEqual([
+      'payment_refunded',
+      'reminder',
+      'new_friend',
+      'saved_you',
+    ]);
+    for (const shown of ['Ben Inbox', b.username]) {
+      expect(JSON.stringify(mine)).not.toContain(shown);
+    }
+    for (const shown of ['Ana Inbox', a.username, a.id]) {
+      expect(JSON.stringify(theirs)).not.toContain(shown);
+    }
+    // The plan's page is a 404 for him now, so his rows link nowhere.
+    for (const n of theirs.slice(0, 2)) expect(n.payload).not.toHaveProperty('eventSlug');
+    expect(await unread(a.auth)).toBe(1);
+    expect(await unread(b.auth)).toBe(4);
+
+    // Marking all read leaves the hidden ones as they were; lifting the block shows them again.
+    await request(server()).post('/v1/notifications/read').set(a.auth).send({}).expect(204);
+    expect(await unread(a.auth)).toBe(0);
+    await request(server()).delete(`/v1/people/${b.username}/block`).set(a.auth).expect(200);
+    expect((await inbox(a.auth)).map((n) => n.kind)).toEqual(before.a.map((n) => n.kind));
+    expect(await unread(a.auth)).toBe(before.a.length - 1);
+  });
+
   it('blocking back works, and says nothing that tells a block, a suspension or an unknown name apart (D002)', async () => {
     const b = await person('Bea Viewer');
     const blocker = await person('Abe Blocker');

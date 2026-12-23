@@ -899,11 +899,15 @@ describe('Data export (e2e)', () => {
     const b = await person('Ben Friend');
     await request(server()).post(`/v1/people/${b.username}/save`).set(a.auth).send({}).expect(200);
     await request(server()).post(`/v1/people/${a.username}/save`).set(b.auth).send({}).expect(200);
+    await relay();
     const before = await buildDirect(a);
     expect(JSON.stringify(before.people)).toContain('Ben Friend');
     await request(server()).post(`/v1/people/${a.username}/block`).set(b.auth).send({});
     const after = await buildDirect(a);
     expect(JSON.stringify(after.people)).not.toContain('Ben Friend');
+    // The inbox in the file is the one the app shows.
+    expect(JSON.stringify(before.notifications)).toContain('Ben Friend');
+    expect(JSON.stringify(after.notifications)).not.toContain('Ben Friend');
     expect({ ...after, people: null, notifications: null }).toEqual({
       ...before,
       people: null,

@@ -292,6 +292,7 @@ export class PaymentsWorker {
         });
         await this.payouts.afterConfirmed(tx, eventId);
         await this.bookAfterEvent(tx, event);
+        await this.tellHosts(tx, eventId, true, secured.length);
         return { outcome: 'confirmed', decidedNow: true } as const;
       }
       await tx.event.update({ where: { id: eventId }, data: { status: 'not_happening' } });
@@ -302,6 +303,7 @@ export class PaymentsWorker {
       // note goes with it.
       await purgePrivatePlaces(tx, { eventId }, 'clear');
       await this.vendorBookings.onGoNoGo(tx, eventId, 'no_go');
+      await this.tellHosts(tx, eventId, false, secured.length);
       return { outcome: 'not_happening', decidedNow: true } as const;
     }, BATCH_TX);
     if (!decision) return 'skipped';
@@ -316,6 +318,19 @@ export class PaymentsWorker {
     } else await this.settleNotHappening(eventId);
     await this.finished('pay_go_no_go', eventId);
     return decision.decidedNow ? decision.outcome : 'skipped';
+  }
+
+  /**
+   * The result, to the host and co-hosts. Queued in the transaction that decides,
+   * so it goes out exactly when there is a decision, and a job run again adds none.
+   */
+  private tellHosts(tx: Tx, eventId: string, happening: boolean, peopleIn: number) {
+    return this.outbox.add(
+      tx,
+      'notifications.go_no_go',
+      { type: 'event', id: eventId },
+      { eventId, happening, peopleIn },
+    );
   }
 
   /**

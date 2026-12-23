@@ -76,6 +76,13 @@ function text(n: Notification): string {
         : t('inbox.paymentNotHappening', { title });
     case 'payment_host_shortfall':
       return t('inbox.paymentHostShortfall', { title });
+    case 'host_happening':
+      return p.peopleIn
+        ? t('inbox.hostHappening', { title, count: p.peopleIn })
+        : t('email.hostHappening.subject', { title });
+    // The host's row reads as a guest's does: it isn't happening, nobody was charged.
+    case 'host_not_happening':
+      return t('inbox.paymentNotHappening', { title });
     case 'payment_refunded':
       return t('inbox.paymentRefunded', { title });
     case 'waitlist_offer':
@@ -120,6 +127,8 @@ function href(n: Notification): string | null {
       return '/you/settings/your-data';
     case 'join_request':
     case 'payment_host_shortfall':
+    case 'host_happening':
+    case 'host_not_happening':
     case 'venue_booking':
       return `/e/${p.eventSlug}/manage`;
     case 'saved_you':

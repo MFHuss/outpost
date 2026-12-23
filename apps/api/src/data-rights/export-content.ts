@@ -2,7 +2,9 @@ import { t } from '@outpost/i18n';
 import type { Env } from '../config/env.js';
 import { MediaUrls } from '../media/media.js';
 import { TAKEDOWN_COVER_PRIORITY } from '../moderation/report-filing.js';
-import { inboxPayload, type StoredPayload } from '../notifications/notifications.service.js';
+import { shownCancelReason } from '../events/cancel-reason.js';
+import { inboxBlocks, inboxPayload, inboxView } from '../notifications/inbox-view.js';
+import type { StoredPayload } from '../notifications/notifications.service.js';
 import type { Tx } from '../prisma/prisma.service.js';
 import { hostEndedReason } from '../vendors/booking-rules.js';
 import { companiesFor } from './companies.js';
@@ -649,35 +651,41 @@ export async function readExport(
   const metAtById = new Map(metAt.map((e) => [e.id, e]));
 
   // Notifications, devices, reports, moderation, tags -------------------------
+  // The rows the inbox shows, as it shows them: nothing about someone in a block.
+  const inbox = await inboxBlocks(tx, userId);
   const notifications = capped(
     'notifications',
     await tx.notification.findMany({
-      where: { userId },
+      where: { userId, ...(inbox.hidden.length && { id: { notIn: inbox.hidden } }) },
       select: { kind: true, payload: true, readAt: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
       take: TAKE,
     }),
   );
   const payloads = notifications.map((n) => n.payload as unknown as StoredPayload);
-  const removedEvents = [
+  const shownDifferently = {
+    OR: [{ removedAt: { not: null } }, { hostUserId: { in: [...inbox.people] } }],
+  };
+  const rowEvent = { slug: true, id: true, hostUserId: true, removedAt: true } as const;
+  const rowEvents = [
     ...(await inChunks(
       payloads.map((p) => p.eventSlug).filter((x): x is string => !!x),
       (slugs) =>
         tx.event.findMany({
-          where: { slug: { in: slugs }, removedAt: { not: null } },
-          select: { slug: true, id: true },
+          where: { slug: { in: slugs }, ...shownDifferently },
+          select: rowEvent,
         }),
     )),
     ...(await inChunks(
       payloads.map((p) => p.eventId).filter((x): x is string => !!x),
       (ids) =>
         tx.event.findMany({
-          where: { id: { in: ids }, removedAt: { not: null } },
-          select: { slug: true, id: true },
+          where: { id: { in: ids }, ...shownDifferently },
+          select: rowEvent,
         }),
     )),
   ];
-  const removed = new Set(removedEvents.flatMap((e) => [e.slug, e.id]));
+  const view = inboxView(rowEvents, inbox.people);
   const devices = capped(
     'devices',
     await tx.pushToken.findMany({
@@ -988,7 +996,7 @@ export async function readExport(
         committedCount: e.committedCount,
         publishedAt: iso(e.publishedAt),
         cancelledAt: iso(e.cancelledAt),
-        cancelReason: e.cancelReason,
+        cancelReason: shownCancelReason(e),
         removedByOutpostAt: iso(e.removedAt),
         chatLink: e.chatLink,
         chatLinkSetByYou: e.chatLinkSetByUserId === null ? null : e.chatLinkSetByUserId === userId,
@@ -1174,7 +1182,7 @@ export async function readExport(
     },
     notifications: notifications.map((n, i) => ({
       kind: n.kind,
-      payload: inboxPayload(payloads[i]!, removed),
+      payload: inboxPayload(payloads[i]!, view),
       readAt: iso(n.readAt),
       createdAt: iso(n.createdAt),
     })),

@@ -3,6 +3,7 @@ import { addLocalDays } from '@outpost/validation';
 import { eventSlug, inviteToken } from '../common/slug.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SUSPENSION_CANCEL_REASON } from './cancel-reason.js';
 import { hostsCommunity } from './community-host.js';
 import type { SeriesTemplate } from './events.service.js';
 import { repeatFromRrule } from './event-view.js';
@@ -215,14 +216,6 @@ export class SeriesMaterializer {
 
 /** Series looked at per sweep; the rest wait an hour. */
 const SWEEP_BATCH = 200;
-
-/**
- * The reason a suspension writes on each date it cancels (moderation.service.ts,
- * suspendUser). Only those dates are made again when the host is restored; a
- * date the host cancelled themselves stays cancelled. The suspend and restore
- * test in events-core.e2e-spec covers the two staying in step.
- */
-export const SUSPENSION_CANCEL_REASON = 'The host is no longer available.';
 
 /** How near a date must be to a slot to count as that slot's date (a time-of-day change moves it). */
 const SLOT_SLACK_MS = 3 * 24 * 3600_000;

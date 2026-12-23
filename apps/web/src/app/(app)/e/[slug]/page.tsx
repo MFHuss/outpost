@@ -452,12 +452,8 @@ export default async function EventPage({ params, searchParams }: Props) {
                       {t('event.goingCount', { count: event.going.count })}
                     </p>
                   )}
-                  {rest.count > 0 && event.going.named.length > 0 && (
-                    <p className="text-text">
-                      {t(rest.kind === 'more' ? 'event.goingMore' : 'event.goingQuietly', {
-                        count: rest.count,
-                      })}
-                    </p>
+                  {rest > 0 && event.going.named.length > 0 && (
+                    <p className="text-text">{t('event.goingMore', { count: rest })}</p>
                   )}
                 </>
               )}

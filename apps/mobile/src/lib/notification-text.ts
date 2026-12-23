@@ -75,6 +75,13 @@ export function notificationText(n: Notification): string {
         : t('inbox.paymentNotHappening', { title });
     case 'payment_host_shortfall':
       return t('inbox.paymentHostShortfall', { title });
+    case 'host_happening':
+      return p.peopleIn
+        ? t('inbox.hostHappening', { title, count: p.peopleIn })
+        : t('email.hostHappening.subject', { title });
+    // The host's row reads as a guest's does: it isn't happening, nobody was charged.
+    case 'host_not_happening':
+      return t('inbox.paymentNotHappening', { title });
     case 'payment_refunded':
       return t('inbox.paymentRefunded', { title });
     case 'waitlist_offer':
@@ -132,6 +139,8 @@ export function notificationPath(n: Pick<Notification, 'kind' | 'payload'>): str
     case 'data_export_ready':
       // The screen, never the file (ADR 0051).
       return '/your-data';
+    case 'host_happening':
+    case 'host_not_happening':
     case 'venue_booking':
       // The venue section lives on the manage screen, as on the web.
       return event && `${event}/manage`;

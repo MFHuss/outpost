@@ -36,6 +36,8 @@ const KINDS = [
   'payment_not_charged',
   'payment_not_happening',
   'payment_host_shortfall',
+  'host_happening',
+  'host_not_happening',
   'payment_refunded',
   'payment_refund_returned',
   'waitlist_offer',
@@ -82,6 +84,8 @@ class NotificationPayloadDto {
    * charged. The apps say so.
    */
   @ApiPropertyOptional() paymentDeclined?: boolean;
+  /** host_happening only: how many people were in when it was decided. */
+  @ApiPropertyOptional({ description: 'host_happening only.' }) peopleIn?: number;
 }
 
 class NotificationDto {

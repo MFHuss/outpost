@@ -159,7 +159,11 @@ export default async function ManagePage({
                     />
                   </Link>
                   {r.note && <p className="wrap-anywhere text-text">&ldquo;{r.note}&rdquo;</p>}
-                  <RequestActions {...ids} participationId={r.participationId} />
+                  <RequestActions
+                    {...ids}
+                    participationId={r.participationId}
+                    name={r.person.displayName}
+                  />
                 </li>
               ))}
             </ul>

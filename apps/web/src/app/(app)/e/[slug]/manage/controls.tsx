@@ -19,6 +19,7 @@ import {
   EVENT_TITLE_MAX,
   CHAT_LINK_MAX,
 } from '@outpost/validation';
+import { ActionButton } from '@/components/action-button';
 import { ActionForm, ActionFormError } from '@/components/action-form';
 import { paperStyles } from '@/components/board';
 import { Button } from '@/components/button';
@@ -42,23 +43,38 @@ import {
   type ActionState,
 } from '../../actions';
 
-export function RequestActions(ids: { eventId: string; slug: string; participationId: string }) {
+/** Decline asks first, as on the phone: the person can't ask again. */
+export function RequestActions({
+  name,
+  ...ids
+}: {
+  eventId: string;
+  slug: string;
+  participationId: string;
+  name: string;
+}) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
-  const decide = (approve: boolean) =>
-    start(async () => {
-      const res = await decideRequest(ids, approve);
-      setError(res.error);
-    });
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-2">
-        <Button isDisabled={pending} onPress={() => decide(true)}>
+      <div className="flex flex-wrap items-start gap-2">
+        <Button
+          isDisabled={pending}
+          onPress={() => start(async () => setError((await decideRequest(ids, true)).error))}
+        >
           {t('manage.approve')}
         </Button>
-        <Button tone="secondary" isDisabled={pending} onPress={() => decide(false)}>
+        <ActionButton
+          action={decideRequest}
+          args={[ids, false]}
+          tone="secondary"
+          aria-label={t('manage.declineNamed', { name })}
+          confirm={t('manage.declineConfirm', { name })}
+          confirmLabel={t('manage.decline')}
+          cancelLabel={t('common.cancel')}
+        >
           {t('manage.decline')}
-        </Button>
+        </ActionButton>
       </div>
       {error && (
         <p role="alert" className="text-sm font-medium text-danger">

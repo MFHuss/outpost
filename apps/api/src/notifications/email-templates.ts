@@ -37,7 +37,7 @@ export function escapeHtml(text: string): string {
 export function eventEmail(opts: {
   to: string;
   subjectKey: MessageKey;
-  bodyKeys: { key: MessageKey; vars?: Record<string, string> }[];
+  bodyKeys: { key: MessageKey; vars?: Record<string, string | number> }[];
   event: EventSummary;
   settingsUrl: string;
   attachments?: Email['attachments'];

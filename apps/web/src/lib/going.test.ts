@@ -1,21 +1,17 @@
+import { t } from '@outpost/i18n';
 import { describe, expect, it } from 'vitest';
 import { goingRest } from './going';
 
 const named = (n: number) => Array.from({ length: n }, () => ({}));
 
 describe('goingRest (G019)', () => {
-  it('calls the people a cut-short list leaves out "more", not quiet', () => {
-    expect(goingRest({ count: 45, named: named(30), more: 15 })).toEqual({
-      kind: 'more',
-      count: 15,
-    });
+  it('counts everyone the list does not name, whatever the reason', () => {
+    expect(goingRest({ count: 45, named: named(30) })).toBe(15);
+    expect(goingRest({ count: 12, named: named(9) })).toBe(3);
+    expect(goingRest({ count: 9, named: named(9) })).toBe(0);
   });
 
-  it('calls them quiet only when the list is not cut short', () => {
-    expect(goingRest({ count: 12, named: named(9), more: 0 })).toEqual({ kind: 'quiet', count: 3 });
-  });
-
-  it('works with an API from before the field existed', () => {
-    expect(goingRest({ count: 12, named: named(9) })).toEqual({ kind: 'quiet', count: 3 });
+  it('is said in words that are true of quiet and friends-only guests alike', () => {
+    expect(t('event.goingMore', { count: 3 })).toBe('3 more going');
   });
 });

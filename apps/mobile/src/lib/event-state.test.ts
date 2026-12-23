@@ -83,7 +83,7 @@ describe('eventState', () => {
     expect(started.banner).toBe('Already started');
     expect(started.panel.kind).toBe('none');
     const cancelled = eventState(event({ status: 'cancelled_by_host' }), true, before);
-    expect(cancelled.banner).toBe('Cancelled by the host');
+    expect(cancelled.banner).toBe('Cancelled');
     expect(cancelled.panel.kind).toBe('none');
   });
 
@@ -99,18 +99,15 @@ describe('eventState', () => {
     }
   });
 
-  it('counts people going quietly', () => {
-    expect(eventState(event(), true, before).quietCount).toBe(5);
-    expect(eventState(event(), true, before).moreCount).toBe(0);
-  });
+  it('counts everyone the list does not name as "more", whatever the reason (G019)', () => {
+    expect(eventState(event(), true, before).moreCount).toBe(5);
 
-  it('calls the rest of a cut-short list "more", never quiet (G019)', () => {
     const named = Array.from({ length: 30 }, (_, i) => ({
       displayName: `P${i}`,
       username: `p${i}`,
     }));
     const big = event({ going: { count: 45, named, more: 15 } } as never);
-    expect(eventState(big, true, before)).toMatchObject({ moreCount: 15, quietCount: 0 });
+    expect(eventState(big, true, before)).toMatchObject({ moreCount: 15 });
   });
 });
 

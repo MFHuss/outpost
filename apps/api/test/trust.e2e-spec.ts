@@ -1137,6 +1137,34 @@ describe('Trust fixes (e2e)', () => {
     ]);
   });
 
+  it('a suspension cancels the plans, and guests read only that they were cancelled', async () => {
+    const host = await person('Quiet Suspended Host');
+    const cohost = await person('Quiet Cohost');
+    const guest = await person('Quiet Guest');
+    const mod = await moderator('Quiet Mod');
+    const e = await event(host.auth);
+    await prisma.eventCohost.create({ data: { eventId: e.id, userId: cohost.id } });
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(guest.auth)
+      .send({})
+      .expect(200);
+    await relay();
+    await act(mod, await report(guest, 'event', e.id), 'suspend').expect(200);
+    await relay();
+    const mail = mailTo(guest.email).at(-1)!;
+    expect(mail.subject).toBe(`Cancelled: ${e.title}`);
+    expect(mail.text.split('\n')[0]).toBe(`${e.title} was cancelled.`);
+    expect(mail.text).not.toMatch(/\bhost\b|no longer|available/i);
+    for (const p of [guest, cohost]) {
+      const { body } = await request(server())
+        .get(`/v1/events/by-slug/${e.slug}`)
+        .set(p.auth)
+        .expect(200);
+      expect(body).toMatchObject({ status: 'cancelled_by_host', cancelReason: null });
+    }
+  });
+
   it('two moderators removing at once: one works, the other is refused, one notice goes out', async () => {
     const host = await person('Race Host');
     const reporter = await person('Race Reporter');

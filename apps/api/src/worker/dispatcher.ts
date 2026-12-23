@@ -116,6 +116,8 @@ export class Dispatcher {
           answers,
           refundId,
         }),
+      'notifications.go_no_go': ({ eventId, happening, peopleIn }) =>
+        notifier.goNoGo(eventId, happening, peopleIn),
       'notifications.recap_posted': ({ recapId }) => notifier.recapPosted(recapId),
       'notifications.recap_posted_part': ({ recapId, origin, after }) =>
         notifier.recapPosted(recapId, { origin, after }),
