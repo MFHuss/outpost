@@ -83,6 +83,7 @@ Name per-environment files after the environment (`.env.development`, `.env.stag
 | `/payouts` | Payouts (9.6), read only: status, early-payout terms, history; setup opens the web |
 | `/notifications` | Inbox (8.2), opened from the bell in the Home and Explore headers |
 | `/edit-profile`, `/settings` | Edit profile (9.1); privacy, private interests (view and delete), blocked and muted, email toggles, phone notifications and sign out (9.2, 9.7, 9.3, 9.8) |
+| `/delete-account` | Delete the account (9.8), from Settings: what goes, what stays, the username typed to confirm. Nothing blocks a deletion: the API cancels and refunds hosted events and gives up paid spots itself. A lost answer reads as "we couldn't confirm", and a second try answered `account_deleted` counts as done. The phone is then cleared at once (`src/lib/account-deletion.ts`), without the browser sign-out, which the next sign-in does |
 | `/u/[username]` | Person (7.1): save, save back, remove, mute invites, block and unblock (10.2) |
 | `/people` | Friends, people who saved you, people you met (7.3) |
 | `/crews`, `/crews/[id]` | Crews: list, create, add and remove friends, delete (7.4) |

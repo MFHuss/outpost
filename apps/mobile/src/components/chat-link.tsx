@@ -4,13 +4,12 @@ import { t } from '@outpost/i18n';
 import { chatLinkType, telegramShareUrl, whatsAppShareUrl } from '@outpost/validation';
 import { safeExternalUrl } from '@/lib/safe-url';
 import { readSecure, writeSecure } from '@/lib/secure-store';
+import { CHAT_LINKS_SEEN_KEY } from '@/lib/storage-keys';
 import { colors } from '@/lib/theme';
 import { Button } from './button';
 
-const SEEN_KEY = 'chatLinkNoticeSeen';
-
 async function seenLinks(): Promise<string[]> {
-  const raw = await readSecure(SEEN_KEY).catch(() => null);
+  const raw = await readSecure(CHAT_LINKS_SEEN_KEY).catch(() => null);
   try {
     return raw ? (JSON.parse(raw) as string[]) : [];
   } catch {
@@ -42,7 +41,7 @@ export function ChatLinkButton({ link, host }: { link: string; host: boolean }) 
           text: t('chatLink.continue', { platform: type.label }),
           onPress: () => {
             const next = [...seen.filter((l) => l !== url), url].slice(-50);
-            void writeSecure(SEEN_KEY, JSON.stringify(next)).catch(() => {});
+            void writeSecure(CHAT_LINKS_SEEN_KEY, JSON.stringify(next)).catch(() => {});
             open();
           },
         },

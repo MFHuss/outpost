@@ -115,6 +115,7 @@ export default function RootLayout() {
             <Stack.Screen name="payment-methods" options={{ title: t('pay.methodsTitle') }} />
             <Stack.Screen name="payouts" options={{ title: t('pay.payoutsTitle') }} />
             <Stack.Screen name="your-data" options={{ title: t('yourData.title') }} />
+            <Stack.Screen name="delete-account" options={{ title: t('account.deleteTitle') }} />
             <Stack.Screen name="people" options={{ title: t('people.title') }} />
             <Stack.Screen name="crews/index" options={{ title: t('crews.title') }} />
             <Stack.Screen name="crews/[id]" options={{ title: t('crews.title') }} />

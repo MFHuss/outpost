@@ -187,6 +187,15 @@ export async function stopDeviceSide(): Promise<void> {
   }
 }
 
+/** Clears notices already in the phone's tray: they name people and events (account deletion). */
+export async function clearNoticesOnPhone(): Promise<void> {
+  try {
+    await Notifications.dismissAllNotificationsAsync();
+  } catch (e) {
+    logWarning('Could not clear the notices on this device', e);
+  }
+}
+
 function logged(result: PushSetup): PushSetup {
   if (result.status === 'skipped')
     logWarning(`Push registration skipped. ${result.reason}`, result.error);
