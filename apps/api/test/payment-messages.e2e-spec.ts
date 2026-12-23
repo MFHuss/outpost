@@ -619,6 +619,86 @@ describe('Payment messages (e2e)', () => {
     expect(await notices(row.id)).toEqual(['hold_failed']);
   });
 
+  // First Android run, 2026-12-23: a declined card read "your hold was released".
+  describe('a hold is only said to be released when there was one', () => {
+    const outcome = async (p: Person, eventId: string) =>
+      (await h.api().get(`/v1/events/${eventId}/payment/me`).set(p.auth).expect(200)).body as {
+        paymentState: string;
+        holdOutcome: string;
+      };
+
+    it('declined on the page', async () => {
+      const event = await paidEvent(await host('Orla Host'), 3 * DAY);
+      const p = await player('Orla', 'declined');
+      await join(p, event.id).expect(402);
+      expect(await outcome(p, event.id)).toMatchObject({
+        paymentState: 'released',
+        holdOutcome: 'declined',
+      });
+    });
+
+    it('left before any hold, and left with one', async () => {
+      const event = await paidEvent(await host('Pia Host'));
+      const p = await player('Pia');
+      await join(p, event.id).expect(200);
+      await leave(p, event.id).expect(200);
+      expect(await outcome(p, event.id)).toMatchObject({
+        paymentState: 'released',
+        holdOutcome: 'none',
+      });
+
+      const near = await paidEvent(await host('Pia Host 2'), 3 * DAY);
+      await join(p, near.id).expect(200);
+      await leave(p, near.id).expect(200);
+      await h.relay();
+      expect(await outcome(p, near.id)).toMatchObject({
+        paymentState: 'released',
+        holdOutcome: 'placed',
+      });
+    });
+
+    it('not enough people: the email names the hold only to the person who had one', async () => {
+      const event = await paidEvent(await host('Quin Host'), 10 * DAY, { minSpots: 3 });
+      const held = await player('Quin');
+      const declined = await player('Quincy', 'declined');
+      await join(held, event.id).expect(200);
+      await join(declined, event.id).expect(200);
+      await runJob('pay_hold_window', event.id);
+      await runJob('pay_go_no_go', event.id);
+      await h.relay();
+      expect((await outcome(held, event.id)).holdOutcome).toBe('placed');
+      expect((await outcome(declined, event.id)).holdOutcome).toBe('declined');
+      const off = async (p: Person) =>
+        (await mailTo(p)).find((m) => m.subject.startsWith('Not happening'))!.text;
+      expect(await off(held)).toContain('the hold on your card is released');
+      expect(await off(declined)).toContain('Nobody was charged');
+      expect(await off(declined)).not.toMatch(/hold/i);
+    });
+
+    it('the fix-your-card time runs out: the email, push and inbox say the card was declined', async () => {
+      const event = await paidEvent(await host('Rhea Host'));
+      const p = await player('Rhea', 'declined');
+      await join(p, event.id).expect(200);
+      await runJob('pay_hold_window', event.id);
+      const row = await part(event.id, p.id);
+      await h.prisma.participation.update({
+        where: { id: row.id },
+        data: { holdFixBy: new Date(Date.now() - 1000) },
+      });
+      await runJob('pay_hold_fix', row.id);
+      await h.relay();
+      const says = 'Nothing was held or charged for that payment.';
+      const mail = (await mailTo(p)).find((m) => m.subject.startsWith('Your spot was released'));
+      expect(mail!.text).toContain('Your card was declined');
+      expect(mail!.text).toContain(says);
+      expect(pushes.some((m) => m.userId === p.id && m.message.body.includes(says))).toBe(true);
+      const inbox = await h.prisma.notification.findFirstOrThrow({
+        where: { userId: p.id, kind: 'payment_spot_released' },
+      });
+      expect(inbox.payload).toMatchObject({ paymentDeclined: true });
+    });
+  });
+
   // Point 3
   describe('an offer that runs out', () => {
     /**

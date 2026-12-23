@@ -77,6 +77,11 @@ class NotificationPayloadDto {
    * through".
    */
   @ApiPropertyOptional() paymentHoldCancelled?: boolean;
+  /**
+   * payment_spot_released only: the card was declined, so nothing was held or
+   * charged. The apps say so.
+   */
+  @ApiPropertyOptional() paymentDeclined?: boolean;
 }
 
 class NotificationDto {

@@ -81,7 +81,7 @@
       "displayNameLabel": "First name or the name you go by",
       "usernameLabel": "Username",
       "usernameHelp": "Letters, numbers and underscores. It goes in your profile link.",
-      "photoLater": "You can add a photo later. You'll need one before you join your first event.",
+      "photoLater": "You can add a photo later.",
       "photoLabel": "Your photo (optional)",
       "submit": "Save and continue"
     },
@@ -855,6 +855,7 @@
       "spotReleased": {
         "subject": "Your spot was released: {{title}}",
         "body": "We couldn't place a hold on your card in time, so your spot for {{title}} was released. You weren't charged.",
+        "declined": "Your card was declined, so your spot for {{title}} was released. Nothing was held or charged for that payment.",
         "checking": "We couldn't confirm your payment in time, so your spot for {{title}} was released. We're still checking whether your payment went through, and we'll tell you."
       },
       "checkedNotCharged": {
@@ -906,6 +907,7 @@
       "notHappening": {
         "subject": "Not happening: {{title}}",
         "body": "Not enough people joined {{title}} this time. Nobody was charged, and the hold on your card is released.",
+        "noHold": "Not enough people joined {{title}} this time. Nobody was charged.",
         "checking": "Not enough people joined {{title}} this time. We're still checking whether your payment went through, and we'll tell you."
       },
       "captureFailed": {
@@ -1219,6 +1221,7 @@
     "warning": "A note from Outpost about your account",
     "paymentHoldFailed": "Your card didn't go through for {{title}}. Update it to keep your spot.",
     "paymentSpotReleased": "Your spot at {{title}} was released. Nothing was charged.",
+    "paymentSpotDeclined": "Your card was declined, so your spot at {{title}} was released. Nothing was held or charged for that payment.",
     "paymentSpotReleasedChecking": "Your spot at {{title}} was released. We're still checking whether your payment went through.",
     "paymentNotChargedChecking": "{{title}} is over. We're still checking whether your payment went through.",
     "paymentNotHappeningChecking": "{{title}} isn't happening. We're still checking whether your payment went through.",
@@ -2038,10 +2041,14 @@
     "state_captured_over": "You were charged {{amount}}. The event is over.",
     "state_notCharged_over": "Your last payment for this event didn't go through, so nothing was taken for it.",
     "state_released": "Your hold was released. Nothing was charged.",
+    "state_declined": "Your card was declined. Nothing was held or charged for that payment.",
+    "state_nothingCharged": "Nothing was charged.",
     "checking": "We're still checking whether your payment went through.",
+    "checkingWhen": "We should know within a day or two.",
     "notHappeningChecking": "Not enough people this time. We're still checking whether your payment went through.",
     "state_capture_failed": "We couldn't charge your card when the event confirmed, so your spot was released. Nothing was charged.",
     "notHappening": "Not enough people this time. Nobody was charged.",
+    "notHappeningReleased": "Not enough people this time. Your hold was released. Nobody was charged.",
     "holdFailed": "Your card didn't go through. Update it by {{deadline}} to keep your spot.",
     "fixCard": "Update my card",
     "fixTitle": "Fix your card",

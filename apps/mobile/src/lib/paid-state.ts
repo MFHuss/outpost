@@ -60,12 +60,19 @@ export function paidKind(i: { eventStatus: string; joinable: boolean; mine: Mine
   return i.joinable ? 'commit' : 'history';
 }
 
-/** Which "you're in" line says where the money is. */
-export function goingLine(mine: Mine): 'captured' | 'held' | 'hold_pending' | 'committed' {
+/**
+ * Which "you're in" line says where the money is. While a payment is being checked
+ * (`paymentChecking`) "nothing is charged unless it happens" may not be true, so only a charge
+ * that is known is said.
+ */
+export function goingLine(
+  mine: Mine,
+): 'captured' | 'checking' | 'held' | 'hold_pending' | 'committed' {
   const state = mine.paymentState ?? 'committed';
   if (['captured', 'refund_pending', 'partially_refunded', 'refunded'].includes(state)) {
     return 'captured';
   }
+  if (mine.paymentChecking) return 'checking';
   if (state === 'held') return 'held';
   if (state === 'hold_pending') return 'hold_pending';
   return 'committed';
@@ -133,18 +140,48 @@ export function chargedLine(eventStatus: string): 'pay.state_captured' | 'pay.st
 }
 
 /**
- * What happened to the money, for someone who gave their spot up. While the payment is being
- * checked (`paymentChecking`) nobody knows yet: "we're still checking" instead of "nothing was
- * charged".
+ * The sentence about money when nothing was taken: on an event that is not happening (`off`), or
+ * for a spot given up or an event the host cancelled (`history`). While the payment is being
+ * checked (`paymentChecking`) nobody knows yet, so it says we're still checking instead. "Your
+ * hold was released" is only said when there was one (`holdOutcome`). Null when there is nothing
+ * to say. Same rule as the web's.
  */
+export function unpaidLine(
+  mine: Mine,
+  where: 'off' | 'history',
+):
+  | 'pay.notHappening'
+  | 'pay.notHappeningReleased'
+  | 'pay.notHappeningChecking'
+  | 'pay.checking'
+  | 'pay.state_notCharged_over'
+  | 'pay.state_released'
+  | 'pay.state_declined'
+  | 'pay.state_nothingCharged'
+  | 'pay.state_capture_failed'
+  | null {
+  if (where === 'off') {
+    if (mine.paymentChecking) return 'pay.notHappeningChecking';
+    return mine.paymentState === 'released' && mine.holdOutcome === 'placed'
+      ? 'pay.notHappeningReleased'
+      : 'pay.notHappening';
+  }
+  if (mine.paymentState !== 'released' && mine.paymentState !== 'capture_failed') return null;
+  if (mine.paymentChecking) return 'pay.checking';
+  if (mine.paymentState === 'capture_failed') return 'pay.state_capture_failed';
+  if (mine.holdOutcome === 'placed') return 'pay.state_released';
+  if (mine.holdOutcome === 'declined') return 'pay.state_declined';
+  if (mine.holdOutcome === 'open') return 'pay.checking';
+  // Charged for an earlier spot on this event: only the last payment took nothing.
+  const paidBefore = mine.chargedCents + mine.refundedCents + mine.refundPendingCents > 0;
+  return paidBefore ? 'pay.state_notCharged_over' : 'pay.state_nothingCharged';
+}
+
+/** What happened to the money, for someone who gave their spot up. */
 export function historyLines(mine: Mine) {
   const cancelled = mine.status === 'cancelled' && !!mine.paymentState;
-  const unpaid =
-    cancelled && (mine.paymentState === 'released' || mine.paymentState === 'capture_failed');
   return {
-    checking: unpaid && mine.paymentChecking,
-    released: unpaid && !mine.paymentChecking && mine.paymentState === 'released',
-    captureFailed: unpaid && !mine.paymentChecking && mine.paymentState === 'capture_failed',
+    unpaid: cancelled ? unpaidLine(mine, 'history') : null,
     ...(cancelled ? refundLines(mine) : { refund: null, refunded: false }),
   };
 }
@@ -259,6 +296,19 @@ export function commitView(i: {
     feePaid: feePaidEarlier(i.mine, i.price),
     waitlist,
   };
+}
+
+/**
+ * The price block's line about the charge. "No charge unless it happens" is not promised while an
+ * earlier payment is being checked: nobody knows yet (same rule as the web's `promisesNoCharge`).
+ */
+export function chargeLine(i: {
+  chargesNow?: boolean;
+  waitlist?: boolean;
+  checking?: boolean;
+}): 'pay.waitlistChargeLater' | 'pay.chargedNow' | 'pay.noChargeUnless' | null {
+  if (i.chargesNow) return i.waitlist ? 'pay.waitlistChargeLater' : 'pay.chargedNow';
+  return i.checking ? null : 'pay.noChargeUnless';
 }
 
 /** What the button showed, sent with the join so the API refuses it if that changed. */

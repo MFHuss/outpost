@@ -101,7 +101,7 @@ export function EventCard({ event }: { event: Summary }) {
         closed={!isJoinableNow(event)}
       />
       {payNote && <Text variant="smallStrong">{payNote}</Text>}
-      {event.price && showsNoChargeNotice(event) && (
+      {event.price && !event.viewer.paymentChecking && showsNoChargeNotice(event) && (
         <Text variant="caption" tone="muted">
           {t('event.chargeNotice')}
         </Text>

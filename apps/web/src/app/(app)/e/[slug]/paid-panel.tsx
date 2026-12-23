@@ -369,7 +369,13 @@ export function PaidPanel(props: PaidPanelProps) {
   // The host called it off: the banner says so, and only the money is still true. What the
   // person's spot said before (going, held, waitlisted) is over.
   if (props.eventStatus === 'cancelled_by_host') {
-    return cancelledLines(mine) ? <div className="flex flex-col gap-1">{refundBlock}</div> : null;
+    const line = unpaidLine(mine, 'history');
+    return line || cancelledLines(mine) ? (
+      <div className="flex flex-col gap-1">
+        {line && <p className="text-sm text-text">{t(line)}</p>}
+        {refundBlock}
+      </div>
+    ) : null;
   }
 
   if (mine.status === 'going') {

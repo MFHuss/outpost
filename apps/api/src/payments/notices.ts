@@ -19,6 +19,7 @@ import {
   viewerFor,
 } from '../events/event-view.js';
 import { deliverOnce } from '../worker/delivery-keys.js';
+import { holdOutcome } from './hold-outcome.js';
 
 /** CAD amounts in emails: "$22.00". */
 export function money(cents: number, currency = 'CAD'): string {
@@ -37,6 +38,13 @@ interface NoticeCopy {
   checking?: MessageKey;
   /** The subject then, when the usual one says whether the payment went through. */
   checkingSubject?: MessageKey;
+  /**
+   * The body when the newest payment was declined and nothing was ever held
+   * (`holdOutcome`); the inbox row then carries `paymentDeclined`.
+   */
+  declined?: MessageKey;
+  /** The body when there was no hold, for a text that says the hold is released. */
+  noHold?: MessageKey;
   /** Who gets it: the attendee, or the event's host. */
   to: 'attendee' | 'host';
   path: (slug: string) => string;
@@ -79,6 +87,7 @@ export const COPY: Record<PaymentNotice, NoticeCopy> = {
     subject: 'email.payment.spotReleased.subject',
     body: 'email.payment.spotReleased.body',
     checking: 'email.payment.spotReleased.checking',
+    declined: 'email.payment.spotReleased.declined',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
@@ -123,6 +132,7 @@ export const COPY: Record<PaymentNotice, NoticeCopy> = {
     subject: 'email.payment.declinedReleased.subject',
     body: 'email.payment.declinedReleased.body',
     checking: 'email.payment.declinedReleased.checking',
+    declined: 'email.payment.spotReleased.declined',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
@@ -131,6 +141,7 @@ export const COPY: Record<PaymentNotice, NoticeCopy> = {
     subject: 'email.payment.notHappening.subject',
     body: 'email.payment.notHappening.body',
     checking: 'email.payment.notHappening.checking',
+    noHold: 'email.payment.notHappening.noHold',
     to: 'attendee',
     path: (s) => `/e/${s}`,
   },
@@ -258,6 +269,14 @@ export class PaymentNotices {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (user?.status !== 'active') return;
 
+    // A hold is only said to be released when there was one. Unsure while a
+    // payment is being checked, and then the "checking" text says no more.
+    const outcome = holdOutcome(part.payments[0]);
+    const declined = !checking && outcome === 'declined' && !!base.declined;
+    if (declined) copy = { ...copy, body: base.declined! };
+    else if (!checking && outcome !== 'placed' && base.noHold)
+      copy = { ...copy, body: base.noHold };
+
     // The answer to a check is about the payments checked: those found charged
     // are the ones refunded in full. Otherwise the newest charge.
     const answered = part.payments.filter(
@@ -353,6 +372,8 @@ export class PaymentNotices {
               eventId: event.id,
               // The apps say "we're still checking" instead of anything about money.
               paymentChecking: checking || undefined,
+              // The apps say the card was declined, not only that the spot went.
+              paymentDeclined: declined || undefined,
               // A hold was placed and is being cancelled, not a payment that failed.
               paymentHoldCancelled: notice === 'checked_hold_cancelled' || undefined,
             },

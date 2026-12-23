@@ -19,6 +19,7 @@ import {
   chosenCard,
   commitView,
   chargedLine,
+  chargeLine,
   goingLine,
   goNoGoNote,
   afterEventLines,
@@ -27,6 +28,7 @@ import {
   paidKind,
   previewState,
   refundLines,
+  unpaidLine,
   webEventUrl,
   type JoinChanged,
   type ShownJoin,
@@ -61,6 +63,7 @@ export function PriceBlock({
   feePaid,
   chargesNow,
   waitlist,
+  checking,
 }: {
   price: Price;
   minSpots?: number;
@@ -72,7 +75,10 @@ export function PriceBlock({
   chargesNow?: boolean;
   /** The event is full, so the button joins the waitlist and nothing is charged until an offer is taken. */
   waitlist?: boolean;
+  /** An earlier payment is still being checked, so "no charge" is not promised. */
+  checking?: boolean;
 }) {
+  const charge = chargeLine({ chargesNow, waitlist, checking });
   return (
     <View style={styles.gap}>
       <Text variant="title">
@@ -88,14 +94,10 @@ export function PriceBlock({
               })}
         </Text>
       )}
-      {chargesNow ? (
+      {charge && (
         <Text variant="smallStrong">
-          {t(waitlist ? 'pay.waitlistChargeLater' : 'pay.chargedNow', {
-            amount: money(amountCents ?? price.allInCents, price.currency),
-          })}
+          {t(charge, { amount: money(amountCents ?? price.allInCents, price.currency) })}
         </Text>
-      ) : (
-        <Text variant="smallStrong">{t('pay.noChargeUnless')}</Text>
       )}
       {minSpots !== undefined && !chargesNow && price.goNoGoAt && (
         <Text variant="small" tone="muted">
@@ -276,6 +278,8 @@ export function PaidPanel({
     />
   );
   const refunds = <RefundLines mine={mine} eventStatus={event.status} />;
+  // Said under "we're still checking", wherever that is said.
+  const checkingWhen = mine.paymentChecking && <Text variant="small">{t('pay.checkingWhen')}</Text>;
   // Passing an offer or leaving the waitlist: nothing is charged or given back, so no figures.
   const leaveWaitlist = () =>
     void run(async () => {
@@ -284,15 +288,24 @@ export function PaidPanel({
     });
 
   switch (kind) {
-    case 'cancelled':
-      // Only the refund: the event page already says the host cancelled.
-      return <View style={styles.gap}>{refunds}</View>;
+    case 'cancelled': {
+      // Only the money: the event page already says the host cancelled.
+      const unpaid = unpaidLine(mine, 'history');
+      return (
+        <View style={styles.gap}>
+          {unpaid && <Text variant="small">{t(unpaid)}</Text>}
+          {unpaid && checkingWhen}
+          {refunds}
+        </View>
+      );
+    }
     case 'notHappening':
       // While the payment is being checked, nothing is said about money yet.
       return (
-        <Status tone="wait">
-          {t(mine.paymentChecking ? 'pay.notHappeningChecking' : 'pay.notHappening')}
-        </Status>
+        <View style={styles.gap}>
+          <Status tone="wait">{t(unpaidLine(mine, 'off')!)}</Status>
+          {checkingWhen}
+        </View>
       );
     case 'verify': {
       const action = mine.action!;
@@ -370,8 +383,9 @@ export function PaidPanel({
                       ? 'pay.state_charge_pending'
                       : 'pay.state_hold_pending',
                   )
-                : t('pay.state_committed')}
+                : t(line === 'checking' ? 'pay.checking' : 'pay.state_committed')}
           </Text>
+          {line === 'checking' && checkingWhen}
           {goNoGo && (
             <Text variant="small" tone="muted">
               {t('pay.happensIf', { min: goNoGo.min, when: shortDateTime(goNoGo.when) })}
@@ -445,17 +459,17 @@ export function PaidPanel({
               </Text>
             )}
             {after.notCharged && <Text variant="small">{t(after.notChargedLine)}</Text>}
+            {after.notCharged && checkingWhen}
             {refunds}
           </View>
         );
       }
       const h = historyLines(mine);
       const history =
-        h.checking || h.released || h.captureFailed || h.refund || h.refunded ? (
+        h.unpaid || h.refund || h.refunded ? (
           <View style={styles.gap}>
-            {h.checking && <Text variant="small">{t('pay.checking')}</Text>}
-            {h.released && <Text variant="small">{t('pay.state_released')}</Text>}
-            {h.captureFailed && <Text variant="small">{t('pay.state_capture_failed')}</Text>}
+            {h.unpaid && <Text variant="small">{t(h.unpaid)}</Text>}
+            {h.unpaid && checkingWhen}
             {refunds}
           </View>
         ) : null;
@@ -470,6 +484,7 @@ export function PaidPanel({
             feePaid={view.feePaid}
             chargesNow={view.chargesNow}
             waitlist={view.waitlist}
+            checking={mine.paymentChecking}
           />
           {noticeLine}
           <Notice tone="danger" message={error} />

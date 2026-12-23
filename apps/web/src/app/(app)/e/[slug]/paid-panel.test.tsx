@@ -46,6 +46,23 @@ const press = (el: HTMLElement) => act(async () => fireEvent.click(el));
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const commit = () => screen.getAllByRole('button').at(-1)!;
 
+describe('PaidPanel after the host cancels', () => {
+  const none = { chargedCents: 0, refundedCents: 0, refundPendingCents: 0, paymentChecking: false };
+  const show = (m: object) =>
+    render(<PaidPanel {...props} eventStatus="cancelled_by_host" mine={mine({ ...none, ...m })} />);
+
+  it('says a released hold was released', () => {
+    show({ status: 'going', paymentState: 'released', holdOutcome: 'placed' });
+    expect(screen.getByText(t('pay.state_released'))).toBeTruthy();
+  });
+
+  it('says only the refund to someone who was charged', () => {
+    show({ status: 'cancelled', paymentState: 'refunded', refundedCents: 1500 });
+    expect(screen.getByText(t('pay.refunded', { amount: '$15.00' }))).toBeTruthy();
+    expect(screen.queryByText(/hold|Nothing was charged/)).toBeNull();
+  });
+});
+
 describe('PaidPanel focus', () => {
   it('moves focus to "You\'re in", read with what happens to the card, after paying', async () => {
     const { rerender } = render(<PaidPanel {...props} />);

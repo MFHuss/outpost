@@ -12,7 +12,7 @@ import { api, errorCode, errorKey, unwrap } from '@/lib/api';
 import { fieldErrors } from '@/lib/form';
 import { keys } from '@/lib/queries';
 
-/** Screen 1.5. The photo comes later (before the first paid commit). */
+/** Screen 1.5. The photo is optional and can be added later. */
 export default function ProfileStep() {
   const router = useRouter();
   const qc = useQueryClient();
