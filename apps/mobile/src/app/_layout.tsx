@@ -11,6 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { t } from '@outpost/i18n';
 import { BuildProblemScreen } from '@/components/build-problem-screen';
 import { connectAppFocus } from '@/lib/app-focus';
+import { PolicyPrompt } from '@/components/policy-prompt';
 import { config } from '@/lib/config';
 import { fontAssets } from '@/lib/fonts';
 import { pathFromPushData } from '@/lib/notification-text';
@@ -111,6 +112,7 @@ export default function RootLayout() {
             <Stack.Screen name="onboarding" options={{ headerShown: false }} />
             <Stack.Screen name="notifications" options={{ title: t('inbox.title') }} />
             <Stack.Screen name="edit-profile" options={{ title: t('you.editProfile') }} />
+            <Stack.Screen name="agree" options={{ headerShown: false }} />
             <Stack.Screen name="settings" options={{ title: t('you.settings') }} />
             <Stack.Screen name="payment-methods" options={{ title: t('pay.methodsTitle') }} />
             <Stack.Screen name="payouts" options={{ title: t('pay.payoutsTitle') }} />
@@ -139,6 +141,7 @@ export default function RootLayout() {
           <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
           <Stack.Screen name="+not-found" options={{ title: '' }} />
         </Stack>
+        {signedIn && <PolicyPrompt />}
       </SafeAreaProvider>
     </QueryClientProvider>
   );

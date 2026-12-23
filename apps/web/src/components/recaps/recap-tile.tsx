@@ -155,6 +155,7 @@ export function RecapTile({
           src={recap.url}
           pinKey={recap.id}
           aspect="square"
+          lazy
           alt={altText(t, eventTitle, recap)}
           onError={onImageError}
         />

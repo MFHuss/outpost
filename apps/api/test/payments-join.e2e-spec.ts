@@ -243,7 +243,7 @@ describe('paid joins and the waitlist (e2e)', () => {
       await h.deliverWebhooks();
     };
 
-    it('she lost the spot before the host cancelled: she is a leaver, the policy stands', async () => {
+    it('she lost the spot before the host cancelled: she is a leaver, the fee stays kept', async () => {
       const { hostP, event, ana, first, actionId } = await rejoinPending('Lost cancel', 'none');
       // Removed from the event (suspended, removed by staff, account deleted) before the cancel.
       const row = await part(event.id, ana.id);
@@ -256,10 +256,10 @@ describe('paid joins and the waitlist (e2e)', () => {
 
       const second = (await part(event.id, ana.id)).payments[1]!;
       expect(second.status).toBe('captured');
-      // The rejoin paid for no spot and comes back; the earlier payment keeps its
-      // settled refund (0 under `none`): no kept fee, no top-up. Net 1650, a leaver's price.
+      // The rejoin paid for no spot and comes back. The cancel gave the earlier
+      // payment the host's price (G001), once, and not the fee. Net 150.
       expect(await refundedOn(second.id)).toBe(1500);
-      expect(await refundedOn(first.id)).toBe(0);
+      expect(await refundedOn(first.id)).toBe(1500);
     });
 
     it('she held the spot at the cancel and deleted her account afterwards: all comes back', async () => {

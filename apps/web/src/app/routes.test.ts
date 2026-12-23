@@ -232,6 +232,7 @@ describe('sign-out', () => {
       ['__Host-op_rt', 0, true],
       ['__Host-op_staff_seen', 0, true],
       ['__Host-op_next', 0, true],
+      ['__Host-op_policy_later', 0, true],
     ]);
   });
 
@@ -610,6 +611,44 @@ describe('calendar download', () => {
     const response = await download('x"; filename="evil.exe');
     expect(response.status).toBe(404);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('assetlinks.json', () => {
+  const KEY = Array.from({ length: 32 }, (_, i) => (i + 160).toString(16)).join(':');
+  afterEach(() => {
+    delete process.env.ANDROID_PACKAGE;
+    delete process.env.ANDROID_CERT_SHA256;
+  });
+
+  async function fetchFile(pkg?: string, keys?: string) {
+    if (pkg) process.env.ANDROID_PACKAGE = pkg;
+    if (keys) process.env.ANDROID_CERT_SHA256 = keys;
+    const { GET } = await import('./.well-known/assetlinks.json/route');
+    return GET();
+  }
+
+  it('is not served until the package and every fingerprint are set and well formed', async () => {
+    expect((await fetchFile()).status).toBe(404);
+    expect((await fetchFile('app.outpost.mobile')).status).toBe(404);
+    expect((await fetchFile('app.outpost.mobile', `${KEY},not-a-key`)).status).toBe(404);
+    expect((await fetchFile('not a package', KEY)).status).toBe(404);
+  });
+
+  it('names the app with both signing keys', async () => {
+    const response = await fetchFile('app.outpost.mobile', `${KEY}, ${KEY.toUpperCase()}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(await response.json()).toEqual([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'app.outpost.mobile',
+          sha256_cert_fingerprints: [KEY.toUpperCase(), KEY.toUpperCase()],
+        },
+      },
+    ]);
   });
 });
 

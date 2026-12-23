@@ -644,14 +644,15 @@ describe('venue booking requests (e2e)', () => {
     for (const d of dates) tokens.push(await asked(host, d.id, v.contact));
     for (const token of tokens) await link('answer', { token, answer: 'yes' }).expect(200);
     await relay();
-    // The first date starts in about 20 minutes, its booking agreed for that time.
+    // The first date starts in about 20 minutes, its booking agreed for that time. From
+    // 23:40 to 23:50 both times move to before midnight, so they stay on one local day.
     const tz = dates[0]!.timezone;
     let soon = new Date(Math.floor((Date.now() + 20 * 60_000) / 60_000) * 60_000);
     let back = 10;
     const w = wallTimeIn(soon, tz);
     if (w.hour * 60 + w.minute < back) {
-      soon = new Date(soon.getTime() + 10 * 60_000);
-      back = 20;
+      soon = new Date(soon.getTime() - 10 * 60_000);
+      back = 5;
     }
     const length = dates[0]!.endsAt.getTime() - dates[0]!.startsAt.getTime();
     const times = { startsAt: soon, endsAt: new Date(soon.getTime() + length) };
@@ -752,6 +753,8 @@ describe('venue booking requests (e2e)', () => {
     const v = await place();
     const suspended = await h.person('Priya');
     const e1 = await freeEvent(suspended, v.venueId);
+    const cohost = await h.person('Lena');
+    await h.prisma.eventCohost.create({ data: { eventId: e1.id, userId: cohost.id } });
     await asked(suspended, e1.id, v.contact, { note: 'Back room please.' });
     await api()
       .post(`/v1/admin/users/${suspended.id}/suspend`)
@@ -764,6 +767,13 @@ describe('venue booking requests (e2e)', () => {
       eventTitle: '',
       hostNote: null,
     });
+    // The co-host sees that it ended, not that staff suspended the host (F012).
+    const manage = await api().get(`/v1/events/${e1.id}/manage`).set(cohost.auth).expect(200);
+    expect(manage.body.venueBooking.latest).toMatchObject({
+      status: 'cancelled',
+      endedReason: null,
+    });
+    expect(JSON.stringify(manage.body)).not.toContain('suspended');
     await relay();
 
     const leaver = await h.person('Raj');

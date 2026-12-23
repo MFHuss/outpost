@@ -5,6 +5,7 @@ import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { t, type MessageKey } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { LegalLinks } from '@/components/legal-links';
+import { PolicyRecord } from '@/components/policy-record';
 import { Screen } from '@/components/screen';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
@@ -206,6 +207,7 @@ export default function Settings() {
       <View style={styles.card}>
         <Text variant="heading">{t('legal.label')}</Text>
         <LegalLinks />
+        <PolicyRecord />
       </View>
     </Screen>
   );

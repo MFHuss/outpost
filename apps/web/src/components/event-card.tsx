@@ -82,7 +82,7 @@ export function EventCard({
 
   return (
     <article
-      className={`relative flex w-full flex-col gap-4 rounded-hand bg-surface p-4 shadow-card has-[a:focus-visible]:outline-3 has-[a:focus-visible]:outline-info ${
+      className={`relative flex w-full min-w-0 flex-col gap-4 rounded-hand bg-surface p-4 shadow-card has-[a:focus-visible]:outline-3 has-[a:focus-visible]:outline-info ${
         pinned
           ? `${pin.tilt} transition-transform duration-200 ease-out motion-safe:hover:rotate-0`
           : ''
@@ -93,6 +93,8 @@ export function EventCard({
         // A polaroid: the photo sits inside the paper margin.
         // eslint-disable-next-line @next/next/no-img-element -- our CDN, already resized
         <img
+          loading="lazy"
+          decoding="async"
           src={coverUrl}
           alt=""
           className="aspect-[16/9] w-full rounded-sm bg-surface-muted object-cover"
@@ -114,7 +116,7 @@ export function EventCard({
               {badge.label}
             </span>
           )}
-          <h3 className="text-lg leading-snug font-semibold text-text">
+          <h3 className="text-lg leading-snug font-semibold wrap-anywhere text-text">
             {href ? (
               // The link covers the card, so the whole card is one tap target.
               <Link

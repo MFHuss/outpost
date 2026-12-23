@@ -666,13 +666,14 @@ describe('Events core (e2e)', () => {
       return `${String(w.hour).padStart(2, '0')}:${String(w.minute).padStart(2, '0')}`;
     };
     // The first date starts in about 20 minutes; the new time is 10 minutes from
-    // now, on the same local day (so never across midnight).
+    // now, on the same local day. From 23:40 to 23:50 that would cross midnight, so
+    // both move to before it: a start in about 10 minutes and a new time in 5.
     let soon = new Date(Math.floor((Date.now() + 20 * 60_000) / 60_000) * 60_000);
     let back = 10;
     const [hh, mm] = local(soon).split(':').map(Number) as [number, number];
     if (hh * 60 + mm < back) {
-      soon = new Date(soon.getTime() + 10 * 60_000);
-      back = 20;
+      soon = new Date(soon.getTime() - 10 * 60_000);
+      back = 5;
     }
     await prisma.event.update({
       where: { id: dates[0]!.id },
@@ -785,6 +786,58 @@ describe('Events core (e2e)', () => {
     expect((await card()).map((p) => p.displayName)).toEqual(['Rae']);
     await prisma.user.update({ where: { id: rae.id }, data: { status: 'suspended' } });
     expect(await card()).toEqual([]);
+  });
+
+  it('stops showing a suspended friend on Home and on community pages (B086, B117)', async () => {
+    const owner = await person('Owner');
+    const maya = await person('Maya');
+    const rae = await person('Rae');
+    await befriend(maya, rae);
+    const c = await community(owner.auth, `Inglewood board games ${randomUUID().slice(0, 6)}`);
+    await prisma.community.update({
+      where: { id: c.id },
+      data: { memberListVisibility: 'public' },
+    });
+    await prisma.communityMember.create({
+      data: { communityId: c.id, userId: rae.id, role: 'host' },
+    });
+    await prisma.profile.update({
+      where: { userId: rae.id },
+      data: { openToPlansText: 'Free Saturday', openToPlansUntil: new Date(Date.now() + DAY) },
+    });
+    // On Maya's Home only because Rae is going.
+    const e = await published((await person('Host')).auth);
+    await request(server())
+      .post(`/v1/events/${e.id}/participation`)
+      .set(rae.auth)
+      .send({})
+      .expect(200);
+
+    type Named = { displayName: string }[];
+    const names = (people: Named) => people.map((p) => p.displayName);
+    const seen = async () => {
+      const home = (await request(server()).get('/v1/home').set(maya.auth).expect(200)).body;
+      const page = (
+        await request(server()).get(`/v1/communities/${c.slug}`).set(maya.auth).expect(200)
+      ).body;
+      return {
+        open: names(home.openToPlans.map((o: { person: Named[number] }) => o.person)),
+        feed: home.events.some((s: { id: string }) => s.id === e.id),
+        hosts: names(page.hosts).sort(),
+        friendsInIt: names(page.friendsInIt),
+      };
+    };
+    expect(await seen()).toEqual({
+      open: ['Rae'],
+      feed: true,
+      hosts: ['Owner', 'Rae'],
+      friendsInIt: ['Rae'],
+    });
+    await prisma.user.update({ where: { id: rae.id }, data: { status: 'suspended' } });
+    expect(await seen()).toEqual({ open: [], feed: false, hosts: ['Owner'], friendsInIt: [] });
+    // Nothing was deleted: it all comes back with the account.
+    await prisma.user.update({ where: { id: rae.id }, data: { status: 'active' } });
+    expect((await seen()).open).toEqual(['Rae']);
   });
 
   it('lists waitlisted plans under Going and past-dated drafts under Hosting', async () => {

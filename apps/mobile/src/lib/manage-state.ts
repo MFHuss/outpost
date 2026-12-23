@@ -106,7 +106,12 @@ export function impactLine(impact: Impact, status: string, currency = 'CAD'): Li
   if (impact.refunded > 0) {
     return {
       key: 'pay.cancelImpact',
-      values: { refunded: impact.refunded, amount: money(impact.refundCents, currency) },
+      // `count` picks "1 person"; the sentence itself uses `refunded`.
+      values: {
+        count: impact.refunded,
+        refunded: impact.refunded,
+        amount: money(impact.refundCents, currency),
+      },
     };
   }
   return { key: status === 'open' ? 'pay.cancelImpactNone' : 'pay.cancelImpactNoneConfirmed' };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
+import { t } from '@outpost/i18n';
 import {
   cancelView,
   eventGone,
@@ -52,8 +53,12 @@ describe('cancel view', () => {
     if (v.kind === 'paid') {
       expect(v.impact.key).toBe('pay.cancelImpact');
       // No count of holds: it is not checked when the cancel goes through, so it can be old.
-      expect(v.impact.values).toEqual({ refunded: 2, amount: '$31.50' });
+      expect(v.impact.values).toEqual({ count: 2, refunded: 2, amount: '$31.50' });
     }
+  });
+  it('says "1 person" when one person is refunded', () => {
+    const line = impactLine({ refunded: 1, refundCents: 1575, released: 0 }, 'confirmed');
+    expect(t(line.key, line.values)).toContain('1 person, $15.75');
   });
   it('does not trust an impact fetched before this open, or while it refetches', () => {
     const q = {
