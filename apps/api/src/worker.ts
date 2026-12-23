@@ -7,6 +7,7 @@ import { SQSClient } from '@aws-sdk/client-sqs';
 import { NestFactory } from '@nestjs/core';
 import { Logger, PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from './config/env.js';
+import { AuditShipper } from './worker/audit-shipper.js';
 import { Dispatcher } from './worker/dispatcher.js';
 import { Housekeeping } from './worker/housekeeping.js';
 import { JobPoller } from './worker/jobs-runtime.js';
@@ -33,6 +34,9 @@ if (usesSqs(env)) {
 }
 
 relay.start();
+// Copies audit rows to the log stream (ADR 0057). Safe to run on every worker task.
+const auditShipper = app.get(AuditShipper);
+auditShipper.start();
 // With EventBridge the poller only catches jobs more than 5 minutes overdue.
 poller.start(usesEventBridge(env) ? 5 * 60_000 : 0);
 
@@ -48,7 +52,12 @@ logger.log(`Worker started: outbox relay and ${consumers.length} queue consumer(
 const shutdown = async () => {
   logger.log('Worker stopping');
   clearInterval(sweep);
-  await Promise.all([relay.stop(), poller.stop(), ...consumers.map((c) => c.stop())]);
+  await Promise.all([
+    relay.stop(),
+    auditShipper.stop(),
+    poller.stop(),
+    ...consumers.map((c) => c.stop()),
+  ]);
   await app.close();
   process.exit(0);
 };

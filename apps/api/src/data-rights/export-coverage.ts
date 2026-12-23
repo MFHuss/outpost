@@ -130,6 +130,16 @@ export const EXPORT_COVERAGE: {
         ...into('consents', ['purpose', 'policy_version', 'granted_at', 'withdrawn_at']),
       },
     },
+    // Listed with the consents; empty until a policy is published (ADR 0052).
+    policy_acceptances: {
+      owner: 'user_id = $1',
+      columns: {
+        id: internal,
+        user_id: internal,
+        content_sha256: { withheld: 'a checksum of our published text; the version names it' },
+        ...into('consents', ['document', 'version', 'accepted_at']),
+      },
+    },
     media: {
       owner: 'owner_id = $1',
       columns: {
@@ -720,6 +730,10 @@ export const EXPORT_COVERAGE: {
       'email_hash created_at',
     ),
     processed_messages: whole('message ids', 'id type processed_at done'),
+    audit_log_unshipped: whole(
+      'audit row ids waiting to be copied to the logs, normally for seconds',
+      'audit_id queued_at',
+    ),
     reconciliation_runs: whole(
       'payment company totals',
       'id window_start window_end status summary created_at',

@@ -4,6 +4,7 @@ export * from './chat-links.js';
 export * from './share.js';
 export * from './events.js';
 export * from './onboarding.js';
+export * from './policies.js';
 export * from './profile.js';
 export * from './time.js';
 export * from './communities.js';
