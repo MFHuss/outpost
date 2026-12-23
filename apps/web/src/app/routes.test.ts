@@ -232,6 +232,7 @@ describe('sign-out', () => {
       ['__Host-op_rt', 0, true],
       ['__Host-op_staff_seen', 0, true],
       ['__Host-op_next', 0, true],
+      ['__Host-op_policy_later', 0, true],
     ]);
   });
 

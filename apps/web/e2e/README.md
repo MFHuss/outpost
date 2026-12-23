@@ -35,6 +35,9 @@ Override the ports with `E2E_API_PORT` and `E2E_WEB_PORT`.
   open sheet or an error is checked as it is; the dark run's label ends in `-dark`),
   `eventually` (reload until an assertion holds).
 - `support/pages.ts`: form helpers (`fillDate`, `pickPlace`) and `tRe` (a locale message as a pattern).
+- `support/policies.ts`: made-up policy texts and `publish`, for `policies.spec.ts` only. A published
+  policy asks everyone, so that spec is a project of its own (`policies`) that runs after the others. To
+  run it alone: `pnpm --filter @outpost/web e2e --project=policies --no-deps`.
 - `support/axe-allowlist.ts`: known accessibility violations, each with a reason.
 
 ## Rules for new specs
