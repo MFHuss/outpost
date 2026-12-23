@@ -22,7 +22,7 @@ const labelClass = 'text-sm font-semibold text-text';
 const helpClass = 'text-sm text-text-muted';
 const errorClass = 'text-sm font-medium text-danger';
 const boxClass = [
-  'min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text',
+  'min-h-12 w-full rounded-md border-[1.5px] border-border-strong bg-surface-raised px-4 text-base text-text',
   'outline-none transition-colors',
   'data-[focused]:border-info data-[focus-within]:border-info',
   'data-[invalid]:border-danger',
@@ -105,7 +105,7 @@ export function Checkbox({ children, ...props }: CheckboxProps & { children: Rea
       <span
         aria-hidden
         className={[
-          'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm border-2 border-border-strong bg-surface',
+          'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm border-[1.5px] border-border-strong bg-surface-raised',
           'group-data-[selected]:border-accent group-data-[selected]:bg-accent',
           'group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info',
         ].join(' ')}

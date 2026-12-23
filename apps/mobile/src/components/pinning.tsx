@@ -12,7 +12,8 @@ export function usePinning(key: string) {
   const pin = pinning(key);
   return {
     tape: pin.tape,
-    transform: reduced ? undefined : [{ rotate: pin.tilt }],
+    // Never undefined: React Native's development check crashes when a transform goes away.
+    transform: reduced ? [] : [{ rotate: pin.tilt }],
   };
 }
 

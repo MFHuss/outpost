@@ -4,6 +4,8 @@ import { TagRequestForm } from '@/components/tag-request-form';
 import { LinkButton } from '@/components/link-button';
 import { hasSession } from '@/lib/api';
 import { PageTitle, SectionHeading } from '@/components/board';
+import { SupportContact } from '@/components/support-contact';
+import { env } from '@/lib/env';
 
 export const metadata = { title: t('help.title') };
 
@@ -18,6 +20,7 @@ const REPORTING = ['how', 'private', 'block', 'outcome'] as const;
  */
 export default async function HelpPage() {
   const signedIn = await hasSession();
+  const supportEmail = env().SUPPORT_EMAIL;
 
   return (
     <div className="flex flex-col gap-8">
@@ -66,8 +69,26 @@ export default async function HelpPage() {
         )}
       </Section>
 
+      <Section id="delete-account" title={t('account.deleteTitle')}>
+        <p className="text-text">{t('account.deleteHelp')}</p>
+        <Link
+          href="/help/delete-account"
+          className="tap-link self-start font-semibold text-accent-pressed underline underline-offset-4"
+        >
+          {t('help.deleteLink')}
+        </Link>
+      </Section>
+
       <Section id="contact" title={t('help.contactTitle')}>
         <p className="text-text">{t('help.contact')}</p>
+        {supportEmail ? (
+          <>
+            <SupportContact email={supportEmail} />
+            <p className="text-text">{t('help.contactPhoto')}</p>
+          </>
+        ) : (
+          <p className="text-text">{t('help.contactNone')}</p>
+        )}
       </Section>
     </div>
   );
@@ -86,7 +107,7 @@ function Section({
     <section
       id={id}
       aria-labelledby={`${id}-title`}
-      className="flex scroll-mt-20 flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
+      className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
     >
       <SectionHeading id={`${id}-title`}>{title}</SectionHeading>
       {children}

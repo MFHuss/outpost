@@ -11,7 +11,7 @@ import { OnboardingShell } from '@/components/onboarding-shell';
 import { PolicyLinks } from '@/components/policy-links';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
-import { api, errorCode, unwrap } from '@/lib/api';
+import { api, errorCode, errorKey, unwrap } from '@/lib/api';
 import { revokeRefreshToken, sessionRevocation } from '@/lib/auth';
 import { parseDob } from '@/lib/date-of-birth';
 import { acceptBody, policiesKey, statementKey, waitingPolicies } from '@/lib/policies';
@@ -84,7 +84,7 @@ export default function AgeStep() {
         setError(t('errors.api.policy_changed'));
         return;
       }
-      setError(t('errors.generic'));
+      setError(tDynamic(errorKey(e)));
     } finally {
       setPending(false);
     }

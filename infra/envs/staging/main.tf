@@ -42,6 +42,9 @@ module "outpost" {
   enable_map_tiles       = var.enable_map_tiles
   map_tiles_cors_origins = var.map_tiles_cors_origins
 
+  # Photos leave Canada for this check; agreed by the owner on 2026-12-22 (ADR 0063).
+  media_moderation_region = "us-west-2"
+
   data_export_retention_hours = var.data_export_retention_hours
   data_export_paused          = var.data_export_paused
 
@@ -72,20 +75,22 @@ module "outpost" {
   # The API and the worker refuse to start in staging without a push token
   # (mobile review MOB-9). Terraform creates the secret empty: put the value
   # in Secrets Manager by hand before the first task starts (README step 7).
-  app_secrets = merge(
-    {
-      EXPO_ACCESS_TOKEN = {
-        description = "Expo push access token (api sends, worker sends)"
-        consumers   = ["api", "worker"]
-      }
-    },
-    # Optional (ADR 0058). Created without consumers first, so an empty secret
-    # never blocks a task; handed to the API only once its value is set.
-    var.visitor_address_secret == "off" ? {} : {
-      VISITOR_ADDRESS_SECRET = {
-        description = "Signs visitor addresses from the web server to the API (same value in Vercel)"
-        consumers   = var.visitor_address_secret == "on" ? ["api"] : []
-      }
-    },
-  )
+  app_secrets = {
+    EXPO_ACCESS_TOKEN = {
+      description = "Expo push access token (api sends, worker sends)"
+      consumers   = ["api", "worker"]
+    }
+  }
+
+  # Secrets a person fills in by hand, each turned on in three applies. The
+  # rule (off, created, then on) lives in modules/environment and is tested
+  # there.
+  feature_secrets = {
+    visitor_address        = var.visitor_address_secret
+    payments               = var.payments
+    stripe_connect_webhook = var.stripe_connect_webhook
+    places                 = var.places
+  }
+
+  payment_settings = var.payment_settings
 }

@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { SealCheck } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
-import { EventSummaryCard } from '@/components/event-summary-card';
+import { EventList } from '@/components/event-summary-card';
 import { LinkButton } from '@/components/link-button';
 import { ReportButton } from '@/components/report-button';
 import { currentMe, errorCode, serverApi } from '@/lib/api';
@@ -174,13 +174,7 @@ export default async function PersonPage({ params }: { params: Promise<{ usernam
         {plans.length === 0 ? (
           <p className="text-text-muted">{t('people.noPlans')}</p>
         ) : (
-          <ul className="flex flex-col gap-3">
-            {plans.map((e) => (
-              <li key={e.id}>
-                <EventSummaryCard event={e} />
-              </li>
-            ))}
-          </ul>
+          <EventList events={plans} />
         )}
       </section>
 

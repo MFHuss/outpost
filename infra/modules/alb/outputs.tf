@@ -24,8 +24,16 @@ output "security_group_id" {
 }
 
 output "target_group_arn" {
-  description = "API target group ARN."
+  description = "API target group ARN. Known to callers only once a listener forwards to the group."
   value       = aws_lb_target_group.api.arn
+
+  # ECS refuses to create a service on a target group that no load balancer
+  # uses yet ("The target group ... does not have an associated load
+  # balancer"). The group is attached by its listener, and the load balancer
+  # takes minutes to create, so without this the API service is created first
+  # and the first apply of an environment fails. Whichever listener exists
+  # (count picks one) must come first.
+  depends_on = [aws_lb_listener.http_forward, aws_lb_listener.https]
 }
 
 output "https_enabled" {

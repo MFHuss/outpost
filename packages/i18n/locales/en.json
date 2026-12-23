@@ -131,6 +131,33 @@
     "nothingFromPeople": "Nothing from your friends or communities coming up yet.",
     "seeYourPlans": "All your plans"
   },
+  "week": {
+    "title": "Your week",
+    "nothingOn": "Nothing on.",
+    "open": "Open.",
+    "nothingFromPeople": "Nothing yet from your people.",
+    "onNow": "On now, until {{time}}",
+    "decision": "{{time}}. Go or no-go for {{title}}.",
+    "decisionNeeds_one": "Needs {{count}} more by then.",
+    "decisionNeeds_other": "Needs {{count}} more by then.",
+    "decisionEnough": "Enough people are in so far.",
+    "showMore_one": "Show {{count}} more",
+    "showMore_other": "Show {{count}} more",
+    "showLess": "Show less",
+    "later": "Later",
+    "end": "That's your week.",
+    "endCount_one": "That's your week. {{count}} plan from your people.",
+    "endCount_other": "That's your week. {{count}} plans from your people.",
+    "dayOne": "Nothing in it yet, which is normal on day one. Plans from friends and from communities you follow land on their day here.",
+    "picksTitle": "A few plans to start with",
+    "picksBody": "From Explore. All of them are on this week.",
+    "communitiesTitle": "Or start with a regular thing",
+    "communitiesOnly": "Start with a regular thing",
+    "communitiesBody": "Follow a community and its plans show up in your week.",
+    "followName": "Follow {{name}}",
+    "nowFollowing": "You're following {{name}}. Its plans show up in your week.",
+    "seeExplore": "See everything in Explore"
+  },
   "event": {
     "spots": "{{count}} of {{max}} in",
     "needed_one": "It happens if {{count}} more joins",
@@ -219,11 +246,43 @@
     "cover": "Cover photo (optional)",
     "shareTelegram": "Send on Telegram"
   },
+  "planCard": {
+    "isHosting": "{{name}} is hosting",
+    "timeAt": "{{time}} at {{place}}",
+    "timeNear": "{{time}}. {{place}}",
+    "timePlaceHidden": "{{time}}. The place is shared once you're in.",
+    "dateTime": "{{date}}, {{time}}",
+    "dayAt": "{{day}} at {{place}}",
+    "dayNear": "{{day}}. {{place}}",
+    "metaFree": "Free. {{count}} of {{max}} in.",
+    "metaPaid": "{{price}} all in. {{count}} of {{max}} in.",
+    "hopingFor": "{{name}} is hoping for {{min}}.",
+    "happensIf_one": "Happens if {{count}} more is in by {{when}}.",
+    "happensIf_other": "Happens if {{count}} more are in by {{when}}.",
+    "enoughIn": "Enough people are in. It's decided {{when}}.",
+    "seePlan": "See the plan",
+    "inToo": "I'm in too"
+  },
+  "weekStrip": {
+    "label": "The next seven days",
+    "today": "Today",
+    "selected": "Chosen day",
+    "in_one": "You're in for {{count}} plan",
+    "in_other": "You're in for {{count}} plans",
+    "people_one": "{{count}} plan from your people",
+    "people_other": "{{count}} plans from your people",
+    "decision_one": "{{count}} go or no-go",
+    "decision_other": "{{count}} go or no-go decisions",
+    "keyIn": "You're in",
+    "keyPeople": "From your people",
+    "keyDecision": "Go or no-go"
+  },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
     "pageFailedTitle": "This page didn't load",
     "pageFailed": "We couldn't load this page. That's a problem on our side, not with the link.",
     "tryAgain": "Try again",
+    "unreachable": "We couldn't reach Outpost. Check your connection, then try again.",
     "timeout": "Outpost didn't answer in time. If you were saving something, it may have gone through, so check before you try again.",
     "form": {
       "checkFields": "Some details need a fix before this can be saved. Each one says what to change."
@@ -263,6 +322,10 @@
       "titleShort": "Give it a title of at least 3 characters.",
       "titleLong": "Keep the title to 80 characters.",
       "descriptionLong": "Keep the description to 2,000 characters.",
+      "hostNoteLong": "Keep your note to 80 characters.",
+      "arrivalNoteLong": "Keep the arrival note to 280 characters.",
+      "dayPlanLong": "Keep it to 6 lines of up to 60 characters each.",
+      "noLinks": "Leave links out of this one.",
       "venueRequired": "Pick a place.",
       "privateAddress": "Enter the street address.",
       "privateArea": "Pick the neighbourhood or a nearby landmark.",
@@ -866,6 +929,12 @@
     "signIn": "Sign in",
     "skipToContent": "Skip to content"
   },
+  "shell": {
+    "makePlan": "Make a plan",
+    "yourProfile": "Your profile",
+    "people": "People",
+    "searchPlaceholder": "Search plans in Calgary"
+  },
   "explore": {
     "title": "Find something to do",
     "searchLabel": "Search events",
@@ -879,6 +948,7 @@
     "nearMe": "Near me",
     "nearMeOn": "Within {{km}} km of you",
     "locationDenied": "Location is off, so we can't sort by distance. You can still browse everything.",
+    "locationNotFound": "We couldn't find where you are, so we can't sort by distance. You can still browse everything.",
     "clusters": "Browse by interest",
     "all": "Everything",
     "results_one": "{{count}} event",
@@ -992,6 +1062,16 @@
     "noOneYet": "Nobody's joined yet. Share the link to get it going.",
     "approve": "Approve",
     "decline": "Decline",
+    "approveNamed": "Approve {{name}}",
+    "declineNamed": "Decline {{name}}",
+    "declineConfirm": "Decline {{name}}? They can't ask to join this event again.",
+    "approvedOne": "{{name}} is in.",
+    "declinedOne": "You declined {{name}}'s request.",
+    "askedAt": "Asked {{when}}",
+    "requestGone": "{{name}}'s request isn't waiting any more. They withdrew it, or it was already answered.",
+    "requestsFull": "It's full. To approve someone, add spots by editing the event on the website, or wait for someone to drop out.",
+    "requestsClosed": "This event isn't taking new people any more, so you can only decline.",
+    "publishHelp": "Only the hosts can see this draft.",
     "joined": "Joined {{when}}",
     "paidGroup": "Paid",
     "nobodyPaid": "Nobody was charged for this one.",
@@ -1119,8 +1199,8 @@
     },
     "companies": {
       "none": "This is a test system. No outside company has your data.",
-      "aws": "Runs our servers, database, file storage and sign-in, so it holds everything in this file.",
-      "awsEmail": "Runs our servers, database, file storage and sign-in, and sends our emails, so it holds everything in this file.",
+      "aws": "Runs our servers, database, file storage and sign-in, so it holds everything in this file. Photos you upload are sent to its service in the United States to be checked before anyone sees them.",
+      "awsEmail": "Runs our servers, database, file storage and sign-in, and sends our emails, so it holds everything in this file. Photos you upload are sent to its service in the United States to be checked before anyone sees them.",
       "vercel": "Hosts our website, so it sees the pages you open and your address on the internet.",
       "stripe": "Handles card payments and payouts: your cards, payments, refunds and payout account.",
       "phone": "If you turned on phone notifications or used them to sign in, these companies deliver them: your device and the notices we send."
@@ -1241,6 +1321,32 @@
     "title": "This copy of Outpost can't start",
     "body": "It was built without the settings it needs to sign you in safely. Install Outpost again from the App Store or Google Play.",
     "code": "Code: {{code}}"
+  },
+  "deletePage": {
+    "title": "Delete your Outpost account",
+    "intro": "You can delete your account and its data yourself, on this website or in the app. It happens straight away and can't be undone.",
+    "howTitle": "How to delete it",
+    "web1": "Sign in on this website. You don't need the app.",
+    "web2": "Open You, then Settings, and choose Delete account.",
+    "web3": "Type your username to confirm.",
+    "open": "Go to Delete account",
+    "signIn": "Sign in to delete it",
+    "app": "In the app: open You, then Settings, and choose Delete account.",
+    "unfinished": "If you stopped partway through signing up, finish that first. Delete account is in Settings after that.",
+    "suspended": "A suspended account can't be deleted from Settings.",
+    "byEmail": "If you can't sign in, or your account is suspended, write to us from the email address you signed up with and ask us to delete it.",
+    "staysLog": "An account number with no name, email or birthday, and a security log that uses it. If staff looked your account up, the log has the username they typed or a scrambled copy of your email address.",
+    "howLongTitle": "How long we keep what stays",
+    "howLong": {
+      "signIn": "A scrambled copy of your sign-in ID: 15 days, so an old session can't bring the account back.",
+      "photos": "Deleted photo files: up to 30 days in storage that only we can reach.",
+      "logs": "Server logs, which can include your address on the internet: 90 days.",
+      "backups": "Daily database backups: 35 days. A backup taken before an update is kept until we delete it.",
+      "rest": "We haven't set an end date yet for anything else under What stays."
+    }
+  },
+  "support": {
+    "questions": "Questions? Write to us:"
   },
   "suspended": {
     "title": "Your account is suspended",
@@ -1569,11 +1675,11 @@
     "privateFollowsHelp": "A private follow never shows on your profile or in member lists.",
     "noCommunities": "You don't follow any communities yet.",
     "privateInterestsLink": "Private interests",
-    "privateInterestsHelp": "Cultures, faiths, languages or identities you chose privately to shape Explore. Only you see them."
+    "privateInterestsHelp": "Cultures, faiths, languages or identities you chose privately to shape Explore, and the few plans Home suggests while you're new. Only you see them."
   },
   "privateInterests": {
     "title": "Find your people (optional)",
-    "body": "Pick cultures, faiths, languages or identities you'd like to see more of. This stays private: it only shapes what Explore shows you, it's never on your profile, and you can delete it any time.",
+    "body": "Pick cultures, faiths, languages or identities you'd like to see more of. This stays private: it only shapes what Explore shows you and the few plans Home suggests while you're new, it's never on your profile, and you can delete it any time.",
     "consent": "I agree that Outpost stores these choices, encrypted, only to show me communities and events. I can delete them any time.",
     "save": "Save privately",
     "skip": "Skip",
@@ -1583,7 +1689,7 @@
     "saved": "Saved privately.",
     "none": "You haven't picked any.",
     "consentedOn": "You agreed on {{date}}.",
-    "deleteHelp": "This deletes them for good and withdraws your consent. Explore goes back to using only your public interests.",
+    "deleteHelp": "This deletes them for good and withdraws your consent. Explore and Home go back to using only your public interests.",
     "consentNeeded": "Tick the box to save these privately.",
     "continue": "Continue",
     "unavailableBody": "Private interests aren't switched on yet, so nothing can be saved here for now. You can carry on without them."
@@ -1596,7 +1702,27 @@
     "formerMember": "Former member",
     "typeToConfirm": "To confirm, type your username: {{username}}",
     "keep": "Keep my account",
-    "deletePhotos": "Photos you added are deleted. Photos other people added stay up, so take down any you're in before you go."
+    "deletePhotos": "Photos you added are deleted. Photos other people added stay up, so take down any you're in before you go.",
+    "deleteHelp": "See what is deleted and what stays before you decide.",
+    "goesTitle": "What is deleted",
+    "goes": "Your profile, photos, interests (private ones too), friends, saved people, crews, settings and saved cards. Announcements you wrote in communities go too.",
+    "eventsTitle": "Your events and communities",
+    "hosting": "Events you're hosting that haven't ended are cancelled, and repeating ones stop. People going are told, and get a full refund if they were charged. Anyone who paid and then left gets back the rest of your price, but not the Outpost fee.",
+    "going": "You give up your spot at events that haven't started. If you were already charged for one, you get back what you would for leaving it now.",
+    "communities": "A community you run alone is closed. One with other hosts carries on without you.",
+    "staysTitle": "What stays",
+    "staysHistory": "Past events you hosted or went to stay for the other people there, with \"Former member\" instead of your name.",
+    "staysAdded": "Places you added and tags you suggested, without your name.",
+    "staysPayments": "Records of payments, refunds and payouts.",
+    "staysSafety": "Reports and moderation records. If someone blocked you, we also keep a scrambled copy of your email address, so the block still works if you sign up with it again.",
+    "confirmTitle": "Confirm",
+    "cannotUndo": "This can't be undone.",
+    "copyFirst": "Want a copy of your data? Save it before you delete your account. Copies are deleted with it.",
+    "deleteUnknown": "We couldn't confirm that your account was deleted. Check your connection and try again. It's safe to try more than once.",
+    "deletedTitle": "Your account is deleted",
+    "deletedBody": "You're signed out, and this phone won't get your notifications any more.",
+    "signedOutTitle": "You were signed out",
+    "signedOutBody": "We couldn't confirm that your account was deleted. Sign in to check, and delete it from Settings if it's still there."
   },
   "report": {
     "title": "Report",
@@ -1768,8 +1894,11 @@
       "outcome": "If something breaks the community guidelines, we may warn the person, remove the content or suspend the account."
     },
     "guidelinesLink": "Read the community guidelines",
+    "deleteLink": "How to delete your account",
     "contactTitle": "Contact",
-    "contact": "For a problem with an event, a community or a person, use the Report link on it. That sends it to our moderators with the details they need. A support email address is not set up yet.",
+    "contact": "For a problem with an event, a community or a person, use the Report link on it. That sends it to our moderators with the details they need.",
+    "contactNone": "A support email address is not set up yet.",
+    "contactPhoto": "If you're in a photo on Outpost and don't have an account, write to the same address to ask us to take it down. Tell us which event it was and which photo you're in.",
     "backToHelp": "Help and safety",
     "guidelines": {
       "intro": "Outpost is for meeting people in person in Calgary. These rules apply to profiles, events, communities, announcements and photos, and to how you treat people at events.",

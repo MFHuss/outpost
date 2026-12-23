@@ -21,7 +21,7 @@ variable "user_pool_tier" {
 }
 
 variable "domain_prefix" {
-  description = "Prefix for the Cognito hosted domain (<prefix>.auth.<region>.amazoncognito.com). Must be unique in the region. null skips the domain (federated sign-in then cannot work)."
+  description = "Prefix for the Cognito hosted domain (<prefix>.auth.<region>.amazoncognito.com). Must be unique in the region. null skips the domain, and then nobody can sign in: web and mobile both use its sign-in pages."
   type        = string
   default     = null
 }
@@ -49,7 +49,8 @@ variable "ses_email" {
     from_address     = string
     reply_to_address = optional(string)
   })
-  default = null
+  default   = null
+  sensitive = true # holds email addresses; a plan or an error must not print them into a public log
 }
 
 variable "google" {

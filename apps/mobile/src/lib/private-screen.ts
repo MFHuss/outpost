@@ -3,9 +3,9 @@
 // card and on recap photos (the gallery, Your photos and the viewer); event pages stay
 // capturable on purpose.
 //
-// UNVERIFIED on a device: expo-screen-capture sets FLAG_SECURE on Android (which also
-// blanks the recent-apps thumbnail) and blurs the app on iOS while it is in the
-// switcher. Checked against the package's types, not against Apple or Google docs.
+// expo-screen-capture sets FLAG_SECURE on Android: screenshots come out black (seen on an
+// Android 16 emulator, 2026-12-23). UNVERIFIED on a device: that it blanks the recent-apps
+// thumbnail too, and that iOS blurs the app while it is in the switcher.
 import * as ScreenCapture from 'expo-screen-capture';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useId, useState } from 'react';

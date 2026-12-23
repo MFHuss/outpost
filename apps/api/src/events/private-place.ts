@@ -18,6 +18,29 @@ export interface PrivatePlaceInput {
 type Db = Pick<PrismaService, 'eventPrivatePlace'>;
 
 /**
+ * Deletes the private place of one event, or of every event someone hosts. The one
+ * way to do it (ADR 0023), because the arrival note can say as much as the address
+ * (ADR 0062): each caller has to say what happens to it. `clear` it when the event
+ * is off or the host is gone, venue or home alike. `keep` it only when something
+ * else decides: an edit (arrivalNoteAfterEdit), or a removal, where an event's text
+ * stays as evidence for staff (ADR 0056). Safe to call when there is no place.
+ */
+export async function purgePrivatePlaces(
+  db: Db & Pick<PrismaService, 'event'>,
+  where: { eventId: string } | { hostUserId: string },
+  arrivalNote: 'clear' | 'keep',
+): Promise<void> {
+  const event = 'eventId' in where ? { id: where.eventId } : { hostUserId: where.hostUserId };
+  await db.eventPrivatePlace.deleteMany({ where: { event } });
+  if (arrivalNote === 'clear') {
+    await db.event.updateMany({
+      where: { ...event, arrivalNote: { not: null } },
+      data: { arrivalNote: null },
+    });
+  }
+}
+
+/**
  * Private places (ADR 0019). The street address only ever leaves this class
  * decrypted through `address()`, and callers must have checked the viewer first
  * (`canSeeLocation`). Nothing here logs the address.
@@ -49,18 +72,8 @@ export class PrivatePlaces {
     });
   }
 
-  /** Cancellation and account deletion. Safe to call when there is none. */
-  async purge(db: Db, where: { eventId?: string; hostUserId?: string }): Promise<void> {
-    await db.eventPrivatePlace.deleteMany({
-      where: {
-        ...(where.eventId && { eventId: where.eventId }),
-        ...(where.hostUserId && { event: { hostUserId: where.hostUserId } }),
-      },
-    });
-  }
-
-  async address(eventId: string): Promise<string | null> {
-    const row = await this.prisma.eventPrivatePlace.findUnique({ where: { eventId } });
+  async address(eventId: string, db: Db = this.prisma): Promise<string | null> {
+    const row = await db.eventPrivatePlace.findUnique({ where: { eventId } });
     if (!row) return null;
     return this.cipher.decrypt(row.addressEnc, this.context(eventId));
   }

@@ -1,4 +1,12 @@
-import type { ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -10,6 +18,21 @@ import {
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { colors, space } from '@/lib/theme';
 
+const RevealContext = createContext<(view: View) => void>(() => {});
+
+/**
+ * Put the returned ref on a field whose suggestions open below it. When `showing` turns true the
+ * page scrolls the field to the top, so the suggestions aren't behind the keyboard or the footer.
+ */
+export function useRevealWhen(showing: boolean) {
+  const reveal = useContext(RevealContext);
+  const ref = useRef<View>(null);
+  useEffect(() => {
+    if (showing && ref.current) reveal(ref.current);
+  }, [showing, reveal]);
+  return ref;
+}
+
 /**
  * A scrolling page on the warm canvas. Screens under a navigation header pass
  * `edges={['bottom']}` (or none in tabs) so the header owns the top inset.
@@ -20,6 +43,7 @@ export function Screen({
   refreshing,
   onRefresh,
   footer,
+  scrollToInput = false,
 }: {
   children: ReactNode;
   edges?: Edge[];
@@ -27,15 +51,43 @@ export function Screen({
   onRefresh?: () => void;
   /** Pinned below the scroll area, e.g. a primary button in a form. */
   footer?: ReactNode;
+  /**
+   * For a text field far down a page under a navigation header. On iOS the scroll view then
+   * makes room for the keyboard itself and scrolls to the field; the padding used otherwise
+   * is short by the header's height there and never scrolls. No change on Android.
+   */
+  scrollToInput?: boolean;
 }) {
+  // KeyboardAvoidingView only knows where it sits inside its parent. Under a navigation header
+  // that is too high by the header, and the keyboard covers the footer by as much. So it gets the
+  // screen's own distance from the top of the window.
+  const root = useRef<View>(null);
+  const [top, setTop] = useState(0);
+  const scroll = useRef<ScrollView>(null);
+  const content = useRef<View>(null!); // null only until mounted; the prop's type wants no null
+  const reveal = useCallback((view: View) => {
+    if (!content.current) return;
+    view.measureLayout(content.current, (_x, y) => scroll.current?.scrollTo({ y: y - space[3] }));
+  }, []);
   return (
-    <SafeAreaView edges={edges} style={styles.safe}>
+    <SafeAreaView
+      ref={root}
+      edges={edges}
+      style={styles.safe}
+      onLayout={() => root.current?.measureInWindow((_x, y) => setTop(y))}
+    >
+      {/* On Android too: an edge-to-edge app (always, from Android 15) is not resized for the keyboard. */}
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
+        keyboardVerticalOffset={top}
+        enabled={!(scrollToInput && Platform.OS === 'ios')}
       >
         <ScrollView
+          ref={scroll}
+          innerViewRef={content}
           style={styles.flex}
+          automaticallyAdjustKeyboardInsets={scrollToInput}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           refreshControl={
@@ -49,7 +101,7 @@ export function Screen({
             ) : undefined
           }
         >
-          {children}
+          <RevealContext value={reveal}>{children}</RevealContext>
         </ScrollView>
         {footer ? <View style={styles.footer}>{footer}</View> : null}
       </KeyboardAvoidingView>

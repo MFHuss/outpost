@@ -51,6 +51,30 @@ test.describe('layout', () => {
     }
   });
 
+  test('nothing the browser scrolls to hides under the header @phone', async ({ page, me }) => {
+    void me;
+    const header = page.getByRole('banner');
+    const below = async (l: Locator) => {
+      const bar = (await header.boundingBox())!;
+      expect((await l.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    };
+    await page.goto('/help#report');
+    await expect(page.locator('#report')).toBeInViewport();
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+    await expect(header).toBeInViewport();
+    await below(page.locator('#report'));
+
+    // Going back up a form by keyboard: each field is scrolled to from below.
+    await page.goto('/create');
+    const title = page.getByRole('textbox', { name: t('create.titleLabel') });
+    await title.focus();
+    await page.keyboard.press('Tab');
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await page.keyboard.press('Shift+Tab');
+    await expect(title).toBeFocused();
+    await below(title);
+  });
+
   test('chips and standalone links are 44px targets @phone', async ({ page, me }) => {
     void me;
     await page.goto('/explore');

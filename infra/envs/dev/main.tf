@@ -5,6 +5,13 @@ locals {
   environment = "dev"
 
   # Fixed settings for this environment. staging and prod differ only here.
+  #
+  # secret_recovery_window_days is 7, the shortest AWS allows short of
+  # deleting at once. The pipeline applies without asking, so with 0 a TFVARS
+  # that lost a line (payments, places, ...) would delete a filled secret for
+  # good. The cost: a deleted secret's name stays taken for 7 days, so
+  # creating it again (or rebuilding dev after a destroy) fails until it is
+  # restored or deleted for good by hand (infra/envs/dev/README.md).
   settings = {
     vpc_cidr_block                 = "10.40.0.0/16"
     deletion_protection            = false
@@ -12,7 +19,7 @@ locals {
     db_skip_final_snapshot         = true
     db_backup_retention_days       = 7
     db_multi_az                    = false
-    secret_recovery_window_days    = 0
+    secret_recovery_window_days    = 7
     log_level                      = "debug"
     log_retention_days             = 14
     enable_execute_command         = true
@@ -39,6 +46,9 @@ module "outpost" {
   db_auth                = var.db_auth
   enable_map_tiles       = var.enable_map_tiles
   map_tiles_cors_origins = var.map_tiles_cors_origins
+
+  # Photos leave Canada for this check; agreed by the owner on 2026-12-22 (ADR 0063).
+  media_moderation_region = "us-west-2"
 
   data_export_retention_hours = var.data_export_retention_hours
   data_export_paused          = var.data_export_paused
@@ -67,12 +77,16 @@ module "outpost" {
   alert_email                = var.alert_email
   oncall_endpoint_secret_arn = var.oncall_endpoint_secret_arn
 
-  # Optional (ADR 0058), as in staging and prod. Dev's web app is a Vercel
-  # preview, which shares its variables with staging's (infra/README.md).
-  app_secrets = var.visitor_address_secret == "off" ? {} : {
-    VISITOR_ADDRESS_SECRET = {
-      description = "Signs visitor addresses from the web server to the API (same value in Vercel)"
-      consumers   = var.visitor_address_secret == "on" ? ["api"] : []
-    }
+  # Secrets a person fills in by hand, each turned on in three applies. The
+  # rule (off, created, then on) lives in modules/environment and is tested
+  # there. Dev's web app is a Vercel preview, which shares its variables with
+  # staging's (infra/README.md).
+  feature_secrets = {
+    visitor_address        = var.visitor_address_secret
+    payments               = var.payments
+    stripe_connect_webhook = var.stripe_connect_webhook
+    places                 = var.places
   }
+
+  payment_settings = var.payment_settings
 }

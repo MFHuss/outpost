@@ -11,7 +11,10 @@
 #   passwordless, and threat protection needs the paid Plus tier.
 
 locals {
-  ses_email = var.ses_email != null
+  # var.ses_email is sensitive (it holds addresses). Whether it is set, and
+  # which Region its identity is in, are not secrets, and the pool's shape
+  # and the check below depend on them, so those two facts are unmarked.
+  ses_email = nonsensitive(var.ses_email != null)
 
   # Cognito requires PASSWORD in the allowed list (UNVERIFIED; it is how the
   # API and console behave as of 2026-09). The app does not offer passwords at
@@ -24,6 +27,30 @@ locals {
 
   google_enabled = var.google != null
   apple_enabled  = var.apple != null
+
+  # Which SES Region a user pool may send from depends on the pool's Region.
+  # Canada West (Calgary) is an "Alternate Region" pool: with its own SES
+  # configuration the verified identity must be in Canada (Central), and that
+  # identity's sending authorization policy must trust
+  # cognito-idp.ca-west-1.amazonaws.com. Checked 2026-12-22:
+  # https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html#user-pool-email-developer-region-mapping
+  # Only Regions this project may use are listed. Others are not checked.
+  ses_identity_region_for_pool = {
+    "ca-west-1" = "ca-central-1"
+  }
+  ses_identity_region = local.ses_email ? nonsensitive(try(split(":", var.ses_email.identity_arn)[3], "")) : ""
+}
+
+# A warning, not an error: the table above is AWS's as of the date in the
+# comment, and SES itself has since opened in Calgary, so AWS may relax it.
+check "ses_identity_region" {
+  assert {
+    condition = (
+      !local.ses_email ||
+      lookup(local.ses_identity_region_for_pool, data.aws_region.current.region, local.ses_identity_region) == local.ses_identity_region
+    )
+    error_message = "ses_email.identity_arn is in ${local.ses_identity_region}, but a user pool in ${data.aws_region.current.region} sends through an SES identity in ${lookup(local.ses_identity_region_for_pool, data.aws_region.current.region, "the same Region")} (infra/modules/cognito/README.md)."
+  }
 }
 
 resource "aws_cognito_user_pool" "this" {
@@ -96,17 +123,33 @@ resource "aws_cognito_user_pool" "this" {
   }
 }
 
-# Hosted domain for the OAuth endpoints. Federated sign-in (Google, Apple)
-# redirects through it even when the app has its own sign-in screens.
+# Hosted domain. Web and mobile both send people to its sign-in pages
+# (/oauth2/authorize); neither app draws its own sign-in form.
 resource "aws_cognito_user_pool_domain" "this" {
   count = var.domain_prefix == null ? 0 : 1
 
   domain       = var.domain_prefix
   user_pool_id = aws_cognito_user_pool.this.id
 
-  # 1 = classic hosted UI. Version 2 (managed login) also needs a branding
-  # style resource; the app draws its own sign-in screens, so 1 is enough.
-  managed_login_version = 1
+  # 2 = managed login. The classic hosted UI (1) has no email-code step:
+  # passwordless sign-in exists only in managed login, which needs the
+  # Essentials or Plus tier. Checked 2026-12-22:
+  # https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-managed-login.html
+  # The setting applies to every app client on the domain.
+  managed_login_version = 2
+}
+
+# Managed login serves no pages for an app client made through the API until
+# the client has a branding style (same page as above). This one takes
+# Cognito's default look; Outpost's colours and logo come later through
+# `settings` and `asset`.
+resource "aws_cognito_managed_login_branding" "web" {
+  count = var.domain_prefix == null ? 0 : 1
+
+  user_pool_id = aws_cognito_user_pool.this.id
+  client_id    = aws_cognito_user_pool_client.web.id
+
+  use_cognito_provided_values = true
 }
 
 # ---------------------------------------------------------------------------
@@ -182,8 +225,8 @@ resource "aws_cognito_user_pool_client" "web" {
 
   generate_secret = false
 
-  # USER_AUTH is choice-based sign-in (EMAIL_OTP and others) from the app's
-  # own screens.
+  # USER_AUTH is choice-based sign-in (EMAIL_OTP and others). Managed login
+  # needs it on the client to offer the email code.
   explicit_auth_flows = [
     "ALLOW_USER_AUTH",
     "ALLOW_REFRESH_TOKEN_AUTH",

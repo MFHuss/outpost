@@ -1,4 +1,3 @@
-import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MagnifyingGlass, NavigationArrow } from 'phosphor-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -11,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { t } from '@outpost/i18n';
+import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { FilterChip } from '@/components/chip';
 import { EventList } from '@/components/event-card';
@@ -23,11 +22,12 @@ import {
   nowOnResume,
   NO_FILTERS,
   sameExploreQuery,
-  roundCoordinate,
   WHEN_OPTIONS,
   type ExploreFilters,
   type When,
 } from '@/lib/explore-query';
+import { errorKey } from '@/lib/api';
+import { locate } from '@/lib/locate';
 import { useAnnounce } from '@/lib/announce';
 import { useExplore, useTags } from '@/lib/queries';
 import {
@@ -54,7 +54,7 @@ export default function Explore() {
     tag: params.tag ?? null,
   });
   const [draft, setDraft] = useState('');
-  const [locationDenied, setLocationDenied] = useState(false);
+  const [locationProblem, setLocationProblem] = useState<'off' | 'notFound' | null>(null);
   const [locating, setLocating] = useState(false);
 
   // A tag tapped on an event page arrives as ?tag= (also while this tab is already open).
@@ -84,13 +84,15 @@ export default function Explore() {
   }, []);
 
   const page = useExplore(filters, now);
+  const tags = useTags();
   function refresh() {
     const next = new Date();
     // A new range is a new query, which loads by itself; the same range needs a refetch.
     if (sameExploreQuery(filters, now, next)) void page.refetch();
     else setNow(next);
+    // The interest chips failed along with the events when there was no connection.
+    if (tags.isError) void tags.refetch();
   }
-  const tags = useTags();
   const clusters = (tags.data ?? []).filter(
     (tag) => tag.category === 'activity' && !tag.parentSlug,
   );
@@ -108,8 +110,16 @@ export default function Explore() {
     filtered,
     results,
   });
-  useAnnounce(said && t(said.key, { count: said.count }));
-  useAnnounce(locationDenied ? t('explore.locationDenied') : null);
+  useAnnounce(
+    said &&
+      (said.key === 'errors.generic'
+        ? tDynamic(errorKey(page.error))
+        : t(said.key, { count: said.count })),
+  );
+  const locationNote =
+    locationProblem &&
+    t(locationProblem === 'off' ? 'explore.locationDenied' : 'explore.locationNotFound');
+  useAnnounce(locationNote);
   const update = (change: Partial<ExploreFilters>) => {
     // Once the tag is changed here, forget the ?tag= that brought it, so tapping the
     // same tag on an event page again applies it again.
@@ -123,26 +133,16 @@ export default function Explore() {
       update({ near: null });
       return;
     }
+    if (locating) return;
     setLocating(true);
     // Cleared first, so a second refusal shows and is read out again.
-    setLocationDenied(false);
+    setLocationProblem(null);
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        setLocationDenied(true);
-        return;
-      }
-      const pos =
-        (await Location.getLastKnownPositionAsync({ maxAge: 10 * 60_000 })) ??
-        (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
-      update({
-        near: {
-          lat: roundCoordinate(pos.coords.latitude),
-          lng: roundCoordinate(pos.coords.longitude),
-        },
-      });
+      const found = await locate();
+      setLocationProblem(found.status === 'found' ? null : found.status);
+      if (found.status === 'found') update({ near: { lat: found.lat, lng: found.lng } });
     } catch {
-      setLocationDenied(true);
+      setLocationProblem('notFound');
     } finally {
       setLocating(false);
     }
@@ -200,9 +200,9 @@ export default function Explore() {
           />
           {locating && <ActivityIndicator color={colors.accent} />}
         </View>
-        {locationDenied && (
+        {locationNote && (
           <Text variant="small" tone="muted">
-            {t('explore.locationDenied')}
+            {locationNote}
           </Text>
         )}
       </View>
@@ -230,7 +230,8 @@ export default function Explore() {
         {filtered && !page.isPending && (
           <View style={styles.resultsHead}>
             <Text variant="smallStrong" tone="muted">
-              {t(results.key, { count: results.count })}
+              {/* A failed search has no count: "0 events" would not be true. */}
+              {showsLoadError(page) ? '' : t(results.key, { count: results.count })}
             </Text>
             <Button
               tone="quiet"
@@ -246,7 +247,7 @@ export default function Explore() {
         {page.isPending ? (
           <CardSkeletons />
         ) : showsLoadError(page) ? (
-          <ErrorState onRetry={() => void page.refetch()} />
+          <ErrorState onRetry={refresh} />
         ) : items.length === 0 ? (
           <EmptyCard message={filtered ? t('explore.empty') : t('explore.emptyCity')} />
         ) : (

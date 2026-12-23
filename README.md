@@ -26,7 +26,9 @@ The launch market is **Calgary, Alberta**. It will ship on **web, iOS and Androi
 | Architecture | [docs/architecture/mobile.md](docs/architecture/mobile.md) | The Expo app: navigation, sign-in, push, paid events, what is not run on a device yet |
 | Architecture | [docs/architecture/vendor-integrations.md](docs/architecture/vendor-integrations.md) | Connector interface, integration targets, Partner API |
 | Architecture | [docs/write-ups/architecture.md](docs/write-ups/architecture.md) | As built: system diagram and one request traced across every hop, with code links |
-| Operations | [docs/operations/](docs/operations/map-tiles.md) | Runbooks, starting with the map tiles |
+| Operations | [docs/operations/first-deploy.md](docs/operations/first-deploy.md) | The first deploy of dev, step by step from an empty AWS account, for Windows PowerShell |
+| Operations | [docs/operations/](docs/operations/rollback.md) | [Rolling back](docs/operations/rollback.md), [service levels and recovery targets](docs/operations/service-levels.md), [staff commands on AWS](docs/operations/staff-commands.md), [payments alarms](docs/operations/payments-alarms.md), [data export](docs/operations/data-export.md), [map tiles](docs/operations/map-tiles.md) |
+| Security | [docs/security/threat-model.md](docs/security/threat-model.md) | Data flows, trust boundaries, and the main threats per flow with the control that exists and the gap that remains |
 | Security | [docs/security/review-2026-12.md](docs/security/review-2026-12.md) | Security reviews of the API and web ([mobile](docs/security/mobile-review-2026-12.md) separately), with tickets |
 | Testing | [load-tests/README.md](load-tests/README.md) | k6 scripts for Explore, the event page, Home and the join capacity race |
 | Decisions | [docs/adr/](docs/adr/) | Architecture Decision Records (one file per decision) |
@@ -96,7 +98,7 @@ Open http://localhost:3000, choose **Get started**, and sign in with any email. 
 
 Paid events are off by default (`PAYMENTS_PROVIDER=none`). Set `PAYMENTS_PROVIDER=fake` in `apps/api/.env` to try them with the in-memory fake provider, which is allowed only with `APP_ENV=local`.
 
-Photos are checked by Rekognition in AWS. Locally `MEDIA_MODERATION=none` approves every upload, and the API refuses that setting outside `APP_ENV=local`. The same goes for `FIELD_ENCRYPTION=local`, which encrypts private identity interests with a key from `.env` instead of KMS.
+Photos are checked by Rekognition in AWS, in the region named by `MEDIA_MODERATION_REGION`. Locally `MEDIA_MODERATION=none` approves every upload, and the API refuses that setting outside `APP_ENV=local`. The same goes for `FIELD_ENCRYPTION=local`, which encrypts private identity interests with a key from `.env` instead of KMS.
 
 API docs (Swagger UI) are at http://localhost:3001/docs while the API runs. Without an email service the worker writes each email to `apps/api/.mail/` as an `.eml` file you can open in any mail app.
 

@@ -290,8 +290,69 @@ resource "aws_kms_alias" "fields" {
 # or state. A task will not start while a secret it references has no value.
 # ---------------------------------------------------------------------------
 
+locals {
+  # Secrets turned on in steps (var.feature_secrets). `switch` is the step the
+  # environment is at and `on` the step at which the tasks read the secret.
+  # The one place the off / created / on rule lives; the env roots only pass
+  # the steps through.
+  feature_secret_definitions = {
+    VISITOR_ADDRESS_SECRET = {
+      switch      = var.feature_secrets.visitor_address
+      on          = "on"
+      consumers   = ["api"]
+      description = "Signs visitor addresses from the web server to the API (same value in Vercel)"
+    }
+    STRIPE_SECRET_KEY = {
+      switch      = var.feature_secrets.payments
+      on          = "stripe"
+      consumers   = ["api", "worker"]
+      description = "Stripe secret API key (sk_live_... in prod only, sk_test_... elsewhere)"
+    }
+    STRIPE_WEBHOOK_SECRET = {
+      switch      = var.feature_secrets.payments
+      on          = "stripe"
+      consumers   = ["api", "worker"]
+      description = "Signing secret of the Stripe webhook endpoint (whsec_...)"
+    }
+    # Read only while payments is stripe. With payments back at created (the
+    # emergency stop) an "on" here counts as created: the secret and its value
+    # stay, and no task reads it until payments is stripe again.
+    STRIPE_CONNECT_WEBHOOK_SECRET = {
+      switch = (
+        var.feature_secrets.stripe_connect_webhook == "on" && var.feature_secrets.payments != "stripe"
+        ? "created" : var.feature_secrets.stripe_connect_webhook
+      )
+      on          = "on"
+      consumers   = ["api"]
+      description = "Signing secret of the Stripe webhook endpoint for connected accounts (whsec_...)"
+    }
+    GOOGLE_MAPS_API_KEY = {
+      switch      = var.feature_secrets.places
+      on          = "google"
+      consumers   = ["api"]
+      description = "Google Maps Platform API key for Places search (server side only)"
+    }
+  }
+
+  # off: no secret. created: the secret exists and no task reads it, so an
+  # empty one never stops a task starting. The last step: the tasks read it.
+  feature_secrets = {
+    for k, d in local.feature_secret_definitions : k => {
+      description = d.description
+      consumers   = d.switch == d.on ? d.consumers : []
+    } if d.switch != "off"
+  }
+
+  app_secrets = merge(var.app_secrets, local.feature_secrets)
+
+  # "none" unless both Stripe secrets are in place (ADR 0030). Without this
+  # the app's own default (none) applied everywhere, and no deployed
+  # environment could take a payment.
+  payments_provider = var.feature_secrets.payments == "stripe" ? "stripe" : "none"
+}
+
 resource "aws_secretsmanager_secret" "app" {
-  for_each = var.app_secrets
+  for_each = local.app_secrets
 
   name                    = "outpost/${var.environment}/app/${lower(replace(each.key, "_", "-"))}"
   description             = each.value.description
@@ -301,7 +362,7 @@ resource "aws_secretsmanager_secret" "app" {
 locals {
   secrets_for = {
     for svc in ["api", "worker"] : svc => {
-      for k, v in var.app_secrets : k => aws_secretsmanager_secret.app[k].arn if contains(v.consumers, svc)
+      for k, v in local.app_secrets : k => aws_secretsmanager_secret.app[k].arn if contains(v.consumers, svc)
     }
   }
 
@@ -316,6 +377,13 @@ locals {
   }
   app_db_secrets     = local.iam_db_auth ? {} : local.db_secrets
   app_db_secret_arns = local.iam_db_auth ? [] : [local.db_secret_arn]
+
+  # Every secret a service's task role may read. Empty for a service with no
+  # app secret once db_auth is "iam"; its ReadSecrets statement is then left
+  # out, because IAM refuses a statement with no Resource.
+  readable_secret_arns = {
+    for svc in ["api", "worker"] : svc => concat(local.app_db_secret_arns, values(local.secrets_for[svc]))
+  }
 
   # What the app needs to mint an IAM auth token for its own database role.
   app_db_env = local.iam_db_auth ? {
@@ -351,12 +419,25 @@ locals {
       DB_NAME                 = module.rds.database_name
       MEDIA_BUCKET            = module.media.bucket_name
       MEDIA_MODERATION        = var.media_moderation
+      MEDIA_MODERATION_REGION = var.media_moderation_region
       FIELD_ENCRYPTION        = "kms"
       FIELD_ENCRYPTION_KEY_ID = aws_kms_key.fields.arn
       SCHEDULER_GROUP_NAME    = module.scheduler.group_name
       SCHEDULER_ROLE_ARN      = module.scheduler.role_arn
       # Venue requests (ADR 0049) stay off until a later deploy turns them on.
-      VENUE_REQUESTS = "off"
+      VENUE_REQUESTS    = "off"
+      PAYMENTS_PROVIDER = local.payments_provider
+    },
+    # Only the settings that were given: the rest keep the app's defaults.
+    {
+      for k, v in {
+        PAYMENTS_SERVICE_FEE_BPS         = var.payment_settings.service_fee_bps
+        PAYOUT_EARLY_SHARE_BPS           = var.payment_settings.payout_early_share_bps
+        PAYOUT_EARLY_CAP_CENTS           = var.payment_settings.payout_early_cap_cents
+        PAYOUT_EARLY_MIN_EVENTS          = var.payment_settings.payout_early_min_events
+        PAYOUT_FUNDS_DELAY_BUSINESS_DAYS = var.payment_settings.payout_funds_delay_business_days
+        PAYOUT_DISPUTE_BUFFER_DAYS       = var.payment_settings.payout_dispute_buffer_days
+      } : k => tostring(v) if v != null
     },
     # S3_ENDPOINT is deliberately never set in AWS (local SeaweedFS only).
     var.enable_media_cdn ? {
@@ -444,10 +525,16 @@ data "aws_iam_policy_document" "api" {
     }
   }
 
-  statement {
-    sid       = "ReadSecrets"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = concat(local.app_db_secret_arns, values(local.secrets_for.api))
+  # Only when there is a secret to read. With db_auth = "iam" and no app
+  # secret for this service the list is empty, and IAM refuses a statement
+  # that has no Resource, which would stop the apply part-way.
+  dynamic "statement" {
+    for_each = length(local.readable_secret_arns.api) > 0 ? [1] : []
+    content {
+      sid       = "ReadSecrets"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = local.readable_secret_arns.api
+    }
   }
 
   dynamic "statement" {
@@ -500,13 +587,13 @@ data "aws_iam_policy_document" "worker" {
     }
   }
 
-  # Photo moderation: read the upload (Rekognition reads it this way too),
+  # Photo moderation: read the upload,
   # copy approved ones to public/ (CopyObject
   # needs GetObject on the source and PutObject on the destination), and
   # delete the upload afterwards or when it is rejected or abandoned.
   statement {
     sid       = "MediaUploads"
-    actions   = ["s3:GetObject", "s3:GetObjectVersion", "s3:DeleteObject"]
+    actions   = ["s3:GetObject", "s3:DeleteObject"]
     resources = [module.media.uploads_objects_arn]
   }
 
@@ -567,10 +654,9 @@ data "aws_iam_policy_document" "worker" {
     }
   }
 
-  # DetectModerationLabels takes no resource ARN (UNVERIFIED). Rekognition
-  # reads the S3 object with the caller's permissions (UNVERIFIED), which the
-  # MediaUploads statement grants. Rekognition availability in ca-west-1 is
-  # UNVERIFIED (docs/open-questions.md).
+  # DetectModerationLabels takes no resource ARN (UNVERIFIED). The worker calls
+  # it in media_moderation_region and sends the image bytes, so Rekognition
+  # needs no access to the bucket unless both are in one region (ADR 0063).
   dynamic "statement" {
     for_each = var.media_moderation == "rekognition" ? [1] : []
     content {
@@ -602,10 +688,14 @@ data "aws_iam_policy_document" "worker" {
     }
   }
 
-  statement {
-    sid       = "ReadSecrets"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = concat(local.app_db_secret_arns, values(local.secrets_for.worker))
+  # Only when there is a secret to read (see the API's policy above).
+  dynamic "statement" {
+    for_each = length(local.readable_secret_arns.worker) > 0 ? [1] : []
+    content {
+      sid       = "ReadSecrets"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = local.readable_secret_arns.worker
+    }
   }
 
   dynamic "statement" {

@@ -1,10 +1,15 @@
 import { z } from 'zod';
-import { singleLine, text } from './text.js';
+import { containsLink, showsNothing, singleLine, text } from './text.js';
 import { chatLinkField, chatLinkValue } from './chat-links.js';
 
 export const EVENT_TITLE_MAX = 80;
 /** 2,000 characters is the proposed limit (open-questions.md). */
 export const EVENT_DESCRIPTION_MAX = 2000;
+/** The host's three optional texts (ADR 0062). */
+export const EVENT_HOST_NOTE_MAX = 80;
+export const EVENT_ARRIVAL_NOTE_MAX = 280;
+export const EVENT_DAY_PLAN_LINES_MAX = 6;
+export const EVENT_DAY_PLAN_LINE_MAX = 60;
 export const EVENT_TAGS_MAX = 8;
 export const EVENT_SPOTS_MAX = 500;
 /** Paid events (M3), in cents. 0 is a free event; otherwise at least $1. */
@@ -40,6 +45,57 @@ export const privatePlaceSchema = z.object({
 });
 export type PrivatePlaceInput = z.infer<typeof privatePlaceSchema>;
 
+/**
+ * One of the host's optional texts (ADR 0062), kept as one line: line breaks
+ * become spaces. Links are refused. Empty or null clears it (stored as null);
+ * left out, an edit leaves it alone.
+ */
+function hostText(max: number, tooLong: string) {
+  return (
+    z
+      .string()
+      .overwrite(singleLine)
+      .trim()
+      // Stops there: text far over the limit is not read any further.
+      .max(max, { error: tooLong, abort: true })
+      .refine((v) => !containsLink(v), 'errors.event.noLinks')
+      .nullable()
+      .transform((v) => (v === null || showsNothing(v) ? null : v))
+      .optional()
+  );
+}
+
+// eslint-disable-next-line no-control-regex
+const LINE_BREAK = /\r\n|[\n\r\u000b\u000c\u0085\u2028\u2029]/;
+
+/** One step per line: each tidied like a title, empty ones dropped, joined by `\n`. */
+function tidyLines(value: string): string {
+  return value
+    .split(LINE_BREAK)
+    .map((line) => singleLine(line).trim())
+    .filter((line) => !showsNothing(line))
+    .join('\n');
+}
+
+/** "How the day goes" (ADR 0062): the same rules as `hostText`, line by line. */
+const dayPlanField = z
+  .string()
+  .overwrite(tidyLines)
+  .refine(
+    (v) => {
+      const lines = v.split('\n');
+      return (
+        lines.length <= EVENT_DAY_PLAN_LINES_MAX &&
+        lines.every((line) => line.length <= EVENT_DAY_PLAN_LINE_MAX)
+      );
+    },
+    { error: 'errors.event.dayPlanLong', abort: true },
+  )
+  .refine((v) => !v.split('\n').some(containsLink), 'errors.event.noLinks')
+  .nullable()
+  .transform((v) => v || null)
+  .optional();
+
 const eventFields = {
   title: z
     .string()
@@ -48,6 +104,12 @@ const eventFields = {
     .min(3, 'errors.event.titleShort')
     .max(EVENT_TITLE_MAX, 'errors.event.titleLong'),
   description: text().trim().max(EVENT_DESCRIPTION_MAX, 'errors.event.descriptionLong'),
+  /** As public as the title. */
+  hostNote: hostText(EVENT_HOST_NOTE_MAX, 'errors.event.hostNoteLong'),
+  /** Returned only where the exact place is (it may describe a private one, ADR 0023). */
+  arrivalNote: hostText(EVENT_ARRIVAL_NOTE_MAX, 'errors.event.arrivalNoteLong'),
+  /** As public as the title. */
+  dayPlan: dayPlanField,
   venueId: z.uuid('errors.event.venueRequired'),
   /** ISO 8601 with an offset, e.g. 2026-10-08T18:30:00-06:00. */
   startsAt: z.iso.datetime({ offset: true, message: 'errors.event.startsAt' }),
@@ -237,6 +299,9 @@ export type ExploreQuery = z.infer<typeof exploreQuerySchema>;
 export const seriesUpdateSchema = z.object({
   title: eventFields.title.optional(),
   description: eventFields.description.optional(),
+  hostNote: eventFields.hostNote,
+  arrivalNote: eventFields.arrivalNote,
+  dayPlan: eventFields.dayPlan,
   venueId: eventFields.venueId.optional(),
   startTime: z
     .string()

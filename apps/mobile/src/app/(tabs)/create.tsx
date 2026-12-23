@@ -11,7 +11,7 @@ import { Button } from '@/components/button';
 import { FilterChip, ToggleTag } from '@/components/chip';
 import { DateTimeField } from '@/components/date-time-field';
 import { Notice } from '@/components/notice';
-import { Screen } from '@/components/screen';
+import { Screen, useRevealWhen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { CardSkeletons, ErrorState } from '@/components/states';
@@ -160,7 +160,7 @@ export default function Create() {
       const created = await unwrap(api.POST('/v1/events', { body: input.value }));
       // The draft now exists, so whatever happens next the form is done: a second tap must
       // never create a second event. As the web does, a failed publish sends the host to the
-      // draft with the reason (here the manage screen, which has no publish: that is on the web).
+      // draft with the reason (here the manage screen, where they can publish it again).
       let publishError: string | null = null;
       // No answer in time: it may have published, so claim neither; manage shows the real status.
       let publishUnknown = false;
@@ -628,8 +628,11 @@ function VenueSearch({
     }
   }
 
+  const showing = searching && results.length > 0;
+  const root = useRevealWhen(showing);
+
   return (
-    <View style={styles.group}>
+    <View ref={root} style={styles.group}>
       <TextField
         label={t('create.venueLabel')}
         placeholder={t('create.venuePlaceholder')}
@@ -657,7 +660,7 @@ function VenueSearch({
         </Text>
       )}
       <Notice tone="danger" message={pickError} />
-      {searching && results.length > 0 && (
+      {showing && (
         <View style={styles.results}>
           {results.map((r) => (
             <Pressable

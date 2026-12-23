@@ -43,8 +43,12 @@ async function ensureAndroidChannel() {
 }
 
 export async function permissionState(): Promise<PermissionState> {
-  const { status } = await Notifications.getPermissionsAsync();
-  return status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'undetermined';
+  const { status, canAskAgain } = await Notifications.getPermissionsAsync();
+  if (status === 'granted') return 'granted';
+  // Android 13 and later: expo-notifications says "denied" for a permission nobody has been
+  // asked for yet, because notifications are off until then. What tells the two apart is
+  // whether the phone would still ask. On iOS a refusal always means it would not.
+  return status === 'denied' && !canAskAgain ? 'denied' : 'undetermined';
 }
 
 // Registrations under way, and the session that is being signed out. While that session is
@@ -177,9 +181,17 @@ export async function unregisterThisDevice(settleMs = 3000): Promise<PushTokenRe
  * Also forgets the stored token: it was taken for the session that has just ended, so
  * `isRegistered()` must not report it for the next one (a failed or refused unregister
  * used to leave it behind, and the next sign-in then never retried).
+ *
+ * And clears the notices already in the phone's tray: they name people and events, and the
+ * next person on this phone must not read them.
  */
 export async function stopDeviceSide(): Promise<void> {
   await deleteSecure(TOKEN_KEY).catch(() => {});
+  try {
+    await Notifications.dismissAllNotificationsAsync();
+  } catch (e) {
+    logWarning('Could not clear the notices on this device', e);
+  }
   try {
     await Notifications.unregisterForNotificationsAsync();
   } catch (e) {

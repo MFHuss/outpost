@@ -3,23 +3,24 @@
     "$type": "fontFamily",
     "wordmark": { "$value": ["Outfit", "system-ui", "sans-serif"] },
     "heading": {
-      "$value": ["Shantell Sans", "Noto Naskh Arabic", "system-ui", "sans-serif"],
-      "$description": "Headings at 18px (text-lg) and up only. Never for body text, labels or controls (ADR 0028). Noto Naskh Arabic covers Arabic and Urdu titles, which Shantell Sans has no glyphs for."
+      "$value": ["Atkinson Hyperlegible Next", "Noto Naskh Arabic", "system-ui", "sans-serif"],
+      "$description": "The body face, as everywhere (ADR 0062). The name is kept until the clean-up (X1)."
     },
     "body": {
       "$value": ["Atkinson Hyperlegible Next", "Noto Naskh Arabic", "system-ui", "sans-serif"],
-      "$description": "Body, labels, buttons and every size below 18px."
+      "$description": "Every heading, label, button and paragraph. Noto Naskh Arabic covers Arabic and Urdu, which Atkinson has no glyphs for."
     }
   },
   "text": {
     "$type": "dimension",
     "xs": { "$value": "0.75rem" },
+    "caption": { "$value": "0.8125rem", "$description": "Tags, reasons, help under a field." },
     "sm": { "$value": "0.875rem" },
     "base": { "$value": "1rem" },
-    "lg": { "$value": "1.125rem" },
-    "xl": { "$value": "1.375rem" },
-    "2xl": { "$value": "1.75rem" },
-    "3xl": { "$value": "2.25rem" },
+    "lg": { "$value": "1.1875rem", "$description": "h3: plan titles." },
+    "xl": { "$value": "1.375rem", "$description": "h2." },
+    "2xl": { "$value": "1.9375rem", "$description": "h1 on a phone." },
+    "3xl": { "$value": "2.5rem", "$description": "h1 from 768px." },
     "4xl": { "$value": "3rem" }
   },
   "weight": {

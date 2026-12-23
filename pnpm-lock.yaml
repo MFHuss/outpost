@@ -290,6 +290,9 @@ importers:
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
+      sharp:
+        specifier: ^0.35.6
+        version: 0.35.6(@types/node@22.20.7)
       stripe:
         specifier: ^23.3.0
         version: 23.3.0(@types/node@22.20.7)
@@ -18837,7 +18840,6 @@ snapshots:
       '@img/sharp-win32-ia32': 0.35.6
       '@img/sharp-win32-x64': 0.35.6
       '@types/node': 22.20.7
-    optional: true
 
   sharp@0.35.6(@types/node@26.6.3):
     dependencies:

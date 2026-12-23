@@ -9,11 +9,13 @@ import { ZodBody } from '../common/zod-body.pipe.js';
 import { lockEvents } from '../events/event-locks.js';
 import { lockTakedowns } from '../recaps/recap-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
+import { purgePrivatePlaces } from '../events/private-place.js';
 import type { User } from '../generated/prisma/client.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
+import { CardsService } from '../payments/cards.js';
 import { personRemovalTx } from '../payments/settle-tx.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { JobScheduler } from '../platform/jobs.js';
@@ -70,7 +72,8 @@ export const ACCOUNT_DELETION_COVERAGE = {
     'recap_takedowns.user_id',
   ],
   retained: {
-    'events.host_user_id': 'Past hosted events stay for their guests, shown as "Former member".',
+    'events.host_user_id':
+      'Past hosted events stay for their guests, shown as "Former member", without the host\'s note or the arrival note.',
     'participations.user_id':
       'Past attendance stays for hosts and counts, anonymised; notes are cleared.',
     'communities.created_by':
@@ -136,6 +139,7 @@ export class AccountService {
     private readonly securityEvents: SecurityEvents,
     private readonly paidEvents: PaidEvents,
     private readonly paidCommit: PaidCommit,
+    private readonly cards: CardsService,
     private readonly vendorBookings: VendorBookings,
   ) {}
 
@@ -172,10 +176,11 @@ export class AccountService {
         },
         select: { eventId: true },
       });
-      // And every event with a chat link that is theirs (hosted, or set by them as a
-      // co-host), past ones included: those links are cleared below (ADR 0047).
+      // And every event they host, past ones included, plus any with a chat link they
+      // set as a co-host: those links (ADR 0047) and the host's notes (ADR 0062) are
+      // cleared below.
       const linked = await tx.event.findMany({
-        where: chatLinksOf(user.id),
+        where: { OR: [{ hostUserId: user.id }, chatLinksOf(user.id)] },
         select: { id: true },
       });
       const locked = await lockEvents(tx, [
@@ -216,8 +221,9 @@ export class AccountService {
         );
       }
 
-      // Private addresses go for every event they hosted, past ones included (ADR 0019).
-      await tx.eventPrivatePlace.deleteMany({ where: { event: { hostUserId: user.id } } });
+      // Private addresses go for every event they hosted, past ones included (ADR 0019),
+      // and the arrival notes, which may describe their home (ADR 0062).
+      await purgePrivatePlaces(tx, { hostUserId: user.id }, 'clear');
       await this.vendorBookings.onAccountDeleted(tx, user.id);
       // So do their after-event chat links (ADR 0047): on events they host, and the
       // ones they set as a co-host. Only rows locked above; a link set since is not
@@ -225,6 +231,12 @@ export class AccountService {
       await tx.event.updateMany({
         where: { ...chatLinksOf(user.id), id: { in: [...locked.keys()] } },
         data: { chatLink: null, chatLinkSetByUserId: null },
+      });
+      // And the host's note, written in the first person and signed with their name.
+      // How the day goes stays with the title and description on past events (ADR 0062).
+      await tx.event.updateMany({
+        where: { hostUserId: user.id, hostNote: { not: null } },
+        data: { hostNote: null },
       });
 
       // Recurring series stop for good: no more occurrences, and the template (their
@@ -284,8 +296,8 @@ export class AccountService {
         data: { privateNote: null },
       });
 
-      // Saved cards go (participations keep their frozen amount, not the card).
-      await tx.paymentMethod.deleteMany({ where: { userId: user.id } });
+      // Saved cards go here, and at the payment provider from a worker (G005).
+      await this.cards.onAccountDeleted(tx, user.id);
       await tx.userSensitiveInterest.deleteMany({ where: { userId: user.id } });
       await tx.consent.deleteMany({ where: { userId: user.id } });
       await tx.userInterest.deleteMany({ where: { userId: user.id } });

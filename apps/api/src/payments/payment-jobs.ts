@@ -27,7 +27,8 @@ export type PaymentJobKind =
   | 'pay_reconcile'
   | 'pay_transfer_sweep'
   | 'pay_hold_retry'
-  | 'pay_refund_retry';
+  | 'pay_refund_retry'
+  | 'pay_detach_card';
 
 export interface PaymentJobPayload {
   participationId?: string;
@@ -37,9 +38,12 @@ export interface PaymentJobPayload {
    * lookup or its cancel.
    */
   paymentId?: string;
+  /** `pay_detach_card`: the job's name, and the card at the provider. Our own row is gone. */
+  cardId?: string;
+  providerPaymentMethodId?: string;
   /**
    * `pay_action_timeout`, `pay_cancel_retry`: which look this is, so each has its
-   * own key at the provider.
+   * own key at the provider. `pay_detach_card`: which try this is.
    */
   attempt?: number;
   /**

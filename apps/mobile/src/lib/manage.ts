@@ -1,6 +1,9 @@
-// Queries and the cancel action for the manage screen (5.8, 5.11). The rules are in manage-state.ts.
+// Queries and actions for the manage screen (5.8, 5.9, 5.11). The rules are in manage-state.ts
+// and join-requests.ts.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, unwrap } from './api';
+import type { Schemas } from '@outpost/api-client';
+import { api, errorCode, unwrap } from './api';
+import { requestGone, withoutRequest } from './join-requests';
 import { cancelChanged } from './paid-state';
 import { payKeys } from './payments';
 import { refreshEventChanged } from './queries';
@@ -19,6 +22,52 @@ export function useManage(eventId: string | undefined, enabled: boolean) {
     queryFn: () =>
       unwrap(api.GET('/v1/events/{id}/manage', { params: { path: { id: eventId ?? '' } } })),
     enabled: signedIn && !!eventId && enabled,
+  });
+}
+
+/**
+ * Approve or decline a request to join (5.9), as host or co-host. A settled request leaves the
+ * loaded list at once, also when the API says someone else settled it. Then everything is read
+ * again: spots, who is going, and requests that came in meanwhile.
+ */
+export function useDecideRequest(eventId: string, slug: string) {
+  const qc = useQueryClient();
+  const drop = async (participationId: string) => {
+    const queryKey = manageKeys.manage(eventId);
+    // A read already on its way would put the settled request back.
+    await qc.cancelQueries({ queryKey, exact: true });
+    qc.setQueryData<Schemas['ManageEventDto']>(
+      queryKey,
+      (old) => old && withoutRequest(old, participationId),
+    );
+  };
+  return useMutation({
+    mutationFn: (v: { participationId: string; approve: boolean }) => {
+      const params = { path: { id: eventId, participationId: v.participationId } };
+      return unwrap(
+        v.approve
+          ? api.POST('/v1/events/{id}/requests/{participationId}/approve', { params })
+          : api.POST('/v1/events/{id}/requests/{participationId}/decline', { params }),
+      );
+    },
+    onSuccess: (_, v) => drop(v.participationId),
+    onError: async (e, v) => {
+      if (requestGone(errorCode(e))) await drop(v.participationId);
+    },
+    onSettled: () => void refreshManaged(qc, eventId, slug),
+  });
+}
+
+/**
+ * Publishes a draft from the manage screen, where a create whose publish failed or got no
+ * answer leaves the host. Read again either way: it may have gone through the first time.
+ */
+export function usePublishDraft(eventId: string, slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      unwrap(api.POST('/v1/events/{id}/publish', { params: { path: { id: eventId } } })),
+    onSettled: () => refreshManaged(qc, eventId, slug),
   });
 }
 

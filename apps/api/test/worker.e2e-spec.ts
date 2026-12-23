@@ -35,6 +35,7 @@ const { PaymentsWorker } = await import('../src/payments/payments-worker.js');
 const { VendorsWorker } = await import('../src/vendors/vendors-worker.js');
 const { PaymentNotices } = await import('../src/payments/notices.js');
 const { PAYMENT_NOTICES } = await import('../src/outbox/messages.js');
+import type { ImageModerator, ImageToCheck } from '../src/media/moderation.js';
 import type { Envelope, OutboxMessages, OutboxMessageType } from '../src/outbox/messages.js';
 
 const DAY = 86_400_000;
@@ -58,7 +59,7 @@ class FakeBucket {
   published = new Map<string, Uint8Array>();
   async readUpload(id: string) {
     const bytes = this.uploads.get(id);
-    return bytes ? { bytes, versionId: 'v1' } : null;
+    return bytes ? { bytes } : null;
   }
   async putPublic(id: string, _mime: string, bytes: Uint8Array) {
     this.published.set(id, bytes);
@@ -117,11 +118,11 @@ class RecordingEmail {
   }
 }
 
-/** Approves everything and remembers the bytes it was shown, by media id. */
-class RecordingModerator {
-  checked = new Map<string, Uint8Array>();
-  async check(image: { bytes: Uint8Array; key: string }) {
-    this.checked.set(image.key.replace('uploads/', ''), image.bytes);
+/** Approves everything and remembers the bytes it was shown, in order. */
+class RecordingModerator implements ImageModerator {
+  checked: Uint8Array[] = [];
+  async check(image: ImageToCheck) {
+    this.checked.push(image.bytes);
     return { approved: true, labels: [] };
   }
 }
@@ -796,13 +797,14 @@ describe('Worker correctness (e2e)', () => {
   it('WRK-8: a photo is published without its EXIF, as the exact bytes that were checked', async () => {
     const owner = await person('Photo Owner');
     const id = await pendingMedia(owner.id, 'image/jpeg', jpegWithExif());
+    moderator.checked = [];
     await dispatcher.dispatch(envelope('platform.media_moderate', { mediaId: id }));
     const media = await prisma.media.findUniqueOrThrow({ where: { id } });
     expect(media.moderationStatus).toBe('approved');
     const published = bucket.published.get(id)!;
     expect(Buffer.from(published).toString('latin1')).not.toContain('GPSLatitude');
     expect(published[0]).toBe(0xff);
-    expect(moderator.checked.get(id)).toEqual(published);
+    expect(moderator.checked).toEqual([published]);
     expect(bucket.uploads.has(id)).toBe(false);
   });
 
@@ -810,12 +812,13 @@ describe('Worker correctness (e2e)', () => {
     const owner = await person('Wrong Type');
     const fake = new Uint8Array(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
     const id = await pendingMedia(owner.id, 'image/jpeg', fake);
+    moderator.checked = [];
     await dispatcher.dispatch(envelope('platform.media_moderate', { mediaId: id }));
     expect((await prisma.media.findUniqueOrThrow({ where: { id } })).moderationStatus).toBe(
       'rejected',
     );
     expect(bucket.published.has(id)).toBe(false);
-    expect(moderator.checked.has(id)).toBe(false);
+    expect(moderator.checked).toEqual([]);
   });
 
   // MOB-7: lock screen text --------------------------------------------------------------

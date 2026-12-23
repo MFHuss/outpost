@@ -7,7 +7,7 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 // Native splash and icon colours can't read the tokens at config time; theme.test.ts
 // checks these match role.canvas and role.brand.
-const CANVAS = '#e7d7bd';
+const CANVAS = '#f4eada';
 const BRAND = '#b83a2a';
 
 /** Placeholder until the store listings exist. A bundle ID can't change after the first store upload. */
@@ -226,6 +226,8 @@ const appConfig = (config: Partial<ExpoConfig>): ExpoConfig => ({
     // and adds no entitlement. Expo lists the module as included in Expo Go; this app is only
     // expected to take cards in a development build (UNVERIFIED either way).
     ['@stripe/stripe-react-native', { merchantIdentifier: '', enableGooglePay: false }],
+    // Keep an image here: without one the Android build fails (drawable/splashscreen_logo not
+    // found), because the splash theme always points at it.
     [
       'expo-splash-screen',
       { backgroundColor: CANVAS, image: './assets/splash.png', imageWidth: 120 },

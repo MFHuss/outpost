@@ -23,7 +23,7 @@ export function CommunityCard({ community: c }: { community: Summary }) {
       // Pinned like an event card (ADR 0028).
       style={({ pressed }) => [
         styles.card,
-        { transform: pressed ? undefined : pin.transform },
+        { transform: pressed ? [] : pin.transform },
         pressed && { backgroundColor: colors.surfaceMuted },
       ]}
     >
