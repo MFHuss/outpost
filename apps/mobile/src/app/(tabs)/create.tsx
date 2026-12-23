@@ -160,7 +160,7 @@ export default function Create() {
       const created = await unwrap(api.POST('/v1/events', { body: input.value }));
       // The draft now exists, so whatever happens next the form is done: a second tap must
       // never create a second event. As the web does, a failed publish sends the host to the
-      // draft with the reason (here the manage screen, which has no publish: that is on the web).
+      // draft with the reason (here the manage screen, where they can publish it again).
       let publishError: string | null = null;
       // No answer in time: it may have published, so claim neither; manage shows the real status.
       let publishUnknown = false;

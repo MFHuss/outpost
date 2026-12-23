@@ -23,7 +23,13 @@ api.use({
       .clone()
       .json()
       .catch(() => undefined);
-    if (sessionRefused(response.status, body)) await clearSession();
+    if (sessionRefused(response.status, body)) {
+      // Any request can be the first to hear that the account is gone, when the answer to
+      // the deletion itself was lost.
+      await clearSession({
+        accountDeleted: (body as { code?: string } | undefined)?.code === 'account_deleted',
+      });
+    }
     return response;
   },
 });

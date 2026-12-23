@@ -183,6 +183,7 @@ An environment variable overrides a repository variable with the same name, so `
 | `UPLOAD_ORIGIN`, `MEDIA_ORIGIN` | only outside ca-west-1: the default content security policy allows `*.s3.ca-west-1.amazonaws.com` only (see `.env.example`) |
 | `PRIVATE_MEDIA_ORIGIN` | the environment's media bucket host, `https://<bucket>.s3.ca-west-1.amazonaws.com` (one host, no wildcard): signed links to event photos point there ([ADR 0050](../docs/adr/0050-event-recap-photos.md)). It is allowed on every page. Without it (or a single `UPLOAD_ORIGIN` host) event photos don't load, and the web server logs a line saying so |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | wherever the API has `STRIPE_SECRET_KEY`: the Stripe publishable key of the same account and mode (test or live). Public, and read at build time, so redeploy after changing it. Without it the card form says payments are off |
+| `SUPPORT_EMAIL` | optional: the support address the help, legal, suspended and venue answer pages show. Left out while empty |
 
 `APP_URL` must also be in that environment's `cors_origins`, `cognito_callback_urls` (`<APP_URL>/auth/callback`) and `cognito_logout_urls` in `TFVARS`. The mobile app signs in through the same app client, so `cognito_callback_urls` also lists `outpost://auth/callback` and `cognito_logout_urls` lists `outpost://auth/signed-out` (whether Cognito accepts a custom scheme is UNVERIFIED). In dev without a certificate, `api_url` is plain HTTP.
 

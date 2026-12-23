@@ -4,6 +4,8 @@ import { TagRequestForm } from '@/components/tag-request-form';
 import { LinkButton } from '@/components/link-button';
 import { hasSession } from '@/lib/api';
 import { PageTitle, SectionHeading } from '@/components/board';
+import { SupportContact } from '@/components/support-contact';
+import { env } from '@/lib/env';
 
 export const metadata = { title: t('help.title') };
 
@@ -18,6 +20,7 @@ const REPORTING = ['how', 'private', 'block', 'outcome'] as const;
  */
 export default async function HelpPage() {
   const signedIn = await hasSession();
+  const supportEmail = env().SUPPORT_EMAIL;
 
   return (
     <div className="flex flex-col gap-8">
@@ -68,6 +71,14 @@ export default async function HelpPage() {
 
       <Section id="contact" title={t('help.contactTitle')}>
         <p className="text-text">{t('help.contact')}</p>
+        {supportEmail ? (
+          <>
+            <SupportContact email={supportEmail} />
+            <p className="text-text">{t('help.contactPhoto')}</p>
+          </>
+        ) : (
+          <p className="text-text">{t('help.contactNone')}</p>
+        )}
       </Section>
     </div>
   );
