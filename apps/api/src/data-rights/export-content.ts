@@ -161,6 +161,13 @@ export async function readExport(
     orderBy: { grantedAt: 'asc' },
     take: TAKE,
   });
+  // Empty until a policy is published (ADR 0052).
+  const policiesAccepted = await tx.policyAcceptance.findMany({
+    where: { userId },
+    select: { document: true, version: true, acceptedAt: true },
+    orderBy: { acceptedAt: 'asc' },
+    take: TAKE,
+  });
   const photos = await tx.media.findMany({
     where: { ownerId: userId },
     select: {
@@ -903,12 +910,21 @@ export async function readExport(
     },
     interests: interests.map((i) => ({ interest: label(i.tag), category: i.tag.category })),
     privateInterests: t('dataExport.privateInterests'),
-    consents: consents.map((c) => ({
-      purpose: c.purpose,
-      policyVersion: c.policyVersion,
-      grantedAt: iso(c.grantedAt),
-      withdrawnAt: iso(c.withdrawnAt),
-    })),
+    consents: [
+      ...consents.map((c) => ({
+        purpose: c.purpose,
+        policyVersion: c.policyVersion,
+        grantedAt: iso(c.grantedAt),
+        withdrawnAt: iso(c.withdrawnAt),
+      })),
+      // The terms or privacy notice they agreed to; agreeing can't be withdrawn.
+      ...policiesAccepted.map((p) => ({
+        purpose: p.document,
+        policyVersion: p.version,
+        grantedAt: iso(p.acceptedAt),
+        withdrawnAt: null,
+      })),
+    ],
     photos: photos.map((p) => ({
       purpose: p.purpose,
       type: p.mime,
