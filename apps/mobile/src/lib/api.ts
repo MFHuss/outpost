@@ -18,13 +18,14 @@ export const api = createApiClient({
 // expired, was revoked, or the account was removed: sign out rather than retrying forever.
 api.use({
   async onResponse({ response }) {
-    if (!hasSession() || (response.status !== 401 && response.status !== 429)) return response;
+    // Returns nothing, which means "unchanged": openapi-fetch refuses a returned response that
+    // is not a global Response, and Expo's fetch (SDK 57, iOS and Android) has its own class.
+    if (!hasSession() || (response.status !== 401 && response.status !== 429)) return;
     const body: unknown = await response
       .clone()
       .json()
       .catch(() => undefined);
     if (sessionRefused(response.status, body)) await clearSession();
-    return response;
   },
 });
 
