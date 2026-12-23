@@ -11,7 +11,6 @@ import {
 } from '@outpost/validation';
 import { EventSummaryCard } from '@/components/event-summary-card';
 import { LinkButton } from '@/components/link-button';
-import { joinFromHome } from '../e/actions';
 import { InToo } from './in-too';
 
 export type Plan = Schemas['EventSummaryDto'];
@@ -59,18 +58,24 @@ export function OwnPlan({
   );
 }
 
+/** Joins a plan and leaves Home (`joinFromHome`). Passed down, so the stories need no server. */
+export type JoinAction = (ids: { eventId: string; slug: string }) => Promise<void>;
+
 /** A plan from the person's people, or a first plan from Explore, on its day. */
 export function PeoplesPlan({
   event,
   variant,
   showNote,
   reason,
+  join,
   now,
 }: {
   event: Plan;
   variant: 'photo' | 'row' | 'column';
   showNote?: boolean;
   reason?: string;
+  /** Left out for a first plan from Explore: "I'm in too" is about people you know. */
+  join?: JoinAction;
   now: Date;
 }) {
   return (
@@ -82,9 +87,8 @@ export function PeoplesPlan({
       reason={reason}
       now={now}
       action={
-        // "Too" is about the person's people, so a first plan from Explore keeps the link.
-        !reason && joinsInOneStep(event, now) ? (
-          <form action={joinFromHome.bind(null, { eventId: event.id, slug: event.slug })}>
+        join && joinsInOneStep(event, now) ? (
+          <form action={join.bind(null, { eventId: event.id, slug: event.slug })}>
             <InToo title={event.title} />
           </form>
         ) : (

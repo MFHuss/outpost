@@ -19,7 +19,7 @@ const phone = [
 const meta = {
   title: 'Home/Your week',
   component: Agenda,
-  args: { days: daysOf(), now: S.NOW },
+  args: { days: daysOf(), join: async () => {}, now: S.NOW },
 } satisfies Meta<typeof Agenda>;
 
 export default meta;
