@@ -36,7 +36,6 @@ vi.mock('./auth', () => ({
 }));
 
 const { confirmsDeletion, deleteAccount } = await import('./account-deletion');
-const queryClient = {} as never;
 
 describe('deleteAccount', () => {
   beforeEach(() => {
@@ -46,9 +45,9 @@ describe('deleteAccount', () => {
   });
 
   it('ends the session as deleted once the account is gone', async () => {
-    await expect(deleteAccount(queryClient)).resolves.toEqual({ outcome: 'deleted' });
+    await expect(deleteAccount()).resolves.toEqual({ outcome: 'deleted' });
     expect(steps).toEqual(['captured', '/v1/me/delete-account', 'signed out']);
-    expect(signOutOffline).toHaveBeenCalledWith(queryClient, {
+    expect(signOutOffline).toHaveBeenCalledWith({
       revoke: revocation,
       accountDeleted: true,
     });
@@ -56,8 +55,8 @@ describe('deleteAccount', () => {
 
   it('counts account_deleted as done: the first answer was lost', async () => {
     answer = { status: 401, code: 'account_deleted' };
-    await expect(deleteAccount(queryClient)).resolves.toEqual({ outcome: 'deleted' });
-    expect(signOutOffline).toHaveBeenCalledWith(queryClient, {
+    await expect(deleteAccount()).resolves.toEqual({ outcome: 'deleted' });
+    expect(signOutOffline).toHaveBeenCalledWith({
       revoke: revocation,
       accountDeleted: true,
     });
@@ -72,7 +71,7 @@ describe('deleteAccount', () => {
     [{ status: 429, code: 'rate_limited' }, 'refused'],
   ])('clears nothing and never says deleted after %j', async (given, outcome) => {
     answer = given;
-    await expect(deleteAccount(queryClient)).resolves.toMatchObject({ outcome });
+    await expect(deleteAccount()).resolves.toMatchObject({ outcome });
     expect(steps).toEqual(['captured', '/v1/me/delete-account']);
   });
 });

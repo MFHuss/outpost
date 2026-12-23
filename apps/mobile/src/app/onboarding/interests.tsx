@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { t } from '@outpost/i18n';
+import { t, tDynamic } from '@outpost/i18n';
 import { interestsSchema } from '@outpost/validation';
 import { Button } from '@/components/button';
 import { Notice } from '@/components/notice';
@@ -10,8 +10,7 @@ import { OnboardingShell } from '@/components/onboarding-shell';
 import { InterestsPicker, publicInterestTags } from '@/components/profile-fields';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
-import { api, unwrap } from '@/lib/api';
-import { RequestTimeoutError } from '@/lib/fetch-timeout';
+import { api, errorKey, unwrap } from '@/lib/api';
 import { fieldErrors } from '@/lib/form';
 import { keys, useTags } from '@/lib/queries';
 import { space } from '@/lib/theme';
@@ -38,7 +37,7 @@ export default function InterestsStep() {
       await qc.invalidateQueries({ queryKey: keys.me });
       next();
     } catch (e) {
-      setError(t(e instanceof RequestTimeoutError ? 'errors.timeout' : 'errors.generic'));
+      setError(tDynamic(errorKey(e)));
     } finally {
       setPending(false);
     }

@@ -18,6 +18,18 @@ export class RequestTimeoutError extends Error {
   }
 }
 
+/** Nothing answered: no connection, or Outpost can't be reached. Not a fault on the server. */
+export class UnreachableError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = 'UnreachableError';
+  }
+}
+
+let reached = true;
+/** Whether the latest finished request got an answer, for error cards that don't have the error. */
+export const lastRequestReached = () => reached;
+
 export function withTimeout(
   inner: typeof globalThis.fetch,
   ms: number = REQUEST_TIMEOUT_MS,
@@ -30,11 +42,23 @@ export function withTimeout(
     return new Promise<Response>((resolve, reject) => {
       // Rejects even if the underlying fetch ignores the abort.
       const timer = setTimeout(() => {
+        reached = false;
         controller.abort();
         reject(new RequestTimeoutError());
       }, ms);
       inner(input, { ...init, signal: controller.signal })
-        .then(resolve, reject)
+        .then(
+          (response) => {
+            reached = true;
+            resolve(response);
+          },
+          (error: unknown) => {
+            // The caller stopped it (or the deadline above did): says nothing about the connection.
+            if (controller.signal.aborted) return reject(error);
+            reached = false;
+            reject(new UnreachableError(error));
+          },
+        )
         .finally(() => clearTimeout(timer));
     });
   };

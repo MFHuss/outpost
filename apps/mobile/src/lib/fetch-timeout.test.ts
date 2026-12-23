@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RequestTimeoutError, withTimeout } from './fetch-timeout';
+import {
+  lastRequestReached,
+  RequestTimeoutError,
+  UnreachableError,
+  withTimeout,
+} from './fetch-timeout';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -31,11 +36,16 @@ describe('withTimeout', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('keeps other network errors as they are', async () => {
+  it('tells no connection apart from an answer', async () => {
     const failing = vi.fn(() => Promise.reject(new TypeError('Network request failed')));
-    await expect(withTimeout(failing, 20_000)('https://api.example/v1/me')).rejects.toThrow(
-      'Network request failed',
+    await expect(withTimeout(failing)('https://api.example/v1/me')).rejects.toThrow(
+      new UnreachableError(new TypeError('Network request failed')),
     );
+    expect(lastRequestReached()).toBe(false);
+
+    const failed = vi.fn(() => Promise.resolve(new Response('{}', { status: 500 })));
+    await withTimeout(failed)('https://api.example/v1/me');
+    expect(lastRequestReached()).toBe(true);
   });
 
   it('still honours a caller that aborts first', async () => {

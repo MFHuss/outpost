@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, findNodeHandle, StyleSheet, Text as RNText, View } from 'react-native';
@@ -11,6 +10,7 @@ import { signOut } from '@/lib/auth';
 import { policiesKey, waitingPolicies } from '@/lib/policies';
 import { arePutOff, putOffPolicies } from '@/lib/policy-later';
 import { useMe } from '@/lib/queries';
+import { startAgainFrom } from '@/lib/start-again';
 import { handRadius, colors, space } from '@/lib/theme';
 
 /**
@@ -19,7 +19,6 @@ import { handRadius, colors, space } from '@/lib/theme';
  */
 export default function Agree() {
   const router = useRouter();
-  const qc = useQueryClient();
   const { data: me } = useMe();
   const asks = waitingPolicies(me);
   const key = policiesKey(asks);
@@ -84,7 +83,8 @@ export default function Agree() {
           onPress={async () => {
             setSigningOut(true);
             try {
-              await signOut(qc);
+              await signOut();
+              startAgainFrom('/welcome');
             } finally {
               setSigningOut(false);
             }
