@@ -107,10 +107,12 @@ jobs:
 
       # macOS runners have no Docker, so Postgres and PostGIS come from Homebrew. The API,
       # the worker and the fake payment provider run in one process, as for the web suite.
+      # Homebrew builds PostGIS for Postgres 18 and 19 only, not the 17 everything else runs
+      # on; the database itself is tested on 17 in ci.yml.
       - name: Postgres with PostGIS
         run: |
-          brew install --quiet postgresql@17 postgis
-          bin="$(brew --prefix postgresql@17)/bin"
+          brew install --quiet postgresql@18 postgis
+          bin="$(brew --prefix postgresql@18)/bin"
           "$bin/initdb" -D "$RUNNER_TEMP/pg" -U outpost --auth=trust --encoding=UTF8 > /dev/null
           "$bin/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$OUT/postgres.log" -o '-c fsync=off' -w start
           "$bin/createdb" -h localhost -U outpost outpost
