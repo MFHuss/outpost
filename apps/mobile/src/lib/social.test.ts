@@ -3,6 +3,7 @@ import {
   followedCommunities,
   friendsLine,
   goQuietlyOn,
+  loudVisibility,
   markInvited,
   memberActions,
   memberDetail,
@@ -23,6 +24,13 @@ describe('goQuietlyOn', () => {
   it('shows the value being saved until the save and refetch finish', () => {
     expect(goQuietlyOn('friends', { visibility: 'quiet' })).toBe(true);
     expect(goQuietlyOn('quiet', { visibility: 'friends' })).toBe(false);
+  });
+
+  it('goes back to what it was before, and to friends only when that is not known', () => {
+    const before = loudVisibility('public');
+    expect(loudVisibility('quiet', before)).toBe('public');
+    expect(loudVisibility('friends', before)).toBe('friends');
+    expect(loudVisibility('quiet')).toBe('friends');
   });
 });
 

@@ -863,8 +863,8 @@ run "payment_alarms_are_wired" {
   command = plan
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.payments) == 19 && length(aws_cloudwatch_log_metric_filter.payments) == 38
-    error_message = "Expected nineteen payment alarms, each fed by a filter on the API and the worker log groups."
+    condition     = length(aws_cloudwatch_metric_alarm.payments) == 20 && length(aws_cloudwatch_log_metric_filter.payments) == 40
+    error_message = "Expected twenty payment alarms, each fed by a filter on the API and the worker log groups."
   }
 
   # A refund the bank returned, and a payout that held money back for refunds

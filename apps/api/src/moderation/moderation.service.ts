@@ -123,7 +123,8 @@ export class ModerationService {
     ) {
       throw new BadRequestException({ code: 'report_reason_not_allowed' });
     }
-    // A photo can be reported only by someone who can see it (ADR 0050).
+    // A photo can be reported only by someone who can see it, or who was there and
+    // is kept from it by a block (ADR 0050).
     if (input.targetType === 'recap') await this.recaps.assertReportable(user, input.targetId);
     else if (!(await this.targetExists(input.targetType, input.targetId))) {
       throw new NotFoundException({ code: 'report_target_not_found' });
