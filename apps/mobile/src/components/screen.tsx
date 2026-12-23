@@ -12,14 +12,17 @@ import {
 import {
   AccessibilityInfo,
   findNodeHandle,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { outOfView } from '@/lib/form';
 import { colors, space } from '@/lib/theme';
 
 const RevealContext = createContext<(view: View) => void>(() => {});
@@ -104,6 +107,29 @@ export function Screen({
       );
     });
   }, []);
+  // Android scrolls a field that takes focus out from under the keyboard. iOS does not once the
+  // page has shrunk for it, so a field low on the page would be typed into unseen.
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || scrollToInput) return;
+    const shown = Keyboard.addListener('keyboardDidShow', () => {
+      const field = TextInput.State.currentlyFocusedInput();
+      const page = scroll.current?.getNativeScrollRef();
+      if (!field || !page || !content.current) return;
+      page.measureInWindow((_px, pageTop, _pw, pageHeight) =>
+        field.measureInWindow((_x, y, _w, height) => {
+          if (!outOfView({ y, height }, { y: pageTop, height: pageHeight })) return;
+          // Its label comes along. A field of another screen has no place in this page.
+          field.measureLayout(
+            content.current,
+            (_fx, fieldTop) =>
+              scroll.current?.scrollTo({ y: Math.max(0, fieldTop - space[12]), animated: true }),
+            () => {},
+          );
+        }),
+      );
+    });
+    return () => shown.remove();
+  }, [scrollToInput]);
   useImperativeHandle(handle, () => ({
     jumpTo: (view) =>
       view.measureLayout(content.current, (_x, y) =>

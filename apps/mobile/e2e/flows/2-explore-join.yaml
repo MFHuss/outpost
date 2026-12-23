@@ -1,0 +1,58 @@
+# Explore, an event page, joining a free event, the system calendar form, back swipe,
+# search and Near me.
+appId: app.outpost.mobile
+---
+- runFlow: common/open.yaml
+- waitForAnimationToEnd
+- takeScreenshot: 201-home
+- runFlow: { file: common/tab.yaml, env: { TAB: 'Explore' } }
+- extendedWaitUntil: { visible: 'Find something to do', timeout: 20000 }
+- takeScreenshot: 202-explore
+- scrollUntilVisible:
+    { element: '.*Thursday pickup pickleball.*', timeout: 90000, centerElement: true }
+- tapOn: '.*Thursday pickup pickleball.*'
+- extendedWaitUntil: { visible: 'Hosted by Priya Nair', timeout: 20000 }
+- takeScreenshot: 203-event
+# The bar at the foot leads to the join section, which has the button that joins.
+- tapOn: 'Count me in'
+- waitForAnimationToEnd
+- takeScreenshot: 212-join-section
+- runFlow:
+    when: { visible: 'Count me in' }
+    commands:
+      - tapOn: 'Count me in'
+- extendedWaitUntil: { visible: "You're in, Maya.*", timeout: 20000 }
+- waitForAnimationToEnd
+- takeScreenshot: 204-joined
+- scrollUntilVisible: { element: 'Add to calendar', timeout: 90000, centerElement: true }
+- tapOn: 'Add to calendar'
+- extendedWaitUntil: { visible: 'New Event|New', timeout: 20000, optional: true }
+- waitForAnimationToEnd
+- takeScreenshot: 205-calendar-form
+# The form belongs to the system: its tick saves the event.
+- tapOn: { point: '90%,11%' }
+- extendedWaitUntil: { visible: 'Added to your calendar.', timeout: 20000 }
+- takeScreenshot: 206-after-calendar
+# Back with the edge swipe, the way most people leave a page on an iPhone: to the event, then
+# to Explore.
+- swipe: { start: '1%,50%', end: '90%,50%', duration: 400 }
+- waitForAnimationToEnd
+- takeScreenshot: 213-event-after-joining
+- swipe: { start: '1%,50%', end: '90%,50%', duration: 400 }
+- extendedWaitUntil: { visible: 'Explore, tab.*', timeout: 10000 }
+- takeScreenshot: 207-after-back-swipe
+- scrollUntilVisible: { element: 'Search events', timeout: 90000, direction: UP }
+- tapOn: 'Search events'
+- inputText: clinic
+- takeScreenshot: 208-search-keyboard
+- pressKey: Enter
+- extendedWaitUntil: { visible: '1 event', timeout: 20000 }
+- takeScreenshot: 209-search-results
+- tapOn: 'Clear filters'
+- scrollUntilVisible: { element: 'Near me', timeout: 90000, direction: UP }
+- tapOn: 'Near me'
+- extendedWaitUntil: { visible: 'Allow Once', timeout: 20000 }
+- takeScreenshot: 210-location-prompt
+- tapOn: 'Allow Once'
+- extendedWaitUntil: { visible: 'Within 15 km of you', timeout: 30000 }
+- takeScreenshot: 211-near-me

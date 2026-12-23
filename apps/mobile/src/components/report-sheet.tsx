@@ -1,14 +1,13 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t, tDynamic } from '@outpost/i18n';
-import { useAnnounceOnIos } from '@/lib/announce';
-import { errorKey } from '@/lib/api';
 import { oneAtATime } from '@/lib/one-at-a-time';
 import { fileReport, useRecapAction } from '@/lib/recap-api';
 import type { ReportReason, ReportTarget } from '@/lib/report-reasons';
 import { colors, space } from '@/lib/theme';
 import { Button } from './button';
+import { FullScreen } from './full-screen';
 import { ErrorNotice, Notice } from './notice';
 import { OptionRow } from './option-row';
 import { Text } from './text';
@@ -43,15 +42,6 @@ export function ReportSheet({
   const [missing, setMissing] = useState(false);
   const send = useRecapAction(fileReport);
   const [sending] = useState(oneAtATime);
-  useAnnounceOnIos(
-    send.isSuccess
-      ? t('report.sent')
-      : missing
-        ? t('report.reasonRequired')
-        : send.error
-          ? tDynamic(errorKey(send.error))
-          : null,
-  );
 
   // Not while a report is on its way (at most the request's own time limit): closing then
   // would offer Report again as if nothing had been sent.
@@ -65,7 +55,12 @@ export function ReportSheet({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={close} onDismiss={onDismissed}>
+    <FullScreen
+      visible={visible}
+      animationType="slide"
+      onRequestClose={close}
+      onDismiss={onDismissed}
+    >
       {/* VoiceOver's two-finger scrub closes it, as Android's back button does. */}
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']} onAccessibilityEscape={close}>
         {/* The keyboard would cover the details and Send. iOS makes room inside the scroll view;
@@ -152,7 +147,7 @@ export function ReportSheet({
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
-    </Modal>
+    </FullScreen>
   );
 }
 

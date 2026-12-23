@@ -1,0 +1,18 @@
+# The way to account deletion, with the keyboard up.
+appId: app.outpost.mobile
+---
+- runFlow: common/open.yaml
+- runFlow: { file: common/tab.yaml, env: { TAB: 'You' } }
+- scrollUntilVisible: { element: 'Settings', timeout: 90000, centerElement: true }
+- tapOn: 'Settings'
+- scrollUntilVisible: { element: 'Delete account', timeout: 90000, centerElement: true }
+- takeScreenshot: 801-settings-delete
+- tapOn: 'Delete account'
+- extendedWaitUntil: { visible: 'Delete your account', timeout: 20000 }
+- takeScreenshot: 802-delete-top
+- scrollUntilVisible: { element: 'I understand. Delete my account', timeout: 90000 }
+- tapOn: { text: 'To confirm, type your username.*', index: 1 }
+- waitForAnimationToEnd
+- takeScreenshot: 803-delete-keyboard
+- inputText: maya_r
+- takeScreenshot: 804-delete-typed

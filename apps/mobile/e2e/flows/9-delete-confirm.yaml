@@ -1,0 +1,15 @@
+# Confirming while the API is held (ios-walk.sh), then the alert.
+appId: app.outpost.mobile
+---
+- pressKey: Enter
+- scrollUntilVisible: { element: 'I understand. Delete my account', timeout: 90000 }
+- tapOn: 'I understand. Delete my account'
+- swipe: { start: '1%,50%', end: '90%,50%', duration: 400 }
+- takeScreenshot: 905-delete-busy-after-swipe
+- extendedWaitUntil: { visible: 'Your account is deleted', timeout: 40000 }
+- takeScreenshot: 906-deleted-alert
+- waitForAnimationToEnd
+- takeScreenshot: 907-deleted-alert-settled
+- tapOn: 'OK'
+- extendedWaitUntil: { visible: 'Post up. Go out.', timeout: 20000 }
+- takeScreenshot: 908-after-deletion

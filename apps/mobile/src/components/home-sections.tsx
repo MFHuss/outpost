@@ -2,9 +2,7 @@ import { router } from 'expo-router';
 import { useState, type ReactNode, type Ref } from 'react';
 import { Pressable, StyleSheet, View, type Text as RNText } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
-import { t, tDynamic } from '@outpost/i18n';
-import { useAnnounceOnIos } from '@/lib/announce';
-import { errorKey } from '@/lib/api';
+import { t } from '@outpost/i18n';
 import { shortDateTime } from '@/lib/format';
 import { openUntil, type Plan } from '@/lib/home-week';
 import { spoken } from '@/lib/plan-card';
@@ -172,7 +170,6 @@ function Follow({
   onFollowed: (name: string) => void;
 }) {
   const follow = useSocialAction(followCommunity);
-  useAnnounceOnIos(follow.error ? tDynamic(errorKey(follow.error)) : null);
   return (
     <>
       <Button

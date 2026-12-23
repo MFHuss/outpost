@@ -1,0 +1,45 @@
+# Answering join requests, names too long for one line, reports.
+appId: app.outpost.mobile
+---
+- runFlow: common/open.yaml
+- openLink: outpost://e/${HOSTED_SLUG}/manage
+- tapOn: { text: 'Open', optional: true }
+- extendedWaitUntil: { visible: 'Requests .2.', timeout: 30000 }
+- takeScreenshot: 501-requests
+- scrollUntilVisible: { element: 'Approve Maximiliana.*', timeout: 90000, centerElement: true }
+- takeScreenshot: 502-request-long-name
+- tapOn: 'Approve Maximiliana.*'
+- extendedWaitUntil: { visible: 'Requests .1.', timeout: 20000 }
+- waitForAnimationToEnd
+- takeScreenshot: 503-approved
+- tapOn: 'Decline Grace.*'
+- waitForAnimationToEnd
+- takeScreenshot: 504-decline-asks
+- tapOn: 'Decline'
+- extendedWaitUntil: { visible: 'No requests waiting.', timeout: 20000 }
+- takeScreenshot: 505-declined
+- openLink: outpost://u/maxi_f
+- tapOn: { text: 'Open', optional: true }
+- scrollUntilVisible: { element: 'Report Maximiliana.*', timeout: 90000 }
+- waitForAnimationToEnd
+- takeScreenshot: 506-profile-long-name
+- tapOn: 'Report Maximiliana.*'
+- extendedWaitUntil: { visible: 'What is wrong.', timeout: 20000 }
+- waitForAnimationToEnd
+- takeScreenshot: 507-report-sheet
+- tapOn: 'Something else'
+- tapOn: { text: 'Anything else we should know. .optional.', index: 1 }
+- inputText: Only checking that the form works
+- waitForAnimationToEnd
+- takeScreenshot: 508-report-keyboard
+# Dragging the page puts the keyboard away.
+- swipe: { start: '50%,45%', end: '50%,25%', duration: 400 }
+- waitForAnimationToEnd
+- takeScreenshot: 509-report-send-reachable
+- tapOn: 'Send report'
+- extendedWaitUntil: { visible: 'Thanks. We.ll look at it.*', timeout: 20000 }
+- waitForAnimationToEnd
+- takeScreenshot: 510-report-sent
+- tapOn: 'Close'
+- waitForAnimationToEnd
+- takeScreenshot: 511-report-closed

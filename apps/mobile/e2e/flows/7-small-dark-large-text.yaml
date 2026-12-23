@@ -1,0 +1,55 @@
+# The smallest iPhone iOS 26 runs on, at a large accessibility text size and in dark mode (set
+# by ios-walk.sh): the screens where a covered button or cut-off text would stop someone. The
+# app is light only, so all of it, the pickers and keyboard too, should stay dark on light.
+appId: app.outpost.mobile
+---
+- launchApp:
+    permissions: { all: unset }
+- extendedWaitUntil: { visible: 'Post up. Go out.', timeout: 180000 }
+- takeScreenshot: 701-welcome-large
+- scrollUntilVisible: { element: 'Get started', timeout: 90000, centerElement: true }
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Get started'
+      - extendedWaitUntil: { visible: 'Sign in or create an account', timeout: 10000 }
+- inputText: maya@example.com
+- takeScreenshot: 702-sign-in-large
+- pressKey: Enter
+- extendedWaitUntil: { visible: 'Your week', timeout: 30000 }
+- waitForAnimationToEnd
+- takeScreenshot: 703-home-large
+- runFlow: { file: common/tab.yaml, env: { TAB: 'Explore' } }
+- extendedWaitUntil: { visible: 'Find something to do', timeout: 20000 }
+- takeScreenshot: 704-explore-large
+# A card can be taller than this screen, so part of it is enough.
+- scrollUntilVisible:
+    { element: '.*Board games in Kensington.*', timeout: 90000, visibilityPercentage: 30 }
+- tapOn: '.*Board games in Kensington.*'
+- extendedWaitUntil: { visible: 'Board games in Kensington', timeout: 20000 }
+- takeScreenshot: 705-event-large
+- scrollUntilVisible: { element: 'A note for the host .optional.', timeout: 90000 }
+# The label can be the last thing on the screen: bring the field up too. Not with centerElement:
+# it scrolls on until the label is near the top, and this swipe then takes it off the screen.
+- swipe: { start: '50%,60%', end: '50%,38%', duration: 1000 }
+- waitForAnimationToEnd
+- tapOn: { text: 'A note for the host .optional.', index: 1 }
+- inputText: First time, looking forward to it
+- takeScreenshot: 706-request-keyboard-large
+- tapOn: 'Back|Explore'
+- runFlow: { file: common/tab.yaml, env: { TAB: 'Create' } }
+- extendedWaitUntil: { visible: '1. Which day.', timeout: 20000 }
+- takeScreenshot: 707-create-large
+- scrollUntilVisible: { element: 'Pick a later date', timeout: 90000, centerElement: true }
+- tapOn: 'Pick a later date'
+- waitForAnimationToEnd
+- takeScreenshot: 708-create-date-large
+- scrollUntilVisible: { element: 'Title', timeout: 90000 }
+- tapOn: { text: 'Title', index: 1 }
+- inputText: Sunday coffee and cards
+- waitForAnimationToEnd
+- takeScreenshot: 710-create-keyboard-large
+- pressKey: Enter
+- runFlow: { file: common/tab.yaml, env: { TAB: 'You' } }
+- extendedWaitUntil: { visible: '@maya_r.*', timeout: 20000 }
+- takeScreenshot: 709-you-large

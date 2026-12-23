@@ -1,6 +1,6 @@
 import { CaretLeft, CaretRight, X } from 'phosphor-react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '@outpost/i18n';
 import { usePrivateScreen } from '@/lib/private-screen';
@@ -20,6 +20,7 @@ import {
 } from '@/lib/recap-state';
 import { colors, radius, space, tapTarget } from '@/lib/theme';
 import { Button } from './button';
+import { FullScreen } from './full-screen';
 import { ErrorNotice, Notice } from './notice';
 import { RecapImage } from './recap-tile';
 import { ReportSheet } from './report-sheet';
@@ -110,7 +111,7 @@ export function RecapViewer({
 
   if (!recap || result) {
     return (
-      <Modal visible={index !== null} animationType="fade" onRequestClose={close}>
+      <FullScreen visible={index !== null} animationType="fade" onRequestClose={close}>
         <SafeAreaView style={styles.safe}>
           <View style={styles.content}>
             {done?.message ? <Notice tone="success" message={done.message} /> : null}
@@ -124,7 +125,7 @@ export function RecapViewer({
             <Button label={t('recap.close')} onPress={close} />
           </View>
         </SafeAreaView>
-      </Modal>
+      </FullScreen>
     );
   }
 
@@ -135,7 +136,7 @@ export function RecapViewer({
   const audience = audienceLine(recap);
 
   return (
-    <Modal visible animationType="fade" onRequestClose={close}>
+    <FullScreen visible animationType="fade" onRequestClose={close}>
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <View style={styles.bar}>
           <IconButton label={t('recap.close')} onPress={close}>
@@ -263,7 +264,7 @@ export function RecapViewer({
           onClose={() => setReporting(null)}
         />
       </SafeAreaView>
-    </Modal>
+    </FullScreen>
   );
 }
 

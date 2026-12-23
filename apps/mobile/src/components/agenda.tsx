@@ -6,7 +6,6 @@ import type { ReactNode, RefObject } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { t, tDynamic } from '@outpost/i18n';
 import { dayItems, joinsInOneStep, notedPlans } from '@outpost/validation';
-import { useAnnounceOnIos } from '@/lib/announce';
 import { api, errorKey, unwrap } from '@/lib/api';
 import { RequestTimeoutError } from '@/lib/fetch-timeout';
 import { joinFromHome, pathAfterJoin } from '@/lib/home-join';
@@ -238,7 +237,6 @@ function InToo({ event: { id, slug, title } }: { event: Plan }) {
     : join.data === 'refused'
       ? t('joined.notYet')
       : null;
-  useAnnounceOnIos(problem);
 
   return (
     <View style={styles.join}>

@@ -41,3 +41,11 @@ export function fieldErrors(
   }
   return out;
 }
+
+/** Whether a field, or part of it, is above or below what the page shows (both in window units). */
+export function outOfView(
+  field: { y: number; height: number },
+  page: { y: number; height: number },
+): boolean {
+  return field.y < page.y || field.y + field.height > page.y + page.height;
+}

@@ -2,12 +2,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { FullScreen } from '@/components/full-screen';
 import { Notice } from '@/components/notice';
 import { OptionRow } from '@/components/option-row';
 import { RecapGrid, RecapTile, useImageFailures } from '@/components/recap-tile';
@@ -248,6 +249,8 @@ function AddPanel({
   const uploads = useUploads(eventId);
   const [audience, setAudience] = useState<Audience>('guests');
   const [intro, setIntro] = useState(false);
+  // Open the photo picker once the intro sheet is gone.
+  const pickNext = useRef(false);
   const [preparing, setPreparing] = useState(false);
   const [pickError, setPickError] = useState<'permission' | 'failed' | null>(null);
   const calls = useMemo(() => uploadCalls(eventId), [eventId]);
@@ -372,9 +375,16 @@ function AddPanel({
         onChoose={() => {
           setIntro(false);
           void writeSecure(INTRO_SEEN_KEY, '1').catch(() => {});
-          void pick();
+          // iOS drops a picker opened while the sheet is still sliding away.
+          if (Platform.OS === 'ios') pickNext.current = true;
+          else void pick();
         }}
         onClose={() => setIntro(false)}
+        onDismissed={() => {
+          if (!pickNext.current) return;
+          pickNext.current = false;
+          void pick();
+        }}
       />
     </Card>
   );
@@ -433,13 +443,21 @@ function IntroSheet({
   visible,
   onChoose,
   onClose,
+  onDismissed,
 }: {
   visible: boolean;
   onChoose: () => void;
   onClose: () => void;
+  /** iOS only: the sheet has finished sliding away. */
+  onDismissed: () => void;
 }) {
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <FullScreen
+      visible={visible}
+      animationType="slide"
+      onRequestClose={onClose}
+      onDismiss={onDismissed}
+    >
       <SafeAreaView style={styles.sheet} edges={['top', 'bottom']}>
         <ScrollView contentContainerStyle={styles.sheetContent}>
           <Text variant="title">{t('recap.introTitle')}</Text>
@@ -453,7 +471,7 @@ function IntroSheet({
           <Button tone="quiet" label={t('recap.introNotNow')} onPress={onClose} />
         </ScrollView>
       </SafeAreaView>
-    </Modal>
+    </FullScreen>
   );
 }
 
