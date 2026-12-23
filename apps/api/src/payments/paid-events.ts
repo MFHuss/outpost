@@ -186,9 +186,9 @@ export class PaidEvents {
    * throws. It takes the event's row lock itself (the lock every payment
    * result is recorded under).
    *
-   * Holds are released; anyone already charged gets everything back, the
-   * service fee included (payments.md, refund policy); the waitlist and its
-   * offers close.
+   * Holds are released; anyone still in who was charged gets everything back,
+   * the service fee included, and anyone who left gets the rest of the host's
+   * price (payments.md, refund policy); the waitlist and its offers close.
    *
    * On a confirmed event some captures, or a late joiner's charge, may still be
    * on their way. Those people are released here like any other hold. A queued
@@ -213,6 +213,11 @@ export class PaidEvents {
     await this.waitlist.close(tx, event.id, 'waitlist_event_cancelled');
   }
 
+  /** Of these participations, the ones with a payment still being checked, for the host's list. */
+  async checkingPayments(tx: Tx, participationIds: string[]): Promise<Set<string>> {
+    return new Set((await this.engine.checkingPayments(tx, participationIds)).keys());
+  }
+
   /** Screen 5.11: who would be refunded, and how much, if the host cancels now. */
   async cancelImpact(tx: Tx, eventId: string) {
     // An event that is over can't be cancelled; the spots still `going` on it
@@ -221,16 +226,19 @@ export class PaidEvents {
     const event = await tx.event.findUnique({ where: { id: eventId }, select: { status: true } });
     if (event && isOver(event)) return { refunded: 0, refundCents: 0, released: 0 };
     // What `Refunds.hostCancelled` would write: everyone still going, the fees
-    // kept for rejoiners, and the leavers waiting for a refill.
-    const { refills, keptFees, charged } = await hostCancelRefunds(tx, eventId);
+    // kept for rejoiners, the leavers waiting for a refill, and what the policy
+    // did not give the others who left.
+    const { refills, keptFees, charged, leavers } = await hostCancelRefunds(tx, eventId);
     const refundCents =
       charged.reduce((s, c) => s + Math.max(0, c.leftCents), 0) +
       keptFees.reduce((s, k) => s + k.keptCents, 0) +
-      refills.reduce((s, r) => s + r.amountCents, 0);
-    // People, not payments: a rejoiner may have a refill waiting on an earlier one.
+      refills.reduce((s, r) => s + r.amountCents, 0) +
+      leavers.reduce((s, l) => s + l.leftCents, 0);
+    // People, not payments: a rejoiner may get something back on an earlier one too.
     const refunded = new Set([
       ...charged.map((c) => c.participationId),
       ...refills.map((r) => r.refund.payment.participationId),
+      ...leavers.map((l) => l.payment.participationId),
     ]).size;
     const released = await tx.participation.count({
       where: {
