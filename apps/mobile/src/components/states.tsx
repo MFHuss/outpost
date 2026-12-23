@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
+import { lastRequestReached } from '@/lib/fetch-timeout';
 import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 import { Button } from './button';
 import { Text } from './text';
@@ -28,9 +29,13 @@ export function CardSkeletons({ count = 3 }: { count?: number }) {
 }
 
 export function ErrorState({ onRetry, message }: { onRetry?: () => void; message?: string }) {
+  // Without a connection it isn't "on our side". Read once, when the card appears.
+  const [fallback] = useState(() =>
+    t(lastRequestReached() ? 'errors.generic' : 'errors.unreachable'),
+  );
   return (
     <View style={styles.card} accessibilityRole="alert">
-      <Text tone="muted">{message ?? t('errors.generic')}</Text>
+      <Text tone="muted">{message ?? fallback}</Text>
       {onRetry && <Button tone="secondary" label={t('common.retry')} onPress={onRetry} />}
     </View>
   );

@@ -9,7 +9,7 @@ import { Notice } from '@/components/notice';
 import { OnboardingShell } from '@/components/onboarding-shell';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
-import { api, errorCode, unwrap } from '@/lib/api';
+import { api, errorCode, errorKey, unwrap } from '@/lib/api';
 import { revokeRefreshToken, sessionRevocation } from '@/lib/auth';
 import { parseDob } from '@/lib/date-of-birth';
 import { keys } from '@/lib/queries';
@@ -61,7 +61,7 @@ export default function AgeStep() {
         router.replace('/');
         return;
       }
-      setError(t('errors.generic'));
+      setError(tDynamic(errorKey(e)));
     } finally {
       setPending(false);
     }

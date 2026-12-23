@@ -2,7 +2,7 @@
 // session's ID token attached, plus small helpers for TanStack Query.
 import { createApiClient, type ApiError } from '@outpost/api-client';
 import { config } from './config';
-import { RequestTimeoutError, withTimeout } from './fetch-timeout';
+import { RequestTimeoutError, UnreachableError, withTimeout } from './fetch-timeout';
 import { pushTokenResult, type PushTokenResult } from './push-unregister';
 import { clearSession, getValidToken, hasSession } from './session';
 import { sessionRefused } from './session-refused';
@@ -56,6 +56,7 @@ export function errorCode(error: unknown): string | undefined {
 export function errorKey(error: unknown): string {
   // No answer in time: a change may still have gone through, so never say it failed.
   if (error instanceof RequestTimeoutError) return 'errors.timeout';
+  if (error instanceof UnreachableError) return 'errors.unreachable';
   const code = errorCode(error);
   return code ? `errors.api.${code}` : 'errors.generic';
 }

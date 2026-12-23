@@ -78,13 +78,15 @@ export default function Explore() {
   }, []);
 
   const page = useExplore(filters, now);
+  const tags = useTags();
   function refresh() {
     const next = new Date();
     // A new range is a new query, which loads by itself; the same range needs a refetch.
     if (sameExploreQuery(filters, now, next)) void page.refetch();
     else setNow(next);
+    // The interest chips failed along with the events when there was no connection.
+    if (tags.isError) void tags.refetch();
   }
-  const tags = useTags();
   const clusters = (tags.data ?? []).filter(
     (tag) => tag.category === 'activity' && !tag.parentSlug,
   );
@@ -204,7 +206,8 @@ export default function Explore() {
         {filtered && !page.isPending && (
           <View style={styles.resultsHead}>
             <Text variant="smallStrong" tone="muted">
-              {t(results.key, { count: results.count })}
+              {/* A failed search has no count: "0 events" would not be true. */}
+              {showsLoadError(page) ? '' : t(results.key, { count: results.count })}
             </Text>
             <Button
               tone="quiet"
@@ -220,7 +223,7 @@ export default function Explore() {
         {page.isPending ? (
           <CardSkeletons />
         ) : showsLoadError(page) ? (
-          <ErrorState onRetry={() => void page.refetch()} />
+          <ErrorState onRetry={refresh} />
         ) : items.length === 0 ? (
           <EmptyCard message={filtered ? t('explore.empty') : t('explore.emptyCity')} />
         ) : (
