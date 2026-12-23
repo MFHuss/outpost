@@ -339,6 +339,69 @@
         ]
       }
     },
+    "/v1/me/policies": {
+      "get": {
+        "operationId": "PoliciesController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoliciesOverviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "operationId": "PoliciesController_accept",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptPoliciesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoliciesOverviewDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "policy_changed: a version is not the current one."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/v1/tags": {
       "get": {
         "operationId": "TaxonomyController_tags",
@@ -4921,6 +4984,37 @@
           "verificationStatus"
         ]
       },
+      "PolicyStatusDto": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "enum": [
+              "terms",
+              "privacy_notice"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "example": "2027-01-15"
+          },
+          "summary": {
+            "type": "string",
+            "description": "What changed; empty for the first version."
+          },
+          "acceptedVersion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Newest version agreed to."
+          }
+        },
+        "required": [
+          "document",
+          "version",
+          "summary",
+          "acceptedVersion"
+        ]
+      },
       "MeDto": {
         "type": "object",
         "properties": {
@@ -4969,6 +5063,13 @@
                 "admin"
               ]
             }
+          },
+          "policies": {
+            "description": "One per published policy (ADR 0052); empty while nothing is published.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyStatusDto"
+            }
           }
         },
         "required": [
@@ -4977,7 +5078,8 @@
           "status",
           "locale",
           "interestIds",
-          "roles"
+          "roles",
+          "policies"
         ]
       },
       "ProfileSetupDto": {
@@ -5078,6 +5180,26 @@
           }
         }
       },
+      "PolicyAcceptanceDto": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "enum": [
+              "terms",
+              "privacy_notice"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "example": "2027-01-15"
+          }
+        },
+        "required": [
+          "document",
+          "version"
+        ]
+      },
       "DateOfBirthDto": {
         "type": "object",
         "properties": {
@@ -5085,6 +5207,14 @@
             "type": "string",
             "example": "1994-07-08",
             "format": "date"
+          },
+          "acceptedPolicies": {
+            "maxItems": 2,
+            "description": "The current version of every published policy (GET /v1/me, policies). Required only once one is published.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyAcceptanceDto"
+            }
           }
         },
         "required": [
@@ -5159,6 +5289,70 @@
         "required": [
           "token",
           "platform"
+        ]
+      },
+      "PolicyHistoryDto": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "enum": [
+              "terms",
+              "privacy_notice"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "example": "2027-01-15"
+          },
+          "acceptedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "document",
+          "version",
+          "acceptedAt"
+        ]
+      },
+      "PoliciesOverviewDto": {
+        "type": "object",
+        "properties": {
+          "current": {
+            "description": "Empty while nothing is published.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyStatusDto"
+            }
+          },
+          "history": {
+            "description": "Newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyHistoryDto"
+            }
+          }
+        },
+        "required": [
+          "current",
+          "history"
+        ]
+      },
+      "AcceptPoliciesDto": {
+        "type": "object",
+        "properties": {
+          "accept": {
+            "minItems": 1,
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyAcceptanceDto"
+            }
+          }
+        },
+        "required": [
+          "accept"
         ]
       },
       "TagDto": {

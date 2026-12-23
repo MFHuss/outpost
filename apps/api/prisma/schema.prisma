@@ -73,7 +73,8 @@ model User {
   paymentCustomer PaymentCustomer?
   paymentMethods  PaymentMethod[]
   paymentAccount  PaymentAccount?
-  recaps          Recap[]                 @relation("recapUploader")
+  policies        PolicyAcceptance[]
+  recaps         Recap[]                 @relation("recapUploader")
   recapsRemoved   Recap[]                 @relation("recapRemovedBy")
   recapTakedowns  RecapTakedown[]
   dataExports     DataExport[]
@@ -178,6 +179,40 @@ model AuditLogEntry {
 
   @@index([subjectType, subjectId])
   @@map("audit_log")
+}
+
+/// Audit rows not yet copied to the log stream (ADR 0057). Filled by a trigger
+/// on audit_log, emptied by the worker's audit shipper. No foreign key:
+/// audit_log is append-only and must never gain a dependent lock.
+model AuditLogUnshipped {
+  auditId  String   @id @map("audit_id") @db.Uuid
+  queuedAt DateTime @default(now()) @map("queued_at") @db.Timestamptz(6)
+
+  @@index([queuedAt])
+  @@map("audit_log_unshipped")
+}
+
+enum PolicyDocument {
+  terms
+  privacy_notice
+
+  @@map("policy_document")
+}
+
+/// Which version of a policy a person accepted, and the hash of the text they
+/// saw (ADR 0052). Nothing is written until a version is published.
+model PolicyAcceptance {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  userId        String         @map("user_id") @db.Uuid
+  document      PolicyDocument
+  version       String
+  contentSha256 String         @map("content_sha256")
+  acceptedAt    DateTime       @default(now()) @map("accepted_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, document, version])
+  @@map("policy_acceptances")
 }
 
 // ---------------------------------------------------------------------------
