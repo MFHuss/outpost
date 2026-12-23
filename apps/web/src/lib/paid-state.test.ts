@@ -140,7 +140,6 @@ describe('unpaidLine', () => {
       unpaidLine({ paymentState, paymentChecking: false }, where);
     expect(known('released', 'off')).toBe('pay.notHappening');
     expect(known('capture_failed', 'over')).toBe('pay.state_notCharged_over');
-    expect(known('released', 'history')).toBe('pay.state_released');
     expect(known('capture_failed', 'history')).toBe('pay.state_capture_failed');
     expect(known('refunded', 'history')).toBeNull();
     expect(unpaidLine({ paymentState: 'released', paymentChecking: true }, 'history')).toBe(
@@ -149,6 +148,22 @@ describe('unpaidLine', () => {
     expect(unpaidLine({ paymentState: null, paymentChecking: true }, 'off')).toBe(
       'pay.notHappeningChecking',
     );
+  });
+
+  it('says a hold was released only when there was one', () => {
+    const released = { paymentState: 'released', paymentChecking: false } as const;
+    const line = (holdOutcome?: 'placed' | 'declined' | 'open' | 'none', chargedCents = 0) =>
+      unpaidLine({ ...released, holdOutcome, chargedCents }, 'history');
+    expect(line('placed')).toBe('pay.state_released');
+    expect(line('declined')).toBe('pay.state_declined');
+    expect(line('open')).toBe('pay.checking');
+    expect(line('none')).toBe('pay.state_nothingCharged');
+    // Charged for an earlier spot: "nothing was charged" would be false.
+    expect(line('none', 150)).toBe('pay.state_notCharged_over');
+    expect(unpaidLine({ ...released, holdOutcome: 'placed' }, 'off')).toBe(
+      'pay.notHappeningReleased',
+    );
+    expect(unpaidLine({ ...released, holdOutcome: 'declined' }, 'off')).toBe('pay.notHappening');
   });
 });
 

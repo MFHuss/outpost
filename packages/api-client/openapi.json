@@ -7266,6 +7266,9 @@
           },
           "paymentHoldCancelled": {
             "type": "boolean"
+          },
+          "paymentDeclined": {
+            "type": "boolean"
           }
         }
       },
@@ -9543,6 +9546,16 @@
             "type": "boolean",
             "description": "A payment was given up on with no record at the provider and is being checked again (pay_place_recheck), or a hold with no answer is still being placed again (pay_hold_retry): say nothing about money yet."
           },
+          "holdOutcome": {
+            "type": "string",
+            "enum": [
+              "placed",
+              "declined",
+              "open",
+              "none"
+            ],
+            "description": "What the newest payment came to, to say what happened once paymentState is `released`: `placed` (there was a hold on the card), `declined` (the card or the bank check failed, and certainly nothing was held or charged), `open` (no answer yet), `none` (no payment, one that ended before it was held, or one that may have been held: say only that nothing was charged)."
+          },
           "action": {
             "description": "3-D Secure still to finish.",
             "allOf": [
@@ -9558,7 +9571,8 @@
           "chargedCents",
           "refundedCents",
           "refundPendingCents",
-          "paymentChecking"
+          "paymentChecking",
+          "holdOutcome"
         ]
       },
       "CancelPreviewDto": {
