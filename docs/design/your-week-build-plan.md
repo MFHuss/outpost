@@ -215,11 +215,13 @@ Built in W1 (first five) and W3 (the rest). Each has Storybook stories in light 
 **Scope.** `AppShell` and `nav.tsx` become a top header. The sidebar and the bottom tab bar go.
 
 - **Phone (under 768 px).** A sticky header on `bg-surface-raised` with a 1 px `border-border` under it. Row one, 52 px: the wordmark, then three round 44 px buttons: notifications (`bg-surface-muted`, the unread count as today), make a plan (`bg-accent text-on-accent`, a plus, links to `/create`), and the person's avatar (links to `/you`). Row two: four tabs of equal width, 48 px high, icon only at 26 px with `aria-label` and `title`: Home, Explore, Plans, People. The current tab is `text-signal` with a 3 px `border-signal-line` under it; the others are `text-text-muted`.
-- **Wide (768 px and up).** One row, 68 px: wordmark; from 1024 px a search field (a `GET` form to `/explore` with `q`, 280 px, `bg-surface-muted`, pill); the four tabs with icon and label; notifications; a "Make a plan" button; the avatar.
-- **Signed out.** The wordmark and "Sign in" only, as today, in the new colours.
+- **Wide (768 px and up).** One row, 68 px: wordmark; from 1024 px a search field (a `GET` form to `/explore` with `q`, up to 280 px, `bg-surface-muted`, pill); the four tabs with icon and label; notifications; "Make a plan"; the avatar. "Make a plan" is the plus in a circle up to 1152 px and a button with words from there: at 768 px the words don't fit beside the tabs, and at 1024 px they don't fit beside the search field.
+- **Signed out.** The wordmark and "Sign in" only, as today, in the new colours. The wordmark links to the landing page, and to Home when signed in.
+- **Large text.** The steps follow the header's own width in rem (a container query), so at twice the text size a wide window gets the phone layout. In a window under 480 px high the phone header keeps only the tabs row in view.
+- **What it covers.** The page's scroll padding in `globals.css` keeps anchors and focused fields below the header. Do not add `scroll-mt-*` for it.
 - **People** links to `/you/people` and is current for `/you/people`, `/you/crews` and `/c`. The avatar gets a 2 px `signal-line` ring on the other `/you` pages.
 - **Page width.** `main` keeps `max-w-3xl` and gains `has-[[data-page=wide]]:max-w-[90rem]`, so a page opts in to the wide layout with `data-page="wide"` on its root. Only Home and the event page do.
-- The skip link stays first. The footer stays, without the padding that cleared the bottom bar.
+- The skip link stays first. The footer stays, without the padding that cleared the bottom bar, and links to Communities, which has no tab of its own.
 
 **Why the mockup's search button is not on the phone header.** The mockup has search, plus and avatar, and no notifications. Go/no-go results arrive as notifications, so that button stays. Four 44 px buttons and the wordmark do not fit in 320 px. Search is the first field on Explore, one tab away.
 
@@ -236,7 +238,7 @@ Built in W1 (first five) and W3 (the rest). Each has Storybook stories in light 
 | `shell.people` | People |
 | `shell.searchPlaceholder` | Search plans in Calgary |
 
-Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread_one` and `nav.unread_other`, `nav.signIn`, `nav.skipToContent`, `explore.searchLabel`.
+Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread_one` and `nav.unread_other`, `nav.signIn`, `nav.skipToContent`. The search field is named by `shell.searchPlaceholder`, because Explore has its own field named `explore.searchLabel`.
 
 **Tests.** A component test for the current tab on each route, including `/c` and `/you/crews`; the unread label; `a11y.spec.ts`; every Playwright spec that used the old navigation.
 

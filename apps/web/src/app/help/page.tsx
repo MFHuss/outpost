@@ -86,7 +86,7 @@ function Section({
     <section
       id={id}
       aria-labelledby={`${id}-title`}
-      className="flex scroll-mt-20 flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
+      className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
     >
       <SectionHeading id={`${id}-title`}>{title}</SectionHeading>
       {children}
