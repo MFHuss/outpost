@@ -894,16 +894,53 @@ describe('Data export (e2e)', () => {
     expect(JSON.stringify(doc.people)).not.toContain(a.username);
   });
 
+  it('the inbox in the file reads the same for a block and a suspension (D002)', async () => {
+    const a = await person('Ana Viewer');
+    const b = await person('Ben Gone');
+    await request(server()).post(`/v1/people/${b.username}/save`).set(a.auth).send({}).expect(200);
+    await request(server()).post(`/v1/people/${a.username}/save`).set(b.auth).send({}).expect(200);
+    await relay();
+    const [{ id: aId }, { id: bId }] = [
+      await prisma.user.findFirstOrThrow({ where: { profile: { username: a.username } } }),
+      await prisma.user.findFirstOrThrow({ where: { profile: { username: b.username } } }),
+    ];
+    const names = { personId: bId, personUsername: b.username, personName: 'Ben Gone' };
+    for (const [i, kind] of ['join_request', 'payment_host_shortfall'].entries()) {
+      await prisma.notification.create({
+        data: {
+          userId: aId,
+          kind,
+          payload: { ...names, eventTitle: 'Curling at the Calgary club' },
+          createdAt: new Date(Date.now() + (i + 1) * 1000),
+        },
+      });
+    }
+    await prisma.block.create({ data: { blockerId: bId, blockedId: aId } });
+    const blocked = (await buildDirect(a)).notifications;
+    await prisma.block.deleteMany({ where: { blockerId: bId } });
+    await prisma.user.update({ where: { id: bId }, data: { status: 'suspended' } });
+    expect((await buildDirect(a)).notifications).toEqual(blocked);
+    expect(blocked).toMatchObject([
+      { kind: 'payment_host_shortfall' },
+      { kind: 'join_request', payload: { personName: 'Ben Gone' } },
+    ]);
+    expect(JSON.stringify((blocked as unknown[])[0])).not.toContain('Ben Gone');
+  });
+
   it('between friends, a block only drops the friend, as the app does', async () => {
     const a = await person('Ana Friend');
     const b = await person('Ben Friend');
     await request(server()).post(`/v1/people/${b.username}/save`).set(a.auth).send({}).expect(200);
     await request(server()).post(`/v1/people/${a.username}/save`).set(b.auth).send({}).expect(200);
+    await relay();
     const before = await buildDirect(a);
     expect(JSON.stringify(before.people)).toContain('Ben Friend');
     await request(server()).post(`/v1/people/${a.username}/block`).set(b.auth).send({});
     const after = await buildDirect(a);
     expect(JSON.stringify(after.people)).not.toContain('Ben Friend');
+    // The inbox in the file is the one the app shows.
+    expect(JSON.stringify(before.notifications)).toContain('Ben Friend');
+    expect(JSON.stringify(after.notifications)).not.toContain('Ben Friend');
     expect({ ...after, people: null, notifications: null }).toEqual({
       ...before,
       people: null,

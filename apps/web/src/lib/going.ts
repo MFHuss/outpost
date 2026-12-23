@@ -1,11 +1,8 @@
 /**
- * What to say under the going list about the people it doesn't name (G019). When the API cut
- * the list short (`more`), they are just "N more": some may be quiet, some not, and the API
- * never says which. Only a list that is not cut short leaves out exactly the quiet ones.
- * An API from before `more` existed sends nothing, which reads as 0.
+ * How many people the going list counts but doesn't name. They are only ever "N more going":
+ * some go quietly, some show their plans to friends only, some are in a block with the viewer
+ * and some are past the end of a long list (G019), and the page never says which.
  */
-export function goingRest(going: { count: number; named: unknown[]; more?: number }) {
-  const more = going.more ?? 0;
-  if (more > 0) return { kind: 'more' as const, count: more };
-  return { kind: 'quiet' as const, count: Math.max(going.count - going.named.length, 0) };
+export function goingRest(going: { count: number; named: unknown[] }): number {
+  return Math.max(going.count - going.named.length, 0);
 }

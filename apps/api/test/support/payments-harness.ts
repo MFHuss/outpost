@@ -136,10 +136,16 @@ export class PaymentsHarness {
     return events;
   }
 
+  private signIns = 0;
+
   async person(name = 'Sam'): Promise<Person> {
     const email = `${randomUUID()}@example.com`;
+    // Each sign-in from its own address, as in the other e2e files: a long file
+    // signs in more people a minute than one address may (120).
+    this.signIns += 1;
     const { body } = await request(this.server())
       .post('/local-auth/token')
+      .set('x-forwarded-for', `198.19.${Math.floor(this.signIns / 250)}.${this.signIns % 250}`)
       .send({ email })
       .expect(200);
     const auth = { authorization: `Bearer ${body.idToken}` };

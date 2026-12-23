@@ -49,7 +49,10 @@ test.describe('join requests', () => {
 
     const hostPage = await pageFor(host);
     await hostPage.goto(`/e/${ev.slug}/manage`);
+    // It is final, so it asks first.
     await hostPage.getByRole('button', { name: t('manage.decline') }).click();
+    const question = hostPage.getByRole('group', { name: /ask to join this event again/ });
+    await question.getByRole('button', { name: t('manage.decline') }).click();
     await expect(hostPage.getByText(t('manage.noRequests'))).toBeVisible();
 
     await page.reload();

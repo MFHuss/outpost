@@ -60,10 +60,9 @@ export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
     calledOff,
     banner,
     panel,
-    // A list the API cut short leaves out "N more", quiet or not; only a whole list leaves out
-    // exactly the quiet ones (G019). An API from before `more` sends nothing, read as 0.
-    moreCount: event.going.more ?? 0,
-    quietCount: event.going.more ? 0 : Math.max(event.going.count - event.going.named.length, 0),
+    // Everyone counted but not named, as on the web: quiet, friends only, in a block with the
+    // viewer or past the end of a long list (G019). The page never says which.
+    moreCount: Math.max(event.going.count - event.going.named.length, 0),
   };
 }
 

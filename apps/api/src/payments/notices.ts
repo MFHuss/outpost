@@ -1,10 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { t, type MessageKey } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
+import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
 import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
 import { eventEmail, plainEmail } from '../notifications/email-templates.js';
 import { PUSH_SENDER, type PushSender } from '../notifications/push.js';
+import { calendarFile, isUpcoming, placeLine } from '../notifications/event-details.js';
 import { eventHasSensitiveTag, genericEventPush } from '../notifications/push-text.js';
 import {
   NotificationsService,
@@ -12,7 +14,10 @@ import {
 } from '../notifications/notifications.service.js';
 import type { PaymentNotice } from '../outbox/messages.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PrivatePlaces } from '../events/private-place.js';
 import {
+  canSeeAddress,
+  canSeeLocation,
   hasOpenInvite,
   hasPaymentHistory,
   isOnList,
@@ -244,6 +249,8 @@ export class PaymentNotices {
     @Inject(EMAIL_SENDER) private readonly email: EmailSender,
     @Inject(PUSH_SENDER) private readonly push: PushSender,
     @Inject(ENV) private readonly env: Env,
+    private readonly privatePlaces: PrivatePlaces,
+    private readonly logger: PinoLogger,
   ) {}
 
   async send(
@@ -264,7 +271,12 @@ export class PaymentNotices {
     const part = await this.prisma.participation.findUnique({
       where: { id: participationId },
       include: {
-        event: { include: { cohosts: { select: { userId: true } } } },
+        event: {
+          include: {
+            cohosts: { select: { userId: true } },
+            venue: { select: { name: true, address: true } },
+          },
+        },
         user: { include: { profile: true } },
         payments: { orderBy: { attempt: 'desc' } },
       },
@@ -383,20 +395,33 @@ export class PaymentNotices {
       );
     });
     const settingsUrl = new URL('/you/settings', this.env.APP_URL).toString();
-    await deliverOnce(this.prisma, userId, `${key}:email`, () =>
-      this.email.send(
+    await deliverOnce(this.prisma, userId, `${key}:email`, async () => {
+      // "It's happening" is also the confirmation of the spot, so it has what
+      // "You're in" has: the place, by the same rule, and a calendar file. Not once
+      // the event is off or over, or the spot is gone: only the charge is true then.
+      const confirms =
+        notice === 'happening' && opens && part.status === 'going' && isUpcoming(event);
+      const viewer = viewerFor(event, userId, own);
+      const mayHavePlace = event.venue ? canSeeLocation(event, viewer) : canSeeAddress(viewer);
+      const place = confirms && mayHavePlace ? await this.placeFor(event) : undefined;
+      await this.email.send(
         opens
           ? eventEmail({
               to: user.email,
               subjectKey: copy.subject,
-              bodyKeys: [{ key: copy.body, vars }],
+              bodyKeys: [
+                { key: copy.body, vars },
+                ...(confirms ? [{ key: 'email.joined.calendar' as const }] : []),
+              ],
               event: {
                 title: event.title,
                 startsAt: event.startsAt,
                 timezone: event.timezone,
+                place,
                 url,
               },
               settingsUrl,
+              attachments: confirms ? [calendarFile(event, { url, place })] : undefined,
             })
           : plainEmail({
               to: user.email,
@@ -405,8 +430,25 @@ export class PaymentNotices {
               link: { label: t('email.viewPlans'), url },
               settingsUrl,
             }),
-      ),
-    );
+      );
+    });
+  }
+
+  /**
+   * The place, or nothing when it can't be read (a private address that doesn't
+   * decrypt): this email is the receipt for a charge, and must go out either way.
+   * Only the kind of error is logged, never its text, which could hold the address.
+   */
+  private async placeFor(event: Parameters<typeof placeLine>[1]) {
+    try {
+      return await placeLine(this.privatePlaces, event);
+    } catch (err) {
+      this.logger.error(
+        { eventId: event.id, error: (err as Error)?.name },
+        'payment_notice_address_unreadable',
+      );
+      return undefined;
+    }
   }
 
   /**

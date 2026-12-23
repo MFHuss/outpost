@@ -8,6 +8,7 @@ import {
   memberActions,
   memberDetail,
   memberListVisible,
+  profilePath,
   roleBadge,
   toggleIn,
   untilFor,
@@ -129,5 +130,12 @@ describe('invites', () => {
   it('toggles a pick', () => {
     expect(toggleIn(['a'], 'b')).toEqual(['a', 'b']);
     expect(toggleIn(['a', 'b'], 'a')).toEqual(['b']);
+  });
+});
+
+describe('profilePath', () => {
+  it('opens a profile, and nothing for a former member, whose username is empty', () => {
+    expect(profilePath('sam')).toBe('/u/sam');
+    expect(profilePath('')).toBeNull();
   });
 });

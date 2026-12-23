@@ -118,6 +118,15 @@ export const QUIET_CATEGORIES: { key: string; label: MessageKey }[] = [
   { key: 'language', label: 'privacy.quietLanguage' },
 ];
 
+// People -----------------------------------------------------------------------
+
+/**
+ * Where a person's name goes, or null for a former member: their account is gone, the API
+ * sends an empty username, and there is no profile to open. The web's ProfileLink does the same.
+ */
+export const profilePath = (username: string): string | null =>
+  username ? `/u/${encodeURIComponent(username)}` : null;
+
 // Invites (4.10) --------------------------------------------------------------
 
 export type InviteState = Schemas['InvitableDto']['state'];

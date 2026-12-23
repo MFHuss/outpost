@@ -192,7 +192,7 @@ Not shown to: people who were only interested, on the waitlist, declined, cancel
 
 - Web and mobile after-event screen (4.13) and the event page after the event: a button "Keep talking: join the WhatsApp group" (label from the link type: WhatsApp, Discord, Telegram, Signal). Show it only if the API returned a link.
 - Tapping first opens a one-time-per-link sheet with the phone number notice below, then the button "Continue to WhatsApp". The mobile app checks the scheme before opening (MOB-4).
-- The host's event form shows the field with help text: "Turn on Approve new members in your group, and use Reset link when the chat winds down. People you remove from the event can still use a link they already have."
+- The host's event form shows the field with help text: "Turn on Approve new members in your group, and use Reset link when the chat winds down. Removing the link here doesn't stop anyone who already has it."
 
 **4. The phone number notice** (all text goes through `packages/i18n/locales/en.json`, so `pnpm check:copy` covers it)
 

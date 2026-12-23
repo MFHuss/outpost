@@ -2548,12 +2548,14 @@ export interface components {
             paymentChecking?: boolean;
             paymentHoldCancelled?: boolean;
             paymentDeclined?: boolean;
+            /** @description host_happening only. */
+            peopleIn?: number;
         };
         NotificationDto: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_charged" | "payment_not_charged" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "payment_refund_returned" | "waitlist_offer" | "waitlist_offer_expired" | "data_export_ready" | "venue_booking" | "recap_photos" | "recap_removed";
+            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_charged" | "payment_not_charged" | "payment_not_happening" | "payment_host_shortfall" | "host_happening" | "host_not_happening" | "payment_refunded" | "payment_refund_returned" | "waitlist_offer" | "waitlist_offer_expired" | "data_export_ready" | "venue_booking" | "recap_photos" | "recap_removed";
             payload: components["schemas"]["NotificationPayloadDto"];
             read: boolean;
             /** Format: date-time */

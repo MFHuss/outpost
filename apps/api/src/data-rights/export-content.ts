@@ -2,7 +2,8 @@ import { t } from '@outpost/i18n';
 import type { Env } from '../config/env.js';
 import { MediaUrls } from '../media/media.js';
 import { TAKEDOWN_COVER_PRIORITY } from '../moderation/report-filing.js';
-import { inboxPayload, type StoredPayload } from '../notifications/notifications.service.js';
+import { shownCancelReason } from '../events/cancel-reason.js';
+import { inboxRows } from '../notifications/inbox-view.js';
 import type { Tx } from '../prisma/prisma.service.js';
 import { hostEndedReason } from '../vendors/booking-rules.js';
 import { companiesFor } from './companies.js';
@@ -649,35 +650,8 @@ export async function readExport(
   const metAtById = new Map(metAt.map((e) => [e.id, e]));
 
   // Notifications, devices, reports, moderation, tags -------------------------
-  const notifications = capped(
-    'notifications',
-    await tx.notification.findMany({
-      where: { userId },
-      select: { kind: true, payload: true, readAt: true, createdAt: true },
-      orderBy: { createdAt: 'desc' },
-      take: TAKE,
-    }),
-  );
-  const payloads = notifications.map((n) => n.payload as unknown as StoredPayload);
-  const removedEvents = [
-    ...(await inChunks(
-      payloads.map((p) => p.eventSlug).filter((x): x is string => !!x),
-      (slugs) =>
-        tx.event.findMany({
-          where: { slug: { in: slugs }, removedAt: { not: null } },
-          select: { slug: true, id: true },
-        }),
-    )),
-    ...(await inChunks(
-      payloads.map((p) => p.eventId).filter((x): x is string => !!x),
-      (ids) =>
-        tx.event.findMany({
-          where: { id: { in: ids }, removedAt: { not: null } },
-          select: { slug: true, id: true },
-        }),
-    )),
-  ];
-  const removed = new Set(removedEvents.flatMap((e) => [e.slug, e.id]));
+  // The rows the inbox shows, as it shows them.
+  const notifications = capped('notifications', await inboxRows(tx, userId, { take: TAKE }));
   const devices = capped(
     'devices',
     await tx.pushToken.findMany({
@@ -988,7 +962,7 @@ export async function readExport(
         committedCount: e.committedCount,
         publishedAt: iso(e.publishedAt),
         cancelledAt: iso(e.cancelledAt),
-        cancelReason: e.cancelReason,
+        cancelReason: shownCancelReason(e),
         removedByOutpostAt: iso(e.removedAt),
         chatLink: e.chatLink,
         chatLinkSetByYou: e.chatLinkSetByUserId === null ? null : e.chatLinkSetByUserId === userId,
@@ -1172,9 +1146,9 @@ export async function readExport(
       })),
       muted: muted.map((m) => ({ person: people.name(m.mutedUserId), mutedAt: iso(m.createdAt) })),
     },
-    notifications: notifications.map((n, i) => ({
+    notifications: notifications.map((n) => ({
       kind: n.kind,
-      payload: inboxPayload(payloads[i]!, removed),
+      payload: n.payload,
       readAt: iso(n.readAt),
       createdAt: iso(n.createdAt),
     })),

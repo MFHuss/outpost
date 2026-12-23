@@ -96,6 +96,23 @@ describe('NotificationsPage', () => {
     expect(page).toContain('href="/e/board-games-k3m9qa/manage"');
   });
 
+  it('tells a host how go/no-go went, and opens the manage page', async () => {
+    const about = { eventSlug: 'futsal-k3m9qa', eventTitle: 'Futsal at Genesis' };
+    answer(
+      {
+        items: [
+          { ...row('g1', false), kind: 'host_happening', payload: { ...about, peopleIn: 6 } },
+          { ...row('g2', false), kind: 'host_not_happening', payload: about },
+        ],
+      },
+      2,
+    );
+    const page = (await html()).replace(/&#x27;/g, "'");
+    expect(page).toContain('Futsal at Genesis is happening. 6 people are in.');
+    expect(page).toContain("Futsal at Genesis isn't happening. Nobody was charged.");
+    expect(page.match(/href="\/e\/futsal-k3m9qa\/manage"/g)).toHaveLength(2);
+  });
+
   it('names the venue and what happened when the row carries them', async () => {
     answer(
       {

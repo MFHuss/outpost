@@ -56,6 +56,7 @@ import { eventDay, eventTimes } from '@/lib/format';
 import { refreshPaidEvent, usePaidStanding } from '@/lib/payments';
 import { useEvent } from '@/lib/queries';
 import { useSessionStatus } from '@/lib/session';
+import { profilePath } from '@/lib/social';
 import { colors, radius, space, tapTarget } from '@/lib/theme';
 
 /**
@@ -211,8 +212,8 @@ export default function EventPage() {
           )}
           <Text variant="title">{event.title}</Text>
         </View>
-        {/* Profiles and communities are for people who are signed in. */}
-        {signedIn ? (
+        {/* Profiles and communities are for people who are signed in; a former member has none. */}
+        {signedIn && profilePath(event.host.username) ? (
           <Pressable
             accessibilityRole="link"
             accessibilityLabel={t('event.hostedBy', { name: event.host.displayName })}
@@ -345,9 +346,6 @@ export default function EventPage() {
           )}
           {s.moreCount > 0 && going.named.length > 0 && (
             <Text>{t('event.goingMore', { count: s.moreCount })}</Text>
-          )}
-          {s.quietCount > 0 && going.named.length > 0 && (
-            <Text>{t('event.goingQuietly', { count: s.quietCount })}</Text>
           )}
           {upcoming && (
             <Text variant="small" tone="muted">

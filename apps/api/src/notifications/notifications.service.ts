@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import type { VenueHostNotice } from '../outbox/messages.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import { inboxRows, markInboxRead, unreadInInbox } from './inbox-view.js';
 
 /** Inbox kinds (screen 8.2). The web app renders each from its payload. */
 export type NotificationKind =
@@ -27,6 +28,9 @@ export type NotificationKind =
   | 'payment_not_charged'
   | 'payment_not_happening'
   | 'payment_host_shortfall'
+  // Go/no-go, to the host and co-hosts; open /e/<slug>/manage
+  | 'host_happening'
+  | 'host_not_happening'
   | 'payment_refunded'
   | 'payment_refund_returned'
   | 'waitlist_offer'
@@ -63,6 +67,8 @@ export interface NotificationPayload {
   paymentHoldCancelled?: boolean;
   /** The spot went because the card was declined: nothing was held or charged. */
   paymentDeclined?: boolean;
+  /** host_happening only: how many were in when it was decided. */
+  peopleIn?: number;
 }
 
 /**
@@ -81,20 +87,6 @@ export interface StoredPayload extends NotificationPayload {
 
 const PAGE = 30;
 
-/**
- * A stored payload as the inbox shows it: without the ids it is never sent with,
- * and with a removed event's text replaced (ADR 0056). `removed` holds the slugs
- * and ids of removed events. The data export uses the same view (ADR 0051).
- */
-export function inboxPayload(
-  { personId: _p, eventId, ...p }: StoredPayload,
-  removed: Set<string>,
-): NotificationPayload {
-  return (p.eventSlug && removed.has(p.eventSlug)) || (eventId && removed.has(eventId))
-    ? { eventRemoved: true }
-    : p;
-}
-
 @Injectable()
 export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -111,32 +103,16 @@ export class NotificationsService {
   }
 
   async list(userId: string, before?: string) {
-    const rows = await this.prisma.notification.findMany({
-      where: { userId, ...(before && { createdAt: { lt: new Date(before) } }) },
-      orderBy: { createdAt: 'desc' },
+    const rows = await inboxRows(this.prisma, userId, {
       take: PAGE + 1,
+      before: before ? new Date(before) : undefined,
     });
     const items = rows.slice(0, PAGE);
-    const payloads = items.map((n) => n.payload as unknown as StoredPayload);
-    const present = (xs: (string | undefined)[]) => [
-      ...new Set(xs.filter((s): s is string => !!s)),
-    ];
-    const gone = await this.prisma.event.findMany({
-      where: {
-        OR: [
-          { slug: { in: present(payloads.map((p) => p.eventSlug)) } },
-          { id: { in: present(payloads.map((p) => p.eventId)) } },
-        ],
-        removedAt: { not: null },
-      },
-      select: { slug: true, id: true },
-    });
-    const removed = new Set(gone.flatMap((e) => [e.slug, e.id]));
     return {
-      items: items.map((n, i) => ({
+      items: items.map((n) => ({
         id: n.id,
-        kind: n.kind as NotificationKind,
-        payload: inboxPayload(payloads[i]!, removed),
+        kind: n.kind,
+        payload: n.payload,
         read: n.readAt !== null,
         createdAt: n.createdAt.toISOString(),
       })),
@@ -144,14 +120,12 @@ export class NotificationsService {
     };
   }
 
+  /** Only rows the inbox shows: one it leaves out is neither counted nor marked read. */
   unreadCount(userId: string) {
-    return this.prisma.notification.count({ where: { userId, readAt: null } });
+    return unreadInInbox(this.prisma, userId);
   }
 
-  async markRead(userId: string, ids?: string[]) {
-    await this.prisma.notification.updateMany({
-      where: { userId, readAt: null, ...(ids && { id: { in: ids } }) },
-      data: { readAt: new Date() },
-    });
+  markRead(userId: string, ids?: string[]) {
+    return markInboxRead(this.prisma, userId, ids);
   }
 }

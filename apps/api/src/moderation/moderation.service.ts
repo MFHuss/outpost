@@ -21,6 +21,7 @@ import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
 import { personRemovalTx, settleTxOptions } from '../payments/settle-tx.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
+import { SUSPENSION_CANCEL_REASON } from '../events/cancel-reason.js';
 import { lockEvents } from '../events/event-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
 import { purgePrivatePlaces } from '../events/private-place.js';
@@ -843,7 +844,8 @@ export class ModerationService {
         data: {
           status: 'cancelled_by_host',
           cancelledAt: new Date(),
-          cancelReason: 'The host is no longer available.',
+          // Marks the date for a lifted suspension; nobody is shown it (shownCancelReason).
+          cancelReason: SUSPENSION_CANCEL_REASON,
           chatLink: null,
           chatLinkSetByUserId: null,
         },

@@ -119,7 +119,7 @@ const HOST_ONLY_REASONS: readonly (string | null)[] = [
 /**
  * As `hostEndedReason`, for a co-host: without the reasons that say what happened
  * to the host. Null, not `host_cancelled`: the host didn't cancel, and the event
- * page says only that they are no longer available (F012).
+ * page says only that the plan was cancelled (F012).
  */
 export function cohostEndedReason(b: { endedReason: string | null }): string | null {
   return HOST_ONLY_REASONS.includes(b.endedReason) ? null : hostEndedReason(b);

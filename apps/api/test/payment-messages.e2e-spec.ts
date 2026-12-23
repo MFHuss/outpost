@@ -2,11 +2,18 @@
 // a refund that comes back, a late decline, an offer nobody else could take,
 // delivery keys on retries, a quiet rejoin, which page a notice links to, removed
 // events, and the errors a person must see. Each test fails without its fix.
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { PinoLogger } from 'nestjs-pino';
 import { v7 as uuidv7 } from 'uuid';
-import { DAY, PaymentsHarness, type Person } from './support/payments-harness.js';
+import type { Person } from './support/payments-harness.js';
 
+// A private home address is stored encrypted. Set before the harness loads the
+// app modules, which read the environment.
+process.env.FIELD_ENCRYPTION = 'local';
+process.env.LOCAL_FIELD_KEY = randomBytes(32).toString('base64');
+
+const { DAY, PaymentsHarness } = await import('./support/payments-harness.js');
+const { PrivatePlaces } = await import('../src/events/private-place.js');
 const { PaymentNotices, money } = await import('../src/payments/notices.js');
 const { Refunds, LATE_REFUND_LOOKS } = await import('../src/payments/refunds.js');
 const { Ledger } = await import('../src/payments/ledger.js');
@@ -20,7 +27,12 @@ const { Waitlist } = await import('../src/payments/waitlist.js');
 const { PAYMENT_PROVIDER, ProviderUnknownOutcome } =
   await import('../src/payments/provider/types.js');
 
-type Mail = { to: string; subject: string; text: string };
+type Mail = {
+  to: string;
+  subject: string;
+  text: string;
+  attachments?: { contentType: string; content: string }[];
+};
 type Push = { userId: string; message: { title: string; body: string; path?: string } };
 
 describe('Payment messages (e2e)', () => {
@@ -986,6 +998,171 @@ describe('Payment messages (e2e)', () => {
       expect((await h.prisma.refund.findUniqueOrThrow({ where: { id: refund.id } })).status).toBe(
         'succeeded',
       );
+    });
+  });
+
+  describe('go/no-go reaches the hosts', () => {
+    const KINDS = ['host_happening', 'host_not_happening'];
+
+    /** An event with a host, a co-host and `people` guests; the last `declined` of them have no working card. */
+    async function hosted(name: string, minSpots: number, people: number, declined = 0) {
+      const hostP = await host(`${name} Host`);
+      const cohost = await h.person(`${name} Cohost`);
+      const event = await paidEvent(hostP, 10 * DAY, { minSpots });
+      await h.prisma.eventCohost.create({ data: { eventId: event.id, userId: cohost.id } });
+      const guests: Person[] = [];
+      for (let i = 0; i < people; i++) {
+        const p = await player(`${name} ${i}`, i < people - declined ? 'visa' : 'declined');
+        await join(p, event.id).expect(200);
+        guests.push(p);
+      }
+      await runJob('pay_hold_window', event.id);
+      return { hostP, cohost, event, guests };
+    }
+    const inboxOf = (p: Person) =>
+      h.prisma.notification.findMany({ where: { userId: p.id, kind: { in: KINDS } } });
+    const pushesTo = (p: Person) =>
+      pushes.filter((s) => s.userId === p.id && s.message.path?.endsWith('/manage'));
+
+    it('it is on: the host and the co-host hear it once, with how many are in and no amounts', async () => {
+      const { hostP, cohost, event, guests } = await hosted('Una', 2, 3, 1);
+      // The host's email fails the first time, so the message is handled twice.
+      failOnce.add(await emailOf(hostP));
+      await runJob('pay_go_no_go', event.id);
+      await runJob('pay_go_no_go', event.id);
+      await h.deliverWebhooks();
+      for (const p of [hostP, cohost]) {
+        const rows = await inboxOf(p);
+        expect(rows.map((r) => r.kind)).toEqual(['host_happening']);
+        expect(rows[0]!.payload).toMatchObject({ eventSlug: event.slug, peopleIn: 2 });
+        const sent = (await mailTo(p)).filter((m) => m.subject.startsWith("It's happening"));
+        expect(sent).toHaveLength(1);
+        expect(sent[0]!.text).toContain('2 people are in');
+        expect(sent[0]!.text).toContain(`/e/${event.slug}/manage`);
+        expect(sent[0]!.text).not.toContain('$');
+        expect(pushesTo(p)).toHaveLength(1);
+        expect(pushesTo(p)[0]!.message.body).toContain('2 people are in');
+      }
+      // The app shows it through the API, with the count.
+      const { body } = await h.api().get('/v1/notifications').set(cohost.auth).expect(200);
+      expect(body.items[0]).toMatchObject({ kind: 'host_happening', payload: { peopleIn: 2 } });
+      for (const g of guests) expect(await inboxOf(g)).toEqual([]);
+    });
+
+    it('it is off: they hear that nobody was charged, once', async () => {
+      const { hostP, cohost, event } = await hosted('Vic', 3, 1);
+      failOnce.add(await emailOf(cohost));
+      await runJob('pay_go_no_go', event.id);
+      await runJob('pay_go_no_go', event.id);
+      for (const p of [hostP, cohost]) {
+        expect((await inboxOf(p)).map((r) => r.kind)).toEqual(['host_not_happening']);
+        const sent = (await mailTo(p)).filter((m) => m.subject.startsWith('Not happening'));
+        expect(sent).toHaveLength(1);
+        expect(sent[0]!.text).toContain('Nobody was charged');
+        expect(pushesTo(p)).toHaveLength(1);
+      }
+    });
+
+    it('the event-change setting turns the email and the push off, not the inbox', async () => {
+      const { hostP, event } = await hosted('Wes', 1, 1);
+      const notificationPrefs = { event_changes: false };
+      await h.prisma.userSettings.upsert({
+        where: { userId: hostP.id },
+        update: { notificationPrefs },
+        create: { userId: hostP.id, notificationPrefs },
+      });
+      await runJob('pay_go_no_go', event.id);
+      expect(await inboxOf(hostP)).toHaveLength(1);
+      expect(pushesTo(hostP)).toEqual([]);
+      expect((await mailTo(hostP)).filter((m) => m.subject.includes('happening'))).toEqual([]);
+    });
+  });
+
+  describe('the "It\'s happening" email has what "You\'re in" has', () => {
+    const PLACE = { address: '742 Evergreen Terrace SW', areaName: 'Elbow Park' };
+    const privatePlace = { ...PLACE, lat: 51.0144, lng: -114.0912 };
+    const happening = async (p: Person) =>
+      (await mailTo(p)).filter((m) => m.subject.startsWith("It's happening")).at(-1)!;
+
+    it('the place and a calendar file, a private address included', async () => {
+      const hostP = await host('Xan Host');
+      const atVenue = await paidEvent(hostP, 10 * DAY, { minSpots: 1 });
+      const atHome = await paidEvent(hostP, 10 * DAY, {
+        minSpots: 1,
+        venueId: undefined,
+        locationReveal: 'after_approval',
+        privatePlace,
+      });
+      for (const [event, place] of [
+        [atVenue, 'Shouldice Athletic Park, 1515 Home Rd NW'],
+        [atHome, PLACE.address],
+      ] as const) {
+        const p = await player('Xan');
+        await join(p, event.id).expect(200);
+        await runJob('pay_hold_window', event.id);
+        await runJob('pay_go_no_go', event.id);
+        await h.deliverWebhooks();
+        const mail = await happening(p);
+        expect(mail.text).toContain(place);
+        expect(mail.attachments).toHaveLength(1);
+        const file = mail.attachments![0]!;
+        expect(file.contentType).toContain('method=PUBLISH');
+        expect(file.content).toContain(`UID:${event.id}@outpost`);
+        expect(file.content.replace(/\r\n /g, '').replace(/\\,/g, ',')).toContain(
+          `LOCATION:${place}`,
+        );
+      }
+    });
+
+    it('an address that cannot be read: the receipt still goes out, without it, and it is logged', async () => {
+      const { event, charged } = await confirmed('Zoe');
+      await h.prisma.event.update({ where: { id: event.id }, data: { venueId: null } });
+      const row = await part(event.id, charged[0]!.id);
+      const places = h.worker.get(PrivatePlaces, { strict: false });
+      places.address = () => Promise.reject(new Error(`cannot decrypt ${PLACE.address}`));
+      const logged: unknown[] = [];
+      const error = PinoLogger.prototype.error;
+      PinoLogger.prototype.error = function (...args: unknown[]) {
+        logged.push(args);
+      } as typeof error;
+      const before = (await mailTo(charged[0]!)).length;
+      try {
+        await h.worker.get(PaymentNotices).send(row.id, 'happening');
+      } finally {
+        PinoLogger.prototype.error = error;
+        delete (places as Partial<typeof places>).address;
+      }
+      const mails = (await mailTo(charged[0]!)).slice(before);
+      expect(mails).toHaveLength(1);
+      expect(mails[0]!.text).toContain('$16.50');
+      expect(mails[0]!.attachments).toHaveLength(1);
+      expect(mails[0]!.attachments![0]!.content).not.toContain('LOCATION');
+      expect(JSON.stringify(logged)).toContain('payment_notice_address_unreadable');
+      expect(JSON.stringify(logged)).toContain(event.id);
+      expect(JSON.stringify([logged, mails])).not.toContain(PLACE.address);
+    });
+
+    it('neither across a block, nor once the event was cancelled or the spot was given up', async () => {
+      const { hostP, event, charged } = await confirmed('Yan', 3);
+      const [blocked, left, late] = charged;
+      const send = async (p: Person) => {
+        const row = await part(event.id, p.id);
+        await h.worker.get(PaymentNotices).send(row.id, 'happening');
+        return happening(p);
+      };
+      await h.prisma.block.create({ data: { blockerId: hostP.id, blockedId: blocked!.id } });
+      await leave(left!, event.id).expect(200);
+      const bare = [await send(blocked!), await send(left!)];
+      await h.prisma.event.update({
+        where: { id: event.id },
+        data: { status: 'cancelled_by_host' },
+      });
+      bare.push(await send(late!));
+      for (const mail of bare) {
+        expect(mail.text).toContain('$16.50');
+        expect(mail.text).not.toContain('1515 Home Rd NW');
+        expect(mail.attachments ?? []).toEqual([]);
+      }
     });
   });
 });

@@ -7269,6 +7269,10 @@
           },
           "paymentDeclined": {
             "type": "boolean"
+          },
+          "peopleIn": {
+            "type": "number",
+            "description": "host_happening only."
           }
         }
       },
@@ -7303,6 +7307,8 @@
               "payment_not_charged",
               "payment_not_happening",
               "payment_host_shortfall",
+              "host_happening",
+              "host_not_happening",
               "payment_refunded",
               "payment_refund_returned",
               "waitlist_offer",
