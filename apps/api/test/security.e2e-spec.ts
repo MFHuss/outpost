@@ -972,6 +972,8 @@ describe('Security review fixes (e2e)', () => {
       'payment_account_id',
       'transaction_id',
       'message_id',
+      // audit_log_unshipped: an audit row id (ADR 0057).
+      'audit_id',
       'media_id',
       'recap_id',
     ]);
