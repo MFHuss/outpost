@@ -208,6 +208,7 @@ Priority: **P0** before any deploy; **P1** before real users; **P2** before an a
 | **SOC-INF-08** | P3 | ALB and CloudFront access logs | Cost; WAF and flow logs cover the need for now (checkov skip CKV_AWS_91) | CC7.2 |
 | **SOC-INF-09** | P2 | CodeQL and SARIF upload of Semgrep and Trivy results to the Security tab | Free only once the repository is public (UNVERIFIED) | CC6.8 |
 | **SOC-INF-10** | P3 | An SBOM attached to each released image in ECR (BuildKit attestations in `deploy.yml`) | The deploy has never run; SBOMs from `security.yml` cover each commit meanwhile | CC8.1 |
+| **SOC-INF-11** | P1 | Rehearse cutting an environment over to a restored database, and give the database module a prepared path for it (create from a snapshot or a point in time, keep the instance name, pick up the new master secret and resource id). Write the steps into [rollback.md](../operations/rollback.md#3-data-was-destroyed) | Found 2026-12-22: the restore drill proves a snapshot restores and passes the data checks, then deletes the copy. Nothing rehearses pointing the API and worker at it, which the 4 hour recovery target assumes. Needs an AWS account | A1.2, A1.3 |
 
 ## Owner tickets
 
