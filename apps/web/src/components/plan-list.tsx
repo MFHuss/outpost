@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Schemas } from '@outpost/api-client';
 import { EventSummaryCard } from './event-summary-card';
-import { eventDay } from '@/lib/format';
+import { groupByDay } from '@outpost/validation';
 
 type Summary = Schemas['EventSummaryDto'];
 
@@ -11,18 +11,6 @@ type Summary = Schemas['EventSummaryDto'];
  *   40rem  the heading moves beside its rows
  *   58rem  two rows side by side
  */
-
-/** Soonest first in, days in order out. */
-export function groupByDay(events: Summary[]): { day: string; events: Summary[] }[] {
-  const days: { day: string; events: Summary[] }[] = [];
-  for (const e of events) {
-    const day = eventDay(e.startsAtLocal, e.timezone);
-    const last = days.at(-1);
-    if (last?.day === day) last.events.push(e);
-    else days.push({ day, events: [e] });
-  }
-  return days;
-}
 
 export function PlanRows({
   events,

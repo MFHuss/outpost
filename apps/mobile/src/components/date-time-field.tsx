@@ -4,6 +4,27 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { colors, controlBorder, radius, space } from '@/lib/theme';
 import { Text } from './text';
 
+/** Opens Android's own dialog. Nothing changes if it is dismissed. */
+export function openAndroidPicker({
+  value,
+  mode,
+  minimumDate,
+  onChange,
+}: {
+  value: Date;
+  mode: 'date' | 'time';
+  minimumDate?: Date;
+  onChange: (d: Date) => void;
+}) {
+  DateTimePickerAndroid.open({
+    value,
+    mode,
+    minimumDate,
+    is24Hour: false,
+    onValueChange: (_e, d) => onChange(d),
+  });
+}
+
 /**
  * The system date or time picker: a compact control on iOS, the native dialog
  * on Android. `value` is null until something is picked.
@@ -56,12 +77,11 @@ export function DateTimeField({
               onChange(defaultValue(mode, minimumDate));
               return;
             }
-            DateTimePickerAndroid.open({
+            openAndroidPicker({
               value: value ?? defaultValue(mode, minimumDate),
               mode,
               minimumDate,
-              is24Hour: false,
-              onValueChange: (_e, d) => onChange(d),
+              onChange,
             });
           }}
           style={[styles.button, !!error && { borderColor: colors.danger }]}

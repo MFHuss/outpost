@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centsFrom } from './price';
+import { centsFrom } from './price.js';
 
 describe('centsFrom', () => {
   it('reads dollars as typed', () => {
