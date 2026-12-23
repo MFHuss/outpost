@@ -1,3 +1,5 @@
+import { AvatarPhoto } from './avatar-photo';
+
 // Role pairs from the contrast test, so initials stay readable in light and dark.
 const AVATAR_TONES = [
   'bg-signal-surface text-text',
@@ -37,25 +39,21 @@ export function Avatar({
   square?: boolean;
 }) {
   const box = `${size === 'sm' ? 'size-7 text-xs' : 'size-9 text-sm'} ${square ? 'rounded-sm' : 'rounded-pill'} shrink-0`;
-  if (person.avatarUrl) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element -- uploads come from our own CDN
-      <img
-        loading="lazy"
-        decoding="async"
-        src={person.avatarUrl}
-        alt=""
-        className={`${box} object-cover ring-2 ring-surface`}
-      />
-    );
-  }
-  return (
+  const letters = (
     <span
       aria-hidden
-      className={`${box} ${toneFor(person.name)} inline-flex items-center justify-center font-bold ring-2 forced-colors:border ring-surface`}
+      className={`${box} ${toneFor(person.name)} inline-flex items-center justify-center font-bold ring-2 ring-surface forced-colors:border`}
     >
       {initials(person.name)}
     </span>
+  );
+  if (!person.avatarUrl) return letters;
+  return (
+    <AvatarPhoto
+      src={person.avatarUrl}
+      className={`${box} object-cover ring-2 ring-surface`}
+      initials={letters}
+    />
   );
 }
 

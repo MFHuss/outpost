@@ -316,7 +316,7 @@ export async function updateCommunity(
 export async function followCommunity(
   slug: string,
   privateFollow: boolean,
-  from: 'community' | 'settings' = 'community',
+  from: 'community' | 'settings' | 'home' = 'community',
 ): Promise<Result> {
   const api = await serverApi();
   const { error, response } = await api.POST('/v1/communities/{slug}/membership', {
@@ -324,10 +324,11 @@ export async function followCommunity(
     body: { privateFollow },
   });
   // Nothing typed to lose here: sign in again, or finish setting up, and come back (G007).
-  const back = from === 'settings' ? '/you/settings' : `/c/${slug}`;
+  const back = { settings: '/you/settings', home: '/home', community: `/c/${slug}` }[from];
   await leaveIfSignedOut(response.status, error, back);
   if (!response.ok) return fail(error);
   revalidatePath(`/c/${slug}`);
+  if (from === 'home') revalidatePath('/home');
   return ok();
 }
 
