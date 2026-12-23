@@ -7,6 +7,7 @@ import { JobScheduler } from '../platform/jobs.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { NewerWorkerNeeded } from '../worker/newer-worker.js';
+import { CardsService } from './cards.js';
 import { captureMode, isOver, PaymentEngine } from './engine.js';
 import {
   JOB_EARLY_MS,
@@ -93,6 +94,7 @@ export class PaymentsWorker {
     private readonly jobs: PaymentJobs,
     private readonly vendorBookings: VendorBookings,
     private readonly privatePlaces: PrivatePlaces,
+    private readonly cards: CardsService,
     @Optional() private readonly eventJobs?: JobScheduler,
   ) {
     logger.setContext(PaymentsWorker.name);
@@ -120,6 +122,7 @@ export class PaymentsWorker {
     this.jobHandlers.set('pay_refund_check', (j) =>
       this.refunds.lateSuccess(j.payload.refundId!, j.payload.attempt),
     );
+    this.jobHandlers.set('pay_detach_card', (j) => this.cards.detachDeleted(j.payload));
     this.jobHandlers.set('pay_after_event', (j) => this.afterEvent(j.eventId!));
     this.jobHandlers.set('pay_offer_expiry', (j) =>
       this.waitlist.offerExpired(j.payload.participationId!),

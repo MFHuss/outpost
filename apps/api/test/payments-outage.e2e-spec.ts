@@ -748,6 +748,96 @@ describe('M3 payments: provider outage (e2e)', () => {
     expect(sent).toBe(1);
   });
 
+  // G005 (Fahad, 2026-12-22): the cards of a deleted account are detached at the provider too.
+  describe('the saved cards of a deleted account', () => {
+    const cardsOf = (p: Person) => h.prisma.paymentMethod.findMany({ where: { userId: p.id } });
+    const close = (p: Person) =>
+      h.api().post('/v1/me/delete-account').set(p.auth).send({ confirm: true }).expect(204);
+    /** Brings a booked try forward and runs it. */
+    const tryNow = async (cardId: string) => {
+      await h.prisma.scheduledJob.updateMany({
+        where: { scheduleName: `pay_detach_card-${cardId}` },
+        data: { runAt: new Date() },
+      });
+      await h.runJobs();
+    };
+
+    it('are detached, one already gone included, and the job forgets them', async () => {
+      const p = await player('Oda');
+      await h.addCard(p);
+      const cards = await cardsOf(p);
+      expect(cards).toHaveLength(2);
+      await h.fake.detachPaymentMethod(cards[1]!.providerPaymentMethodId);
+      await close(p);
+      expect(await cardsOf(p)).toHaveLength(0);
+      await h.runJobs();
+      for (const c of cards) {
+        expect(h.fake.cardCustomer(c.providerPaymentMethodId)).toBeUndefined();
+        expect(await job('pay_detach_card', c.id)).toMatchObject({
+          status: 'cancelled',
+          payload: {},
+        });
+      }
+    });
+
+    it('an outage does not hold up the deletion, and the detach is tried again', async () => {
+      const p = await player('Pim');
+      const [card] = await cardsOf(p);
+      const attached = () => h.fake.cardCustomer(card!.providerPaymentMethodId);
+      h.fake.failNext('detachPaymentMethod', new ProviderUnknownOutcome('The request timed out'));
+      h.fake.failNext('detachPaymentMethod', new ProviderError('Not now', 'lock_timeout'));
+      await close(p);
+      expect((await h.prisma.user.findUniqueOrThrow({ where: { id: p.id } })).status).toBe(
+        'deleted',
+      );
+      await h.runJobs();
+      expect(attached()).toBeDefined();
+      const next = await job('pay_detach_card', card!.id);
+      expect(next).toMatchObject({ status: 'scheduled', payload: { attempt: 1 } });
+      expect(next!.runAt.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+      await tryNow(card!.id);
+      expect(attached()).toBeDefined();
+      await tryNow(card!.id);
+      expect(attached()).toBeUndefined();
+      expect((await job('pay_detach_card', card!.id))?.status).toBe('cancelled');
+    });
+
+    it('after the last try the job keeps what a person needs, and books no more', async () => {
+      const p = await player('Quy');
+      const [card] = await cardsOf(p);
+      await close(p);
+      const { DETACH_TRIES } = await import('../src/payments/cards.js');
+      const payload = {
+        cardId: card!.id,
+        providerPaymentMethodId: card!.providerPaymentMethodId,
+        attempt: DETACH_TRIES - 1,
+      };
+      await h.prisma.scheduledJob.updateMany({
+        where: { scheduleName: `pay_detach_card-${card!.id}` },
+        data: { payload },
+      });
+      h.fake.failNext('detachPaymentMethod', new ProviderUnknownOutcome('The request timed out'));
+      await h.runJobs();
+      expect(await job('pay_detach_card', card!.id)).toMatchObject({ status: 'done', payload });
+    });
+
+    it('a card whose webhook comes after the deletion is detached, not saved', async () => {
+      const p = await h.person('Rue');
+      const { body: setup } = await h
+        .api()
+        .post('/v1/me/payment-methods/setup')
+        .set(p.auth)
+        .expect(200);
+      const { card } = h.fake.confirmSetupIntent(setup.setupIntentId as string);
+      await close(p);
+      await h.deliverWebhooks();
+      expect(await cardsOf(p)).toHaveLength(0);
+      expect(h.fake.cardCustomer(card!.providerPaymentMethodId)).toBeDefined();
+      await h.runJobs();
+      expect(h.fake.cardCustomer(card!.providerPaymentMethodId)).toBeUndefined();
+    });
+  });
+
   // D021: "deleted if the event is cancelled" held for a host cancel only.
   it('a paid event at a private home that is not happening deletes the address', async () => {
     const event = await paidEvent(await host(), 10 * DAY, {
