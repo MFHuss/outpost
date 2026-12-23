@@ -28,7 +28,7 @@ describe('theme from design tokens', () => {
   });
 
   it('reads the shared tokens', () => {
-    expect(colors.canvas).toBe('#e7d7bd');
+    expect(colors.canvas).toBe('#f4eada');
     expect(colors.accent).toBe('#2e6b3c');
     expect(space[4]).toBe(16);
     expect(radius.pill).toBe(999);
