@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { zonedTimeToUtc } from '@outpost/validation';
 
 const patch = vi.fn();
+const post = vi.fn();
 vi.mock('@/lib/api', () => ({
-  serverApi: async () => ({ PATCH: patch }),
+  serverApi: async () => ({ PATCH: patch, POST: post }),
   errorKey: () => 'errors.generic',
 }));
 vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
 
-const { updateEvent } = await import('./actions');
+const { createEvent, updateEvent } = await import('./actions');
 
 // The saved start, 7 pm Calgary time, as the API returns it.
 const sevenPm = zonedTimeToUtc(
@@ -41,7 +42,8 @@ function form(time: string) {
 
 beforeEach(() => {
   patch.mockReset();
-  patch.mockResolvedValue({ error: undefined });
+  patch.mockResolvedValue({ error: undefined, response: { ok: true } });
+  post.mockReset();
 });
 
 describe('updateEvent', () => {
@@ -58,5 +60,43 @@ describe('updateEvent', () => {
     expect(patch.mock.calls[0]![1].body.startsAt).toBe(
       new Date(sevenPm.getTime() + 30 * 60_000).toISOString(),
     );
+  });
+
+  it('always sends the arrival note, so a new place never clears it unseen', async () => {
+    const f = form('19:00');
+    f.set('hostNote', '');
+    f.set('arrivalNote', 'Look for the orange toque.');
+    f.set('dayPlan', '7:00 p.m. Warm up.\r\n\r\n7:15 p.m. Games.');
+    await updateEvent(ids, {}, f);
+    expect(patch.mock.calls[0]![1].body).toMatchObject({
+      hostNote: null,
+      arrivalNote: 'Look for the orange toque.',
+      dayPlan: '7:00 p.m. Warm up.\n7:15 p.m. Games.',
+    });
+  });
+
+  it('names the field a text was refused in', async () => {
+    const f = form('19:00');
+    f.set('hostNote', 'a'.repeat(81));
+    f.set('arrivalNote', 'Map: https://example.com/door');
+    f.set('dayPlan', '1\n2\n3\n4\n5\n6\n7');
+    expect(await updateEvent(ids, {}, f)).toEqual({
+      fieldErrors: {
+        hostNote: 'errors.event.hostNoteLong',
+        arrivalNote: 'errors.event.noLinks',
+        dayPlan: 'errors.event.dayPlanLong',
+      },
+    });
+    expect(patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('when the API cannot be reached', () => {
+  it('answers with a message instead of throwing the form away', async () => {
+    patch.mockRejectedValue(new TypeError('fetch failed'));
+    post.mockRejectedValue(new TypeError('fetch failed'));
+    const error = { error: 'errors.generic' };
+    expect(await updateEvent(ids, {}, form('19:00'))).toEqual(error);
+    expect(await createEvent('draft', {}, form('19:00'))).toEqual(error);
   });
 });

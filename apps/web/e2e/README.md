@@ -34,7 +34,7 @@ Override the ports with `E2E_API_PORT` and `E2E_WEB_PORT`.
 - `support/fixtures.ts`: `test` with `me` (a fresh signed-in person on `page`), `pageFor(person)` (another person's page), `checkA11y`, `checkA11yLightDark` (axe in light, then dark, without a reload, so an
   open sheet or an error is checked as it is; the dark run's label ends in `-dark`),
   `eventually` (reload until an assertion holds).
-- `support/pages.ts`: form helpers (`fillDate`, `pickPlace`) and `tRe` (a locale message as a pattern).
+- `support/pages.ts`: form helpers (`fillDate`, `pickDate`, `pickPlace`) and `tRe` (a locale message as a pattern).
 - `support/policies.ts`: made-up policy texts and `publish`, for `policies.spec.ts` only. A published
   policy asks everyone, so that spec is a project of its own (`policies`) that runs after the others. To
   run it alone: `pnpm --filter @outpost/web e2e --project=policies --no-deps`.

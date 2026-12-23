@@ -124,14 +124,11 @@ test.describe('layout', () => {
       input: page.getByRole('textbox', { name: t('create.titleLabel') }),
       select: page.locator('#duration'),
       textarea: page.locator('textarea').first(),
+      time: page.getByLabel(t('create.timeLabel'), { exact: true }),
     };
     for (const field of Object.values(fields)) {
       await field.focus();
       for (const [name, value] of Object.entries(ring)) await expect(field).toHaveCSS(name, value);
     }
-    // A date is typed in segments, so the ring goes round the whole field.
-    await page.getByRole('spinbutton').first().focus();
-    const group = page.getByRole('group').filter({ has: page.locator('[role=spinbutton]:focus') });
-    await expect(group.last()).toHaveCSS('outline-style', 'solid');
   });
 });

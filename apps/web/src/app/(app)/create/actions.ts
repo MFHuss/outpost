@@ -1,36 +1,33 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { eventInputSchema, eventUpdateSchema, zonedTimeToUtc } from '@outpost/validation';
+import { eventInputSchema, eventUpdateSchema } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
+import { startsAtFrom } from './plan-form';
 import { centsFrom } from './price';
-
-const TZ = 'America/Edmonton';
 
 export interface EventFormState {
   error?: string;
   fieldErrors?: Record<string, string>;
 }
 
-function startsAtFrom(date: string, time: string): string | undefined {
-  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const tm = /^(\d{2}):(\d{2})/.exec(time);
-  if (!d || !tm) return undefined;
-  return zonedTimeToUtc(
-    { year: +d[1]!, month: +d[2]!, day: +d[3]!, hour: +tm[1]!, minute: +tm[2]! },
-    TZ,
-  ).toISOString();
-}
-
 function sameInstant(a: string | undefined, b: string) {
   return a !== undefined && Date.parse(a) === Date.parse(b);
 }
 
+/** An API that can't be reached answers like any other failure, so the form keeps its text. */
+const unreachable = () => ({ data: undefined, error: undefined, response: undefined });
+
 function readForm(formData: FormData) {
   const get = (k: string) => (formData.get(k) as string | null) ?? '';
+  // Emptied, a text is cleared; a form without the field leaves it alone.
+  const optional = (k: string) => (formData.has(k) ? get(k) : undefined);
   return {
     title: get('title'),
     description: get('description'),
+    hostNote: optional('hostNote'),
+    arrivalNote: optional('arrivalNote'),
+    dayPlan: optional('dayPlan'),
     // Either a public venue or a private address, never both.
     venueId: formData.has('privateAddress') ? undefined : get('venueId'),
     privatePlace: formData.has('privateAddress')
@@ -85,13 +82,13 @@ export async function createEvent(
   const parsed = eventInputSchema.safeParse(readForm(formData));
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error.issues) };
   const api = await serverApi();
-  const { data, error } = await api.POST('/v1/events', { body: parsed.data });
+  const { data, error } = await api.POST('/v1/events', { body: parsed.data }).catch(unreachable);
   if (!data) return { error: errorKey(error) };
   if (intent === 'publish') {
-    const published = await api.POST('/v1/events/{id}/publish', {
-      params: { path: { id: data.id } },
-    });
-    if (!published.response.ok) {
+    const published = await api
+      .POST('/v1/events/{id}/publish', { params: { path: { id: data.id } } })
+      .catch(unreachable);
+    if (!published.response?.ok) {
       // The draft exists; send the host to it with the reason.
       redirect(
         `/e/${data.slug}/edit?error=${encodeURIComponent(errorKey(published.error as unknown))}`,
@@ -138,10 +135,12 @@ export async function updateEvent(
   const parsed = eventUpdateSchema.safeParse(input);
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error.issues) };
   const api = await serverApi();
-  const { error } = await api.PATCH('/v1/events/{id}', {
-    params: { path: { id: ids.eventId } },
-    body: parsed.data,
-  });
-  if (error) return { error: errorKey(error) };
+  const { error, response } = await api
+    .PATCH('/v1/events/{id}', {
+      params: { path: { id: ids.eventId } },
+      body: parsed.data,
+    })
+    .catch(unreachable);
+  if (!response?.ok) return { error: errorKey(error) };
   redirect(`/e/${ids.slug}/manage?saved=changes`);
 }
