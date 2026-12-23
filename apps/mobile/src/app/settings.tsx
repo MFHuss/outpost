@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { AppState, Linking, StyleSheet, View } from 'react-native';
@@ -9,6 +8,7 @@ import { Screen } from '@/components/screen';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { ToggleRow } from '@/components/toggle-row';
+import { startAgainFrom } from '@/lib/start-again';
 import { sessionRevocation, signOut, signOutWithPushCheck } from '@/lib/auth';
 import { useDataExport } from '@/lib/data-export-api';
 import type { Revocation } from '@/lib/oidc';
@@ -37,7 +37,6 @@ const PREFS: { key: string; label: MessageKey }[] = [
 
 /** Screens 9.2 privacy, 9.3 notifications, 9.7 blocked and muted, 9.8 account. Account deletion arrives with the retention work. */
 export default function Settings() {
-  const qc = useQueryClient();
   const me = useMe();
   const settings = useSettings();
   const dataExport = useDataExport();
@@ -173,10 +172,10 @@ export default function Settings() {
             setSigningOut(true);
             // Captured before the unregister: a 401 there clears the session.
             revoke.current ??= sessionRevocation();
-            if ((await signOutWithPushCheck(qc, revoke.current)) === 'pushFailed') {
+            if ((await signOutWithPushCheck(revoke.current)) === 'pushFailed') {
               setPushFailed(true);
               setSigningOut(false);
-            }
+            } else startAgainFrom('/welcome');
           }}
         />
         {pushFailed && (
@@ -186,7 +185,8 @@ export default function Settings() {
             disabled={signingOut}
             onPress={async () => {
               setSigningOut(true);
-              await signOut(qc, { skipPush: true, revoke: revoke.current ?? sessionRevocation() });
+              await signOut({ skipPush: true, revoke: revoke.current ?? sessionRevocation() });
+              startAgainFrom('/welcome');
             }}
           />
         )}

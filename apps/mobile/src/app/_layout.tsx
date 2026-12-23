@@ -24,6 +24,7 @@ import {
   useSessionStatus,
   type SessionStatus,
 } from '@/lib/session';
+import { startAgainFrom } from '@/lib/start-again';
 import { colors, fonts } from '@/lib/theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -62,15 +63,12 @@ function useNotificationTaps(enabled: boolean) {
  * event route and only drops the sign-in screens.
  */
 function useHomeAfterSignIn(status: SessionStatus) {
-  const router = useRouter();
   const previous = useRef(status);
   useEffect(() => {
     const was = previous.current;
     previous.current = status;
-    if (!justSignedIn(was, status) || config.problem) return;
-    if (router.canDismiss()) router.dismissAll();
-    router.replace('/');
-  }, [status, router]);
+    if (justSignedIn(was, status) && !config.problem) startAgainFrom('/');
+  }, [status]);
 }
 
 export default function RootLayout() {

@@ -5,7 +5,6 @@
 import * as AuthSession from 'expo-auth-session';
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
-import type { QueryClient } from '@tanstack/react-query';
 import { cognitoDiscovery, SCOPES, SIGN_OUT_URI, type IdentityProvider } from './cognito';
 import { config } from './config';
 import { logWarning } from './log';
@@ -144,7 +143,6 @@ export function appSignOutUrl(): string {
 
 /** Screen 9.8. Stops this phone's pushes, revokes the refresh token, clears local state. */
 export async function signOut(
-  queryClient: QueryClient,
   options: { skipPush?: boolean; revoke?: Revocation | null } = {},
 ): Promise<void> {
   // Read the session first: a 401 during the push unregister clears it, and the refresh
@@ -161,8 +159,9 @@ export async function signOut(
     // did not really open (cancelled, failed, offline), both stay owed (clearSession).
     loggedOut = await openLogout();
   }
+  // Drops the query cache too (onSessionCleared). Clearing it again here would wipe what an
+  // event page still open has just begun to load as a visitor, and it would load for ever.
   await clearSession({ loggedOut });
-  queryClient.clear();
 }
 
 /**
@@ -170,10 +169,9 @@ export async function signOut(
  * this phone at once and tries the refresh-token revoke afterwards, without the browser
  * step, so it works offline.
  */
-export async function signOutOffline(queryClient: QueryClient): Promise<void> {
+export async function signOutOffline(): Promise<void> {
   const revoke = sessionRevocation();
   await clearSession();
-  queryClient.clear();
   if (revoke) void revokeRefreshToken(revoke);
 }
 
@@ -184,11 +182,10 @@ export async function signOutOffline(queryClient: QueryClient): Promise<void> {
  * captured before the unregister, so a 401 there cannot skip the revoke and /logout.
  */
 export async function signOutWithPushCheck(
-  queryClient: QueryClient,
   revoke: Revocation | null = sessionRevocation(),
 ): Promise<'pushFailed' | 'signedOut'> {
   if ((await unregisterThisDevice()) === 'failed') return 'pushFailed';
-  await signOut(queryClient, { skipPush: true, revoke });
+  await signOut({ skipPush: true, revoke });
   return 'signedOut';
 }
 
