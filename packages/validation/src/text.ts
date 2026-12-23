@@ -71,23 +71,42 @@ const BARE_DOMAIN =
   /[a-z0-9-]\.(com|net|org|ca|io|co|app|dev|info|biz|me|xyz|link|online|site|shop|store|page|club|live|top|ly|gl|gle|gg|ru|cn|tk|eu|de|fr|nl|tv|cc|ai|us|uk)\b/i;
 
 /**
+ * A missing space after a full stop that can only be prose, never a name: a time
+ * and the next sentence ("at 7.Live music"), and a numbered street with its
+ * quadrant ("9 Ave.SE/Centre St"; .se and .ne are real endings, so the number and
+ * the capitals are needed). Anything less certain stays refused: "snacks.Me" is
+ * also a domain.
+ */
+const TIME_THEN_SENTENCE =
+  /\b((?:[Aa]t|[Bb]y|[Ff]rom|[Uu]ntil|[Tt]ill|[Bb]efore|[Aa]fter|[Aa]round) (?:[01]?\d|2[0-3])(?::[0-5]\d)?\.)(?=[A-Z][a-z]+ [a-z])/g;
+const STREET_THEN_QUADRANT =
+  /\b(\d+(?:st|nd|rd|th)? (?:Ave|St|Rd|Dr|Blvd|Cres|Tr|Pl|Ct)\.)(?=(?:NE|SE)\/)/g;
+
+/**
  * Whether text looks like it holds a link: a scheme (`https:`, `mailto:`), a
  * `www.` name, `word.tld/...`, or a bare domain with a common ending
  * (`verify-outpost.com`), which mail apps turn into a link. Venue requests carry
  * no links (ADR 0049), so a note with one is refused and a title with one is
- * shown as "an event".
+ * shown as "an event". A phone number with its label ("Tel: 403-555-0100") is not
+ * a link.
  */
 export function containsLink(raw: string): boolean {
   // Strip first, so `exam\u202eple.com` is read as the domain it displays.
   // Characters that show nothing are dropped for this check only (not from the
   // saved text), so `outpost.<ZWSP>com` still counts. Joiners (U+200C, U+200D) are
   // left alone: they sit inside emoji and Persian words and split no domain.
-  const value = stripBidi(raw).replace(INVISIBLE, '');
+  const value = stripBidi(raw)
+    .replace(INVISIBLE, '')
+    .replace(TIME_THEN_SENTENCE, '$1 ')
+    .replace(STREET_THEN_QUADRANT, '$1 ');
   return (
     /[a-z0-9+.-]:\/\//i.test(value) ||
-    /\b(mailto|tel|sms|javascript|data):/i.test(value) ||
+    /\b(mailto|javascript|data):/i.test(value) ||
+    // As a label: before a space, a number or nothing.
+    /\b(tel|sms):(?!\s|[+(]?\d|$)/i.test(value) ||
     /\bwww\./i.test(value) ||
-    /[a-z0-9-]\.[a-z]{2,}\//i.test(value) ||
+    // "Ave.NW/Centre St": .nw and .sw are not domain endings.
+    /[a-z0-9-]\.(?!(?:nw|sw)\/)[a-z]{2,}\//i.test(value) ||
     BARE_DOMAIN.test(value)
   );
 }

@@ -32,10 +32,73 @@ describe('containsLink', () => {
     }
   });
 
+  it('lets a phone number with its label through, and no other scheme', () => {
+    for (const s of [
+      'Tel: 403-555-0100',
+      'tel:+14035550100',
+      'Late? SMS: (403) 555-0100',
+      'Tel: ask at the desk',
+    ]) {
+      expect(containsLink(s), s).toBe(false);
+    }
+    for (const s of [
+      'tel:example',
+      'mailto:403@example',
+      'mailto: priya',
+      'javascript:1',
+      'data:1,x',
+      'tel://4035550100',
+      'Tel: 403-555-0100 or evil.com',
+    ]) {
+      expect(containsLink(s), s).toBe(true);
+    }
+  });
+
+  it('allows a missing space only where it cannot be a name', () => {
+    const table: [string, boolean][] = [
+      ['Doors at 7.Live music after', false],
+      ['From 6:30.Live music after', false],
+      ['9 Ave.NW/Centre St', false],
+      ['Centre St.SW/4 Ave', false],
+      ['9 Ave.SE/Centre St', false],
+      ['17th St.NE/Edmonton Trail', false],
+      // Still a name, however it is dressed.
+      ['at 7.live', true],
+      ['at 7.Live', true],
+      ['at 7.Live.com now', true],
+      ['at 7.LIVE now', true],
+      ['at 777.Live music', true],
+      ['ave.se/menu', true],
+      ['9 my-ave.SE/menu', true],
+      ['shop.SE/menu', true],
+      ['9 Ave.SE/evil.com', true],
+      ['at 7.Live music at evil.com', true],
+      // Refused on purpose: each is also a real name, or can't be told from one.
+      ['ASP.NET meetup', true],
+      ['Centre St.SE/4 Ave', true],
+    ];
+    for (const [s, link] of table) expect(containsLink(s), s).toBe(link);
+  });
+
   it('takes time in step with the length, whatever the text', () => {
     // Each made the old patterns start again from every character: seconds at 40 KB.
     const n = 200_000;
-    for (const s of ['a-', 'a.', 'a+', '-', '.', 'a', 'a.aa', 'ab-.', 'www', 'tel']) {
+    for (const s of [
+      'a-',
+      'a.',
+      'a+',
+      '-',
+      '.',
+      'a',
+      'a.aa',
+      'ab-.',
+      'www',
+      'tel',
+      'tel: ',
+      'at 7.Aa',
+      '1',
+      '9 Ave.',
+    ]) {
       const text = s.repeat(n / s.length);
       const started = Date.now();
       containsLink(text);
