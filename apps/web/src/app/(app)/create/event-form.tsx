@@ -941,17 +941,20 @@ export function EventForm({
           />
           <FieldError className={errorText}>{err('visibility')}</FieldError>
         </RadioGroup>
-        <RadioGroup
-          value={v.locationReveal}
-          onChange={(x) => set('locationReveal', x as EventFormValues['locationReveal'])}
-          className="flex flex-col gap-2"
-        >
-          <Label className={label}>{t('create.revealLabel')}</Label>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Choice value="public" title={t('create.revealPublic')} />
-            <Choice value="after_approval" title={t('create.revealAfter')} />
-          </div>
-        </RadioGroup>
+        {/* A private address is only ever for the people who are in, so there is no choice to make. */}
+        {!v.privateMode && (
+          <RadioGroup
+            value={v.locationReveal}
+            onChange={(x) => set('locationReveal', x as EventFormValues['locationReveal'])}
+            className="flex flex-col gap-2"
+          >
+            <Label className={label}>{t('create.revealLabel')}</Label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Choice value="public" title={t('create.revealPublic')} />
+              <Choice value="after_approval" title={t('create.revealAfter')} />
+            </div>
+          </RadioGroup>
+        )}
         <CheckArrival
           message={check.opened ? t('createPlan.arrivalOpened') : null}
           field={arrivalField}

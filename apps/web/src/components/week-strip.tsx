@@ -3,7 +3,7 @@ import { formatWeekDate, type WeekStripDay } from '@outpost/validation';
 
 type Mark = 'in' | 'people' | 'decision';
 
-/** One mark a day, the first that applies. The link's label says all of them. */
+/** One mark a day, the first that applies. The link's words say all of them. */
 function markOf(day: WeekStripDay): Mark | null {
   if (day.in) return 'in';
   if (day.people) return 'people';
@@ -42,16 +42,18 @@ function MarkShape({ mark, chosen = false }: { mark: Mark; chosen?: boolean }) {
   );
 }
 
-function labelOf(day: WeekStripDay, chosen: boolean): string {
-  const date = formatWeekDate(day.date, { weekday: 'long', month: 'long', day: 'numeric' });
-  const said = [
-    day.isToday ? `${t('weekStrip.today')}, ${date}` : date,
+/** What the link says after the "Thu 13" everyone sees, so its name starts with those words. */
+function restOf(day: WeekStripDay, chosen: boolean): string {
+  return [
+    day.isToday && t('weekStrip.today'),
     chosen && t('weekStrip.selected'),
     day.in > 0 && t('weekStrip.in', { count: day.in }),
     day.people > 0 && t('weekStrip.people', { count: day.people }),
     day.decisions > 0 && t('weekStrip.decision', { count: day.decisions }),
-  ].filter(Boolean);
-  return said.length > 1 ? `${said.join('. ')}.` : said.join('');
+  ]
+    .filter(Boolean)
+    .map((said) => `. ${said}`)
+    .join('');
 }
 
 /** Where a day of the strip leads by default: give the day's section this id. */
@@ -81,8 +83,12 @@ export function WeekStrip({
 
   return (
     <div className="flex flex-col gap-2">
-      {/* The padding, taken back by the margin, keeps the focus ring inside the scroll box. */}
-      <ol aria-label={t('weekStrip.label')} className="-m-1.5 flex gap-0.5 overflow-x-auto p-1.5">
+      {/* The padding, taken back by the margin, keeps the focus ring inside the scroll box, and
+          `relative` the words for screen readers: they would widen the page otherwise. */}
+      <ol
+        aria-label={t('weekStrip.label')}
+        className="relative -m-1.5 flex gap-0.5 overflow-x-auto p-1.5"
+      >
         {days.map((day) => {
           const chosen = day.date === selected;
           const mark = markOf(day);
@@ -92,7 +98,6 @@ export function WeekStrip({
                 {...(onPick
                   ? { type: 'button', 'aria-pressed': chosen, onClick: () => onPick(day.date) }
                   : { href: hrefFor(day.date) })}
-                aria-label={labelOf(day, chosen && !onPick)}
                 aria-current={day.isToday ? 'date' : chosen && !onPick ? 'true' : undefined}
                 className={`flex min-h-[66px] w-full flex-col items-center gap-0.5 rounded-md border px-1 pt-2 pb-1.5 ${
                   chosen
@@ -104,10 +109,11 @@ export function WeekStrip({
               >
                 <span className={`text-xs font-semibold ${chosen ? '' : 'text-text-muted'}`}>
                   {formatWeekDate(day.date, { weekday: 'short' }).replace('.', '')}
-                </span>
+                </span>{' '}
                 <span className="text-lg leading-tight font-bold">
                   {formatWeekDate(day.date, { day: 'numeric' })}
                 </span>
+                <span className="sr-only">{restOf(day, chosen && !onPick)}</span>
                 {mark && (
                   <span className="flex h-3 items-center">
                     <MarkShape mark={mark} chosen={chosen} />

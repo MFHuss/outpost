@@ -487,6 +487,7 @@ With a private place chosen, a line under the note and the day's steps says they
 - A field's error goes when that field changes. Focus and the alert at the end don't move.
 - If the server can't be reached, the form stays with everything in it and says it didn't work.
 - "Save draft" comes before "Publish", as drawn, so Enter in a field saves a draft.
+- With a private place, "Show the exact place" is not offered: the API only ever shows a private address to the people who are in.
 - With payments off, step 4 is "4. Spots".
 
 **Files.** `app/(app)/create/{page,event-form,plan-form,actions}`, `app/(app)/e/[slug]/edit/page.tsx`, the series edit (`app/(app)/e/{series-form,actions}.ts`, `e/[slug]/manage/{page,controls}.tsx`), `components/week-strip.tsx` (`onPick`), `components/photo-upload.tsx` (a small size), and their tests.

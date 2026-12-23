@@ -295,7 +295,7 @@ describe('EventForm, the three texts and the day', () => {
         action={keep}
       />,
     );
-    const saturday = screen.getByRole('button', { name: 'Saturday, May 15' });
+    const saturday = screen.getByRole('button', { name: 'Sat 15' });
     fireEvent.click(saturday);
     expect(saturday.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText('Saturday is clear for you.')).toBeTruthy();
