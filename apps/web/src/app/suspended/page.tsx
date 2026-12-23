@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { PrivacyContact } from '@/components/legal-links';
+import { AppealContact } from '@/components/support-contact';
 import { Wordmark } from '@/components/wordmark';
 import { errorCode, hasSession, serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
@@ -15,8 +16,8 @@ export const metadata = { title: t('suspended.title') };
  * /onboarding instead of an error page, and the plans, notifications and create
  * pages come straight here when their own call is refused (`redirectIfSuspended`). The new
  * community page asks the API nothing about the account and so does not (it fails when the
- * form is sent). No reason is given. What is left: the guidelines, the privacy contact when
- * one is set, and Sign out. The appeal line waits for a support address (OQ-14).
+ * form is sent). No reason is given. What is left: the guidelines, the appeal line and the
+ * privacy contact when their addresses are set, and Sign out.
  *
  * Shown only when the API says so, so nobody else is told they are suspended.
  */
@@ -38,6 +39,7 @@ export default async function SuspendedPage() {
         >
           {t('suspended.guidelines')}
         </Link>
+        <AppealContact email={env().SUPPORT_EMAIL} />
         <PrivacyContact email={env().PRIVACY_CONTACT_EMAIL} />
         {/* The site's own sign-out: ends the session, then the sign-in provider's. */}
         <form action="/auth/sign-out" method="post">
