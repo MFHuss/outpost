@@ -1,6 +1,6 @@
 # Mobile app (Expo)
 
-*Last updated 2026-12-23. Status: **a development build runs on an Android 16 emulator (API 36, x86_64)**, and its main flows were walked there on 2026-12-23 ([what was checked](#what-the-emulator-run-covered)). **Never run on a phone, and never on iOS**, simulator included. Nothing here has been built with EAS, because the Expo, Apple and Google accounts don't exist yet.*
+*Last updated 2026-12-23. Status: **a development build runs on an Android 16 emulator (API 36, x86_64)**, and its main flows were walked there on 2026-12-23 ([what was checked](#what-the-emulator-run-covered)). The same flows run on **iPhone simulators (iOS 26.5)** in CI ([what was checked](#what-the-simulator-run-covered)). **Never run on a phone.** Nothing here has been built with EAS, because the Expo, Apple and Google accounts don't exist yet.*
 
 The iOS and Android app lives in `apps/mobile` (package `@outpost/mobile`). It follows [ADR 0002](../adr/0002-client-stack.md) (Expo with Expo Router, UI written per platform), [ADR 0009](../adr/0009-ui-foundation.md) (unstyled primitives, shared tokens, Phosphor icons) and [ADR 0016](../adr/0016-web-session-handling.md) (Cognito managed login; on mobile the tokens live in the platform keystore). [ADR 0010](../adr/0010-web-first-through-m3.md) puts the M2 screens on mobile in M3b; this is that catch-up, written early because it needs no accounts.
 
@@ -70,6 +70,16 @@ The [`ios` workflow](../../.github/workflows/ios.yml) builds the app on GitHub's
 
 On a Mac: `npx expo run:ios`, start the backend and Metro as below, then run the script with `APP` and `OUT` set (its first lines say how; UNVERIFIED outside CI).
 
+### What the simulator run covered
+
+*2026-12-23, iOS 26.5, a development build with local sign-in and fake payments: iPhone 17, and iPhone SE (3rd generation) in dark mode at the "accessibility extra large" text size.*
+
+- **Walked:** first start, sign-in, onboarding with the notification question, Home, Explore with search and Near me, an event page, joining, saving to the calendar with the system form, going back with the edge swipe, creating an event with the date and time pickers and the place search, an `outpost://` link, adding a photo from the system picker, answering requests to join, reporting a person, Plans, people, the notifications list, Settings, signing out, and deleting the account.
+- **Looked at in the pictures:** the Dynamic Island and the older status bar, the keyboard over fields and buttons, sheets, system prompts and their texts, very long names, large text, and dark mode (the app stays light, and so do the system's pickers and keyboard).
+- **Needs a real iPhone:** VoiceOver (speech, focus after a sheet closes, the two-finger scrub), photos from a real camera roll (HEIC, rotation, iCloud, limited access), the app switcher's picture, phone calls and other interruptions, a poor network, speed, and iOS 16 to 25.
+- **Needs the Apple Developer account:** a build on a phone, a delivered push, universal links (`https://`), Sign in with Apple, a release build in TestFlight and the store. Apple Pay is not built.
+- **Needs other accounts:** Cognito's sign-in page, and Stripe's own card field and 3-D Secure.
+
 ### Sample data for a simulator or emulator
 
 `apps/web/e2e/stack.mjs` starts the API, the worker, fake payments and photo storage in one process. `apps/mobile/scripts/sample-data.mjs` fills it through the public API.
@@ -94,7 +104,7 @@ node apps/mobile/scripts/sample-data.mjs requests # then: an event Maya hosts, w
 *2026-12-23, a development build with local sign-in and fake payments, API 36.*
 
 - **Walked:** first start, sign-in, all of onboarding with the notification question, Home, Explore with filters, search and Near me, an event page, joining and leaving, asking to join, a paid event (declined card, hold, the host cancelling), Plans, inbox, creating a free and a paid event, manage, answering a request to join, share, reporting an event, communities, crews, people, profiles, settings, payment methods, payouts, recap photos from the system picker to the gallery, sign-out and back in, deleting the account, the back button, the icon and splash screen, a cold start from an `outpost://` link, 200% text, and no connection.
-- **Not covered:** a phone, iOS, Android 15 and older, a release build, Cognito, Stripe's own card field and 3-D Secure, a delivered push, https App Links, saving to a calendar (it opens Google Calendar, which wants an account), and a screen reader.
+- **Not covered:** a phone, Android 15 and older, a release build, Cognito, Stripe's own card field and 3-D Secure, a delivered push, https App Links, saving to a calendar (it opens Google Calendar, which wants an account), and a screen reader.
 - The gallery, the photo viewer and Settings (when it lists private interests) come out black in screenshots. That is `FLAG_SECURE` working.
 
 ### Reaching the local API
@@ -303,12 +313,12 @@ Each blocked permission was checked against the installed modules' Android sourc
 
 - **Cleartext:** the release (`main`) manifest sets no `usesCleartextTraffic` and no network security config, so Android's default for apps targeting API 28 and later (no cleartext) applies. Only the template's `debug` and `debugOptimized` manifests allow cleartext, for Metro.
 - **Backups:** `allowBackup` is `true`, with `fullBackupContent` and `dataExtractionRules` pointing at `expo-secure-store`'s own rules. Both exclude its `SecureStore` shared preferences from cloud backup and device transfer. The values there are encrypted with an Android Keystore key, which is not backed up either. Other shared preferences are included; the app's own code writes none, but libraries may (not inspected).
-- **iOS:** `expo prebuild` does not generate the iOS project on Windows, so `Info.plist` (App Transport Security exceptions, usage strings) has not been inspected. On iOS 17 and later, `createEventInCalendarAsync` presents the form without a permission check; on earlier versions it requires calendar permission, which the app never requests, so "Add to calendar" falls back to the `.ics` file there. The calendar usage string stays for that reason.
+- **iOS:** the simulator build's `Info.plist` (2026-12-23) has every permission text from `app.config.ts`, `NSAllowsArbitraryLoads` false and `NSAllowsLocalNetworking` true (from Expo's template). `expo-dev-launcher` adds a local network text, which its own build step removes from release builds. A release build's file has not been read. On iOS 17 and later, `createEventInCalendarAsync` presents the form without a permission check; on earlier versions it requires calendar permission, which the app never requests, so "Add to calendar" falls back to the `.ics` file there. The calendar usage string stays for that reason.
 
 **Still open (needs a Mac, an Android SDK or a device):**
 
 1. *Done 2026-12-23:* the merged release manifest was read (`./gradlew :app:processReleaseManifest`). None of the blocked permissions came back. Besides the kept ones it holds what the libraries add: `WAKE_LOCK` and the C2DM receive permission (Firebase Messaging), `USE_BIOMETRIC` and `USE_FINGERPRINT` (keystore access), the install referrer service, and a list of launcher badge permissions such as `READ_APP_BADGE`. A Play upload has not been tried.
-2. Run `expo prebuild --platform ios` on macOS and check `Info.plist` for `NSAppTransportSecurity` exceptions in the Release configuration.
+2. Read `Info.plist` in the first release build of the iOS app: no local network text, and only the exceptions above.
 3. On an iPhone: a session written by an older build is still read after the update, and is moved to this-device-only on the next refresh.
 4. On a release build: each problem code shows the screen, and a correct build starts normally.
 5. When EAS Update is added, turn on update code signing (MOB-15).
@@ -340,7 +350,7 @@ Each blocked permission was checked against the installed modules' Android sourc
 - **Versions.** Raise `version` in `app.config.ts` by hand for each store release. Expo counts the iOS build number and Android version code and raises them for `preview` and `production` ([docs](https://docs.expo.dev/build-reference/app-versions/)).
 - **Artwork.** Every size is drawn from `assets/mark.svg`, the same signpost as `src/components/wordmark.tsx`. For a new logo, replace that file (any `viewBox`), run `pnpm --filter @outpost/mobile icons`, look at the results at small sizes and commit the PNGs. It also draws the web's `favicon.ico`.
 - **iOS permission texts and privacy manifest.** Apple wants a text for every protected resource a linked library can reach, [even one the app never uses](https://developer.apple.com/documentation/uikit/requesting-access-to-protected-resources), so camera, reminders, motion and Face ID say plainly that Outpost does not use them. The manifest repeats the reasons from the libraries' own `PrivacyInfo.xcprivacy` files, as [Expo advises](https://docs.expo.dev/guides/apple-privacy/). Add a library, check for its file. The store privacy answers are in [store-listing.md](../operations/store-listing.md).
-- **Still to check on the first iOS build:** the merged `Info.plist`, Xcode's privacy report, and whether Apple's upload email asks for more reasons.
+- **Still to check on the first iOS release build:** `Info.plist`, Xcode's privacy report, and whether Apple's upload email asks for more reasons.
 
 ## Styling recommendation
 
@@ -373,7 +383,7 @@ Plain TanStack Query hooks in `src/lib/queries.ts` call the typed client and thr
 
 ## Not done yet
 
-- Never run on a phone or on iOS. The Android emulator run is [described above](#what-the-emulator-run-covered).
+- Never run on a phone. The runs on [an Android emulator](#what-the-emulator-run-covered) and on [iPhone simulators](#what-the-simulator-run-covered) are described above.
 - End-to-end tests run on [iPhone simulators](#run-on-an-iphone-simulator-in-ci) only. The flows have not been tried on Android.
 - Map view (3.5), editing (5.10) and photos arrive with their milestones. Paid events: [what is not built](#paid-events-m3b).
 - A final logo: the icon, splash and notification artwork is drawn from the signpost in `assets/mark.svg` ([Making a build](#making-a-build)).
