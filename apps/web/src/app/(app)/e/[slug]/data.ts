@@ -1,15 +1,17 @@
 import 'server-only';
 import { cache } from 'react';
 import { serverApi } from '@/lib/api';
+import { foundOrThrow } from '@/lib/found-or-throw';
 import { cardProvider } from '@/lib/payments';
 
 /** One fetch per request, shared by the page and its metadata. */
 export const getEvent = cache(async (slug: string, invite?: string) => {
   const api = await serverApi();
-  const { data } = await api.GET('/v1/events/by-slug/{slug}', {
+  const answer = await api.GET('/v1/events/by-slug/{slug}', {
     params: { path: { slug }, query: invite ? { invite } : {} },
   });
-  return data ?? null;
+  // Null only when the API said no (404, or a refusal that must look like one).
+  return foundOrThrow(answer, 'the event');
 });
 
 /** Friends who can be invited, plus the viewer's crews (screen 4.10). */
@@ -42,11 +44,17 @@ export async function getPeopleAtEvent(eventId: string) {
  */
 export async function getPaidState(eventId: string) {
   const api = await serverApi();
-  const [{ data: mine }, { data: cards }, provider] = await Promise.all([
+  const [{ data: mine, error }, { data: cards }, provider] = await Promise.all([
     api.GET('/v1/events/{id}/payment/me', { params: { path: { id: eventId } } }),
     api.GET('/v1/me/payment-methods'),
     cardProvider(api),
   ]);
-  if (!mine || !provider) return null;
+  // Null only when payments are off. Anything else that failed is not "not available yet".
+  if (!provider) return null;
+  // The API refuses a suspended account everywhere (auth guard): say so, not "try again".
+  if ((error as { code?: unknown } | undefined)?.code === 'account_suspended') {
+    return 'suspended' as const;
+  }
+  if (!mine) return 'unavailable' as const;
   return { mine, cards: cards ?? [], provider };
 }

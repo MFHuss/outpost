@@ -7,7 +7,7 @@ import { Button } from '@/components/button';
 import { LegalLinks, PrivacyContact } from '@/components/legal-links';
 import { currentMe, serverApi } from '@/lib/api';
 import { env } from '@/lib/env';
-import { setBlocked } from '../../social-actions';
+import { setBlocked, unblockById } from '../../social-actions';
 import { PeopleList, PersonRow } from '../person-row';
 import { DeleteAccount } from './delete-account';
 import { EmailPrefs } from './email-prefs';
@@ -39,13 +39,19 @@ export default async function SettingsPage() {
   const me = await currentMe();
   if (!me?.profile) redirect('/onboarding');
   const api = await serverApi();
-  const [{ data: settings }, { data: privacy }, { data: communities }, { data: people }] =
-    await Promise.all([
-      api.GET('/v1/me/settings'),
-      api.GET('/v1/me/privacy'),
-      api.GET('/v1/communities/mine'),
-      api.GET('/v1/me/people'),
-    ]);
+  const [
+    { data: settings },
+    { data: privacy },
+    { data: communities },
+    { data: people },
+    { data: dataExport },
+  ] = await Promise.all([
+    api.GET('/v1/me/settings'),
+    api.GET('/v1/me/privacy'),
+    api.GET('/v1/communities/mine'),
+    api.GET('/v1/me/people'),
+    api.GET('/v1/me/data-export'),
+  ]);
   const following = (communities ?? []).filter((c) =>
     ['owner', 'host', 'member'].includes(c.viewer.role),
   );
@@ -65,11 +71,21 @@ export default async function SettingsPage() {
         </div>
         <Link
           href="/you/settings/private-interests"
-          className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-none focus-visible:outline-3 focus-visible:outline-info"
+          className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
         >
           <span className="flex flex-col">
             <span className="font-semibold text-text">{t('privacy.privateInterestsLink')}</span>
             <span className="text-sm text-text-muted">{t('privacy.privateInterestsHelp')}</span>
+          </span>
+          <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
+        </Link>
+        <Link
+          href="/you/photos"
+          className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
+        >
+          <span className="flex flex-col">
+            <span className="font-semibold text-text">{t('recap.yourPhotos')}</span>
+            <span className="text-sm text-text-muted">{t('recap.yourPhotosHelp')}</span>
           </span>
           <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
         </Link>
@@ -83,7 +99,7 @@ export default async function SettingsPage() {
           <Link
             key={href}
             href={href!}
-            className={`flex items-center justify-between gap-3 rounded-md outline-none focus-visible:outline-3 focus-visible:outline-info ${i ? 'border-t border-border pt-4' : ''}`}
+            className={`flex items-center justify-between gap-3 rounded-md outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info ${i ? 'border-t border-border pt-4' : ''}`}
           >
             <span className="flex flex-col">
               <span className="font-semibold text-text">{title}</span>
@@ -95,12 +111,13 @@ export default async function SettingsPage() {
       </Card>
 
       <Card title={t('you.notificationsTitle')} body={t('you.notificationsBody')}>
-        <EmailPrefs prefs={settings?.notificationPrefs ?? {}} />
+        {/* A person with no saved choices gets {} (every email on); a failed read gets nothing. */}
+        <EmailPrefs prefs={settings ? (settings.notificationPrefs ?? {}) : undefined} />
       </Card>
 
       <Card title={t('people.blockedAndMuted')} body={t('people.blockedAndMutedBody')}>
         <h3 className="font-body text-base font-bold text-text">{t('people.blockedTab')}</h3>
-        {!people ? null : people.blocked.length === 0 ? (
+        {!people ? null : people.blocked.length + people.blockedUnavailable.length === 0 ? (
           <p className="text-sm text-text-muted">{t('people.noBlocked')}</p>
         ) : (
           <PeopleList>
@@ -110,6 +127,15 @@ export default async function SettingsPage() {
                   {t('people.unblock')}
                 </ActionButton>
               </PersonRow>
+            ))}
+            {/* No name or photo, whatever the reason the profile doesn't open (D002). */}
+            {people.blockedUnavailable.map((id) => (
+              <li key={id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <span className="text-text-muted">{t('people.unavailableAccount')}</span>
+                <ActionButton action={unblockById} args={[id]} tone="secondary">
+                  {t('people.unblock')}
+                </ActionButton>
+              </li>
             ))}
           </PeopleList>
         )}
@@ -127,6 +153,19 @@ export default async function SettingsPage() {
           <span className="text-sm text-text-muted">{t('you.email')}: </span>
           {me.email}
         </p>
+        {/* Screen 9.10. Hidden while copies are switched off (OQ-5), so it promises nothing. */}
+        {dataExport?.available && (
+          <Link
+            href="/you/settings/your-data"
+            className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
+          >
+            <span className="flex flex-col">
+              <span className="font-semibold text-text">{t('yourData.title')}</span>
+              <span className="text-sm text-text-muted">{t('yourData.linkHelp')}</span>
+            </span>
+            <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
+          </Link>
+        )}
         <form action="/auth/sign-out" method="post">
           <Button type="submit" tone="secondary">
             {t('home.signOut')}

@@ -10,6 +10,7 @@ import {
 } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
 import { endSession } from '@/lib/end-session';
+import { leaveIfSignedOut } from '@/lib/next-path';
 
 export interface Result {
   error?: string;
@@ -55,6 +56,15 @@ export async function setBlocked(username: string, blocked: boolean): Promise<Re
   const { error, response } = blocked
     ? await api.POST('/v1/people/{username}/block', { params: { path } })
     : await api.DELETE('/v1/people/{username}/block', { params: { path } });
+  if (!response.ok) return fail(error);
+  refreshAll();
+  return ok();
+}
+
+/** A blocked-list entry shown without a name: unblocked by its id. */
+export async function unblockById(id: string): Promise<Result> {
+  const api = await serverApi();
+  const { error, response } = await api.DELETE('/v1/me/blocks/{id}', { params: { path: { id } } });
   if (!response.ok) return fail(error);
   refreshAll();
   return ok();
@@ -220,7 +230,10 @@ export async function sendFeedback(
 // Reports -------------------------------------------------------------------
 
 export async function sendReport(
-  target: { targetType: 'user' | 'event' | 'community' | 'announcement'; targetId: string },
+  target: {
+    targetType: 'user' | 'event' | 'community' | 'announcement' | 'recap';
+    targetId: string;
+  },
   _prev: Result,
   formData: FormData,
 ): Promise<Result> {
@@ -300,12 +313,19 @@ export async function updateCommunity(
   redirect(`/c/${slug}`);
 }
 
-export async function followCommunity(slug: string, privateFollow: boolean): Promise<Result> {
+export async function followCommunity(
+  slug: string,
+  privateFollow: boolean,
+  from: 'community' | 'settings' = 'community',
+): Promise<Result> {
   const api = await serverApi();
   const { error, response } = await api.POST('/v1/communities/{slug}/membership', {
     params: { path: { slug } },
     body: { privateFollow },
   });
+  // Nothing typed to lose here: sign in again, or finish setting up, and come back (G007).
+  const back = from === 'settings' ? '/you/settings' : `/c/${slug}`;
+  await leaveIfSignedOut(response.status, error, back);
   if (!response.ok) return fail(error);
   revalidatePath(`/c/${slug}`);
   return ok();

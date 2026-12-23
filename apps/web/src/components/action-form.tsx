@@ -12,7 +12,7 @@ export interface ActionFormState {
 }
 
 const FOCUSABLE = [
-  'input:not([type="hidden"]):not([tabindex="-1"]):not(:disabled)',
+  'input:not([type="hidden"]):not([hidden]):not([tabindex="-1"]):not(:disabled)',
   'select:not(:disabled)',
   'textarea:not(:disabled)',
   'button:not(:disabled)',

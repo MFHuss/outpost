@@ -1,8 +1,8 @@
 'use client';
 
 import { useActionState, useState } from 'react';
-import { Form } from 'react-aria-components';
 import { t, tDynamic } from '@outpost/i18n';
+import { ActionForm } from '@/components/action-form';
 import { Button } from '@/components/button';
 import { FormError } from '@/components/fields';
 import { LinkButton } from '@/components/link-button';
@@ -15,7 +15,12 @@ export function AreaForm() {
   const [newToCity, setNewToCity] = useState(false);
   const fieldError = state.fieldErrors?.neighbourhood;
   return (
-    <Form action={action} validationBehavior="aria" className="flex flex-col gap-6">
+    <ActionForm
+      state={state}
+      action={action}
+      validationBehavior="aria"
+      className="flex flex-col gap-6"
+    >
       <input type="hidden" name="neighbourhood" value={neighbourhood} />
       {newToCity && <input type="hidden" name="newToCity" value="on" />}
       <FormError message={state.error && tDynamic(state.error)} />
@@ -33,6 +38,6 @@ export function AreaForm() {
           {t('onboarding.area.skip')}
         </LinkButton>
       </div>
-    </Form>
+    </ActionForm>
   );
 }

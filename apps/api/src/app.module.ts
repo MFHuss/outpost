@@ -1,11 +1,15 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
-import { HttpAdapterHost } from '@nestjs/core';
+import { RecapsCoreModule, RecapsModule } from './recaps/recaps.module.js';
+import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
+import { FeatureOffFilter } from './common/feature-off.filter.js';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module.js';
 import { ConfigModule } from './config/config.module.js';
+import { configureClientAddress } from './common/client-address.js';
 import { pinoHttpOptions, SecurityEventsModule } from './common/logging.js';
 import { loadEnv } from './config/env.js';
+import { VendorsModule } from './vendors/vendors.module.js';
 import { HealthController } from './health.controller.js';
 import { IdentityModule } from './identity/identity.module.js';
 import { CommunitiesModule } from './communities/communities.module.js';
@@ -23,8 +27,11 @@ import { TaxonomyModule } from './taxonomy/taxonomy.js';
 import { VenuesModule } from './venues/venues.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { DataRightsModule } from './data-rights/data-export.controller.js';
 
 const env = loadEnv();
+// Who a request comes from, for limits and logs (ADR 0058). Set before any request.
+configureClientAddress({ secret: env.VISITOR_ADDRESS_SECRET, environment: env.APP_ENV });
 // Human-readable logs on a developer machine; JSON everywhere else (CloudWatch).
 const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'production';
 
@@ -54,10 +61,16 @@ const prettyLogs = env.APP_ENV === 'local' && process.env.NODE_ENV !== 'producti
     CommunitiesModule,
     PrivacyModule,
     HomeModule,
+    RecapsCoreModule,
+    RecapsModule,
     ModerationModule,
     PaymentsModule,
+    DataRightsModule,
+    VendorsModule,
   ],
   controllers: [HealthController],
+  // A 503 that means "switched off" is logged as a warning, not an error.
+  providers: [{ provide: APP_FILTER, useClass: FeatureOffFilter }],
 })
 export class AppModule implements OnModuleInit {
   constructor(private readonly adapterHost: HttpAdapterHost) {}

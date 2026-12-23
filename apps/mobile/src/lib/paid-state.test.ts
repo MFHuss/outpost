@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
 import {
+  afterEventLines,
+  afterLeave,
+  alreadyLeft,
   cancelCopy,
   canGiveUp,
   cardMode,
@@ -13,14 +16,61 @@ import {
   joinAmountCents,
   historyLines,
   goNoGoNote,
+  onboardingRequired,
   paidKind,
   paidSpotsMode,
   previewState,
   refundLines,
-  stillFull,
+  changedNotice,
+  joinChanged,
+  cancelChanged,
+  expectedLeave,
+  leaveChanged,
   stripeKey,
   webEventUrl,
+  withLeaveChanged,
 } from './paid-state';
+
+describe('the leave sheet and the host cancel send what they showed (D001, as the web)', () => {
+  it('sends all three leave figures from the preview on screen', () => {
+    const shown = {
+      paidCents: 0,
+      refundCents: 0,
+      ifRefilledCents: 0,
+      waitsForRefill: false,
+      waitEndsAt: null,
+    };
+    expect(expectedLeave(shown)).toEqual({
+      expectedPaidCents: 0,
+      expectedRefundCents: 0,
+      expectedIfRefilledCents: 0,
+    });
+  });
+
+  it('reads leave_changed as the new sheet, and nothing else', () => {
+    const now = {
+      paidCents: 1650,
+      refundCents: 0,
+      ifRefilledCents: 1500,
+      waitsForRefill: true,
+      waitEndsAt: '2026-12-17T02:00:00.000Z',
+    };
+    expect(leaveChanged({ code: 'leave_changed', ...now })).toEqual({
+      code: 'leave_changed',
+      ...now,
+    });
+    expect(leaveChanged({ code: 'payment_in_progress' })).toBeNull();
+    expect(leaveChanged({ code: 'leave_changed', paidCents: 1650 })).toBeNull();
+    expect(leaveChanged(undefined)).toBeNull();
+  });
+
+  it('reads cancel_changed as the new impact, and nothing else', () => {
+    const impact = { refunded: 20, refundCents: 33_000, released: 0 };
+    expect(cancelChanged({ code: 'cancel_changed', ...impact })).toEqual(impact);
+    expect(cancelChanged({ code: 'cancel_changed', refunded: 20 })).toBeNull();
+    expect(cancelChanged({ code: 'join_changed', waitlist: false, amountCents: 1 })).toBeNull();
+  });
+});
 
 type Mine = Schemas['MyPaymentDto'];
 
@@ -149,6 +199,52 @@ describe('money lines', () => {
     expect(chargedLine('paid_out')).toBe('pay.state_captured_over');
   });
 
+  it('after the event, says what happened to the money for every state', () => {
+    const over = (paymentState: Mine['paymentState'], extra: Partial<Mine> = {}) =>
+      afterEventLines(mine({ paymentState, amountCents: 1650, ...extra }), 'completed');
+    for (const s of ['captured', 'refund_pending', 'partially_refunded', 'refunded'] as const) {
+      expect(over(s)).toMatchObject({ chargedCents: 1650, notCharged: false });
+    }
+    for (const s of ['capture_failed', 'hold_failed', 'released'] as const) {
+      expect(over(s)).toEqual({
+        chargedCents: null,
+        notCharged: true,
+        notChargedLine: 'pay.state_notCharged_over',
+      });
+      // Being checked again: "not charged" may not be true yet (same rule as the web).
+      expect(over(s, { paymentChecking: true })?.notChargedLine).toBe('pay.checking');
+    }
+    // Still open or never held: nothing true to say about a charge.
+    for (const s of ['committed', 'hold_pending', 'held', null] as const) {
+      expect(over(s)).toBeNull();
+    }
+    expect(
+      afterEventLines(mine({ paymentState: 'captured', amountCents: 1650 }), 'paid_out'),
+    ).not.toBeNull();
+  });
+
+  it('after the event, never prints an amount the API did not send', () => {
+    expect(
+      afterEventLines(mine({ paymentState: 'captured', amountCents: null }), 'completed'),
+    ).toBeNull();
+    expect(
+      afterEventLines(
+        mine({ paymentState: 'refunded', amountCents: null, refundedCents: 1650 }),
+        'completed',
+      ),
+    ).toMatchObject({ chargedCents: null, notCharged: false });
+  });
+
+  it('says nothing after-the-event while it is on, or for a spot still in play', () => {
+    const m = mine({ paymentState: 'captured', amountCents: 1650 });
+    for (const s of ['open', 'confirmed', 'cancelled_by_host', 'not_happening']) {
+      expect(afterEventLines(m, s)).toBeNull();
+    }
+    expect(afterEventLines({ ...m, status: 'going' }, 'completed')).toBeNull();
+    // A finished event reaches the panel as `history`, which now has these lines to show.
+    expect(paidKind({ eventStatus: 'completed', joinable: false, mine: m })).toBe('history');
+  });
+
   it('reports history only for someone who gave the spot up', () => {
     expect(historyLines(mine({ status: 'cancelled', paymentState: 'released' })).released).toBe(
       true,
@@ -157,6 +253,24 @@ describe('money lines', () => {
       historyLines(mine({ status: 'cancelled', paymentState: 'capture_failed' })).captureFailed,
     ).toBe(true);
     expect(historyLines(mine({ status: 'going', paymentState: 'released' })).released).toBe(false);
+  });
+
+  it('says "still checking", never "nothing was charged", while the payment is being checked', () => {
+    for (const paymentState of ['released', 'capture_failed'] as const) {
+      const checking = historyLines(
+        mine({ status: 'cancelled', paymentState, paymentChecking: true }),
+      );
+      expect(checking).toMatchObject({ checking: true, released: false, captureFailed: false });
+      const known = historyLines(
+        mine({ status: 'cancelled', paymentState, paymentChecking: false }),
+      );
+      expect(known.checking).toBe(false);
+      expect(known.released || known.captureFailed).toBe(true);
+    }
+    expect(
+      historyLines(mine({ status: 'cancelled', paymentState: 'refunded', paymentChecking: true }))
+        .checking,
+    ).toBe(false);
   });
 
   it('offers to give up a spot only while that can still happen', () => {
@@ -172,11 +286,28 @@ describe('cancelCopy', () => {
     refundCents: 1300,
     ifRefilledCents: 1500,
     waitsForRefill: false,
+    paymentChecking: false,
   };
 
   it('is free before anything was charged, or when there is no preview', () => {
     expect(cancelCopy(null)).toEqual({ kind: 'free' });
     expect(cancelCopy({ ...preview, paidCents: 0, refundCents: 0 })).toEqual({ kind: 'free' });
+  });
+
+  it('says "still checking", not "nothing is charged", while a payment is checked again', () => {
+    const free = { ...preview, paidCents: 0, refundCents: 0, paymentChecking: true };
+    expect(cancelCopy(free)).toEqual({ kind: 'checking' });
+    // A leave_changed answer keeps the flag of the preview it replaces.
+    const changed = {
+      code: 'leave_changed' as const,
+      paidCents: 0,
+      refundCents: 0,
+      ifRefilledCents: 0,
+      waitsForRefill: false,
+      waitEndsAt: null,
+    };
+    expect(cancelCopy(withLeaveChanged(free, changed))).toEqual({ kind: 'checking' });
+    expect(withLeaveChanged(undefined, changed)).not.toHaveProperty('code');
   });
 
   it('says what the policy gives back, and the refill bonus only with a deadline', () => {
@@ -193,7 +324,7 @@ describe('cancelCopy', () => {
 });
 
 describe('paidSpotsMode', () => {
-  const spots = { taken: 3, min: 5, max: 10 };
+  const spots = { taken: 3, min: 5, max: 10, open: 7 };
 
   it('says how many are needed only before the minimum is met', () => {
     expect(paidSpotsMode({ status: 'open', price, spots })).toBe('threshold');
@@ -260,7 +391,8 @@ describe('a waitlist offer', () => {
       eventStatus: 'confirmed',
       mine: offer,
       price: { allInCents: 1500 },
-      spots: { taken: 8, max: 8 },
+      // The offered spot is this person's own, so it is open to them.
+      spots: { open: 1 },
     });
     expect(v).toMatchObject({ amountCents: 1300, chargesNow: true, feePaid: true });
   });
@@ -270,15 +402,51 @@ describe('commitView', () => {
   const base = { mine: mine({ joinPriceCents: 1500 }), price: { allInCents: 1500 } };
 
   it('a confirmed event charges now; an open one does not', () => {
-    const spots = { taken: 3, max: 8 };
+    const spots = { open: 5 };
     expect(commitView({ ...base, eventStatus: 'confirmed', spots }).chargesNow).toBe(true);
     expect(commitView({ ...base, eventStatus: 'open', spots }).chargesNow).toBe(false);
   });
 
   it('a full event waitlists; a spot opening turns the button back into a commit', () => {
     const args = { ...base, eventStatus: 'confirmed' };
-    expect(commitView({ ...args, spots: { taken: 8, max: 8 } }).waitlist).toBe(true);
-    expect(commitView({ ...args, spots: { taken: 7, max: 8 } }).waitlist).toBe(false);
+    // `open` is 0 when every spot is taken or offered to someone on the waitlist.
+    expect(commitView({ ...args, spots: { open: 0 } }).waitlist).toBe(true);
+    expect(commitView({ ...args, spots: { open: 1 } }).waitlist).toBe(false);
+  });
+});
+
+describe('join_changed', () => {
+  it('reads only a well-formed refusal', () => {
+    expect(joinChanged({ code: 'join_changed', waitlist: true, amountCents: 1650 })).toEqual({
+      waitlist: true,
+      amountCents: 1650,
+    });
+    expect(joinChanged({ code: 'event_full' })).toBeNull();
+    expect(joinChanged({ code: 'join_changed' })).toBeNull();
+    expect(joinChanged(undefined)).toBeNull();
+  });
+
+  it('says what changed, the same way as the web', () => {
+    const shownWaitlist = { waitlist: true, amountCents: 1650 };
+    const shownPay = { waitlist: false, amountCents: 1650 };
+    expect(changedNotice(shownWaitlist, { waitlist: false, amountCents: 1650 }).key).toBe(
+      'pay.spotOpened',
+    );
+    expect(changedNotice(shownPay, { waitlist: true, amountCents: 1650 }).key).toBe(
+      'pay.spotTaken',
+    );
+    expect(changedNotice(shownPay, { waitlist: false, amountCents: 1500 })).toEqual({
+      key: 'pay.amountChanged',
+      amountCents: 1500,
+    });
+  });
+});
+
+describe('the panel sends an unfinished onboarding to onboarding', () => {
+  it('checks the refusal and returns to the event, not an error with a useless retry', () => {
+    const source = readFileSync(new URL('../components/paid-panel.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('onboardingRequired(mineQuery.error, cardsQuery.error)');
+    expect(source).toContain('setPendingPath(returnPath)');
   });
 });
 
@@ -311,13 +479,6 @@ describe('chosenCard', () => {
   });
 });
 
-describe('stillFull', () => {
-  it('only goes on with the waitlist while the event is full after the refetch', () => {
-    expect(stillFull({ taken: 8, max: 8 })).toBe(true);
-    expect(stillFull({ taken: 7, max: 8 })).toBe(false);
-  });
-});
-
 describe('previewState', () => {
   const at = (over: object) => ({
     openedAt: 1000,
@@ -337,6 +498,26 @@ describe('previewState', () => {
     expect(previewState(at({ isError: true }))).toBe('failed');
     expect(previewState(at({ isError: true, isFetching: true }))).toBe('loading');
   });
+
+  it('after a refused leave (payment_in_progress) the old figures no longer enable Confirm', () => {
+    // The sheet was ready with figures read at 1200; the leave is refused at 5000.
+    const refused = afterLeave('refused', 5000);
+    expect(refused).toEqual({ reopenedAt: 5000, changed: false });
+    const openedAt = refused.reopenedAt ?? 1000;
+    expect(previewState(at({ openedAt, dataUpdatedAt: 1200 }))).toBe('loading');
+    expect(previewState(at({ openedAt, dataUpdatedAt: 5100 }))).toBe('ready');
+    // leave_changed brings the figures with it: nothing to wait for, and a line says so.
+    expect(afterLeave('changed', 5000)).toEqual({ reopenedAt: null, changed: true });
+    expect(afterLeave('done', 5000)).toEqual({ reopenedAt: null, changed: false });
+  });
+});
+
+describe('alreadyLeft', () => {
+  it('reads a leave answered not_participating as already done, and nothing else', () => {
+    expect(alreadyLeft({ code: 'not_participating' })).toBe(true);
+    expect(alreadyLeft({ code: 'payment_in_progress' })).toBe(false);
+    expect(alreadyLeft(undefined)).toBe(false);
+  });
 });
 
 describe('webEventUrl', () => {
@@ -350,6 +531,16 @@ describe('webEventUrl', () => {
 
   it('gives no link for a local http origin', () => {
     expect(webEventUrl('http://localhost:3000', event)).toBeNull();
+  });
+});
+
+describe('onboardingRequired', () => {
+  it('is true for the API refusal of someone who has not finished onboarding', () => {
+    expect(onboardingRequired(null, { code: 'onboarding_required' })).toBe(true);
+  });
+  it('is false for other errors and for none', () => {
+    expect(onboardingRequired()).toBe(false);
+    expect(onboardingRequired(null, undefined, new Error('x'), { code: 'forbidden' })).toBe(false);
   });
 });
 

@@ -94,6 +94,8 @@ const label = 'text-sm font-semibold text-text';
 const help = 'text-sm text-text-muted';
 const box =
   'w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[focus-within]:border-info data-[invalid]:border-danger';
+/** For plain <select>s, which never get React Aria's data-focused or data-invalid. */
+const nativeFocus = 'focus:border-info aria-[invalid=true]:border-danger';
 const errorText = 'text-sm font-medium text-danger';
 
 /**
@@ -186,7 +188,7 @@ function TagPicker({
             key={tg.id}
             id={tg.id}
             textValue={tg.label}
-            className="min-h-9 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
+            className="min-h-9 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
           >
             {tg.label}
           </Tag>
@@ -324,12 +326,17 @@ function PriceSection({
           {!setup.payoutsReady && mode === 'create' && (
             <p className="rounded-hand bg-note px-4 py-3 text-sm text-text shadow-card">
               {t('pay.payoutNeeded')}{' '}
+              {/* A new tab, so following it doesn't throw away the event being typed here. */}
               <a
                 href="/you/settings/payouts"
+                target="_blank"
+                rel="noopener"
                 className="font-semibold text-accent-pressed underline underline-offset-4"
               >
                 {t('pay.setUpPayouts')}
               </a>
+              {/* The link is its own sentence: "Set up payouts. It opens in a new tab." */}.{' '}
+              {t('pay.payoutsNewTab')}
             </p>
           )}
         </>
@@ -468,7 +475,11 @@ export function EventForm({
           <p className={label}>{t('create.tagsLabel')}</p>
           <p className={`${help} -mt-3`}>{t('create.tagsHelp')}</p>
           <TagFields tags={tags} selected={v.tagIds} onChange={(ids) => set('tagIds', ids)} />
-          {tagError && <p className={errorText}>{tagError}</p>}
+          {tagError && (
+            <p role="alert" className={errorText}>
+              {tagError}
+            </p>
+          )}
         </div>
       </Section>
 
@@ -520,7 +531,7 @@ export function EventForm({
             id="duration"
             value={v.durationMinutes}
             onChange={(e) => set('durationMinutes', Number(e.target.value))}
-            className={`${box} min-h-12`}
+            className={`${box} ${nativeFocus} min-h-12`}
           >
             {DURATIONS.map((m) => (
               <option key={m} value={m}>
@@ -714,7 +725,7 @@ export function EventForm({
               value={v.communityId}
               onChange={(e) => set('communityId', e.target.value)}
               aria-invalid={err('communityId') ? true : undefined}
-              className={`${box} min-h-12`}
+              className={`${box} ${nativeFocus} min-h-12`}
             >
               <option value="">{t('event.noCommunity')}</option>
               {communities.map((c) => (

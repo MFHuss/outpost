@@ -1,4 +1,235 @@
-import { stricterVisibility } from './event-view.js';
+import { PAYMENT_STATES } from './dto.js';
+import {
+  afterEventPayment,
+  countsAsThere,
+  countsAsThereWhere,
+  holdsOffer,
+  openSpots,
+  stricterVisibility,
+  viewerFor,
+  wasThere,
+} from './event-view.js';
+import { goingMore } from './event-views.js';
+
+describe('goingMore (G019: a long going list says "N more", not "going quietly")', () => {
+  it('is 0 when the list is not cut short, so the rest really are quiet', () => {
+    expect(goingMore(12, 9)).toBe(0);
+    expect(goingMore(40, 30)).toBe(0);
+  });
+
+  it('counts everyone past the 30 named, quiet or not, as one number', () => {
+    expect(goingMore(45, 45)).toBe(15);
+    // 10 quiet among 45: still 15, so the field reveals nothing about who is quiet.
+    expect(goingMore(45, 35)).toBe(15);
+  });
+});
+
+describe('holdsOffer (one rule for the card, the page and the join)', () => {
+  const past = new Date(Date.now() - 60_000);
+  const future = new Date(Date.now() + 60_000);
+  it('counts an offer that ran out but has not been ended', () => {
+    expect(holdsOffer({ status: 'waitlisted', offerExpiresAt: past })).toBe(true);
+    expect(holdsOffer({ status: 'waitlisted', offerExpiresAt: future })).toBe(true);
+  });
+  it('counts nothing without an offer, or once it is ended', () => {
+    expect(holdsOffer({ status: 'waitlisted', offerExpiresAt: null })).toBe(false);
+    expect(holdsOffer({ status: 'cancelled', offerExpiresAt: past })).toBe(false);
+    expect(holdsOffer({ status: 'going', offerExpiresAt: null })).toBe(false);
+    expect(holdsOffer(null)).toBe(false);
+  });
+});
+
+// The host's manage screen after a paid event: each person who held a spot at
+// the end lands in exactly one list, and "didn't pay" never holds a payment
+// that went through or can still go through.
+describe('afterEventPayment', () => {
+  it.each([
+    ['captured', 'paid'],
+    ['held', 'pending'],
+    ['hold_pending', 'pending'],
+    ['committed', 'unpaid'],
+    ['hold_failed', 'unpaid'],
+    ['capture_failed', 'unpaid'],
+    ['released', 'unpaid'],
+    ['refund_pending', 'refunded'],
+    ['partially_refunded', 'refunded'],
+    ['refunded', 'refunded'],
+  ] as const)('%s goes to %s', (state, group) => {
+    expect(afterEventPayment(state)).toBe(group);
+  });
+
+  it('covers every payment state', () => {
+    expect(PAYMENT_STATES).toHaveLength(10);
+    for (const s of PAYMENT_STATES) expect(afterEventPayment(s)).toBeDefined();
+  });
+
+  it('never calls a refunded or still-open payment unpaid', () => {
+    for (const s of ['held', 'hold_pending', 'refund_pending', 'partially_refunded', 'refunded']) {
+      expect(afterEventPayment(s as (typeof PAYMENT_STATES)[number])).not.toBe('unpaid');
+    }
+  });
+
+  it('keeps a row with no payment among the attendees, with nothing to show', () => {
+    expect(afterEventPayment(null)).toBe('paid');
+  });
+});
+
+// OQ-21: on a paid event a person counts as having gone only once their payment
+// is captured. Every status and payment state, free and paid, before and after
+// the end, and once the completion job has run.
+describe('wasThere and countsAsThere', () => {
+  const now = new Date('2026-12-16T20:00:00Z');
+  const STATUSES = [
+    'requested',
+    'approved',
+    'declined',
+    'waitlisted',
+    'going',
+    'attended',
+    'cancelled',
+    'no_show',
+  ];
+  const PAYMENT_STATES = [
+    null,
+    'committed',
+    'hold_pending',
+    'held',
+    'hold_failed',
+    'captured',
+    'capture_failed',
+    'released',
+    'refund_pending',
+    'refunded',
+    'partially_refunded',
+  ];
+  const EVENTS = {
+    before: { status: 'confirmed', endsAt: new Date(now.getTime() + 3600_000) },
+    endedNotCompleted: { status: 'confirmed', endsAt: new Date(now.getTime() - 60_000) },
+    completed: { status: 'completed', endsAt: new Date(now.getTime() - 3600_000) },
+    paidOut: { status: 'paid_out', endsAt: new Date(now.getTime() - 3600_000) },
+    calledOff: { status: 'cancelled_by_host', endsAt: new Date(now.getTime() - 3600_000) },
+  };
+
+  const cases = Object.entries(EVENTS).flatMap(([when, base]) =>
+    [0, 1650].flatMap((allInPriceCents) =>
+      STATUSES.flatMap((status) =>
+        PAYMENT_STATES.map((paymentState) => ({
+          when,
+          event: { ...base, allInPriceCents },
+          row: { status, paymentState },
+        })),
+      ),
+    ),
+  );
+
+  it.each(cases)('$when, $event.allInPriceCents cents, $row.status, $row.paymentState', (c) => {
+    const ended = ['endedNotCompleted', 'completed', 'paidOut'].includes(c.when);
+    const paid = c.event.allInPriceCents > 0;
+    const { status, paymentState } = c.row;
+    const inList = status === 'going' || status === 'attended';
+
+    const strict = paid
+      ? ended && inList && paymentState === 'captured'
+      : ended && status === 'attended';
+    expect(wasThere(c.event, c.row, now)).toBe(strict);
+
+    const lenient = inList && (!(paid && ended) || paymentState === 'captured');
+    expect(countsAsThere(c.event, c.row, now)).toBe(lenient);
+
+    // The query filter says the same as the predicate.
+    const where = countsAsThereWhere(c.event, now);
+    const matches =
+      where.status.in.includes(status as 'going' | 'attended') &&
+      (!('paymentState' in where) || where.paymentState === paymentState);
+    expect(matches).toBe(lenient);
+  });
+
+  it('nobody without a row was there', () => {
+    expect(wasThere(EVENTS.completed as never, null, now)).toBe(false);
+    expect(countsAsThere({ ...EVENTS.completed, allInPriceCents: 0 }, undefined, now)).toBe(false);
+  });
+
+  it('a refund after the event ends being there, on a paid event', () => {
+    const event = { ...EVENTS.completed, allInPriceCents: 1650 };
+    const refunded = { status: 'attended', paymentState: 'refunded' };
+    expect(wasThere(event, refunded, now)).toBe(false);
+    expect(countsAsThere(event, refunded, now)).toBe(false);
+    // Free events have no payment, so nothing changes for them.
+    const free = { ...EVENTS.completed, allInPriceCents: 0 };
+    expect(wasThere(free, { status: 'attended', paymentState: null }, now)).toBe(true);
+  });
+
+  it('viewerFor carries wasThere, and hosts go by their role', () => {
+    const event = {
+      ...EVENTS.completed,
+      allInPriceCents: 1650,
+      hostUserId: 'host',
+      cohosts: [{ userId: 'cohost' }],
+    };
+    const paid = { status: 'attended', paymentState: 'captured' };
+    const unpaid = { status: 'going', paymentState: 'capture_failed' };
+    expect(viewerFor(event, 'guest', paid, now)).toEqual({
+      role: 'participant',
+      participationStatus: 'attended',
+      wasThere: true,
+      primaryHost: false,
+      paymentState: 'captured',
+    });
+    expect(viewerFor(event, 'guest', unpaid, now)).toEqual({
+      role: 'participant',
+      participationStatus: 'going',
+      wasThere: false,
+      primaryHost: false,
+      paymentState: 'capture_failed',
+    });
+    expect(viewerFor(event, 'cohost', paid, now).wasThere).toBe(false);
+    expect(viewerFor(event, 'host', paid, now).role).toBe('host');
+    // A bare status (the notifier) never claims a paid spot was there.
+    expect(viewerFor(event, 'guest', 'attended', now).wasThere).toBe(false);
+  });
+
+  it('marks only the event host as primary, and gives hosts no payment state', () => {
+    const event = {
+      ...EVENTS.completed,
+      allInPriceCents: 1650,
+      hostUserId: 'host',
+      cohosts: [{ userId: 'cohost' }],
+    };
+    const own = { status: 'going', paymentState: 'held' };
+    expect(viewerFor(event, 'host', own, now)).toMatchObject({
+      primaryHost: true,
+      paymentState: null,
+    });
+    expect(viewerFor(event, 'cohost', own, now)).toMatchObject({
+      role: 'host',
+      primaryHost: false,
+      paymentState: null,
+    });
+    expect(viewerFor(event, undefined, null, now)).toMatchObject({
+      primaryHost: false,
+      paymentState: null,
+    });
+    // A free event has no payment state to show, whatever the row says.
+    expect(viewerFor({ ...event, allInPriceCents: 0 }, 'guest', own, now).paymentState).toBe(null);
+    // A row the viewer cannot see (approved, no_show) shows no state either.
+    expect(
+      viewerFor(event, 'guest', { status: 'no_show', paymentState: 'captured' }, now),
+    ).toMatchObject({ role: 'none', paymentState: null });
+  });
+});
+
+describe('openSpots', () => {
+  it('counts offers held for other people as taken', () => {
+    expect(openSpots(6, 8, 0)).toBe(2);
+    expect(openSpots(6, 8, 1)).toBe(1);
+    expect(openSpots(6, 8, 2)).toBe(0);
+  });
+
+  it('never goes below zero', () => {
+    expect(openSpots(8, 8, 1)).toBe(0);
+    expect(openSpots(9, 8, 0)).toBe(0);
+  });
+});
 
 describe('stricterVisibility', () => {
   it('takes the new value for a first join', () => {

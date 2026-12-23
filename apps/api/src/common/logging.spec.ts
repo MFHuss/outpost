@@ -22,7 +22,7 @@ import request from 'supertest';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { Public } from '../auth/decorators.js';
 import { RefusedTokenLimiter, UserThrottlerGuard } from '../auth/throttle.js';
-import { TOKEN_VERIFIER } from '../auth/token-verifier.js';
+import { TOKEN_VERIFIER, VerifierUnavailableError } from '../auth/token-verifier.js';
 import { IdentityService } from '../identity/identity.service.js';
 import { Roles, RolesGuard } from '../moderation/roles.guard.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -49,9 +49,14 @@ describe('security event names (SOC-APP-08)', () => {
       'authz.reauth_required',
       'data.exported',
       'event.chat_link_changed',
+      'recap.removed',
       'role.granted',
       'role.revoked',
       'throttle.limited',
+      'vendor.booking_answered',
+      'vendor.contact_changed',
+      'vendor.flagged',
+      'vendor.link_refused',
     ]);
   });
 
@@ -70,6 +75,12 @@ describe('request log level and probes (SOC-APP-08, SOC-APP-12)', () => {
     expect(requestLogLevel({}, { statusCode: 500 })).toBe('error');
     expect(requestLogLevel({}, { statusCode: 503 })).toBe('error');
     expect(requestLogLevel({}, { statusCode: 200 })).toBe('info');
+  });
+
+  it('logs a 503 from a feature that is off on purpose as warn, but only that', () => {
+    expect(requestLogLevel({}, { statusCode: 503, locals: { featureOff: true } })).toBe('warn');
+    expect(requestLogLevel({}, { statusCode: 503, locals: {} })).toBe('error');
+    expect(requestLogLevel({}, { statusCode: 500, locals: { featureOff: true } })).toBe('error');
   });
 
   it('does not log the load balancer probes', () => {
@@ -355,7 +366,13 @@ describe('request logs end to end (SOC-APP-08, SOC-APP-09)', () => {
           provide: TOKEN_VERIFIER,
           useValue: {
             verify: (token: string) =>
-              token === 'good' ? Promise.resolve({ sub: 's' }) : Promise.reject(new Error('bad')),
+              token === 'good'
+                ? Promise.resolve({ sub: 's' })
+                : Promise.reject(
+                    token === 'keys-down'
+                      ? new VerifierUnavailableError(new Error('timed out'))
+                      : new Error('bad'),
+                  ),
           },
         },
         {
@@ -404,6 +421,20 @@ describe('request logs end to end (SOC-APP-08, SOC-APP-09)', () => {
     expect(seen.every((e) => e.level === 40)).toBe(true);
     expect(seen[1]).toMatchObject({ userId: 'u1', route: 'GET /staff' });
     expect(JSON.stringify(seen)).not.toContain('nonsense');
+  });
+
+  it('answers 503, not 401, when the signing keys could not be fetched, and lets nobody in (D014)', async () => {
+    const http = app.getHttpServer();
+    written.length = 0;
+    const { body } = await request(http)
+      .get('/staff')
+      .set('authorization', 'Bearer keys-down')
+      .expect(503);
+    expect(body.code).toBe('auth_unavailable');
+    // Not logged as a bad token: nobody sent one.
+    expect(events().map((e) => e.event)).not.toContain('auth.token_invalid');
+    // A bad token is still a 401.
+    await request(http).get('/staff').set('authorization', 'Bearer nonsense').expect(401);
   });
 
   it('emits throttle.limited when the rate limit refuses a request', async () => {

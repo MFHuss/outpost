@@ -4,14 +4,22 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { eventChatLinkSchema, joinEventSchema } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
-import { sessionRefused } from '@/lib/session-refused';
-import { parseSeriesForm, type SeriesInitial } from './series-form';
+import { goAndComeBack, leaveIfSignedOut } from '@/lib/next-path';
+import { cancelChanged, shownImpact } from '@/lib/paid-state';
+import { eventReturnPath } from '@/lib/session';
+import { keptTimeDates, parseSeriesForm, type SeriesInitial } from './series-form';
 
 export interface ActionState {
   error?: string;
   done?: boolean;
   /** The chat link as the server stored it (setChatLink), which may differ from what was typed. */
   chatLink?: string | null;
+  /** Who the server says set that link (setChatLink); null when none is recorded. */
+  chatLinkSetBy?: { displayName: string } | null;
+  /** A series edit: dates that kept their old time (keptTimeDates). */
+  keptTime?: string[];
+  /** A refused paid cancel (409 `cancel_changed`): the refunds cancelling gives now. */
+  cancelImpact?: { refunded: number; refundCents: number; released: number };
 }
 
 const refresh = (slug: string) => {
@@ -35,10 +43,19 @@ export async function joinEvent(
     params: { path: { id: ids.eventId } },
     body: parsed.data,
   });
-  if (sessionRefused(response.status, error)) redirect(`/auth/sign-in?next=/e/${ids.slug}`);
+  // Back to this event afterwards, invite token included, or an invite-only event is a 404.
+  await leaveIfSignedOut(response.status, error, eventReturnPath(ids.slug, ids.invite));
   if (error) return { error: errorKey(error) };
   refresh(ids.slug);
   return { done: true };
+}
+
+/**
+ * Someone signed in who stopped partway through onboarding (screens 1.3 to 1.5): finish it,
+ * then come back to this event.
+ */
+export async function finishSetup(ids: { slug: string; invite?: string }) {
+  await goAndComeBack('/onboarding', eventReturnPath(ids.slug, ids.invite));
 }
 
 export async function leaveEvent(ids: { eventId: string; slug: string }): Promise<ActionState> {
@@ -84,10 +101,13 @@ export async function cancelEvent(
   const api = await serverApi();
   const { error, response } = await api.POST('/v1/events/{id}/cancel', {
     params: { path: { id: ids.eventId } },
-    body: reason ? { reason } : {},
+    // Paid events: the refunds the sheet showed, so the API refuses a cancel that would give others.
+    body: { ...(reason ? { reason } : {}), ...shownImpact(formData) },
   });
   // Cancelling a draft deletes it.
   if (ids.isDraft && response.status === 404) redirect('/plans?tab=hosting');
+  const changed = cancelChanged(error);
+  if (changed) return { error: 'pay.cancelImpactChanged', cancelImpact: changed };
   if (error) return { error: errorKey(error) };
   refresh(ids.slug);
   redirect(`/e/${ids.slug}`);
@@ -111,7 +131,13 @@ export async function setChatLink(
   if (error) return { error: errorKey(error) };
   refresh(ids.slug);
   // The server may tidy the link (WhatsApp's query string is dropped), so show what it kept.
-  return { done: true, chatLink: data?.chatLink ?? null };
+  // And who it says set it: re-saving the same link keeps the first setter.
+  const setBy = data?.chatLinkSetBy;
+  return {
+    done: true,
+    chatLink: data?.chatLink ?? null,
+    chatLinkSetBy: setBy ? { displayName: setBy.displayName } : null,
+  };
 }
 
 export async function rotateInviteLink(ids: { eventId: string; slug: string }): Promise<void> {
@@ -141,11 +167,12 @@ export async function updateSeries(
   if (!parsed.ok) return { error: parsed.error };
   if (parsed.empty) return { error: 'manage.seriesNoChange' };
   const api = await serverApi();
-  const { error, response } = await api.PATCH('/v1/series/{id}', {
+  const { data, error, response } = await api.PATCH('/v1/series/{id}', {
     params: { path: { id: ids.seriesId } },
     body: parsed.body,
   });
-  if (!response.ok) return { error: errorKey(error) };
+  if (!response.ok || !data) return { error: errorKey(error) };
   refresh(ids.slug);
-  return { done: true };
+  const keptTime = keptTimeDates(data);
+  return keptTime.length ? { done: true, keptTime } : { done: true };
 }

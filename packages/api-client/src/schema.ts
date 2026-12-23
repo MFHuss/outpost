@@ -676,6 +676,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/blocks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["PeopleController_unblockById"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/{username}/mute-invites": {
         parameters: {
             query?: never;
@@ -1092,6 +1108,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/events/{id}/recaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RecapsController_gallery"];
+        put?: never;
+        post: operations["RecapsController_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recaps/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["RecapsController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recaps/{id}/take-me-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RecapsController_takeMeOut"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/recaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RecapsController_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["RecapsController_setPhotos"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/communities/{slug}/recaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RecapsController_community"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reports": {
         parameters: {
             query?: never;
@@ -1150,6 +1262,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["AdminController_act"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/recaps/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AdminController_recapPhoto"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1508,6 +1636,166 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/data-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DataExportController_state"];
+        put?: never;
+        post: operations["DataExportController_request"];
+        delete: operations["DataExportController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/data-export/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DataExportController_download"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{id}/venue-booking/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueBookingController_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{id}/venue-booking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueBookingController_ask"];
+        delete: operations["VenueBookingController_withdraw"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/venue-links/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueLinksController_view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/venue-links/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueLinksController_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/venue-links/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueLinksController_withdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/venue-links/flag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VenueLinksController_flag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/vendors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorAdminController_list"];
+        put?: never;
+        post: operations["VendorAdminController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/vendors/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["VendorAdminController_update"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1688,7 +1976,7 @@ export interface components {
         };
         CreateUploadDto: {
             /** @enum {string} */
-            purpose: "avatar" | "event_cover" | "community_cover";
+            purpose: "avatar" | "event_cover" | "community_cover" | "recap";
             /** @enum {string} */
             contentType: "image/jpeg" | "image/png";
             byteSize: number;
@@ -1706,11 +1994,19 @@ export interface components {
             status: "awaiting_upload" | "pending" | "approved" | "rejected";
             /** @description Set once approved. */
             url: string | null;
+            /**
+             * @description Why a rejected photo was refused, when the person can fix it: too_many_pixels means over about 67 million pixels (a 50-megapixel photo fits). Null otherwise.
+             * @enum {string|null}
+             */
+            rejection: "too_many_pixels" | null;
         };
         SpotsDto: {
+            /** @description Spots people hold (committed). */
             taken: number;
             min: number;
             max: number;
+            /** @description Spots this viewer could take now: max minus taken minus offers held for other people. 0 means joining puts them on the waitlist (paid) or the event is full (free). The same rule the join uses. */
+            open: number;
         };
         PriceDto: {
             /** @description What a person pays, fee included, in cents. */
@@ -1747,6 +2043,15 @@ export interface components {
             role: "host" | "participant" | "none";
             /** @enum {string|null} */
             participationStatus?: "requested" | "going" | "waitlisted" | "declined" | "cancelled" | "attended" | null;
+            /** @description The event has ended and the viewer was there: attended a free event, or held a spot on a paid one whose payment was captured (OQ-21). Opens the after-event panel. Always false for hosts, who go by role. */
+            wasThere: boolean;
+            /** @description The viewer is the event's own host, not a co-host: the person paid for a paid event, and the only one who sees its money (cancel impact, payouts, payment states). */
+            primaryHost: boolean;
+            /**
+             * @description Paid events: the viewer's own payment state on their spot, for their plans and cards. Null for hosts, free events and people with no spot.
+             * @enum {string|null}
+             */
+            paymentState: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
         };
         EventSummaryDto: {
             /** Format: uuid */
@@ -1809,6 +2114,17 @@ export interface components {
             count: number;
             /** @description People this viewer may see: public attendance, friends who share with friends, never quiet. */
             named: components["schemas"]["PersonDto"][];
+            /** @description How many people the list leaves out because it stops at 30 (count minus the named people, quiet or not), or 0 when the list is not cut short. Show "N more" for these; only when this is 0 are the people missing from the list the ones going quietly. Added in December 2026: older apps ignore it. */
+            more: number;
+        };
+        EventPhotosDto: {
+            /** @description This viewer can open the gallery. */
+            canSee: boolean;
+            canAdd: boolean;
+            /** @description The host switch as it stands. Null for anyone but the hosts. */
+            allowed?: boolean | null;
+            /** @description False for all-ages events and events Outpost blocked. */
+            available: boolean;
         };
         EventDetailDto: {
             /** Format: uuid */
@@ -1895,8 +2211,14 @@ export interface components {
             seriesId?: string | null;
             /** @description The after-event group chat link (ADR 0047). Null unless the viewer is a host, or attended and the event has ended. */
             chatLink: string | null;
+            /** @description Hosts and co-hosts only: who set the chat link (the person who saved the current link; re-saving the same link keeps them). Null for everyone else, when there is no link, or when the setter is not recorded. */
+            chatLinkSetBy: components["schemas"]["PersonDto"] | null;
             /** @enum {string} */
             repeat: "none" | "weekly" | "biweekly";
+            /** @description The venue confirmed a booking for this event (ADR 0049). False unless the viewer can see the place. */
+            venueConfirmed: boolean;
+            /** @description Recap photos for this viewer (ADR 0050): the gallery, adding, and the host switch. */
+            photos: components["schemas"]["EventPhotosDto"];
         };
         PrivatePlaceInputDto: {
             /** @example (the host's street address) */
@@ -1969,6 +2291,19 @@ export interface components {
         };
         CancelEventDto: {
             reason?: string;
+            /** @description Paid events, the host: the people refunded that the cancel sheet showed (cancel-impact). If cancelling now refunds other people or another amount, the cancel is refused with 409 `cancel_changed` and nothing happens. Send it with expectedRefundCents, or neither (older clients, not checked): one alone is 400 `cancel_expectation_incomplete`. */
+            expectedRefunded?: number;
+            /** @description Paid events, the host: the refund total the cancel sheet showed. */
+            expectedRefundCents?: number;
+        };
+        CancelChangedDto: {
+            /** @enum {string} */
+            code: "cancel_changed";
+            /** @description People charged who would get everything back now. */
+            refunded: number;
+            refundCents: number;
+            /** @description People with a hold or a commitment, released at no charge. */
+            released: number;
         };
         EventChatLinkDto: {
             /**
@@ -1993,13 +2328,65 @@ export interface components {
             joinedAt: string;
             /** @description Who invited them (social-model.md). */
             invitedBy?: components["schemas"]["PersonDto"] | null;
+            /**
+             * @description Paid events, the event's own host only (viewer.primaryHost): where this person's payment stands. No card details and no decline reason. Null for co-hosts and on free events.
+             * @enum {string|null}
+             */
+            paymentState: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
+        };
+        VenueBookingDto: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "requested" | "held" | "confirmed" | "declined" | "expired" | "cancelled" | "cancelled_by_venue";
+            /** @description Why it ended: host_withdrew, host_cancelled, removed_by_staff, host_suspended, account_deleted, not_happening, place_changed, changed_too_late, no_answer, not_sent, wrong_contact, vendor_suspended, not_asked, date_moved. */
+            endedReason: string | null;
+            venueName: string;
+            /** Format: date-time */
+            askedAt: string;
+            /** Format: date-time */
+            sentAt: string | null;
+            /** @description Sending failed and has not worked yet; the worker keeps trying. */
+            sendFailed: boolean;
+            /** Format: date-time */
+            respondBy: string;
+            /** Format: date-time */
+            answeredAt: string | null;
+            /** @enum {string|null} */
+            declineReason: "fully_booked" | "too_big" | "closed" | "other" | null;
+            /** @description Plain text. Never render links in it. */
+            venueNote: string | null;
+            /** @description Hosts included. */
+            partyMin: number;
+            /** @description Hosts included. */
+            partyMax: number;
+            /** Format: date-time */
+            startsAt: string;
+            revision: number;
+            /** @description False when the venue has opted out or has no usable address. */
+            venueCanBeEmailed: boolean;
+        };
+        ManageVenueBookingDto: {
+            canAsk: boolean;
+            /** @description venue_requests_off, only_host_asks_venue, event_not_open, event_started, venue_already_asked, venue_not_available or too_late_to_ask. */
+            cannotAskReason: string | null;
+            latest: components["schemas"]["VenueBookingDto"] | null;
         };
         ManageEventDto: {
             event: components["schemas"]["EventDetailDto"];
             requests: components["schemas"]["JoinRequestDto"][];
+            /** @description After a paid event ends, for its own host, attendees holds only the people who paid (captured). Everyone who held a spot at the end is in exactly one of attendees, unpaid, pending and refunded. */
             attendees: components["schemas"]["AttendeeDto"][];
+            /** @description Didn't pay: after a paid event ends, the people who held a spot and whose payment is known not to have gone through (capture_failed, hold_failed, released, committed). The event's own host only; empty for co-hosts, before the end and on free events. */
+            unpaid: components["schemas"]["AttendeeDto"][];
+            /** @description After a paid event ends, the people whose payment is still open (held, hold_pending) and can still be charged. Never counted as unpaid. Same audience as unpaid. */
+            pending: components["schemas"]["AttendeeDto"][];
+            /** @description After a paid event ends, the people who paid and were then refunded in full or in part, or whose refund is on its way (refunded, partially_refunded, refund_pending). Same audience as unpaid. */
+            refunded: components["schemas"]["AttendeeDto"][];
             /** @description Fields that can no longer change because people have joined. */
             lockedFields: string[];
+            /** @description Asking the venue (ADR 0049). Null for private places and drafts. */
+            venueBooking?: components["schemas"]["ManageVenueBookingDto"] | null;
         };
         PaymentActionDto: {
             /** Format: uuid */
@@ -2017,6 +2404,11 @@ export interface components {
             paymentState?: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed";
             /** @description The card needs 3-D Secure; finish it, then refresh the payment. */
             action?: components["schemas"]["PaymentActionDto"];
+            /**
+             * Format: date-time
+             * @description Paid events, `waitlisted` only: a spot was offered to this person in the same request, and is theirs to take until then (screen 4.8). Nothing was charged.
+             */
+            offerExpiresAt?: string;
         };
         JoinEventDto: {
             note?: string;
@@ -2027,6 +2419,31 @@ export interface components {
              * @description Paid events: the saved card to use. Omitted: the default card.
              */
             paymentMethodId?: string;
+            /** @description Paid events: whether the screen showed "Join the waitlist". If that is no longer true, the join is refused with 409 `join_changed` and nothing is charged. Send it with expectedAmountCents, or neither (older clients): one alone is 400 `join_expectation_incomplete`. */
+            expectWaitlist?: boolean;
+            /** @description Paid events: the amount the screen showed. If joining would now charge another amount, the join is refused with 409 `join_changed` and nothing is charged. Send it with expectWaitlist, or neither: one alone is 400 `join_expectation_incomplete`. */
+            expectedAmountCents?: number;
+        };
+        JoinChangedDto: {
+            /** @enum {string} */
+            code: "join_changed";
+            /** @description Joining now would put the person on the waitlist. */
+            waitlist: boolean;
+            /** @description What joining charges now (the same as joinPriceCents). */
+            amountCents: number;
+        };
+        LeaveChangedDto: {
+            /** @enum {string} */
+            code: "leave_changed";
+            /** @description What was charged (0 before go/no-go). */
+            paidCents: number;
+            /** @description Given back by the refund policy. */
+            refundCents: number;
+            /** @description Given back instead if the spot is refilled from the waitlist. */
+            ifRefilledCents: number;
+            waitsForRefill: boolean;
+            /** Format: date-time */
+            waitEndsAt?: string | null;
         };
         SeriesDto: {
             /** Format: uuid */
@@ -2035,6 +2452,8 @@ export interface components {
             repeat: "weekly" | "biweekly";
             paused: boolean;
             upcoming: components["schemas"]["EventSummaryDto"][];
+            /** @description After a series edit only: dates that kept their start time because the new time would start them too soon (in under 15 minutes, or already past). Every other change was applied to them. */
+            startTimeKept?: string[];
         };
         SeriesUpdateDto: {
             title?: string;
@@ -2084,12 +2503,24 @@ export interface components {
             personName?: string;
             /** @enum {string} */
             when?: "24h" | "2h";
+            /** @description venue_booking only. Plain text. */
+            venueName?: string;
+            /**
+             * @description venue_booking only.
+             * @enum {string}
+             */
+            venueNotice?: "yes" | "no" | "expired" | "not_sent" | "withdrawn" | "cannot_reask" | "closed_by_staff" | "not_asked";
+            eventRemoved?: boolean;
+            /** @enum {string} */
+            reason?: "host" | "person_in_photo" | "moderator";
+            paymentChecking?: boolean;
+            paymentHoldCancelled?: boolean;
         };
         NotificationDto: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "waitlist_offer" | "waitlist_offer_expired";
+            kind: "join_request" | "request_approved" | "request_declined" | "event_cancelled" | "event_changed" | "reminder" | "saved_you" | "new_friend" | "invited" | "community_event" | "community_request" | "community_approved" | "after_event" | "warning" | "payment_hold_failed" | "payment_spot_released" | "payment_happening" | "payment_charged" | "payment_not_charged" | "payment_not_happening" | "payment_host_shortfall" | "payment_refunded" | "payment_refund_returned" | "waitlist_offer" | "waitlist_offer_expired" | "data_export_ready" | "venue_booking" | "recap_photos" | "recap_removed";
             payload: components["schemas"]["NotificationPayloadDto"];
             read: boolean;
             /** Format: date-time */
@@ -2180,7 +2611,10 @@ export interface components {
             metAt: components["schemas"]["MetAtPersonDto"][];
             /** @description Saved the viewer; save them back to be friends. */
             savedMe: components["schemas"]["PersonDto"][];
+            /** @description People blocked whose profile the viewer can open. */
             blocked: components["schemas"]["PersonDto"][];
+            /** @description Other blocked accounts (suspended, or not available to the viewer), as ids for DELETE /v1/me/blocks/{id}. Shown without a name, the same whatever the reason. */
+            blockedUnavailable: string[];
             mutedInviters: number;
         };
         CrewDto: {
@@ -2245,6 +2679,11 @@ export interface components {
             /** @enum {string} */
             role: "owner" | "host" | "member" | "pending" | "none";
             privateFollow: boolean;
+            /**
+             * Format: date-time
+             * @description A host declined the request: the viewer can ask again from then.
+             */
+            askAgainFrom?: string;
         };
         CommunitySummaryDto: {
             /** Format: uuid */
@@ -2353,6 +2792,8 @@ export interface components {
             members: components["schemas"]["MemberDto"][];
             /** @description Hosts only. */
             pending: components["schemas"]["PersonDto"][];
+            /** @description Hosts only: requests declined in the last 30 days, which a host can still approve. */
+            declined: components["schemas"]["PersonDto"][];
         };
         FollowBody: {
             /** @description Hide this membership from everyone else. */
@@ -2402,13 +2843,177 @@ export interface components {
             /** @description True when the person has no friends or communities yet. */
             newHere: boolean;
         };
+        RecapCommunityDto: {
+            slug: string;
+            name: string;
+        };
+        RecapDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Always `visible` on someone else's photo: other states reach the uploader only.
+             * @enum {string}
+             */
+            state: "removed" | "checking" | "rejected" | "held" | "visible";
+            /** @description A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it. */
+            url?: string | null;
+            width?: number | null;
+            height?: number | null;
+            /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
+            uploader?: components["schemas"]["PersonDto"] | null;
+            mine: boolean;
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
+            canRemove: boolean;
+            /**
+             * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
+             * @enum {string|null}
+             */
+            takeDown?: "now" | "review" | null;
+            canReport: boolean;
+            /**
+             * @description For the uploader and the hosts only.
+             * @enum {string|null}
+             */
+            audience?: "guests" | "community" | null;
+            /** @description The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only. */
+            communityFrom?: components["schemas"]["RecapCommunityDto"] | null;
+            /**
+             * @description For the uploader only.
+             * @enum {string|null}
+             */
+            removedReason?: "uploader" | "host" | "person_in_photo" | "moderator" | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        RecapGalleryDto: {
+            /** @description The event is over, photos are on and a host is active. */
+            open: boolean;
+            /** @description Newest first. Your own photos in any state. */
+            items: components["schemas"]["RecapDto"][];
+            nextCursor?: string | null;
+            canAdd: boolean;
+            /** Format: date-time */
+            addClosesAt: string;
+            /** @description Photos you can still add to this event. */
+            remaining: number;
+            communityAudienceAllowed: boolean;
+            communityName?: string | null;
+            /** @description You went quietly: other guests do not see your name on your photos. */
+            viewerIsQuiet: boolean;
+        };
+        AddRecapBody: {
+            /** Format: uuid */
+            mediaId: string;
+            /**
+             * @default guests
+             * @enum {string}
+             */
+            audience: "guests" | "community";
+        };
+        TakeDownResultDto: {
+            /** @enum {string} */
+            result: "removed" | "held" | "reported";
+        };
+        RecapEventRefDto: {
+            title: string;
+            slug: string;
+        };
+        MyRecapDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Always `visible` on someone else's photo: other states reach the uploader only.
+             * @enum {string}
+             */
+            state: "removed" | "checking" | "rejected" | "held" | "visible";
+            /** @description A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it. */
+            url?: string | null;
+            width?: number | null;
+            height?: number | null;
+            /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
+            uploader?: components["schemas"]["PersonDto"] | null;
+            mine: boolean;
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
+            canRemove: boolean;
+            /**
+             * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
+             * @enum {string|null}
+             */
+            takeDown?: "now" | "review" | null;
+            canReport: boolean;
+            /**
+             * @description For the uploader and the hosts only.
+             * @enum {string|null}
+             */
+            audience?: "guests" | "community" | null;
+            /** @description The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only. */
+            communityFrom?: components["schemas"]["RecapCommunityDto"] | null;
+            /**
+             * @description For the uploader only.
+             * @enum {string|null}
+             */
+            removedReason?: "uploader" | "host" | "person_in_photo" | "moderator" | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Null when Outpost removed the event. */
+            event?: components["schemas"]["RecapEventRefDto"] | null;
+        };
+        MyRecapsDto: {
+            items: components["schemas"]["MyRecapDto"][];
+            nextCursor?: string | null;
+        };
+        PhotosSwitchBody: {
+            allowed: boolean;
+        };
+        CommunityRecapDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Always `visible` on someone else's photo: other states reach the uploader only.
+             * @enum {string}
+             */
+            state: "removed" | "checking" | "rejected" | "held" | "visible";
+            /** @description A signed link valid for up to 15 minutes. Fetch the gallery again for a new one. Never log it. */
+            url?: string | null;
+            width?: number | null;
+            height?: number | null;
+            /** @description Null when this viewer may not see who posted it: show "Someone who was there". */
+            uploader?: components["schemas"]["PersonDto"] | null;
+            mine: boolean;
+            /** @description The uploader can delete it; a host or co-host can remove it. False once the uploader deleted it. */
+            canRemove: boolean;
+            /**
+             * @description "I'm in this photo": `now` takes it down or hides it at once; `review` (a moderator kept it before) only asks for another look. Null on your own photo.
+             * @enum {string|null}
+             */
+            takeDown?: "now" | "review" | null;
+            canReport: boolean;
+            /**
+             * @description For the uploader and the hosts only.
+             * @enum {string|null}
+             */
+            audience?: "guests" | "community" | null;
+            /** @description The community a shared photo is shown to, while sharing is allowed. Uploader and hosts only. */
+            communityFrom?: components["schemas"]["RecapCommunityDto"] | null;
+            /**
+             * @description For the uploader only.
+             * @enum {string|null}
+             */
+            removedReason?: "uploader" | "host" | "person_in_photo" | "moderator" | null;
+            /** Format: date-time */
+            createdAt: string;
+            event: components["schemas"]["RecapEventRefDto"];
+        };
+        CommunityRecapsDto: {
+            items: components["schemas"]["CommunityRecapDto"][];
+        };
         ReportBody: {
             /** @enum {string} */
-            targetType: "user" | "event" | "community" | "announcement";
+            targetType: "user" | "event" | "community" | "announcement" | "recap";
             /** Format: uuid */
             targetId: string;
             /** @enum {string} */
-            reason: "harassment" | "hate" | "spam" | "fraud" | "safety" | "tag_misuse" | "other";
+            reason: "harassment" | "hate" | "spam" | "fraud" | "safety" | "tag_misuse" | "other" | "photo_consent";
             details?: string;
         };
         IdDto: {
@@ -2427,17 +3032,34 @@ export interface components {
             link?: string | null;
             /** @description Events only: the group chat link, for moderators handling a report about it (ADR 0047). Not shown anywhere else outside the attendee rule. */
             chatLink?: string | null;
+            /** @description Recap photos only: the file exists, so "Show photo" can fetch it through GET /v1/admin/recaps/{id}/photo. */
+            hasPhoto?: boolean;
+        };
+        TakenDownDto: {
+            /** Format: uuid */
+            recapId: string;
+            /** @description The photo’s state now, as in the report target. */
+            status: string;
+            /** @description The file exists, so "Show photo" can fetch it. */
+            hasPhoto: boolean;
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: date-time
+             * @description When staff acted on this photo; null while it still needs a look. The report stays open until every photo has one, or staff act on the report without `recapId`.
+             */
+            handledAt: string | null;
         };
         ReportItemDto: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            targetType: "user" | "event" | "community" | "announcement";
+            targetType: "user" | "event" | "community" | "announcement" | "recap";
             /** Format: uuid */
             targetId: string;
             target: components["schemas"]["ReportTargetDto"];
             /** @enum {string} */
-            reason: "harassment" | "hate" | "spam" | "fraud" | "safety" | "tag_misuse" | "other";
+            reason: "harassment" | "hate" | "spam" | "fraud" | "safety" | "tag_misuse" | "other" | "photo_consent";
             details?: string | null;
             priority: number;
             status: string;
@@ -2445,15 +3067,28 @@ export interface components {
             reporter: components["schemas"]["PersonDto"];
             /** Format: date-time */
             createdAt: string;
+            /** @description A report covering the reporter’s instant take-downs on one event (ADR 0050): every photo they took down there. Empty for other reports. */
+            takenDown: components["schemas"]["TakenDownDto"][];
         };
         ActionBody: {
             /** @enum {string} */
             action: "dismiss" | "warn" | "remove_content" | "suspend" | "restore";
             /** @description Kept in the audit log. */
             reason: string;
+            /** @description Restore of a recap photo someone in it asked to take down: confirms the request was abuse. Recorded in the audit log. */
+            confirmAbuse?: boolean;
+            /**
+             * Format: uuid
+             * @description A report covering instant take-downs: the photo to act on, one of its `takenDown` (the report target included). The report stays open until every photo it lists has been acted on. Without it the action is on the report target and closes the report.
+             */
+            recapId?: string;
         };
         DoneDto: {
             done: boolean;
+        };
+        StaffPhotoDto: {
+            /** @description A signed link valid for up to 15 minutes. Never log it. */
+            url: string;
         };
         AdminUserDto: {
             /** Format: uuid */
@@ -2543,6 +3178,8 @@ export interface components {
             refundedCents: number;
             /** @description Refunds sent or waiting for a refill. */
             refundPendingCents: number;
+            /** @description A payment was given up on with no record at the provider and is being checked again (pay_place_recheck), or a hold with no answer is still being placed again (pay_hold_retry): say nothing about money yet. */
+            paymentChecking: boolean;
             /** @description 3-D Secure still to finish. */
             action?: components["schemas"]["PaymentActionDto"];
         };
@@ -2556,6 +3193,8 @@ export interface components {
             waitsForRefill: boolean;
             /** Format: date-time */
             waitEndsAt?: string | null;
+            /** @description A payment of this person, any attempt, is being checked again (pay_place_recheck): the sheet says we are still checking instead of "nothing is charged". Leaving is still allowed; what the check finds is cancelled or refunded in full. Not compared when leaving. */
+            paymentChecking: boolean;
         };
         CancelImpactDto: {
             /** @description People charged who would get everything back. */
@@ -2612,6 +3251,178 @@ export interface components {
             status: "pending" | "paid" | "failed" | "reversed";
             /** Format: date-time */
             createdAt: string;
+        };
+        DataExportDto: {
+            /** @enum {string} */
+            status: "queued" | "building" | "ready" | "failed" | "expired";
+            includeAddresses: boolean;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            readyAt: string | null;
+            /** Format: date-time */
+            expiresAt: string | null;
+            jsonBytes: number | null;
+            htmlBytes: number | null;
+            /** @description Numbers for the screen (events, people, notifications), never content. */
+            counts: {
+                [key: string]: number;
+            } | null;
+        };
+        DataExportContentsDto: {
+            /** @description Headings of the file's sections, in order. */
+            sections: string[];
+            /** @description What the file leaves out, in the same sentences the file uses. */
+            notIncluded: string[];
+        };
+        DataExportStateDto: {
+            available: boolean;
+            /**
+             * @description Why the feature is off: no exports bucket, or no retention chosen yet.
+             * @enum {string|null}
+             */
+            unavailableReason: "feature_unavailable" | "export_retention_unset" | null;
+            /** @description 0 when private places are not available; hides the tick box. */
+            privateAddressCount: number;
+            /** Format: date-time */
+            nextAllowedAt: string | null;
+            export: components["schemas"]["DataExportDto"] | null;
+            contents: components["schemas"]["DataExportContentsDto"];
+        };
+        RequestExportBody: {
+            /** @description Include the street addresses of private events you host. */
+            includeAddresses?: boolean;
+        };
+        DownloadBody: {
+            /** @enum {string} */
+            format: "json" | "html";
+        };
+        DownloadLinkDto: {
+            /** @description Works for 60 seconds. Never logged or emailed. */
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        VenueBookingAskDto: {
+            /** @description One line, no links. */
+            note?: string;
+            /** @default false */
+            shareEmail: boolean;
+        };
+        VenueBookingPreviewDto: {
+            subject: string;
+            lines: string[];
+            /** Format: date-time */
+            respondBy: string;
+            venueName: string;
+            /** @description goes_ahead_without_venue for a paid event. */
+            warnings: string[];
+        };
+        VenueLinkTokenDto: {
+            token: string;
+        };
+        VenueLinkRequestDto: {
+            /** @description Empty when staff removed the event: show "An event". */
+            title: string;
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+            timezone: string;
+            partyMin: number;
+            partyMax: number;
+            /** @description People in so far, hosts included. Never final. */
+            peopleSoFar: number;
+            hostName: string;
+            hostNote: string | null;
+            /** @description Only when the host shared it. */
+            hostEmail: string | null;
+            paid: boolean;
+            /**
+             * Format: date-time
+             * @description When a paid event decides whether it goes ahead. Null when there is no such time.
+             */
+            goNoGoAt: string | null;
+            /** Format: date-time */
+            respondBy: string;
+        };
+        VenueLinkViewDto: {
+            /** @enum {string} */
+            state: "open" | "accepted" | "declined" | "withdrawable" | "withdrawn" | "changed" | "expired" | "closed" | "moved";
+            venueName: string;
+            /** @description Only for open, accepted and withdrawable. */
+            request: components["schemas"]["VenueLinkRequestDto"] | null;
+            /** Format: date-time */
+            answeredAt: string | null;
+            canWithdraw: boolean;
+            /**
+             * @description How the request ended, as the venue may know it. said_no: the venue said no. flagged: the venue said this request is not OK, or that it is not this venue. emails_stopped: the address asked for no more email, which closed the request. withdrew: the venue said it can't host after all. no_answer: the time to answer passed. called_off: it ended on Outpost's side (never says how). Null while it is still going, or for an older link.
+             * @enum {string|null}
+             */
+            ended: "said_no" | "flagged" | "emails_stopped" | "withdrew" | "no_answer" | "called_off" | null;
+        };
+        VenueLinkAnswerDto: {
+            token: string;
+            /** @enum {string} */
+            answer: "yes" | "no";
+            /** @enum {string} */
+            reason?: "fully_booked" | "too_big" | "closed" | "other";
+            note?: string;
+        };
+        VenueLinkWithdrawDto: {
+            token: string;
+            note?: string;
+        };
+        VenueLinkFlagDto: {
+            token: string;
+            /** @enum {string} */
+            kind: "not_us" | "bad_request" | "stop_emails";
+        };
+        VendorVenueDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        VendorAdminDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            status: "active" | "paused" | "suspended";
+            contactEmail: string | null;
+            /** @enum {string} */
+            checkMethod: "phone_callback" | "in_person" | "published_email";
+            checkNote: string;
+            /** Format: date-time */
+            checkedAt: string;
+            venues: components["schemas"]["VendorVenueDto"][];
+            flags: number;
+            /** Format: date-time */
+            lastSendFailureAt: string | null;
+            optedOut: boolean;
+        };
+        VendorPageDto: {
+            items: components["schemas"]["VendorAdminDto"][];
+            nextCursor: string | null;
+        };
+        VendorCreateDto: {
+            name: string;
+            venueIds: string[];
+            /** @description Checked by a route staff found themselves, never one a host gave. */
+            contactEmail: string;
+            /** @enum {string} */
+            checkMethod: "phone_callback" | "in_person" | "published_email";
+            checkNote: string;
+        };
+        VendorUpdateDto: {
+            name?: string;
+            venueIds?: string[];
+            contactEmail?: string | null;
+            /** @enum {string} */
+            checkMethod?: "phone_callback" | "in_person" | "published_email";
+            checkNote?: string;
+            /** @enum {string} */
+            status?: "active" | "paused" | "suspended";
         };
     };
     responses: never;
@@ -3239,6 +4050,15 @@ export interface operations {
                     "application/json": components["schemas"]["EventDetailDto"];
                 };
             };
+            /** @description Paid events: cancelling now would refund other people or another amount than expectedRefunded / expectedRefundCents. Nothing changed; show these figures and ask again. Other 409 codes use the usual error body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelChangedDto"];
+                };
+            };
         };
     };
     EventsController_rotateInvite: {
@@ -3375,11 +4195,27 @@ export interface operations {
                     "application/json": components["schemas"]["ParticipationResultDto"];
                 };
             };
+            /** @description Paid events: joining no longer matches expectWaitlist / expectedAmountCents. Nothing was charged; show what is true now and ask again. Other 409 codes use the usual error body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinChangedDto"];
+                };
+            };
         };
     };
     EventsController_leave: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Paid events: the refund if the spot is refilled, as the leave sheet showed. */
+                expectedIfRefilledCents?: number;
+                /** @description Paid events: the refund the leave sheet showed. */
+                expectedRefundCents?: number;
+                /** @description Paid events: what the leave sheet (cancel-preview) said was paid. Send the three expected* fields together, or none (older clients, not checked); some alone is 400 `leave_expectation_incomplete`. */
+                expectedPaidCents?: number;
+            };
             header?: never;
             path: {
                 id: string;
@@ -3394,6 +4230,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParticipationResultDto"];
+                };
+            };
+            /** @description Paid events: leaving now would charge or give back something other than the expected* figures. Nothing changed; show these figures and ask again. Other 409 codes (payment_in_progress) use the usual error body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangedDto"];
                 };
             };
         };
@@ -3710,6 +4555,25 @@ export interface operations {
             header?: never;
             path: {
                 username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PeopleController_unblockById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
             };
             cookie?: never;
         };
@@ -4513,6 +5377,161 @@ export interface operations {
             };
         };
     };
+    RecapsController_gallery: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecapGalleryDto"];
+                };
+            };
+        };
+    };
+    RecapsController_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddRecapBody"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecapDto"];
+                };
+            };
+        };
+    };
+    RecapsController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RecapsController_takeMeOut: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeDownResultDto"];
+                };
+            };
+        };
+    };
+    RecapsController_mine: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyRecapsDto"];
+                };
+            };
+        };
+    };
+    RecapsController_setPhotos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotosSwitchBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDetailDto"];
+                };
+            };
+        };
+    };
+    RecapsController_community: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunityRecapsDto"];
+                };
+            };
+        };
+    };
     SafetyController_report: {
         parameters: {
             query?: never;
@@ -4601,6 +5620,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DoneDto"];
+                };
+            };
+        };
+    };
+    AdminController_recapPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffPhotoDto"];
                 };
             };
         };
@@ -5054,7 +6094,10 @@ export interface operations {
     };
     PayoutsController_history: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description One event's payouts only (the manage screen). Still the viewer's own payouts: empty for a co-host. */
+                eventId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5086,6 +6129,358 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayoutAccountDto"];
+                };
+            };
+        };
+    };
+    DataExportController_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportStateDto"];
+                };
+            };
+        };
+    };
+    DataExportController_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestExportBody"];
+            };
+        };
+        responses: {
+            /** @description One was already being made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportStateDto"];
+                };
+            };
+            /** @description A new copy is queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExportStateDto"];
+                };
+            };
+            /** @description `export_too_soon` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `feature_unavailable` or `export_retention_unset` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DataExportController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `export_not_ready` while a copy is being made */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DataExportController_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadLinkDto"];
+                };
+            };
+            /** @description `export_not_ready` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `export_expired` */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VenueBookingController_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueBookingAskDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueBookingPreviewDto"];
+                };
+            };
+        };
+    };
+    VenueBookingController_ask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueBookingAskDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueBookingDto"];
+                };
+            };
+        };
+    };
+    VenueBookingController_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VenueLinksController_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueLinkTokenDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueLinkViewDto"];
+                };
+            };
+        };
+    };
+    VenueLinksController_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueLinkAnswerDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueLinkViewDto"];
+                };
+            };
+        };
+    };
+    VenueLinksController_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueLinkWithdrawDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueLinkViewDto"];
+                };
+            };
+        };
+    };
+    VenueLinksController_flag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueLinkFlagDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueLinkViewDto"];
+                };
+            };
+        };
+    };
+    VendorAdminController_list: {
+        parameters: {
+            query?: {
+                cursor?: unknown;
+                q?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorPageDto"];
+                };
+            };
+        };
+    };
+    VendorAdminController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorCreateDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorAdminDto"];
+                };
+            };
+        };
+    };
+    VendorAdminController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorUpdateDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorAdminDto"];
                 };
             };
         };

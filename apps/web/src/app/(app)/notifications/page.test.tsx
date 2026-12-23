@@ -34,9 +34,39 @@ describe('NotificationsPage', () => {
     expect(get).toHaveBeenCalledWith('/v1/notifications', { params: { query: { before: 'c30' } } });
   });
 
+  it('opens the Your data page for a ready copy, never a file', async () => {
+    answer(
+      {
+        items: [{ ...row('n2', false), kind: 'data_export_ready', payload: {} }],
+        nextBefore: null,
+      },
+      1,
+    );
+    const page = await html();
+    expect(page).toContain('Your copy of your data is ready');
+    expect(page).toContain('href="/you/settings/your-data"');
+  });
+
   it('offers Mark all read when the unread ones are on an older page', async () => {
     answer({ items: [row('n1', true)], nextBefore: 'c30' }, 2);
     expect(await html()).toContain('Mark all read');
+  });
+
+  it('marks unread rows in text, not only with the dot', async () => {
+    answer({ items: [row('n1', false), row('n2', true)] }, 1);
+    const page = await html();
+    expect(page.match(/<span class="sr-only">New: <\/span>/g)).toHaveLength(1);
+  });
+
+  it('lets a host block the person behind a request from the inbox, and only there (D002)', async () => {
+    answer(
+      {
+        items: [{ ...row('n1', false), kind: 'join_request' }, row('n2', true)],
+      },
+      1,
+    );
+    const page = await html();
+    expect(page.match(/Block Priya/g)).toHaveLength(1);
   });
 
   it('shows no older link on the last page', async () => {
@@ -44,5 +74,50 @@ describe('NotificationsPage', () => {
     const page = await html();
     expect(page).not.toContain('before=');
     expect(page).not.toContain('Mark all read');
+  });
+
+  it('names the event for a venue update and opens its manage page', async () => {
+    answer(
+      {
+        items: [
+          {
+            id: 'v1',
+            kind: 'venue_booking',
+            read: false,
+            createdAt: '2027-01-14T02:00:00.000Z',
+            payload: { eventSlug: 'board-games-k3m9qa', eventTitle: 'Board games and chili' },
+          },
+        ],
+      },
+      1,
+    );
+    const page = await html();
+    expect(page).toContain('About the venue for Board games and chili');
+    expect(page).toContain('href="/e/board-games-k3m9qa/manage"');
+  });
+
+  it('names the venue and what happened when the row carries them', async () => {
+    answer(
+      {
+        items: [
+          {
+            id: 'v2',
+            kind: 'venue_booking',
+            read: false,
+            createdAt: '2027-01-14T02:00:00.000Z',
+            payload: {
+              eventSlug: 'board-games-k3m9qa',
+              eventTitle: 'Board games and chili',
+              venueName: "Vern's Hall",
+              venueNotice: 'no',
+            },
+          },
+        ],
+      },
+      1,
+    );
+    const page = (await html()).replace(/&#x27;/g, "'");
+    expect(page).toContain("⁨Vern's Hall⁩");
+    expect(page).not.toContain('About the venue for');
   });
 });

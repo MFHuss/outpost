@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type {
   ModerationActionKind,
+  ParticipationStatus,
   Prisma,
   ReportReason,
   ReportTarget,
@@ -15,9 +16,11 @@ import type {
 } from '../generated/prisma/client.js';
 import { JobScheduler } from '../platform/jobs.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import type { OutboxMessages } from '../outbox/messages.js';
 import { PaidCommit } from '../payments/commit.js';
 import { PaidEvents } from '../payments/paid-events.js';
-import { personRemovalTx } from '../payments/settle-tx.js';
+import { personRemovalTx, settleTxOptions } from '../payments/settle-tx.js';
+import { VendorBookings } from '../vendors/vendor-bookings.js';
 import { lockEvents } from '../events/event-locks.js';
 import { chatLinksOf } from '../events/event-view.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
@@ -25,16 +28,56 @@ import { MediaUrls } from '../media/media.js';
 import { MediaPurgeQueue } from '../media/purge.js';
 import { personSelect, toPerson } from '../social/person.js';
 import { emailHash } from '../identity/email-hash.js';
+import { RecapModeration } from '../recaps/recap-moderation.js';
+import { fileReport, lockReporter, priorityFor } from './report-filing.js';
 
-/** Hate and safety reports first (data-model.md, moderation). */
-export function priorityFor(reason: ReportReason): number {
-  if (reason === 'hate' || reason === 'safety') return 0;
-  if (reason === 'harassment' || reason === 'fraud') return 1;
-  return 2;
+/** Reasons that only make sense for a photo or an event (ADR 0050). */
+const PHOTO_REASONS: readonly ReportReason[] = ['photo_consent'];
+
+export { priorityFor };
+
+/** How far an action goes, for acting again on a report that was already handled. */
+const STRICTNESS: Record<ModerationActionKind, number> = {
+  restore: 0,
+  dismiss: 1,
+  warn: 2,
+  remove_content: 3,
+  suspend: 4,
+};
+
+/** On a date still to come: in, paying, waiting or asking. Their place ends with it. */
+const HOLDS_A_PLACE: ParticipationStatus[] = [
+  'requested',
+  'approved',
+  'waitlisted',
+  'committed',
+  'hold_pending',
+  'held',
+  'hold_failed',
+  'captured',
+  'going',
+];
+/** On a date already over: they were there, or were meant to be. */
+const WENT: ParticipationStatus[] = ['going', 'attended', 'captured'];
+
+/** Postgres ended the transaction to break a deadlock (40P01), as Prisma reports it. */
+export function isDeadlock(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let e = error;
+  while (e && typeof e === 'object' && !seen.has(e)) {
+    seen.add(e);
+    const o = e as {
+      code?: unknown;
+      meta?: { code?: unknown };
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (o.code === '40P01' || o.code === 'P2034' || o.meta?.code === '40P01') return true;
+    if (typeof o.message === 'string' && o.message.includes('deadlock detected')) return true;
+    e = o.cause;
+  }
+  return false;
 }
-
-/** Daily cap per reporter, so the queue can't be flooded by one account. */
-const REPORTS_PER_DAY = 20;
 
 @Injectable()
 export class ModerationService {
@@ -46,6 +89,8 @@ export class ModerationService {
     private readonly mediaPurge: MediaPurgeQueue,
     private readonly paid: PaidEvents,
     private readonly paidCommit: PaidCommit,
+    private readonly vendorBookings: VendorBookings,
+    private readonly recaps: RecapModeration,
   ) {}
 
   private async targetExists(type: ReportTarget, id: string) {
@@ -58,6 +103,8 @@ export class ModerationService {
         return !!(await this.prisma.community.findUnique({ where: { id } }));
       case 'announcement':
         return !!(await this.prisma.communityAnnouncement.findUnique({ where: { id } }));
+      case 'recap':
+        return this.recaps.exists(id);
     }
   }
 
@@ -69,44 +116,27 @@ export class ModerationService {
     if (input.targetType === 'user' && input.targetId === user.id) {
       throw new BadRequestException({ code: 'cannot_report_self' });
     }
-    if (!(await this.targetExists(input.targetType, input.targetId))) {
+    if (
+      PHOTO_REASONS.includes(input.reason) &&
+      input.targetType !== 'recap' &&
+      input.targetType !== 'event'
+    ) {
+      throw new BadRequestException({ code: 'report_reason_not_allowed' });
+    }
+    // A photo can be reported only by someone who can see it (ADR 0050).
+    if (input.targetType === 'recap') await this.recaps.assertReportable(user, input.targetId);
+    else if (!(await this.targetExists(input.targetType, input.targetId))) {
       throw new NotFoundException({ code: 'report_target_not_found' });
     }
-    // One open report per person and target (T11, API-7): repeating it would only
-    // inflate the count moderators see.
-    const open = await this.prisma.report.findFirst({
-      where: {
-        reporterId: user.id,
-        targetType: input.targetType,
-        targetId: input.targetId,
-        status: { in: ['open', 'in_review'] },
-      },
+    // One open report per person and target, the daily cap, and the automatic
+    // hold on a photo: report-filing.ts, shared with recap take-downs.
+    // One reporter's reports go one at a time (`lockReporter`, the `reports:<id>`
+    // lock), so reports sent at the same moment can't all pass the cap, and each
+    // hide a photo, before any is saved (D032).
+    return this.prisma.$transaction(async (tx) => {
+      await lockReporter(tx, user.id);
+      return fileReport(tx, this.outbox, { ...input, reporterId: user.id }, { cap: true });
     });
-    if (open) return { id: open.id };
-    const today = await this.prisma.report.count({
-      where: { reporterId: user.id, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
-    });
-    if (today >= REPORTS_PER_DAY) throw new ConflictException({ code: 'report_cap_reached' });
-    const report = await this.prisma.$transaction(async (tx) => {
-      const r = await tx.report.create({
-        data: {
-          reporterId: user.id,
-          targetType: input.targetType,
-          targetId: input.targetId,
-          reason: input.reason,
-          details: input.details ?? null,
-          priority: priorityFor(input.reason),
-        },
-      });
-      await this.outbox.add(
-        tx,
-        'notifications.report_filed',
-        { type: 'report', id: r.id },
-        { reportId: r.id },
-      );
-      return r;
-    });
-    return { id: report.id };
   }
 
   // Admin console (screen 11.6) ---------------------------------------------------
@@ -154,6 +184,9 @@ export class ModerationService {
           link: a ? `/c/${a.community.slug}` : null,
         };
       }
+      case 'recap':
+        // The photo itself only through the audited staff route (Show photo).
+        return this.recaps.describe(id);
     }
   }
 
@@ -161,7 +194,12 @@ export class ModerationService {
     const reports = await this.prisma.report.findMany({
       where: { status },
       include: { reporter: { select: personSelect } },
-      orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
+      // Handled reports newest first, so a recent mistake can be found and
+      // restored; open ones keep the oldest, most urgent first.
+      orderBy:
+        status === 'actioned' || status === 'dismissed'
+          ? [{ resolvedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }]
+          : [{ priority: 'asc' }, { createdAt: 'asc' }],
       take: 100,
     });
     const counts = await this.prisma.report.groupBy({
@@ -185,6 +223,7 @@ export class ModerationService {
         reportsOnTarget: countFor(r),
         reporter: toPerson(r.reporter.profile, this.urls),
         createdAt: r.createdAt.toISOString(),
+        takenDown: r.targetType === 'recap' ? await this.recaps.coveredBy(r.id) : [],
       })),
     );
   }
@@ -199,6 +238,7 @@ export class ModerationService {
       action: ModerationActionKind;
       reason: string;
     },
+    extra: Record<string, unknown> = {},
   ) {
     await tx.moderationAction.create({
       data: {
@@ -219,6 +259,7 @@ export class ModerationService {
         metadata: {
           reportId: input.reportId ?? null,
           reason: input.reason,
+          ...extra,
         } as Prisma.InputJsonValue,
       },
     });
@@ -231,28 +272,163 @@ export class ModerationService {
       return (await this.prisma.event.findUnique({ where: { id } }))?.hostUserId ?? null;
     if (type === 'community')
       return (await this.prisma.community.findUnique({ where: { id } }))?.createdById ?? null;
-    return (
-      (await this.prisma.communityAnnouncement.findUnique({ where: { id } }))?.authorId ?? null
-    );
+    if (type === 'recap') return this.recaps.ownerOf(id);
+    if (type === 'announcement') {
+      return (
+        (await this.prisma.communityAnnouncement.findUnique({ where: { id } }))?.authorId ?? null
+      );
+    }
+    return null;
+  }
+
+  /**
+   * Whether this person runs the reported content alongside its owner: a co-host
+   * of the event, or an owner or host of the community it belongs to.
+   */
+  private async runs(type: ReportTarget, id: string, userId: string): Promise<boolean> {
+    const runsCommunity = async (communityId: string | null | undefined) =>
+      !!communityId &&
+      (await this.prisma.communityMember.count({
+        where: { communityId, userId, status: 'active', role: { in: ['owner', 'host'] } },
+      })) > 0;
+    if (type === 'event') {
+      const e = await this.prisma.event.findUnique({
+        where: { id },
+        select: { communityId: true, cohosts: { where: { userId }, select: { userId: true } } },
+      });
+      return !!e && (e.cohosts.length > 0 || (await runsCommunity(e.communityId)));
+    }
+    if (type === 'community') return runsCommunity(id);
+    if (type === 'recap') return this.recaps.runs(id, userId);
+    if (type === 'announcement') {
+      const a = await this.prisma.communityAnnouncement.findUnique({ where: { id } });
+      return runsCommunity(a?.communityId);
+    }
+    return false;
   }
 
   async act(
     actor: User,
     reportId: string,
-    input: { action: ModerationActionKind; reason: string },
+    input: {
+      action: ModerationActionKind;
+      reason: string;
+      confirmAbuse?: boolean;
+      recapId?: string;
+    },
   ) {
     const report = await this.prisma.report.findUnique({ where: { id: reportId } });
     if (!report) throw new NotFoundException({ code: 'report_not_found' });
-    const { targetType, targetId } = report;
+    const { targetType } = report;
+    // A report covering someone's instant take-downs on an event (ADR 0050) acts on
+    // any photo it covers, named by `recapId`; any other report on its own target.
+    let targetId = report.targetId;
+    if (input.recapId && input.recapId !== report.targetId) {
+      if (targetType !== 'recap' || !(await this.recaps.covers(reportId, input.recapId))) {
+        throw new BadRequestException({ code: 'recap_not_covered' });
+      }
+      targetId = input.recapId;
+    }
     // Nobody rules on a report about themselves or their own content: another
-    // moderator does (B083).
+    // moderator does (B083). Someone who runs the content without being its
+    // author (a co-host, a community owner or host) may take it down, warn or
+    // suspend, so abuse in their community can still go when nobody else is on
+    // staff, but may not dismiss or restore it (ADR 0056).
     const ownerId = await this.ownerOf(targetType, targetId);
     if (ownerId === actor.id) throw new ForbiddenException({ code: 'cannot_act_on_own_report' });
+    if (
+      (input.action === 'dismiss' || input.action === 'restore') &&
+      (await this.runs(targetType, targetId, actor.id))
+    ) {
+      throw new ForbiddenException({ code: 'cannot_act_on_own_report' });
+    }
     const limits =
       input.action === 'suspend' && ownerId
         ? await personRemovalTx(this.prisma, ownerId)
-        : undefined;
+        : input.action === 'remove_content' && targetType === 'event'
+          ? await this.removalTx(targetId)
+          : undefined;
+    // Two removals whose content shares a photo go one after the other
+    // (`MediaPurgeQueue.reserveTakeDown`). A deadlock can still come from a cover
+    // changed between that read and its lock, or a path outside moderation. A
+    // removal does nothing outside the database (payments are cancelled through
+    // the outbox), so it is run once more, and a second deadlock is a 409 to try again.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.actTx(actor, report, targetId, input, limits);
+        return { done: true };
+      } catch (error) {
+        if (input.action !== 'remove_content' || !isDeadlock(error)) throw error;
+        if (attempt >= 2) throw new ConflictException({ code: 'try_again' });
+      }
+    }
+  }
+
+  private async actTx(
+    actor: User,
+    report: { id: string; targetType: ReportTarget; targetId: string },
+    /** The report target, or the covered photo named by `recapId`. */
+    targetId: string,
+    input: {
+      action: ModerationActionKind;
+      reason: string;
+      confirmAbuse?: boolean;
+      recapId?: string;
+    },
+    limits: Awaited<ReturnType<ModerationService['removalTx']>> | undefined,
+  ) {
+    const { id: reportId, targetType } = report;
+    const { confirmAbuse } = input;
+    const logged = { action: input.action, reason: input.reason };
     await this.prisma.$transaction(async (tx) => {
+      // One moderator at a time per target. The status is read again under the
+      // lock, so two moderators can't both act on the same report. A restore may
+      // follow an action: that is how a mistaken removal is undone.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`report-target:${targetId}`}, 0))`;
+      const current = await tx.report.findUnique({
+        where: { id: reportId },
+        select: { status: true },
+      });
+      if (!current) throw new NotFoundException({ code: 'report_not_found' });
+      // An open report takes any action. A handled one takes only a stricter action
+      // than the latest one on its target (dismiss < warn < remove < suspend), or a
+      // restore; after a restore every action is open again. A handled report is
+      // never dismissed. A suspension acts on the person and leaves the content
+      // up, so Remove is still open after it, and is compared only with what came
+      // before the suspension; a second suspension is refused (E007).
+      if (
+        current.status !== 'open' &&
+        current.status !== 'in_review' &&
+        input.action !== 'restore'
+      ) {
+        const latestOf = (kinds?: ModerationActionKind[]) =>
+          tx.moderationAction.findFirst({
+            where: { targetType, targetId, ...(kinds && { action: { in: kinds } }) },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            select: { action: true },
+          });
+        const latest = await latestOf(
+          input.action === 'remove_content'
+            ? ['restore', 'dismiss', 'warn', 'remove_content']
+            : undefined,
+        );
+        let stricter =
+          !latest ||
+          latest.action === 'restore' ||
+          STRICTNESS[input.action] > STRICTNESS[latest.action];
+        if (stricter && input.action === 'suspend') {
+          stricter = (await latestOf(['restore', 'suspend']))?.action !== 'suspend';
+        }
+        if (!stricter || (input.action === 'dismiss' && current.status === 'actioned'))
+          throw new ConflictException({ code: 'report_already_handled' });
+      }
+      let alsoTaken: string[] = [];
+      let extra: Record<string, unknown> = {};
+      // A recap photo has its own effects for each action (ADR 0050), taken first so
+      // a refused restore changes nothing.
+      if (targetType === 'recap') {
+        extra = await this.recaps.onAction(tx, actor, targetId, input.action, { confirmAbuse });
+      }
       switch (input.action) {
         case 'dismiss':
           break;
@@ -268,49 +444,91 @@ export class ModerationService {
           break;
         }
         case 'remove_content':
-          await this.removeContent(tx, targetType, targetId, input.reason);
+          // A recap photo was removed above.
+          if (targetType !== 'recap') {
+            alsoTaken = await this.removeContent(tx, actor, targetType, targetId);
+          }
           break;
         case 'suspend': {
           const owner = await this.ownerOf(targetType, targetId);
           if (owner) {
             await this.assertCanSuspend(tx, actor, owner);
             await this.suspendUser(tx, owner, input.reason);
+            // The entry names the content; this names the person (E019).
+            extra = { ...extra, suspendedUserId: owner };
           }
           break;
         }
-        case 'restore':
-          await this.restore(tx, actor, targetType, targetId);
+        case 'restore': {
+          if (targetType !== 'recap') await this.restore(tx, actor, targetType, targetId);
+          // Restoring content brings back the content only. A suspension of the
+          // person behind it stays until staff lift it in People (E019, default in
+          // open-questions.md), and the entry says so.
+          const owner = targetType === 'user' ? null : await this.ownerOf(targetType, targetId);
+          const suspended =
+            owner && (await tx.user.count({ where: { id: owner, status: 'suspended' } })) > 0;
+          if (suspended) extra = { ...extra, stillSuspendedUserId: owner };
           break;
+        }
       }
-      await this.record(tx, actor, { reportId, targetType, targetId, ...input });
-      // Every open report on the same target is resolved together.
+      await this.record(tx, actor, { reportId, targetType, targetId, ...logged }, extra);
+      // A report covering someone's instant take-downs (ADR 0050) lists several
+      // photos: this one is dealt with in every such report that lists it.
+      if (targetType === 'recap') await this.recaps.markHandled(tx, targetId, new Date());
+      // Every open report on the same target is resolved together, and on the
+      // other dates of a series a removal took down with it. A cover report stays
+      // open while a photo it lists is still to be looked at, unless staff close
+      // it: an action on it without `recapId`.
+      const closing = await tx.report.findMany({
+        where: {
+          status: { in: ['open', 'in_review'] },
+          OR: [
+            { targetType, targetId: { in: [targetId, ...alsoTaken] } },
+            ...(input.recapId ? [] : [{ id: reportId }]),
+            ...(targetType === 'recap' ? [{ coverPhotos: { some: { recapId: targetId } } }] : []),
+          ],
+        },
+        select: {
+          id: true,
+          coverPhotos: { where: { handledAt: null }, select: { recapId: true }, take: 1 },
+        },
+      });
+      const closed = closing
+        .filter((r) => !r.coverPhotos.length || (r.id === reportId && !input.recapId))
+        .map((r) => r.id);
       await tx.report.updateMany({
-        where: { targetType, targetId, status: { in: ['open', 'in_review'] } },
+        where: { id: { in: closed } },
         data: {
           status: input.action === 'dismiss' ? 'dismissed' : 'actioned',
           resolvedAt: new Date(),
           assignedTo: actor.id,
         },
       });
+      // Photos their uploader deleted while these reports waited go now (E002, E018).
+      if (targetType === 'recap') await this.recaps.purgeDeleted(tx, targetId, closed);
     }, limits);
-    return { done: true };
   }
 
   /**
-   * Removed content takes its cover photo with it, off the bucket and the CDN
-   * (T06, WRK-1), unless another event that is still on (a series shares one
-   * cover) uses the same photo.
+   * Transaction limits for removing an event: every place on every date it
+   * cancels (the whole series) is released in the one transaction, so the limit
+   * grows with the number of places, as for a suspension.
    */
-  private async purgeCover(tx: Tx, mediaId: string | null, except: { eventIds?: string[] }) {
-    if (!mediaId) return;
-    const inUse = await tx.event.count({
+  private async removalTx(eventId: string) {
+    const target = await this.prisma.event.findUnique({
+      where: { id: eventId },
+      select: { seriesId: true },
+    });
+    const spots = await this.prisma.participation.count({
       where: {
-        coverMediaId: mediaId,
-        id: { notIn: except.eventIds ?? [] },
-        status: { in: ['draft', 'open', 'confirmed'] },
+        status: { in: HOLDS_A_PLACE },
+        event: {
+          status: { in: ['open', 'confirmed'] },
+          ...(target?.seriesId ? { seriesId: target.seriesId } : { id: eventId }),
+        },
       },
     });
-    if (!inUse) await this.mediaPurge.purge(tx, { id: mediaId });
+    return settleTxOptions(spots);
   }
 
   /**
@@ -321,7 +539,7 @@ export class ModerationService {
    * is removed, the ones to come are cancelled, and the series makes no more
    * (B035).
    */
-  private async removeEvent(tx: Tx, id: string) {
+  private async removeEvent(tx: Tx, id: string, actor: User) {
     const target = await tx.event.findUnique({ where: { id }, select: { seriesId: true } });
     if (!target) return;
     const { seriesId } = target;
@@ -329,15 +547,26 @@ export class ModerationService {
       seriesId
         ? (await tx.event.findMany({ where: { seriesId }, select: { id: true } })).map((e) => e.id)
         : [id];
-    // The row locks every payment result is recorded under, before reading a status:
-    // events first (by id), then the series row, the order publishing takes.
-    const locked = await lockEvents(tx, await siblings());
+    // Before any row: the photos this removal will take down, so another removal
+    // of content showing the same photo goes first or after, never half way.
+    await this.mediaPurge.reserveTakeDown(
+      tx,
+      (
+        await tx.event.findMany({
+          where: seriesId ? { seriesId } : { id },
+          select: { coverMediaId: true },
+        })
+      ).map((e) => e.coverMediaId),
+    );
+    // The series row first, then the dates by id (the row locks every payment
+    // result is recorded under), before reading a status: the order the
+    // materializer and a host's series edit take, so a removal can't deadlock with
+    // either. With the series held, no new date can appear meanwhile.
     if (seriesId) {
       await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${seriesId}::uuid FOR UPDATE`;
-      // A date the worker created before the series lock was taken. Newer ids sort
-      // after the ones already locked, so the lock order still holds.
-      const late = (await siblings()).filter((e) => !locked.has(e));
-      for (const [k, v] of await lockEvents(tx, late)) locked.set(k, v);
+    }
+    const locked = await lockEvents(tx, await siblings());
+    if (seriesId) {
       const series = await tx.eventSeries.findUniqueOrThrow({ where: { id: seriesId } });
       const now = new Date();
       await tx.eventSeries.update({
@@ -357,13 +586,29 @@ export class ModerationService {
 
     const removedAt = new Date();
     const ids = [...locked.keys()];
+    const dates = await tx.event.findMany({
+      where: { id: { in: ids } },
+      include: { cohosts: { select: { userId: true } } },
+    });
+    // A date removed before (another report on the same series) keeps its mark
+    // and its people are not told again.
+    const fresh = dates.filter((d) => !d.removedAt);
+    const cancelling = new Set(
+      fresh
+        .filter((d) => ['open', 'confirmed', 'draft'].includes(locked.get(d.id)!))
+        .map((d) => d.id),
+    );
+    const notice = await this.removalNotice(tx, id, fresh, cancelling, removedAt);
     const covers = new Set<string>();
-    for (const eventId of ids) {
-      const e = await tx.event.findUniqueOrThrow({ where: { id: eventId } });
+    for (const e of fresh) {
+      const eventId = e.id;
       if (e.coverMediaId) covers.add(e.coverMediaId);
       // The chat link goes whatever the status, past events included (ADR 0047).
       const removed = { removedAt, chatLink: null, chatLinkSetByUserId: null };
-      if (!['open', 'confirmed', 'draft'].includes(locked.get(eventId)!)) {
+      // Every date: one still to come ends its venue request; one that has started
+      // keeps its booking and only loses the stored title and note (ADR 0049).
+      await this.vendorBookings.onEventEnded(tx, eventId, 'removed_by_staff');
+      if (!cancelling.has(eventId)) {
         await tx.event.update({ where: { id: eventId }, data: removed });
         continue;
       }
@@ -381,28 +626,126 @@ export class ModerationService {
       // A private address goes with the event, as when the host cancels (ADR 0023).
       await tx.eventPrivatePlace.deleteMany({ where: { eventId } });
       await this.jobs.cancelEventJobs(tx, eventId);
-      await this.outbox.add(
-        tx,
-        'notifications.event_cancelled',
-        { type: 'event', id: eventId },
-        { eventId },
-      );
     }
-    for (const cover of covers) await this.purgeCover(tx, cover, { eventIds: ids });
+    // One notice for the whole removal, to the hosts and guests of the dates it
+    // took down, in place of a cancellation notice per date that would repeat its
+    // title. What it says is fixed now: a restore before the worker runs leaves
+    // the dates cancelled, so the people must still hear it.
+    if (notice) {
+      await this.outbox.add(tx, 'notifications.event_removed', { type: 'event', id }, notice);
+    }
+    // Photos off for good on every date it took down, and their photos removed (ADR 0050).
+    await this.recaps.onEventsRemoved(
+      tx,
+      fresh.map((e) => e.id),
+      removedAt,
+      actor.id,
+    );
+    // Removed content takes its cover photo with it, off the bucket and the CDN
+    // (T06, WRK-1), from every page that shows it, the host's other events
+    // included: nothing says whether the photo was the problem (open-questions.md).
+    await this.mediaPurge.takeDown(tx, covers);
+    return ids;
   }
 
-  private async removeContent(tx: Tx, type: ReportTarget, id: string, reason: string) {
+  /**
+   * Who hears about a removal and what about, read before any hold is released
+   * or any place given up (B034): the hosts and co-hosts, and everyone holding,
+   * waiting for or asking for a spot on a date being cancelled, plus who went to
+   * a date already over. Hosts are not told as guests.
+   */
+  private async removalNotice(
+    tx: Tx,
+    reportedId: string,
+    fresh: {
+      id: string;
+      hostUserId: string;
+      startsAt: Date;
+      endsAt: Date;
+      timezone: string;
+      cohosts: { userId: string }[];
+    }[],
+    cancelling: Set<string>,
+    now: Date,
+  ): Promise<OutboxMessages['notifications.event_removed'] | null> {
+    if (!fresh.length) return null;
+    const reported = fresh.find((d) => d.id === reportedId) ?? fresh[0]!;
+    const hosts = new Set(fresh.flatMap((d) => [d.hostUserId, ...d.cohosts.map((c) => c.userId)]));
+    const byId = new Map(fresh.map((d) => [d.id, d]));
+    const parts = await tx.participation.findMany({
+      where: { eventId: { in: [...byId.keys()] }, userId: { notIn: [...hosts] } },
+      select: { userId: true, eventId: true, status: true },
+    });
+    const guests = new Map<
+      string,
+      OutboxMessages['notifications.event_removed']['guests'][number]
+    >();
+    for (const p of parts) {
+      const d = byId.get(p.eventId)!;
+      // Over is decided by the clock, not by status: a future date the host had
+      // already cancelled has not "taken place".
+      const over = d.endsAt <= now;
+      const upcoming = cancelling.has(d.id) && !over && HOLDS_A_PLACE.includes(p.status);
+      const went = over && WENT.includes(p.status);
+      const wasCancelled = !cancelling.has(d.id) && !over && WENT.includes(p.status);
+      if (!upcoming && !went && !wasCancelled) continue;
+      const g = guests.get(p.userId) ?? {
+        userId: p.userId,
+        upcoming: [],
+        lastPast: null,
+        lastCancelled: null,
+      };
+      if (upcoming) {
+        g.upcoming.push({
+          eventId: d.id,
+          startsAt: d.startsAt.toISOString(),
+          endsAt: d.endsAt.toISOString(),
+          // Only "going" got a calendar file ("You're in"), as with a host's cancel.
+          calendar: p.status === 'going',
+        });
+      } else if (wasCancelled) {
+        if (!g.lastCancelled || d.startsAt.toISOString() > g.lastCancelled)
+          g.lastCancelled = d.startsAt.toISOString();
+      } else if (!g.lastPast || d.startsAt.toISOString() > g.lastPast) {
+        g.lastPast = d.startsAt.toISOString();
+      }
+      guests.set(p.userId, g);
+    }
+    for (const g of guests.values())
+      g.upcoming.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    return {
+      eventId: reportedId,
+      timezone: reported.timezone,
+      startsAt: reported.startsAt.toISOString(),
+      hosts: [...hosts],
+      guests: [...guests.values()],
+    };
+  }
+
+  /** Returns the other targets the removal took down with it (the dates of a series). */
+  private async removeContent(
+    tx: Tx,
+    actor: User,
+    type: ReportTarget,
+    id: string,
+  ): Promise<string[]> {
     if (type === 'event') {
-      await this.removeEvent(tx, id);
+      return (await this.removeEvent(tx, id, actor)) ?? [];
     } else if (type === 'community') {
+      const before = await tx.community.findUnique({
+        where: { id },
+        select: { coverMediaId: true },
+      });
+      await this.mediaPurge.reserveTakeDown(tx, [before?.coverMediaId]);
       const c = await tx.community.update({ where: { id }, data: { status: 'suspended' } });
-      await this.purgeCover(tx, c.coverMediaId, {});
+      // As for an event: the cover goes from the owner's other communities too.
+      await this.mediaPurge.takeDown(tx, [c.coverMediaId]);
     } else if (type === 'announcement') {
       await tx.communityAnnouncement.update({ where: { id }, data: { deletedAt: new Date() } });
     } else {
       throw new BadRequestException({ code: 'use_suspend_for_people' });
     }
-    void reason;
+    return [];
   }
 
   /**
@@ -491,6 +834,7 @@ export class ModerationService {
     for (const e of upcoming) {
       // Holds released, charges dealt with, as when the host cancels.
       await this.paid.onCancelled(tx, e);
+      await this.vendorBookings.onEventEnded(tx, e.id, 'host_suspended');
       await tx.event.update({
         where: { id: e.id },
         data: {
@@ -553,6 +897,7 @@ export class ModerationService {
       include: { profile: { select: personSelect.profile.select }, roles: true },
       take: 5,
     });
+    const address = /[^\s@]+@[^\s@]+/.exec(q)?.[0];
     await this.prisma.auditLogEntry.create({
       data: {
         actorId: actor.id,
@@ -561,11 +906,11 @@ export class ModerationService {
         subjectId: actor.id,
         // Who was found, not what was typed: an email in the append-only log would
         // outlive the account's deletion (B111). A hash still answers "was this
-        // address looked up?".
-        metadata:
-          q.includes('@') && !q.startsWith('@')
-            ? { kind: 'email', emailHash: emailHash(q), matched: users.map((u) => u.id) }
-            : { kind: 'username', q, matched: users.map((u) => u.id) },
+        // address looked up?". Anything with an address in it counts, "@x@mail.com"
+        // included; only a plain "@username" is kept as typed.
+        metadata: address
+          ? { kind: 'email', emailHash: emailHash(address), matched: users.map((u) => u.id) }
+          : { kind: 'username', q, matched: users.map((u) => u.id) },
       },
     });
     return Promise.all(

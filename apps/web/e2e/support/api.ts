@@ -20,14 +20,23 @@ export async function api<T = any>(
   path: string,
   { token, method = 'GET', body }: { token?: string; method?: string; body?: unknown } = {},
 ): Promise<T> {
-  const res = await fetch(new URL(path, API), {
-    method,
-    headers: {
-      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  const send = () =>
+    fetch(new URL(path, API), {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  let res = await send();
+  // The whole suite shares one address, so set-up calls can meet the API's 120-a-minute
+  // limit. Wait as long as the API asks (at most 20 s) and try again, a few times.
+  for (let i = 0; i < 3 && res.status === 429; i++) {
+    const wait = Math.min(Number(res.headers.get('retry-after') ?? 5) || 5, 20);
+    await new Promise((r) => setTimeout(r, wait * 1000));
+    res = await send();
+  }
   const text = await res.text();
   if (!res.ok)
     throw new ApiError(
@@ -67,10 +76,8 @@ export function uniqueEmail(prefix = 'e2e') {
 
 /** A signed-up account with no onboarding done. */
 export async function account(email = uniqueEmail()) {
-  const { idToken } = await api<{ idToken: string }>('/local-auth/token', {
-    method: 'POST',
-    body: { email },
-  });
+  // Through the stack's control port, not POST /local-auth/token: see `token` in stack.mjs.
+  const { idToken } = await control<{ idToken: string }>('token', { email });
   await api('/v1/me', { token: idToken });
   return { email, token: idToken };
 }
@@ -135,6 +142,8 @@ export interface EventOpts {
   goNoGoHoursBefore?: number;
   privatePlace?: { address: string; areaName: string; lat: number; lng: number };
   communityId?: string;
+  /** Free events only: paid events can't repeat yet. */
+  repeat?: 'none' | 'weekly' | 'biweekly';
 }
 
 export interface CreatedEvent {
@@ -154,7 +163,7 @@ export async function event(host: Person, o: EventOpts = {}): Promise<CreatedEve
     visibility: o.visibility ?? 'open',
     locationReveal: o.locationReveal ?? 'public',
     tagIds: await tagIds([o.tag ?? 'pickleball']),
-    repeat: 'none',
+    repeat: o.repeat ?? 'none',
   };
   if (o.privatePlace) body.privatePlace = o.privatePlace;
   else body.venueId = await venueId(host);
@@ -222,6 +231,42 @@ export const runJobs = (kind: string, match: string) =>
   control<{ ran: string[] }>('run-jobs', { kind, match });
 
 export const drain = () => control('drain');
+
+/** Makes a person a co-host of an event. */
+export const addCohost = (p: Person, eventId: string) =>
+  control('add-cohost', { eventId, email: p.email });
+
+/** Sets one person's spot to a payment state (and status), straight in the database. */
+export const setParticipation = (
+  p: Person,
+  eventId: string,
+  data: { paymentState?: string; status?: string },
+) => control('set-participation', { eventId, email: p.email, ...data });
+
+/** The event page's data as one person sees it (the host also gets the invite-link token). */
+export const eventView = (p: Person | undefined, slug: string, invite?: string) =>
+  api<{ id: string; seriesId: string | null; inviteLinkToken: string | null }>(
+    `/v1/events/by-slug/${slug}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`,
+    { token: p?.token },
+  );
+
+/** A series' upcoming dates, as its host sees them. */
+export const series = (host: Person, seriesId: string) =>
+  api<{ upcoming: { id: string; slug: string; title: string }[] }>(`/v1/series/${seriesId}`, {
+    token: host.token,
+  });
+
+/** Who sees `p` in the list of who's going, by default ('friends' unless changed). */
+export const setDefaultVisibility = (p: Person, visibility: 'friends' | 'quiet' | 'public') =>
+  api('/v1/me/privacy', {
+    token: p.token,
+    method: 'PATCH',
+    body: { defaultAttendanceVisibility: visibility },
+  });
+
+/** `p` blocks the person with this username. */
+export const block = (p: Person, username: string) =>
+  api(`/v1/people/${username}/block`, { token: p.token, method: 'POST' });
 
 /** A community made through the API. Returns its slug. */
 export async function community(host: Person, name: string, tag = 'running') {

@@ -127,6 +127,7 @@ describe('M3 payments: recovery (e2e)', () => {
       expect(keyed('createPayment', pay.idempotencyKey)).toBe(calls);
       let row = await part(event.id, late.id);
       expect(row).toMatchObject({ status: 'cancelled', paymentState: 'released' });
+      // Told at once, but "still checking" rather than "you weren't charged": just as well.
       expect(await notices(row.id)).toContain('hold_fix_expired');
       expect((await part(event.id, waiter.id)).offerExpiresAt).not.toBeNull();
       expect((await eventOf(event.id)).committedCount).toBe(1);
@@ -140,6 +141,11 @@ describe('M3 payments: recovery (e2e)', () => {
         refunds: [{ reason: 'no_spot', amountCents: 1650, status: 'succeeded' }],
       });
       expect(await payable(event.id)).toBe(-1500);
+      // The webhook answered it ("refunded"); the second lookup adds nothing.
+      expect(await notices(row.id)).toContain('checked_refunded');
+      await runJob('pay_place_recheck', pay.id);
+      expect(await notices(row.id)).not.toContain('checked_not_charged');
+      expect((await notices(row.id)).filter((n) => n === 'checked_refunded')).toHaveLength(1);
     });
 
     it('a new card for a failed hold goes back to "fix your card" until the deadline already set', async () => {
@@ -299,7 +305,8 @@ describe('M3 payments: recovery (e2e)', () => {
     });
   });
 
-  // B104: completion turns everyone `going` into `attended`.
+  // B104. Completion marks only captured people `attended` (OQ-21); a capture
+  // that lands after it marks them then.
   describe('a payment that lands after the event is over', () => {
     /** Confirmed with the captures queued; the worker has not run them yet. */
     async function queuedCaptures(name: string) {
@@ -329,8 +336,13 @@ describe('M3 payments: recovery (e2e)', () => {
       h.fake.takeEvents();
       await runJob('event_complete', event.id);
       const row = await part(event.id, a.id);
-      expect(row).toMatchObject({ status: 'attended', paymentState: 'capture_failed' });
-      expect(await notices(row.id)).toEqual(['capture_failed_host_after']);
+      // Never paid, so never counted as having gone (OQ-21).
+      expect(row).toMatchObject({ status: 'going', paymentState: 'capture_failed' });
+      // Added in one transaction, so in no set order.
+      expect((await notices(row.id)).sort()).toEqual([
+        'capture_failed_host_after',
+        'not_charged_after',
+      ]);
       expect((await eventOf(event.id)).committedCount).toBe(1);
     });
 

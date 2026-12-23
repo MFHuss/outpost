@@ -31,6 +31,7 @@ async function materialize(lastStart: string, now: string): Promise<Date[]> {
     user: { findUnique: async () => ({ status: 'active' }) },
     event: {
       count: async () => 1,
+      findMany: async () => [],
       create: async ({ data }: { data: { startsAt: Date } }) => {
         starts.push(data.startsAt);
         return data;
@@ -76,7 +77,13 @@ describe('Calgary time', () => {
         coverMedia: null,
         seriesId: null,
       } as unknown as SummaryEvent,
-      { role: 'none', participationStatus: null },
+      {
+        role: 'none',
+        participationStatus: null,
+        wasThere: false,
+        primaryHost: false,
+        paymentState: null,
+      },
       { urls: { url: () => null } as never },
     );
     expect(summary.startsAt).toBe('2026-12-04T00:30:00.000Z');

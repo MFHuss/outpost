@@ -84,6 +84,42 @@ export class InvitesService {
     return event;
   }
 
+  /**
+   * Who of these people this viewer is shown as going, as the event page would
+   * name them: everyone going for a host or co-host, otherwise not someone going
+   * quietly, and never a pending request. invitable() and invite() share it, so
+   * the invite result never tells more than the list does (F004).
+   */
+  private shownGoing(
+    user: User,
+    event: { hostUserId: string; cohosts: { userId: string }[] },
+    participations: {
+      userId: string;
+      status: string;
+      attendanceVisibility: Parameters<SocialGraph['canSeeAttendance']>[0];
+    }[],
+    friends: Set<string>,
+    blocked: Set<string>,
+  ): Set<string> {
+    const manager = event.hostUserId === user.id || event.cohosts.some((c) => c.userId === user.id);
+    return new Set(
+      participations
+        .filter(
+          (p) =>
+            p.status === 'going' &&
+            (manager ||
+              this.graph.canSeeAttendance(
+                p.attendanceVisibility,
+                p.userId,
+                user.id,
+                friends,
+                blocked,
+              )),
+        )
+        .map((p) => p.userId),
+    );
+  }
+
   private async sentToday(userId: string, client: Tx | PrismaService = this.prisma) {
     return client.eventInvite.count({
       where: { fromUserId: userId, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
@@ -94,12 +130,12 @@ export class InvitesService {
    * Screen 4.10: friends, with whether each can still be invited. "Going" is shown
    * only where the event page would name the friend to this viewer: going quietly
    * stays hidden, and a pending request is not "going". Hosts and co-hosts see
-   * everyone going, as on the manage page. Hidden friends show as can_invite and
-   * invite() skips them quietly, as it does for mutes.
+   * everyone going, as on the manage page. Hidden friends show as can_invite, and
+   * invite() makes and counts their invite like any other but sends no notice,
+   * since they are on the list already (F004).
    */
   async invitable(user: User, eventId: string): Promise<InvitableDto[]> {
     const event = await this.assertCanInvite(user, eventId);
-    const manager = event.hostUserId === user.id || event.cohosts.some((c) => c.userId === user.id);
     const friendSet = await this.graph.friendIds(user.id);
     const friendIds = [...friendSet];
     const [friends, invites, participations, blocked] = await Promise.all([
@@ -110,26 +146,13 @@ export class InvitesService {
       this.prisma.eventInvite.findMany({ where: { eventId, fromUserId: user.id } }),
       this.prisma.participation.findMany({
         where: { eventId, userId: { in: friendIds }, status: 'going' },
-        select: { userId: true, attendanceVisibility: true },
+        select: { userId: true, status: true, attendanceVisibility: true },
       }),
       this.graph.blockedIds(user.id),
     ]);
-    const invited = new Set(invites.map((i) => i.toUserId));
-    const going = new Set(
-      participations
-        .filter(
-          (p) =>
-            manager ||
-            this.graph.canSeeAttendance(
-              p.attendanceVisibility,
-              p.userId,
-              user.id,
-              friendSet,
-              blocked,
-            ),
-        )
-        .map((p) => p.userId),
-    );
+    // A dismissed invite (a block ended it) can be sent again, so it isn't "invited".
+    const invited = new Set(invites.filter((i) => i.status !== 'dismissed').map((i) => i.toUserId));
+    const going = this.shownGoing(user, event, participations, friendSet, blocked);
     // Mutes are deliberately not looked at here: the person who muted you is
     // shown like any friend, and invite() skips them quietly (T10, API-6).
     return friends
@@ -179,18 +202,22 @@ export class InvitesService {
     ]);
     const muted = new Set(mutes.map((m) => m.userId));
     const onList = new Set(already.map((p) => p.userId));
-    // Friends only, never blocked or muted, never someone already on the list.
+    const shownGoing = this.shownGoing(user, event, already, friends, blocked);
+    // Friends only, never blocked or muted, never someone shown as going.
     // Someone with a block either way with the host is skipped like a mute: no
     // invite is made (the notifier would never deliver it), and they count in
     // `skipped` with the mutes and people already going, so the number is true
     // without saying which reason applied.
+    // A friend on the list whom invitable() shows as can_invite (going quietly,
+    // or a pending request) is invited like anyone else, so `sent` doesn't give
+    // them away (F004). They are not told: they are on the list already.
     const eligible = targets.filter(
       (id) =>
         friends.has(id) &&
         !blocked.has(id) &&
         !hostBlocked.has(id) &&
         !muted.has(id) &&
-        !onList.has(id),
+        !shownGoing.has(id),
     );
 
     let sent = 0;
@@ -200,20 +227,42 @@ export class InvitesService {
       // sender, so two requests at once can't both pass it (T11, API-11).
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`invites:${user.id}`}, 0))`;
       remaining = INVITES_PER_DAY - (await this.sentToday(user.id, tx));
-      if (eligible.length > remaining) {
+      // Only new invites count against the cap: people this sender already
+      // invited are skipped, not sent again (C020). An invite a block dismissed
+      // (only block() dismisses) is sent again once the two are friends again
+      // and nothing blocks it (E022): it counts as new.
+      const earlier = await tx.eventInvite.findMany({
+        where: { eventId, fromUserId: user.id, toUserId: { in: eligible } },
+        select: { id: true, toUserId: true, status: true },
+      });
+      const dismissed = new Map(
+        earlier.filter((i) => i.status === 'dismissed').map((i) => [i.toUserId, i.id]),
+      );
+      const invited = new Set(
+        earlier.filter((i) => i.status !== 'dismissed').map((i) => i.toUserId),
+      );
+      const fresh = eligible.filter((id) => !invited.has(id));
+      if (fresh.length > remaining) {
         throw new ConflictException({
           code: 'invite_cap_reached',
           remaining: Math.max(remaining, 0),
         });
       }
-      for (const toUserId of eligible) {
-        const exists = await tx.eventInvite.findUnique({
-          where: { eventId_fromUserId_toUserId: { eventId, fromUserId: user.id, toUserId } },
-        });
-        if (exists) continue;
-        const invite = await tx.eventInvite.create({
-          data: { eventId, fromUserId: user.id, toUserId },
-        });
+      for (const toUserId of fresh) {
+        const again = dismissed.get(toUserId);
+        // Sent again from now, so it counts towards today's cap like a new one.
+        const invite = again
+          ? await tx.eventInvite.update({
+              where: { id: again },
+              data: { status: 'sent', createdAt: new Date() },
+            })
+          : await tx.eventInvite.create({
+              data: { eventId, fromUserId: user.id, toUserId },
+            });
+        // Counted once, new or sent again; someone already on the list (going
+        // quietly, or asking) gets no notice either way (F004).
+        sent += 1;
+        if (onList.has(toUserId)) continue;
         await this.outbox.add(
           tx,
           'notifications.invited',
@@ -222,7 +271,6 @@ export class InvitesService {
             inviteId: invite.id,
           },
         );
-        sent += 1;
       }
     });
     return { sent, skipped: targets.length - sent, remainingToday: Math.max(remaining - sent, 0) };

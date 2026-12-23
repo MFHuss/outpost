@@ -48,6 +48,14 @@ export const ANDROID_BLOCKED_PERMISSIONS = [
   'android.permission.READ_EXTERNAL_STORAGE',
   'android.permission.WRITE_EXTERNAL_STORAGE',
   'android.permission.READ_MEDIA_IMAGES',
+  // expo-image-picker (recap photos) declares the camera and, by default, the microphone. The
+  // app only opens the photo library, through the system photo picker, which needs no
+  // permission (UNVERIFIED on a device). The plugin below also blocks these two.
+  'android.permission.CAMERA',
+  'android.permission.RECORD_AUDIO',
+  // expo-image's Glide set-up, to retry loads when the network comes back. Glide checks for it
+  // and does without when it is missing (UNVERIFIED on a device).
+  'android.permission.ACCESS_NETWORK_STATE',
   // The template's main manifest; React Native's dev menu overlay, which a release build has none of.
   'android.permission.SYSTEM_ALERT_WINDOW',
   // expo-notifications, to restore scheduled local notifications after a reboot. The app schedules
@@ -106,6 +114,18 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           'Outpost uses your location only when you tap Near me, to sort events by distance.',
       },
     ],
+    // Recap photos (ADR 0050): the photo library only, no camera or microphone. iOS 14 and
+    // later show the system picker without asking for this (UNVERIFIED on a device); the
+    // text is there for older systems and for review.
+    [
+      'expo-image-picker',
+      {
+        photosPermission: 'Outpost opens your photos only to add the ones you choose to an event.',
+        cameraPermission: false,
+        microphonePermission: false,
+      },
+    ],
+    'expo-image',
     [
       'expo-calendar',
       {

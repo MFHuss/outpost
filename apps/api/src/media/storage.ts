@@ -13,10 +13,18 @@ import type { Env } from '../config/env.js';
  * Object layout in the media bucket:
  *   uploads/<media id>          what the browser uploads; never served
  *   public/<media id>.<ext>     the checked, metadata-free bytes, once approved
+ *   recaps/<media id>.<ext>     event recap photos once approved (ADR 0050): private,
+ *                               read only through a short-lived signed link
  * Only `public/` is readable (CloudFront in AWS, an anonymous-read prefix locally).
  */
 export const uploadKey = (id: string) => `uploads/${id}`;
 export const publicKey = (id: string, mime: string) => `public/${id}.${extensionFor(mime)}`;
+export const privateKey = (id: string, mime: string) => `recaps/${id}.${extensionFor(mime)}`;
+
+/** How long a signed read link lasts. Never logged, never put in Open Graph tags. */
+export const READ_LINK_SECONDS = 15 * 60;
+/** Signing times are rounded down to this, so a browser can reuse a link it has cached. */
+const READ_LINK_ROUND_MS = 5 * 60_000;
 
 /**
  * JPEG and PNG only (security review WRK-8): the worker checks and cleans
@@ -114,6 +122,42 @@ export class MediaStorage {
   async deletePublic(id: string, mime: string): Promise<void> {
     await this.client.send(
       new DeleteObjectCommand({ Bucket: this.bucket, Key: publicKey(id, mime) }),
+    );
+  }
+
+  /** Writes approved, cleaned bytes under the private `recaps/` prefix (ADR 0050). */
+  async putPrivate(id: string, mime: string, bytes: Uint8Array): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: privateKey(id, mime),
+        Body: bytes,
+        ContentType: mime,
+        CacheControl: 'private, max-age=900',
+      }),
+    );
+  }
+
+  async deletePrivate(id: string, mime: string): Promise<void> {
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: privateKey(id, mime) }),
+    );
+  }
+
+  /**
+   * A signed GET for a private photo, valid READ_LINK_SECONDS from a signing time
+   * rounded down to five minutes, so the same photo gets the same link for a while
+   * and the browser's cache works. Whether SeaweedFS accepts a signing time in the
+   * past is UNVERIFIED; AWS S3 does.
+   */
+  presignRead(id: string, mime: string, now = new Date()): Promise<string> {
+    const signingDate = new Date(
+      Math.floor(now.getTime() / READ_LINK_ROUND_MS) * READ_LINK_ROUND_MS,
+    );
+    return getSignedUrl(
+      this.client,
+      new GetObjectCommand({ Bucket: this.bucket, Key: privateKey(id, mime) }),
+      { expiresIn: READ_LINK_SECONDS, signingDate },
     );
   }
 }

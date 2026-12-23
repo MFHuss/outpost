@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { CurrentUser } from '../auth/decorators.js';
 import { ZodBody } from '../common/zod-body.pipe.js';
 import type { User } from '../generated/prisma/client.js';
+import { VENUE_HOST_NOTICES, type VenueHostNotice } from '../outbox/messages.js';
 import { NotificationsService, type NotificationKind } from './notifications.service.js';
 
 const KINDS = [
@@ -31,11 +32,18 @@ const KINDS = [
   'payment_hold_failed',
   'payment_spot_released',
   'payment_happening',
+  'payment_charged',
+  'payment_not_charged',
   'payment_not_happening',
   'payment_host_shortfall',
   'payment_refunded',
+  'payment_refund_returned',
   'waitlist_offer',
   'waitlist_offer_expired',
+  'data_export_ready',
+  'venue_booking',
+  'recap_photos',
+  'recap_removed',
 ] as const satisfies readonly NotificationKind[];
 
 class NotificationPayloadDto {
@@ -47,6 +55,28 @@ class NotificationPayloadDto {
   @ApiPropertyOptional({ format: 'date-time' }) startsAt?: string;
   @ApiPropertyOptional() personName?: string;
   @ApiPropertyOptional({ enum: ['24h', '2h'] }) when?: '24h' | '2h';
+  /** venue_booking only: the venue's name as staff saved it. Plain text. */
+  @ApiPropertyOptional({ description: 'venue_booking only. Plain text.' }) venueName?: string;
+  /** venue_booking only: what happened to the request. */
+  @ApiPropertyOptional({ enum: VENUE_HOST_NOTICES, description: 'venue_booking only.' })
+  venueNotice?: VenueHostNotice;
+  /** The event was removed by Outpost (ADR 0056); the row has no title or link. */
+  @ApiPropertyOptional() eventRemoved?: boolean;
+  /** recap_removed only: who took the photo down. Never names the person. */
+  @ApiPropertyOptional({ enum: ['host', 'person_in_photo', 'moderator'] })
+  reason?: string;
+  /**
+   * A payment notice sent while its payment is being checked: the apps say
+   * "we're still checking whether your payment went through" instead of
+   * anything about money.
+   */
+  @ApiPropertyOptional() paymentChecking?: boolean;
+  /**
+   * The answer to a payment check: a hold landed on the card with no spot
+   * behind it and is being cancelled. The apps say so instead of "it didn't go
+   * through".
+   */
+  @ApiPropertyOptional() paymentHoldCancelled?: boolean;
 }
 
 class NotificationDto {

@@ -18,19 +18,23 @@ export type PaymentJobKind =
   | 'pay_place_retry'
   | 'pay_place_recheck'
   | 'pay_cancel_retry'
+  | 'pay_refund_check'
   | 'pay_after_event'
   | 'pay_offer_expiry'
   | 'pay_refill_settle'
   | 'pay_payout_early'
   | 'pay_payout_final'
   | 'pay_reconcile'
-  | 'pay_transfer_sweep';
+  | 'pay_transfer_sweep'
+  | 'pay_hold_retry'
+  | 'pay_refund_retry';
 
 export interface PaymentJobPayload {
   participationId?: string;
   /**
-   * `pay_action_timeout`, `pay_place_retry`, `pay_place_recheck`, `pay_cancel_retry`:
-   * the payment waiting for its step, its answer, its second lookup or its cancel.
+   * `pay_action_timeout`, `pay_place_retry`, `pay_place_recheck`, `pay_cancel_retry`,
+   * `pay_hold_retry`: the payment waiting for its step, its answer, its second
+   * lookup or its cancel.
    */
   paymentId?: string;
   /**
@@ -38,11 +42,31 @@ export interface PaymentJobPayload {
    * own key at the provider.
    */
   attempt?: number;
+  /**
+   * `pay_cancel_retry`: looks since the latest request to cancel. Unlike
+   * `attempt`, which keeps every key unused, it starts again at each request.
+   */
+  looks?: number;
+  /**
+   * `pay_refund_check`: the refund to read back again (`attempt` counts the tries).
+   * `pay_refund_retry`: the refund to send again.
+   */
+  refundId?: string;
   /** Reconciliation window. */
   windowStart?: string;
   windowEnd?: string;
   /** `pay_payout_final`: times it was booked again because the early transfer was in flight. */
   earlyWaits?: number;
+  /**
+   * `pay_refund_retry`: when the refund was first sent, which ends the tries
+   * (`REFUND_RETRY_END_MS`). Missing, the tries start again from now.
+   */
+  retrySince?: string;
+  /**
+   * `pay_payout_final`: the amount `payout_withheld_for_refunds` last logged at
+   * error level, so a retry logs it again only when it changed.
+   */
+  withheldCents?: number;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { oneFullStop, t } from '@outpost/i18n';
+import { oneFullStop, t, tDynamic } from '@outpost/i18n';
 
 describe('a sentence that ends on a time', () => {
   it('has one full stop, not "p.m.."', () => {
@@ -25,10 +25,10 @@ describe('a sentence that ends on a time', () => {
 
 describe('the cancel impact line', () => {
   const impact = (refunded: number) =>
-    t('pay.cancelImpact', { count: refunded, refunded, amount: '$13.20', released: 0 });
+    t('pay.cancelImpact', { count: refunded, refunded, amount: '$13.20' });
 
   it('says "1 person", not "1 people"', () => {
-    expect(impact(1)).toBe('Refunded in full: 1 person, $13.20. Card holds released: 0.');
+    expect(impact(1)).toMatch(/^Refunded in full: 1 person, \$13\.20\. /);
     expect(impact(3)).toContain('3 people, $13.20 in all');
   });
 
@@ -37,4 +37,14 @@ describe('the cancel impact line', () => {
       '2 people',
     );
   });
+});
+
+describe('API refusals both apps show through errorKey', () => {
+  // Retrying can't fix these, so "Something went wrong on our side" would be untrue.
+  it.each(['crew_full', 'event_not_found', 'onboarding_required'])(
+    '%s has its own line',
+    (code) => {
+      expect(tDynamic(`errors.api.${code}`)).not.toBe(t('errors.generic'));
+    },
+  );
 });

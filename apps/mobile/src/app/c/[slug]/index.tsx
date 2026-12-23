@@ -21,6 +21,7 @@ import { Checkbox } from '@/components/checkbox';
 import { Tag } from '@/components/chip';
 import { CommunityList } from '@/components/community-card';
 import { ConfirmButton } from '@/components/confirm-button';
+import { CommunityRecaps } from '@/components/recap-card';
 import { EventList } from '@/components/event-card';
 import { ErrorNotice } from '@/components/notice';
 import { PersonChip } from '@/components/avatar';
@@ -30,8 +31,9 @@ import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { ApiRequestError } from '@/lib/api';
 import { config } from '@/lib/config';
-import { shortDateTime } from '@/lib/format';
+import { CITY_TIME_ZONE, eventDay, shortDateTime } from '@/lib/format';
 import { useCommunity, useRelatedCommunities, useSocialAction } from '@/lib/queries';
+import { refused } from '@/lib/query-state';
 import { safeExternalUrl } from '@/lib/safe-url';
 import { useSessionStatus } from '@/lib/session';
 import {
@@ -57,8 +59,9 @@ export default function CommunityPage() {
       </Screen>
     );
   }
-  if (query.isError) {
-    const missing = query.error instanceof ApiRequestError && query.error.status === 404;
+  const missing = query.error instanceof ApiRequestError && query.error.status === 404;
+  // A failed background refetch keeps the page, and a half-written announcement with it.
+  if (query.isLoadingError || (query.isError && (missing || refused(query.error)))) {
     return (
       <Screen edges={['bottom']}>
         {missing ? (
@@ -155,6 +158,7 @@ function Community({
             joinPolicy={c.joinPolicy}
             role={role === 'member' || role === 'pending' ? role : 'none'}
             privateFollow={c.viewer.privateFollow}
+            askAgainFrom={c.viewer.askAgainFrom}
           />
         ))}
 
@@ -244,6 +248,9 @@ function Community({
         </View>
       )}
 
+      {/* ADR 0050: members only; the API answers 403 to anyone else, and the section stays hidden. */}
+      {signedIn && active && (role === 'member' || hosting) && <CommunityRecaps slug={c.slug} />}
+
       {related.data && related.data.length > 0 && (
         <View style={styles.gap}>
           <Text variant="heading">{t('community.related')}</Text>
@@ -291,12 +298,15 @@ function Membership({
   joinPolicy,
   role,
   privateFollow,
+  askAgainFrom,
 }: {
   slug: string;
   name: string;
   joinPolicy: Detail['joinPolicy'];
   role: 'member' | 'pending' | 'none';
   privateFollow: boolean;
+  /** Set when a host declined the viewer's request: asking again waits until then. */
+  askAgainFrom?: string;
 }) {
   const [quietly, setQuietly] = useState(false);
   const follow = useSocialAction(followCommunity);
@@ -346,6 +356,16 @@ function Membership({
           loading={leave.isPending}
           onPress={() => leave.mutate(slug)}
         />
+      </Card>
+    );
+  }
+
+  if (joinPolicy === 'request' && askAgainFrom) {
+    return (
+      <Card>
+        <Text tone="muted">
+          {t('community.declinedHelp', { date: eventDay(askAgainFrom, CITY_TIME_ZONE) })}
+        </Text>
       </Card>
     );
   }

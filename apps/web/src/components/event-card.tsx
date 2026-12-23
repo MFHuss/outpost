@@ -13,7 +13,7 @@ export interface EventCardProps {
   timeZone?: string;
   place: string;
   neighbourhood?: string;
-  spots: { taken: number; min: number; max: number };
+  spots: { taken: number; min: number; max: number; open: number };
   /** All-in price in cents; null means free. */
   priceCents: number | null;
   currency?: string;
@@ -37,6 +37,8 @@ export interface EventCardProps {
   closed?: boolean;
   /** Say "You won't be charged unless it happens". Only true while the event is open. */
   chargeNotice?: boolean;
+  /** The viewer's own payment on this event, in plain words (e.g. "Refund on its way"). */
+  paymentNote?: string | null;
 }
 
 const BADGE_TONES = {
@@ -68,6 +70,7 @@ export function EventCard({
   pinned = true,
   closed = false,
   chargeNotice = false,
+  paymentNote,
 }: EventCardProps) {
   const part = (opts: Intl.DateTimeFormatOptions) => formatInZone(startsAt, timeZone, opts);
   const price =
@@ -174,6 +177,9 @@ export function EventCard({
         </div>
       )}
 
+      {priceCents !== null && paymentNote && (
+        <p className="text-xs font-semibold text-text">{paymentNote}</p>
+      )}
       {priceCents !== null && chargeNotice && (
         <p className="text-xs text-text-muted">{t('event.chargeNotice')}</p>
       )}

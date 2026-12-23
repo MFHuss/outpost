@@ -15,7 +15,39 @@ export interface CspSettings {
   mapStyleUrl?: string;
   /** Card forms load Stripe.js (set when NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is). */
   stripe?: boolean;
+  /**
+   * The mobile app's sign-out page only (E015): its button posts, Cognito redirects to the app's
+   * own scheme, and browsers apply form-action to that redirect too (UNVERIFIED for a custom
+   * scheme). Never set for any other page.
+   */
+  appScheme?: boolean;
+  /**
+   * PRIVATE_MEDIA_ORIGIN: the media bucket's own S3 host, where signed links to
+   * private recap photos point (ADR 0050). See `privatePhotoOrigin`.
+   */
+  privateMediaOrigins?: string;
 }
+
+/**
+ * The ONE host signed recap photo links point to, allowed in img-src on every page:
+ * a browser keeps the policy of the page it loaded first, and links inside the app
+ * don't load a new one, so a per-page rule would break photos reached from Home.
+ * PRIVATE_MEDIA_ORIGIN when set, otherwise UPLOAD_ORIGIN (the same bucket). Fails
+ * closed: a wildcard, an unparsable value, or neither setting gives no host at all,
+ * never a whole region (`undefined`; proxy.ts logs it once).
+ */
+export function privatePhotoOrigin(
+  privateMediaOrigins: string | undefined,
+  uploadOrigins: string | undefined,
+): string | undefined {
+  const setting = privateMediaOrigins?.trim() ? privateMediaOrigins : uploadOrigins;
+  const first = setting?.split(/[\s,]+/).find((v) => v.trim());
+  const host = first && !first.includes('*') ? origin(first) : undefined;
+  return host;
+}
+
+/** The mobile app's URL scheme as a CSP source (`outpost://auth/signed-out` is its sign-out return). */
+export const APP_SCHEME_SOURCE = 'outpost:';
 
 // Stripe.js loads from js.stripe.com, draws its card field and 3-D Secure in
 // frames from js.stripe.com and hooks.stripe.com, and calls api.stripe.com.
@@ -59,6 +91,7 @@ export function contentSecurityPolicy(settings: CspSettings): string {
   const secure = settings.appUrl?.startsWith('https://') ?? false;
   const media = origins(settings.mediaOrigins, secure ? DEPLOYED_MEDIA : LOCAL_STORAGE);
   const uploads = origins(settings.uploadOrigins, secure ? DEPLOYED_UPLOADS : LOCAL_STORAGE);
+  const privateMedia = privatePhotoOrigin(settings.privateMediaOrigins, settings.uploadOrigins);
   const map = origin(settings.mapStyleUrl);
   // Sign-out is a form POST that redirects to Cognito, and browsers apply
   // form-action to the redirect as well.
@@ -76,7 +109,7 @@ export function contentSecurityPolicy(settings: CspSettings): string {
     ],
     // Inline style attributes come from React Aria, MapLibre and the spots bar.
     'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', 'blob:', ...media, map],
+    'img-src': ["'self'", 'data:', 'blob:', ...media, privateMedia, map],
     'font-src': ["'self'"],
     'connect-src': ["'self'", ...uploads, map, settings.stripe && STRIPE.connect],
     'frame-src': ["'self'", ...(settings.stripe ? STRIPE.frame : [])],
@@ -84,7 +117,7 @@ export function contentSecurityPolicy(settings: CspSettings): string {
     'worker-src': ["'self'", 'blob:'],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],
-    'form-action': ["'self'", cognito],
+    'form-action': ["'self'", cognito, settings.appScheme && APP_SCHEME_SOURCE],
     'frame-ancestors': ["'none'"],
   };
 

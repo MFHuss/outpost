@@ -15,6 +15,8 @@ import {
   type ProfileUpdateInput,
 } from '@outpost/validation';
 import { Prisma, type User } from '../generated/prisma/client.js';
+import { MediaService } from '../media/media.js';
+import { MediaPurgeQueue } from '../media/purge.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { VerifiedIdentity } from '../auth/token-verifier.js';
@@ -45,7 +47,15 @@ export class IdentityService {
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
     private readonly policies: PoliciesService,
+    private readonly media: MediaService,
+    private readonly mediaPurge: MediaPurgeQueue,
   ) {}
+
+  /** Whether the person has set up a profile, the last step of onboarding (F002). */
+  async hasProfile(userId: string): Promise<boolean> {
+    const n = await this.prisma.profile.count({ where: { userId } });
+    return n > 0;
+  }
 
   /** First authenticated request creates the row as pending_onboarding (ADR 0011). */
   async findOrCreate(identity: VerifiedIdentity): Promise<User> {
@@ -160,33 +170,43 @@ export class IdentityService {
     const existing = await this.prisma.profile.findUnique({ where: { userId: user.id } });
     if (!existing) throw new NotFoundException({ code: 'profile_not_set_up' });
     const blankToNull = (v: string | undefined) => (v === undefined ? undefined : v || null);
-    if (input.avatarMediaId) {
-      const media = await this.prisma.media.findUnique({ where: { id: input.avatarMediaId } });
-      if (
-        !media ||
-        media.ownerId !== user.id ||
-        media.purpose !== 'avatar' ||
-        !['pending', 'approved'].includes(media.moderationStatus)
-      ) {
-        throw new BadRequestException({ code: 'media_not_attachable' });
+    return this.prisma.$transaction(async (tx) => {
+      // The photo being left, read under the profile's row lock so two saves
+      // don't both think they replaced the same one. The profile is locked
+      // before the photo, the order account deletion takes them (profile row,
+      // then the person's photos), so the two can't wait on each other.
+      await tx.$queryRaw`SELECT user_id FROM profiles WHERE user_id = ${user.id}::uuid FOR UPDATE`;
+      const before = await tx.profile.findUnique({
+        where: { userId: user.id },
+        select: { avatarMediaId: true },
+      });
+      if (!before) throw new NotFoundException({ code: 'profile_not_set_up' });
+      if (input.avatarMediaId) {
+        await this.media.assertAttachable(tx, user.id, input.avatarMediaId, 'avatar');
       }
-    }
-    return this.prisma.profile.update({
-      where: { userId: user.id },
-      data: {
-        displayName: input.displayName,
-        bio: blankToNull(input.bio),
-        pronouns: blankToNull(input.pronouns),
-        neighbourhood: blankToNull(input.neighbourhood),
-        avatarMediaId: input.avatarMediaId,
-        newToCitySince:
-          input.newToCity === undefined
-            ? undefined
-            : input.newToCity
-              ? (existing.newToCitySince ?? new Date())
-              : null,
-      },
-      include: { avatarMedia: true },
+      const updated = await tx.profile.update({
+        where: { userId: user.id },
+        data: {
+          displayName: input.displayName,
+          bio: blankToNull(input.bio),
+          pronouns: blankToNull(input.pronouns),
+          neighbourhood: blankToNull(input.neighbourhood),
+          avatarMediaId: input.avatarMediaId,
+          newToCitySince:
+            input.newToCity === undefined
+              ? undefined
+              : input.newToCity
+                ? (existing.newToCitySince ?? new Date())
+                : null,
+        },
+        include: { avatarMedia: true },
+      });
+      // Removed or replaced: the old photo leaves the bucket and the CDN (the
+      // backup policy says a photo removed for privacy is gone).
+      if (input.avatarMediaId !== undefined && before.avatarMediaId !== input.avatarMediaId) {
+        await this.mediaPurge.purgeIfUnused(tx, before.avatarMediaId);
+      }
+      return updated;
     });
   }
 

@@ -6,5 +6,9 @@ export default defineConfig({
     globals: true,
     include: ['test/**/*.e2e-spec.ts'],
     fileParallelism: false,
+    // A test that makes a few dozen requests against a real database needs more
+    // than the 5 s unit default on a slow runner. Work that grows with the shared
+    // database is scoped to the test's own rows instead (E024).
+    testTimeout: 30_000,
   },
 });

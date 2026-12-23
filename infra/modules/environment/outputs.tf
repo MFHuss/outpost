@@ -152,6 +152,11 @@ output "alerts_topic_arn" {
   value       = aws_sns_topic.alerts.arn
 }
 
+output "exports_bucket_name" {
+  description = "Bucket holding copies of people's data, or null while data export is off (data_export_retention_hours unset)."
+  value       = var.data_export_retention_hours != null ? module.exports[0].bucket_name : null
+}
+
 output "map_style_url" {
   description = "URL of the MapLibre style (NEXT_PUBLIC_MAP_STYLE_URL), or null when map tiles are off."
   value       = var.enable_map_tiles ? module.map_tiles[0].style_url : null

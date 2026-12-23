@@ -4,6 +4,7 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  ServiceUnavailableException,
   UnauthorizedException,
   type CanActivate,
   type ExecutionContext,
@@ -16,10 +17,11 @@ import {
   ALLOW_PENDING_ONBOARDING,
   IS_PUBLIC,
   OPTIONAL_AUTH,
+  PROFILE_REQUIRED,
   type AuthedRequest,
 } from './decorators.js';
 import { RefusedTokenLimiter } from './throttle.js';
-import { TOKEN_VERIFIER, type TokenVerifier } from './token-verifier.js';
+import { TOKEN_VERIFIER, VerifierUnavailableError, type TokenVerifier } from './token-verifier.js';
 
 /**
  * Global guard. Every route needs a valid token unless marked @Public().
@@ -64,9 +66,13 @@ export class AuthGuard implements CanActivate {
     let verified;
     try {
       verified = await this.verifier.verify(token);
-    } catch {
+    } catch (error) {
+      // Our outage, not a bad token (D014). Nothing is let in: only the status and
+      // code differ, so clients retry instead of signing the person out.
+      const unavailable = error instanceof VerifierUnavailableError;
       const route = `${request.method} ${request.route?.path ?? 'unknown'}`;
       // Counted per client address; past the limit this is a 429 (SOC-APP-25).
+      // Outage failures count too, so a flood can't keep the key fetch busy.
       const retryAfter = await this.refusals.refused(request);
       if (retryAfter !== null) {
         this.securityEvents.emit(SECURITY_EVENTS.throttled, { route, reason: 'refused_token' });
@@ -74,8 +80,13 @@ export class AuthGuard implements CanActivate {
         // Same code as the 401: the token was refused. Clients that see
         // 429 + invalid_token send the person to sign in again (apps/web
         // sessionRefused), so a burst from a shared address is never an error page.
-        throw new HttpException({ code: 'invalid_token' }, HttpStatus.TOO_MANY_REQUESTS);
+        // An outage keeps its own code, which no client signs out on.
+        throw new HttpException(
+          { code: unavailable ? 'auth_unavailable' : 'invalid_token' },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
       }
+      if (unavailable) throw new ServiceUnavailableException({ code: 'auth_unavailable' });
       this.securityEvents.emit(SECURITY_EVENTS.tokenInvalid, { route });
       throw new UnauthorizedException({ code: 'invalid_token' });
     }
@@ -86,6 +97,14 @@ export class AuthGuard implements CanActivate {
 
     switch (user.status) {
       case 'active':
+        // The clients already send `onboarding_required` back to onboarding,
+        // which finishes with the profile (F002).
+        if (
+          this.reflector.getAllAndOverride<boolean>(PROFILE_REQUIRED, targets) &&
+          !(await this.identity.hasProfile(user.id))
+        ) {
+          throw new ForbiddenException({ code: 'onboarding_required' });
+        }
         return true;
       case 'pending_onboarding':
         if (this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_ONBOARDING, targets)) {

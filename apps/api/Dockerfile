@@ -43,7 +43,14 @@ RUN mkdir -p /opt/migrate \
 FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS app
 # Debian security updates published since the base image was built (SOC-APP-03),
 # with the package lists removed in the same layer.
-RUN apt-get update \
+# A cached layer keeps the packages of the day it was first built, so later
+# fixes would never arrive. The workflows pass today's date (UTC), which makes
+# this layer build again once a day. A local build without the argument uses
+# whatever is cached: add --build-arg APT_UPDATES_AS_OF=$(date -u +%F) or
+# --no-cache when the packages must be current.
+ARG APT_UPDATES_AS_OF=not-set
+RUN echo "Debian updates as of ${APT_UPDATES_AS_OF}" \
+ && apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 # The API never runs npm, npx or corepack, and the npm CLI carries its own

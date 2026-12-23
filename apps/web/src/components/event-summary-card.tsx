@@ -2,21 +2,38 @@ import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { EventCard, type EventCardProps } from './event-card';
 import { eventDay } from '@/lib/format';
-import { isJoinableNow, showsNoChargeNotice } from '@/lib/event-status';
+import { isJoinableNow, isOverStatus, showsNoChargeNotice } from '@/lib/event-status';
+import { isFinal, myPaymentKey } from '@/lib/payment-words';
 
 type Summary = Schemas['EventSummaryDto'];
 
 /** The status line a person most needs about their relationship to an event. */
-export function badgeFor(e: Summary): EventCardProps['badge'] {
+export function badgeFor(e: Summary, now = new Date()): EventCardProps['badge'] {
   if (e.status === 'cancelled_by_host') return { label: t('event.cancelled'), tone: 'muted' };
+  // Go/no-go said no. People stay `going` on the row, but nothing is happening.
+  if (e.status === 'not_happening') return { label: t('plans.notHappening'), tone: 'muted' };
   if (e.status === 'draft') return { label: t('plans.draft'), tone: 'muted' };
   if (e.viewer.role === 'host') return { label: t('event.youreHosting'), tone: 'accent' };
-  if (e.viewer.participationStatus === 'going')
-    return { label: t('event.youreIn'), tone: 'success' };
-  if (e.viewer.participationStatus === 'requested') {
-    return { label: t('plans.requested'), tone: 'muted' };
+  const status = e.viewer.participationStatus;
+  if (!status || status === 'declined' || status === 'cancelled') return undefined;
+  // Once it has ended no "in", "waitlisted" or "waiting for the host" is still true. A spot
+  // still `going` was never paid for (OQ-21), so only `wasThere` says they went.
+  if (isOverStatus(e.status) || new Date(e.endsAt) <= now) {
+    return e.viewer.wasThere
+      ? { label: t('plans.went'), tone: 'success' }
+      : { label: t('plans.ended'), tone: 'muted' };
   }
-  return undefined;
+  if (status === 'going' || status === 'attended') {
+    return { label: t('event.youreIn'), tone: 'success' };
+  }
+  if (status === 'waitlisted') return { label: t('pay.onWaitlist'), tone: 'muted' };
+  return { label: t('plans.requested'), tone: 'muted' };
+}
+
+/** The viewer's own payment, when there is something to say (the API sends null for hosts). */
+export function paymentNote(e: Summary, now = new Date()): string | null {
+  const key = myPaymentKey(e.viewer.paymentState, isFinal(e, now));
+  return key ? t(key) : null;
 }
 
 export function EventSummaryCard({ event }: { event: Summary }) {
@@ -37,6 +54,7 @@ export function EventSummaryCard({ event }: { event: Summary }) {
       badge={badgeFor(event)}
       closed={!isJoinableNow(event)}
       chargeNotice={showsNoChargeNotice(event)}
+      paymentNote={paymentNote(event)}
       coverUrl={event.coverUrl}
       community={event.community?.name}
       friendsGoing={event.friendsGoing.map((p) => ({

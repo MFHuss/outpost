@@ -125,9 +125,24 @@ export async function logoutDone(): Promise<void> {
   await deleteSecure(LOGOUT_OWED_KEY).catch(() => {});
 }
 
+// Set with the logout above, but cleared only when the website's own session has really been
+// ended in the in-app browser (E015): a sign-in does not end it, so the next person's "open
+// the website" would land in the last person's web account. Keystore, like the flag above.
+const WEB_LOGOUT_OWED_KEY = 'outpost.webLogoutOwed';
+
+/** True when the website's session in the in-app browser may still be the last person's. */
+export async function webLogoutOwed(): Promise<boolean> {
+  return !!(await readSecure(WEB_LOGOUT_OWED_KEY).catch(() => null));
+}
+
+export async function webLogoutDone(): Promise<void> {
+  await deleteSecure(WEB_LOGOUT_OWED_KEY).catch(() => {});
+}
+
 /**
- * Ends the session. A Cognito session leaves a logout owed unless the caller has just
- * opened /logout (`loggedOut`); local-mode sessions have no managed login.
+ * Ends the session. A Cognito session leaves a logout owed (managed login and website) unless
+ * the caller has just opened the sign-out page (`loggedOut`); local-mode sessions have no
+ * managed login.
  */
 export async function clearSession(options: { loggedOut?: boolean } = {}): Promise<void> {
   const owe =
@@ -142,9 +157,22 @@ export async function clearSession(options: { loggedOut?: boolean } = {}): Promi
       logWarning('A session-cleared listener failed', e);
     }
   });
+  // The debts first, then the tokens: if the app is killed in between, the next start finds
+  // the tokens (and ends the session again) or finds the debts, never neither. If the keystore
+  // write fails, the tokens are deleted anyway and no flag is left, on purpose: keeping them
+  // would mean the sign-out never happened.
+  if (owe) {
+    await Promise.all([
+      writeSecure(LOGOUT_OWED_KEY, '1').catch(() => {}),
+      writeSecure(WEB_LOGOUT_OWED_KEY, '1').catch(() => {}),
+    ]);
+  }
   await Promise.all(Object.values(KEYS).map((k) => deleteSecure(k))).catch(() => {});
-  if (owe) await writeSecure(LOGOUT_OWED_KEY, '1').catch(() => {});
-  else if (options.loggedOut) await logoutDone();
+  if (!owe && options.loggedOut) {
+    // The sign-out page ends the website's session and then the managed login's.
+    await logoutDone();
+    await webLogoutDone();
+  }
   emit('signedOut');
 }
 
@@ -181,9 +209,13 @@ export async function fetchLocalToken(email: string): Promise<string> {
 }
 
 async function refresh(session: Session): Promise<string | undefined> {
+  // The network call can outlast the session (sign-out, another sign-in). Its answer is
+  // stored, or ends the session, only while the session it started from is still current.
+  const mark = sessionMark();
   try {
     if (session.localEmail) {
       const idToken = await fetchLocalToken(session.localEmail);
+      if (!sessionStillCurrent(mark)) return undefined;
       await saveSession({ ...session, idToken });
       return idToken;
     }
@@ -192,6 +224,7 @@ async function refresh(session: Session): Promise<string | undefined> {
         { clientId: config.cognito.clientId, refreshToken: session.refreshToken },
         cognitoDiscovery(config.cognito.domain),
       );
+      if (!sessionStillCurrent(mark)) return undefined;
       // expo-auth-session never checks the HTTP status, so a 5xx or 429 with a JSON body
       // and no `error` key arrives here as a token answer. Only an answer that looks like
       // a real one (an access token but no ID token) is a refusal, so an expired session
@@ -210,6 +243,8 @@ async function refresh(session: Session): Promise<string | undefined> {
     }
   } catch (e) {
     logWarning('Token refresh failed', e);
+    // The session has gone meanwhile: a refusal now says nothing about the current one.
+    if (!sessionStillCurrent(mark)) return undefined;
     // Offline or a blip: keep using the old token while it still works.
     if (secondsUntilExpiry(session.idToken) > 0) return session.idToken;
     // Only a refusal ends the session. Offline, a 5xx or a throttle keeps the stored
@@ -252,8 +287,12 @@ export async function getValidToken(): Promise<string | undefined> {
   const session = current;
   if (!session) return undefined;
   if (!needsRefresh(session.idToken)) return session.idToken;
-  refreshing ??= refresh(session).finally(() => {
-    refreshing = null;
-  });
+  if (!refreshing) {
+    const attempt: Promise<string | undefined> = refresh(session).finally(() => {
+      // A later session may have started its own refresh since this one was dropped.
+      if (refreshing === attempt) refreshing = null;
+    });
+    refreshing = attempt;
+  }
   return refreshing;
 }

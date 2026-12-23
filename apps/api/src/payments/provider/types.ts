@@ -192,6 +192,14 @@ export interface PaymentProvider {
     metadata: Record<string, string>,
     idempotencyKey: string,
   ): Promise<RefundResult>;
+  /** A refund as the provider has it now, whatever the webhooks said. */
+  retrieveRefund(id: string): Promise<RefundResult>;
+  /**
+   * The refund made for our refund row (metadata `refund_id`) on this payment,
+   * or null when no call for it reached the provider. Lets staff settle a
+   * refund the app gave up on without paying it twice (`settleRefundOutside`).
+   */
+  findRefund(paymentIntentId: string, refundId: string): Promise<RefundResult | null>;
 
   // Connect (screen 9.6) and payouts (ADR 0014) --------------------------------
   createConnectedAccount(ref: CustomerRef, idempotencyKey: string): Promise<ConnectedAccount>;

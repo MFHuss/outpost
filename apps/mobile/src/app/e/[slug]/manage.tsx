@@ -4,10 +4,12 @@ import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Pressable, Share, StyleSheet, View } from 'react-native';
 import { t, tDynamic } from '@outpost/i18n';
-import { PersonChip } from '@/components/avatar';
+import { AttendeeSections } from '@/components/attendee-sections';
 import { Button } from '@/components/button';
 import { Card, SectionTitle } from '@/components/card';
-import { Notice } from '@/components/notice';
+import { ErrorNotice, Notice } from '@/components/notice';
+import { ToggleRow } from '@/components/toggle-row';
+import { useSetPhotosAllowed } from '@/lib/recap-api';
 import { Screen } from '@/components/screen';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
@@ -24,7 +26,7 @@ import {
   impactQueryFor,
   goNoGoLine,
   isLive,
-  isPrimaryHost,
+  isLiveNow,
   payoutRows,
   safeErrorCode,
   webRows,
@@ -33,7 +35,8 @@ import {
 } from '@/lib/manage-state';
 import { money } from '@/lib/money';
 import { paidSpotsMode } from '@/lib/paid-state';
-import { usePayouts } from '@/lib/payments';
+import { isFinal } from '@/lib/payment-words';
+import { useEventPayouts } from '@/lib/payments';
 import { useEvent, useMe } from '@/lib/queries';
 import { colors, space } from '@/lib/theme';
 
@@ -100,10 +103,18 @@ export default function Manage() {
 
   const { event: detail, requests, attendees } = manage.data;
   const refresh = () => refreshManaged(qc, event.id, slug);
-  const primaryHost = isPrimaryHost(event.host.username, me.data?.profile?.username);
+  // The API says whether this viewer is the event's own host (the one paid), not a co-host.
+  const primaryHost = detail.viewer.primaryHost;
   const notice =
     published === '1' ? t('create.published') : saved === 'draft' ? t('create.draftSaved') : null;
   const failed = safeErrorCode(errorParam);
+  // Once it's over the list is who went: on a paid event, the people who paid (OQ-21).
+  const ended =
+    detail.status === 'completed' ||
+    detail.status === 'paid_out' ||
+    (isLive(detail.status) && new Date(detail.endsAt) <= new Date());
+  // Decided from the end time too: a past event can still say `confirmed`.
+  const live = isLiveNow(detail);
   const status = goNoGoLine({ status: detail.status, price: detail.price, spots: detail.spots });
   const rows = webRows(detail, requests.length)
     .map((row) => ({ row, url: webRowUrl(row.kind, config.webUrl, slug) }))
@@ -131,10 +142,14 @@ export default function Manage() {
             </Text>
           </View>
 
-          {isLive(detail.status) && (
+          {live && (
             <Card>
               <TearOffProvider>
-                <SpotsBar spots={detail.spots} mode={paidSpotsMode(detail)} />
+                <SpotsBar
+                  spots={detail.spots}
+                  mode={paidSpotsMode(detail)}
+                  waitlist={!!detail.price}
+                />
               </TearOffProvider>
               {status && <Text variant="small">{say(status)}</Text>}
               <Button
@@ -151,28 +166,18 @@ export default function Manage() {
               />
             </Card>
           )}
-          {!isLive(detail.status) && status && <Text variant="small">{say(status)}</Text>}
+          {!live && status && <Text variant="small">{say(status)}</Text>}
 
-          <View style={styles.block}>
-            <SectionTitle>{`${t('manage.going')} (${attendees.length})`}</SectionTitle>
-            {attendees.length === 0 ? (
-              <Text tone="muted">{t('manage.noOneYet')}</Text>
-            ) : (
-              attendees.map((a) => (
-                <View key={a.participationId} style={styles.person}>
-                  <View style={styles.flex}>
-                    <PersonChip name={a.person.displayName} />
-                    <Text variant="small" tone="muted">
-                      @{a.person.username}
-                    </Text>
-                  </View>
-                  <Text variant="small" tone="muted">
-                    {t('manage.joined', { when: shortDateTime(a.joinedAt, detail.timezone) })}
-                  </Text>
-                </View>
-              ))
-            )}
-          </View>
+          <AttendeeSections data={manage.data} ended={ended} final={isFinal(detail)} />
+
+          {detail.photos.available && typeof detail.photos.allowed === 'boolean' && (
+            <PhotosSwitch
+              eventId={detail.id}
+              slug={slug}
+              allowed={detail.photos.allowed}
+              onChanged={() => void refresh()}
+            />
+          )}
 
           {detail.price && primaryHost && <PayoutSummary eventId={detail.id} />}
 
@@ -198,19 +203,56 @@ export default function Manage() {
             </Card>
           )}
 
-          <CancelEvent
-            eventId={detail.id}
-            slug={slug}
-            title={detail.title}
-            status={detail.status}
-            paid={!!detail.price}
-            primaryHost={primaryHost}
-            going={attendees.length}
-            onDone={() => router.replace({ pathname: '/e/[slug]', params: { slug } })}
-          />
+          {live && (
+            <CancelEvent
+              eventId={detail.id}
+              slug={slug}
+              title={detail.title}
+              status={detail.status}
+              paid={!!detail.price}
+              primaryHost={primaryHost}
+              going={attendees.length}
+              onDone={() => router.replace({ pathname: '/e/[slug]', params: { slug } })}
+            />
+          )}
         </>
       }
     />
+  );
+}
+
+/**
+ * The host team's photos switch (ADR 0050). Turning it off hides the photos rather
+ * than deleting them, which the line under it says.
+ */
+function PhotosSwitch({
+  eventId,
+  slug,
+  allowed,
+  onChanged,
+}: {
+  eventId: string;
+  slug: string;
+  allowed: boolean;
+  onChanged: () => void;
+}) {
+  const set = useSetPhotosAllowed(slug);
+  const value = set.isPending && set.variables ? set.variables.allowed : allowed;
+  return (
+    <Card title={t('recap.title')}>
+      <ToggleRow
+        label={t('recap.hostSwitch')}
+        value={value}
+        disabled={set.isPending}
+        onChange={(on) => set.mutate({ eventId, allowed: on }, { onSuccess: onChanged })}
+      />
+      {!value && (
+        <Text variant="small" tone="muted">
+          {t('recap.hostSwitchOff')}
+        </Text>
+      )}
+      <ErrorNotice error={set.error} />
+    </Card>
   );
 }
 
@@ -231,11 +273,10 @@ function Shell({
   );
 }
 
-/** This event's payouts from the host's own history: the API's amounts, net of any reversal. */
+/** This event's payouts, asked of the API for this event only: its amounts, net of any reversal. */
 function PayoutSummary({ eventId }: { eventId: string }) {
-  const payouts = usePayouts();
+  const payouts = useEventPayouts(eventId);
   const summary = payouts.data ? payoutRows(payouts.data, eventId) : null;
-  // The API's history is capped; when it may be missing this event, say nothing.
   if (summary?.unknown) return null;
   return (
     <View style={styles.block}>
@@ -299,6 +340,8 @@ function CancelEvent({
   // When the card was last opened: an impact fetched before that is old and cannot enable Confirm.
   const [openedAt, setOpenedAt] = useState(0);
   const [reason, setReason] = useState('');
+  // The API refused the cancel because the refunds changed: the new ones are on the card now.
+  const [impactChanged, setImpactChanged] = useState(false);
   const live = isLive(status);
   const impact = useCancelImpact(eventId, open && live && paid && primaryHost);
   const cancel = useCancelEvent(eventId, slug);
@@ -319,6 +362,7 @@ function CancelEvent({
         label={t('manage.cancelEvent')}
         onPress={() => {
           setOpenedAt(Date.now());
+          setImpactChanged(false);
           setOpen(true);
         }}
       />
@@ -331,6 +375,11 @@ function CancelEvent({
       {view.kind === 'impactLoading' && <CardSkeletons count={1} />}
       {view.kind === 'impactFailed' && <ErrorState onRetry={() => void impact.refetch()} />}
       {view.kind === 'paid' && <Text variant="bodyStrong">{say(view.impact)}</Text>}
+      {impactChanged && view.kind === 'paid' && (
+        <Text variant="smallStrong" accessibilityRole="alert">
+          {t('pay.cancelImpactChanged')}
+        </Text>
+      )}
       <Notice tone="danger" message={cancel.error ? tDynamic(errorKey(cancel.error)) : null} />
       <TextField
         label={t('manage.cancelReasonLabel')}
@@ -344,7 +393,18 @@ function CancelEvent({
           label={t('manage.cancelConfirm')}
           loading={cancel.isPending}
           disabled={view.kind !== 'free' && view.kind !== 'paid'}
-          onPress={() => cancel.mutate(reason, { onSuccess: onDone })}
+          onPress={() =>
+            cancel.mutate(
+              // The refunds on the sheet go with the cancel; the API refuses it if they changed.
+              { reason, shown: view.kind === 'paid' ? impact.data : undefined },
+              {
+                onSuccess: (res) => {
+                  setImpactChanged('impactChanged' in res);
+                  if ('event' in res) onDone();
+                },
+              },
+            )
+          }
         />
         <Button tone="secondary" label={t('manage.cancelKeep')} onPress={() => setOpen(false)} />
       </View>

@@ -1,4 +1,27 @@
-import { seriesUpdateSchema, type SeriesUpdate } from '@outpost/validation';
+import type { Schemas } from '@outpost/api-client';
+import { formatInZone, seriesUpdateSchema, type SeriesUpdate } from '@outpost/validation';
+
+/**
+ * The dates a series edit left at their old time (`startTimeKept`: the new time
+ * was too close to their start), as "Thursday, December 17, 6:30 p.m." in each
+ * event's own time zone. Empty when every date moved.
+ */
+export function keptTimeDates(
+  series: Pick<Schemas['SeriesDto'], 'upcoming' | 'startTimeKept'>,
+): string[] {
+  const kept = new Set(series.startTimeKept ?? []);
+  return series.upcoming
+    .filter((e) => kept.has(e.id))
+    .map((e) =>
+      formatInZone(e.startsAtLocal, e.timezone, {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      }),
+    );
+}
 
 /** What the series edit form showed when it loaded. */
 export interface SeriesInitial {

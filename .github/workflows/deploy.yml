@@ -225,12 +225,18 @@ jobs:
         if: steps.image.outputs.runtime != 'true' || steps.image.outputs.migrate != 'true'
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.image.outputs.runtime != 'true' || steps.image.outputs.migrate != 'true'
+      # The Dockerfile's Debian update layer is rebuilt when this date changes;
+      # without it the build cache would serve the packages of an earlier day.
+      - name: Date for the Debian update layer
+        id: updates
+        run: echo "as_of=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - name: Build and push the API image (linux/arm64)
         if: steps.image.outputs.runtime != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/api/Dockerfile
+          build-args: APT_UPDATES_AS_OF=${{ steps.updates.outputs.as_of }}
           target: runtime
           platforms: linux/arm64 # ECS tasks run on Graviton
           push: true
@@ -247,6 +253,7 @@ jobs:
         with:
           context: .
           file: apps/api/Dockerfile
+          build-args: APT_UPDATES_AS_OF=${{ steps.updates.outputs.as_of }}
           target: migrate
           platforms: linux/arm64
           push: true
@@ -436,6 +443,14 @@ jobs:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       # Pinned exactly: this job holds the Vercel token. Bump deliberately.
       VERCEL_CLI: vercel@44.7.3
+      # Dev and staging deploy as previews, which get a throwaway address.
+      # The web app must answer at its APP_URL (sign-in comes back to it, and
+      # emailed links point at it), so the preview is aliased to that host.
+      # This job has no `environment:`, so these are repository variables,
+      # one per environment: the host of that environment's APP_URL, with no
+      # scheme (for example dev.example.com).
+      WEB_DOMAIN_DEV: ${{ vars.WEB_DOMAIN_DEV }}
+      WEB_DOMAIN_STAGING: ${{ vars.WEB_DOMAIN_STAGING }}
     steps:
       - name: Check configuration
         id: config
@@ -453,6 +468,17 @@ jobs:
           else
             echo "target=preview" >> "$GITHUB_OUTPUT"
             echo "prod_flag=" >> "$GITHUB_OUTPUT"
+            # Fail before building, not after, when the alias host is missing.
+            if [ "$ENVIRONMENT" = "staging" ]; then
+              domain="$WEB_DOMAIN_STAGING"; name=WEB_DOMAIN_STAGING
+            else
+              domain="$WEB_DOMAIN_DEV"; name=WEB_DOMAIN_DEV
+            fi
+            if [ "$VERCEL_TOKEN" != "" ] && [ -z "$domain" ]; then
+              echo "::error::Repository variable $name is not set. Set it to the host of this environment's APP_URL (no scheme), or the web app would deploy at a preview address and sign-in would not come back to it. See infra/README.md, Vercel."
+              exit 1
+            fi
+            echo "web_domain=$domain" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -498,6 +524,14 @@ jobs:
         if: steps.config.outputs.enabled == 'true'
         env:
           PROD_FLAG: ${{ steps.config.outputs.prod_flag }}
+          WEB_DOMAIN: ${{ steps.config.outputs.web_domain }}
         run: |
           url=$(npx --yes "$VERCEL_CLI" deploy --prebuilt $PROD_FLAG --token="$VERCEL_TOKEN")
           echo "Web ($ENVIRONMENT): $url" >> "$GITHUB_STEP_SUMMARY"
+          # Previews only (prod's domains come with --prod). Whether the CLI
+          # accepts the deployment URL here, and the domain being on the
+          # project, are UNVERIFIED.
+          if [ -n "$WEB_DOMAIN" ]; then
+            npx --yes "$VERCEL_CLI" alias set "$url" "$WEB_DOMAIN" --token="$VERCEL_TOKEN"
+            echo "Web ($ENVIRONMENT) alias: https://$WEB_DOMAIN" >> "$GITHUB_STEP_SUMMARY"
+          fi

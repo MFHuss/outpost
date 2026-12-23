@@ -148,7 +148,7 @@ Approved 2026-12-11; to be built after the payments stack merges. Everything her
 **Review fixes (2026-12-11, PR #52).**
 
 - **The host's account must be active.** Attendees don't see the link while the event's host is suspended or deleted. A suspension also clears the link on all of the host's events, past and running ones included. Lifting the suspension does not bring the link back; the host can add it again.
-- **Paid events need a captured payment.** On a paid event the link needs `attended` (or `going`) and a `captured` payment, because the completion job marks everyone going as attended whatever happened to their charge (OQ-21).
+- **Paid events need a captured payment.** On a paid event the link needs `attended` (or `going`) and a `captured` payment. Since OQ-21 (2026-12-16) the completion job marks only captured people attended; the rule is `wasThere` in `event-view.ts`, and a refund after the event still ends access.
 - **Stricter registry.** No query string on any link type, and no Telegram action paths (`t.me/proxy`, `t.me/share` and the like; the list is UNVERIFIED). A fragment only for Signal.
 - **`PUT /v1/events/:id/chat-link` needs `chatLink` in the body** (a link, `''` or `null`). An empty body is an error, not a clear.
 - **Audit event:** every set, change or clear writes `event.chat_link_changed`, with the link type and host but never the link itself ([logging-events.md](../compliance/logging-events.md)).

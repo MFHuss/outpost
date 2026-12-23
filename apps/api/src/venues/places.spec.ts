@@ -1,4 +1,9 @@
-import { CachedPlacesProvider, type PlaceCandidate, type PlacesProvider } from './places.js';
+import {
+  CachedPlacesProvider,
+  GooglePlacesProvider,
+  type PlaceCandidate,
+  type PlacesProvider,
+} from './places.js';
 
 const near = { lat: 51.0447, lng: -114.0719 };
 const hall: PlaceCandidate = {
@@ -44,5 +49,34 @@ describe('CachedPlacesProvider (T11)', () => {
     await places.search('c hall', near);
     await places.search('a hall', near); // evicted by b and c
     expect(inner.calls).toBe(5);
+  });
+});
+
+describe('GooglePlacesProvider', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('drops direction and control characters from names a map listing carries (#103)', async () => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        places: [
+          {
+            id: 'g1',
+            displayName: { text: 'Bridgeland ‮Hall‬\n' },
+            formattedAddress: '917 Centre Ave NE,⁦ Calgary',
+            location: { latitude: 51.05, longitude: -114.04 },
+          },
+          // Nothing left once the characters go: not a place anyone can pick.
+          { id: 'g2', displayName: { text: '‮⁩' }, location: { latitude: 1, longitude: 1 } },
+        ],
+      }),
+    );
+    const found = await new GooglePlacesProvider('key').search('bridgeland', near);
+    expect(found).toEqual([
+      expect.objectContaining({
+        placeId: 'g1',
+        name: 'Bridgeland Hall',
+        address: '917 Centre Ave NE, Calgary',
+      }),
+    ]);
   });
 });

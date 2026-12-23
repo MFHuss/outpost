@@ -99,7 +99,7 @@ export function CardForm({
   onCancel,
 }: {
   provider: CardProvider;
-  onSaved: (cardId?: string) => void;
+  onSaved: (cardId?: string, card?: SavedCard) => void;
   onCancel?: () => void;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -146,7 +146,7 @@ export function CardForm({
       }
       const saved = await saveCard(setup.setupIntentId);
       if (saved.error) return setError(tDynamic(saved.error));
-      onSaved(saved.cardId);
+      onSaved(saved.cardId, saved.card);
     });
 
   return (
@@ -172,7 +172,7 @@ export function CardForm({
             <Radio
               key={c}
               value={c}
-              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border-2 border-border bg-surface px-4 text-sm text-text outline-none data-[selected]:border-accent data-[focus-visible]:outline-3 data-[focus-visible]:outline-info"
+              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border-2 border-border bg-surface px-4 text-sm text-text outline-none data-[selected]:border-accent data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info"
             >
               {tDynamic(`pay.testCard_${c}`)}
             </Radio>

@@ -5,13 +5,21 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
 import { ENV, type Env } from '../config/env.js';
+import { OFFER_HELD_WHERE } from '../events/event-view.js';
 import type { Event, RefundPolicy } from '../generated/prisma/client.js';
 import type { Tx } from '../prisma/prisma.service.js';
-import { PaymentEngine } from './engine.js';
+import { isOver, PaymentEngine } from './engine.js';
+import {
+  assertCancelExpected,
+  cancelExpectationSent,
+  noteWithoutFigures,
+  type CancelExpectation,
+} from './leave-expectation.js';
 import { PaymentJobs } from './payment-jobs.js';
 import { Payouts } from './payouts.js';
-import { keptFeesBackOnHostCancel, Refunds } from './refunds.js';
+import { hostCancelRefunds, Refunds } from './refunds.js';
 import { allInPriceCents } from './pricing.js';
 import { GO_NO_GO_DEFAULT_HOURS, goNoGoAt, HOUR_MS } from './timeline.js';
 import { Waitlist } from './waitlist.js';
@@ -37,7 +45,19 @@ export class PaidEvents {
     private readonly refunds: Refunds,
     private readonly payouts: Payouts,
     private readonly waitlist: Waitlist,
-  ) {}
+    private readonly logger: PinoLogger,
+  ) {
+    logger.setContext(PaidEvents.name);
+  }
+
+  /**
+   * Screen 5.11, under the event lock: refuses the host's cancel (409 `cancel_changed`) when it
+   * would now refund other people or another amount than the sheet showed.
+   */
+  async checkCancel(tx: Tx, eventId: string, eventStatus: string, expected: CancelExpectation) {
+    noteWithoutFigures(this.logger, 'cancel', eventStatus, cancelExpectationSent(expected));
+    assertCancelExpected(expected, await this.cancelImpact(tx, eventId));
+  }
 
   /** Columns for a new event (or a draft being edited). Free events get zeros. */
   fields(input: PaidInput, startsAt: Date, current?: Event) {
@@ -111,6 +131,28 @@ export class PaidEvents {
     }
   }
 
+  /**
+   * An open waitlist offer holds a spot for someone told it is theirs, so a
+   * lower maximum must leave room for the spots taken plus those offers. The
+   * host can lower it further once the offers are taken or run out (two hours
+   * at most). An offer that ran out still counts until it is ended, since it
+   * can still be taken (`Waitlist.hasOffer`). The caller holds the event's
+   * lock. The error names the date, for a series edit.
+   */
+  async assertMaxCoversOffers(tx: Tx, event: Event, maxSpots: number) {
+    if (maxSpots >= event.maxSpots) return;
+    const offers = await tx.participation.count({
+      where: { eventId: event.id, ...OFFER_HELD_WHERE },
+    });
+    if (offers > 0 && maxSpots < event.committedCount + offers) {
+      throw new ConflictException({
+        code: 'max_below_offers',
+        offers,
+        startsAt: event.startsAt.toISOString(),
+      });
+    }
+  }
+
   /** Publishing a paid event needs payments on and a host who can be paid (screen 5.4 links to 9.6). */
   async assertPublishable(tx: Tx, event: Event) {
     if (event.allInPriceCents <= 0) return;
@@ -173,31 +215,23 @@ export class PaidEvents {
 
   /** Screen 5.11: who would be refunded, and how much, if the host cancels now. */
   async cancelImpact(tx: Tx, eventId: string) {
-    // Each person's current payment, as `Refunds.hostCancelled` refunds them.
-    const going = await tx.participation.findMany({
-      where: { eventId, status: 'going', paymentState: 'captured' },
-      include: {
-        payments: {
-          orderBy: { attempt: 'desc' },
-          take: 1,
-          include: { refunds: { where: { status: { in: ['pending', 'succeeded'] } } } },
-        },
-      },
-    });
-    const charged = going.flatMap((g) => g.payments).filter((p) => p.status === 'captured');
-    let refundCents = charged.reduce(
-      (s, p) => s + p.amountCents - p.refunds.reduce((r, x) => r + x.amountCents, 0),
-      0,
-    );
-    // The fee an earlier payment kept for someone who left and rejoined comes
-    // back too, if they hold the spot now (as `Refunds.hostCancelled`).
-    const rejoined = await tx.participation.findMany({
-      where: { eventId, status: 'going' },
-      select: { id: true },
-    });
-    for (const part of rejoined) {
-      for (const k of await keptFeesBackOnHostCancel(tx, part.id)) refundCents += k.keptCents;
-    }
+    // An event that is over can't be cancelled; the spots still `going` on it
+    // are people whose payment was not captured when it ended (OQ-21), not
+    // spots a cancel would release.
+    const event = await tx.event.findUnique({ where: { id: eventId }, select: { status: true } });
+    if (event && isOver(event)) return { refunded: 0, refundCents: 0, released: 0 };
+    // What `Refunds.hostCancelled` would write: everyone still going, the fees
+    // kept for rejoiners, and the leavers waiting for a refill.
+    const { refills, keptFees, charged } = await hostCancelRefunds(tx, eventId);
+    const refundCents =
+      charged.reduce((s, c) => s + Math.max(0, c.leftCents), 0) +
+      keptFees.reduce((s, k) => s + k.keptCents, 0) +
+      refills.reduce((s, r) => s + r.amountCents, 0);
+    // People, not payments: a rejoiner may have a refill waiting on an earlier one.
+    const refunded = new Set([
+      ...charged.map((c) => c.participationId),
+      ...refills.map((r) => r.refund.payment.participationId),
+    ]).size;
     const released = await tx.participation.count({
       where: {
         eventId,
@@ -205,6 +239,6 @@ export class PaidEvents {
         paymentState: { in: ['committed', 'hold_pending', 'held', 'hold_failed'] },
       },
     });
-    return { refunded: charged.length, refundCents, released };
+    return { refunded, refundCents, released };
   }
 }

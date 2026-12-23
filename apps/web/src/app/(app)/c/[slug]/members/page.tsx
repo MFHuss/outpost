@@ -6,6 +6,7 @@ import { decideMember, removeMember, setMemberRole } from '@/app/(app)/social-ac
 import { ActionButton } from '@/components/action-button';
 import { PersonChip } from '@/components/person-chip';
 import { currentMe, hasSession, serverApi } from '@/lib/api';
+import { foundOrThrow } from '@/lib/found-or-throw';
 import { getCommunity, isHostRole } from '../data';
 import { PageTitle, SectionHeading } from '@/components/board';
 
@@ -27,10 +28,12 @@ export default async function MembersPage({ params }: Props) {
   if (!c) notFound();
 
   const api = await serverApi();
-  const [{ data: list }, me] = await Promise.all([
+  const [members, me] = await Promise.all([
     api.GET('/v1/communities/{slug}/members', { params: { path: { slug } } }),
     currentMe(),
   ]);
+  // Same rule as the community page: only a 4xx says "not found".
+  const list = foundOrThrow(members, 'the member list');
   if (!list) notFound();
 
   const myRole = c.viewer.role;
@@ -85,6 +88,30 @@ export default async function MembersPage({ params }: Props) {
               ))}
             </ul>
           )}
+        </section>
+      )}
+
+      {hosting && list.declined.length > 0 && (
+        <section className="flex flex-col gap-3" aria-labelledby="declined">
+          <SectionHeading id="declined">{t('community.declinedRequests')}</SectionHeading>
+          <p className="text-sm text-text-muted">{t('community.declinedRequestsHelp')}</p>
+          <ul className="flex flex-col gap-3">
+            {list.declined.map((p) => (
+              <li
+                key={p.username}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-hand bg-surface p-4 shadow-card"
+              >
+                <PersonChip person={{ name: p.displayName, avatarUrl: p.avatarUrl ?? undefined }} />
+                <ActionButton
+                  action={decideMember}
+                  args={[c.slug, p.username, true]}
+                  tone="secondary"
+                >
+                  {t('community.approve')}
+                </ActionButton>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

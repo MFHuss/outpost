@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { MapPin } from 'phosphor-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { EVENT_DESCRIPTION_MAX, EVENT_TAGS_MAX, EVENT_TITLE_MAX } from '@outpost/validation';
@@ -17,6 +17,9 @@ import { TextField } from '@/components/text-field';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { api, ApiRequestError, errorKey, unwrap } from '@/lib/api';
 import { config } from '@/lib/config';
+import { useAnnounce } from '@/lib/announce';
+import { RequestTimeoutError } from '@/lib/fetch-timeout';
+import { venueSearchNote } from '@/lib/query-state';
 import {
   DURATIONS,
   REFUND_POLICIES,
@@ -31,12 +34,28 @@ import {
   type CreateDraft,
   type PaymentsSetup,
 } from '@/lib/create-event';
+import { firstFormError } from '@/lib/form';
 import { money } from '@/lib/money';
 import { payKeys, usePaymentsConfig, usePayoutAccount } from '@/lib/payments';
 import { refreshEventChanged, useCommunity, useTags } from '@/lib/queries';
 import { colors, handRadius, radius, shadows, space } from '@/lib/theme';
 
 type Venue = Schemas['VenueDto'];
+
+/** The fields of this screen, top to bottom, for choosing which error to show first. */
+const SCREEN_ORDER = [
+  'title',
+  'description',
+  'communityId',
+  'tagIds',
+  'startsAt',
+  'venueId',
+  'minSpots',
+  'maxSpots',
+  'visibility',
+  'priceCents',
+  'goNoGoHoursBefore',
+];
 
 const dayLabel = (d: Date) =>
   new Intl.DateTimeFormat('en-CA', { weekday: 'short', month: 'short', day: 'numeric' }).format(d);
@@ -59,6 +78,20 @@ export default function Create() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<'draft' | 'publish' | null>(null);
+  // The first failed check, shown by the pinned buttons because its field may be scrolled out
+  // of sight. Cleared on the next edit.
+  const [problemState, setProblem] = useState<{
+    message: string;
+    at: [CreateDraft, Date | null, Date | null, Venue | null];
+  } | null>(null);
+  const problem =
+    problemState &&
+    problemState.at[0] === draft &&
+    problemState.at[1] === dayValue &&
+    problemState.at[2] === timeValue &&
+    problemState.at[3] === venue
+      ? problemState.message
+      : null;
   const set = (change: Partial<CreateDraft>) => setDraft((d) => ({ ...d, ...change }));
   // Bumped when the form resets, so parts that keep their own state (the place search
   // text) start empty too.
@@ -108,10 +141,18 @@ export default function Create() {
   async function save(intent: 'draft' | 'publish') {
     const input = toEventInput(draft, payments);
     if (!input.ok) {
-      setErrors(Object.fromEntries(Object.entries(input.errors).map(([k, v]) => [k, tDynamic(v)])));
+      const shown = Object.fromEntries(
+        Object.entries(input.errors).map(([k, v]) => [k, tDynamic(v)]),
+      );
+      setErrors(shown);
       setError(null);
+      // The field with the error can be scrolled out of sight behind the pinned button.
+      const first = firstFormError(shown, SCREEN_ORDER);
+      setProblem(first ? { message: first, at: [draft, dayValue, timeValue, venue] } : null);
+      if (first) AccessibilityInfo.announceForAccessibility(first);
       return;
     }
+    setProblem(null);
     setErrors({});
     setError(null);
     setPending(intent);
@@ -121,13 +162,16 @@ export default function Create() {
       // never create a second event. As the web does, a failed publish sends the host to the
       // draft with the reason (here the manage screen, which has no publish: that is on the web).
       let publishError: string | null = null;
+      // No answer in time: it may have published, so claim neither; manage shows the real status.
+      let publishUnknown = false;
       if (intent === 'publish') {
         try {
           await unwrap(
             api.POST('/v1/events/{id}/publish', { params: { path: { id: created.id } } }),
           );
         } catch (e) {
-          publishError = (e instanceof ApiRequestError && e.code) || 'unknown';
+          if (e instanceof RequestTimeoutError) publishUnknown = true;
+          else publishError = (e instanceof ApiRequestError && e.code) || 'unknown';
         }
       }
       await refreshEventChanged(qc);
@@ -142,11 +186,13 @@ export default function Create() {
         pathname: '/e/[slug]/manage',
         params: {
           slug: created.slug,
-          ...(publishError
-            ? { error: publishError }
-            : intent === 'publish'
-              ? { published: '1' }
-              : { saved: 'draft' }),
+          ...(publishUnknown
+            ? {}
+            : publishError
+              ? { error: publishError }
+              : intent === 'publish'
+                ? { published: '1' }
+                : { saved: 'draft' }),
         },
       });
     } catch (e) {
@@ -167,22 +213,30 @@ export default function Create() {
     <Screen
       edges={[]}
       footer={
-        <View style={styles.footer}>
-          <Button
-            tone="secondary"
-            label={t('create.saveDraft')}
-            loading={pending === 'draft'}
-            disabled={!!pending || !saveReady}
-            onPress={() => save('draft')}
-          />
-          <View style={styles.flex}>
+        <View style={styles.footerColumn}>
+          {/* Read out by announceForAccessibility in save(), so it is not a live region too. */}
+          {problem ? (
+            <Text variant="smallStrong" tone="danger">
+              {problem}
+            </Text>
+          ) : null}
+          <View style={styles.footer}>
             <Button
-              block
-              label={t('create.publish')}
-              loading={pending === 'publish'}
+              tone="secondary"
+              label={t('create.saveDraft')}
+              loading={pending === 'draft'}
               disabled={!!pending || !saveReady}
-              onPress={() => save('publish')}
+              onPress={() => save('draft')}
             />
+            <View style={styles.flex}>
+              <Button
+                block
+                label={t('create.publish')}
+                loading={pending === 'publish'}
+                disabled={!!pending || !saveReady}
+                onPress={() => save('publish')}
+              />
+            </View>
           </View>
         </View>
       }
@@ -524,7 +578,11 @@ function VenueSearch({
   const [results, setResults] = useState<Schemas['PlaceCandidateDto'][]>([]);
   const [loading, setLoading] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [pickError, setPickError] = useState<string | null>(null);
   const searching = query.trim().length >= 2 && query !== venue?.name;
+  const note = venueSearchNote({ searching, loading, failed, count: results.length });
+  useAnnounce(note === 'create.venueSearchFailed' ? t(note) : null);
 
   useEffect(() => {
     if (!searching) return;
@@ -535,9 +593,15 @@ function VenueSearch({
         const found = await unwrap(
           api.GET('/v1/venues/search', { params: { query: { q: query.trim() } } }),
         );
-        if (!cancelled) setResults(found);
+        if (!cancelled) {
+          setResults(found);
+          setFailed(false);
+        }
       } catch {
-        if (!cancelled) setResults([]);
+        if (!cancelled) {
+          setResults([]);
+          setFailed(true);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -545,15 +609,20 @@ function VenueSearch({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      // A search cut short never gets to clear its own spinner.
+      setLoading(false);
     };
   }, [query, searching]);
 
   async function pick(placeId: string, name: string) {
     setPicking(true);
+    setPickError(null);
     try {
       const v = await unwrap(api.POST('/v1/venues', { body: { placeId } }));
       setQuery(v.name || name);
       onPick(v);
+    } catch (e) {
+      setPickError(tDynamic(errorKey(e)));
     } finally {
       setPicking(false);
     }
@@ -582,11 +651,12 @@ function VenueSearch({
         </View>
       )}
       {(loading || picking) && <ActivityIndicator color={colors.accent} />}
-      {searching && !loading && results.length === 0 && (
+      {note && (
         <Text variant="small" tone="muted">
-          {t('create.venueEmpty')}
+          {t(note)}
         </Text>
       )}
+      <Notice tone="danger" message={pickError} />
       {searching && results.length > 0 && (
         <View style={styles.results}>
           {results.map((r) => (
@@ -618,6 +688,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: space[3] },
   flex: { flex: 1 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
+  footerColumn: { gap: space[2] },
   footer: { flexDirection: 'row', gap: space[3], alignItems: 'center' },
   option: {
     gap: space[1],

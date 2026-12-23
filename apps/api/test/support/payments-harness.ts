@@ -12,7 +12,8 @@ process.env.APP_ENV = 'local';
 process.env.AUTH_MODE = 'local';
 process.env.LOCAL_AUTH_SECRET ??= 'e2e-secret-that-is-at-least-32-characters';
 process.env.DATABASE_URL ??= 'postgresql://outpost:outpost@localhost:5434/outpost';
-process.env.LOG_LEVEL = 'error';
+// A spec that reads the logs sets its own level before importing this file.
+process.env.LOG_LEVEL ??= 'error';
 process.env.EMAIL_FROM = '';
 process.env.PAYMENTS_PROVIDER = 'fake';
 process.env.FAKE_WEBHOOK_SECRET = 'whsec_e2e_fake_secret';
@@ -120,12 +121,16 @@ export class PaymentsHarness {
     const events = this.fake.takeEvents();
     for (const event of events) {
       const { body, signature } = this.fake.sign(event);
-      await request(this.server())
+      const res = await request(this.server())
         .post('/v1/payments/webhook')
         .set('content-type', 'application/json')
         .set('stripe-signature', signature)
-        .send(body)
-        .expect(200);
+        .send(body);
+      if (res.status !== 200) {
+        throw new Error(
+          `Webhook ${event.type} answered ${res.status}, not 200: ${JSON.stringify(res.body)}`,
+        );
+      }
     }
     await this.relay();
     return events;

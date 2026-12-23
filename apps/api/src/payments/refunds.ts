@@ -3,7 +3,8 @@ import { PinoLogger } from 'nestjs-pino';
 import type { Payment, Refund } from '../generated/prisma/client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import { PaymentEngine } from './engine.js';
+import { fromWaitlist, PaymentEngine } from './engine.js';
+import { assertLeaveExpected, type LeaveExpectation } from './leave-expectation.js';
 import { Ledger, refundPosting, refundReturnedPosting } from './ledger.js';
 import { PaymentJobs } from './payment-jobs.js';
 import {
@@ -12,7 +13,7 @@ import {
   type PaymentProvider,
   type RefundResult,
 } from './provider/types.js';
-import { attendeeRefund, type AttendeeRefund } from './refund-policy.js';
+import { attendeeRefund, LATE_CANCEL_MS, type AttendeeRefund } from './refund-policy.js';
 
 /** `no_spot`: a charge that landed with no spot behind it (see `captureWithoutSpot`). */
 type RefundReason = 'attendee_cancelled' | 'host_cancelled' | 'no_spot';
@@ -46,6 +47,12 @@ function nothingOnItsWay(payment: Pick<Payment, 'status'> | null, paymentState: 
 
 /** Refunds that have given, or will give, money back. */
 const GIVING_BACK = ['pending', 'succeeded', 'awaiting_refill'] as const;
+
+/**
+ * Tries at reading back a refund reported as succeeded after it failed
+ * (`Refunds.lateSuccess`), an hour apart, before a person is asked to look.
+ */
+export const LATE_REFUND_LOOKS = 5;
 
 /**
  * The service fee each earlier payment of a participation has kept: what it
@@ -126,8 +133,91 @@ export async function recordRefundedState(tx: Tx, payment: Payment) {
   });
 }
 
+/**
+ * What a host cancel gives back, read before anything is written. The cancel
+ * (`Refunds.hostCancelled`) writes exactly this, and the host's cancel-impact
+ * screen (5.11) sums it, so the screen shows what the cancel will do.
+ * - `refills`: each cancellation waiting for a refill gets the host's whole
+ *   price, as if refilled;
+ * - `keptFees`: the fee an earlier payment kept for someone who left and
+ *   rejoined, if they hold the spot now (`keptFeesBackOnHostCancel`), unless
+ *   it is already on its way back;
+ * - `charged`: everyone still going gets what is left of their current
+ *   payment. An earlier one keeps the refund it already has.
+ */
+export async function hostCancelRefunds(tx: Tx | PrismaService, eventId: string) {
+  const waiting = await tx.refund.findMany({
+    where: { status: 'awaiting_refill', payment: { eventId } },
+    include: { payment: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  const refills = waiting.map((refund) => ({
+    refund,
+    amountCents: refund.payment.amountCents - serviceFeeOf(refund.payment),
+  }));
+
+  const keptFees: { payment: Payment; keptCents: number }[] = [];
+  const going = await tx.participation.findMany({
+    where: { eventId, status: 'going' },
+    select: { id: true },
+  });
+  for (const part of going) {
+    for (const kept of await keptFeesBackOnHostCancel(tx, part.id)) {
+      const key = `refund:${kept.payment.id}:host_cancelled`;
+      if (await tx.refund.findUnique({ where: { idempotencyKey: key } })) continue;
+      keptFees.push(kept);
+    }
+  }
+
+  const people = await tx.participation.findMany({
+    where: { eventId, status: 'going', paymentState: 'captured' },
+    include: { payments: { orderBy: { attempt: 'desc' }, take: 1, include: { refunds: true } } },
+  });
+  const charged = people.flatMap((part) => {
+    const payment = part.payments[0];
+    if (payment?.status !== 'captured') return [];
+    const already = payment.refunds
+      .filter((r) => ['pending', 'succeeded'].includes(r.status))
+      .reduce((s, r) => s + r.amountCents, 0);
+    return [{ participationId: part.id, payment, leftCents: payment.amountCents - already }];
+  });
+  return { refills, keptFees, charged };
+}
+
+/**
+ * Whether the person still held their spot when the host cancelled the event:
+ * not cancelled at all, or cancelled only at or after the event's cancel (an
+ * account deleted afterwards, say). Their status now is not enough: someone who
+ * held the spot at the cancel and deleted the account later is `cancelled` too.
+ */
+export async function heldSpotAtHostCancel(
+  tx: Tx | PrismaService,
+  participationId: string,
+): Promise<boolean> {
+  const part = await tx.participation.findUniqueOrThrow({
+    where: { id: participationId },
+    select: { status: true, cancelledAt: true, event: { select: { cancelledAt: true } } },
+  });
+  const eventCancelledAt = part.event.cancelledAt;
+  if (!eventCancelledAt) return false;
+  if (!part.cancelledAt) return part.status === 'going';
+  return part.cancelledAt >= eventCancelledAt;
+}
+
 /** The ledger key of a failed refund that staff settled outside the app (`settleRefundOutside`). */
 export const settledKey = (refundId: string) => `refund_settled:${refundId}`;
+
+/**
+ * A refund goes out as one queue message, tried five times in about five
+ * minutes and then dead-lettered; a provider outage longer than that would
+ * leave it `pending` for good (bug hunt three, D003). `pay_refund_retry` sends
+ * it again under the same key every `REFUND_RETRY_MS`, the first time after the
+ * queue has given up, for `REFUND_RETRY_END_MS` after it was first sent. That
+ * is well inside the time the provider remembers a key (24 hours, UNVERIFIED),
+ * so a try can only read back a refund already made, never make a second one.
+ */
+export const REFUND_RETRY_MS = 15 * 60_000;
+export const REFUND_RETRY_END_MS = 12 * 3600_000;
 
 /**
  * Refunds (screens 4.9 and 5.11; payments.md, refund policy). A refund row is
@@ -154,7 +244,7 @@ export class Refunds {
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider | null,
   ) {
     logger.setContext(Refunds.name);
-    engine.onCharged((tx, eventId) => this.refilled(tx, eventId));
+    engine.onCharged((tx, payment) => this.refilled(tx, payment));
     engine.onCaptureWithoutSpot((tx, payment) => this.captureWithoutSpot(tx, payment));
   }
 
@@ -197,12 +287,20 @@ export class Refunds {
       });
     }
     // A rejoin charge that was on its way when the host cancelled: the fee an
-    // earlier payment kept comes back now that this one has landed.
-    if (reason === 'host_cancelled' && payment.current) {
+    // earlier payment kept, and what the refill wait did not give back, come
+    // back now that this one has landed, if the spot was still theirs when the
+    // host cancelled (review of #118). Someone who lost it before (left,
+    // suspended, removed, account deleted) is a leaver: the policy stands.
+    if (
+      reason === 'host_cancelled' &&
+      payment.current &&
+      (await heldSpotAtHostCancel(tx, payment.participation.id))
+    ) {
       await this.refundKeptFees(
         tx,
         await keptServiceFees(tx, payment.participation.id, payment.id),
       );
+      await this.refilledAfterWait(tx, payment, { hostCancelled: true });
     }
   }
 
@@ -283,21 +381,71 @@ export class Refunds {
     return refund;
   }
 
-  private send(tx: Tx, refund: Refund) {
-    return this.outbox.add(
+  /**
+   * Queues the refund, and books `pay_refund_retry` in case the provider is
+   * down for longer than the queue retries the message (`REFUND_RETRY_MS`).
+   */
+  private async send(tx: Tx, refund: Refund) {
+    await this.outbox.add(
       tx,
       'payments.refund',
       { type: 'refund', id: refund.id },
       { refundId: refund.id },
     );
+    await this.bookRetry(tx, refund.id, new Date());
+  }
+
+  private bookRetry(tx: Tx, refundId: string, since: Date) {
+    return this.jobs.schedule(
+      tx,
+      'pay_refund_retry',
+      refundId,
+      new Date(Date.now() + REFUND_RETRY_MS),
+      { payload: { refundId, retrySince: since.toISOString() } },
+    );
+  }
+
+  /**
+   * `pay_refund_retry`: a refund the provider has not answered, sent again
+   * under the same key while it is `REFUND_RETRY_END_MS` or less since it was
+   * first sent. The next try is booked before the call, so a worker that dies
+   * mid-call loses nothing; once the refund has an answer (`apply`, from the
+   * call or a webhook) the next try finds nothing to do. When the tries run out
+   * the refund stays `pending` and a person is told (`payment_refund_retry_given_up`,
+   * payments-alarms.md).
+   */
+  async retry(refundId: string, retrySince?: string) {
+    if (!this.provider) return;
+    const send = await this.prisma.$transaction(async (tx) => {
+      const refund = await tx.refund.findUnique({ where: { id: refundId } });
+      if (!refund || refund.status !== 'pending' || refund.providerRefundId) return false;
+      const since = retrySince ? new Date(retrySince) : new Date();
+      if (Date.now() - since.getTime() >= REFUND_RETRY_END_MS) {
+        this.logger.error(
+          { refundId, paymentId: refund.paymentId, amountCents: refund.amountCents },
+          'payment_refund_retry_given_up',
+        );
+        return false;
+      }
+      await this.bookRetry(tx, refundId, since);
+      return true;
+    });
+    if (!send) return;
+    try {
+      await this.execute(refundId);
+    } catch (error) {
+      this.logger.warn({ err: error, refundId }, 'payment_refund_unanswered');
+    }
   }
 
   /**
    * Screen 4.9 after go/no-go, in the leave transaction (the event row is
    * locked): the spot goes back to the waitlist and the refund follows the
-   * policy, waiting for a refill when one would give more.
+   * policy, waiting for a refill when one would give more. `expected` is what
+   * the leave sheet showed: anything else is refused before a row is written
+   * (`assertLeaveExpected`).
    */
-  async attendeeCancelled(tx: Tx, participationId: string) {
+  async attendeeCancelled(tx: Tx, participationId: string, expected?: LeaveExpectation) {
     const part = await tx.participation.findUniqueOrThrow({
       where: { id: participationId },
       include: { event: true },
@@ -315,6 +463,7 @@ export class Refunds {
       serviceFeeCents: serviceFeeOf(payment),
       startsAt: part.event.startsAt,
     });
+    assertLeaveExpected(expected, { paidCents: payment.amountCents, ...outcome });
 
     await tx.participation.update({
       where: { id: part.id },
@@ -347,15 +496,38 @@ export class Refunds {
   }
 
   /**
-   * Someone new paid for a spot on a confirmed event (a waitlist offer taken,
-   * or a late join): the oldest cancellation waiting for a refill gets the
-   * host's whole price back.
+   * A charge for a spot on a confirmed event landed (the engine holds the
+   * event's lock). It refills at most one cancellation waiting for a refill,
+   * which gets the host's whole price back (payments.md, refund policy):
+   * - the payer's own earlier spot, if they left and came back: their rejoin
+   *   is the refill of the spot they gave up, before anyone else's (decided
+   *   2026-12-11);
+   * - otherwise, if the payer took the spot through a waitlist offer
+   *   (`fromWaitlist`), the oldest cancellation waiting whose person does not
+   *   hold a spot again.
+   * A direct join took a spot nobody was waiting for, so it refills nobody else.
    */
-  async refilled(tx: Tx, eventId: string) {
-    const [waiting] = await tx.$queryRaw<{ id: string }[]>`
+  async refilled(
+    tx: Tx,
+    payment: Pick<Payment, 'id' | 'eventId' | 'participationId' | 'idempotencyKey'>,
+  ) {
+    let [waiting] = await tx.$queryRaw<{ id: string }[]>`
       SELECT r.id FROM refunds r JOIN payments p ON p.id = r.payment_id
-      WHERE p.event_id = ${eventId}::uuid AND r.status = 'awaiting_refill'
+      WHERE p.participation_id = ${payment.participationId}::uuid
+        AND p.id <> ${payment.id}::uuid AND r.status = 'awaiting_refill'
       ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`;
+    if (!waiting && (await this.refilledAfterWait(tx, payment))) return;
+    if (!waiting && fromWaitlist(payment)) {
+      // Not someone who holds a spot again: their own rejoin charge, still on
+      // its way, is the refill of their spot. If it never lands, they lose the
+      // spot and their refund waits for a refill again.
+      [waiting] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT r.id FROM refunds r JOIN payments p ON p.id = r.payment_id
+        JOIN participations pa ON pa.id = p.participation_id
+        WHERE p.event_id = ${payment.eventId}::uuid AND r.status = 'awaiting_refill'
+          AND pa.status <> 'going'
+        ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`;
+    }
     if (!waiting) return;
     const refund = await tx.refund.findUniqueOrThrow({
       where: { id: waiting.id },
@@ -367,6 +539,80 @@ export class Refunds {
       data: { status: 'pending', amountCents: hostPart, reason: 'attendee_cancelled' },
     });
     await this.send(tx, updated);
+  }
+
+  /**
+   * A rejoin made before the refill wait ended whose charge landed after it (a
+   * 3-D Secure step finished late, say; review of #91, point e). The rejoin is
+   * the refill of the person's own spot, but the wait already ended and gave the
+   * earlier payment only the host's policy. Without this they paid for one spot
+   * twice. The difference to the host's whole price goes back on the earlier
+   * payment, once (its own key), as a refill would have given. Returns whether
+   * it did. A rejoin made after the wait ended pays again, as before (payments.md,
+   * "Leaving and rejoining").
+   *
+   * `hostCancelled`: the rejoin charge landed after the host cancelled, so it is
+   * refunded in full (`captureWithoutSpot`). The earlier payment then gets the
+   * host's whole price back too, as the host's cancel gives any cancellation
+   * still waiting for a refill. The caller has checked that the person held the
+   * spot when the host cancelled (`heldSpotAtHostCancel`); their status now
+   * does not count.
+   */
+  private async refilledAfterWait(
+    tx: Tx,
+    payment: Pick<Payment, 'id' | 'participationId'>,
+    opts: { hostCancelled?: boolean } = {},
+  ): Promise<boolean> {
+    // When they joined again (a new card for that spot keeps the time).
+    const rejoin = await tx.participation.findUniqueOrThrow({
+      where: { id: payment.participationId },
+      include: { event: { select: { startsAt: true } } },
+    });
+    const waitEnded = new Date(rejoin.event.startsAt.getTime() - LATE_CANCEL_MS);
+    if (
+      (!opts.hostCancelled && rejoin.status !== 'going') ||
+      !rejoin.committedAt ||
+      rejoin.committedAt >= waitEnded
+    ) {
+      return false;
+    }
+    // Refunds of an earlier payment that waited for a refill: written before the
+    // wait ended for less than the host's price (`attendeeRefund`), then settled
+    // by the wait's end (`settleRefills`: sent, or cancelled when nothing was due).
+    const settled = await tx.refund.findMany({
+      where: {
+        reason: 'attendee_cancelled',
+        status: { in: ['pending', 'succeeded', 'failed', 'cancelled'] },
+        createdAt: { lt: waitEnded },
+        payment: { participationId: payment.participationId, id: { not: payment.id } },
+      },
+      include: { payment: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    for (const r of settled) {
+      const hostPart = r.payment.amountCents - serviceFeeOf(r.payment);
+      const given = r.status === 'cancelled' ? 0 : r.amountCents;
+      if (given >= hostPart) continue;
+      const key = `refund:${r.paymentId}:refill_after_wait`;
+      if (await tx.refund.findUnique({ where: { idempotencyKey: key } })) continue;
+      const topUp = await tx.refund.create({
+        data: {
+          paymentId: r.paymentId,
+          idempotencyKey: key,
+          amountCents: hostPart - given,
+          feeCents: 0,
+          reason: 'attendee_cancelled',
+          status: 'pending',
+        },
+      });
+      await this.send(tx, topUp);
+      this.logger.info(
+        { paymentId: r.paymentId, rejoinPaymentId: payment.id, refundId: topUp.id },
+        'refill_after_wait',
+      );
+      return true;
+    }
+    return false;
   }
 
   /** The refill wait ended (48 hours before the start): send what the policy gives. */
@@ -407,17 +653,11 @@ export class Refunds {
    */
   async hostCancelled(tx: Tx, eventId: string) {
     await this.jobs.cancel(tx, 'pay_refill_settle', eventId);
-    const waiting = await tx.refund.findMany({
-      where: { status: 'awaiting_refill', payment: { eventId } },
-      include: { payment: true },
-    });
-    for (const r of waiting) {
+    const { refills, keptFees, charged } = await hostCancelRefunds(tx, eventId);
+    for (const { refund, amountCents } of refills) {
       const updated = await tx.refund.update({
-        where: { id: r.id },
-        data: {
-          status: 'pending',
-          amountCents: r.payment.amountCents - serviceFeeOf(r.payment),
-        },
+        where: { id: refund.id },
+        data: { status: 'pending', amountCents },
       });
       await this.send(tx, updated);
     }
@@ -427,43 +667,26 @@ export class Refunds {
     // what they paid for the spot, so it comes back like everyone else's fee,
     // if they hold the spot now (`keptFeesBackOnHostCancel`). A charge still in
     // flight gets it back when it lands (`captureWithoutSpot`).
-    const rejoined = await tx.participation.findMany({
-      where: { eventId, status: 'going' },
-      select: { id: true },
-    });
-    for (const part of rejoined) {
-      await this.refundKeptFees(tx, await keptFeesBackOnHostCancel(tx, part.id));
-    }
+    await this.refundKeptFees(tx, keptFees);
 
     // Each person's current payment. An earlier one (they cancelled it themselves
     // and rejoined) keeps the refund it already has, plus its fee as above.
-    const people = await tx.participation.findMany({
-      where: { eventId, status: 'going', paymentState: 'captured' },
-      include: { payments: { orderBy: { attempt: 'desc' }, take: 1, include: { refunds: true } } },
-    });
-    for (const part of people) {
-      const payment = part.payments[0];
-      if (payment?.status !== 'captured') continue;
-      const already = payment.refunds
-        .filter((r) => ['pending', 'succeeded'].includes(r.status))
-        .reduce((s, r) => s + r.amountCents, 0);
-      const left = payment.amountCents - already;
-      if (left > 0) {
+    for (const { participationId, payment, leftCents } of charged) {
+      if (leftCents > 0) {
         await this.newRefund(
           tx,
           payment,
-          left,
-          Math.min(left, serviceFeeOf(payment)),
+          leftCents,
+          Math.min(leftCents, serviceFeeOf(payment)),
           'host_cancelled',
           'pending',
         );
       }
       await tx.participation.update({
-        where: { id: part.id },
+        where: { id: participationId },
         data: { paymentState: 'refund_pending' },
       });
     }
-    return people.length;
   }
 
   /** Worker: sends a pending refund to the provider. */
@@ -493,7 +716,7 @@ export class Refunds {
 
   /** Records the provider's answer (from our call or a webhook); repeats change nothing. */
   async apply(refundId: string, result: RefundResult) {
-    await this.prisma.$transaction(async (tx) => {
+    const late = await this.prisma.$transaction(async (tx) => {
       const ref = await tx.refund.findUniqueOrThrow({
         where: { id: refundId },
         select: { payment: { select: { eventId: true } } },
@@ -510,15 +733,26 @@ export class Refunds {
         if (providerRefundId !== refund.providerRefundId) {
           await tx.refund.update({ where: { id: refund.id }, data: { providerRefundId } });
         }
+        const settled = async () =>
+          (await tx.ledgerTransaction.count({
+            where: { idempotencyKey: settledKey(refund.id) },
+          })) > 0;
         if (
           refund.status === 'succeeded' &&
           (result.status === 'failed' || result.status === 'canceled') &&
           // Staff settled it since: this is the old failure reported again.
-          !(await tx.ledgerTransaction.count({
-            where: { idempotencyKey: settledKey(refund.id) },
-          }))
+          !(await settled())
         ) {
           await this.cameBack(tx, { ...refund, providerRefundId });
+        }
+        // A failure is final, so a late success changes nothing here. It may
+        // be an old message delivered late, so the provider is asked once this
+        // transaction is over (`lateSuccess`).
+        if (result.status === 'succeeded') {
+          const byHand = refund.status === 'succeeded' && (await settled());
+          if (refund.status === 'failed' || byHand) {
+            return { refund: { ...refund, providerRefundId }, byHand };
+          }
         }
         return;
       }
@@ -530,8 +764,12 @@ export class Refunds {
             : 'pending';
       await tx.refund.update({ where: { id: refund.id }, data: { status, providerRefundId } });
       if (status === 'failed') {
-        // Rare for cards (an expired or closed account): a person follows up (runbook).
+        // Rare for cards (an expired or closed account): a person follows up
+        // (runbook), and the attendee is told it did not go through.
         this.logger.error({ refundId }, 'Refund failed');
+        await this.engine.notice(tx, refund.payment.participationId, 'refund_returned', {
+          refundId: refund.id,
+        });
         return;
       }
       if (status !== 'succeeded') return;
@@ -545,7 +783,84 @@ export class Refunds {
         entries: refundPosting(refund.payment.eventId, refund.amountCents, refund.feeCents),
       });
       await recordRefundedState(tx, refund.payment);
-      await this.engine.notice(tx, refund.payment.participationId, 'refunded');
+      await this.engine.notice(tx, refund.payment.participationId, 'refunded', {
+        refundId: refund.id,
+      });
+    });
+    if (late) await this.lateSuccess(late.refund.id);
+  }
+
+  /**
+   * A refund recorded as failed that a message now calls succeeded. Messages
+   * come late and out of order (an old "succeeded" delivered after the bank
+   * returned it), so the provider is asked first, outside any transaction. If
+   * it does not answer, `pay_refund_check` asks again later, and after
+   * `LATE_REFUND_LOOKS` tries `payment_refund_late_unchecked` hands it to a
+   * person. Only a refund the provider calls succeeded now goes on, under the
+   * event's lock: `payment_refund_succeeded_after_failure` for a person (if
+   * staff settled the failure by hand the attendee was paid twice; if not, a
+   * follow-up would pay them again), and the attendee, told this refund did not
+   * go through, is told it did. Both once per refund: what was last said about
+   * this refund decides, so two late messages, or a "Refunded" for another
+   * refund, change nothing.
+   */
+  async lateSuccess(refundId: string, attempt = 0) {
+    const refund = await this.prisma.refund.findUniqueOrThrow({
+      where: { id: refundId },
+      include: { payment: true },
+    });
+    const context = { refundId, paymentId: refund.paymentId, amountCents: refund.amountCents };
+    let now: RefundResult | null = null;
+    try {
+      if (this.provider && refund.providerRefundId) {
+        now = await this.provider.retrieveRefund(refund.providerRefundId);
+      }
+    } catch (error) {
+      if (attempt + 1 >= LATE_REFUND_LOOKS) {
+        this.logger.error({ ...context, err: error, attempt }, 'payment_refund_late_unchecked');
+        return;
+      }
+      this.logger.warn({ ...context, err: error, attempt }, 'Late refund success not read yet');
+      await this.prisma.$transaction((tx) =>
+        this.jobs.schedule(tx, 'pay_refund_check', refundId, new Date(Date.now() + 3600_000), {
+          eventId: refund.payment.eventId,
+          payload: { refundId, attempt: attempt + 1 },
+        }),
+      );
+      return;
+    }
+    if (now?.status !== 'succeeded') {
+      this.logger.warn({ ...context, status: now?.status }, 'Late refund success not confirmed');
+      return;
+    }
+    const participationId = refund.payment.participationId;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM events WHERE id = ${refund.payment.eventId}::uuid FOR UPDATE`;
+      const fresh = await tx.refund.findUniqueOrThrow({ where: { id: refundId } });
+      const byHand =
+        fresh.status === 'succeeded' &&
+        (await tx.ledgerTransaction.count({ where: { idempotencyKey: settledKey(refundId) } })) > 0;
+      if (fresh.status !== 'failed' && !byHand) return;
+      const said = await tx.outboxMessage.findMany({
+        where: {
+          messageType: 'notifications.payment',
+          aggregateId: participationId,
+          payload: { path: ['refundId'], equals: refundId },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { payload: true },
+      });
+      const notices = said.map((m) => (m.payload as { notice: string }).notice);
+      const last = notices.at(-1);
+      // Already corrected ("Refunded" after "didn't go through"): a repeat of this message.
+      if (last === 'refunded' && notices.includes('refund_returned')) return;
+      this.logger.error(
+        { ...context, settledByHand: byHand },
+        'payment_refund_succeeded_after_failure',
+      );
+      if (last === 'refund_returned') {
+        await this.engine.notice(tx, participationId, 'refunded', { refundId });
+      }
     });
   }
 
@@ -581,5 +896,9 @@ export class Refunds {
       { refundId: refund.id, paymentId: refund.paymentId, amountCents: refund.amountCents },
       'payment_refund_returned',
     );
+    // They were told "Refunded": that is no longer true.
+    await this.engine.notice(tx, refund.payment.participationId, 'refund_returned', {
+      refundId: refund.id,
+    });
   }
 }

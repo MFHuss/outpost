@@ -15,6 +15,8 @@ import { config } from '@/lib/config';
 import { fontAssets } from '@/lib/fonts';
 import { pathFromPushData } from '@/lib/notification-text';
 import { stopDeviceSide } from '@/lib/push';
+// Registers its sign-out cleanup (uploads, prepared copies, the photo cache) at start-up.
+import '@/lib/recap-queue';
 import {
   justSignedIn,
   onSessionCleared,
@@ -112,6 +114,7 @@ export default function RootLayout() {
             <Stack.Screen name="settings" options={{ title: t('you.settings') }} />
             <Stack.Screen name="payment-methods" options={{ title: t('pay.methodsTitle') }} />
             <Stack.Screen name="payouts" options={{ title: t('pay.payoutsTitle') }} />
+            <Stack.Screen name="your-data" options={{ title: t('yourData.title') }} />
             <Stack.Screen name="people" options={{ title: t('people.title') }} />
             <Stack.Screen name="crews/index" options={{ title: t('crews.title') }} />
             <Stack.Screen name="crews/[id]" options={{ title: t('crews.title') }} />
@@ -122,6 +125,8 @@ export default function RootLayout() {
             <Stack.Screen name="c/[slug]/index" options={{ title: '' }} />
             <Stack.Screen name="c/[slug]/members" options={{ title: t('community.members') }} />
             <Stack.Screen name="e/[slug]/manage" options={{ title: t('manage.title') }} />
+            <Stack.Screen name="e/[slug]/photos" options={{ title: t('recap.title') }} />
+            <Stack.Screen name="my-photos" options={{ title: t('recap.yourPhotos') }} />
           </Stack.Protected>
           <Stack.Protected guard={!signedIn}>
             <Stack.Screen name="welcome" options={{ headerShown: false }} />
