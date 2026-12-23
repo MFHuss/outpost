@@ -23,6 +23,7 @@ import { JoinPanel } from '@/components/join-panel';
 import { PaidPanel, PriceBlock } from '@/components/paid-panel';
 import { RecapCard } from '@/components/recap-card';
 import { Notice } from '@/components/notice';
+import { ReportButton } from '@/components/report-button';
 import { Screen } from '@/components/screen';
 import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
@@ -313,6 +314,10 @@ export default function EventPage() {
             <MessagingShareButtons text={shareText} url={shareUrl} />
           </View>
         </View>
+      )}
+
+      {signedIn && !s.hosting && event.status !== 'draft' && (
+        <ReportButton target={{ type: 'event', id: event.id }} label={t('event.report')} />
       )}
     </Screen>
   );

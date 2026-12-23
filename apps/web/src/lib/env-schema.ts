@@ -20,6 +20,8 @@ const schema = z
     API_TOKEN_USE: z.enum(['id', 'access']).default('id'),
     // Shown on the privacy page and in settings only when set (SOC-APP-19).
     PRIVACY_CONTACT_EMAIL: z.email().optional(),
+    // Shown on the help, legal, suspended and venue answer pages only when set.
+    SUPPORT_EMAIL: z.email().optional(),
     // Shared with the API; signs the visitor's address on each call (ADR 0058).
     VISITOR_ADDRESS_SECRET: z
       .string()
@@ -27,6 +29,12 @@ const schema = z
       .optional(),
     // The APP_ENV of the API this server calls; signed too, so dev's headers fail on staging.
     VISITOR_ADDRESS_ENV: z.enum(['local', 'dev', 'staging', 'prod']).optional(),
+    // Browser tests only: made-up policy texts, as JSON (e2e/support/policies.ts).
+    LOCAL_POLICY_TEXTS: z.string().optional(),
+  })
+  // Real texts are reviewed files in src/content/policies (ADR 0052), never a setting.
+  .refine((e) => !e.LOCAL_POLICY_TEXTS || e.AUTH_MODE === 'local', {
+    message: 'LOCAL_POLICY_TEXTS is only allowed when AUTH_MODE=local',
   })
   .refine((e) => !e.VISITOR_ADDRESS_SECRET || e.VISITOR_ADDRESS_ENV, {
     message: "VISITOR_ADDRESS_ENV (the API's APP_ENV) is required with VISITOR_ADDRESS_SECRET",
@@ -61,8 +69,10 @@ export function parseEnv(source: Record<string, string | undefined>): WebEnv {
     COGNITO_USER_POOL_ID: source.COGNITO_USER_POOL_ID || undefined,
     API_TOKEN_USE: source.API_TOKEN_USE || undefined,
     PRIVACY_CONTACT_EMAIL: source.PRIVACY_CONTACT_EMAIL?.trim() || undefined,
+    SUPPORT_EMAIL: source.SUPPORT_EMAIL?.trim() || undefined,
     // Trimmed, so a pasted newline does not change or switch off the secret.
     VISITOR_ADDRESS_SECRET: source.VISITOR_ADDRESS_SECRET?.trim() || undefined,
     VISITOR_ADDRESS_ENV: source.VISITOR_ADDRESS_ENV?.trim() || undefined,
+    LOCAL_POLICY_TEXTS: source.LOCAL_POLICY_TEXTS || undefined,
   });
 }

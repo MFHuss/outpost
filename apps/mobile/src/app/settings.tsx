@@ -4,6 +4,7 @@ import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { t, type MessageKey } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { LegalLinks } from '@/components/legal-links';
+import { PolicyRecord } from '@/components/policy-record';
 import { Screen } from '@/components/screen';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
@@ -35,7 +36,7 @@ const PREFS: { key: string; label: MessageKey }[] = [
   { key: 'after_event', label: 'you.prefAfterEvent' },
 ];
 
-/** Screens 9.2 privacy, 9.3 notifications, 9.7 blocked and muted, 9.8 account. Account deletion arrives with the retention work. */
+/** Screens 9.2 privacy, 9.3 notifications, 9.7 blocked and muted, 9.8 account (deletion is its own screen). */
 export default function Settings() {
   const me = useMe();
   const settings = useSettings();
@@ -190,11 +191,23 @@ export default function Settings() {
             }}
           />
         )}
+        <View style={styles.linkRow}>
+          <Text variant="small" tone="muted">
+            {t('account.deleteHelp')}
+          </Text>
+          <Button
+            tone="secondary"
+            label={t('account.deleteButton')}
+            disabled={signingOut}
+            onPress={() => router.push('/delete-account')}
+          />
+        </View>
       </View>
 
       <View style={styles.card}>
         <Text variant="heading">{t('legal.label')}</Text>
         <LegalLinks />
+        <PolicyRecord />
       </View>
     </Screen>
   );

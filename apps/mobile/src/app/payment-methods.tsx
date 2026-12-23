@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
-import { CardEntry, CardLine } from '@/components/card-entry';
+import { CardEntry, cardLabel, CardLine } from '@/components/card-entry';
 import { ConfirmButton } from '@/components/confirm-button';
 import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
@@ -65,6 +65,7 @@ export default function PaymentMethods() {
                     <Button
                       tone="quiet"
                       label={t('pay.makeDefault')}
+                      accessibilityLabel={t('pay.makeDefaultNamed', { card: cardLabel(card) })}
                       loading={makeDefault.isPending && makeDefault.variables === card.id}
                       onPress={() => makeDefault.mutate(card.id)}
                     />
@@ -72,7 +73,8 @@ export default function PaymentMethods() {
                   <ConfirmButton
                     tone="quiet"
                     label={t('pay.removeCard')}
-                    question={t('pay.removeConfirm')}
+                    accessibilityLabel={t('pay.removeCardNamed', { card: cardLabel(card) })}
+                    question={t('pay.removeConfirmNamed', { card: cardLabel(card) })}
                     confirmLabel={t('pay.removeCard')}
                     loading={remove.isPending && remove.variables === card.id}
                     onConfirm={() => remove.mutate(card.id)}

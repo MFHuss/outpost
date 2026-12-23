@@ -138,6 +138,8 @@ export interface OutboxMessages {
 
   /** A recap photo passed its check: tell the people who can see it (ADR 0050). */
   'notifications.recap_posted': { recapId: string };
+  /** The rest of those people, as for `community_event_part` (F006). */
+  'notifications.recap_posted_part': { recapId: string; origin: string; after: string };
   /** Someone else took a recap photo down: tell the person who added it. */
   'notifications.recap_removed': { recapId: string; reason: RecapRemovedNotice };
 }
@@ -313,6 +315,7 @@ export const payloadSchemas: { [T in OutboxMessageType]: z.ZodType<OutboxMessage
   'notifications.venue_booking': z.object({ bookingId: id, notice: z.enum(VENUE_HOST_NOTICES) }),
   'notifications.venue_flagged': z.object({ bookingId: id, kind: z.enum(VENUE_FLAG_KINDS) }),
   'notifications.recap_posted': z.object({ recapId: id }),
+  'notifications.recap_posted_part': z.object({ recapId: id, origin: id, after: id }),
   'notifications.recap_removed': z.object({
     recapId: id,
     reason: z.enum(RECAP_REMOVED_NOTICES),

@@ -151,8 +151,10 @@ run "plans_with_all_options" {
     alert_email           = "alerts@example.com"
     email_from            = "hello@example.com"
     ops_email             = "ops@example.com"
+    # A Calgary user pool sends through an identity in Canada (Central), see
+    # modules/cognito.
     cognito_ses_email = {
-      identity_arn = "arn:aws:ses:ca-west-1:123456789012:identity/example.com"
+      identity_arn = "arn:aws:ses:ca-central-1:123456789012:identity/example.com"
       from_address = "no-reply@example.com"
     }
     google_identity_provider = {
@@ -845,8 +847,8 @@ run "payment_alarms_are_wired" {
   command = plan
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.payments) == 19 && length(aws_cloudwatch_log_metric_filter.payments) == 38
-    error_message = "Expected nineteen payment alarms, each fed by a filter on the API and the worker log groups."
+    condition     = length(aws_cloudwatch_metric_alarm.payments) == 21 && length(aws_cloudwatch_log_metric_filter.payments) == 42
+    error_message = "Expected twenty-one payment alarms (the dispute alarm included), each fed by a filter on the API and the worker log groups."
   }
 
   # A refund the bank returned, and a payout that held money back for refunds
@@ -892,5 +894,276 @@ run "payment_alarms_are_wired" {
       ])
     ])
     error_message = "A payment alarm matches a log message that no longer appears in apps/api/src/payments."
+  }
+}
+
+# Secrets that are turned on in steps (feature_secrets): off, created, then
+# the last step. The rule lives in this module so the three env roots cannot
+# drift apart; they only pass their variables through.
+run "feature_secrets_are_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = local.shared_config["PAYMENTS_PROVIDER"] == "none"
+    error_message = "PAYMENTS_PROVIDER must be none unless payments is stripe."
+  }
+
+  assert {
+    condition     = length(aws_secretsmanager_secret.app) == 0
+    error_message = "No app secret may be created while every feature is off."
+  }
+
+  assert {
+    condition = alltrue([
+      for doc in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      length([for s in doc.statement : s if s.sid == "ReadSecrets"]) == 1
+    ])
+    error_message = "With db_auth = master both task roles must be allowed to read the database secret."
+  }
+}
+
+# "created": the secret exists so its value can be put in, and no task reads
+# it, or an empty one would stop the task starting.
+run "a_created_secret_is_read_by_no_task" {
+  command = plan
+
+  variables {
+    feature_secrets = {
+      visitor_address        = "created"
+      payments               = "created"
+      stripe_connect_webhook = "created"
+      places                 = "created"
+    }
+  }
+
+  assert {
+    condition     = join(" ", sort(keys(aws_secretsmanager_secret.app))) == "GOOGLE_MAPS_API_KEY STRIPE_CONNECT_WEBHOOK_SECRET STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET VISITOR_ADDRESS_SECRET"
+    error_message = "Every secret at the created step must exist so its value can be put in."
+  }
+
+  assert {
+    condition     = length(local.secrets_for.api) == 0 && length(local.secrets_for.worker) == 0
+    error_message = "A secret at the created step must not be injected into any task."
+  }
+
+  assert {
+    condition     = local.shared_config["PAYMENTS_PROVIDER"] == "none"
+    error_message = "PAYMENTS_PROVIDER must stay none until payments is stripe."
+  }
+}
+
+run "feature_secrets_reach_their_consumers_at_the_last_step" {
+  command = plan
+
+  variables {
+    feature_secrets = {
+      visitor_address        = "on"
+      payments               = "stripe"
+      stripe_connect_webhook = "on"
+      places                 = "google"
+    }
+  }
+
+  assert {
+    condition     = local.shared_config["PAYMENTS_PROVIDER"] == "stripe"
+    error_message = "PAYMENTS_PROVIDER must be stripe when payments is stripe."
+  }
+
+  assert {
+    condition     = join(" ", sort(keys(local.secrets_for.api))) == "GOOGLE_MAPS_API_KEY STRIPE_CONNECT_WEBHOOK_SECRET STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET VISITOR_ADDRESS_SECRET"
+    error_message = "The api must read all five secrets at the last step."
+  }
+
+  # The worker refuses to start on stripe without both; the other three are
+  # read by the api alone.
+  assert {
+    condition     = join(" ", sort(keys(local.secrets_for.worker))) == "STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET"
+    error_message = "The worker must read the two Stripe secrets and nothing else."
+  }
+}
+
+# The emergency stop for payments is one line, payments = created
+# (docs/operations/rollback.md). It must plan with the connect webhook secret
+# still on, keep every secret, and leave no task reading a Stripe secret.
+run "payments_can_be_stopped_while_the_connect_webhook_secret_is_on" {
+  command = plan
+
+  variables {
+    feature_secrets = {
+      payments               = "created"
+      stripe_connect_webhook = "on"
+    }
+  }
+
+  assert {
+    condition     = local.shared_config["PAYMENTS_PROVIDER"] == "none"
+    error_message = "payments = created must turn the payment provider off."
+  }
+
+  assert {
+    condition     = join(" ", sort(keys(aws_secretsmanager_secret.app))) == "STRIPE_CONNECT_WEBHOOK_SECRET STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET"
+    error_message = "Stopping payments must not delete a secret."
+  }
+
+  assert {
+    condition     = length(local.secrets_for.api) == 0 && length(local.secrets_for.worker) == 0
+    error_message = "No task may read a Stripe secret while payments is stopped."
+  }
+}
+
+run "the_connect_webhook_secret_cannot_be_on_with_payments_off" {
+  command = plan
+
+  variables {
+    feature_secrets = {
+      stripe_connect_webhook = "on"
+    }
+  }
+
+  expect_failures = [var.feature_secrets]
+}
+
+run "a_feature_secret_rejects_a_step_it_does_not_have" {
+  command = plan
+
+  variables {
+    feature_secrets = {
+      payments = "on"
+    }
+  }
+
+  expect_failures = [var.feature_secrets]
+}
+
+run "a_feature_secret_cannot_also_be_an_app_secret" {
+  command = plan
+
+  variables {
+    app_secrets = {
+      STRIPE_SECRET_KEY = {
+        description = "Stripe secret API key"
+        consumers   = ["api", "worker"]
+      }
+    }
+  }
+
+  expect_failures = [var.app_secrets]
+}
+
+# IAM refuses a policy statement with no Resource, and the apply then stops
+# part-way. These look at the statements Terraform builds, not at the policy
+# JSON (the mocked provider does not render it), so they show the statement
+# is left out, not what IAM accepts.
+run "no_secret_statement_when_there_is_no_secret_to_read" {
+  command = plan
+
+  variables {
+    db_auth = "iam"
+  }
+
+  assert {
+    condition = alltrue([
+      for doc in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      length([for s in doc.statement : s if s.sid == "ReadSecrets"]) == 0
+    ])
+    error_message = "With db_auth = iam and no app secret, neither task role may carry a ReadSecrets statement: it would have no Resource."
+  }
+}
+
+run "only_the_api_gets_a_secret_statement_for_the_places_key" {
+  command = plan
+
+  variables {
+    db_auth = "iam"
+    feature_secrets = {
+      places = "google"
+    }
+  }
+
+  assert {
+    condition     = length([for s in data.aws_iam_policy_document.api.statement : s if s.sid == "ReadSecrets"]) == 1
+    error_message = "The api must be allowed to read the Places key."
+  }
+
+  assert {
+    condition     = length([for s in data.aws_iam_policy_document.worker.statement : s if s.sid == "ReadSecrets"]) == 0
+    error_message = "The worker has no secret to read, so it must carry no ReadSecrets statement."
+  }
+}
+
+# Fee and payout settings: only what is given is set, so the app's defaults
+# (apps/api/src/config/env.ts) stay the single source for the rest.
+run "payment_settings_are_left_to_the_app_by_default" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for k in keys(local.shared_config) : !startswith(k, "PAYOUT_") && k != "PAYMENTS_SERVICE_FEE_BPS"
+    ])
+    error_message = "No fee or payout setting may be set unless payment_settings gives it."
+  }
+}
+
+run "payment_settings_reach_the_api_and_the_worker" {
+  command = plan
+
+  variables {
+    payment_settings = {
+      service_fee_bps            = 750
+      payout_dispute_buffer_days = 10
+    }
+  }
+
+  assert {
+    condition     = local.shared_config["PAYMENTS_SERVICE_FEE_BPS"] == "750"
+    error_message = "service_fee_bps must become PAYMENTS_SERVICE_FEE_BPS."
+  }
+
+  assert {
+    condition     = local.shared_config["PAYOUT_DISPUTE_BUFFER_DAYS"] == "10"
+    error_message = "payout_dispute_buffer_days must become PAYOUT_DISPUTE_BUFFER_DAYS."
+  }
+
+  assert {
+    condition     = !contains(keys(local.shared_config), "PAYOUT_EARLY_SHARE_BPS")
+    error_message = "A setting that was left out must not be set."
+  }
+}
+
+run "payment_settings_reject_a_fee_over_100_percent" {
+  command = plan
+
+  variables {
+    payment_settings = {
+      service_fee_bps = 10001
+    }
+  }
+
+  expect_failures = [var.payment_settings]
+}
+
+run "payment_settings_reject_a_fraction" {
+  command = plan
+
+  variables {
+    payment_settings = {
+      payout_early_min_events = 1.5
+    }
+  }
+
+  expect_failures = [var.payment_settings]
+}
+
+run "the_worker_can_run_a_one_off_command" {
+  command = plan
+
+  assert {
+    condition     = output.worker_task.task_definition_family != output.migrate_task.task_definition_family
+    error_message = "worker_task must name the worker's task definition, not the migrate one."
+  }
+
+  assert {
+    condition     = sort(keys(output.worker_task)) == sort(keys(output.migrate_task))
+    error_message = "worker_task must have the same shape as migrate_task (scripts/deploy/run-one-off-task.sh takes either)."
   }
 }

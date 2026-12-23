@@ -27,7 +27,9 @@ export async function AppShell({
   }
 
   return (
-    <div className={`min-h-dvh ${signedIn ? 'md:grid md:grid-cols-[15rem_1fr]' : ''}`}>
+    // minmax(0,1fr): the content column may be narrower than its widest strip of chips, so
+    // the strips scroll inside themselves and the page doesn't (large text sizes).
+    <div className={`min-h-dvh ${signedIn ? 'md:grid md:grid-cols-[15rem_minmax(0,1fr)]' : ''}`}>
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-4 focus:py-2"
@@ -43,14 +45,14 @@ export async function AppShell({
               <Wordmark />
               <BellLink unread={unread} />
             </div>
-            <nav aria-label="Main">
+            <nav aria-label={t('nav.main')}>
               <SideNav />
             </nav>
           </div>
         </aside>
       )}
 
-      <div className="flex min-h-dvh flex-col">
+      <div className="flex min-h-dvh min-w-0 flex-col">
         <header
           className={`sticky top-0 z-10 flex items-center justify-between border-b-2 border-dashed border-border-strong bg-canvas/95 px-4 py-2 backdrop-blur ${
             signedIn ? 'md:hidden' : ''
@@ -74,10 +76,10 @@ export async function AppShell({
         <footer
           className={`mx-auto w-full max-w-3xl px-4 text-sm md:px-8 md:pb-12 ${signedIn ? 'pb-28' : 'pb-8'}`}
         >
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col">
             <Link
               href="/help"
-              className="self-start font-bold text-text-muted underline-offset-4 hover:underline"
+              className="inline-flex min-h-11 items-center self-start font-bold text-text-muted underline-offset-4 hover:underline"
             >
               {t('help.title')}
             </Link>
@@ -87,7 +89,7 @@ export async function AppShell({
 
         {signedIn && (
           <nav
-            aria-label="Main"
+            aria-label={t('nav.main')}
             className="fixed inset-x-0 bottom-0 z-10 border-t-2 border-border-strong bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
           >
             <TabBar />

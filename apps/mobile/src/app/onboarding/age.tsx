@@ -4,15 +4,18 @@ import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
+import { Checkbox } from '@/components/checkbox';
 import { LegalLinks } from '@/components/legal-links';
 import { Notice } from '@/components/notice';
 import { OnboardingShell } from '@/components/onboarding-shell';
+import { PolicyLinks } from '@/components/policy-links';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { api, errorCode, errorKey, unwrap } from '@/lib/api';
 import { revokeRefreshToken, sessionRevocation } from '@/lib/auth';
 import { parseDob } from '@/lib/date-of-birth';
-import { keys } from '@/lib/queries';
+import { acceptBody, policiesKey, statementKey, waitingPolicies } from '@/lib/policies';
+import { keys, useMe } from '@/lib/queries';
 import { clearSession } from '@/lib/session';
 import { space } from '@/lib/theme';
 
@@ -28,6 +31,13 @@ export default function AgeStep() {
   const [pending, setPending] = useState(false);
   const monthRef = useRef<TextInput>(null);
   const dayRef = useRef<TextInput>(null);
+  // The terms and privacy notice, once published (ADR 0052). The tick is for the versions on
+  // screen: a newer one arriving clears it.
+  const asks = waitingPolicies(useMe().data);
+  const asksKey = policiesKey(asks);
+  const [tickedFor, setTickedFor] = useState('');
+  const [tickError, setTickError] = useState(false);
+  const ticked = tickedFor === asksKey;
 
   async function submit() {
     const dob = parseDob({ year, month, day });
@@ -37,10 +47,17 @@ export default function AgeStep() {
     }
     setFieldError(null);
     setError(null);
+    setTickError(!ticked);
+    if (!ticked) return;
     setPending(true);
     try {
       const result = await unwrap(
-        api.POST('/v1/onboarding/date-of-birth', { body: { dateOfBirth: dob.value } }),
+        api.POST('/v1/onboarding/date-of-birth', {
+          body: {
+            dateOfBirth: dob.value,
+            ...(asks.length > 0 && { acceptedPolicies: acceptBody(asks) }),
+          },
+        }),
       );
       if (result.status === 'not_yet') {
         // The account is gone; leave for the public screen first. Take the refresh token,
@@ -59,6 +76,12 @@ export default function AgeStep() {
       if (errorCode(e) === 'already_onboarded') {
         await qc.invalidateQueries({ queryKey: keys.me });
         router.replace('/');
+        return;
+      }
+      if (errorCode(e) === 'policy_changed') {
+        // Published since this screen opened, and the date was not stored: show it and ask.
+        await qc.invalidateQueries({ queryKey: keys.me });
+        setError(t('errors.api.policy_changed'));
         return;
       }
       setError(tDynamic(errorKey(e)));
@@ -137,6 +160,24 @@ export default function AgeStep() {
           </Text>
         ) : null}
       </View>
+      {asks.length > 0 && (
+        <View style={styles.group}>
+          <PolicyLinks asks={asks} />
+          <Checkbox
+            label={t(statementKey(asks))}
+            checked={ticked}
+            onChange={(on) => {
+              setTickedFor(on ? asksKey : '');
+              setTickError(false);
+            }}
+          />
+          {tickError ? (
+            <Text variant="smallStrong" tone="danger" accessibilityLiveRegion="polite">
+              {t('policies.required')}
+            </Text>
+          ) : null}
+        </View>
+      )}
       <LegalLinks />
     </OnboardingShell>
   );

@@ -5,8 +5,8 @@
 //   dist/map-flavor.json  Protomaps flavor overrides for the map style (map/style.mjs)
 import StyleDictionary from 'style-dictionary';
 
-// Only roles reach Tailwind, never the raw scales (cork-200, marker-600, ...). A raw
-// colour would not change in dark mode, so `bg-cork-200` simply doesn't exist.
+// Only roles reach Tailwind, never the raw scales (sand-200, marker-600, ...). A raw
+// colour would not change in dark mode, so `bg-sand-200` simply doesn't exist.
 const TAILWIND_NAMESPACES = {
   role: 'color',
   font: 'font',
@@ -20,7 +20,7 @@ const TAILWIND_NAMESPACES = {
 
 const value = (token) => token.$value ?? token.value;
 
-/** `--color-canvas: #e7d7bd;` for a token path like role.canvas or dark.role.canvas. */
+/** `--color-canvas: #f4eada;` for a token path like role.canvas or dark.role.canvas. */
 function themeLine(path, v) {
   const [group, ...rest] = path;
   const ns = TAILWIND_NAMESPACES[group];

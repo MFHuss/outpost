@@ -345,7 +345,8 @@ variable "cognito_ses_email" {
     from_address     = string
     reply_to_address = optional(string)
   })
-  default = null
+  default   = null
+  sensitive = true # holds email addresses, like email_from, ops_email and alert_email
 }
 
 variable "google_identity_provider" {
@@ -459,10 +460,12 @@ variable "app_secrets" {
     description = string
     consumers   = list(string)
   }))
-  # None until a milestone needs one: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET
-  # arrive in M3, SENTRY_DSN when Sentry is set up, EXPO_ACCESS_TOKEN (api and
-  # worker; required in staging and prod, declared by those two envs). An empty secret stops tasks from
-  # starting, so don't declare one before its value exists.
+  # For secrets whose value exists before the apply: EXPO_ACCESS_TOKEN (api and
+  # worker; required in staging and prod, declared by those two envs),
+  # SENTRY_DSN when Sentry is set up. An empty secret stops tasks from
+  # starting, so don't declare one here before its value exists. Secrets that
+  # are turned on in steps (Stripe, Places, the visitor address) are in
+  # feature_secrets below.
   default = {}
 
   validation {
@@ -470,6 +473,96 @@ variable "app_secrets" {
       for s in values(var.app_secrets) : [for c in s.consumers : contains(["api", "worker"], c)]
     ]))
     error_message = "Secret consumers must be api or worker."
+  }
+
+  # Declared here as well, one would silently replace the other and skip the
+  # created step.
+  validation {
+    condition = length(setintersection(keys(var.app_secrets), [
+      "VISITOR_ADDRESS_SECRET", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_CONNECT_WEBHOOK_SECRET", "GOOGLE_MAPS_API_KEY",
+    ])) == 0
+    error_message = "app_secrets must not declare a secret that feature_secrets manages (VISITOR_ADDRESS_SECRET, the STRIPE_ secrets, GOOGLE_MAPS_API_KEY)."
+  }
+}
+
+variable "feature_secrets" {
+  description = <<-EOT
+    Features that need a secret someone puts in by hand, each turned on in three applies, because a task does not start while a secret it references is empty:
+    off (no secret), created (Terraform makes the empty secret outpost/<env>/app/<name> and no task reads it; put the value in), then the last step (the tasks read it).
+    To stop using one, go back to created, not off: off deletes the secret and its value.
+    - visitor_address (off, created, on): VISITOR_ADDRESS_SECRET for the api (ADR 0058).
+    - payments (off, created, stripe): STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET for the api and the worker, and PAYMENTS_PROVIDER=stripe (ADR 0030). Otherwise PAYMENTS_PROVIDER=none and paid events are off.
+    - stripe_connect_webhook (off, created, on): STRIPE_CONNECT_WEBHOOK_SECRET for the api, the signing secret of the Stripe endpoint for events on connected accounts. Optional in the app: without it a host presses "Check again" after payout set-up. The api reads it only while payments is stripe, so payments can go back to created without touching this.
+    - places (off, created, google): GOOGLE_MAPS_API_KEY for the api (venue search).
+  EOT
+  type = object({
+    visitor_address        = optional(string, "off")
+    payments               = optional(string, "off")
+    stripe_connect_webhook = optional(string, "off")
+    places                 = optional(string, "off")
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = contains(["off", "created", "on"], var.feature_secrets.visitor_address)
+    error_message = "feature_secrets.visitor_address must be off, created or on."
+  }
+
+  validation {
+    condition     = contains(["off", "created", "stripe"], var.feature_secrets.payments)
+    error_message = "feature_secrets.payments must be off, created or stripe."
+  }
+
+  validation {
+    condition     = contains(["off", "created", "on"], var.feature_secrets.stripe_connect_webhook)
+    error_message = "feature_secrets.stripe_connect_webhook must be off, created or on."
+  }
+
+  validation {
+    condition     = contains(["off", "created", "google"], var.feature_secrets.places)
+    error_message = "feature_secrets.places must be off, created or google."
+  }
+
+  # payments = created must always be accepted: it is the emergency stop for
+  # payments (docs/operations/rollback.md), and it must not need a second
+  # line changed first. So on with created is allowed, and the api then does
+  # not read the secret (main.tf). Only on with off, which can do nothing, is
+  # refused.
+  validation {
+    condition     = var.feature_secrets.stripe_connect_webhook != "on" || var.feature_secrets.payments != "off"
+    error_message = "feature_secrets.stripe_connect_webhook = on needs payments to be created or stripe: with payments off there is no Stripe set-up for it to belong to."
+  }
+}
+
+variable "payment_settings" {
+  description = "Fee and payout settings for paid events (ADR 0030, ADR 0033), for the API and the worker. A value left out (null) is not set at all, so the app's own default in apps/api/src/config/env.ts applies; the defaults are not repeated here. service_fee_bps: Outpost's fee in basis points (the app's 1000, 10%, is a placeholder until the fee is decided). payout_early_share_bps, payout_early_cap_cents, payout_early_min_events: the early payout to trusted hosts. payout_funds_delay_business_days: business days before captured money can be paid out. payout_dispute_buffer_days: days the rest is held after the event."
+  type = object({
+    service_fee_bps                  = optional(number)
+    payout_early_share_bps           = optional(number)
+    payout_early_cap_cents           = optional(number)
+    payout_early_min_events          = optional(number)
+    payout_funds_delay_business_days = optional(number)
+    payout_dispute_buffer_days       = optional(number)
+  })
+  default  = {}
+  nullable = false
+
+  # The app refuses to start on a value it cannot read, and the circuit
+  # breaker then rolls the release back, so catch the plain mistakes at plan.
+  validation {
+    condition = alltrue([
+      for v in values(var.payment_settings) : v == null ? true : v >= 0 && floor(v) == v
+    ])
+    error_message = "Every payment_settings value must be a whole number, 0 or more."
+  }
+
+  validation {
+    condition = alltrue([
+      for k in ["service_fee_bps", "payout_early_share_bps"] :
+      var.payment_settings[k] == null ? true : var.payment_settings[k] <= 10000
+    ])
+    error_message = "service_fee_bps and payout_early_share_bps are basis points: 10000 (100%) at most. The app's own limit on the fee is lower."
   }
 }
 

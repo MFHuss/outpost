@@ -153,3 +153,15 @@ export function goQuietlyOn(
 ): boolean {
   return (saving?.visibility ?? visibility) === 'quiet';
 }
+
+/**
+ * What turning "Go quietly" off goes back to, as on the web: the last visibility seen that was
+ * not quiet. The API does not say what it was before, so someone already quiet when the screen
+ * opened goes back to friends only, the safe one.
+ */
+export function loudVisibility(
+  visibility: Visibility,
+  before: 'friends' | 'public' = 'friends',
+): 'friends' | 'public' {
+  return visibility === 'quiet' ? before : visibility;
+}

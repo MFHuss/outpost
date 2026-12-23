@@ -2,21 +2,10 @@ import { ChatsCircle, TelegramLogo, WhatsappLogo } from 'phosphor-react-native';
 import { Alert, Linking } from 'react-native';
 import { t } from '@outpost/i18n';
 import { chatLinkType, telegramShareUrl, whatsAppShareUrl } from '@outpost/validation';
+import { rememberChatLink, seenChatLinks } from '@/lib/chat-links-seen';
 import { safeExternalUrl } from '@/lib/safe-url';
-import { readSecure, writeSecure } from '@/lib/secure-store';
 import { colors } from '@/lib/theme';
 import { Button } from './button';
-
-const SEEN_KEY = 'chatLinkNoticeSeen';
-
-async function seenLinks(): Promise<string[]> {
-  const raw = await readSecure(SEEN_KEY).catch(() => null);
-  try {
-    return raw ? (JSON.parse(raw) as string[]) : [];
-  } catch {
-    return [];
-  }
-}
 
 /**
  * "Keep talking: join the WhatsApp group" (screen 4.13; ADR 0047). Render it only
@@ -31,7 +20,7 @@ export function ChatLinkButton({ link, host }: { link: string; host: boolean }) 
 
   const open = () => void Linking.openURL(url);
   const onPress = async () => {
-    const seen = await seenLinks();
+    const seen = await seenChatLinks();
     if (host || seen.includes(url)) return open();
     Alert.alert(
       t('chatLink.noticeTitle'),
@@ -41,8 +30,7 @@ export function ChatLinkButton({ link, host }: { link: string; host: boolean }) 
         {
           text: t('chatLink.continue', { platform: type.label }),
           onPress: () => {
-            const next = [...seen.filter((l) => l !== url), url].slice(-50);
-            void writeSecure(SEEN_KEY, JSON.stringify(next)).catch(() => {});
+            void rememberChatLink(seen, url);
             open();
           },
         },

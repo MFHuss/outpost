@@ -63,7 +63,7 @@ export default async function PlansPage({
           </LinkButton>
         </div>
       ) : (
-        <EventBoard events={events} />
+        <EventBoard events={events} dayHeading="h2" />
       )}
     </div>
   );

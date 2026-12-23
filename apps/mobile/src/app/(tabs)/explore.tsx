@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { t } from '@outpost/i18n';
+import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { FilterChip } from '@/components/chip';
 import { EventList } from '@/components/event-card';
@@ -26,10 +26,16 @@ import {
   type ExploreFilters,
   type When,
 } from '@/lib/explore-query';
+import { errorKey } from '@/lib/api';
 import { locate } from '@/lib/locate';
 import { useAnnounce } from '@/lib/announce';
 import { useExplore, useTags } from '@/lib/queries';
-import { nextPageFailed, resultsLine, showsLoadError } from '@/lib/query-state';
+import {
+  nextPageFailed,
+  resultsAnnouncement,
+  resultsLine,
+  showsLoadError,
+} from '@/lib/query-state';
 import { colors, fontSize, fonts, handRadius, radius, space, tapTarget } from '@/lib/theme';
 
 const WHEN_LABEL: Record<When, () => string> = {
@@ -98,6 +104,22 @@ export default function Explore() {
   const results = resultsLine(items.length, page.hasNextPage);
   useAnnounce(nextPageFailed(page) ? t('common.moreFailed') : null);
   const filtered = isFiltered(filters);
+  const said = resultsAnnouncement({
+    loading: page.isPending,
+    failed: showsLoadError(page),
+    filtered,
+    results,
+  });
+  useAnnounce(
+    said &&
+      (said.key === 'errors.generic'
+        ? tDynamic(errorKey(page.error))
+        : t(said.key, { count: said.count })),
+  );
+  const locationNote =
+    locationProblem &&
+    t(locationProblem === 'off' ? 'explore.locationDenied' : 'explore.locationNotFound');
+  useAnnounce(locationNote);
   const update = (change: Partial<ExploreFilters>) => {
     // Once the tag is changed here, forget the ?tag= that brought it, so tapping the
     // same tag on an event page again applies it again.
@@ -113,6 +135,8 @@ export default function Explore() {
     }
     if (locating) return;
     setLocating(true);
+    // Cleared first, so a second refusal shows and is read out again.
+    setLocationProblem(null);
     try {
       const found = await locate();
       setLocationProblem(found.status === 'found' ? null : found.status);
@@ -176,9 +200,9 @@ export default function Explore() {
           />
           {locating && <ActivityIndicator color={colors.accent} />}
         </View>
-        {locationProblem && (
+        {locationNote && (
           <Text variant="small" tone="muted">
-            {t(locationProblem === 'off' ? 'explore.locationDenied' : 'explore.locationNotFound')}
+            {locationNote}
           </Text>
         )}
       </View>
@@ -202,7 +226,7 @@ export default function Explore() {
         </ChipRow>
       </View>
 
-      <View style={styles.section} accessibilityLiveRegion="polite">
+      <View style={styles.section}>
         {filtered && !page.isPending && (
           <View style={styles.resultsHead}>
             <Text variant="smallStrong" tone="muted">

@@ -67,9 +67,10 @@ export function EventSummaryCard({ event }: { event: Summary }) {
 
 export function EventList({ events }: { events: Summary[] }) {
   return (
-    <ul className="grid gap-x-5 gap-y-7 pt-2 sm:grid-cols-2">
+    // grid-cols-1 and min-w-0 let a card be narrower than its longest line (320px screens).
+    <ul className="grid grid-cols-1 gap-x-5 gap-y-7 pt-2 sm:grid-cols-2">
       {events.map((e) => (
-        <li key={e.id} className="flex">
+        <li key={e.id} className="flex min-w-0">
           <EventSummaryCard event={e} />
         </li>
       ))}
@@ -79,9 +80,16 @@ export function EventList({ events }: { events: Summary[] }) {
 
 /**
  * The board, by day: each day gets a marker label, then its cards pinned in a grid.
- * Events arrive soonest first, so days come out in order.
+ * Events arrive soonest first, so days come out in order. `dayHeading` is h2 where the
+ * board sits straight under the page title, h3 inside a section with its own heading.
  */
-export function EventBoard({ events }: { events: Summary[] }) {
+export function EventBoard({
+  events,
+  dayHeading: DayHeading = 'h3',
+}: {
+  events: Summary[];
+  dayHeading?: 'h2' | 'h3';
+}) {
   const days: { day: string; events: Summary[] }[] = [];
   for (const e of events) {
     const day = eventDay(e.startsAtLocal, e.timezone);
@@ -93,9 +101,9 @@ export function EventBoard({ events }: { events: Summary[] }) {
     <div className="flex flex-col gap-6">
       {days.map((d) => (
         <section key={d.day} className="flex flex-col gap-4">
-          <h3 className="self-start rounded-sm bg-surface-muted px-2.5 py-0.5 text-lg font-bold text-text">
+          <DayHeading className="self-start rounded-sm bg-surface-muted px-2.5 py-0.5 text-lg font-bold text-text">
             {d.day}
-          </h3>
+          </DayHeading>
           <EventList events={d.events} />
         </section>
       ))}

@@ -2,6 +2,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { t } from '@outpost/i18n';
 import { PageTitle } from '@/components/board';
+import { SupportContact } from '@/components/support-contact';
+import { env } from '@/lib/env';
 
 /**
  * A legal page whose text is not written yet (SOC-APP-19). It says plainly that
@@ -13,7 +15,7 @@ export function LegalDraft({ title, children }: { title: string; children?: Reac
       <header className="flex flex-col gap-3">
         <Link
           href="/help"
-          className="self-start text-sm font-semibold text-accent-pressed underline-offset-4 hover:underline"
+          className="tap-link self-start text-sm font-semibold text-accent-pressed underline-offset-4 hover:underline"
         >
           {t('help.backToHelp')}
         </Link>
@@ -30,6 +32,7 @@ export function LegalDraft({ title, children }: { title: string; children?: Reac
         <p className="text-text">{t('legal.draftBody')}</p>
       </section>
       {children}
+      <SupportContact email={env().SUPPORT_EMAIL} />
     </article>
   );
 }

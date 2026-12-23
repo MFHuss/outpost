@@ -1,16 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RequestTimeoutError } from './fetch-timeout';
 
-const { clearSession, hasSession } = vi.hoisted(() => ({
-  clearSession: vi.fn(),
-  hasSession: vi.fn(() => false),
-}));
+let signedIn = false;
+const clearSession = vi.fn();
 vi.mock('./config', () => ({ config: { apiUrl: 'https://api.example' } }));
-vi.mock('./session', () => ({ clearSession, getValidToken: () => undefined, hasSession }));
+vi.mock('./session', () => ({
+  clearSession,
+  getValidToken: () => undefined,
+  hasSession: () => signedIn,
+}));
 
 const { api, errorKey } = await import('./api');
 
 afterEach(() => {
+  signedIn = false;
+  clearSession.mockClear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -51,7 +55,7 @@ describe('the API client', () => {
   });
 
   it('still signs out on a refused token with such a response', async () => {
-    hasSession.mockReturnValueOnce(true);
+    signedIn = true;
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.resolve(expoResponse(401, { code: 'invalid_token' }))),
@@ -62,5 +66,19 @@ describe('the API client', () => {
 
   it('says a timed-out request may have gone through, not that it failed', () => {
     expect(errorKey(new RequestTimeoutError())).toBe('errors.timeout');
+  });
+
+  it.each([
+    ['account_deleted', true],
+    ['invalid_token', false],
+  ])('ends the session on a 401 %s, saying whether the account is gone', async (code, gone) => {
+    signedIn = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ code }, { status: 401 })),
+    );
+    await api.GET('/v1/me');
+    expect(clearSession).toHaveBeenCalledTimes(1);
+    expect(clearSession).toHaveBeenCalledWith({ accountDeleted: gone });
   });
 });

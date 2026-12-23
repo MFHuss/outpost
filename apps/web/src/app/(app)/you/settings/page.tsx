@@ -11,6 +11,7 @@ import { setBlocked, unblockById } from '../../social-actions';
 import { PeopleList, PersonRow } from '../person-row';
 import { DeleteAccount } from './delete-account';
 import { EmailPrefs } from './email-prefs';
+import { PolicyRecord } from './policy-record';
 import { PrivacySettings, PrivateFollows } from './privacy-settings';
 import { PageTitle, SectionHeading } from '@/components/board';
 
@@ -171,14 +172,18 @@ export default async function SettingsPage() {
             {t('home.signOut')}
           </Button>
         </form>
-        <div className="flex flex-col gap-2 border-t border-border pt-4">
+        <div
+          id="delete-account"
+          className="flex scroll-mt-20 flex-col gap-2 border-t border-border pt-4"
+        >
           <DeleteAccount username={me.profile.username} />
         </div>
       </Card>
 
       <Card title={t('legal.label')}>
-        <LegalLinks />
+        <LegalLinks nav={false} />
         <PrivacyContact email={env().PRIVACY_CONTACT_EMAIL} />
+        <PolicyRecord />
       </Card>
     </div>
   );

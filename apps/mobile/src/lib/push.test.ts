@@ -7,6 +7,7 @@ const store = new Map<string, string>();
 let release: (() => void) | null = null;
 let marked: number | null = 1;
 
+const dismissAllNotificationsAsync = vi.fn(async () => {});
 vi.mock('expo-notifications', () => ({
   setNotificationHandler: vi.fn(),
   getPermissionsAsync: vi.fn(async () => ({ status: 'granted' })),
@@ -19,6 +20,7 @@ vi.mock('expo-notifications', () => ({
       }),
   ),
   unregisterForNotificationsAsync: vi.fn(),
+  dismissAllNotificationsAsync,
 }));
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 vi.mock('@outpost/i18n', () => ({ t: (k: string) => k }));
@@ -100,6 +102,11 @@ describe('sign-out and push registration', () => {
     expect(await isRegistered()).toBe(true);
     await stopDeviceSide();
     expect(await isRegistered()).toBe(false);
+  });
+
+  it('clears the notices in the tray when a session ends, for the next person', async () => {
+    await stopDeviceSide();
+    expect(dismissAllNotificationsAsync).toHaveBeenCalled();
   });
 
   it('does not hold the sign-out up when a registration never finishes (offline)', async () => {

@@ -167,11 +167,14 @@ export async function signOut(
 /**
  * Sign-out for the retry screen, which shows when the app cannot reach the API: clears
  * this phone at once and tries the refresh-token revoke afterwards, without the browser
- * step, so it works offline.
+ * step, so it works offline. Account deletion uses it too, passing the revocation it captured
+ * before a 401 could clear the session.
  */
-export async function signOutOffline(): Promise<void> {
-  const revoke = sessionRevocation();
-  await clearSession();
+export async function signOutOffline(
+  options: { revoke?: Revocation | null; accountDeleted?: boolean } = {},
+): Promise<void> {
+  const revoke = options.revoke !== undefined ? options.revoke : sessionRevocation();
+  await clearSession({ accountDeleted: options.accountDeleted });
   if (revoke) void revokeRefreshToken(revoke);
 }
 

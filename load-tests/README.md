@@ -18,7 +18,7 @@ You need [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/), Postgres w
 ```sh
 pnpm --filter @outpost/api build
 pnpm --filter @outpost/api db:deploy
-pnpm --filter @outpost/api db:seed -- --dev     # Calgary city, tags, sample venues
+APP_ENV=local pnpm --filter @outpost/api db:seed -- --dev     # Calgary city, tags, sample venues
 APP_ENV=local AUTH_MODE=local LOCAL_AUTH_SECRET=<32+ characters> \
   MEDIA_MODERATION=none LOG_LEVEL=warn pnpm --filter @outpost/api start
 ```
