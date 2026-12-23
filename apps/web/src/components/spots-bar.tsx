@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Label, Meter } from 'react-aria-components';
 import { t } from '@outpost/i18n';
 
@@ -18,7 +18,7 @@ export interface SpotsBarProps {
    * free: free events go ahead whatever the numbers, so only room is shown.
    */
   mode?: 'threshold' | 'free';
-  /** Tear the next tab off now. Defaults to the surrounding <TearOffProvider>. */
+  /** Does nothing since the tear-off tabs went (ADR 0062). Removed in the clean-up (X1). */
   tearing?: boolean;
   /** No longer open to joining (over, called off, started): no "Full" or "N left" line. */
   closed?: boolean;
@@ -26,29 +26,22 @@ export interface SpotsBarProps {
   waitlist?: boolean;
 }
 
-/** Up to this many spots show as tear-off tabs; bigger events get a bar. */
+/** Not used since the tabs went (ADR 0062). Removed in the clean-up (X1). */
 export const MAX_TABS = 12;
 
-const TearOff = createContext<{ tearing: boolean; setTearing: (on: boolean) => void }>({
-  tearing: false,
-  setTearing: () => {},
-});
+const NO_TEAR = { tearing: false, setTearing: (() => {}) as (on: boolean) => void };
 
-/**
- * Shares the Count me in moment between the join button and the tabs: while the
- * join is on its way, the next free tab tears off the flyer.
- */
+/** Does nothing now: kept with useTearOff for the join panels until the clean-up (X1). */
 export function TearOffProvider({ children }: { children: ReactNode }) {
-  const [tearing, setTearing] = useState(false);
-  return <TearOff.Provider value={{ tearing, setTearing }}>{children}</TearOff.Provider>;
+  return <>{children}</>;
 }
 
-export const useTearOff = () => useContext(TearOff);
+/** Always the same object, so an effect that depends on setTearing runs once. */
+export const useTearOff = () => NO_TEAR;
 
 /**
- * How full an event is. Small events are a flyer with tear-off tabs: a taken spot
- * leaves a stub, and a full flyer has no tabs left. The copy says it plainly
- * ("6 of 8 in, it happens if 2 more join"), never as a percentage.
+ * How full an event is: a sentence and a thin meter with a mark at the minimum. The
+ * copy says it plainly ("6 of 8 in, it happens if 2 more join"), never as a percentage.
  */
 export function SpotsBar({
   taken,
@@ -56,16 +49,13 @@ export function SpotsBar({
   max,
   open,
   mode = 'threshold',
-  tearing,
   closed = false,
   waitlist = mode === 'threshold',
 }: SpotsBarProps) {
-  const context = useTearOff();
   const full = open <= 0;
-  const tearNow = (tearing ?? context.tearing) && !full;
   const needed = Math.max(min - taken, 0);
   const happening = !closed && mode === 'threshold' && needed === 0;
-  const minPercent = (min / max) * 100;
+  const short = !closed && !full && mode === 'threshold' && needed > 0;
   const status = closed
     ? ''
     : full
@@ -88,80 +78,35 @@ export function SpotsBar({
     >
       {({ percentage }) => (
         <>
-          <div className="flex items-baseline justify-between gap-3 text-sm">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
             <Label className="font-bold text-text">{t('event.spots', { count: taken, max })}</Label>
-            <span className={happening ? 'font-bold text-success' : 'text-text-muted'}>
+            <span
+              className={
+                happening
+                  ? 'font-bold text-success'
+                  : short
+                    ? 'font-bold text-signal'
+                    : 'text-text-muted'
+              }
+            >
               {status}
             </span>
           </div>
-          {max <= MAX_TABS ? (
-            <Tabs taken={taken} min={mode === 'threshold' ? min : 0} max={max} tearNow={tearNow} />
-          ) : (
-            <div className="relative h-3 rounded-pill border border-border-strong bg-surface-muted">
-              <div
-                className={`h-full rounded-pill transition-[width] duration-300 ${happening ? 'bg-success' : 'bg-accent'}`}
-                style={{ width: `${percentage}%` }}
+          <div className="relative h-1.5 rounded-pill bg-border forced-colors:outline">
+            <div
+              className={`h-full rounded-pill forced-colors:bg-[Highlight] ${happening ? 'bg-success' : 'bg-accent'}`}
+              style={{ width: `${percentage}%` }}
+            />
+            {mode === 'threshold' && min < max && (
+              <span
+                aria-hidden
+                className="absolute -top-1 h-3.5 w-0.5 rounded-pill bg-text forced-colors:bg-[CanvasText]"
+                style={{ insetInlineStart: `calc(${(min / max) * 100}% - 1px)` }}
               />
-              {mode === 'threshold' && min < max && (
-                <span
-                  aria-hidden
-                  className="absolute -top-1 h-5 w-0.5 rounded-pill bg-inverse"
-                  style={{ left: `calc(${minPercent}% - 1px)` }}
-                />
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </>
       )}
     </Meter>
-  );
-}
-
-/**
- * The tabs along the bottom of a flyer. Decoration: the Meter above carries the
- * numbers for assistive tech. Tabs up to the minimum sit on a highlighter stroke.
- */
-function Tabs({
-  taken,
-  min,
-  max,
-  tearNow,
-}: {
-  taken: number;
-  min: number;
-  max: number;
-  tearNow: boolean;
-}) {
-  return (
-    <div aria-hidden className="flex flex-col gap-1.5">
-      <div className="flex h-12 items-start gap-1 border-t-2 border-dashed border-border-strong pt-0.5">
-        {Array.from({ length: max }, (_, i) => {
-          const gone = i < taken;
-          const tearing = tearNow && i === taken;
-          return (
-            <span
-              key={i}
-              className={`flex flex-1 justify-center rounded-b-sm border border-t-0 border-border-strong bg-surface-muted ${
-                gone
-                  ? 'h-2 opacity-50'
-                  : tearing
-                    ? 'h-full origin-top motion-safe:animate-[tear-off_520ms_ease-in_forwards] motion-reduce:h-2 motion-reduce:opacity-50'
-                    : 'h-full'
-              }`}
-            >
-              {!gone && !tearing && <span className="mt-2 h-6 w-1 rounded-pill bg-accent" />}
-            </span>
-          );
-        })}
-      </div>
-      {min > 1 && min < max && (
-        <div className="flex">
-          <span
-            className="h-1 rounded-pill bg-highlight"
-            style={{ width: `${(min / max) * 100}%` }}
-          />
-        </div>
-      )}
-    </div>
   );
 }

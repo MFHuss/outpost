@@ -1,6 +1,5 @@
 {
   "space": {
-    "$type": "dimension",
     "1": {
       "$value": "0.25rem"
     },
@@ -30,7 +29,8 @@
     },
     "16": {
       "$value": "4rem"
-    }
+    },
+    "$type": "dimension"
   },
   "radius": {
     "$type": "dimension",
@@ -38,7 +38,7 @@
       "$value": "6px"
     },
     "md": {
-      "$value": "10px"
+      "$value": "12px"
     },
     "lg": {
       "$value": "16px"
@@ -50,8 +50,8 @@
       "$value": "999px"
     },
     "hand": {
-      "$value": "14px 9px 16px 10px",
-      "$description": "Slightly uneven corners for pinned paper cards. Four values (top-left, top-right, bottom-right, bottom-left), so native apps can read it too.",
+      "$value": "16px 16px 16px 16px",
+      "$description": "The same corners as lg. Four values, because the Expo app reads four. Kept until the clean-up (X1).",
       "$type": "other"
     }
   },
@@ -59,22 +59,32 @@
     "card": {
       "$type": "shadow",
       "$value": {
-        "offsetX": "2px",
-        "offsetY": "2px",
-        "blur": "0px",
+        "offsetX": "0px",
+        "offsetY": "1px",
+        "blur": "2px",
         "spread": "0px",
-        "color": "#2B26202E"
+        "color": "#3C280A1A"
+      }
+    },
+    "note": {
+      "$type": "shadow",
+      "$value": {
+        "offsetX": "0px",
+        "offsetY": "8px",
+        "blur": "12px",
+        "spread": "-8px",
+        "color": "#3C280A59"
       },
-      "$description": "A flat 2px offset, like paper lifted off the board. No blur."
+      "$description": "Under the yellow note only."
     },
     "raised": {
       "$type": "shadow",
       "$value": {
         "offsetX": "0px",
-        "offsetY": "8px",
-        "blur": "24px",
-        "spread": "0px",
-        "color": "#2B262029"
+        "offsetY": "10px",
+        "blur": "30px",
+        "spread": "-18px",
+        "color": "#3C280A59"
       }
     }
   },
@@ -92,7 +102,7 @@
       },
       "tear": {
         "$value": "520ms",
-        "$description": "The tear-off tab on Count me in."
+        "$description": "Not used any more. Kept until the clean-up (X1)."
       }
     },
     "easing": {
@@ -115,18 +125,22 @@
   },
   "rotate": {
     "$type": "dimension",
-    "$description": "Card tilt. Only on cards (event, community, photo), never on text, controls or panels that hold controls. Reduced motion keeps cards straight.",
+    "$description": "Cards are straight (ADR 0062): card-1 to card-4 are kept until the clean-up (X1).",
     "card-1": {
-      "$value": "-1.5deg"
+      "$value": "0deg"
     },
     "card-2": {
-      "$value": "-0.6deg"
+      "$value": "0deg"
     },
     "card-3": {
-      "$value": "0.8deg"
+      "$value": "0deg"
     },
     "card-4": {
-      "$value": "1.5deg"
+      "$value": "0deg"
+    },
+    "note": {
+      "$value": "-1.4deg",
+      "$description": "The yellow note, and nothing else."
     }
   },
   "dark": {
@@ -134,20 +148,30 @@
       "card": {
         "$type": "shadow",
         "$value": {
-          "offsetX": "2px",
-          "offsetY": "2px",
-          "blur": "0px",
+          "offsetX": "0px",
+          "offsetY": "1px",
+          "blur": "2px",
           "spread": "0px",
           "color": "#00000066"
+        }
+      },
+      "note": {
+        "$type": "shadow",
+        "$value": {
+          "offsetX": "0px",
+          "offsetY": "8px",
+          "blur": "12px",
+          "spread": "-8px",
+          "color": "#00000080"
         }
       },
       "raised": {
         "$type": "shadow",
         "$value": {
           "offsetX": "0px",
-          "offsetY": "8px",
-          "blur": "24px",
-          "spread": "0px",
+          "offsetY": "10px",
+          "blur": "30px",
+          "spread": "-18px",
           "color": "#00000080"
         }
       }

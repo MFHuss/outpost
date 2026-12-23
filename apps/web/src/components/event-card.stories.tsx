@@ -97,8 +97,8 @@ export const Dark: Story = {
   args: { badge: { label: "You're hosting", tone: 'accent' } },
 };
 
-// Shantell Sans and Atkinson Hyperlegible Next have no Arabic script, so these fall
-// back to Noto Naskh Arabic (ADR 0028).
+// Atkinson Hyperlegible Next has no Arabic script, so these fall back to Noto Naskh
+// Arabic.
 export const ArabicTitle: Story = {
   args: {
     title: 'أمسية قهوة وألعاب لوحية للعائلات',

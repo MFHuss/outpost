@@ -19,6 +19,22 @@ describe('SpotsBar for assistive tech', () => {
   });
 });
 
+describe('SpotsBar and the minimum', () => {
+  // The mark is the only thing in the meter placed by an inset; the fill is a width.
+  const mark = 'inset-inline-start';
+
+  it('marks the minimum on a plan that depends on it, at its place on the meter', () => {
+    const html = renderToStaticMarkup(<SpotsBar taken={3} min={5} max={10} open={7} />);
+    expect(html).toContain('width:30%');
+    expect(html).toContain(`${mark}:calc(50% - 1px)`);
+  });
+
+  it('has no mark on a free plan, which goes ahead whatever the count', () => {
+    const html = renderToStaticMarkup(<SpotsBar taken={3} min={5} max={10} open={7} mode="free" />);
+    expect(html).not.toContain(mark);
+  });
+});
+
 describe('SpotsBar when full', () => {
   it('offers no waitlist for a free event, which has none', () => {
     const html = renderToStaticMarkup(<SpotsBar {...full} mode="free" />);
