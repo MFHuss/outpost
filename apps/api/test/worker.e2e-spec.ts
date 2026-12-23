@@ -58,7 +58,7 @@ class FakeBucket {
   published = new Map<string, Uint8Array>();
   async readUpload(id: string) {
     const bytes = this.uploads.get(id);
-    return bytes ? { bytes, versionId: 'v1' } : null;
+    return bytes ? { bytes } : null;
   }
   async putPublic(id: string, _mime: string, bytes: Uint8Array) {
     this.published.set(id, bytes);

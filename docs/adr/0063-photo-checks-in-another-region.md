@@ -29,8 +29,23 @@ Read 2026-12-22. This is what the pages say, not a legal opinion.
 1. **Photos are checked in `us-west-2`**, the nearest US region to Calgary, in dev, staging and prod. Each environment root names it (`media_moderation_region`).
 2. **The app's setting, `MEDIA_MODERATION_REGION`, has no default.** It decides that photos leave Canada, so it is always written down. An API or worker started without it (any `APP_ENV` but `local`) refuses to start, with a message that names it.
 3. **Only the four US regions that offer the call are accepted**, by Terraform and by the app. That is what was agreed and what people are told; another country is a new decision.
-4. **The worker sends the image itself.** Up to 5 MB, the exact bytes that will be published. Above that, a JPEG copy made with `sharp`, at most 2,048 pixels on its longest side, used for the check and then dropped. (If the bucket is ever in the same region as the check, a large file is read from S3 by its pinned version, as in ADR 0029.)
-5. **What cannot be copied is rejected, never published unchecked:** a file `sharp` cannot read, a strip under 80 pixels on its short side (Rekognition's minimum), and an interlaced PNG or progressive JPEG above about 16.8 megapixels, which would be decoded whole in memory (320 to 550 MB at the 67 megapixel limit, measured 2026-12-22; the worker has 512 MB). Copies are made one at a time for the same reason.
+4. **The worker sends the image itself.** Up to 5 MB, the exact bytes that will be published. Above that, a JPEG copy made with `sharp`, at most 2,048 pixels on its longest side, used for the check and then dropped. This replaces ADR 0029's reading of large files from S3.
+5. **A PNG with transparent parts is checked twice, at any size:** as a copy laid on white and as one laid on black. Either failing hides the photo. What people see depends on what is behind the picture, and a picture drawn only in the transparency is one plain colour on some background. When the two copies come out the same, nothing shows through (a screenshot with an opaque alpha channel), and only one is sent.
+6. **What cannot be checked is rejected for good, never published unchecked and not retried.** Read from the file's header, before anything is decoded:
+   - a side over 10,000 pixels or under 80, Rekognition's limits for this call ([limits](https://docs.aws.amazon.com/rekognition/latest/dg/limits.html)), and more than 67 megapixels (ADR 0050's limit);
+   - when a copy is needed, one that would come out under 80 pixels on its short side, or an interlaced PNG or progressive JPEG above about 16.8 megapixels, which is decoded whole in memory.
+
+   A file `sharp` cannot read is rejected too.
+7. **Copies are made one at a time, on one thread.** The worker has 512 MB and also runs the payment jobs. For the whole Node process, measured on Windows on 2026-12-22 with 16-bit PNGs with transparency:
+
+   | File | Peak memory |
+   | --- | --- |
+   | Accepted, 10,000 x 6,700 | 210 MB (461 MB with one thread per core) |
+   | Accepted, interlaced, 10,000 x 1,677 | 273 MB |
+   | Refused, 65,536 x 1,024 | 501 MB |
+   | Refused, 800,000 x 83 (a 6.6 MB file) | 1,647 MB |
+
+   About 66 MB of each accepted figure is Node before the photo. The refused figures are from before the header check. Not measured in the worker's own container.
 
 ### Why refuse to start, rather than run with photos off
 
@@ -41,7 +56,9 @@ Read 2026-12-22. This is what the pages say, not a legal opinion.
 
 - **Every uploaded photo is sent to the United States**: avatars, event and community covers, and recap photos, including those that are then rejected. The bucket, the published copies and the database stay in `ca-west-1`. The [vendor register](../compliance/vendor-register.md), the [data inventory](../compliance/policies/data-classification-and-retention.md#data-inventory) and the list of companies in a person's data export say so.
 - **Still to do before the first real photo:** set the AI services opt-out policy in the AWS Organization (management account, not in this Terraform), and have the privacy notice say it. The notice's wording is for the owner and a lawyer.
-- Checking a smaller copy can miss detail that only shows at full size. Up to 5 MB the original is checked.
+- Checking a smaller copy can miss detail that only shows at full size. Up to 5 MB the original is checked, unless it is a PNG with transparency.
+- A PNG with real transparency costs two checks.
+- A panorama over 10,000 pixels wide is refused as too large. The web and mobile apps shrink photos to 1,600 pixels first, so only a direct API client meets this.
 - The API image gains `sharp` (already in the repository through Next.js) and its prebuilt libvips.
 - Not run against AWS: no account exists. The cross-region call with real credentials is UNVERIFIED.
 

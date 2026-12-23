@@ -51,7 +51,7 @@ The three environment roots are thin: each calls `modules/environment` and diffe
 ## First-time setup (once the AWS account exists)
 
 1. **AWS Organization and accounts.** In a new management account, create an AWS Organization and member accounts `outpost-dev` (and `outpost-staging`, `outpost-prod` when the [environment strategy](../docs/open-questions.md) says so). Turn on IAM Identity Center, create an administrator permission set, and require MFA. Bootstrap turns on CloudTrail and GuardDuty per account; if you set them up organization-wide instead, set `enable_account_security = false`.
-2. **Check the region.** Cognito and EventBridge Scheduler were checked as available in ca-west-1 on 2026-09-29. SES, WAF and Rekognition are **UNVERIFIED** there. Photo uploads depend on Rekognition (`media_moderation = "rekognition"` is the only value the app accepts outside a developer machine), and Rekognition must be in the same region as the media bucket (UNVERIFIED). If a needed service is missing, use `region = "ca-central-1"` everywhere.
+2. **Check the region.** Cognito and EventBridge Scheduler were checked as available in ca-west-1 on 2026-09-29. SES and WAF are **UNVERIFIED** there. If one of them is missing, stop and decide what to do about that service; moving everything to `ca-central-1` is a new decision. Photo checks need no change of region: no Canadian region offers them, so they run in `us-west-2` (`media_moderation_region`, [ADR 0063](../docs/adr/0063-photo-checks-in-another-region.md)).
 3. **Bootstrap each account** with your Identity Center credentials, using local state for the first apply. Follow [bootstrap/README.md](bootstrap/README.md).
 4. **Migrate the bootstrap state** into the bucket it created (same README).
 5. **Configure GitHub.**
@@ -99,7 +99,7 @@ Terraform and the workflows cannot set these. Tick them off when the accounts ex
 - [ ] GuardDuty and CloudTrail show as on in the console.
 - [ ] Check WAF exists in the region before the first staging or prod apply.
 - [ ] A budget alarm (not in Terraform yet).
-- [ ] In the management account, once: an AI services opt-out policy for all services, before the first photo is uploaded. Without it AWS may keep the photos sent to Rekognition to improve its services ([opt-out policies](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_ai-opt-out.html), [ADR 0063](../docs/adr/0063-photo-checks-in-another-region.md)).
+- [ ] In the management account, once, before the first photo is uploaded: opt every account out of AWS's use of content by its AI services. Two parts: enable the policy type "AI services opt-out policies" for the organization, then attach a policy that opts out of all services to the organization's **root**. AWS's way is one button that does it: AWS Organizations, Policies, AI services opt-out policies, "Opt out from all services" ([steps](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_ai-opt-out_all.html)). Afterwards, check that the policy shows as attached to the root. Without it AWS may keep the photos sent to Rekognition to improve its services ([ADR 0063](../docs/adr/0063-photo-checks-in-another-region.md)).
 
 **Bootstrap again after the permissions boundary change in #71.** An account bootstrapped before that PR must apply [bootstrap](bootstrap/README.md) again before the next deploy or Terraform run, or the roles keep the old boundary and the new permissions are refused.
 

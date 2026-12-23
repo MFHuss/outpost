@@ -1,11 +1,7 @@
-import {
-  DetectModerationLabelsCommand,
-  type Image,
-  RekognitionClient,
-} from '@aws-sdk/client-rekognition';
+import { DetectModerationLabelsCommand, RekognitionClient } from '@aws-sdk/client-rekognition';
 import { Inject, Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
-import { ENV, type Env } from '../config/env.js';
+import type { Env } from '../config/env.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -17,20 +13,17 @@ import {
   TOO_MANY_PIXELS,
   tooManyPixels,
 } from './image-bytes.js';
-import { CannotShrink, shrinkForCheck } from './shrink.js';
-import { MEDIA_STORAGE, MediaStorage, uploadKey } from './storage.js';
+import { CannotCheck, imagesToCheck } from './shrink.js';
+import { MEDIA_STORAGE, MediaStorage } from './storage.js';
 
 export interface ModerationVerdict {
   approved: boolean;
   labels: { name: string; confidence: number }[];
 }
 
-/** The image to check: its bytes, and where the original sits in the bucket. */
+/** The image to check: the exact bytes that will be published. */
 export interface ImageToCheck {
   bytes: Uint8Array;
-  bucket: string;
-  key: string;
-  versionId?: string;
 }
 
 export interface ImageModerator {
@@ -63,56 +56,42 @@ export function verdictFor(labels: ModerationVerdict['labels']): ModerationVerdi
 }
 
 /**
- * Rekognition takes image bytes up to 5 MB
- * (https://docs.aws.amazon.com/rekognition/latest/dg/limits.html, read 2026-12-22).
- */
-const REKOGNITION_BYTES_MAX = 5 * 1024 * 1024;
-
-/**
  * Amazon Rekognition content moderation (social-model.md), in a region that
- * offers it (ADR 0063). It can read a photo from S3 only when the bucket is in
- * its own region; otherwise it gets the bytes, or a smaller copy of a photo over
- * the byte limit.
+ * offers it (ADR 0063). It is sent the image itself: it can't read a bucket in
+ * another region.
  */
 export class RekognitionModerator implements ImageModerator {
   private readonly client: RekognitionClient;
 
-  constructor(
-    private readonly region: string,
-    private readonly bucketRegion: string,
-  ) {
+  constructor(region: string) {
     this.client = new RekognitionClient({ region });
   }
 
   async check(image: ImageToCheck): Promise<ModerationVerdict> {
-    const refuse = (name: string) => ({ approved: false, labels: [{ name, confidence: 100 }] });
-    let input: Image;
-    if (image.bytes.length <= REKOGNITION_BYTES_MAX) {
-      input = { Bytes: image.bytes };
-    } else if (this.region !== this.bucketRegion) {
-      try {
-        input = { Bytes: await shrinkForCheck(image.bytes) };
-      } catch (error) {
-        // Nothing to check, so nothing to publish.
-        if (error instanceof CannotShrink) return refuse(error.label);
-        throw error;
+    let images: Uint8Array[];
+    try {
+      images = await imagesToCheck(image.bytes);
+    } catch (error) {
+      // Nothing to check, so nothing to publish.
+      if (error instanceof CannotCheck) {
+        return { approved: false, labels: [{ name: error.label, confidence: 100 }] };
       }
-    } else if (image.versionId) {
-      input = { S3Object: { Bucket: image.bucket, Name: image.key, Version: image.versionId } };
-    } else {
-      // Read from S3 only when the version is pinned: the latest object could be
-      // a later upload than the bytes being published.
-      return refuse('unpinned_large_upload');
+      throw error;
     }
-    const res = await this.client.send(
-      new DetectModerationLabelsCommand({ Image: input, MinConfidence: 50 }),
-    );
-    return verdictFor(
-      (res.ModerationLabels ?? []).map((l) => ({
-        name: l.ParentName || l.Name || '',
-        confidence: l.Confidence ?? 0,
-      })),
-    );
+    // One verdict over the labels of all of them: any blocked label is enough.
+    const labels: ModerationVerdict['labels'] = [];
+    for (const Bytes of images) {
+      const res = await this.client.send(
+        new DetectModerationLabelsCommand({ Image: { Bytes }, MinConfidence: 50 }),
+      );
+      labels.push(
+        ...(res.ModerationLabels ?? []).map((l) => ({
+          name: l.ParentName || l.Name || '',
+          confidence: l.Confidence ?? 0,
+        })),
+      );
+    }
+    return verdictFor(labels);
   }
 }
 
@@ -131,7 +110,7 @@ export function createModerator(env: Env): ImageModerator {
   if (!env.MEDIA_MODERATION_REGION) {
     throw new Error('MEDIA_MODERATION=rekognition needs MEDIA_MODERATION_REGION (ADR 0063)');
   }
-  return new RekognitionModerator(env.MEDIA_MODERATION_REGION, env.AWS_REGION);
+  return new RekognitionModerator(env.MEDIA_MODERATION_REGION);
 }
 
 /**
@@ -151,7 +130,6 @@ export class MediaModeration {
     private readonly prisma: PrismaService,
     @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage,
     @Inject(IMAGE_MODERATOR) private readonly moderator: ImageModerator,
-    @Inject(ENV) private readonly env: Env,
     private readonly logger: PinoLogger,
     private readonly outbox: OutboxService,
   ) {
@@ -195,12 +173,7 @@ export class MediaModeration {
       return this.reject(media.id, TOO_MANY_PIXELS);
     }
 
-    const verdict = await this.moderator.check({
-      bytes: clean,
-      bucket: this.env.MEDIA_BUCKET,
-      key: uploadKey(media.id),
-      versionId: upload.versionId,
-    });
+    const verdict = await this.moderator.check({ bytes: clean });
     if (verdict.approved) await put(clean);
     const size = verdict.approved ? dimensionsOf(clean, type) : null;
     // The verdict is recorded before the upload goes (B095): a retry after a

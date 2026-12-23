@@ -86,16 +86,15 @@ export class MediaStorage {
   /**
    * The upload's bytes, read once (WRK-8). The worker checks, cleans and
    * moderates these bytes and publishes the same bytes, so a second PUT to the
-   * presigned URL after the check can't reach the public copy. `versionId` pins
-   * the object for a moderation call that reads it from S3 instead.
+   * presigned URL after the check can't reach the public copy.
    */
-  async readUpload(id: string): Promise<{ bytes: Uint8Array; versionId?: string } | null> {
+  async readUpload(id: string): Promise<{ bytes: Uint8Array } | null> {
     try {
       const res = await this.client.send(
         new GetObjectCommand({ Bucket: this.bucket, Key: uploadKey(id) }),
       );
       if (!res.Body) return null;
-      return { bytes: await res.Body.transformToByteArray(), versionId: res.VersionId };
+      return { bytes: await res.Body.transformToByteArray() };
     } catch (error) {
       if ((error as { name?: string }).name === 'NoSuchKey') return null;
       throw error;

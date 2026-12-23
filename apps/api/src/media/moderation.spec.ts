@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
+import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 import { MediaModeration, NoModeration, RekognitionModerator, verdictFor } from './moderation.js';
-import { shrinkForCheck } from './shrink.js';
+import { imagesToCheck } from './shrink.js';
 
 // Security review WRK-8: moderation fails closed. A confident label it doesn't
 // know blocks the photo; only listed everyday categories may pass.
@@ -29,101 +30,168 @@ describe('verdictFor', () => {
 });
 
 describe('RekognitionModerator', () => {
-  it('refuses to read a large upload from S3 without a pinned version', async () => {
-    const verdict = await new RekognitionModerator('us-west-2', 'us-west-2').check({
-      bytes: new Uint8Array(6 * 1024 * 1024),
-      bucket: 'media',
-      key: 'uploads/x',
-    });
-    expect(verdict.approved).toBe(false);
+  /** Stands in for Rekognition: objects to any image that is not one plain colour. */
+  function moderator() {
+    const m = new RekognitionModerator('us-west-2');
+    const sent: Uint8Array[] = [];
+    (m as unknown as { client: { send: unknown } }).client.send = async (c: {
+      input: { Image: { Bytes: Uint8Array } };
+    }) => {
+      sent.push(c.input.Image.Bytes);
+      const { channels } = await sharp(c.input.Image.Bytes).stats();
+      const picture = channels.some((x) => x.stdev > 5);
+      return { ModerationLabels: picture ? [{ Name: 'Explicit Nudity', Confidence: 99 }] : [] };
+    };
+    return { m, sent };
+  }
+
+  /** One flat colour, with the picture (noise) in the alpha channel only. */
+  function hiddenInAlpha(grey: number, side: number) {
+    const raw = Buffer.alloc(side * side * 4, grey);
+    const alpha = randomBytes(side * side);
+    for (let i = 0; i < alpha.length; i += 1) raw[i * 4 + 3] = alpha[i]!;
+    return sharp(raw, { raw: { width: side, height: side, channels: 4 } })
+      .png()
+      .toBuffer();
+  }
+
+  it('blocks a picture drawn only in the transparency, whatever the size or colour', async () => {
+    for (const [grey, side] of [
+      [0, 200],
+      [128, 200],
+      [255, 200],
+      [128, 2500], // over 5 MB
+    ] as const) {
+      const bytes = await hiddenInAlpha(grey, side);
+      expect(bytes.length > LIMIT).toBe(side === 2500);
+      expect((await moderator().m.check({ bytes })).approved).toBe(false);
+    }
   });
 
-  // ADR 0063: Rekognition cannot read a bucket in another region.
-  describe('by region', () => {
-    const LIMIT = 5 * 1024 * 1024;
-    const at = { bucket: 'media', key: 'uploads/x', versionId: 'v1' };
-
-    function moderator(region: string) {
-      const m = new RekognitionModerator(region, 'ca-west-1');
-      const sent: { Bytes?: Uint8Array; S3Object?: { Version?: string } }[] = [];
-      (m as unknown as { client: { send: unknown } }).client.send = async (c: {
-        input: { Image: (typeof sent)[number] };
-      }) => {
-        sent.push(c.input.Image);
-        return { ModerationLabels: [] };
-      };
-      return { m, sent };
-    }
-
-    /** Noise does not compress, so this PNG is over the byte limit. */
-    const bigPng = (progressive = false) =>
-      sharp(randomBytes(1600 * 1200 * 3), { raw: { width: 1600, height: 1200, channels: 3 } })
-        .png({ progressive })
-        .toBuffer();
-
-    it('sends a small photo as it is', async () => {
-      const { m, sent } = moderator('us-west-2');
-      const bytes = new Uint8Array([1, 2, 3]);
-      expect((await m.check({ bytes, ...at })).approved).toBe(true);
-      expect(sent).toEqual([{ Bytes: bytes }]);
+  it('turns down a photo it cannot check, without a call', async () => {
+    const { m, sent } = moderator();
+    expect(await m.check({ bytes: new Uint8Array(LIMIT + 1) })).toEqual({
+      approved: false,
+      labels: [{ name: 'unreadable', confidence: 100 }],
     });
-
-    it('sends a smaller copy of a large photo to another region, never a bucket reference', async () => {
-      const bytes = await bigPng();
-      expect(bytes.length).toBeGreaterThan(LIMIT);
-      const { m, sent } = moderator('us-west-2');
-      expect((await m.check({ bytes, ...at })).approved).toBe(true);
-      expect(sent[0]!.S3Object).toBeUndefined();
-      expect(sent[0]!.Bytes!.length).toBeLessThan(LIMIT);
-      const meta = await sharp(sent[0]!.Bytes!).metadata();
-      expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', 1600, 1200]);
-    });
-
-    it('reads a large photo from the bucket in the same region', async () => {
-      const { m, sent } = moderator('ca-west-1');
-      await m.check({ bytes: new Uint8Array(LIMIT + 1), ...at });
-      expect(sent[0]).toEqual({ S3Object: { Bucket: 'media', Name: 'uploads/x', Version: 'v1' } });
-    });
-
-    it('turns down a large photo it cannot make a copy of, without a call', async () => {
-      const { m, sent } = moderator('us-west-2');
-      expect(await m.check({ bytes: new Uint8Array(LIMIT + 1), ...at })).toEqual({
-        approved: false,
-        labels: [{ name: 'unreadable', confidence: 100 }],
-      });
-      expect(sent).toEqual([]);
-    });
+    expect((await m.check({ bytes: pngHeader(800_000, 83) })).labels[0]!.name).toBe(
+      'too_many_pixels',
+    );
+    expect(sent).toEqual([]);
   });
 });
 
-describe('shrinkForCheck (ADR 0063)', () => {
-  const blank = (width: number, height: number, channels: 3 | 4 = 3) =>
+const LIMIT = 5 * 1024 * 1024;
+
+function pngChunk(type: string, body: Uint8Array): Buffer {
+  const out = Buffer.alloc(12 + body.length);
+  out.writeUInt32BE(body.length, 0);
+  out.write(type, 4, 'latin1');
+  out.set(body, 8);
+  out.writeUInt32BE(crc32(out.subarray(4, 8 + body.length)), 8 + body.length);
+  return out;
+}
+
+/** A 16-bit RGBA PNG that stops after its header: decoding any of it fails. */
+function pngHeader(width: number, height: number): Buffer {
+  const ihdr = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 16, 6, 0, 0, 0]);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+  ]);
+}
+
+describe('imagesToCheck (ADR 0063)', () => {
+  const flat = (width: number, height: number, alpha?: number) =>
     sharp({
-      create: { width, height, channels, background: { r: 255, g: 255, b: 255, alpha: 0 } },
+      create: {
+        width,
+        height,
+        channels: alpha === undefined ? 3 : 4,
+        background: { r: 128, g: 128, b: 128, alpha: alpha ?? 1 },
+      },
     });
+  const greyOf = async (image: Uint8Array) =>
+    Math.round((await sharp(image).stats()).channels[0]!.mean);
 
-  it('fits the copy inside the longest side it checks', async () => {
-    const meta = await sharp(
-      await shrinkForCheck(await blank(5000, 2500).jpeg().toBuffer()),
-    ).metadata();
-    expect([meta.width, meta.height]).toEqual([2048, 1024]);
+  it('sends a small photo as it is', async () => {
+    for (const bytes of [
+      await flat(100, 100).jpeg().toBuffer(),
+      await flat(100, 100).png().toBuffer(),
+    ]) {
+      expect(await imagesToCheck(bytes)).toEqual([bytes]);
+    }
   });
 
-  it('puts transparent parts on grey', async () => {
-    const copy = await shrinkForCheck(await blank(100, 100, 4).png().toBuffer());
-    const { channels } = await sharp(copy).stats();
-    expect(Math.round(channels[0]!.mean)).toBe(128);
+  it('makes a smaller copy of a photo over the byte limit', async () => {
+    const [width, height] = [2400, 1200];
+    // Noise does not compress.
+    const bytes = await sharp(randomBytes(width * height * 3), {
+      raw: { width, height, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+    expect(bytes.length).toBeGreaterThan(LIMIT);
+    const copies = await imagesToCheck(bytes);
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.length).toBeLessThan(LIMIT);
+    const meta = await sharp(copies[0]!).metadata();
+    expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', 2048, 1024]);
   });
 
-  it('refuses a frame that would be decoded whole in memory', async () => {
-    const bytes = await blank(5000, 4000).png({ progressive: true }).toBuffer();
-    await expect(shrinkForCheck(bytes)).rejects.toMatchObject({ label: 'too_many_pixels' });
+  it('lays a transparent PNG on white and on black', async () => {
+    const copies = await imagesToCheck(await flat(100, 100, 0).png().toBuffer());
+    expect(await Promise.all(copies.map(greyOf))).toEqual([255, 0]);
+  });
+
+  it('sees transparency given as one see-through colour', async () => {
+    const png = await flat(100, 100).png().toBuffer();
+    // After the signature (8 bytes) and IHDR (25): grey 128 is transparent.
+    const keyed = Buffer.concat([
+      png.subarray(0, 33),
+      pngChunk('tRNS', Buffer.from([0, 128, 0, 128, 0, 128])),
+      png.subarray(33),
+    ]);
+    expect(await Promise.all((await imagesToCheck(keyed)).map(greyOf))).toEqual([255, 0]);
+  });
+
+  it('checks a screenshot with an opaque alpha channel once', async () => {
+    const copies = await imagesToCheck(await flat(1170, 2532, 1).png().toBuffer());
+    expect(copies).toHaveLength(1);
+  });
+
+  it('refuses from the header alone, before anything is decoded', async () => {
+    for (const [width, height, label] of [
+      [800_000, 83, 'too_many_pixels'],
+      [65_536, 1024, 'too_many_pixels'],
+      [10_001, 100, 'too_many_pixels'],
+      [9000, 9000, 'too_many_pixels'],
+      [500, 79, 'unreadable'],
+    ] as const) {
+      await expect(imagesToCheck(pngHeader(width, height))).rejects.toMatchObject({ label });
+    }
+  });
+
+  it('refuses a transparent file it would decode whole, or that is too thin once smaller', async () => {
+    const interlaced = await flat(5000, 4000, 0.5).png({ progressive: true }).toBuffer();
+    expect(interlaced.length).toBeLessThan(LIMIT);
+    await expect(imagesToCheck(interlaced)).rejects.toMatchObject({ label: 'too_many_pixels' });
+    const thin = await flat(9000, 100, 0.5).png().toBuffer();
+    await expect(imagesToCheck(thin)).rejects.toMatchObject({ label: 'unreadable' });
+  });
+
+  // With a thread per core, the largest photo accepted took 461 MB, not 210 (ADR 0063).
+  it('decodes on one thread and keeps nothing', () => {
+    expect(sharp.concurrency()).toBe(1);
+    expect(sharp.cache().memory.max).toBe(0);
   });
 
   it('keeps going after a failure', async () => {
     const [bad, good] = await Promise.allSettled([
-      shrinkForCheck(new Uint8Array(10)),
-      shrinkForCheck(await blank(100, 100).jpeg().toBuffer()),
+      imagesToCheck(new Uint8Array(10)),
+      imagesToCheck(await flat(100, 100).jpeg().toBuffer()),
     ]);
     expect([bad.status, good.status]).toEqual(['rejected', 'fulfilled']);
   });
@@ -172,7 +240,6 @@ describe('MediaModeration.moderate', () => {
       prisma as never,
       storage as never,
       verdicts.length ? (moderator as never) : new NoModeration(),
-      { MEDIA_BUCKET: 'media' } as never,
       logger as never,
       { add: async () => {} } as never,
     );
