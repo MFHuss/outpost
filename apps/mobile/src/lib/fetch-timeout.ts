@@ -4,7 +4,7 @@
 // AbortSignal.timeout, which React Native's AbortSignal does not provide (UNVERIFIED for
 // 0.86; the abort-controller polyfill it ships has no static timeout()).
 
-/** Every request through the API client is a short JSON call; the app has no uploads. */
+/** For the API client's short JSON calls. Photos go straight to storage, without this limit. */
 export const REQUEST_TIMEOUT_MS = 20_000;
 
 /**
@@ -29,7 +29,22 @@ export class UnreachableError extends Error {
 let reached = true;
 /** Whether the latest finished request got an answer, for error cards that don't have the error. */
 export const lastRequestReached = () => reached;
+export const noteReached = (answered: boolean) => void (reached = answered);
 
+/**
+ * The answer with its body already read. Expo's fetch resolves when the headers arrive, and a
+ * body that stalls after that would never end. Every answer here is short JSON.
+ */
+async function readWhole(response: Response): Promise<Response> {
+  const body = await response.text();
+  return new Response(body || null, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
+/** `ms` covers the whole answer, body included. */
 export function withTimeout(
   inner: typeof globalThis.fetch,
   ms: number = REQUEST_TIMEOUT_MS,
@@ -47,6 +62,7 @@ export function withTimeout(
         reject(new RequestTimeoutError());
       }, ms);
       inner(input, { ...init, signal: controller.signal })
+        .then(readWhole)
         .then(
           (response) => {
             reached = true;

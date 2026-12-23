@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { keptTimeDates, parseSeriesForm, readSeriesForm, type SeriesInitial } from './series-form';
+import { keptDates, parseSeriesForm, readSeriesForm, type SeriesInitial } from './series-form';
 
-describe('keptTimeDates (C013)', () => {
+describe('keptDates (C013)', () => {
   const date = (id: string, startsAtLocal: string) =>
     ({ id, startsAtLocal, timezone: 'America/Edmonton' }) as never;
   const upcoming = [
@@ -9,16 +9,16 @@ describe('keptTimeDates (C013)', () => {
     date('d2', '2026-12-24T18:30:00-07:00'),
   ];
 
-  it('names the dates that kept their time, in the event time zone', () => {
-    const kept = keptTimeDates({ upcoming, startTimeKept: ['d1'] });
+  it('names the dates that were left alone, in the event time zone', () => {
+    const kept = keptDates({ upcoming }, ['d1']);
     expect(kept).toHaveLength(1);
     expect(kept[0]).toMatch(/Thursday, December 17/);
     expect(kept[0]).toMatch(/6:30/);
   });
 
-  it('is empty when every date moved', () => {
-    expect(keptTimeDates({ upcoming, startTimeKept: [] })).toEqual([]);
-    expect(keptTimeDates({ upcoming })).toEqual([]);
+  it('is empty when every date took the edit', () => {
+    expect(keptDates({ upcoming }, [])).toEqual([]);
+    expect(keptDates({ upcoming }, undefined)).toEqual([]);
   });
 });
 
@@ -30,6 +30,9 @@ const TAG_B = '44444444-4444-4444-8444-444444444444';
 const initial: SeriesInitial = {
   title: 'Thursday pickup soccer',
   description: 'Bring water.',
+  hostNote: 'All levels, really.',
+  arrivalNote: '',
+  dayPlan: '6:30 p.m. Warm up.\n7:00 p.m. Games.',
   venueId: VENUE_A,
   startTime: '18:30',
   durationMinutes: 120,
@@ -43,6 +46,10 @@ function form(over: Record<string, string | string[]> = {}) {
   const values: Record<string, string | string[]> = {
     title: initial.title,
     description: initial.description,
+    hostNote: initial.hostNote,
+    arrivalNote: initial.arrivalNote,
+    // As a browser sends a textarea.
+    dayPlan: initial.dayPlan.replace(/\n/g, '\r\n'),
     venueId: VENUE_A,
     startTime: '18:30',
     durationMinutes: '120',
@@ -91,6 +98,18 @@ describe('series edit form', () => {
       minSpots: 6,
       maxSpots: 16,
       tagIds: [TAG_A, TAG_B],
+    });
+  });
+
+  it('sends the three texts when changed, and an emptied one as a clear', () => {
+    const parsed = parseSeriesForm(
+      form({ hostNote: '', arrivalNote: 'Look for the orange toque.' }),
+      initial,
+    );
+    expect(parsed).toEqual({
+      ok: true,
+      empty: false,
+      body: { hostNote: null, arrivalNote: 'Look for the orange toque.' },
     });
   });
 
