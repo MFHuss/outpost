@@ -1,0 +1,44 @@
+# Welcome, development sign-in, the four onboarding steps and the notification question.
+appId: app.outpost.mobile
+---
+- launchApp:
+    permissions: { all: unset }
+- extendedWaitUntil: { visible: 'Get started', timeout: 180000 }
+- takeScreenshot: 101-welcome
+- tapOn: 'Get started'
+- extendedWaitUntil: { visible: 'Sign in or create an account', timeout: 20000 }
+- inputText: maya@example.com
+- takeScreenshot: 102-sign-in-keyboard
+- tapOn: 'Continue'
+- extendedWaitUntil: { visible: "When's your birthday.", timeout: 30000 }
+- inputText: '1990'
+- inputText: '04'
+- inputText: '12'
+- takeScreenshot: 103-birthday-keyboard
+- tapOn: 'Continue'
+- extendedWaitUntil: { visible: 'What should people call you.', timeout: 30000 }
+- inputText: Maya
+- tapOn: { text: 'Username', index: 1 }
+- inputText: maya_r
+- takeScreenshot: 104-profile-keyboard
+- tapOn: 'Save and continue'
+- extendedWaitUntil: { visible: 'Where in Calgary are you.', timeout: 30000 }
+- tapOn: { text: 'Neighbourhood', index: 1 }
+- inputText: Bridge
+- takeScreenshot: 105-area-keyboard
+- tapOn: 'Bridgeland.*'
+- tapOn: 'Continue'
+- extendedWaitUntil: { visible: 'What are you into.', timeout: 30000 }
+- scrollUntilVisible: { element: 'Pickleball' }
+- tapOn: 'Pickleball'
+- takeScreenshot: 106-interests
+- tapOn: 'Finish'
+- extendedWaitUntil: { visible: 'Want a heads-up about your plans.', timeout: 30000 }
+- takeScreenshot: 107-push-question
+- tapOn: 'Turn on notifications'
+- extendedWaitUntil: { visible: 'Allow', timeout: 20000 }
+- takeScreenshot: 108-push-system-prompt
+- tapOn: 'Allow'
+- extendedWaitUntil: { visible: 'Hi, Maya', timeout: 30000 }
+- waitForAnimationToEnd
+- takeScreenshot: 109-home-new

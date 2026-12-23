@@ -1,0 +1,35 @@
+# Plans, people, a profile, the notifications list, settings and signing out.
+appId: app.outpost.mobile
+---
+- launchApp:
+    permissions: { all: unset }
+- extendedWaitUntil: { visible: 'Hi, Maya', timeout: 60000 }
+- tapOn: 'Plans, tab.*'
+- extendedWaitUntil: { visible: '.*Thursday pickup pickleball.*', timeout: 20000 }
+- takeScreenshot: 401-plans
+- tapOn: 'You, tab.*'
+- extendedWaitUntil: { visible: '@maya_r.*', timeout: 20000 }
+- takeScreenshot: 402-you
+- scrollUntilVisible: { element: 'Your people', centerElement: true }
+- tapOn: 'Your people'
+- extendedWaitUntil: { visible: '.*Daniel Okafor.*', timeout: 20000 }
+- takeScreenshot: 403-people
+- tapOn: 'Back|You'
+- tapOn: 'Home, tab.*'
+- tapOn: '(\d+ unread notifications?)|Notifications.*'
+- extendedWaitUntil: { visible: '.*(saved you|now friends).*', timeout: 20000 }
+- takeScreenshot: 404-notifications
+- swipe: { start: '1%,50%', end: '90%,50%', duration: 400 }
+- tapOn: 'You, tab.*'
+- scrollUntilVisible: { element: 'Settings', centerElement: true }
+- takeScreenshot: 405-you-actions
+- tapOn: 'Settings'
+- extendedWaitUntil: { visible: 'Emails', timeout: 20000 }
+- takeScreenshot: 406-settings
+- scrollUntilVisible: { element: 'Phone notifications', centerElement: true }
+- takeScreenshot: 407-settings-push
+- scrollUntilVisible: { element: 'Sign out', centerElement: true }
+- takeScreenshot: 408-settings-account
+- tapOn: 'Sign out'
+- extendedWaitUntil: { visible: 'Get started', timeout: 30000 }
+- takeScreenshot: 409-signed-out

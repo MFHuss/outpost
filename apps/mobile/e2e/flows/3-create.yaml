@@ -1,0 +1,30 @@
+# Creating a free event: text with the keyboard up, tags, the system date and time pickers,
+# the place search, publishing.
+appId: app.outpost.mobile
+---
+- launchApp:
+    permissions: { all: unset }
+- extendedWaitUntil: { visible: 'Hi, Maya', timeout: 60000 }
+- tapOn: 'Create, tab.*'
+- extendedWaitUntil: { visible: 'The basics', timeout: 20000 }
+- takeScreenshot: 301-create
+- tapOn: 'Publish'
+- waitForAnimationToEnd
+- takeScreenshot: 302-create-errors
+- tapOn: { text: 'Title', index: 1 }
+- inputText: Sunday coffee and cards
+- takeScreenshot: 303-title-keyboard
+- tapOn: { text: 'Description', index: 1 }
+- inputText: Cribbage and rummy at the big table. Bring a deck if you have one.
+- takeScreenshot: 304-description-keyboard
+- scrollUntilVisible: { element: 'Pick a date', centerElement: true }
+- takeScreenshot: 305-tags-and-date
+- tapOn: '.*Pick a date'
+- waitForAnimationToEnd
+- takeScreenshot: 306-date-first-tap
+- tapOn: '.*Pick a time'
+- waitForAnimationToEnd
+- takeScreenshot: 307-time-first-tap
+- tapOn: { text: 'Date', index: 1, optional: true }
+- waitForAnimationToEnd
+- takeScreenshot: 308-date-open
