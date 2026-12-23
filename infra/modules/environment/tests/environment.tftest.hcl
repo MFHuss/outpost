@@ -974,3 +974,123 @@ run "stripe_reaches_the_api_and_the_worker" {
     error_message = "Both Stripe secrets must be injected into the api and the worker tasks."
   }
 }
+
+# Fee and payout settings: only what is given is set, so the app's defaults
+# (apps/api/src/config/env.ts) stay the single source for the rest.
+run "payment_settings_are_left_to_the_app_by_default" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for k in keys(local.shared_config) : !startswith(k, "PAYOUT_") && k != "PAYMENTS_SERVICE_FEE_BPS"
+    ])
+    error_message = "No fee or payout setting may be set unless payment_settings gives it."
+  }
+}
+
+run "payment_settings_reach_the_api_and_the_worker" {
+  command = plan
+
+  variables {
+    payment_settings = {
+      service_fee_bps            = 750
+      payout_dispute_buffer_days = 10
+    }
+  }
+
+  assert {
+    condition     = local.shared_config["PAYMENTS_SERVICE_FEE_BPS"] == "750"
+    error_message = "service_fee_bps must become PAYMENTS_SERVICE_FEE_BPS."
+  }
+
+  assert {
+    condition     = local.shared_config["PAYOUT_DISPUTE_BUFFER_DAYS"] == "10"
+    error_message = "payout_dispute_buffer_days must become PAYOUT_DISPUTE_BUFFER_DAYS."
+  }
+
+  assert {
+    condition     = !contains(keys(local.shared_config), "PAYOUT_EARLY_SHARE_BPS")
+    error_message = "A setting that was left out must not be set."
+  }
+}
+
+run "payment_settings_reject_a_fee_over_100_percent" {
+  command = plan
+
+  variables {
+    payment_settings = {
+      service_fee_bps = 10001
+    }
+  }
+
+  expect_failures = [var.payment_settings]
+}
+
+run "payment_settings_reject_a_fraction" {
+  command = plan
+
+  variables {
+    payment_settings = {
+      payout_early_min_events = 1.5
+    }
+  }
+
+  expect_failures = [var.payment_settings]
+}
+
+# A secret with no consumers yet (the "created" step of the env roots) must
+# exist without any task reading it, or an empty one stops the task starting.
+run "a_created_secret_is_read_by_no_task" {
+  command = plan
+
+  variables {
+    app_secrets = {
+      GOOGLE_MAPS_API_KEY = {
+        description = "Google Maps Platform API key"
+        consumers   = []
+      }
+    }
+  }
+
+  assert {
+    condition     = contains(keys(aws_secretsmanager_secret.app), "GOOGLE_MAPS_API_KEY")
+    error_message = "The secret must be created so its value can be put in."
+  }
+
+  assert {
+    condition     = !contains(keys(local.secrets_for.api), "GOOGLE_MAPS_API_KEY") && !contains(keys(local.secrets_for.worker), "GOOGLE_MAPS_API_KEY")
+    error_message = "A secret without consumers must not be injected into any task."
+  }
+}
+
+run "the_places_key_reaches_only_the_api" {
+  command = plan
+
+  variables {
+    app_secrets = {
+      GOOGLE_MAPS_API_KEY = {
+        description = "Google Maps Platform API key"
+        consumers   = ["api"]
+      }
+    }
+  }
+
+  assert {
+    condition     = contains(keys(local.secrets_for.api), "GOOGLE_MAPS_API_KEY") && !contains(keys(local.secrets_for.worker), "GOOGLE_MAPS_API_KEY")
+    error_message = "GOOGLE_MAPS_API_KEY is for the api only."
+  }
+}
+
+run "the_worker_can_run_a_one_off_command" {
+  command = plan
+
+  assert {
+    condition     = output.worker_task.task_definition_family != output.migrate_task.task_definition_family
+    error_message = "worker_task must name the worker's task definition, not the migrate one."
+  }
+
+  assert {
+    condition     = sort(keys(output.worker_task)) == sort(keys(output.migrate_task))
+    error_message = "worker_task must have the same shape as migrate_task (scripts/deploy/run-one-off-task.sh takes either)."
+  }
+}

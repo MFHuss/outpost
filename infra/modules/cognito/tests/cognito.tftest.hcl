@@ -58,6 +58,40 @@ run "calgary_pool_accepts_an_identity_in_canada_central" {
   }
 }
 
+# Both apps send people to the hosted pages, and only managed login (version 2,
+# with a branding style for the client) has the email-code step.
+run "hosted_pages_use_managed_login_with_a_branding_style" {
+  command = plan
+
+  variables {
+    domain_prefix = "outpost-test"
+  }
+
+  assert {
+    condition     = aws_cognito_user_pool_domain.this[0].managed_login_version == 2
+    error_message = "The hosted domain must use managed login (2): the classic hosted UI has no email-code sign-in."
+  }
+
+  assert {
+    condition     = length(aws_cognito_managed_login_branding.web) == 1
+    error_message = "Managed login serves no pages for the web client until it has a branding style."
+  }
+
+  assert {
+    condition     = aws_cognito_managed_login_branding.web[0].use_cognito_provided_values == true
+    error_message = "The branding style should start from Cognito's default look."
+  }
+}
+
+run "no_branding_style_without_a_domain" {
+  command = plan
+
+  assert {
+    condition     = length(aws_cognito_managed_login_branding.web) == 0
+    error_message = "Without a hosted domain there are no pages to style."
+  }
+}
+
 run "calgary_pool_warns_about_an_identity_in_calgary" {
   command = plan
 

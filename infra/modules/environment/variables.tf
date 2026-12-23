@@ -492,6 +492,37 @@ variable "payments_provider" {
   }
 }
 
+variable "payment_settings" {
+  description = "Fee and payout settings for paid events (ADR 0030, ADR 0033), for the API and the worker. A value left out (null) is not set at all, so the app's own default in apps/api/src/config/env.ts applies; the defaults are not repeated here. service_fee_bps: Outpost's fee in basis points (the app's 1000, 10%, is a placeholder until the fee is decided). payout_early_share_bps, payout_early_cap_cents, payout_early_min_events: the early payout to trusted hosts. payout_funds_delay_business_days: business days before captured money can be paid out. payout_dispute_buffer_days: days the rest is held after the event."
+  type = object({
+    service_fee_bps                  = optional(number)
+    payout_early_share_bps           = optional(number)
+    payout_early_cap_cents           = optional(number)
+    payout_early_min_events          = optional(number)
+    payout_funds_delay_business_days = optional(number)
+    payout_dispute_buffer_days       = optional(number)
+  })
+  default  = {}
+  nullable = false
+
+  # The app refuses to start on a value it cannot read, and the circuit
+  # breaker then rolls the release back, so catch the plain mistakes at plan.
+  validation {
+    condition = alltrue([
+      for v in values(var.payment_settings) : v == null ? true : v >= 0 && floor(v) == v
+    ])
+    error_message = "Every payment_settings value must be a whole number, 0 or more."
+  }
+
+  validation {
+    condition = alltrue([
+      for k in ["service_fee_bps", "payout_early_share_bps"] :
+      var.payment_settings[k] == null ? true : var.payment_settings[k] <= 10000
+    ])
+    error_message = "service_fee_bps and payout_early_share_bps are basis points: 10000 (100%) at most. The app's own limit on the fee is lower."
+  }
+}
+
 variable "secret_recovery_window_days" {
   description = "Days a deleted secret can be restored (0 deletes immediately; 7 to 30 otherwise)."
   type        = number

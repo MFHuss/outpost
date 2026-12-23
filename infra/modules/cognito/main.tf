@@ -120,17 +120,33 @@ resource "aws_cognito_user_pool" "this" {
   }
 }
 
-# Hosted domain for the OAuth endpoints. Federated sign-in (Google, Apple)
-# redirects through it even when the app has its own sign-in screens.
+# Hosted domain. Web and mobile both send people to its sign-in pages
+# (/oauth2/authorize); neither app draws its own sign-in form.
 resource "aws_cognito_user_pool_domain" "this" {
   count = var.domain_prefix == null ? 0 : 1
 
   domain       = var.domain_prefix
   user_pool_id = aws_cognito_user_pool.this.id
 
-  # 1 = classic hosted UI. Version 2 (managed login) also needs a branding
-  # style resource; the app draws its own sign-in screens, so 1 is enough.
-  managed_login_version = 1
+  # 2 = managed login. The classic hosted UI (1) has no email-code step:
+  # passwordless sign-in exists only in managed login, which needs the
+  # Essentials or Plus tier. Checked 2026-12-22:
+  # https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-managed-login.html
+  # The setting applies to every app client on the domain.
+  managed_login_version = 2
+}
+
+# Managed login serves no pages for an app client made through the API until
+# the client has a branding style (same page as above). This one takes
+# Cognito's default look; Outpost's colours and logo come later through
+# `settings` and `asset`.
+resource "aws_cognito_managed_login_branding" "web" {
+  count = var.domain_prefix == null ? 0 : 1
+
+  user_pool_id = aws_cognito_user_pool.this.id
+  client_id    = aws_cognito_user_pool_client.web.id
+
+  use_cognito_provided_values = true
 }
 
 # ---------------------------------------------------------------------------
@@ -206,8 +222,8 @@ resource "aws_cognito_user_pool_client" "web" {
 
   generate_secret = false
 
-  # USER_AUTH is choice-based sign-in (EMAIL_OTP and others) from the app's
-  # own screens.
+  # USER_AUTH is choice-based sign-in (EMAIL_OTP and others). Managed login
+  # needs it on the client to offer the email code.
   explicit_auth_flows = [
     "ALLOW_USER_AUTH",
     "ALLOW_REFRESH_TOKEN_AUTH",

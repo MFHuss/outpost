@@ -362,6 +362,17 @@ locals {
       # deployed environment could take a payment.
       PAYMENTS_PROVIDER = var.payments_provider
     },
+    # Only the settings that were given: the rest keep the app's defaults.
+    {
+      for k, v in {
+        PAYMENTS_SERVICE_FEE_BPS         = var.payment_settings.service_fee_bps
+        PAYOUT_EARLY_SHARE_BPS           = var.payment_settings.payout_early_share_bps
+        PAYOUT_EARLY_CAP_CENTS           = var.payment_settings.payout_early_cap_cents
+        PAYOUT_EARLY_MIN_EVENTS          = var.payment_settings.payout_early_min_events
+        PAYOUT_FUNDS_DELAY_BUSINESS_DAYS = var.payment_settings.payout_funds_delay_business_days
+        PAYOUT_DISPUTE_BUFFER_DAYS       = var.payment_settings.payout_dispute_buffer_days
+      } : k => tostring(v) if v != null
+    },
     # S3_ENDPOINT is deliberately never set in AWS (local SeaweedFS only).
     var.enable_media_cdn ? {
       MEDIA_PUBLIC_BASE_URL     = module.media.public_base_url

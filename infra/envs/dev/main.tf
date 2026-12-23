@@ -90,5 +90,16 @@ module "outpost" {
         consumers   = var.payments == "stripe" ? ["api", "worker"] : []
       }
     },
+    # Venue search (Google Places), in the same three steps. Without the key
+    # the API searches only the venues already in its database, and a deploy
+    # seeds none, so hosts find no venue at all.
+    var.places == "off" ? {} : {
+      GOOGLE_MAPS_API_KEY = {
+        description = "Google Maps Platform API key for Places search (server side only)"
+        consumers   = var.places == "google" ? ["api"] : []
+      }
+    },
   )
+
+  payment_settings = var.payment_settings
 }

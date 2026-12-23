@@ -66,6 +66,18 @@ db_auth = "master"
 # webhook, so set certificate_arn and api_domain_name first.
 payments = "off"
 
+# Fee and payout settings. Leave a line out to keep the app's default. The
+# app's fee, 1000 (10%), is a placeholder until the fee is decided.
+# payment_settings = {
+#   service_fee_bps = 1000
+# }
+
+# Venue search through Google Places, in three applies: "created" makes the
+# empty secret outpost/dev/app/google-maps-api-key; put the key in; then
+# "google". Until then the API searches only venues already in its database,
+# and a deploy seeds none, so a host finds no venue.
+places = "off"
+
 # Self-hosted map tiles; then run scripts/maps/publish-calgary-tiles.sh.
 enable_map_tiles = false
 
