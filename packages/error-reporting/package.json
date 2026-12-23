@@ -1,0 +1,35 @@
+{
+  "name": "@outpost/error-reporting",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sentry/core": "11.28.0"
+  },
+  "devDependencies": {
+    "@outpost/config": "workspace:*",
+    "eslint": "^9",
+    "vitest": "^5.1.2"
+  }
+}

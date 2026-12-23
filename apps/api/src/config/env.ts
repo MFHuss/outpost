@@ -1,3 +1,4 @@
+import { reportingOrigin } from '@outpost/error-reporting';
 import { SERVICE_FEE_BPS_MAX } from '@outpost/validation';
 import { z } from 'zod';
 
@@ -113,6 +114,12 @@ const schema = z
     APP_URL: optional,
     /** Verified SES sender. Unset: emails are written to .mail/ and logged. */
     EMAIL_FROM: optional,
+    /** Error reports to Sentry (ADR 0064). Unset or empty: off. Never printed when it is wrong. */
+    SENTRY_DSN: optional
+      .transform((v) => v?.trim() || undefined)
+      .refine((v) => v === undefined || !!reportingOrigin(v), {
+        message: 'SENTRY_DSN must look like https://<key>@<host>/<number> (or be empty)',
+      }),
     /** Where report alerts go (the founder's inbox until there's a moderation team). */
     OPS_EMAIL: optional,
     /** Expo push access token. Required when APP_ENV is staging or prod; optional elsewhere. */

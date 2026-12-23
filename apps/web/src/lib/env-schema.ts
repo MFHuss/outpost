@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { reportingOrigin } from '@outpost/error-reporting';
 
 function isLoopback(url: string): boolean {
   const host = URL.canParse(url) ? new URL(url).hostname : '';
@@ -18,6 +19,11 @@ const schema = z
       .regex(/^[\w-]+_[0-9a-zA-Z]+$/)
       .optional(),
     API_TOKEN_USE: z.enum(['id', 'access']).default('id'),
+    // Error reports (ADR 0064). Checked here so a mistyped one stops the server, not silently off.
+    NEXT_PUBLIC_SENTRY_DSN: z
+      .string()
+      .refine(reportingOrigin, 'NEXT_PUBLIC_SENTRY_DSN must be https://<key>@<host>/<number>')
+      .optional(),
     // Shown on the privacy page and in settings only when set (SOC-APP-19).
     PRIVACY_CONTACT_EMAIL: z.email().optional(),
     // Shared with the API; signs the visitor's address on each call (ADR 0058).
@@ -60,6 +66,7 @@ export function parseEnv(source: Record<string, string | undefined>): WebEnv {
     COGNITO_CLIENT_ID: source.COGNITO_CLIENT_ID || undefined,
     COGNITO_USER_POOL_ID: source.COGNITO_USER_POOL_ID || undefined,
     API_TOKEN_USE: source.API_TOKEN_USE || undefined,
+    NEXT_PUBLIC_SENTRY_DSN: source.NEXT_PUBLIC_SENTRY_DSN?.trim() || undefined,
     PRIVACY_CONTACT_EMAIL: source.PRIVACY_CONTACT_EMAIL?.trim() || undefined,
     // Trimmed, so a pasted newline does not change or switch off the secret.
     VISITOR_ADDRESS_SECRET: source.VISITOR_ADDRESS_SECRET?.trim() || undefined,

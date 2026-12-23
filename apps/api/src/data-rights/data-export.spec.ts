@@ -242,6 +242,14 @@ describe('companies', () => {
     const without = companiesFor({ ...base, APP_ENV: 'staging', PAYMENTS_PROVIDER: 'none' });
     expect(Array.isArray(without) && without.map((c) => c.name)).not.toContain('Stripe');
   });
+  it('lists Sentry only once error reports are on', () => {
+    const names = (env: object) =>
+      (companiesFor({ ...base, APP_ENV: 'staging', ...env }) as { name: string }[]).map(
+        (c) => c.name,
+      );
+    expect(names({})).not.toContain('Sentry');
+    expect(names({ SENTRY_DSN: 'https://key@o1.ingest.de.sentry.io/42' })).toContain('Sentry');
+  });
   it('names only companies in the vendor register', () => {
     const register = readFileSync(
       new URL('../../../../docs/compliance/vendor-register.md', import.meta.url),

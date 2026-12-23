@@ -41,6 +41,7 @@
     "@opentelemetry/auto-instrumentations-node": "^0.84.1",
     "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",
     "@opentelemetry/sdk-node": "^0.302.0",
+    "@outpost/error-reporting": "workspace:*",
     "@outpost/i18n": "workspace:*",
     "@outpost/validation": "workspace:*",
     "@prisma/adapter-pg": "7.10.1",
