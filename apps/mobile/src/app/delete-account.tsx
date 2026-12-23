@@ -2,15 +2,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
-import { t } from '@outpost/i18n';
+import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
-import { ErrorNotice, Notice } from '@/components/notice';
+import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
 import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
 import { confirmsDeletion, deleteAccount } from '@/lib/account-deletion';
+import { useAnnounceOnIos } from '@/lib/announce';
+import { errorKey } from '@/lib/api';
 import { useDataExport } from '@/lib/data-export-api';
 import { useMe } from '@/lib/queries';
 import { space } from '@/lib/theme';
@@ -24,7 +26,7 @@ export default function DeleteAccount() {
   const username = me.data?.profile?.username;
 
   return (
-    <Screen edges={['bottom']}>
+    <Screen edges={['bottom']} scrollToInput>
       <Text variant="title">{t('account.deleteTitle')}</Text>
       <Card title={t('account.goesTitle')}>
         <Text>{t('account.goes')}</Text>
@@ -61,6 +63,8 @@ function Confirm({ username }: { username: string }) {
   const [error, setError] = useState<unknown>(null);
   // A second tap can land before the button has re-rendered as busy.
   const running = useRef(false);
+  const problem = unknown ? t('account.deleteUnknown') : error ? tDynamic(errorKey(error)) : null;
+  useAnnounceOnIos(problem);
 
   async function confirm() {
     if (running.current) return;
@@ -112,8 +116,7 @@ function Confirm({ username }: { username: string }) {
         autoCorrect={false}
         autoComplete="off"
       />
-      {unknown && <Notice tone="danger" message={t('account.deleteUnknown')} />}
-      <ErrorNotice error={error} />
+      <Notice tone="danger" message={problem} />
       <Button
         tone="secondary"
         label={t('account.deleteConfirm')}
