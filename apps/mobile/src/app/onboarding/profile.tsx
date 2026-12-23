@@ -1,14 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { t } from '@outpost/i18n';
+import { t, tDynamic } from '@outpost/i18n';
 import { profileSetupSchema } from '@outpost/validation';
 import { Button } from '@/components/button';
 import { Notice } from '@/components/notice';
 import { OnboardingShell } from '@/components/onboarding-shell';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
-import { api, errorCode, unwrap } from '@/lib/api';
+import { api, errorCode, errorKey, unwrap } from '@/lib/api';
 import { fieldErrors } from '@/lib/form';
 import { keys } from '@/lib/queries';
 
@@ -39,7 +39,7 @@ export default function ProfileStep() {
       if (errorCode(e) === 'username_taken') setErrors({ username: t('errors.username.taken') });
       else if (errorCode(e) === 'username_fixed')
         setErrors({ username: t('errors.username.fixed') });
-      else setError(t('errors.generic'));
+      else setError(tDynamic(errorKey(e)));
     } finally {
       setPending(false);
     }

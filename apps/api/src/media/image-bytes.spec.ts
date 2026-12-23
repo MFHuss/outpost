@@ -1,4 +1,4 @@
-import { MalformedImage, sniffImageType, stripMetadata } from './image-bytes.js';
+import { isPlain, MalformedImage, sniffImageType, stripMetadata } from './image-bytes.js';
 
 // Security review WRK-8: uploads are checked by their bytes, and camera and
 // location metadata never reaches the public copy.
@@ -59,6 +59,42 @@ describe('sniffImageType', () => {
     expect(sniffImageType(new Uint8Array(ascii('RIFF\0\0\0\0WEBPVP8 ')))).toBeNull();
     expect(sniffImageType(new Uint8Array(ascii('<svg onload=alert(1)>')))).toBeNull();
     expect(sniffImageType(new Uint8Array([]))).toBeNull();
+  });
+});
+
+describe('isPlain (ADR 0063)', () => {
+  const frame = (precision: number, ...ids: number[]) =>
+    seg(0xc0, [precision, 0, 1, 0, 1, ids.length, ...ids.flatMap((id) => [id, 0x11, 0])]);
+
+  it('knows the JPEGs every decoder shows alike', () => {
+    expect(isPlain(jpeg(jfif, quant, frame(8, 1, 2, 3)), 'image/jpeg')).toBe(true);
+    expect(isPlain(jpeg(frame(8, 1)), 'image/jpeg')).toBe(true);
+    for (const other of [
+      jpeg(icc, frame(8, 1, 2, 3)),
+      jpeg(frame(8, 1, 2, 3), icc),
+      jpeg(seg(0xee, ascii('Adobe\0\x64\0\0\0\0\0')), frame(8, 1, 2, 3)),
+      jpeg(frame(8, ...ascii('RGB'))),
+      jpeg(frame(8, 1, 2, 3, 4)), // CMYK
+      jpeg(frame(12, 1, 2, 3)),
+    ]) {
+      expect(isPlain(other, 'image/jpeg')).toBe(false);
+    }
+  });
+
+  it('knows a PNG with nothing but its picture', () => {
+    const withColourType = (type: number, bytes: Uint8Array) => {
+      bytes[25] = type;
+      return bytes;
+    };
+    for (const type of [0, 2, 3]) {
+      expect(isPlain(withColourType(type, png(['IDAT', [1]])), 'image/png')).toBe(true);
+    }
+    for (const type of [4, 6]) {
+      expect(isPlain(withColourType(type, png(['IDAT', [1]])), 'image/png')).toBe(false);
+    }
+    for (const chunk of ['iCCP', 'tRNS', 'gAMA', 'cICP']) {
+      expect(isPlain(png([chunk, [0]], ['IDAT', [1]]), 'image/png')).toBe(false);
+    }
   });
 });
 
@@ -162,16 +198,29 @@ describe('stripMetadata', () => {
     expect(stripMetadata(input, 'image/png')).toEqual(png(['IDAT', [1, 2, 3]]));
   });
 
-  it('keeps the PNG chunks that change how the image looks, and drops the rest', () => {
-    const keep: [string, number[]][] = [
-      ['sRGB', [0]],
-      ['gAMA', [0, 0, 0xb1, 0x8f]],
+  it('drops every PNG chunk that changes the colours but the profile and transparency', () => {
+    const colour = ['gAMA', 'cHRM', 'sRGB', 'cICP', 'mDCV', 'cLLI', 'sBIT', 'bKGD', 'pHYs'];
+    const input = png(
+      ...colour.map((type): [string, number[]] => [type, [0, 0, 1, 44]]),
+      ['iCCP', ascii('p\0\0')],
       ['PLTE', [0, 0, 0]],
       ['tRNS', [0]],
+      ['caNv', ascii('Maya')],
       ['IDAT', [1, 2, 3]],
-    ];
-    const input = png(keep[0]!, ['caNv', ascii('Maya')], ...keep.slice(1), ['prVt', [1]]);
-    expect(stripMetadata(input, 'image/png')).toEqual(png(...keep));
+      ['prVt', [1]],
+    );
+    expect(stripMetadata(input, 'image/png')).toEqual(
+      png(['iCCP', ascii('p\0\0')], ['PLTE', [0, 0, 0]], ['tRNS', [0]], ['IDAT', [1, 2, 3]]),
+    );
+  });
+
+  it('drops HDR gain maps, and a colour profile that comes after a scan', () => {
+    const gainMap = seg(0xe2, ascii('urn:iso:std:iso:ts:21496:-1\0gain'));
+    const input = jpeg(jfif, gainMap, quant);
+    expect(stripMetadata(input, 'image/jpeg')).toEqual(jpeg(jfif, quant));
+    const eoi = input.length - 2;
+    const late = new Uint8Array([...input.subarray(0, eoi), ...icc, ...input.subarray(eoi)]);
+    expect(stripMetadata(late, 'image/jpeg')).toEqual(jpeg(jfif, quant));
   });
 
   it('refuses a PNG with a critical chunk no browser knows, or with no image data', () => {

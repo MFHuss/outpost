@@ -1,8 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
+import { startAgainFrom } from '@/lib/start-again';
 import { signOut } from '@/lib/auth';
 import { config } from '@/lib/config';
 import { space } from '@/lib/theme';
@@ -15,7 +15,6 @@ import { Text } from './text';
  * appeal address comes from EXPO_PUBLIC_SUPPORT_EMAIL and is left out while empty.
  */
 export function SuspendedScreen() {
-  const qc = useQueryClient();
   const [signingOut, setSigningOut] = useState(false);
   const email = config.supportEmail;
 
@@ -43,7 +42,8 @@ export function SuspendedScreen() {
         onPress={async () => {
           setSigningOut(true);
           try {
-            await signOut(qc);
+            await signOut();
+            startAgainFrom('/welcome');
           } finally {
             setSigningOut(false);
           }

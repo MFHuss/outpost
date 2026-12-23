@@ -60,7 +60,6 @@ vi.mock('./session', () => ({
 
 const { signOutWithPushCheck, signInCognito } = await import('./auth');
 const { clearSession } = await import('./session');
-const queryClient = { clear: vi.fn() } as never;
 
 describe('signOutWithPushCheck', () => {
   beforeEach(() => {
@@ -73,7 +72,7 @@ describe('signOutWithPushCheck', () => {
       session = null; // what api.ts does on a 401
       return 'refused';
     });
-    await expect(signOutWithPushCheck(queryClient)).resolves.toBe('signedOut');
+    await expect(signOutWithPushCheck()).resolves.toBe('signedOut');
     expect(revokeAsync).toHaveBeenCalledWith(
       { token: 'refresh-1', clientId: 'client' },
       expect.anything(),
@@ -83,7 +82,7 @@ describe('signOutWithPushCheck', () => {
 
   it('stops before signing out when the unregister failed, so a retry is offered', async () => {
     unregisterThisDevice.mockResolvedValueOnce('failed');
-    await expect(signOutWithPushCheck(queryClient)).resolves.toBe('pushFailed');
+    await expect(signOutWithPushCheck()).resolves.toBe('pushFailed');
     expect(revokeAsync).not.toHaveBeenCalled();
     expect(session).not.toBeNull();
   });
@@ -98,12 +97,12 @@ describe('the managed login /logout page', () => {
   });
 
   it('is marked as completed only when the page really opened', async () => {
-    await signOutWithPushCheck(queryClient);
+    await signOutWithPushCheck();
     expect(clearSession).toHaveBeenLastCalledWith({ loggedOut: true });
   });
 
   it("goes through the website's sign-out page, so its session ends in the same browser (E015)", async () => {
-    await signOutWithPushCheck(queryClient);
+    await signOutWithPushCheck();
     expect(openAuthSessionAsync).toHaveBeenCalledWith(
       'https://outpost.example/auth/app-sign-out',
       'outpost://auth/signed-out',
@@ -114,14 +113,14 @@ describe('the managed login /logout page', () => {
     'stays owed when the browser step ends as $type',
     async (result) => {
       openAuthSessionAsync.mockResolvedValueOnce(result);
-      await signOutWithPushCheck(queryClient);
+      await signOutWithPushCheck();
       expect(clearSession).toHaveBeenLastCalledWith({ loggedOut: false });
     },
   );
 
   it('stays owed when the browser step fails (offline)', async () => {
     openAuthSessionAsync.mockRejectedValueOnce(new Error('offline'));
-    await signOutWithPushCheck(queryClient);
+    await signOutWithPushCheck();
     expect(clearSession).toHaveBeenLastCalledWith({ loggedOut: false });
   });
 

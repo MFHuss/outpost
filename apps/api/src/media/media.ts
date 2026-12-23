@@ -73,7 +73,7 @@ export class MediaDto {
     enum: [TOO_MANY_PIXELS],
     nullable: true,
     description:
-      'Why a rejected photo was refused, when the person can fix it: too_many_pixels means over about 67 million pixels (a 50-megapixel photo fits). Null otherwise.',
+      'Why a rejected photo was refused, when the person can fix it: too_many_pixels means over about 67 million pixels (a 50-megapixel photo fits), over 10,000 pixels on a side, an interlaced or progressive file too big to check, or a file over the upload limit once redrawn. Null otherwise.',
   })
   rejection!: typeof TOO_MANY_PIXELS | null;
 }

@@ -255,6 +255,7 @@
     "pageFailedTitle": "This page didn't load",
     "pageFailed": "We couldn't load this page. That's a problem on our side, not with the link.",
     "tryAgain": "Try again",
+    "unreachable": "We couldn't reach Outpost. Check your connection, then try again.",
     "timeout": "Outpost didn't answer in time. If you were saving something, it may have gone through, so check before you try again.",
     "form": {
       "checkFields": "Some details need a fix before this can be saved. Each one says what to change."
@@ -920,6 +921,7 @@
     "nearMe": "Near me",
     "nearMeOn": "Within {{km}} km of you",
     "locationDenied": "Location is off, so we can't sort by distance. You can still browse everything.",
+    "locationNotFound": "We couldn't find where you are, so we can't sort by distance. You can still browse everything.",
     "clusters": "Browse by interest",
     "all": "Everything",
     "results_one": "{{count}} event",
@@ -1201,8 +1203,8 @@
     },
     "companies": {
       "none": "This is a test system. No outside company has your data.",
-      "aws": "Runs our servers, database, file storage and sign-in, so it holds everything in this file.",
-      "awsEmail": "Runs our servers, database, file storage and sign-in, and sends our emails, so it holds everything in this file.",
+      "aws": "Runs our servers, database, file storage and sign-in, so it holds everything in this file. Photos you upload are sent to its service in the United States to be checked before anyone sees them.",
+      "awsEmail": "Runs our servers, database, file storage and sign-in, and sends our emails, so it holds everything in this file. Photos you upload are sent to its service in the United States to be checked before anyone sees them.",
       "vercel": "Hosts our website, so it sees the pages you open and your address on the internet.",
       "stripe": "Handles card payments and payouts: your cards, payments, refunds and payout account.",
       "phone": "If you turned on phone notifications or used them to sign in, these companies deliver them: your device and the notices we send."

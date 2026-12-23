@@ -47,7 +47,7 @@ export function EventCard({ event }: { event: Summary }) {
       // Pinned to the board: a tilt (straight with reduce motion) and tape or a pin.
       style={({ pressed }) => [
         styles.card,
-        { transform: pressed ? undefined : pin.transform },
+        { transform: pressed ? [] : pin.transform },
         pressed && styles.pressed,
       ]}
     >

@@ -8,9 +8,8 @@ import {
   UserCircle,
   type IconProps,
 } from 'phosphor-react-native';
-import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, type ComponentType } from 'react';
-import { AppState, StyleSheet, View, type ColorValue } from 'react-native';
+import { AppState, StyleSheet, useWindowDimensions, View, type ColorValue } from 'react-native';
 import { t } from '@outpost/i18n';
 import { BellButton } from '@/components/bell-button';
 import { Button } from '@/components/button';
@@ -18,6 +17,7 @@ import { ErrorState } from '@/components/states';
 import { SuspendedScreen } from '@/components/suspended-screen';
 import { Wordmark } from '@/components/wordmark';
 import { errorCode } from '@/lib/api';
+import { startAgainFrom } from '@/lib/start-again';
 import { signOutOffline, takePendingPath } from '@/lib/auth';
 import { meErrorScreen } from '@/lib/me-error';
 import { registerIfNotYet, registerIfPermitted } from '@/lib/push';
@@ -55,8 +55,8 @@ function BellHeaderRight() {
  */
 export default function TabsLayout() {
   const router = useRouter();
-  const queryClient = useQueryClient();
   const me = useMe();
+  const { fontScale } = useWindowDimensions();
   const active = me.data?.status === 'active' && !!me.data.profile;
   const conflict = errorCode(me.error) === 'email_in_use_other_method';
 
@@ -101,7 +101,7 @@ export default function TabsLayout() {
         <Button
           tone="secondary"
           label={t('home.signOut')}
-          onPress={() => void signOutOffline(queryClient)}
+          onPress={() => void signOutOffline().then(() => startAgainFrom('/welcome'))}
         />
       </View>
     );
@@ -126,7 +126,11 @@ export default function TabsLayout() {
         tabBarActiveTintColor: colors.accentPressed,
         tabBarInactiveTintColor: colors.textMuted,
         tabBarStyle: { backgroundColor: colors.canvas, borderTopColor: colors.border },
-        tabBarLabelStyle: { fontFamily: fonts.bodySemibold, fontSize: 12 },
+        // Five labels share the width, so they grow by a quarter at most. Above that "Explore" is cut.
+        tabBarLabelStyle: {
+          fontFamily: fonts.bodySemibold,
+          fontSize: 12 * Math.min(1, 1.25 / fontScale),
+        },
       }}
     >
       <Tabs.Screen
