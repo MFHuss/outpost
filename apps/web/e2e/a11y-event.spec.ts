@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import * as A from './support/api';
 import { checkA11yLightDark, expect, signIn, t, test } from './support/fixtures';
+import { expectJoined } from './support/pages';
 
 const token = () => randomUUID().slice(0, 6);
 const HOST_NOTE = 'Green and blue runs. We wait at the lifts.';
@@ -185,8 +186,9 @@ test.describe('event page', () => {
     }
 
     await page.getByRole('button', { name: t('event.commit') }).click();
+    await expectJoined(page, ev.slug);
+    await page.goto(`/e/${ev.slug}`);
     await expect(page.getByText(t('event.youreIn'))).toBeVisible();
-    await page.reload();
     await expect(page.getByText(ARRIVAL)).toBeVisible();
     await expect(page.getByText('1207 Sample').first()).toBeVisible();
   });

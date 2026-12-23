@@ -55,3 +55,12 @@ export function tRe(key: Parameters<typeof t>[0], ...open: string[]) {
   const text = t(key, Object.fromEntries(open.map((name) => [name, marker])));
   return new RegExp(text.split(marker).map(escape).join('.+'));
 }
+
+/**
+ * The page after joining (screen 4.5): its address holds nothing but the plan, and its heading
+ * has the focus.
+ */
+export async function expectJoined(page: Page, slug: string) {
+  await expect(page).toHaveURL(new RegExp(`/e/${slug}/in$`));
+  await expect(page.getByRole('heading', { level: 1, name: /^You're in, / })).toBeFocused();
+}
