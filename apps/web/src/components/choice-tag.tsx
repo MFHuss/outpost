@@ -12,7 +12,7 @@ export function ChoiceTag({ id, label }: { id: string; label: string }) {
     <Tag
       id={id}
       textValue={label}
-      className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-md border-2 border-border-strong bg-surface px-3.5 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
+      className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-pill border-[1.5px] border-border-strong bg-surface-raised px-4 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
     >
       {({ isSelected }) => (
         <>
