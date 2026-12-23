@@ -14,12 +14,23 @@ allowBuilds:
 # where no minor or patch update of the direct dependency brings it. Remove each one
 # once its parent requires the fixed version itself; review by 2027-01-31.
 # pnpm 12 reads overrides from this file, not from package.json.
+#
+# Added 2026-12-22. Two of these cross a major, because no fix was released for the
+# major their parent asks for:
+# - domutils 3 to 4 (CVE-2026-145164, CVE-2026-145165), for css-select 5 under
+#   react-native-svg. Only `react-native-svg/css` loads it, and the app does not import that.
+# - plist 3 to 5 (CVE-2026-124078), for simple-plist under Expo's config plugins (build
+#   tooling). plist 5 is ES modules only, which simple-plist can `require` on Node 22.12+.
+# - mysql2 (CVE-2026-139877), pinned exactly by the Prisma CLI. We only use Postgres.
 overrides:
   body-parser@^2: ^2.4.0
   cross-spawn@^7: ^7.1.1
   decode-uri-component@^0.2: ^0.5.1
+  domutils@^3: ^4.1.0
   effect@^3: ^3.22.1
+  mysql2@^3: ^3.25.0
   node-forge@^1: ^1.4.1
+  plist@^3: ^5.0.1
   source-map-js@^1: ^1.2.2
   ws@^7: ^7.5.14
   ws@^8: ^8.23.0
