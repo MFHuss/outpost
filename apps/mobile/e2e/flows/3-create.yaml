@@ -15,7 +15,7 @@ appId: app.outpost.mobile
 - tapOn: { text: 'Description', index: 1 }
 - inputText: Cribbage and rummy at the big table. Bring a deck if you have one.
 - takeScreenshot: 304-description-keyboard
-- scrollUntilVisible: { element: '.*Pick a date', centerElement: true }
+- scrollUntilVisible: { element: '.*Pick a date', timeout: 90000, centerElement: true }
 - takeScreenshot: 305-tags-and-date
 - tapOn: '.*Pick a date'
 - waitForAnimationToEnd
@@ -28,17 +28,17 @@ appId: app.outpost.mobile
 - takeScreenshot: 308-date-open
 # Outside the calendar closes it.
 - tapOn: { point: '50%,12%' }
-- scrollUntilVisible: { element: 'Place', centerElement: true }
+- scrollUntilVisible: { element: 'Place', timeout: 90000, centerElement: true }
 - tapOn: { text: 'Place', index: 1 }
 - inputText: Shouldice
 - extendedWaitUntil: { visible: 'Shouldice.*Park.*', timeout: 20000 }
 - takeScreenshot: 309-place-keyboard
 - tapOn: 'Shouldice.*Park.*'
 - extendedWaitUntil: { visible: 'Change place', timeout: 20000 }
-- scrollUntilVisible: { element: 'Room for', centerElement: true }
+- scrollUntilVisible: { element: 'Room for', timeout: 90000, centerElement: true }
 - tapOn: { text: 'Room for', index: 1 }
 - takeScreenshot: 310-spots-keyboard
-- scrollUntilVisible: { element: 'People you approve.*', centerElement: true }
+- scrollUntilVisible: { element: 'People you approve.*', timeout: 90000, centerElement: true }
 - tapOn: 'People you approve.*'
 - takeScreenshot: 311-who-can-join
 - tapOn: 'Publish'

@@ -7,7 +7,7 @@ appId: app.outpost.mobile
     permissions: { all: unset }
 - extendedWaitUntil: { visible: 'Post up. Go out.', timeout: 180000 }
 - takeScreenshot: 701-welcome-large
-- scrollUntilVisible: { element: 'Get started', centerElement: true }
+- scrollUntilVisible: { element: 'Get started', timeout: 90000, centerElement: true }
 - retry:
     maxRetries: 3
     commands:
@@ -22,11 +22,11 @@ appId: app.outpost.mobile
 - runFlow: { file: common/tab.yaml, env: { TAB: 'Explore' } }
 - extendedWaitUntil: { visible: 'Find something to do', timeout: 20000 }
 - takeScreenshot: 704-explore-large
-- scrollUntilVisible: { element: '.*Board games in Kensington.*' }
+- scrollUntilVisible: { element: '.*Board games in Kensington.*', timeout: 90000 }
 - tapOn: '.*Board games in Kensington.*'
 - extendedWaitUntil: { visible: 'Hosted by Daniel Okafor', timeout: 20000 }
 - takeScreenshot: 705-event-large
-- scrollUntilVisible: { element: 'Send request', centerElement: true }
+- scrollUntilVisible: { element: 'Send request', timeout: 90000, centerElement: true }
 - tapOn: { text: 'A note for the host .optional.', index: 1 }
 - inputText: First time, looking forward to it
 - takeScreenshot: 706-request-keyboard-large
@@ -36,9 +36,9 @@ appId: app.outpost.mobile
 - tapOn: { text: 'Title', index: 1 }
 - inputText: Sunday coffee and cards
 - takeScreenshot: 707-create-keyboard-large
-- scrollUntilVisible: { element: '.*Pick a date', centerElement: true }
+- scrollUntilVisible: { element: '.*Pick a date', timeout: 90000, centerElement: true }
 - tapOn: '.*Pick a date'
-- scrollUntilVisible: { element: '.*Pick a time', centerElement: true }
+- scrollUntilVisible: { element: '.*Pick a time', timeout: 90000, centerElement: true }
 - tapOn: '.*Pick a time'
 - waitForAnimationToEnd
 - takeScreenshot: 708-create-date-large

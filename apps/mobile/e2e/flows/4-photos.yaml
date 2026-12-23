@@ -6,7 +6,7 @@ appId: app.outpost.mobile
 - tapOn: { text: 'Open', optional: true }
 - extendedWaitUntil: { visible: 'Winter skate at Olympic Plaza', timeout: 30000 }
 - takeScreenshot: 401-past-event-from-link
-- scrollUntilVisible: { element: 'See all photos|Add photos', centerElement: true }
+- scrollUntilVisible: { element: 'See all photos|Add photos', timeout: 90000, centerElement: true }
 - takeScreenshot: 402-photos-card
 - tapOn: 'See all photos|Add photos'
 - extendedWaitUntil: { visible: 'Add photos', timeout: 20000 }

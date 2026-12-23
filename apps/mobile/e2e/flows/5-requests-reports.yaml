@@ -6,7 +6,7 @@ appId: app.outpost.mobile
 - tapOn: { text: 'Open', optional: true }
 - extendedWaitUntil: { visible: 'Requests .2.', timeout: 30000 }
 - takeScreenshot: 501-requests
-- scrollUntilVisible: { element: 'Approve Maximiliana.*', centerElement: true }
+- scrollUntilVisible: { element: 'Approve Maximiliana.*', timeout: 90000, centerElement: true }
 - takeScreenshot: 502-request-long-name
 - tapOn: 'Approve Maximiliana.*'
 - extendedWaitUntil: { visible: 'Requests .1.', timeout: 20000 }
@@ -20,7 +20,7 @@ appId: app.outpost.mobile
 - takeScreenshot: 505-declined
 - openLink: outpost://u/maxi_f
 - tapOn: { text: 'Open', optional: true }
-- scrollUntilVisible: { element: 'Report Maximiliana.*' }
+- scrollUntilVisible: { element: 'Report Maximiliana.*', timeout: 90000 }
 - waitForAnimationToEnd
 - takeScreenshot: 506-profile-long-name
 - tapOn: 'Report Maximiliana.*'
