@@ -177,7 +177,7 @@ export default async function SettingsPage() {
       </Card>
 
       <Card title={t('legal.label')}>
-        <LegalLinks />
+        <LegalLinks nav={false} />
         <PrivacyContact email={env().PRIVACY_CONTACT_EMAIL} />
       </Card>
     </div>

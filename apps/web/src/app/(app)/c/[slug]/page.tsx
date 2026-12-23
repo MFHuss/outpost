@@ -207,7 +207,7 @@ export default async function CommunityPage({ params }: Props) {
       )}
 
       {c.tags.length > 0 && (
-        <ul className="flex flex-wrap gap-2" aria-label="Tags">
+        <ul className="flex flex-wrap gap-2" aria-label={t('event.tags')}>
           {c.tags.map((tag) => (
             <li key={tag.id}>
               <Link href={`/explore?tag=${tag.slug}`} className={chipStyles(false)}>

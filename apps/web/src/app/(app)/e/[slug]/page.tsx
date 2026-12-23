@@ -247,7 +247,7 @@ export default async function EventPage({ params, searchParams }: Props) {
                       }`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="font-semibold text-accent-pressed underline-offset-4 hover:underline"
+                      className="tap-link font-semibold text-accent-pressed underline-offset-4 hover:underline"
                     >
                       {t('event.openMap')}
                     </a>
@@ -413,7 +413,7 @@ export default async function EventPage({ params, searchParams }: Props) {
       )}
 
       {event.tags.length > 0 && (
-        <ul className="flex flex-wrap gap-2" aria-label="Tags">
+        <ul className="flex flex-wrap gap-2" aria-label={t('event.tags')}>
           {event.tags.map((tag) => (
             <li key={tag.id}>
               <a href={`/explore?tag=${tag.slug}`} className={chipStyles(false)}>

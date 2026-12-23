@@ -27,6 +27,20 @@ const boxClass = [
   'data-[focused]:border-info data-[focus-within]:border-info',
   'data-[invalid]:border-danger',
 ].join(' ');
+/**
+ * For every NumberField that takes whole numbers (spots, hours). Without it React Aria
+ * allows decimals, and asks Android for another keyboard than the one in the server's
+ * HTML (inputMode), which React reports as a hydration mismatch.
+ */
+export const wholeNumber: Intl.NumberFormatOptions = { maximumFractionDigits: 0 };
+/**
+ * One part of a date or time (day, month, hour). The invisible ::after makes the tap
+ * target as tall as the field without changing how the part looks.
+ */
+export const segmentClass = [
+  "relative rounded-sm px-0.5 tabular-nums outline-none after:absolute after:inset-x-0 after:-inset-y-2.5 after:content-['']",
+  'data-[focused]:bg-accent-surface data-[placeholder]:text-text-muted',
+].join(' ');
 
 /**
  * Server-side errors come from the parent <Form validationErrors={...}>, keyed by
@@ -70,12 +84,7 @@ export function DateField<T extends DateValue>({
     <AriaDateField {...props} className="flex flex-col gap-1.5">
       <Label className={labelClass}>{label}</Label>
       <DateInput className={`${boxClass} flex items-center gap-1`}>
-        {(segment) => (
-          <DateSegment
-            segment={segment}
-            className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-accent-surface data-[placeholder]:text-text-muted"
-          />
-        )}
+        {(segment) => <DateSegment segment={segment} className={segmentClass} />}
       </DateInput>
       {description && (
         <Text slot="description" className={helpClass}>
