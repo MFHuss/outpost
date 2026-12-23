@@ -20,6 +20,8 @@ const schema = z
     API_TOKEN_USE: z.enum(['id', 'access']).default('id'),
     // Shown on the privacy page and in settings only when set (SOC-APP-19).
     PRIVACY_CONTACT_EMAIL: z.email().optional(),
+    // Shown on the help, legal, suspended and venue answer pages only when set.
+    SUPPORT_EMAIL: z.email().optional(),
     // Shared with the API; signs the visitor's address on each call (ADR 0058).
     VISITOR_ADDRESS_SECRET: z
       .string()
@@ -61,6 +63,7 @@ export function parseEnv(source: Record<string, string | undefined>): WebEnv {
     COGNITO_USER_POOL_ID: source.COGNITO_USER_POOL_ID || undefined,
     API_TOKEN_USE: source.API_TOKEN_USE || undefined,
     PRIVACY_CONTACT_EMAIL: source.PRIVACY_CONTACT_EMAIL?.trim() || undefined,
+    SUPPORT_EMAIL: source.SUPPORT_EMAIL?.trim() || undefined,
     // Trimmed, so a pasted newline does not change or switch off the secret.
     VISITOR_ADDRESS_SECRET: source.VISITOR_ADDRESS_SECRET?.trim() || undefined,
     VISITOR_ADDRESS_ENV: source.VISITOR_ADDRESS_ENV?.trim() || undefined,
