@@ -95,9 +95,7 @@ describe('what it says about money', () => {
 
   it('gives the time leaving is free until, then the refund policy, and nothing while checking', () => {
     expect(leaveCost(detail(), mine(), NOW)).toBe('Free until Thu, 7:00 p.m.');
-    expect(leaveCost(detail({ status: 'confirmed' }), mine(), NOW)).toContain(
-      t('pay.policy_half'),
-    );
+    expect(leaveCost(detail({ status: 'confirmed' }), mine(), NOW)).toContain(t('pay.policy_half'));
     expect(leaveCost(detail(), mine({ paymentChecking: true }), NOW)).toBeNull();
     expect(leaveCost(free(), null, NOW)).toBeNull();
   });
@@ -179,7 +177,10 @@ describe('the page', () => {
   });
 
   it('once it has started there is nothing to give up', () => {
-    show(free({ startsAt: '2027-05-12T15:00:00Z', startsAtLocal: '2027-05-12T09:00:00-06:00' }), null);
+    show(
+      free({ startsAt: '2027-05-12T15:00:00Z', startsAtLocal: '2027-05-12T09:00:00-06:00' }),
+      null,
+    );
     expect(screen.queryByRole('button', { name: t('event.leave') })).toBeNull();
   });
 });
