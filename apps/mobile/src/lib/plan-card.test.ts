@@ -66,6 +66,18 @@ describe('planCard', () => {
     expect(on.chargeNotice).toBeNull();
   });
 
+  it('does not promise there is no charge while a payment is being checked', () => {
+    const viewer = {
+      role: 'participant',
+      participationStatus: 'going',
+      paymentState: 'committed',
+      paymentChecking: true,
+    } as Summary['viewer'];
+    const c = planCard(plan({ price: price(), viewer }), {}, now);
+    expect(c.paymentNote).toBe('Payment still being checked');
+    expect(c.chargeNotice).toBeNull();
+  });
+
   it('says nothing about joining or deciding once it is over or called off', () => {
     for (const over of [
       { status: 'cancelled_by_host' as const },

@@ -27,6 +27,8 @@ import {
   expectedLeave,
   leaveChanged,
   stripeKey,
+  chargeLine,
+  unpaidLine,
   webEventUrl,
   withLeaveChanged,
 } from './paid-state';
@@ -168,6 +170,37 @@ describe('money lines', () => {
     expect(goingLine(mine())).toBe('committed');
   });
 
+  it('promises nothing about a charge while a payment is being checked', () => {
+    for (const paymentState of ['committed', 'hold_pending'] as const) {
+      expect(goingLine(mine({ paymentState, paymentChecking: true }))).toBe('checking');
+    }
+    // The hold there is now is known: said, with the earlier payment being checked.
+    expect(goingLine(mine({ paymentState: 'held', paymentChecking: true }))).toBe('held_checking');
+    expect(chargeLine({ checking: true })).toBeNull();
+    expect(chargeLine({ checking: false })).toBe('pay.noChargeUnless');
+    expect(chargeLine({ chargesNow: true, checking: true })).toBe('pay.chargedNow');
+    // A charge that is known is still said.
+    expect(goingLine(mine({ paymentState: 'captured', paymentChecking: true }))).toBe('captured');
+  });
+
+  it('says a hold was released only when there was one', () => {
+    const line = (extra: Partial<Mine>, where: 'off' | 'history' = 'history') =>
+      unpaidLine(mine({ status: 'going', paymentState: 'released', ...extra }), where);
+    expect(line({ holdOutcome: 'placed' })).toBe('pay.state_released');
+    expect(line({ holdOutcome: 'declined' })).toBe('pay.state_declined');
+    expect(line({ holdOutcome: 'open' })).toBe('pay.checking');
+    expect(line({ holdOutcome: 'none' })).toBe('pay.state_nothingCharged');
+    // Charged for an earlier spot: "nothing was charged" would be false.
+    expect(line({ holdOutcome: 'none', chargedCents: 150 })).toBe('pay.state_notCharged_over');
+    expect(line({ holdOutcome: 'placed' }, 'off')).toBe('pay.notHappeningReleased');
+    expect(line({ holdOutcome: 'declined' }, 'off')).toBe('pay.notHappening');
+    expect(line({ holdOutcome: 'placed', paymentChecking: true }, 'off')).toBe(
+      'pay.notHappeningChecking',
+    );
+    // Charged: the refund lines say it, not this.
+    expect(line({ paymentState: 'refunded', refundedCents: 1500 })).toBeNull();
+  });
+
   it('separates a refund on its way from one waiting on the waitlist', () => {
     expect(refundLines(mine({ refundPendingCents: 500, paymentState: 'refund_pending' }))).toEqual({
       refund: 'pending',
@@ -246,13 +279,14 @@ describe('money lines', () => {
   });
 
   it('reports history only for someone who gave the spot up', () => {
-    expect(historyLines(mine({ status: 'cancelled', paymentState: 'released' })).released).toBe(
-      true,
+    const unpaid = (extra: Partial<Mine>) => historyLines(mine(extra)).unpaid;
+    expect(unpaid({ status: 'cancelled', paymentState: 'released', holdOutcome: 'placed' })).toBe(
+      'pay.state_released',
     );
-    expect(
-      historyLines(mine({ status: 'cancelled', paymentState: 'capture_failed' })).captureFailed,
-    ).toBe(true);
-    expect(historyLines(mine({ status: 'going', paymentState: 'released' })).released).toBe(false);
+    expect(unpaid({ status: 'cancelled', paymentState: 'capture_failed' })).toBe(
+      'pay.state_capture_failed',
+    );
+    expect(unpaid({ status: 'going', paymentState: 'released' })).toBeNull();
   });
 
   it('says "still checking", never "nothing was charged", while the payment is being checked', () => {
@@ -260,17 +294,16 @@ describe('money lines', () => {
       const checking = historyLines(
         mine({ status: 'cancelled', paymentState, paymentChecking: true }),
       );
-      expect(checking).toMatchObject({ checking: true, released: false, captureFailed: false });
+      expect(checking.unpaid).toBe('pay.checking');
       const known = historyLines(
         mine({ status: 'cancelled', paymentState, paymentChecking: false }),
       );
-      expect(known.checking).toBe(false);
-      expect(known.released || known.captureFailed).toBe(true);
+      expect(known.unpaid).not.toBe('pay.checking');
     }
     expect(
       historyLines(mine({ status: 'cancelled', paymentState: 'refunded', paymentChecking: true }))
-        .checking,
-    ).toBe(false);
+        .unpaid,
+    ).toBeNull();
   });
 
   it('offers to give up a spot only while that can still happen', () => {
