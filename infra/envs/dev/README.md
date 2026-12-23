@@ -2,7 +2,7 @@
 
 The shared development environment (Stripe test mode). It is the only environment expected to be always on at first.
 
-It calls [`modules/environment`](../../modules/environment/) with dev settings (in `main.tf`): no deletion protection, final snapshot skipped, secrets deleted without a recovery window, debug logging, 14-day logs, ECS Exec on.
+It calls [`modules/environment`](../../modules/environment/) with dev settings (in `main.tf`): no deletion protection, final snapshot skipped, deleted secrets kept for 7 days, debug logging, 14-day logs, ECS Exec on.
 
 ## First apply
 
@@ -41,3 +41,4 @@ Later releases: set `image_tag`, apply, run the migrate task if the release has 
 - `api_url` is plain HTTP until `certificate_arn` is set. Use it for smoke tests only.
 - Email one-time codes need `cognito_ses_email` (see the [infra README](../../README.md)).
 - `cognito_domain_prefix` is always needed: web and mobile sign-in both go through the Cognito hosted domain. Google and Apple sign-in also need the provider settings.
+- **A deleted app secret keeps its name for 7 days.** Setting `payments`, `stripe_connect_webhook`, `places` or `visitor_address_secret` to `off` (or leaving its line out of `TFVARS`) deletes the secret, and so does `terraform destroy`. The value can be brought back for 7 days with `aws secretsmanager restore-secret --secret-id <name>`. Until then an apply that creates the same name again fails with "already scheduled for deletion". Either restore it and bring it back under Terraform (`terraform import "-var-file=dev.tfvars" 'module.outpost.aws_secretsmanager_secret.app["STRIPE_SECRET_KEY"]' <name>`), or, if the value is not needed, delete it for good with `aws secretsmanager delete-secret --secret-id <name> --force-delete-without-recovery` and apply again. To stop using a secret without deleting it, use `created`, not `off`.

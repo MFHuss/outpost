@@ -25,7 +25,7 @@ export default async function EventPhotosPage({ params }: Props) {
   const back = (
     <Link
       href={`/e/${event.slug}`}
-      className="text-sm font-semibold text-accent-pressed underline-offset-4 hover:underline"
+      className="tap-link text-sm font-semibold text-accent-pressed underline-offset-4 hover:underline"
     >
       {event.title}
     </Link>

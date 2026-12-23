@@ -1,9 +1,11 @@
 'use server';
 
+import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { ageWaitlistSchema, dateOfBirthSchema, profileSetupSchema } from '@outpost/validation';
 import { errorCode, serverApi } from '@/lib/api';
 import { endSession } from '@/lib/end-session';
+import { fromAskKey } from '@/lib/policy-ask';
 
 /** Error values are i18n keys; the form translates them. */
 export interface FormState {
@@ -20,13 +22,31 @@ function fieldErrors(issues: { path: PropertyKey[]; message: string }[]) {
 
 /** Screen 1.4. */
 export async function submitDateOfBirth(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = dateOfBirthSchema.safeParse({ dateOfBirth: formData.get('dateOfBirth') });
-  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error.issues) };
+  // The policy versions the form showed, if any is published (ADR 0052).
+  const policies = formData.getAll('policy').map(String).map(fromAskKey);
+  const parsed = dateOfBirthSchema.safeParse({
+    dateOfBirth: formData.get('dateOfBirth'),
+    ...(policies.length && { acceptedPolicies: policies }),
+  });
+  const unticked = policies.length > 0 && formData.get('agree') !== 'on';
+  if (!parsed.success || unticked) {
+    return {
+      fieldErrors: {
+        ...fieldErrors(parsed.error?.issues ?? []),
+        ...(unticked && { agree: 'policies.required' }),
+      },
+    };
+  }
 
   const api = await serverApi();
   const { data, error } = await api.POST('/v1/onboarding/date-of-birth', { body: parsed.data });
   if (!data) {
     if (errorCode(error) === 'already_onboarded') redirect('/onboarding');
+    if (errorCode(error) === 'policy_changed') {
+      // Published since the page was drawn, and the date was not stored: show it and ask.
+      refresh();
+      return { error: 'errors.api.policy_changed' };
+    }
     return { error: 'errors.generic' };
   }
 

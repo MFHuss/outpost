@@ -19,6 +19,14 @@ export const personSelect = {
   },
 } as const;
 
+/**
+ * Whose name, photo or words others may see: `user: activeAccount` in a query
+ * that lists people. Suspending someone leaves their friendships, memberships and
+ * spots in place, so each list leaves them out itself, and they come back with
+ * the account (API-13, B086, B117).
+ */
+export const activeAccount = { status: 'active' } as const;
+
 type PersonProfile = Pick<Profile, 'displayName' | 'username'> & {
   avatarMedia: Pick<Media, 'id' | 'mime' | 'moderationStatus'> | null;
 };

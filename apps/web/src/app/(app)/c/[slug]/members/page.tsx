@@ -46,7 +46,7 @@ export default async function MembersPage({ params }: Props) {
       <header className="flex flex-col gap-2">
         <Link
           href={`/c/${c.slug}`}
-          className="inline-flex items-center gap-1 self-start text-sm font-semibold text-accent-pressed hover:underline"
+          className="tap-link gap-1 self-start text-sm font-semibold text-accent-pressed hover:underline"
         >
           <ArrowLeft aria-hidden className="size-4" />
           {t('community.backTo', { name: c.name })}

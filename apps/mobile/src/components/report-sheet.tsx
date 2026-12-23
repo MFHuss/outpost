@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t, tDynamic } from '@outpost/i18n';
+import { useAnnounceOnIos } from '@/lib/announce';
+import { errorKey } from '@/lib/api';
 import { fileReport, useRecapAction } from '@/lib/recap-api';
-import type { ReportReason } from '@/lib/recap-state';
+import type { ReportReason, ReportTarget } from '@/lib/report-reasons';
 import { colors, space } from '@/lib/theme';
 import { Button } from './button';
 import { ErrorNotice, Notice } from './notice';
@@ -12,9 +14,9 @@ import { Text } from './text';
 import { TextField } from './text-field';
 
 /**
- * Reporting a photo, or an event from its photos, in the app (spec choice 14;
- * ADR 0059; the rest of reporting stays on the web, ADR 0021). Reports are private: the
- * person reported never learns who sent it.
+ * The report form (screen 10.1) for photos (ADR 0059) and for people, events, communities
+ * and announcements (ADR 0064). Reports are private: the person reported never learns who
+ * sent it.
  */
 export function ReportSheet({
   visible,
@@ -23,22 +25,37 @@ export function ReportSheet({
   initialReason,
   onSent,
   onClose,
+  onDismissed,
 }: {
   visible: boolean;
-  target: { type: 'recap' | 'event'; id: string };
+  target: { type: ReportTarget; id: string };
   reasons: readonly ReportReason[];
   initialReason?: ReportReason;
   /** The report went in (a photo reported may then leave the gallery). */
   onSent?: () => void;
   onClose: () => void;
+  /** iOS only: the sheet has finished sliding away, so screen reader focus can move again. */
+  onDismissed?: () => void;
 }) {
   const [reason, setReason] = useState<ReportReason | undefined>(initialReason);
   const [details, setDetails] = useState('');
   const [missing, setMissing] = useState(false);
   const send = useRecapAction(fileReport);
+  // A second tap can land before the button has re-rendered as busy.
+  const sending = useRef(false);
+  useAnnounceOnIos(
+    send.isSuccess
+      ? t('report.sent')
+      : missing
+        ? t('report.reasonRequired')
+        : send.error
+          ? tDynamic(errorKey(send.error))
+          : null,
+  );
 
   const close = () => {
     send.reset();
+    sending.current = false;
     setReason(initialReason);
     setDetails('');
     setMissing(false);
@@ -46,9 +63,17 @@ export function ReportSheet({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={close}>
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <Modal visible={visible} animationType="slide" onRequestClose={close} onDismiss={onDismissed}>
+      {/* VoiceOver's two-finger scrub closes it, as Android's back button does. */}
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']} onAccessibilityEscape={close}>
+        {/* On iOS the keyboard would cover the details and Send. The field takes new lines, so
+            Return doesn't put the keyboard away: dragging does. */}
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
+        >
           <Text variant="title">{t('report.title')}</Text>
           {send.isSuccess ? (
             <>
@@ -92,6 +117,8 @@ export function ReportSheet({
                       setMissing(true);
                       return;
                     }
+                    if (sending.current) return;
+                    sending.current = true;
                     send.mutate(
                       {
                         targetType: target.type,
@@ -99,7 +126,12 @@ export function ReportSheet({
                         reason,
                         ...(details.trim() && { details: details.trim() }),
                       },
-                      { onSuccess: () => onSent?.() },
+                      {
+                        onSuccess: () => onSent?.(),
+                        onSettled: () => {
+                          sending.current = false;
+                        },
+                      },
                     );
                   }}
                 />

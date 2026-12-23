@@ -5,7 +5,7 @@ import type { PinoLogger } from 'nestjs-pino';
 import { parseEnvelope } from '../outbox/messages.js';
 import { CLAIM_TIMEOUT_SECONDS, Dispatcher, HEARTBEAT_SECONDS } from './dispatcher.js';
 import { NEWER_WORKER_DELAY_SECONDS, NewerWorkerNeeded } from './newer-worker.js';
-import { communityEventPartId } from './notifier.js';
+import { fanOutPartId } from './notifier.js';
 import { backoffSeconds, MAX_BACKOFF_SECONDS } from './outbox-relay.js';
 import {
   BATCH_HOLD_SECONDS,
@@ -33,9 +33,9 @@ describe('parseEnvelope', () => {
 
   it('F006: accepts a community event part, whose id is worked out from the first message', () => {
     const after = '01939a5e-0000-7000-8000-000000000009';
-    const id = communityEventPartId(good.id, after);
-    expect(id).toBe(communityEventPartId(good.id, after));
-    expect(id).not.toBe(communityEventPartId(good.id, good.aggregateId));
+    const id = fanOutPartId(good.id, after);
+    expect(id).toBe(fanOutPartId(good.id, after));
+    expect(id).not.toBe(fanOutPartId(good.id, good.aggregateId));
     const part = {
       ...good,
       id,

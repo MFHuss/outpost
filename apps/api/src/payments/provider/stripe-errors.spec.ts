@@ -3,6 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { mapStripeError, StripePaymentProvider } from './stripe.js';
 import { ProviderError, ProviderUnknownOutcome } from './types.js';
 
+const invalid = (code: string) =>
+  new Stripe.errors.StripeInvalidRequestError({
+    type: 'invalid_request_error',
+    message: 'Refused',
+    code,
+  });
+
 describe('mapStripeError', () => {
   it('a decline is a definite no', () => {
     const e = mapStripeError(
@@ -74,6 +81,20 @@ describe('mapStripeError', () => {
       message: 'socket hang up',
     });
     expect(mapStripeError(raw)).toBe(raw);
+  });
+
+  it.each([
+    ['gone', () => Promise.reject(invalid('resource_missing')), false],
+    ['no longer on a customer', () => Promise.resolve({ customer: null }), false],
+    ['still attached', () => Promise.resolve({ customer: 'cus_1' }), true],
+  ])('a refused detach of a card that is %s', async (_, retrieve, refused) => {
+    const provider = new StripePaymentProvider('sk_test_x', 'whsec_x');
+    (provider as unknown as { stripe: unknown }).stripe = {
+      paymentMethods: { detach: () => Promise.reject(invalid('some_code')), retrieve },
+    };
+    const outcome = await provider.detachPaymentMethod('pm_1').catch((e: unknown) => e);
+    if (refused) expect(outcome).toMatchObject({ code: 'some_code' });
+    else expect(outcome).toBeUndefined();
   });
 
   it('a capture that meets a key in use rejects as unknown, not as a ProviderError', async () => {

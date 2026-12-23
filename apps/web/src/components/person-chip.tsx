@@ -33,6 +33,8 @@ export function Avatar({ person, size = 'md' }: { person: Person; size?: 'sm' | 
     return (
       // eslint-disable-next-line @next/next/no-img-element -- uploads come from our own CDN
       <img
+        loading="lazy"
+        decoding="async"
         src={person.avatarUrl}
         alt=""
         className={`${box} rounded-pill object-cover ring-2 ring-surface`}

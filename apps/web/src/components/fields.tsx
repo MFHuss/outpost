@@ -22,10 +22,24 @@ const labelClass = 'text-sm font-semibold text-text';
 const helpClass = 'text-sm text-text-muted';
 const errorClass = 'text-sm font-medium text-danger';
 const boxClass = [
-  'min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text',
+  'min-h-12 w-full rounded-md border-[1.5px] border-border-strong bg-surface-raised px-4 text-base text-text',
   'outline-none transition-colors',
   'data-[focused]:border-info data-[focus-within]:border-info',
   'data-[invalid]:border-danger',
+].join(' ');
+/**
+ * For every NumberField that takes whole numbers (spots, hours). Without it React Aria
+ * allows decimals, and asks Android for another keyboard than the one in the server's
+ * HTML (inputMode), which React reports as a hydration mismatch.
+ */
+export const wholeNumber: Intl.NumberFormatOptions = { maximumFractionDigits: 0 };
+/**
+ * One part of a date or time (day, month, hour). The invisible ::after makes the tap
+ * target as tall as the field without changing how the part looks.
+ */
+export const segmentClass = [
+  "relative rounded-sm px-0.5 tabular-nums outline-none after:absolute after:inset-x-0 after:-inset-y-2.5 after:content-['']",
+  'data-[focused]:bg-accent-surface data-[placeholder]:text-text-muted',
 ].join(' ');
 
 /**
@@ -70,12 +84,7 @@ export function DateField<T extends DateValue>({
     <AriaDateField {...props} className="flex flex-col gap-1.5">
       <Label className={labelClass}>{label}</Label>
       <DateInput className={`${boxClass} flex items-center gap-1`}>
-        {(segment) => (
-          <DateSegment
-            segment={segment}
-            className="rounded-sm px-0.5 tabular-nums outline-none data-[focused]:bg-accent-surface data-[placeholder]:text-text-muted"
-          />
-        )}
+        {(segment) => <DateSegment segment={segment} className={segmentClass} />}
       </DateInput>
       {description && (
         <Text slot="description" className={helpClass}>
@@ -96,7 +105,7 @@ export function Checkbox({ children, ...props }: CheckboxProps & { children: Rea
       <span
         aria-hidden
         className={[
-          'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm border-2 border-border-strong bg-surface',
+          'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm border-[1.5px] border-border-strong bg-surface-raised',
           'group-data-[selected]:border-accent group-data-[selected]:bg-accent',
           'group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info',
         ].join(' ')}

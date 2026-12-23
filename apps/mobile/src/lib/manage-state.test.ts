@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
+import { t } from '@outpost/i18n';
 import {
   cancelView,
   eventGone,
@@ -52,8 +53,12 @@ describe('cancel view', () => {
     if (v.kind === 'paid') {
       expect(v.impact.key).toBe('pay.cancelImpact');
       // No count of holds: it is not checked when the cancel goes through, so it can be old.
-      expect(v.impact.values).toEqual({ refunded: 2, amount: '$31.50' });
+      expect(v.impact.values).toEqual({ count: 2, refunded: 2, amount: '$31.50' });
     }
+  });
+  it('says "1 person" when one person is refunded', () => {
+    const line = impactLine({ refunded: 1, refundCents: 1575, released: 0 }, 'confirmed');
+    expect(t(line.key, line.values)).toContain('1 person, $15.75');
   });
   it('does not trust an impact fetched before this open, or while it refetches', () => {
     const q = {
@@ -138,38 +143,35 @@ describe('website rows', () => {
     seriesId: null,
   };
   it('offers edit for a live event and nothing for a finished one', () => {
-    expect(webRows(ev, 0).map((r) => r.kind)).toEqual(['edit']);
-    expect(webRows({ ...ev, status: 'completed' }, 0)).toEqual([]);
+    expect(webRows(ev).map((r) => r.kind)).toEqual(['edit']);
+    expect(webRows({ ...ev, status: 'completed' })).toEqual([]);
   });
   it('offers nothing once a confirmed event is past its end, before it is marked completed', () => {
     const past = new Date(Date.now() - 3600e3).toISOString();
     expect(
-      webRows({ ...ev, status: 'confirmed', endsAt: past, visibility: 'invite_link' }, 0),
+      webRows({ ...ev, status: 'confirmed', endsAt: past, visibility: 'invite_link' }),
     ).toEqual([]);
     expect(isLiveNow({ status: 'confirmed', endsAt: past })).toBe(false);
     expect(isLiveNow({ status: 'confirmed', endsAt: ev.endsAt })).toBe(true);
   });
-  it('adds requests, invite link and repeats where the event has them', () => {
-    expect(
-      webRows({ ...ev, visibility: 'approval', seriesId: 's1' }, 2).map((r) => r.kind),
-    ).toEqual(['edit', 'requests', 'series']);
-    expect(webRows({ ...ev, visibility: 'invite_link' }, 0).map((r) => r.kind)).toEqual([
+  it('adds the invite link and repeats where the event has them; requests are in the app', () => {
+    expect(webRows({ ...ev, visibility: 'approval', seriesId: 's1' }).map((r) => r.kind)).toEqual([
+      'edit',
+      'series',
+    ]);
+    expect(webRows({ ...ev, visibility: 'invite_link' }).map((r) => r.kind)).toEqual([
       'edit',
       'inviteLink',
     ]);
   });
-  it('offers publish and delete for a draft', () => {
-    expect(webRows({ ...ev, status: 'draft' }, 0).map((r) => r.kind)).toEqual([
-      'publish',
-      'edit',
-      'deleteDraft',
-    ]);
+  it('offers edit and delete for a draft', () => {
+    expect(webRows({ ...ev, status: 'draft' }).map((r) => r.kind)).toEqual(['edit', 'deleteDraft']);
   });
   it('opens the web page only when it is plain https', () => {
     expect(webRowUrl('edit', 'https://outpost.example/', 'pottery-night')).toBe(
       'https://outpost.example/e/pottery-night/edit',
     );
-    expect(webRowUrl('requests', 'https://outpost.example', 'pottery-night')).toBe(
+    expect(webRowUrl('series', 'https://outpost.example', 'pottery-night')).toBe(
       'https://outpost.example/e/pottery-night/manage',
     );
     expect(webRowUrl('edit', 'http://localhost:3000', 'pottery-night')).toBeNull();

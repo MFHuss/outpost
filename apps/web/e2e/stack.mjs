@@ -114,6 +114,10 @@ const { emailHash } = await load('identity/email-hash.js');
 
 const { VendorBookings } = await load('vendors/vendor-bookings.js');
 
+// Policy acceptance (ADR 0052): the API's registry, empty in the code, filled by a test.
+const { POLICY_REGISTRY } = await load('identity/policies.service.js');
+const policyRegistry = app.get(POLICY_REGISTRY, { strict: false });
+
 const actions = {
   ...venueActions({ prisma, hashToken, emailHash, vendorBookings: app.get(VendorBookings) }),
   ...mediaActions({
@@ -155,6 +159,13 @@ const actions = {
   },
   async drain() {
     await drain();
+    return {};
+  },
+  /** { terms: PolicyVersion[], privacy_notice: PolicyVersion[] } Replaces what is published. */
+  async 'publish-policies'(versions) {
+    for (const document of ['terms', 'privacy_notice']) {
+      policyRegistry[document].splice(0, Infinity, ...(versions[document] ?? []));
+    }
     return {};
   },
   /** { eventId, email } Makes the person a co-host (there is no API for it yet). */

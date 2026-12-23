@@ -42,7 +42,7 @@ Personal information Outpost collects, why, and where it goes. The privacy notic
 | Consent records | Proving consent | The person | Confidential | RDS | None |
 | Policy acceptances (terms and privacy notice version, hash of the text, time) | Showing which version a person agreed to ([ADR 0052](../../adr/0052-policy-acceptance-records.md)); empty until a notice is published | The person | Confidential | RDS; deleted with the account (the audit row `policy.accepted` stays). In the person's data export, with their consents | None |
 | Audit log copy (action, who, what, time, listed metadata keys) | A copy outside the database ([ADR 0057](../../adr/0057-audit-log-copy-outside-the-database.md)) | Automatic | Confidential | CloudWatch Logs, in the worker log group; retention not decided (OQ-5) | AWS |
-| Payment details (M3) | Paying and paying out | The person | Card data: never held by Outpost | Stripe; Outpost keeps references and amounts | Stripe |
+| Payment details (M3) | Paying and paying out | The person | Card data: never held by Outpost | Stripe; Outpost keeps references and amounts. After account deletion the provider's id of each saved card stays in its `scheduled_jobs` row (`pay_detach_card`) until the card is detached (see the retention schedule) | Stripe |
 | IP address, user agent, request logs | Security, abuse prevention, debugging | Automatic | Confidential | CloudWatch, WAF logs, Vercel logs | AWS, Vercel |
 | Waitlist entries (under 18) | Telling under-18s when they can join | The person | Confidential | RDS, with its own consent | None |
 
@@ -56,6 +56,7 @@ Periods marked **proposed** wait for OQ-5 ([open questions](../../open-questions
 | Sensitive interests | Until withdrawn or the account is deleted; then deleted at once | Code | In place |
 | Private place address | Until the event is cancelled or the account deleted; **proposed:** 24 hours after the event ends | Job | Proposed |
 | Outbox and processed-message rows | 90 days | Job | In place |
+| Provider id of a deleted account's saved card (`scheduled_jobs`, kind `pay_detach_card`) | Until the card is detached at Stripe, normally within minutes and after at most ten tries over about three days. If the last try fails, the row keeps the id with no end date, an alarm goes off, and a person detaches the card and clears the id ([runbook](../../operations/payments-alarms.md#card-detach-given-up)); no job deletes it | Code ([`cards.ts`](../../../apps/api/src/payments/cards.ts)); by hand after the last try | In place |
 | Read notifications | 180 days | Job | In place |
 | Unfinished photo uploads | 7 days in S3; rejected ones 1 day | S3 lifecycle and job | In place |
 | Photos nothing shows any more (removed, replaced, or left by a deleted draft) | Purged with the change; one a crossing change missed is purged by the hourly job once it is a day old (the day the job already gives an unfinished upload before deleting its row). A photo on content a moderator removed goes at once from every page that shows it | Code and job ([`purge.ts`](../../../apps/api/src/media/purge.ts)) | In place |

@@ -10,8 +10,8 @@ import sharp from 'sharp';
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 
-/** Cork, the app's canvas colour. app-config.test.ts checks it and the mark against the tokens. */
-const BACKGROUND = '#e7d7bd';
+/** Sand, the app's canvas colour. app-config.test.ts checks it and the mark against the tokens. */
+const BACKGROUND = '#f4eada';
 const RENDER = 2048;
 
 const colour = readFileSync(at('../assets/mark.svg'), 'utf8');

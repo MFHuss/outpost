@@ -22,40 +22,46 @@ function contrast(a, b) {
 const TEXT = 4.5; // WCAG 1.4.3, body text
 const NON_TEXT = 3; // WCAG 1.4.11, borders of controls, focus rings, icons that carry meaning
 
+/** The three backgrounds most things sit on: the page, a card, and an input or the header. */
+const everywhere = (fg, min, why) =>
+  ['canvas', 'surface', 'surface-raised'].map((bg) => [fg, bg, min, why]);
+
 const pairs = [
   // [foreground, background, minimum ratio, why]
-  ['text', 'canvas', TEXT, 'body text on the board'],
-  ['text', 'surface', TEXT, 'body text on cards'],
-  ['text', 'surface-muted', TEXT, 'body text on muted panels and tags'],
-  ['text-muted', 'canvas', TEXT, 'secondary text'],
-  ['text-muted', 'surface', TEXT, 'secondary text on cards'],
+  ...everywhere('text', TEXT, 'body text'),
+  ...everywhere('text-muted', TEXT, 'secondary text'),
+  ...everywhere('accent-pressed', TEXT, 'green text links and "I\'m in too"'),
+  ...everywhere('signal', TEXT, 'times, today, deadlines'),
+  ...everywhere('danger', TEXT, 'field errors'),
+  ...everywhere('info', TEXT, 'links and the focus ring'),
+  ...everywhere('signal-line', NON_TEXT, 'tab underline, strip marks, timeline dots'),
+  ...everywhere('border-strong', NON_TEXT, 'edges of inputs and secondary buttons'),
+  ...everywhere('accent', NON_TEXT, 'primary button edge and accent icons'),
+  ['text', 'surface-muted', TEXT, 'body text on muted panels'],
   ['text-muted', 'surface-muted', TEXT, 'secondary text on muted panels'],
+  ['signal', 'surface-muted', TEXT, 'a time on a muted panel'],
   ['on-accent', 'accent', TEXT, 'primary button label'],
   ['on-accent', 'accent-pressed', TEXT, 'pressed button label'],
-  ['accent-pressed', 'canvas', TEXT, 'green text links on the board'],
-  ['accent-pressed', 'surface', TEXT, 'green text links on cards'],
-  ['accent-pressed', 'accent-surface', TEXT, '"You\'re hosting" badge, active nav item'],
-  ['accent-pressed', 'note', TEXT, 'green text on the date note'],
-  ['text', 'note', TEXT, 'date note on event cards'],
-  ['text-muted', 'note', TEXT, 'secondary text on the date note'],
-  ['on-highlight', 'highlight', TEXT, 'highlighter marks'],
-  ['on-inverse', 'inverse', TEXT, 'selected filter chips'],
+  ['accent-pressed', 'accent-surface', TEXT, 'tags, chosen chips, "You\'re in"'],
+  ['text', 'accent-surface', TEXT, 'hint panels'],
+  ['text-muted', 'accent-surface', TEXT, 'secondary text on hint panels'],
+  ['text', 'signal-surface', TEXT, 'the time on a plan with no photo, initials'],
+  ['on-signal-surface', 'signal-surface', TEXT, 'icon and small text on the peach block'],
+  ['on-note', 'note', TEXT, 'text on the yellow note'],
+  ['on-note-muted', 'note', TEXT, 'the name under a note'],
+  // Screens not rebuilt yet still put these on the note colour. Remove each with its last
+  // use: the date block, initials and the open-to-plans cards.
+  ['text', 'note', TEXT, 'date block on event cards'],
+  ['text-muted', 'note', TEXT, 'secondary text on the old notes'],
+  ['accent-pressed', 'note', TEXT, 'icon and links on the old notes'],
+  ['on-highlight', 'highlight', TEXT, 'initials'],
+  ['on-inverse', 'inverse', TEXT, 'map pin labels'],
   ['success', 'success-surface', TEXT, 'confirmed badge'],
-  ['success', 'canvas', TEXT, '"You\'re in" on the board'],
+  ['success', 'canvas', TEXT, '"You\'re in" on the page'],
   ['success', 'surface', TEXT, '"It\'s happening" on cards'],
   ['danger', 'danger-surface', TEXT, 'error message'],
-  ['danger', 'canvas', TEXT, 'field errors on the board'],
-  ['danger', 'surface', TEXT, 'field errors on cards'],
-  ['info', 'canvas', TEXT, 'links'],
-  ['info', 'surface', TEXT, 'links on cards'],
   ['info', 'surface-muted', TEXT, 'informational pills ("Open to plans")'],
-  ['info', 'canvas', NON_TEXT, 'focus ring on the board'],
-  ['info', 'surface', NON_TEXT, 'focus ring on cards'],
-  ['border-strong', 'canvas', NON_TEXT, 'input borders on the board'],
-  ['border-strong', 'surface', NON_TEXT, 'input borders on cards'],
-  ['accent', 'canvas', NON_TEXT, 'primary button edge and accent icons on the board'],
-  ['accent', 'surface', NON_TEXT, 'accent icons and filled tear-off tabs on cards'],
-  ['pin', 'surface', NON_TEXT, 'push pins and map pins against paper'],
+  ['pin', 'surface', NON_TEXT, 'map pins'],
   ['border', 'canvas', 1.1, 'dividers are visible at all'],
 ];
 
