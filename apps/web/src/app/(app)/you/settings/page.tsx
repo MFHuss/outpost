@@ -172,10 +172,7 @@ export default async function SettingsPage() {
             {t('home.signOut')}
           </Button>
         </form>
-        <div
-          id="delete-account"
-          className="flex flex-col gap-2 border-t border-border pt-4"
-        >
+        <div id="delete-account" className="flex flex-col gap-2 border-t border-border pt-4">
           <DeleteAccount username={me.profile.username} />
         </div>
       </Card>
