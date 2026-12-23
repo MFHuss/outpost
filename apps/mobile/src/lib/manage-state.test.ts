@@ -8,6 +8,7 @@ import {
   impactLine,
   impactQueryFor,
   isLiveNow,
+  manageNotice,
   payoutRows,
   safeErrorCode,
   webRowUrl,
@@ -183,6 +184,40 @@ describe('error codes from a link', () => {
     expect(safeErrorCode('payout_account_required')).toBe('payout_account_required');
     expect(safeErrorCode('x y')).toBeNull();
     expect(safeErrorCode(undefined)).toBeNull();
+  });
+});
+
+describe('the line after creating or publishing', () => {
+  const now = new Date('2026-12-20T00:00:00.000Z');
+  const event = (
+    status: Schemas['EventDetailDto']['status'],
+    endsAt = '2026-12-21T00:00:00.000Z',
+  ) => ({
+    status,
+    endsAt,
+  });
+  const live = { tone: 'success', key: 'create.published' };
+
+  it('says what the create screen sent while the event is a draft', () => {
+    expect(manageNotice({ saved: 'draft' }, event('draft'), now)).toEqual({
+      tone: 'success',
+      key: 'create.draftSaved',
+    });
+    expect(manageNotice({ error: 'payout_account_required' }, event('draft'), now)).toEqual({
+      tone: 'danger',
+      code: 'payout_account_required',
+    });
+  });
+  it('never says draft or refused above a live event: the answer to publishing was lost', () => {
+    expect(manageNotice({ saved: 'draft' }, event('open'), now)).toEqual(live);
+    expect(manageNotice({ error: 'payout_account_required' }, event('open'), now)).toEqual(live);
+  });
+  it('has none for an event just opened, over or cancelled', () => {
+    expect(manageNotice({}, event('open'), now)).toBeNull();
+    expect(manageNotice({ published: '1' }, event('cancelled_by_host'), now)).toBeNull();
+    expect(
+      manageNotice({ published: '1' }, event('confirmed', '2026-12-19T00:00:00.000Z'), now),
+    ).toBeNull();
   });
 });
 

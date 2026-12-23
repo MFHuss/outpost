@@ -194,6 +194,28 @@ export function safeErrorCode(raw: string | undefined): string | null {
 }
 
 /**
+ * The line above the event after creating or publishing it. The create screen's word on it
+ * travels in the link and stays there, so the event's real status decides whether it is still
+ * true: a draft since published (here with the answer lost, or on the web) is live, neither
+ * "Draft saved" nor refused, and one that is over or cancelled needs no line.
+ */
+export function manageNotice(
+  link: { published?: string; saved?: string; error?: string },
+  event: Pick<Detail, 'status' | 'endsAt'>,
+  now = new Date(),
+): { tone: 'success'; key: MessageKey } | { tone: 'danger'; code: string } | null {
+  const code = safeErrorCode(link.error);
+  const published = link.published === '1';
+  const saved = link.saved === 'draft';
+  const live = { tone: 'success', key: 'create.published' } as const;
+  if (isLiveNow(event, now)) return published || saved || code ? live : null;
+  if (event.status !== 'draft') return null;
+  if (code) return { tone: 'danger', code };
+  if (published) return live; // Published, but the refresh after it failed.
+  return saved ? { tone: 'success', key: 'create.draftSaved' } : null;
+}
+
+/**
  * True when a failed request was the API saying the event is gone (404). A refetch that
  * answers this must drop the loaded event, as the event page does; any other failure
  * keeps what was loaded. Reads `status` so it needs no native module.
