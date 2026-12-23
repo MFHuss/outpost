@@ -139,6 +139,14 @@ describe('afterEventPayment', () => {
     }
   });
 
+  it('a payment still being checked is open, not unpaid; a settled one keeps its place', () => {
+    for (const s of ['committed', 'hold_failed', 'capture_failed', 'released'] as const) {
+      expect(afterEventPayment(s, true)).toBe('pending');
+    }
+    expect(afterEventPayment('captured', true)).toBe('paid');
+    expect(afterEventPayment('refunded', true)).toBe('refunded');
+  });
+
   it('keeps a row with no payment among the attendees, with nothing to show', () => {
     expect(afterEventPayment(null)).toBe('paid');
   });

@@ -12,7 +12,6 @@ import {
   Radio,
   RadioGroup,
   Switch,
-  Tag,
   TagGroup,
   TagList,
   Text,
@@ -25,6 +24,7 @@ import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { EVENT_TAGS_MAX } from '@outpost/validation';
 import { Button } from '@/components/button';
+import { ChoiceTag } from '@/components/choice-tag';
 import { ClientOnly } from '@/components/client-only';
 import { ActionForm, ActionFormError } from '@/components/action-form';
 import { PhotoUpload, type PhotoValue } from '@/components/photo-upload';
@@ -184,14 +184,7 @@ function TagPicker({
       )}
       <TagList className="flex flex-wrap gap-2">
         {tags.map((tg) => (
-          <Tag
-            key={tg.id}
-            id={tg.id}
-            textValue={tg.label}
-            className="min-h-9 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-3 py-1 text-sm font-medium text-text outline-none data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
-          >
-            {tg.label}
-          </Tag>
+          <ChoiceTag key={tg.id} id={tg.id} label={tg.label} />
         ))}
       </TagList>
     </TagGroup>

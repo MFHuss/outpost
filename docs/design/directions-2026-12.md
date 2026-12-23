@@ -1,6 +1,6 @@
 # Visual directions, December 2026
 
-*Written 2026-12-06. Status: **decided 2026-12-11**: Fahad chose the recommendation, Corkboard with Trailhead's map. See [ADR 0028](../adr/0028-corkboard-visual-direction.md) for what was built and how the risks below were handled.*
+*Written 2026-12-06. Status: **decided 2026-12-11**: Fahad chose the recommendation, Corkboard with Trailhead's map. See [ADR 0028](../adr/0028-corkboard-visual-direction.md) for what was built and how the risks below were handled. **Superseded 2026-12-22:** the Corkboard look was replaced by a plain look with one type family ([ADR 0062](../adr/0062-your-week-and-plain-look.md)); Trailhead's map stays. This page is kept as the record of the December choice.*
 
 ## Why
 

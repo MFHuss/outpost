@@ -307,6 +307,11 @@ export class ViewerDto {
       "Paid events: the viewer's own payment state on their spot, for their plans and cards. Null for hosts, free events and people with no spot.",
   })
   paymentState!: PaymentStateValue | null;
+  @ApiPropertyOptional({
+    description:
+      'True while a payment of the viewer\'s that ended without an answer is being checked again: say so instead of "not charged". Left out otherwise.',
+  })
+  paymentChecking?: boolean;
 }
 
 export class EventSummaryDto {
@@ -510,6 +515,11 @@ export class AttendeeDto {
       "Paid events, the event's own host only (viewer.primaryHost): where this person's payment stands. No card details and no decline reason. Null for co-hosts and on free events.",
   })
   paymentState!: PaymentStateValue | null;
+  @ApiPropertyOptional({
+    description:
+      'The event\'s own host only: true while a payment of this person\'s that ended without an answer is being checked again, so nobody knows yet whether they were charged. Say so instead of "not charged". Left out otherwise.',
+  })
+  paymentChecking?: boolean;
 }
 
 export class ManageEventDto {
@@ -524,13 +534,13 @@ export class ManageEventDto {
   @ApiProperty({
     type: [AttendeeDto],
     description:
-      "Didn't pay: after a paid event ends, the people who held a spot and whose payment is known not to have gone through (capture_failed, hold_failed, released, committed). The event's own host only; empty for co-hosts, before the end and on free events.",
+      "Didn't pay: after a paid event ends, the people who held a spot and whose payment is known not to have gone through (capture_failed, hold_failed, released, committed), except while it is still being checked (paymentChecking), when they are in pending. The event's own host only; empty for co-hosts, before the end and on free events.",
   })
   unpaid!: AttendeeDto[];
   @ApiProperty({
     type: [AttendeeDto],
     description:
-      'After a paid event ends, the people whose payment is still open (held, hold_pending) and can still be charged. Never counted as unpaid. Same audience as unpaid.',
+      'After a paid event ends, the people whose payment is still open (held, hold_pending) and can still be charged, or is still being checked (paymentChecking). Never counted as unpaid. Same audience as unpaid.',
   })
   pending!: AttendeeDto[];
   @ApiProperty({

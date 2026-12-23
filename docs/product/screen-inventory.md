@@ -1,6 +1,6 @@
 # Screen inventory
 
-*Last updated 2026-12-16. Status: **planning list; most M1 to M4 screens are built** (which ones, and what is still missing, is tracked in [build-plan.md](../build-plan.md#progress)). Supersedes the 7-screen April demo. The data behind each screen is in [data-model.md](../architecture/data-model.md). Build order uses the milestones in [build-plan.md](../build-plan.md).*
+*Last updated 2026-12-22. Status: **planning list; most M1 to M4 screens are built** (which ones, and what is still missing, is tracked in [build-plan.md](../build-plan.md#progress)). The app structure, Home (2.1), the event page (4.1), "You're in" (4.5) and the create steps (5.1 to 5.6) were changed on 2026-12-22 by [ADR 0062](../adr/0062-your-week-and-plain-look.md); the rows below describe the target, and [your-week-build-plan.md](../design/your-week-build-plan.md) says what is built. Supersedes the 7-screen April demo. The data behind each screen is in [data-model.md](../architecture/data-model.md). Build order uses the milestones in [build-plan.md](../build-plan.md).*
 
 **Legend:**
 - **Platform:** 📱 mobile app, 🌐 web, or both.
@@ -13,12 +13,12 @@
 
 Bottom tabs: **Home · Explore · ＋ (Create) · Plans · You**. A notification bell sits in the Home and Explore headers.
 
-- **Home** is your people: friends and communities.
+- **Home** is your week: the plans you are in and your people's plans, each on its day.
 - **Explore** is discovery.
 - **Plans** is what you're going to or hosting.
 - **You** is your profile, friends, crews and settings.
 
-The web app mirrors this with a left sidebar on desktop and the same bottom tabs on mobile web.
+**The web (as of 2026-12-22, [ADR 0062](../adr/0062-your-week-and-plain-look.md)):** a top header on every width, with the wordmark, notifications, a "Make a plan" button and the person's avatar (which opens You), and four tabs: **Home · Explore · Plans · People**. People holds friends, crews and communities. There is no sidebar and no bottom tab bar. On a phone the tabs are icons with labels for screen readers; search is the first field on Explore. The mobile app keeps the bottom tabs above.
 
 ## 1. Onboarding and sign-in
 
@@ -34,11 +34,11 @@ The web app mirrors this with a left sidebar on desktop and the same bottom tabs
 | 1.8 | Find your people (optional) | 📱🌐 | M4 | Private identity interests with a clear consent sentence ([identity-communities.md](identity-communities.md)) | skipped, consent shown |
 | 1.9 | Notifications permission | 📱 | M2 | Explains that notifications only cover things you chose | denied |
 
-## 2. Home ("Your people")
+## 2. Home ("Your week")
 
 | # | Screen | Platform | M# | Purpose | States |
 |---|---|---|---|---|---|
-| 2.1 | Home feed | 📱🌐 | M4 | Friends' plans, community events, announcements, "open to plans", recaps; chronological | new user (no friends: point to Explore and communities), loading, caught up ("You're all caught up"), offline |
+| 2.1 | Home, "Your week" | 📱🌐 | M4 | The next seven Calgary days: a strip of days, then each day with the plans you are in, go/no-go moments, and plans from friends and followed communities. Below the week: later plans, friends open to plans, community announcements. Chronological, and it ends ("That's your week"). Recap photos are on event pages, not here. | new person (up to three labelled plans from Explore and three communities, until they follow or join something), empty day, busy day, plan in progress, nothing this week but plans later, loading, offline |
 | 2.2 | Open to plans editor | 📱🌐 | M4 | Set "Free Sat, down for food or climbing" and when it expires | active, expired |
 
 ## 3. Explore ("Find your people")
@@ -56,11 +56,11 @@ The web app mirrors this with a left sidebar on desktop and the same bottom tabs
 
 | # | Screen | Platform | M# | Purpose | States |
 |---|---|---|---|---|---|
-| 4.1 | **Event page** | 📱🌐 | M2 | The key screen: title, date block, place, host and community, who's going (friends first), all-in price, "6 of 8 in, happens if 2 more by Thu 6 pm", tags, description, recaps | open, filling, confirmed, full + waitlist, not happening, cancelled, completed, approval required, only-for, location hidden, you're in, you're hosting, blocked user present, after the event: group chat link for people who attended ([ADR 0047](../adr/0047-links-first-messaging-integrations.md)) |
+| 4.1 | **Event page** | 📱🌐 | M2 | The key screen: photo, when, title, host and community, the host's note, tags, a box with the all-in price, "6 of 11 in" (guests; the host is not counted) and "Needs 2 more by Thu, 7:00 p.m.", then "What happens, in order" (saying you're in, go/no-go, the meeting point, the day's steps), "Coming on your own?" with the host's arrival note, who's in (friends first), place and map, description, what leaving costs, recaps. Count me in stays in reach (a bar on a phone, a sticky card on a wide screen) | open, filling, confirmed, full + waitlist, not happening, cancelled, completed, approval required, only-for, location hidden, you're in, you're hosting, blocked user present, after the event: group chat link for people who attended ([ADR 0047](../adr/0047-links-first-messaging-integrations.md)) |
 | 4.2 | Commit sheet | 📱🌐 | M3 | One-tap commit: saved card / Apple Pay / Google Pay; all-in price; "No charge unless it happens" | first card, 3-D Secure, card declined, free event (just "Count me in") |
 | 4.3 | Eligibility confirmation | 📱🌐 | M4+ | "This event is for Muslim women. I confirm I'm eligible." (after legal review) | — |
 | 4.4 | Request to join | 📱🌐 | M2 | Approval events: optional note to the host | sent, approved, declined |
-| 4.5 | You're in | 📱🌐 | M2 | Confirmation, add to calendar, invite friends, share | paid vs free, approval pending |
+| 4.5 | You're in | 📱🌐 | M2 | A page of its own after joining: the plan in your week, the hold or saved card, add to calendar, share, go quietly, what leaving costs. For a paid plan still short of its number it leads with "That makes 7. One more and it's on." and the share | paid vs free, short of the number vs enough, payment still being checked, beyond seven days. A request or a waitlist place stays on the event page |
 | 4.6 | It's happening / not happening | 📱🌐 | M3 | Result at go/no-go (also sent as a push and email) | charged amount, released |
 | 4.7 | Fix your card | 📱🌐 | M3 | A hold failed: update within 24 h | expired window → spot released |
 | 4.8 | Waitlist offer | 📱🌐 | M3 | "A spot opened. Yours for 2 hours." | expired, taken |
@@ -72,6 +72,8 @@ The web app mirrors this with a left sidebar on desktop and the same bottom tabs
 | 4.14 | Recap gallery / upload | 📱🌐 | M4+ | Photos from the host team and people who were there ([ADR 0050](../adr/0050-event-recap-photos.md)); add a photo (guests or community); "I'm in this photo" take-down with a confirm that says whether it comes down now or after review; uploader and host delete. API, web (#114) and mobile screens (#115) built 2026-12-16 | checking, rejected (too many pixels has its own message), held, removed (reason shown to the uploader), visible; adding closed or capped; take-down limit reached (points to Report) |
 
 ## 5. Hosting (create and manage)
+
+**Order of the create form (as of 2026-12-22, [ADR 0062](../adr/0062-your-week-and-plain-look.md)):** it is one page that starts with the day: which day (a strip of the host's own week), what and where, how it goes, spots and money, who can join. Rows 5.1 to 5.6 list what it asks for, not its order. Three optional texts are new: a note in the host's own words (80 characters, public), what happens when people arrive (280 characters, shown only to people who can see the place), and how the day goes (up to six short lines, public).
 
 | # | Screen | Platform | M# | Purpose | States |
 |---|---|---|---|---|---|
