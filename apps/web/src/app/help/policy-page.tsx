@@ -10,14 +10,14 @@ export function PolicyPage({ title, text }: { title: string; text: PolicyText })
       <header className="flex flex-col gap-3">
         <Link
           href="/help"
-          className="self-start text-sm font-semibold text-accent-pressed underline-offset-4 hover:underline"
+          className="tap-link self-start text-sm font-semibold text-accent-pressed underline-offset-4 hover:underline"
         >
           {t('help.backToHelp')}
         </Link>
         <PageTitle>{title}</PageTitle>
         <p className="text-text">{t('policies.version', { version: text.version })}</p>
       </header>
-      <Paper className="flex flex-col gap-6 p-5">
+      <Paper className="flex flex-col gap-6 p-5 wrap-anywhere">
         {text.sections.map((section, i) => (
           <section key={i} className="flex flex-col gap-2">
             <h2 className="text-xl font-bold text-text">{section.heading}</h2>

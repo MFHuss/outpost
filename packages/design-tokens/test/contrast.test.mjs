@@ -49,8 +49,8 @@ const pairs = [
   ['on-signal-surface', 'signal-surface', TEXT, 'icon and small text on the peach block'],
   ['on-note', 'note', TEXT, 'text on the yellow note'],
   ['on-note-muted', 'note', TEXT, 'the name under a note'],
-  // Screens not rebuilt yet still put these on the note colour. Remove each with its last
-  // use: the date block, initials and the open-to-plans cards.
+  // The website is done with these; the phone app still puts them on the note colour. Remove
+  // each with its last use there (M2 to M4).
   ['text', 'note', TEXT, 'date block on event cards'],
   ['text-muted', 'note', TEXT, 'secondary text on the old notes'],
   ['accent-pressed', 'note', TEXT, 'icon and links on the old notes'],

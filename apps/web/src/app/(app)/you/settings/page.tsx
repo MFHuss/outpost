@@ -13,7 +13,7 @@ import { DeleteAccount } from './delete-account';
 import { EmailPrefs } from './email-prefs';
 import { PolicyRecord } from './policy-record';
 import { PrivacySettings, PrivateFollows } from './privacy-settings';
-import { PageTitle, SectionHeading } from '@/components/board';
+import { PageTitle, Paper, SectionHeading } from '@/components/board';
 
 export const metadata = { title: t('you.settings') };
 
@@ -27,11 +27,40 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
+    <Paper as="section" className="flex flex-col gap-3 p-5">
       <SectionHeading>{title}</SectionHeading>
       {body && <p className="text-sm text-text-muted">{body}</p>}
       {children}
-    </section>
+    </Paper>
+  );
+}
+
+/** A row that opens another settings page, with a rule above it when something comes before. */
+function RowLink({
+  href,
+  title,
+  help,
+  rule = true,
+}: {
+  href: string;
+  title: string;
+  help: string;
+  rule?: boolean;
+}) {
+  return (
+    // The rule is on the box around the link: a corner radius would bend its ends.
+    <div className={rule ? 'border-t border-border pt-4' : ''}>
+      <Link
+        href={href}
+        className="flex items-center justify-between gap-3 rounded-md outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-info"
+      >
+        <span className="flex min-w-0 flex-col wrap-anywhere">
+          <span className="font-semibold text-text">{title}</span>
+          <span className="text-sm text-text-muted">{help}</span>
+        </span>
+        <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
+      </Link>
+    </div>
   );
 }
 
@@ -64,51 +93,34 @@ export default async function SettingsPage() {
       <Card title={t('privacy.title')}>
         {privacy && <PrivacySettings privacy={privacy} />}
         <div className="flex flex-col gap-1 border-t border-border pt-4">
-          <h3 className="font-body text-base font-bold text-text">
-            {t('privacy.privateFollowsLabel')}
-          </h3>
+          <h3 className="text-base font-bold text-text">{t('privacy.privateFollowsLabel')}</h3>
           <p className="text-sm text-text-muted">{t('privacy.privateFollowsHelp')}</p>
           {communities && <PrivateFollows communities={following} />}
         </div>
-        <Link
+        <RowLink
           href="/you/settings/private-interests"
-          className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
-        >
-          <span className="flex flex-col">
-            <span className="font-semibold text-text">{t('privacy.privateInterestsLink')}</span>
-            <span className="text-sm text-text-muted">{t('privacy.privateInterestsHelp')}</span>
-          </span>
-          <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
-        </Link>
-        <Link
+          title={t('privacy.privateInterestsLink')}
+          help={t('privacy.privateInterestsHelp')}
+        />
+        <RowLink
           href="/you/photos"
-          className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
-        >
-          <span className="flex flex-col">
-            <span className="font-semibold text-text">{t('recap.yourPhotos')}</span>
-            <span className="text-sm text-text-muted">{t('recap.yourPhotosHelp')}</span>
-          </span>
-          <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
-        </Link>
+          title={t('recap.yourPhotos')}
+          help={t('recap.yourPhotosHelp')}
+        />
       </Card>
 
       <Card title={t('pay.moneyTitle')}>
-        {[
-          ['/you/settings/payment-methods', t('pay.methodsTitle'), t('pay.methodsLinkHelp')],
-          ['/you/settings/payouts', t('pay.payoutsTitle'), t('pay.payoutsLinkHelp')],
-        ].map(([href, title, help], i) => (
-          <Link
-            key={href}
-            href={href!}
-            className={`flex items-center justify-between gap-3 rounded-md outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info ${i ? 'border-t border-border pt-4' : ''}`}
-          >
-            <span className="flex flex-col">
-              <span className="font-semibold text-text">{title}</span>
-              <span className="text-sm text-text-muted">{help}</span>
-            </span>
-            <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
-          </Link>
-        ))}
+        <RowLink
+          href="/you/settings/payment-methods"
+          title={t('pay.methodsTitle')}
+          help={t('pay.methodsLinkHelp')}
+          rule={false}
+        />
+        <RowLink
+          href="/you/settings/payouts"
+          title={t('pay.payoutsTitle')}
+          help={t('pay.payoutsLinkHelp')}
+        />
       </Card>
 
       <Card title={t('you.notificationsTitle')} body={t('you.notificationsBody')}>
@@ -117,7 +129,7 @@ export default async function SettingsPage() {
       </Card>
 
       <Card title={t('people.blockedAndMuted')} body={t('people.blockedAndMutedBody')}>
-        <h3 className="font-body text-base font-bold text-text">{t('people.blockedTab')}</h3>
+        <h3 className="text-base font-bold text-text">{t('people.blockedTab')}</h3>
         {!people ? null : people.blocked.length + people.blockedUnavailable.length === 0 ? (
           <p className="text-sm text-text-muted">{t('people.noBlocked')}</p>
         ) : (
@@ -150,22 +162,17 @@ export default async function SettingsPage() {
       </Card>
 
       <Card title={t('you.account')}>
-        <p className="text-text">
+        <p className="wrap-anywhere text-text">
           <span className="text-sm text-text-muted">{t('you.email')}: </span>
           {me.email}
         </p>
         {/* Screen 9.10. Hidden while copies are switched off (OQ-5), so it promises nothing. */}
         {dataExport?.available && (
-          <Link
+          <RowLink
             href="/you/settings/your-data"
-            className="flex items-center justify-between gap-3 rounded-md border-t border-border pt-4 outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-info"
-          >
-            <span className="flex flex-col">
-              <span className="font-semibold text-text">{t('yourData.title')}</span>
-              <span className="text-sm text-text-muted">{t('yourData.linkHelp')}</span>
-            </span>
-            <CaretRight aria-hidden className="size-5 shrink-0 text-text-muted" />
-          </Link>
+            title={t('yourData.title')}
+            help={t('yourData.linkHelp')}
+          />
         )}
         <form action="/auth/sign-out" method="post">
           <Button type="submit" tone="secondary">

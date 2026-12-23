@@ -33,7 +33,7 @@ function deadline(at: string | null | undefined, timeZone: string, now: Date): s
 }
 
 /** The lines as one text for a screen reader, each ending in a full stop. */
-function spoken(lines: (string | null | undefined | false)[]): string {
+export function spoken(lines: (string | null | undefined | false)[]): string {
   return lines
     .filter((line): line is string => !!line)
     .map((line) => (/[.!?]$/.test(line) ? line : `${line}.`))

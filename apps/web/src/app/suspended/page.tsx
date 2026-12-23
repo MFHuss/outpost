@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
+import { PageTitle } from '@/components/board';
 import { Button } from '@/components/button';
 import { PrivacyContact } from '@/components/legal-links';
 import { AppealContact } from '@/components/support-contact';
@@ -31,11 +32,11 @@ export default async function SuspendedPage() {
     <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-5 pt-8 pb-10">
       <Wordmark />
       <section className="mt-16 flex max-w-xl flex-col gap-5 sm:mt-24">
-        <h1 className="text-3xl leading-tight font-bold text-text">{t('suspended.title')}</h1>
+        <PageTitle>{t('suspended.title')}</PageTitle>
         <p className="text-lg text-text-muted">{t('suspended.body')}</p>
         <Link
           href="/help/guidelines"
-          className="font-semibold text-accent-pressed underline underline-offset-4"
+          className="tap-link self-start font-semibold text-accent-pressed underline underline-offset-4"
         >
           {t('suspended.guidelines')}
         </Link>

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { t } from '@outpost/i18n';
-import { PageTitle } from '@/components/board';
+import { PageTitle, Paper } from '@/components/board';
 import { SupportContact } from '@/components/support-contact';
 import { env } from '@/lib/env';
 
@@ -21,16 +21,18 @@ export function LegalDraft({ title, children }: { title: string; children?: Reac
         </Link>
         <PageTitle>{title}</PageTitle>
       </header>
-      <section
+      <Paper
+        as="section"
+        tone="note"
         role="note"
         aria-labelledby="draft-label"
-        className="flex flex-col gap-2 rounded-hand bg-note px-4 py-3 shadow-card"
+        className="flex flex-col gap-1 px-4 py-3"
       >
-        <p id="draft-label" className="text-sm font-bold tracking-wide text-text uppercase">
+        <p id="draft-label" className="font-bold">
           {t('legal.draftLabel')}
         </p>
-        <p className="text-text">{t('legal.draftBody')}</p>
-      </section>
+        <p>{t('legal.draftBody')}</p>
+      </Paper>
       {children}
       <SupportContact email={env().SUPPORT_EMAIL} />
     </article>

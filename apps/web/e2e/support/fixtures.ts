@@ -86,7 +86,8 @@ interface Fixtures {
 
 export const test = base.extend<Fixtures>({
   me: async ({ page }, provide) => {
-    const p = await person('Maya');
+    // Two names: axe passes over initials of one letter, so one name would hide a real fault.
+    const p = await person('Maya Lin');
     await signIn(page, p.email);
     await provide(p);
   },

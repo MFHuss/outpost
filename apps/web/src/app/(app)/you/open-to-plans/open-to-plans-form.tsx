@@ -7,6 +7,7 @@ import { t, tDynamic, type MessageKey } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
 import { ActionButton } from '@/components/action-button';
 import { ActionForm } from '@/components/action-form';
+import { paperStyles } from '@/components/board';
 import { Button } from '@/components/button';
 import { FormError, TextField } from '@/components/fields';
 import { clearOpenToPlans, setOpenToPlans, type Result } from '../../social-actions';
@@ -50,8 +51,8 @@ export function OpenToPlansForm({ current }: { current: Schemas['OpenToPlansDto'
   return (
     <div className="flex flex-col gap-6">
       {current && (
-        <section className="flex flex-col gap-3 rounded-hand bg-note p-5 shadow-card">
-          <p className="font-semibold text-text">
+        <section className={paperStyles('note', 'flex flex-col gap-3 p-5')}>
+          <p className="font-semibold wrap-anywhere text-text">
             {t('openToPlans.yours', { text: current.text })}
           </p>
           <p className="text-sm text-text">
@@ -72,7 +73,7 @@ export function OpenToPlansForm({ current }: { current: Schemas['OpenToPlansDto'
           formData.set('until', untilFor(choice));
           return action(formData);
         }}
-        className="flex flex-col gap-5 rounded-hand bg-surface p-5 shadow-card"
+        className={paperStyles('paper', 'flex flex-col gap-5 p-5')}
       >
         {state.done && !state.error && (
           <p
@@ -102,7 +103,7 @@ export function OpenToPlansForm({ current }: { current: Schemas['OpenToPlansDto'
             <Radio
               key={c}
               value={c}
-              className="group flex min-h-10 cursor-pointer items-center gap-3 text-base text-text"
+              className="group flex min-h-11 cursor-pointer items-center gap-3 text-base text-text"
             >
               <span
                 aria-hidden

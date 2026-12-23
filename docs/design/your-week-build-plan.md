@@ -571,6 +571,17 @@ Reused: every `create.*` and `pay.*` key the form uses today, `shell.makePlan` a
 
 A pass over notifications, profile, You and settings, onboarding, help, the venue answer page, the admin console, error and not-found pages: remove the leftovers of the old look (a heading that relied on the dashed rule, a panel that relied on tilt for separation, the highlighter mark), check each at 320 px and in dark. Rename the `screenshots.yml` job and its script labels, and the stories that name the old look. No behaviour changes. Size M, mostly small edits in many files, which is why it runs beside anything except W2.
 
+**Settled while building (2026-12-23).**
+
+- Shared classes: `fieldBox` (`components/field-styles.ts`) for every plain field, `badgeStyles` for a short state ("Default", "Paid"), `titleLink` for a title in a list that may take two lines.
+- Yellow is gone from Outpost's own words: the welcome promise, the draft notice on legal pages and "open to plans" are green hint panels.
+- Two `not-found.tsx` files, one at the root and one under the header, replace Next's bare white page. The staff console shows the second to anyone who isn't staff, and no longer names itself in the tab's title. New section `notFoundPage`, after `exploreList`.
+- Emails have one layout, `apps/api/src/notifications/email-layout.ts`, with the light and dark values of the roles written out: inline for light, a `prefers-color-scheme` rule for apps that support it. The data export's page uses the same colours. The words are unchanged.
+- The header's avatar link is named "Your profile, JM" while it shows initials. Tags on an Explore row are inside the card, so tapping one opens the plan.
+- At 320 px with 200% text no page here scrolls sideways. On Home the cause was the start time on a plan with no photo; it now shrinks with its card.
+- No story named the old look, so only the workflow's job and artifact were renamed.
+- Not done here: the manage page (`e/[slug]/manage/**`) and the join panels still have old fields and panels.
+
 ### M1 to M4. The Expo app
 
 The app keeps its five bottom tabs (Home, Explore, Create, Plans, You) and its header with the wordmark and the bell, as settled on 2026-12-11. It takes the look, the Home, the event page, the moment after joining and the create order. It stays light only.
@@ -578,7 +589,7 @@ The app keeps its five bottom tabs (Home, Explore, Create, Plans, You) and its h
 | # | Scope | Files |
 |---|---|---|
 | **M1** | Wait for #140. `fonts.ts` and `theme.ts` without Shantell Sans (`fonts.heading` points at the bold body face until X1); new roles in `colors` (`surfaceRaised`, `signal`, `signalLine`, `signalSurface`, `onSignalSurface`, `onNote`, `onNoteMuted`); `Card`, `Button`, `Chip`, `SpotsBar`, `EventCard` as on the web; no pinning; tab bar tint `signal`; a `Note` and a `WeekStrip` component. `docs/architecture/mobile.md` fonts row. | `src/lib/{theme,fonts}.ts`, new `src/lib/{plan-card,week-strip}.ts`, `src/components/{text,card,button,chip,spots-bar,event-card,wordmark}.tsx`, new `src/components/{note,week-strip}.tsx`, `src/app/(tabs)/_layout.tsx` |
-| **M2** | Home as the agenda list (no board), under the `WeekStrip` from M1. `buildWeek` comes from `@outpost/validation`, where W3 put it. Day one shows the picks and the communities as on the web. Buttons follow the W6 rule. | `src/app/(tabs)/index.tsx`, new `src/components/agenda.tsx` |
+| **M2** | Home as the agenda list (no board), under the `WeekStrip` from M1. `buildWeek` comes from `@outpost/validation`, where W3 put it. Day one shows the picks and the communities as on the web. Buttons follow the W6 rule. | `src/app/(tabs)/index.tsx`, new `src/components/{agenda,home-sections}.tsx`, new `src/lib/{home-week,home-join,use-now}.ts` |
 | **M3** | The event page in the W5 order with the join section in the flow and a bottom bar; the after-joining screen as a route. | `src/app/e/[slug]/index.tsx`, new `src/app/e/[slug]/in.tsx`, `src/components/{join-panel,paid-panel,go-quietly,invite-panel}.tsx` |
 | **M4** | The create form in the W7 order with the three fields; Explore and Plans checked. | `src/app/(tabs)/{create,explore,plans}.tsx`, `src/lib/create-event.ts` |
 
@@ -595,6 +606,14 @@ States, copy keys and tests are those of the matching web pull request. Each scr
 - Buttons and chips have a corner radius of 30, not a full pill: the corners cut into a label of three lines.
 - A screen's footer bar stays on the canvas colour, because the safe area under it does.
 - `pinning.tsx`, `Fastener`, `TearOffProvider`, `useTearOff` and the uses of `radius.hand`, `pin`, `tape` and `highlight` are gone from the app already.
+
+**Settled while building M2 (2026-12-23).**
+
+- The rules and words of Home are in `lib/home-week.ts`, without React Native, so they are unit-tested.
+- A day of the strip scrolls to that day and takes the screen reader to its heading. With reduced motion on, the page jumps instead.
+- "I'm in too" follows `joinFromHome` on the web. Where it leads is one function, `pathAfterJoin` in `lib/home-join.ts`: the event page, until M3 has the screen after joining. A refused join opens the event page with `join=no`, for M3 to put into words as the web does. With no connection the person stays on Home and the reason is above the button. Someone who went to another screen meanwhile is not pulled back.
+- Home reads the time again at Calgary's midnight, when the app comes back to the front and when the person returns to the tab. A new date also loads Home again.
+- The pull spinner shows for a pull only. When Home can't load again, what was there stays, with the error above it.
 
 ### X1. Clean up
 

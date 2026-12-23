@@ -3,7 +3,7 @@ import { t, type MessageKey } from '@outpost/i18n';
 import { TagRequestForm } from '@/components/tag-request-form';
 import { LinkButton } from '@/components/link-button';
 import { hasSession } from '@/lib/api';
-import { PageTitle, SectionHeading } from '@/components/board';
+import { PageTitle, Paper, SectionHeading } from '@/components/board';
 import { SupportContact } from '@/components/support-contact';
 import { env } from '@/lib/env';
 
@@ -29,7 +29,7 @@ export default async function HelpPage() {
         <p className="text-lg text-text">{t('help.intro')}</p>
         <p
           role="note"
-          className="rounded-hand bg-danger-surface px-4 py-3 font-bold text-danger shadow-card"
+          className="rounded-lg bg-danger-surface px-4 py-3 font-bold text-danger forced-colors:border"
         >
           {t('help.emergency')}
         </p>
@@ -47,7 +47,7 @@ export default async function HelpPage() {
         <List keys={REPORTING.map((k) => `help.report.${k}` as MessageKey)} />
         <Link
           href="/help/guidelines"
-          className="self-start font-semibold text-accent-pressed underline underline-offset-4"
+          className="tap-link self-start font-semibold text-accent-pressed underline underline-offset-4"
         >
           {t('help.guidelinesLink')}
         </Link>
@@ -104,14 +104,15 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section
+    <Paper
+      as="section"
       id={id}
       aria-labelledby={`${id}-title`}
-      className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
+      className="flex flex-col gap-3 p-5 wrap-anywhere"
     >
       <SectionHeading id={`${id}-title`}>{title}</SectionHeading>
       {children}
-    </section>
+    </Paper>
   );
 }
 

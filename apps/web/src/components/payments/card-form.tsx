@@ -158,7 +158,7 @@ export function CardForm({
           <div
             ref={mountRef}
             style={{ backgroundColor: cardSurface, colorScheme: 'light' }}
-            className="min-h-12 rounded-md border-2 border-border-strong px-4 py-3.5"
+            className="min-h-12 rounded-md border-[1.5px] border-border-strong px-4 py-3.5"
           />
         </div>
       ) : (
@@ -172,7 +172,7 @@ export function CardForm({
             <Radio
               key={c}
               value={c}
-              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border-2 border-border bg-surface px-4 text-sm text-text outline-none data-[selected]:border-accent data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info"
+              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border-[1.5px] border-border-strong bg-surface-raised px-4 text-sm text-text outline-none data-[selected]:border-accent data-[selected]:bg-accent-surface data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info"
             >
               {tDynamic(`pay.testCard_${c}`)}
             </Radio>

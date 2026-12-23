@@ -66,7 +66,7 @@ export function RecapPreview({
             <li key={r.id}>
               <Link
                 href={href}
-                className="block rounded-sm outline-offset-2 focus-visible:outline-3 focus-visible:outline-info"
+                className="block rounded-lg outline-offset-2 focus-visible:outline-3 focus-visible:outline-info"
               >
                 <Polaroid
                   src={r.url!}

@@ -988,6 +988,11 @@
   "exploreList": {
     "searchWithin": "Search within these filters"
   },
+  "notFoundPage": {
+    "title": "We couldn't find that page",
+    "body": "The link may be old, or part of the address may be missing.",
+    "home": "Go to Outpost"
+  },
   "explore": {
     "title": "Find something to do",
     "searchLabel": "Search events",

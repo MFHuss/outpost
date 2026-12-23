@@ -1,4 +1,5 @@
-import { breachNoticeEmail, type BreachNoticeFacts } from './email-templates.js';
+import { EMAIL_COLORS } from './email-layout.js';
+import { breachNoticeEmail, plainEmail, type BreachNoticeFacts } from './email-templates.js';
 
 // SOC-APP-19: the breach notice template states only the facts it is given.
 const facts: BreachNoticeFacts = {
@@ -14,6 +15,46 @@ const facts: BreachNoticeFacts = {
   signedBy: 'Sam Lee',
   reportedToCommissioners: true,
 };
+
+describe('the look of an email', () => {
+  const channel = (hex: string, at: number) => {
+    const c = parseInt(hex.slice(at, at + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = (hex: string) =>
+    0.2126 * channel(hex, 1) + 0.7152 * channel(hex, 3) + 0.0722 * channel(hex, 5);
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi! + 0.05) / (lo! + 0.05);
+  };
+
+  it.each(Object.entries(EMAIL_COLORS))('is readable in %s', (_name, c) => {
+    for (const [fg, bg] of [
+      [c.text, c.canvas],
+      [c.text, c.surface],
+      [c.muted, c.canvas],
+      [c.muted, c.surface],
+      [c.onAccent, c.accent],
+    ] as const) {
+      expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('escapes the words and the link, and leaves the button out when there is none', () => {
+    const opts = {
+      to: 'maya@example.com',
+      subject: 'Hello',
+      paragraphs: ['<i>Hi</i>'],
+      settingsUrl: 'https://outpost.example/settings',
+    };
+    const link = { label: '<b>Open</b>', url: 'https://outpost.example/?a="b"' };
+    const { html } = plainEmail({ ...opts, link });
+    expect(html).toContain('&lt;i&gt;Hi&lt;/i&gt;');
+    expect(html).toContain('&lt;b&gt;Open&lt;/b&gt;');
+    expect(html).toContain('href="https://outpost.example/?a=&quot;b&quot;"');
+    expect(plainEmail(opts).html).not.toContain('<a ');
+  });
+});
 
 describe('breachNoticeEmail', () => {
   it('puts every fact into the runbook wording, in text and escaped HTML', () => {
