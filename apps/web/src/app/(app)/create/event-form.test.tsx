@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { hostWeek } from '@outpost/validation';
 import type { EventFormState } from './actions';
 import { EventForm, type EventFormValues } from './event-form';
-import { hostWeek } from './plan-form';
 
 afterEach(cleanup);
 

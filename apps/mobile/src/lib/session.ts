@@ -48,6 +48,8 @@ export interface SessionEnd {
    * True once per session, however many requests hear it, so the person is told once.
    */
   accountDeleted: boolean;
+  /** The API or Cognito ended it, not the person: they are likely to sign in again. */
+  refused: boolean;
 }
 const clearedListeners = new Set<(end: SessionEnd) => void>();
 
@@ -167,7 +169,10 @@ export async function clearSession(
 ): Promise<void> {
   const owe =
     !options.loggedOut && current !== null && !current.localEmail && !!config.cognito.domain;
-  const end: SessionEnd = { accountDeleted: !!options.accountDeleted && current !== null };
+  const end: SessionEnd = {
+    accountDeleted: !!options.accountDeleted && current !== null,
+    refused: !!options.refused && !options.accountDeleted,
+  };
   if (current) lastEndRefused = !!options.refused;
   current = null;
   refreshing = null;

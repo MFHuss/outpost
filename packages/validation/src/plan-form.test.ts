@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { WeekEvent } from '@outpost/validation';
 import {
   arrivalCheck,
   dayIs,
@@ -9,7 +8,8 @@ import {
   tooLong,
   usedLength,
   type PlaceChoice,
-} from './plan-form';
+} from './plan-form.js';
+import type { WeekEvent } from './week.js';
 
 const NOW = new Date('2027-05-12T10:00:00-06:00');
 const plan = (id: string, date: string, viewer: WeekEvent['viewer']): WeekEvent => ({

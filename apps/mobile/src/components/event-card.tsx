@@ -22,6 +22,7 @@ export function EventCard({
   event,
   variant = 'photo',
   showNote = false,
+  showTags = variant === 'photo',
   action,
   ...options
 }: {
@@ -33,6 +34,8 @@ export function EventCard({
   variant?: 'photo' | 'row';
   /** Show the host's note, if there is one, on the photo card. At most two notes on a screen. */
   showNote?: boolean;
+  /** Who a plan is for ("Beginner friendly"). On for the photo card; a row says it when asked. */
+  showTags?: boolean;
   /** One button under the text. */
   action?: ReactNode;
 } & PlanCardOptions) {
@@ -99,7 +102,7 @@ export function EventCard({
               </Text>
             </View>
           )}
-          {photo && c.tags.length > 0 && (
+          {showTags && c.tags.length > 0 && (
             <View style={styles.tags}>
               {c.tags.map((tag) => (
                 <Tag key={tag.id} label={tag.label} />

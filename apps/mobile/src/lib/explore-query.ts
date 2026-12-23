@@ -63,6 +63,19 @@ export function exploreQuery(f: ExploreFilters, now = new Date()) {
   };
 }
 
+/** Four plans on a shelf, as on the web. */
+const SHELF = 4;
+
+/** The two rows of picks on top. A plan in the first isn't repeated in the second. */
+export function shelvesFrom<E extends { id: string }>(
+  forYou: E[],
+  popular: E[],
+): { picked: E[]; popular: E[] } {
+  const picked = forYou.slice(0, SHELF);
+  const others = popular.filter((e) => !picked.some((p) => p.id === e.id));
+  return { picked, popular: others.slice(0, SHELF) };
+}
+
 /** True when two moments give the same query for these filters (always, with no date filter). */
 export function sameExploreQuery(f: ExploreFilters, a: Date, b: Date): boolean {
   return JSON.stringify(exploreQuery(f, a)) === JSON.stringify(exploreQuery(f, b));

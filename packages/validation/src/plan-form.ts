@@ -1,12 +1,8 @@
-import {
-  buildWeek,
-  formatInZone,
-  seriesUpdateSchema,
-  stripDays,
-  zonedTimeToUtc,
-  type WeekEvent,
-  type WeekStripDay,
-} from '@outpost/validation';
+// The rules of "Make a plan" (ADR 0062), shared by the web's form and the Expo app's. Pure: the
+// clock is passed in, days are Calgary's, and errors are i18n keys.
+import { seriesUpdateSchema } from './events.js';
+import { formatInZone, zonedTimeToUtc } from './time.js';
+import { buildWeek, stripDays, type WeekEvent, type WeekStripDay } from './week.js';
 
 const CALGARY = 'America/Edmonton';
 

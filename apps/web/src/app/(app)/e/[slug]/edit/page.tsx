@@ -1,12 +1,11 @@
 import { notFound, redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
-import { wallTimeIn } from '@outpost/validation';
+import { hostWeek, wallTimeIn } from '@outpost/validation';
 import { serverApi } from '@/lib/api';
 import { paymentsSetup } from '@/lib/payments';
 import { isActiveBooking } from '@/lib/venue-booking';
 import { updateEvent } from '../../../create/actions';
 import { EventForm } from '../../../create/event-form';
-import { hostWeek } from '../../../create/plan-form';
 import { getEvent } from '../data';
 import { PageTitle } from '@/components/board';
 

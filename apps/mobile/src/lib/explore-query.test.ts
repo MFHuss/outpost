@@ -7,6 +7,7 @@ import {
   roundCoordinate,
   nowOnResume,
   sameExploreQuery,
+  shelvesFrom,
 } from './explore-query';
 
 // Thursday 1 October 2026, 10:00 in Calgary (MDT, UTC-6).
@@ -75,5 +76,17 @@ describe('nowOnResume', () => {
 
   it('keeps the same moment within the local day, however long the app was away', () => {
     expect(nowOnResume(evening, new Date('2026-12-16T05:59:00Z'))).toBe(evening);
+  });
+});
+
+describe('the shelves', () => {
+  it('hold four plans each, and never the same one twice', () => {
+    const plans = (...ids: string[]) => ids.map((id) => ({ id }));
+    const { picked, popular } = shelvesFrom(
+      plans('a', 'b', 'c', 'd', 'e'),
+      plans('b', 'e', 'f', 'a', 'g', 'h', 'i'),
+    );
+    expect(picked.map((e) => e.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(popular.map((e) => e.id)).toEqual(['e', 'f', 'g', 'h']);
   });
 });
