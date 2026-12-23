@@ -213,6 +213,11 @@ export class PaidEvents {
     await this.waitlist.close(tx, event.id, 'waitlist_event_cancelled');
   }
 
+  /** Of these participations, the ones with a payment still being checked, for the host's list. */
+  async checkingPayments(tx: Tx, participationIds: string[]): Promise<Set<string>> {
+    return new Set((await this.engine.checkingPayments(tx, participationIds)).keys());
+  }
+
   /** Screen 5.11: who would be refunded, and how much, if the host cancels now. */
   async cancelImpact(tx: Tx, eventId: string) {
     // An event that is over can't be cancelled; the spots still `going` on it

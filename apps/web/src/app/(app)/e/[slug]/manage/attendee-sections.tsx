@@ -48,7 +48,9 @@ export function AttendeeSections({
             ) : (
               <ul className="flex flex-col gap-2">
                 {g.people.map((a) => {
-                  const state = g.rowStates ? hostPaymentKey(a.paymentState, final) : null;
+                  const state = g.rowStates
+                    ? hostPaymentKey(a.paymentState, final, a.paymentChecking)
+                    : null;
                   return (
                     <li
                       key={a.participationId}
