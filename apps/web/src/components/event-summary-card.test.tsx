@@ -2,7 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
-import { EventSummaryCard, badgeFor, paymentNote } from './event-summary-card';
+import {
+  EventBoard,
+  EventList,
+  EventSummaryCard,
+  badgeFor,
+  paymentNote,
+} from './event-summary-card';
 
 type Summary = Schemas['EventSummaryDto'];
 
@@ -15,7 +21,9 @@ const base = {
   status: 'published',
   placeName: 'Shouldice Athletic Park',
   cityName: 'Calgary',
-  spots: { taken: 3, min: 10, max: 14 },
+  placePrivate: false,
+  host: { displayName: 'Dev Patel', username: 'dev' },
+  spots: { taken: 3, min: 10, max: 14, open: 11 },
   tags: [],
   friendsGoing: [],
   community: null,
@@ -109,5 +117,98 @@ describe('EventSummaryCard price', () => {
   it('says Free only when the event has no price', () => {
     const html = renderToStaticMarkup(<EventSummaryCard event={base} />);
     expect(html).toContain('Free');
+  });
+});
+
+describe('EventSummaryCard lines', () => {
+  const now = new Date('2026-12-15T12:00:00-06:00');
+  const event = (o: Record<string, unknown> = {}) =>
+    ({
+      ...base,
+      status: 'open',
+      startsAt: '2026-12-18T00:30:00Z',
+      endsAt: '2026-12-18T02:30:00Z',
+      startsAtLocal: '2026-12-17T18:30:00-06:00',
+      viewer: { role: 'none', participationStatus: null },
+      ...o,
+    }) as unknown as Summary;
+  const paid = (goNoGoAt: string | null, o: Record<string, unknown> = {}) =>
+    event({ price: { allInCents: 3300, currency: 'CAD', goNoGoAt }, ...o });
+  /** The card's words, without markup. */
+  const text = (e: Summary, props: { showDate?: boolean; showNote?: boolean } = {}) =>
+    renderToStaticMarkup(<EventSummaryCard event={e} now={now} {...props} />)
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&#x27;/g, "'")
+      .replace(/\s+/g, ' ');
+
+  it('says what a paid plan still needs and by when, and nothing after the deadline', () => {
+    const soon = '2026-12-17T01:00:00Z';
+    expect(text(paid(soon))).toContain('Happens if 7 more are in by Wed, 7:00 p.m. ');
+    expect(text(paid(soon, { spots: { taken: 9, min: 10, max: 14, open: 5 } }))).toContain(
+      'Happens if 1 more is in by',
+    );
+    expect(text(paid(soon, { spots: { taken: 10, min: 10, max: 14, open: 4 } }))).toContain(
+      "Enough people are in. It's decided Wed, 7:00 p.m. ",
+    );
+    expect(text(paid('2026-12-31T01:00:00Z'))).toContain('by Wed, Dec 30, 7:00 p.m.');
+    expect(text(paid('2026-12-15T01:00:00Z'))).not.toContain('Happens');
+  });
+
+  it('says a paid plan is happening only once it is confirmed', () => {
+    const enough = { spots: { taken: 12, min: 10, max: 14, open: 2 } };
+    const at = '2026-12-17T01:00:00Z';
+    expect(text(paid(at, enough))).not.toContain(t('event.happening'));
+    const confirmed = text(paid(at, { ...enough, status: 'confirmed' }));
+    expect(confirmed).toContain(t('event.happening'));
+    expect(confirmed).not.toContain(t('event.chargeNotice'));
+  });
+
+  it('offers the waitlist only for a full paid plan the viewer has no place in', () => {
+    const full = { spots: { taken: 14, min: 10, max: 14, open: 0 } };
+    const at = '2026-12-17T01:00:00Z';
+    expect(text(paid(at, full))).toContain(t('event.full'));
+    expect(text(event(full))).toContain('Full.');
+    expect(text(event(full))).not.toContain(t('event.full'));
+    const going = { viewer: { role: 'participant', participationStatus: 'going' } };
+    expect(text(paid(at, { ...full, ...going }))).not.toContain(t('event.full'));
+  });
+
+  it('says nothing about joining or deciding once it is off or over', () => {
+    for (const status of ['cancelled_by_host', 'not_happening', 'completed']) {
+      const words = text(paid('2026-12-17T01:00:00Z', { status, placeName: null }));
+      expect(words).not.toMatch(/Happens if|is hosting|once you're in|won't be charged/);
+      expect(words).toContain('Hosted by Dev Patel');
+    }
+  });
+
+  it('writes a shown, a private and a hidden place, and the date outside a day', () => {
+    expect(text(event())).toContain('Thu, Dec 17, 6:30 p.m. at Shouldice Athletic Park');
+    expect(text(event(), { showDate: false })).not.toContain('Dec 17');
+    expect(text(event({ placeName: 'Near Bridgeland', placePrivate: true }))).toContain(
+      '6:30 p.m. Near Bridgeland',
+    );
+    expect(text(event({ placeName: null }))).toContain("The place is shared once you're in.");
+  });
+
+  it('names the community in place of the host, and never tells a host who is hosting', () => {
+    const club = text(event({ community: { slug: 'run', name: 'Bow River Run Club' } }));
+    expect(club).toContain('Bow River Run Club');
+    expect(club).not.toContain('Dev Patel is hosting');
+    const mine = text(paid(null, { viewer: { role: 'host', participationStatus: null } }));
+    expect(mine).toContain(t('event.youreHosting'));
+    expect(mine).not.toMatch(/Dev Patel|won't be charged/);
+  });
+
+  it('shows the host’s note only when asked to, and copes without the field', () => {
+    const noted = event({ hostNote: 'No teams, no score.' });
+    expect(text(noted)).not.toContain('No teams');
+    expect(text(noted, { showNote: true })).toContain('No teams, no score. Dev Patel');
+    expect(text(event(), { showNote: true })).toContain('Thursday pickup soccer');
+  });
+
+  it('leaves the date to the heading in a list by day, and keeps it elsewhere', () => {
+    const words = (html: string) => html.split('Dec 17').length - 1;
+    expect(words(renderToStaticMarkup(<EventBoard events={[event()]} />))).toBe(0);
+    expect(words(renderToStaticMarkup(<EventList events={[event()]} />))).toBe(1);
   });
 });

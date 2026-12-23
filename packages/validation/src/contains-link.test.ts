@@ -26,6 +26,23 @@ describe('containsLink', () => {
     }
   });
 
+  it('finds short ones people use for groups and pages', () => {
+    for (const s of ['discord.gg', 'evil.ru', 'twitch.tv', 'forms.gle', 'linktr.eu']) {
+      expect(containsLink(s), s).toBe(true);
+    }
+  });
+
+  it('takes time in step with the length, whatever the text', () => {
+    // Each made the old patterns start again from every character: seconds at 40 KB.
+    const n = 200_000;
+    for (const s of ['a-', 'a.', 'a+', '-', '.', 'a', 'a.aa', 'ab-.', 'www', 'tel']) {
+      const text = s.repeat(n / s.length);
+      const started = Date.now();
+      containsLink(text);
+      expect(Date.now() - started, s).toBeLessThan(500);
+    }
+  });
+
   it('leaves plain notes alone', () => {
     for (const s of [
       'We can bring our own games.',
@@ -35,6 +52,9 @@ describe('containsLink', () => {
       'Bowness Park, e.g. the north shelter',
       'Bring snacks.Come early',
       'Mon.Fri. 7 p.m.',
+      'Doors 9.30, side door on St.Patrick',
+      'Unit No.4, 9 Ave S.E.',
+      'Bring photo.ID please',
     ]) {
       expect(containsLink(s), s).toBe(false);
     }

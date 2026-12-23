@@ -1,0 +1,127 @@
+import { t } from '@outpost/i18n';
+import { formatWeekDate, type WeekStripDay } from '@outpost/validation';
+
+type Mark = 'in' | 'people' | 'decision';
+
+/** One mark a day, the first that applies. The link's label says all of them. */
+function markOf(day: WeekStripDay): Mark | null {
+  if (day.in) return 'in';
+  if (day.people) return 'people';
+  return day.decisions ? 'decision' : null;
+}
+
+const KEY = {
+  in: 'weekStrip.keyIn',
+  people: 'weekStrip.keyPeople',
+  decision: 'weekStrip.keyDecision',
+} as const;
+
+/** They differ in shape, not only in colour: a dot, a ring, a diamond. */
+const SHAPE = {
+  in: 'rounded-pill forced-colors:bg-[CanvasText]',
+  people: 'rounded-pill border-2',
+  decision: 'rotate-45 scale-90 forced-colors:bg-[CanvasText]',
+};
+const COLOUR = {
+  in: 'bg-accent',
+  people: 'border-signal-line',
+  decision: 'bg-signal-line',
+};
+const COLOUR_ON_CHOSEN = {
+  in: 'bg-on-accent',
+  people: 'border-on-accent',
+  decision: 'bg-on-accent',
+};
+
+function MarkShape({ mark, chosen = false }: { mark: Mark; chosen?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`size-2 shrink-0 ${SHAPE[mark]} ${(chosen ? COLOUR_ON_CHOSEN : COLOUR)[mark]}`}
+    />
+  );
+}
+
+function labelOf(day: WeekStripDay, chosen: boolean): string {
+  const date = formatWeekDate(day.date, { weekday: 'long', month: 'long', day: 'numeric' });
+  const said = [
+    day.isToday ? `${t('weekStrip.today')}, ${date}` : date,
+    chosen && t('weekStrip.selected'),
+    day.in > 0 && t('weekStrip.in', { count: day.in }),
+    day.people > 0 && t('weekStrip.people', { count: day.people }),
+    day.decisions > 0 && t('weekStrip.decision', { count: day.decisions }),
+  ].filter(Boolean);
+  return said.length > 1 ? `${said.join('. ')}.` : said.join('');
+}
+
+/** Where a day of the strip leads by default: give the day's section this id. */
+export const weekDayId = (date: string) => `day-${date}`;
+
+/**
+ * The next seven days as links, with a mark for what is on (ADR 0062). Feed it
+ * `stripDays(buildWeek(...))`. Under 360 px it scrolls sideways, so a day is never
+ * narrower than a finger.
+ */
+export function WeekStrip({
+  days,
+  selected,
+  hrefFor = (date) => `#${weekDayId(date)}`,
+}: {
+  days: WeekStripDay[];
+  /** The chosen date, on the create form. */
+  selected?: string;
+  hrefFor?: (date: string) => string;
+}) {
+  const shown = new Set(days.map(markOf));
+  const key = (['in', 'people', 'decision'] as const).filter((m) => shown.has(m));
+
+  return (
+    <div className="flex flex-col gap-2">
+      {/* The padding, taken back by the margin, keeps the focus ring inside the scroll box. */}
+      <ol aria-label={t('weekStrip.label')} className="-m-1.5 flex gap-0.5 overflow-x-auto p-1.5">
+        {days.map((day) => {
+          const chosen = day.date === selected;
+          const mark = markOf(day);
+          return (
+            <li key={day.date} className="flex min-w-11 flex-1">
+              <a
+                href={hrefFor(day.date)}
+                aria-label={labelOf(day, chosen)}
+                aria-current={day.isToday ? 'date' : chosen ? 'true' : undefined}
+                className={`flex min-h-[66px] w-full flex-col items-center gap-0.5 rounded-md border px-1 pt-2 pb-1.5 ${
+                  chosen
+                    ? 'border-accent bg-accent text-on-accent'
+                    : day.isToday
+                      ? 'border-border bg-surface-raised text-text'
+                      : 'border-transparent text-text hover:bg-surface-muted'
+                }`}
+              >
+                <span className={`text-xs font-semibold ${chosen ? '' : 'text-text-muted'}`}>
+                  {formatWeekDate(day.date, { weekday: 'short' }).replace('.', '')}
+                </span>
+                <span className="text-lg leading-tight font-bold">
+                  {formatWeekDate(day.date, { day: 'numeric' })}
+                </span>
+                {mark && (
+                  <span className="flex h-3 items-center">
+                    <MarkShape mark={mark} chosen={chosen} />
+                  </span>
+                )}
+              </a>
+            </li>
+          );
+        })}
+      </ol>
+      {key.length > 0 && (
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-caption text-text-muted">
+          {key.map((m) => (
+            <li key={m} className="flex items-center gap-1.5">
+              <MarkShape mark={m} />
+              {t(KEY[m])}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

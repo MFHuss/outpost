@@ -190,13 +190,14 @@ Built in W1 (first five) and W3 (the rest). Each has Storybook stories in light 
 2. **Validation** (`packages/validation/src/events.ts`, using `text()`, `singleLine` and `containsLink` from `text.ts`): `hostNote` one line, trimmed, at most 80; `arrivalNote` trimmed, line breaks folded to spaces, at most 280; `dayPlan` split on line breaks, each line trimmed, empty lines dropped, at most 6 lines of at most 60 characters, stored joined by `\n`. An empty value is stored as null. A link in any of them is refused. Error keys: `errors.event.hostNoteLong`, `errors.event.arrivalNoteLong`, `errors.event.dayPlanLong`, `errors.event.noLinks`.
 3. **Input:** `EventInputDto`, `EventUpdateDto` and `SeriesUpdateDto` take `hostNote`, `arrivalNote` and `dayPlan` (string or null). None is a locked field, and changing one does not send "time or place changed". A series keeps them in its template and copies them to each date.
 4. **Output:** `EventSummaryDto.hostNote` (string or null). `EventDetailDto.dayPlan` (array of strings, empty when none) and `EventDetailDto.arrivalNote` (string or null).
-5. **Who gets `arrivalNote`:** the host and co-hosts; a viewer for whom `place` is returned, which is `canSeeLocation` and, for a private place, `canSeeAddress` (`event-view.ts`); staff with the moderation role. Everyone else gets null. It is never in a summary, the Open Graph image, page metadata, the calendar file, an email or a push message.
-6. **Home** (`apps/api/src/home/home.ts`): `yours` returns up to 30 plans starting within 30 days, plus any in progress, where it returned 5. New `picks`: an array of `{ event: EventSummaryDto, reason: 'for_you' | 'popular' }`, at most three. It is filled only when `newHere` is true and `yours` is empty: take `forYou(user)` then `popular(user)`, keep events with `visibility` `open`, starting within seven Calgary days, with `spots.open` above 0, drop duplicates, take three. Otherwise it is an empty array.
+5. **Who gets `arrivalNote`:** the host and co-hosts; a viewer for whom `place` is returned, which is `canSeeLocation` and, for a private place, `canSeeAddress` (`event-view.ts`); staff with the moderation role, on a reported or removed event only, each read audited. Everyone else gets null. An edit that replaces a private place, with a venue or another address, or shows a hidden place to everyone, clears a note the request does not send, so an older app cannot make it public. A form that sends every field sends the note too: W7 and M4 ask the host to check it when the place changes. It is never in a summary, the Open Graph image, page metadata, the calendar file, an email or a push message.
+6. **Home** (`apps/api/src/home/home.ts`): `yours` returns up to 30 plans starting within 30 days, plus any in progress, where it returned 5. It includes co-hosted events and places on a waitlist, which the feed then leaves out. New `picks`: an array of `{ event: EventSummaryDto, reason: 'for_you' | 'popular' }`, at most three. It is filled only when `newHere` is true and `yours` is empty, so someone whose only plan is past the 30 days gets picks too: take `forYou(user)` then `popular(user)`, keep events with `visibility` `open`, starting within seven Calgary days, with `spots.open` above 0, leave out any the person left or was turned down from, drop duplicates, take three. Otherwise it is an empty array.
 7. **Life cycle of the three texts:**
 
 | When | `host_note` | `arrival_note` | `day_plan` |
 |---|---|---|---|
 | Host cancels the event | kept | cleared, with the private place | kept |
+| A paid event misses its go/no-go | kept | cleared, with the private place | kept |
 | Host is suspended and the event is cancelled | kept | cleared | kept |
 | Staff remove the event ([ADR 0056](../adr/0056-removing-a-reported-event.md)) | kept, hidden with the event | kept, staff only | kept, hidden with the event |
 | Staff restore it | shown again | shown again by the rule in 5 | shown again |
@@ -215,11 +216,13 @@ Built in W1 (first five) and W3 (the rest). Each has Storybook stories in light 
 **Scope.** `AppShell` and `nav.tsx` become a top header. The sidebar and the bottom tab bar go.
 
 - **Phone (under 768 px).** A sticky header on `bg-surface-raised` with a 1 px `border-border` under it. Row one, 52 px: the wordmark, then three round 44 px buttons: notifications (`bg-surface-muted`, the unread count as today), make a plan (`bg-accent text-on-accent`, a plus, links to `/create`), and the person's avatar (links to `/you`). Row two: four tabs of equal width, 48 px high, icon only at 26 px with `aria-label` and `title`: Home, Explore, Plans, People. The current tab is `text-signal` with a 3 px `border-signal-line` under it; the others are `text-text-muted`.
-- **Wide (768 px and up).** One row, 68 px: wordmark; from 1024 px a search field (a `GET` form to `/explore` with `q`, 280 px, `bg-surface-muted`, pill); the four tabs with icon and label; notifications; a "Make a plan" button; the avatar.
-- **Signed out.** The wordmark and "Sign in" only, as today, in the new colours.
+- **Wide (768 px and up).** One row, 68 px: wordmark; from 1024 px a search field (a `GET` form to `/explore` with `q`, up to 280 px, `bg-surface-muted`, pill); the four tabs with icon and label; notifications; "Make a plan"; the avatar. "Make a plan" is the plus in a circle up to 1152 px and a button with words from there: at 768 px the words don't fit beside the tabs, and at 1024 px they don't fit beside the search field.
+- **Signed out.** The wordmark and "Sign in" only, as today, in the new colours. The wordmark links to the landing page, and to Home when signed in.
+- **Large text.** The steps follow the header's own width in rem (a container query), so at twice the text size a wide window gets the phone layout. In a window under 480 px high the phone header keeps only the tabs row in view.
+- **What it covers.** The page's scroll padding in `globals.css` keeps anchors and focused fields below the header. Do not add `scroll-mt-*` for it.
 - **People** links to `/you/people` and is current for `/you/people`, `/you/crews` and `/c`. The avatar gets a 2 px `signal-line` ring on the other `/you` pages.
 - **Page width.** `main` keeps `max-w-3xl` and gains `has-[[data-page=wide]]:max-w-[90rem]`, so a page opts in to the wide layout with `data-page="wide"` on its root. Only Home and the event page do.
-- The skip link stays first. The footer stays, without the padding that cleared the bottom bar.
+- The skip link stays first. The footer stays, without the padding that cleared the bottom bar, and links to Communities, which has no tab of its own.
 
 **Why the mockup's search button is not on the phone header.** The mockup has search, plus and avatar, and no notifications. Go/no-go results arrive as notifications, so that button stays. Four 44 px buttons and the wordmark do not fit in 320 px. Search is the first field on Explore, one tab away.
 
@@ -236,7 +239,7 @@ Built in W1 (first five) and W3 (the rest). Each has Storybook stories in light 
 | `shell.people` | People |
 | `shell.searchPlaceholder` | Search plans in Calgary |
 
-Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread_one` and `nav.unread_other`, `nav.signIn`, `nav.skipToContent`, `explore.searchLabel`.
+Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread_one` and `nav.unread_other`, `nav.signIn`, `nav.skipToContent`. The search field is named by `shell.searchPlaceholder`, because Explore has its own field named `explore.searchLabel`.
 
 **Tests.** A component test for the current tab on each route, including `/c` and `/you/crews`; the unread label; `a11y.spec.ts`; every Playwright spec that used the old navigation.
 
@@ -255,7 +258,7 @@ Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread
 
 **`WeekStrip`.** An `<ol aria-label>` of seven links, each at least 44 px wide and 66 px high: weekday at `text-xs`, day number at `text-lg font-bold`, and one mark. Marks: a filled `accent` dot (you're in), a `signal-line` ring (from your people), a `signal-line` diamond (go or no-go). One mark shows, in that order of priority; the link's label says all of them ("Thursday, May 13. You're in for 1 plan. 1 go or no-go."). Today has `bg-surface-raised` and a border and `aria-current="date"`. A `selected` day (the create form) is `bg-accent text-on-accent`. Under 360 px the strip scrolls sideways so each day keeps 44 px. A key under it names the marks in use.
 
-**`week.ts`** (in `packages/validation/src`, beside `startOfLocalDay` and `formatInZone`, which it uses, so the Expo app can import it in M2). It takes the few fields it reads as a structural type and does not import the API client. `weekDays(now)` gives seven Calgary dates from today. `buildWeek({ yours, events, now })` returns, per day: `mine`, `decisions`, `people`; plus `later` and the count of people's plans in the week. The rules are in [Decisions](#decisions-the-screens-depend-on).
+**`week.ts`** (in `packages/validation/src`, beside `startOfLocalDay` and `formatInZone`, which it uses, so the Expo app can import it in M2). It takes the few fields it reads as a structural type and does not import the API client. `weekDays(now)` gives seven Calgary dates from today. `buildWeek({ yours, events, now })` returns, per day: `mine`, `decisions`, `people`; plus `later` and the count of people's plans in the week (`peopleCount`). `dayItems(day)` puts the person's plans and the go/no-go moments in one list by time, `stripDays(week)` gives `WeekStrip` its counts, `isOnNow(event, now)` picks the "On now" line, and `formatWeekDate(date, options)` writes a day. The rules are in [Decisions](#decisions-the-screens-depend-on).
 
 **Files.** `components/{event-card,event-summary-card,person-chip}.tsx` and their stories and tests; new `components/week-strip.tsx` and story; new `packages/validation/src/week.ts` and `week.test.ts`, exported from the package's `index.ts`.
 
@@ -268,7 +271,9 @@ Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread
 | `planCard.isHosting` | {{name}} is hosting |
 | `planCard.timeAt` | {{time}} at {{place}} |
 | `planCard.timePlaceHidden` | {{time}}. The place is shared once you're in. |
-| `planCard.dateTimeAt` | {{date}}, {{time}} at {{place}} |
+| `planCard.dateTime` | {{date}}, {{time}} (used as the time in the lines above, and for a deadline) |
+| `planCard.timeNear` | {{time}}. {{place}} (a private place, whose name is "Near Bridgeland") |
+| `planCard.dayAt`, `planCard.dayNear` | {{day}} at {{place}}, {{day}}. {{place}} (the block with no photo) |
 | `planCard.metaFree` | Free. {{count}} of {{max}} in. |
 | `planCard.metaPaid` | {{price}} all in. {{count}} of {{max}} in. |
 | `planCard.hopingFor` | {{name}} is hoping for {{min}}. |
@@ -279,6 +284,7 @@ Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread
 | `planCard.inToo` | I'm in too |
 | `weekStrip.label` | The next seven days |
 | `weekStrip.today` | Today |
+| `weekStrip.selected` | Chosen day |
 | `weekStrip.in_one` / `_other` | You're in for {{count}} plan / You're in for {{count}} plans |
 | `weekStrip.people_one` / `_other` | {{count}} plan from your people / {{count}} plans from your people |
 | `weekStrip.decision_one` / `_other` | {{count}} go or no-go / {{count}} go or no-go decisions |
@@ -552,7 +558,7 @@ These are settled for the build. The reasons are in [ADR 0062](../adr/0062-your-
 
 **What Home keeps from before.** Friends open to plans and community announcements stay, below the week, only when they have content. "Your plans" as its own section goes: those plans are now in their days and in "Later". Recap photos were never returned by `GET /v1/home` and are not added.
 
-**The Explore plans for a new person.** Returned only while all of these hold: no friends, no active community membership, no upcoming spot or request, no upcoming hosted plan. Any one of them ending the condition empties the list on the next load. They can come back if the person returns to that state. Each shows `explore.forYou` or `explore.popular` as its reason. No distance and no interest name.
+**The Explore plans for a new person.** Returned only while all of these hold: no friends, no active community membership, no spot or request and no hosted plan in progress or starting within 30 days. Any one of them ending the condition empties the list on the next load. They can come back if the person returns to that state. Each shows `explore.forYou` or `explore.popular` as its reason. No distance and no interest name.
 
 **The host and the count.** `spots.taken` counts guests. The host cannot join and is never in it. "8 makes it happen" and "Room for 11" are about guests. "That makes 7" after joining is `spots.taken` read after the join.
 

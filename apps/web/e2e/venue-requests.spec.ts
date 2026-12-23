@@ -52,7 +52,10 @@ test.describe('venue requests', () => {
     await expect(section.getByText(t('venueBooking.previewStale'))).toBeVisible();
     await expect(send).toBeDisabled();
     await section.getByRole('button', { name: t('venueBooking.previewShow') }).click();
-    await expect(section.getByText('we only need two tables by the window')).toBeVisible();
+    // The preview, not the field: both hold the note once the preview has loaded.
+    await expect(
+      section.getByText(/^Note from .*we only need two tables by the window/),
+    ).toBeVisible();
     await send.click();
     await expect(section.getByRole('status')).toHaveText(
       new RegExp(`${t('venueBooking.notSent')}|^Asked by email on`),

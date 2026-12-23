@@ -219,6 +219,37 @@
     "cover": "Cover photo (optional)",
     "shareTelegram": "Send on Telegram"
   },
+  "planCard": {
+    "isHosting": "{{name}} is hosting",
+    "timeAt": "{{time}} at {{place}}",
+    "timeNear": "{{time}}. {{place}}",
+    "timePlaceHidden": "{{time}}. The place is shared once you're in.",
+    "dateTime": "{{date}}, {{time}}",
+    "dayAt": "{{day}} at {{place}}",
+    "dayNear": "{{day}}. {{place}}",
+    "metaFree": "Free. {{count}} of {{max}} in.",
+    "metaPaid": "{{price}} all in. {{count}} of {{max}} in.",
+    "hopingFor": "{{name}} is hoping for {{min}}.",
+    "happensIf_one": "Happens if {{count}} more is in by {{when}}.",
+    "happensIf_other": "Happens if {{count}} more are in by {{when}}.",
+    "enoughIn": "Enough people are in. It's decided {{when}}.",
+    "seePlan": "See the plan",
+    "inToo": "I'm in too"
+  },
+  "weekStrip": {
+    "label": "The next seven days",
+    "today": "Today",
+    "selected": "Chosen day",
+    "in_one": "You're in for {{count}} plan",
+    "in_other": "You're in for {{count}} plans",
+    "people_one": "{{count}} plan from your people",
+    "people_other": "{{count}} plans from your people",
+    "decision_one": "{{count}} go or no-go",
+    "decision_other": "{{count}} go or no-go decisions",
+    "keyIn": "You're in",
+    "keyPeople": "From your people",
+    "keyDecision": "Go or no-go"
+  },
   "errors": {
     "generic": "Something went wrong on our side. Try again in a minute.",
     "pageFailedTitle": "This page didn't load",
@@ -264,6 +295,10 @@
       "titleShort": "Give it a title of at least 3 characters.",
       "titleLong": "Keep the title to 80 characters.",
       "descriptionLong": "Keep the description to 2,000 characters.",
+      "hostNoteLong": "Keep your note to 80 characters.",
+      "arrivalNoteLong": "Keep the arrival note to 280 characters.",
+      "dayPlanLong": "Keep it to 6 lines of up to 60 characters each.",
+      "noLinks": "Leave links out of this one.",
       "venueRequired": "Pick a place.",
       "privateAddress": "Enter the street address.",
       "privateArea": "Pick the neighbourhood or a nearby landmark.",
@@ -866,6 +901,12 @@
     "unread_other": "{{count}} unread notifications",
     "signIn": "Sign in",
     "skipToContent": "Skip to content"
+  },
+  "shell": {
+    "makePlan": "Make a plan",
+    "yourProfile": "Your profile",
+    "people": "People",
+    "searchPlaceholder": "Search plans in Calgary"
   },
   "explore": {
     "title": "Find something to do",
@@ -1607,11 +1648,11 @@
     "privateFollowsHelp": "A private follow never shows on your profile or in member lists.",
     "noCommunities": "You don't follow any communities yet.",
     "privateInterestsLink": "Private interests",
-    "privateInterestsHelp": "Cultures, faiths, languages or identities you chose privately to shape Explore. Only you see them."
+    "privateInterestsHelp": "Cultures, faiths, languages or identities you chose privately to shape Explore, and the few plans Home suggests while you're new. Only you see them."
   },
   "privateInterests": {
     "title": "Find your people (optional)",
-    "body": "Pick cultures, faiths, languages or identities you'd like to see more of. This stays private: it only shapes what Explore shows you, it's never on your profile, and you can delete it any time.",
+    "body": "Pick cultures, faiths, languages or identities you'd like to see more of. This stays private: it only shapes what Explore shows you and the few plans Home suggests while you're new, it's never on your profile, and you can delete it any time.",
     "consent": "I agree that Outpost stores these choices, encrypted, only to show me communities and events. I can delete them any time.",
     "save": "Save privately",
     "skip": "Skip",
@@ -1621,7 +1662,7 @@
     "saved": "Saved privately.",
     "none": "You haven't picked any.",
     "consentedOn": "You agreed on {{date}}.",
-    "deleteHelp": "This deletes them for good and withdraws your consent. Explore goes back to using only your public interests.",
+    "deleteHelp": "This deletes them for good and withdraws your consent. Explore and Home go back to using only your public interests.",
     "consentNeeded": "Tick the box to save these privately.",
     "continue": "Continue",
     "unavailableBody": "Private interests aren't switched on yet, so nothing can be saved here for now. You can carry on without them."

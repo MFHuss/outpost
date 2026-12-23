@@ -39,12 +39,36 @@ export function singleLine(value: string): string {
   return stripBidi(value).replace(CONTROL, ' ').replace(/ {2,}/g, ' ');
 }
 
+/**
+ * Characters that take no room or show as blank: soft hyphen, direction marks,
+ * zero-width spaces and joiners, invisible operators, variation selectors, the
+ * Hangul fillers and the empty Braille cell.
+ */
+const BLANK =
+  /[\s\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202f\u2060-\u206f\u2800\u3164\ufeff\uffa0]|[\ufe00-\ufe0f]/g;
+
+/** Whether text would show as nothing at all, so a field with only this is empty. */
+export function showsNothing(value: string): boolean {
+  return value.replace(BLANK, '') === '';
+}
+
 /** Zero-width space, word joiner, byte order mark, soft hyphen. */
 const INVISIBLE = /[\u200b\u2060\ufeff\u00ad]/g;
 
-/** A name ending in a common top-level domain, with no scheme or path. */
+/*
+ * Each pattern below looks only at the character before the dot (or the "://"),
+ * never at the whole name: a leading `[a-z0-9-]+` is tried again from every
+ * hyphen, so its time grew with the square of the text (40 KB took seconds).
+ * Keep them that way; contains-link.test.ts times them.
+ */
+
+/**
+ * A name ending in a common top-level domain, with no scheme or path. Endings that
+ * are also everyday words or short forms ("in", "is", "to", "at", "id", "pm") are
+ * left out: people forget the space after a full stop.
+ */
 const BARE_DOMAIN =
-  /\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|net|org|ca|io|co|app|dev|info|biz|me|xyz|link|online|site|shop|store|page|club|live|top|ly|gl|us|uk)\b/i;
+  /[a-z0-9-]\.(com|net|org|ca|io|co|app|dev|info|biz|me|xyz|link|online|site|shop|store|page|club|live|top|ly|gl|gle|gg|ru|cn|tk|eu|de|fr|nl|tv|cc|ai|us|uk)\b/i;
 
 /**
  * Whether text looks like it holds a link: a scheme (`https:`, `mailto:`), a
@@ -60,10 +84,10 @@ export function containsLink(raw: string): boolean {
   // left alone: they sit inside emoji and Persian words and split no domain.
   const value = stripBidi(raw).replace(INVISIBLE, '');
   return (
-    /\b[a-z][a-z0-9+.-]*:\/\//i.test(value) ||
+    /[a-z0-9+.-]:\/\//i.test(value) ||
     /\b(mailto|tel|sms|javascript|data):/i.test(value) ||
     /\bwww\./i.test(value) ||
-    /\b[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\//i.test(value) ||
+    /[a-z0-9-]\.[a-z]{2,}\//i.test(value) ||
     BARE_DOMAIN.test(value)
   );
 }

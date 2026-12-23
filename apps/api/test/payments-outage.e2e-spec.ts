@@ -839,7 +839,7 @@ describe('M3 payments: provider outage (e2e)', () => {
   });
 
   // D021: "deleted if the event is cancelled" held for a host cancel only.
-  it('a paid event at a private home that is not happening deletes the address', async () => {
+  it('a paid event at a private home that is not happening deletes the address and the arrival note', async () => {
     const event = await paidEvent(await host(), 10 * DAY, {
       venueId: undefined,
       privatePlace: {
@@ -848,13 +848,20 @@ describe('M3 payments: provider outage (e2e)', () => {
         lat: 51.0144,
         lng: -114.0912,
       },
+      hostNote: 'First time? Come anyway.',
+      arrivalNote: 'Buzz 204, the blue door behind the garage.',
       minSpots: 2,
     });
+    expect((await eventOf(event.id)).arrivalNote).not.toBeNull();
     expect(await h.prisma.eventPrivatePlace.count({ where: { eventId: event.id } })).toBe(1);
     await join(await player('Noor'), event.id).expect(200);
     await runJob('pay_hold_window', event.id);
     await runJob('pay_go_no_go', event.id);
     expect((await eventOf(event.id)).status).toBe('not_happening');
     expect(await h.prisma.eventPrivatePlace.count({ where: { eventId: event.id } })).toBe(0);
+    expect(await eventOf(event.id)).toMatchObject({
+      arrivalNote: null,
+      hostNote: 'First time? Come anyway.',
+    });
   });
 });

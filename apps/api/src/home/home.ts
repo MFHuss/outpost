@@ -1,10 +1,17 @@
 import { Controller, Get, Injectable, Module } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
+import { startOfLocalDay } from '@outpost/validation';
 import { CurrentUser, OptionalAuth, ViewerUser } from '../auth/decorators.js';
 import { CommunityRefDto, EventSummaryDto } from '../events/dto.js';
 import { EventsModule } from '../events/events.module.js';
 import { EventsService } from '../events/events.service.js';
-import { summaryInclude } from '../events/event-view.js';
+import { summaryInclude, type SummaryEvent } from '../events/event-view.js';
 import type { Prisma, User } from '../generated/prisma/client.js';
 import { MediaUrls } from '../media/media.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -15,6 +22,11 @@ import { activeAccount, PersonDto, toPerson } from '../social/person.js';
 
 const HOME_DAYS_AHEAD = 30;
 const ANNOUNCEMENT_DAYS = 14;
+const YOURS_MAX = 30;
+/** The plans offered to a new person: this many, starting within the week Home shows. */
+const PICKS_MAX = 3;
+const PICKS_DAYS = 7;
+const CALGARY = 'America/Edmonton';
 
 class HomeAnnouncementDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -29,9 +41,23 @@ class HomeOpenToPlansDto {
   @ApiProperty({ format: 'date-time' }) until!: string;
 }
 
+export class HomePickDto {
+  @ApiProperty({ type: EventSummaryDto }) event!: EventSummaryDto;
+  @ApiProperty({
+    enum: ['for_you', 'popular'],
+    description:
+      'The Explore list it came from. Never which interest matched: that can be a private one.',
+  })
+  reason!: 'for_you' | 'popular';
+}
+
 /** Screen 2.1: your people, chronological, and it ends. */
 class HomeDto {
-  @ApiProperty({ type: [EventSummaryDto], description: 'Your own upcoming plans.' })
+  @ApiProperty({
+    type: [EventSummaryDto],
+    description:
+      'Your own plans, soonest first, up to 30: any in progress, and those starting within 30 days that you host, are going to, asked to join or are on the waitlist for.',
+  })
   yours!: EventSummaryDto[];
   @ApiProperty({
     type: [EventSummaryDto],
@@ -43,7 +69,16 @@ class HomeDto {
   @ApiProperty({ type: [HomeOpenToPlansDto] }) openToPlans!: HomeOpenToPlansDto[];
   @ApiProperty({ description: 'True when the person has no friends or communities yet.' })
   newHere!: boolean;
+  @ApiPropertyOptional({
+    type: [HomePickDto],
+    description:
+      'Up to three open plans from Explore, starting within seven Calgary days, with a spot free. Only for a person with nothing here: newHere is true and `yours` is empty. Empty for everyone else. Show them as coming from Explore. Added in December 2026: older apps ignore it.',
+  })
+  picks?: HomePickDto[];
 }
+
+/** The rows that make an event one of the person's own plans, as Plans lists them (B088). */
+const OWN_SPOT = ['going', 'requested', 'waitlisted'] as const;
 
 const LIVE_PUBLIC: Prisma.EventWhereInput = {
   status: { in: ['open', 'confirmed'] },
@@ -71,28 +106,14 @@ export class HomeService {
     const communityIds = memberships.map((m) => m.communityId);
     const friendList = [...friends].filter((id) => !blocked.has(id));
 
-    const [yours, feed, announcements, open] = await Promise.all([
-      this.prisma.event.findMany({
-        where: {
-          status: { in: ['open', 'confirmed'] },
-          endsAt: { gte: now },
-          OR: [
-            { hostUserId: user.id },
-            {
-              participations: { some: { userId: user.id, status: { in: ['going', 'requested'] } } },
-            },
-          ],
-        },
-        include: summaryInclude,
-        orderBy: { startsAt: 'asc' },
-        take: 5,
-      }),
+    const [ownPlans, feed, announcements, open] = await Promise.all([
+      this.ownPlans(user, now, horizon),
       this.prisma.event.findMany({
         where: {
           ...LIVE_PUBLIC,
           startsAt: { gte: now, lte: horizon },
           hostUserId: { notIn: [user.id, ...blocked] },
-          participations: { none: { userId: user.id, status: { in: ['going', 'requested'] } } },
+          participations: { none: { userId: user.id, status: { in: [...OWN_SPOT] } } },
           OR: [
             ...(communityIds.length ? [{ communityId: { in: communityIds } }] : []),
             ...(friendList.length
@@ -146,8 +167,9 @@ export class HomeService {
         : [],
     ]);
 
+    const newHere = !friendList.length && !communityIds.length;
     return {
-      yours: await this.events.summaries(yours, user),
+      yours: await this.events.summaries(ownPlans, user),
       // No OR branches means nobody to follow yet; the query above then matches nothing useful.
       events:
         communityIds.length || friendList.length ? await this.events.summaries(feed, user) : [],
@@ -162,12 +184,74 @@ export class HomeService {
         text: p.openToPlansText!,
         until: p.openToPlansUntil!.toISOString(),
       })),
-      newHere: !friendList.length && !communityIds.length,
+      newHere,
+      // Exactly when the page has nothing of theirs: someone whose only plan is
+      // further off than `yours` reaches still gets some.
+      picks: newHere && !ownPlans.length ? await this.picks(user, now) : [],
     };
   }
 
+  /**
+   * The person's own live plans in progress or starting by `horizon`, soonest first. Their spots and
+   * co-hosted events are read first, by index: as relation filters inside the OR
+   * they became subqueries that read the whole events table (D023, as in plans()).
+   */
+  private async ownPlans(user: User, now: Date, horizon: Date): Promise<SummaryEvent[]> {
+    const live = {
+      status: { in: ['open', 'confirmed'] },
+      endsAt: { gte: now },
+      startsAt: { lte: horizon },
+    } satisfies Prisma.EventWhereInput;
+    const [spots, cohosting] = await Promise.all([
+      this.prisma.participation.findMany({
+        where: { userId: user.id, status: { in: [...OWN_SPOT] }, event: live },
+        select: { eventId: true },
+      }),
+      this.prisma.eventCohost.findMany({
+        where: { userId: user.id, event: live },
+        select: { eventId: true },
+      }),
+    ]);
+    const ids = [...spots, ...cohosting].map((r) => r.eventId);
+    return this.prisma.event.findMany({
+      where: { ...live, OR: [{ hostUserId: user.id }, { id: { in: ids } }] },
+      include: summaryInclude,
+      orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+      take: YOURS_MAX,
+    });
+  }
+
+  /**
+   * Plans from Explore for a person whose Home would be empty (ADR 0062): their
+   * "For you" list, then "Popular in Calgary this week". The same two lists Explore
+   * shows, so the same rules (blocks, live and upcoming only), narrowed further
+   * before each list is cut: anyone can join, starts within the seven days Home
+   * shows, has a spot free, and is not one the person left or was turned down from.
+   * These queries run only for the people home() calls it for.
+   */
+  private async picks(user: User, now: Date): Promise<HomePickDto[]> {
+    const narrow: Prisma.EventWhereInput = {
+      visibility: 'open',
+      startsAt: { gt: now, lt: startOfLocalDay(now, CALGARY, PICKS_DAYS) },
+      committedCount: { lt: this.prisma.event.fields.maxSpots },
+      participations: { none: { userId: user.id } },
+    };
+    const picks: HomePickDto[] = [];
+    const add = (events: EventSummaryDto[], reason: HomePickDto['reason']) => {
+      for (const event of events) {
+        if (picks.length === PICKS_MAX) return;
+        // A paid event's last spot can be promised to someone on its waitlist.
+        if (event.spots.open < 1 || picks.some((p) => p.event.id === event.id)) continue;
+        picks.push({ event, reason });
+      }
+    };
+    add(await this.forYou(user, narrow), 'for_you');
+    if (picks.length < PICKS_MAX) add(await this.popular(user, narrow), 'popular');
+    return picks;
+  }
+
   /** "Popular in Calgary this week": commits in the last 7 days, not clicks (social-model.md). */
-  async popular(user?: User): Promise<EventSummaryDto[]> {
+  async popular(user?: User, narrow: Prisma.EventWhereInput = {}): Promise<EventSummaryDto[]> {
     const since = new Date(Date.now() - 7 * 86_400_000);
     // Blocked hosts are left out before the top 8 is cut, so they can't take a slot.
     const blocked = user ? await this.graph.blockedIds(user.id) : new Set<string>();
@@ -180,6 +264,7 @@ export class HomeService {
           ...LIVE_PUBLIC,
           startsAt: { gte: new Date() },
           hostUserId: { notIn: [...blocked] },
+          AND: [narrow],
         },
       },
       _count: { _all: true },
@@ -210,7 +295,7 @@ export class HomeService {
    * if they chose to share them privately, their identity interests. The private
    * ones are decrypted in memory for this query only and the read is audited.
    */
-  async forYou(user: User): Promise<EventSummaryDto[]> {
+  async forYou(user: User, narrow: Prisma.EventWhereInput = {}): Promise<EventSummaryDto[]> {
     const publicIds = (await this.prisma.userInterest.findMany({ where: { userId: user.id } })).map(
       (i) => i.tagId,
     );
@@ -229,6 +314,7 @@ export class HomeService {
         startsAt: { gte: new Date(), lte: new Date(Date.now() + HOME_DAYS_AHEAD * 86_400_000) },
         hostUserId: { notIn: [user.id, ...blocked] },
         tags: { some: { OR: [{ tagId: { in: tagIds } }, { tag: { parentId: { in: tagIds } } }] } },
+        AND: [narrow],
       },
       include: summaryInclude,
       orderBy: { startsAt: 'asc' },
