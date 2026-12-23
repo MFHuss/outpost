@@ -7,6 +7,7 @@ import { useAnnounceOnIos } from '@/lib/announce';
 import { errorKey } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { openUntil, type Plan } from '@/lib/home-week';
+import { spoken } from '@/lib/plan-card';
 import { useSocialAction } from '@/lib/queries';
 import { followCommunity } from '@/lib/social-api';
 import { colors, paper, space, tapTarget } from '@/lib/theme';
@@ -67,7 +68,7 @@ export function OpenToPlans({ open, now }: { open: Schemas['HomeOpenToPlansDto']
           <Pressable
             key={person.username}
             accessibilityRole="link"
-            accessibilityLabel={`${person.displayName}. ${text}. ${until}`}
+            accessibilityLabel={spoken([person.displayName, text, until])}
             onPress={() => openPerson(person.username)}
             style={({ pressed }) => [styles.row, pressed && styles.pressed]}
           >
@@ -135,7 +136,7 @@ export function Communities({
       <SectionHead title={title} body={t('week.communitiesBody')} titleRef={titleRef} />
       <View>
         {communities.map((c, i) => (
-          <View key={c.id} style={[styles.community, i > 0 && styles.divided]}>
+          <View key={c.id} style={[styles.community, i > 0 ? styles.divided : styles.firstRow]}>
             <Pressable
               accessibilityRole="link"
               onPress={() => openCommunity(c.slug)}
@@ -240,6 +241,7 @@ const styles = StyleSheet.create({
     gap: space[3],
     paddingVertical: space[4],
   },
+  firstRow: { paddingTop: 0 },
   divided: { borderTopWidth: 1, borderTopColor: colors.border },
   // Beside "Follow" while there is room for a name; with large text the button goes under it.
   name: { flexGrow: 1, flexShrink: 1, flexBasis: 180 },

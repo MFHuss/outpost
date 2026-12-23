@@ -242,6 +242,8 @@ function InToo({ event: { id, slug, title } }: { event: Plan }) {
 
   return (
     <View style={styles.join}>
+      {/* Above the button, where the tab bar can't be over it. */}
+      <Notice tone="danger" message={problem} />
       <Button
         tone="line"
         label={t('planCard.inToo')}
@@ -253,7 +255,6 @@ function InToo({ event: { id, slug, title } }: { event: Plan }) {
           join.mutate();
         }}
       />
-      <Notice tone="danger" message={problem} />
     </View>
   );
 }

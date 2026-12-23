@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { StyleSheet, View, type Text as RNText } from 'react-native';
-import { t } from '@outpost/i18n';
+import { t, tDynamic } from '@outpost/i18n';
 import { stripDays, todayIn } from '@outpost/validation';
 import { Agenda, Picks, WeekSkeleton, type DayHeadings } from '@/components/agenda';
 import { Button } from '@/components/button';
@@ -18,6 +18,8 @@ import { Screen, useGoTo } from '@/components/screen';
 import { ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { WeekStrip } from '@/components/week-strip';
+import { useAnnounceOnIos } from '@/lib/announce';
+import { errorKey } from '@/lib/api';
 import { CITY_TIME_ZONE } from '@/lib/format';
 import { fullDate, homeWeek } from '@/lib/home-week';
 import { useCommunities, useHome } from '@/lib/queries';
@@ -41,6 +43,7 @@ export default function Home() {
   const [pulling, setPulling] = useState(false);
   const [followed, setFollowed] = useState<string>();
   const headings = useRef(new Map<string, View | null>());
+  useAnnounceOnIos(home.isRefetchError ? tDynamic(errorKey(home.error)) : null);
 
   if (home.isPending || (home.data?.newHere && communities.isPending)) {
     return (
