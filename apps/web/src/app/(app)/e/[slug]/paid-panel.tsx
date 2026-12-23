@@ -19,6 +19,7 @@ import { useTearOff } from '@/components/spots-bar';
 import { useOutcomeFocus, useSwapFocus, type Acted } from '@/components/swap-focus';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
+import { joinedPath } from '@/lib/joined-path';
 import {
   afterEventLines,
   cancelledLines,
@@ -164,7 +165,13 @@ function usePay(provider: CardProvider, slug: string, actedRef: RefObject<Acted>
       }
       if (res.action) {
         const failed = await finishAction(provider, slug, res.action);
-        if (failed) setError(failed);
+        if (!failed) {
+          // The page after joining (screen 4.5). It reads the outcome itself, and sends anyone
+          // whose payment still needs something back here.
+          actedRef.current = false;
+          return router.push(joinedPath(slug));
+        }
+        setError(failed);
       }
       actedRef.current = 'done';
       router.refresh();
@@ -173,7 +180,13 @@ function usePay(provider: CardProvider, slug: string, actedRef: RefObject<Acted>
 }
 
 /** Screen 4.9: what giving up the spot gives back, read again each time the sheet opens. */
-function CancelSpot({ props, actedRef }: { props: PaidPanelProps; actedRef: RefObject<Acted> }) {
+export function CancelSpot({
+  props,
+  actedRef,
+}: {
+  props: Pick<PaidPanelProps, 'eventId' | 'slug' | 'provider'>;
+  actedRef: RefObject<Acted>;
+}) {
   const [asking, setAsking] = useState(false);
   const { trigger, panel } = useSwapFocus(asking);
   const [preview, setPreview] = useState<

@@ -1,14 +1,23 @@
 import type { ReactNode } from 'react';
 import { dayItems, formatWeekDate } from '@outpost/validation';
 import { Decision } from './decision';
-import { DayLine, MakePlan, OwnPlan, PeoplesPlan, dayName, spareDay, type Day } from './plan';
+import {
+  DayLine,
+  MakePlan,
+  OwnPlan,
+  PeoplesPlan,
+  dayName,
+  spareDay,
+  type Day,
+  type JoinAction,
+} from './plan';
 import { ShowMore } from './show-more';
 
 /** What a column shows before "Show more". */
 const COLUMN_MAX = 3;
 
 /** The week as seven columns, for a wide window. Same content as the agenda. */
-export function Board({ days, now }: { days: Day[]; now: Date }) {
+export function Board({ days, join, now }: { days: Day[]; join: JoinAction; now: Date }) {
   const spare = spareDay(days);
   return (
     // Two shared rows (subgrid), so the day headings are all as tall as the tallest one.
@@ -23,7 +32,7 @@ export function Board({ days, now }: { days: Day[]; now: Date }) {
             ),
           ),
           ...day.people.map((event) => (
-            <PeoplesPlan key={event.id} event={event} variant="column" now={now} />
+            <PeoplesPlan key={event.id} event={event} variant="column" join={join} now={now} />
           )),
         ];
         const rest = items.slice(COLUMN_MAX);
