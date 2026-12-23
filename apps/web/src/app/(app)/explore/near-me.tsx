@@ -4,11 +4,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { NavigationArrow } from '@phosphor-icons/react';
 import { t } from '@outpost/i18n';
-import { Button } from '@/components/button';
+import { chipStyles } from '@/components/chip-styles';
 
 /**
  * Asks the browser for a location only when pressed (location is optional,
- * screen 1.6). Coordinates are rounded to about 1 km before they leave the page.
+ * screen 1.6). A chip beside the date filters; its message takes a line of its own. Coordinates are rounded to about 1 km before they leave the page.
  */
 export function NearMe({ active }: { active: boolean }) {
   const router = useRouter();
@@ -23,12 +23,12 @@ export function NearMe({ active }: { active: boolean }) {
   };
 
   return (
-    <div className="flex flex-col gap-2">
-      <Button
-        tone="secondary"
+    <>
+      <button
+        type="button"
         aria-pressed={active}
-        className={active ? 'border-accent text-accent-pressed' : ''}
-        onPress={() => {
+        className={chipStyles(active)}
+        onClick={() => {
           if (active) {
             go((p) => {
               p.delete('lat');
@@ -49,7 +49,7 @@ export function NearMe({ active }: { active: boolean }) {
       >
         <NavigationArrow aria-hidden weight={active ? 'fill' : 'regular'} className="size-5" />
         {active ? t('explore.nearMeOn', { km: 15 }) : t('explore.nearMe')}
-      </Button>
+      </button>
       {/* A live region that is always in the accessibility tree (sr-only, never
           display:none), so the reason the button did nothing is announced; the
           visible copy is hidden from screen readers so it isn't read twice. */}
@@ -57,10 +57,10 @@ export function NearMe({ active }: { active: boolean }) {
         {denied ? t('explore.locationDenied') : ''}
       </p>
       {denied && (
-        <p aria-hidden className="text-sm text-text-muted">
+        <p aria-hidden className="basis-full text-sm text-text-muted">
           {t('explore.locationDenied')}
         </p>
       )}
-    </div>
+    </>
   );
 }

@@ -25,6 +25,7 @@ import {
   COMMUNITY_NAME_MAX,
 } from '@outpost/validation';
 import type { Result } from '@/app/(app)/social-actions';
+import { paperStyles } from '@/components/board';
 import { Button } from '@/components/button';
 import { ChoiceTag } from '@/components/choice-tag';
 import { ActionForm, ActionFormError } from '@/components/action-form';
@@ -50,12 +51,12 @@ const neighbourhoods = CALGARY_NEIGHBOURHOODS.map((name) => ({ id: name, name })
 const label = 'text-sm font-semibold text-text';
 const help = 'text-sm text-text-muted';
 const box =
-  'w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger';
+  'w-full rounded-md border-[1.5px] border-border-strong bg-surface-raised px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger';
 const errorText = 'text-sm font-medium text-danger';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <fieldset className="flex flex-col gap-5 rounded-hand bg-surface p-5 shadow-card">
+    <fieldset className={paperStyles('paper', 'flex flex-col gap-5 p-5')}>
       <legend className="float-left mb-1 w-full text-xl font-bold text-text">{title}</legend>
       {children}
     </fieldset>
