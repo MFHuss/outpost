@@ -643,6 +643,39 @@ describe('private places (e2e)', () => {
       expect((await detail(venue.slug)).arrivalNote).toBe(NOTE);
     });
 
+    it('a series edit reaches a draft whose place was made public, and publishing keeps it', async () => {
+      const host = await person('Maya');
+      const { body: draft } = await request(server())
+        .post('/v1/events')
+        .set(host.auth)
+        .send(
+          body({
+            privatePlace: undefined,
+            venueId,
+            locationReveal: 'after_approval',
+            repeat: 'weekly',
+          }),
+        )
+        .expect(201);
+      const send = async (path: string, data: object) =>
+        (await request(server()).patch(path).set(host.auth).send(data).expect(200)).body;
+      await send(`/v1/events/${draft.id}`, { locationReveal: 'public' });
+      const edited = await send(`/v1/series/${draft.seriesId}`, { arrivalNote: 'North doors.' });
+      expect(edited.arrivalNoteKept).toEqual([]);
+      await request(server()).post(`/v1/events/${draft.id}/publish`).set(host.auth).expect(200);
+      await relay();
+      const series = await prisma.eventSeries.findUniqueOrThrow({ where: { id: draft.seriesId } });
+      expect(series.template).toMatchObject({
+        locationReveal: 'public',
+        arrivalNote: 'North doors.',
+      });
+      const dates = await prisma.event.findMany({ where: { seriesId: draft.seriesId } });
+      expect(dates.length).toBeGreaterThan(1);
+      for (const d of dates) {
+        expect(d).toMatchObject({ locationReveal: 'public', arrivalNote: 'North doors.' });
+      }
+    });
+
     it('a series that hides its place never puts its note on a date shown to everyone', async () => {
       const host = await person('Maya');
       const e = await hosted(host, {
