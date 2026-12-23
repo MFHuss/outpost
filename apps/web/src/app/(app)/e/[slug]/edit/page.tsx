@@ -7,7 +7,7 @@ import { isActiveBooking } from '@/lib/venue-booking';
 import { updateEvent } from '../../../create/actions';
 import { EventForm } from '../../../create/event-form';
 import { getEvent } from '../data';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 
 export const metadata = { title: t('create.editTitle') };
 

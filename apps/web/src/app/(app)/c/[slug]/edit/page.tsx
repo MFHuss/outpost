@@ -6,7 +6,7 @@ import { updateCommunity } from '@/app/(app)/social-actions';
 import { hasSession, serverApi } from '@/lib/api';
 import { CommunityForm } from '../../community-form';
 import { getCommunity, isHostRole } from '../data';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 
 export const metadata = { title: t('community.edit') };
 

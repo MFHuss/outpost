@@ -4,7 +4,7 @@ import { t } from '@outpost/i18n';
 import { currentMe } from '@/lib/api';
 import { loadPrivateInterests } from './load';
 import { PrivateInterestsForm } from './private-interests-form';
-import { PageTitle, Paper } from '@/components/board';
+import { PageTitle, Paper } from '@/components/surfaces';
 
 export const metadata = { title: t('privacy.privateInterestsLink') };
 

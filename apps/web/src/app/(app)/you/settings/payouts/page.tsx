@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { t, tDynamic } from '@outpost/i18n';
 import { ActionButton } from '@/components/action-button';
-import { EmptyNote, PageTitle, Paper, SectionHeading } from '@/components/board';
+import { EmptyNote, PageTitle, Paper, SectionHeading } from '@/components/surfaces';
 import { badgeStyles, titleLink } from '@/components/chip-styles';
 import { currentMe, serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';

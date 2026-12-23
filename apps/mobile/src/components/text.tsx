@@ -5,7 +5,7 @@ import { colors, fonts, fontSize } from '@/lib/theme';
 // The bold face draws from 0.92 above the baseline to 0.25 below it. A line of 1.2 holds that;
 // 1.1, as on the web, cuts off the bottom of g, p and y on Android's last line.
 const heading = (size: number) => ({
-  fontFamily: fonts.heading,
+  fontFamily: fonts.bodyBold,
   fontSize: size,
   lineHeight: Math.ceil(size * 1.2),
   letterSpacing: size * -0.015,
@@ -16,7 +16,7 @@ const variants = StyleSheet.create({
   title: heading(fontSize['2xl']),
   heading: heading(fontSize.xl),
   // A little more room: plan titles can be Arabic, whose system font is taller.
-  subheading: { fontFamily: fonts.heading, fontSize: fontSize.lg, lineHeight: 25 },
+  subheading: { fontFamily: fonts.bodyBold, fontSize: fontSize.lg, lineHeight: 25 },
   body: { fontFamily: fonts.body, fontSize: fontSize.base, lineHeight: 24 },
   bodyStrong: { fontFamily: fonts.bodyBold, fontSize: fontSize.base, lineHeight: 24 },
   small: { fontFamily: fonts.body, fontSize: fontSize.sm, lineHeight: 20 },

@@ -3,7 +3,7 @@ import { t, type MessageKey } from '@outpost/i18n';
 import { TagRequestForm } from '@/components/tag-request-form';
 import { LinkButton } from '@/components/link-button';
 import { hasSession } from '@/lib/api';
-import { PageTitle, Paper, SectionHeading } from '@/components/board';
+import { PageTitle, Paper, SectionHeading } from '@/components/surfaces';
 import { SupportContact } from '@/components/support-contact';
 import { env } from '@/lib/env';
 

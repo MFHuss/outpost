@@ -4,7 +4,7 @@ import { createCommunity } from '@/app/(app)/social-actions';
 import { serverApi, viewerKind } from '@/lib/api';
 import { FinishSetupFirst } from '../../finish-setup-first';
 import { CommunityForm } from '../community-form';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 
 export const metadata = { title: t('community.new') };
 

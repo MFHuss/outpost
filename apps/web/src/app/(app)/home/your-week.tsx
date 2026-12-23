@@ -1,7 +1,7 @@
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { buildWeek, formatWeekDate, stripDays } from '@outpost/validation';
-import { PageTitle, Paper } from '@/components/board';
+import { PageTitle, Paper } from '@/components/surfaces';
 import { LinkButton } from '@/components/link-button';
 import { WeekStrip, weekDayId } from '@/components/week-strip';
 import { joinFromHome } from '../e/actions';

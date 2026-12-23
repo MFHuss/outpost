@@ -30,7 +30,7 @@ import { CommunityList, friendsLine } from '../community-card';
 import { AnnouncementForm } from './announcement-form';
 import { getCommunity, isHostRole } from './data';
 import { Membership } from './membership';
-import { PageTitle, Paper, Polaroid, SectionHeading, paperStyles } from '@/components/board';
+import { PageTitle, Paper, Polaroid, SectionHeading, paperStyles } from '@/components/surfaces';
 import { chipStyles } from '@/components/chip-styles';
 
 type Props = { params: Promise<{ slug: string }> };

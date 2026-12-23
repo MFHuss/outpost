@@ -9,7 +9,7 @@ import { redirectIfSuspended } from '@/lib/suspended';
 import { shortDateTime } from '@/lib/format';
 import { isolate } from '@/lib/venue-link';
 import { MarkAllRead } from './mark-all-read';
-import { EmptyNote, PageTitle, paperStyles } from '@/components/board';
+import { EmptyNote, PageTitle, paperStyles } from '@/components/surfaces';
 
 export const metadata = { title: t('inbox.title') };
 

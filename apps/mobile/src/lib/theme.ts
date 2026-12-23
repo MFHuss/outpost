@@ -124,7 +124,6 @@ export const fonts = {
   body: 'AtkinsonHyperlegibleNext_400Regular',
   bodySemibold: 'AtkinsonHyperlegibleNext_600SemiBold',
   bodyBold: 'AtkinsonHyperlegibleNext_700Bold',
-  heading: 'AtkinsonHyperlegibleNext_700Bold',
   wordmark: 'Outfit_600SemiBold',
 } as const;
 

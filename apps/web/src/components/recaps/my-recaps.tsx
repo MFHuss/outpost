@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
-import { EmptyNote, paperStyles } from '@/components/board';
+import { EmptyNote, paperStyles } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { titleLink } from '@/components/chip-styles';
 import { altText, audienceLine, mergeFresh, showable, stateLine } from '@/lib/recap-state';

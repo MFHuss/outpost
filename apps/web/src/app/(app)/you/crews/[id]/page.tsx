@@ -5,7 +5,7 @@ import { LinkButton } from '@/components/link-button';
 import { currentMe, serverApi } from '@/lib/api';
 import { listOrLeave } from '@/lib/found-or-throw';
 import { CrewEditor } from './crew-editor';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 
 export const metadata = { title: t('crews.title') };
 

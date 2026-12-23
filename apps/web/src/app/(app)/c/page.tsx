@@ -6,7 +6,7 @@ import { LinkButton } from '@/components/link-button';
 import { hasSession, serverApi } from '@/lib/api';
 import { PeopleHub } from '../you/people/people-hub';
 import { CommunityList } from './community-card';
-import { EmptyNote, PageTitle, SectionHeading } from '@/components/board';
+import { EmptyNote, PageTitle, SectionHeading } from '@/components/surfaces';
 
 export const metadata = { title: t('community.explore') };
 

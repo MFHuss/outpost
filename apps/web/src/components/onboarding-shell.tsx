@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { t } from '@outpost/i18n';
-import { PageTitle, Paper } from './board';
+import { PageTitle, Paper } from './surfaces';
 import { Wordmark } from './wordmark';
 
 /** Left-aligned single column for the sign-up steps. */

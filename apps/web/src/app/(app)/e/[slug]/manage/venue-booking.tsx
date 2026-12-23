@@ -1,5 +1,5 @@
 import { t } from '@outpost/i18n';
-import { SectionHeading } from '@/components/board';
+import { SectionHeading } from '@/components/surfaces';
 import {
   declineReasonLine,
   groupSize,

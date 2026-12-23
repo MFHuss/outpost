@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { PrivacyContact } from '@/components/legal-links';
 import { AppealContact } from '@/components/support-contact';

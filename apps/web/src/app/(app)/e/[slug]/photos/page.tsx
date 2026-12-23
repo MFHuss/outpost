@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { t } from '@outpost/i18n';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 import { RecapGallery } from '@/components/recaps/recap-gallery';
 import { SignInButton } from '@/components/sign-in-button';
 import { errorKey, serverApi, viewerKind } from '@/lib/api';
