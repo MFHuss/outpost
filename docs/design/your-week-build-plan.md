@@ -519,7 +519,7 @@ Reused: every `create.*` and `pay.*` key the form uses today, `shell.makePlan` a
 
 - **Explore:** uses the wide layout (`data-page="wide"`), so a day with one plan doesn't leave half a grid empty and the page is shorter.
   - Search: one field. From 62rem of header width a member has it in the header, so the page's own field steps aside. The header's field searches everything, so while a date, an interest or "Near me" is on, a second field beside the count says "Search within these filters". Every search on the page keeps the filters that are on, "Near me" and "By area" included. "Clear filters" empties the field.
-  - "Near me" is a chip after the dates, and the date chips wrap on a phone, so none is off the screen.
+  - "Near me" is a chip after the dates, and the date chips wrap on a phone, so none is off the screen. In the rows that swipe (interests, "For you", "Popular"), Tab brings the whole chip or card into view.
   - "For you" and "Popular" keep the photo card: a row to swipe on a phone, two across, then four across. A plan in "For you" isn't repeated in "Popular".
   - "All events" is a visible heading with "List" and "By area" beside it. With a filter on, the heading is the count.
   - The list itself is `PlanDays` (`components/plan-list.tsx`): the day beside its plans, each plan a `row` card, with its tags under it. "By area" and "Near me" use the same rows.

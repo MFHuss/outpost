@@ -23,7 +23,8 @@ export function SearchForm({
   className?: string;
 }) {
   return (
-    <form action="/explore" className={`gap-2 ${className}`} role="search">
+    // Named, because the header has a search of its own.
+    <form action="/explore" className={`gap-2 ${className}`} role="search" aria-label={label}>
       {Object.entries(keep).map(
         ([name, value]) => value && <input key={name} type="hidden" name={name} value={value} />,
       )}

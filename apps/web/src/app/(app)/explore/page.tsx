@@ -15,6 +15,7 @@ import { EventMap } from './event-map';
 import { NearMe } from './near-me';
 import { resultsLine } from './results';
 import { SearchForm } from './search-form';
+import { SwipeList, SwipeNav } from './swipe-row';
 
 export const metadata = { title: t('nav.explore') };
 
@@ -56,8 +57,7 @@ const SHELF = 4;
  */
 function Shelf({ events }: { events: Schemas['EventSummaryDto'][] }) {
   return (
-    // The padding leaves room for the cards' focus ring, which a scroller would cut off.
-    <ul className="-mx-4 -my-2 flex gap-5 overflow-x-auto px-4 py-2 @min-[36rem]:mx-0 @min-[36rem]:grid @min-[36rem]:grid-cols-2 @min-[36rem]:gap-y-8 @min-[36rem]:overflow-visible @min-[36rem]:px-0 @min-[66rem]:grid-cols-4">
+    <SwipeList className="gap-5 @min-[36rem]:mx-0 @min-[36rem]:grid @min-[36rem]:grid-cols-2 @min-[36rem]:gap-y-8 @min-[36rem]:overflow-visible @min-[36rem]:px-0 @min-[66rem]:grid-cols-4">
       {events.map((e) => (
         <li
           key={e.id}
@@ -66,7 +66,7 @@ function Shelf({ events }: { events: Schemas['EventSummaryDto'][] }) {
           <EventSummaryCard event={e} />
         </li>
       ))}
-    </ul>
+    </SwipeList>
   );
 }
 
@@ -173,9 +173,9 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
 
       <section className="flex flex-col gap-3" aria-labelledby="clusters">
         <SectionHeading id="clusters">{t('explore.clusters')}</SectionHeading>
-        <nav
+        <SwipeNav
           aria-labelledby="clusters"
-          className="-mx-4 -my-2 flex gap-2 overflow-x-auto px-4 py-2 @min-[40rem]:mx-0 @min-[40rem]:flex-wrap @min-[40rem]:overflow-visible @min-[40rem]:px-0"
+          className="gap-2 @min-[40rem]:mx-0 @min-[40rem]:flex-wrap @min-[40rem]:overflow-visible @min-[40rem]:px-0"
         >
           <Link
             href={href({ tag: undefined })}
@@ -194,7 +194,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
               {c.label}
             </Link>
           ))}
-        </nav>
+        </SwipeNav>
       </section>
 
       {picked.length > 0 && (

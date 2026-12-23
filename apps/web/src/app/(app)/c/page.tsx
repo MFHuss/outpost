@@ -36,7 +36,7 @@ export default async function CommunitiesPage({
       {signedIn && <PeopleHub current="communities" />}
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <PageTitle>
+          <PageTitle className="min-w-0 wrap-anywhere">
             {activeTag ? `${t('community.explore')}: ${activeTag.label}` : t('community.explore')}
           </PageTitle>
           {signedIn && (
@@ -49,7 +49,12 @@ export default async function CommunitiesPage({
         <p className="text-text-muted">{t('community.exploreBody')}</p>
       </header>
 
-      <form action="/c" className="flex gap-2" role="search">
+      <form
+        action="/c"
+        className="flex gap-2"
+        role="search"
+        aria-label={t('community.searchLabel')}
+      >
         {sp.tag && <input type="hidden" name="tag" value={sp.tag} />}
         <label className="sr-only" htmlFor="cq">
           {t('community.searchLabel')}
