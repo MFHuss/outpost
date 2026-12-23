@@ -20,7 +20,9 @@ import {
   CHAT_LINK_MAX,
 } from '@outpost/validation';
 import { ActionForm, ActionFormError } from '@/components/action-form';
+import { paperStyles } from '@/components/board';
 import { Button } from '@/components/button';
+import { fieldBox } from '@/components/field-styles';
 import { FormError, wholeNumber } from '@/components/fields';
 import { useSwapFocus } from '@/components/swap-focus';
 import { VenuePicker, type PickedVenue } from '@/components/venue-picker';
@@ -166,7 +168,7 @@ export function ChatLinkForm({
         <Label className="text-sm font-semibold text-text">{t('chatLink.hostLabel')}</Label>
         <Input
           placeholder="https://chat.whatsapp.com/…"
-          className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
+          className={fieldBox}
         />
         <Text slot="description" className="flex flex-col gap-1 text-sm text-text-muted">
           {setter && (
@@ -256,13 +258,12 @@ export function SeriesEdit({
     ? DURATIONS
     : [...DURATIONS, initial.durationMinutes].sort((a, b) => a - b);
   const label = 'text-sm font-semibold text-text';
-  const box =
-    'min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none focus:border-info';
+  const box = fieldBox;
   return (
     <ActionForm
       action={action}
       state={state}
-      className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card"
+      className={paperStyles('paper', 'flex flex-col gap-4 p-5')}
     >
       <p className="text-lg font-bold text-text">{t('manage.seriesEdit')}</p>
       <p className="text-sm text-text-muted">{t('manage.seriesEditHelp')}</p>
@@ -504,7 +505,7 @@ export function CancelEvent({
       action={action}
       state={state}
       aria-labelledby="cancel-event-title"
-      className="flex flex-col gap-4 rounded-hand border-2 border-dashed border-danger bg-surface p-5 shadow-card"
+      className="flex flex-col gap-4 rounded-lg border-[1.5px] border-danger bg-surface p-5"
     >
       <p ref={panel} id="cancel-event-title" tabIndex={-1} className="text-lg font-bold text-text">
         {t('manage.cancelTitle', { title })}
@@ -547,7 +548,7 @@ export function CancelEvent({
           <Label className="text-sm font-semibold text-text">{t('manage.cancelReasonLabel')}</Label>
           <TextArea
             rows={3}
-            className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
+            className={`${fieldBox} py-3`}
           />
         </TextField>
       )}

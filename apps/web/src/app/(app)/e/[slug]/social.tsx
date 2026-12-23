@@ -193,7 +193,7 @@ export function GoQuietly({
           aria-hidden
           className="flex h-7 w-12 shrink-0 items-center rounded-pill bg-border-strong p-0.5 transition-colors group-data-[selected]:bg-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info"
         >
-          <span className="size-6 rounded-pill bg-surface shadow-card transition-transform group-data-[selected]:translate-x-5" />
+          <span className="size-6 rounded-pill bg-surface transition-transform group-data-[selected]:translate-x-5" />
         </span>
       </Switch>
       <p className="text-sm text-text-muted">{t('event.goQuietlyHelp')}</p>

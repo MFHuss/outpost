@@ -10,10 +10,10 @@ import { serverApi } from '@/lib/api';
 import { foundOrThrow } from '@/lib/found-or-throw';
 import { env } from '@/lib/env';
 import { isLiveNow, isOverStatus } from '@/lib/event-status';
-import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
+import { eventDay, eventTimes } from '@/lib/format';
 import { isFinal } from '@/lib/payment-words';
 import { getEvent } from '../data';
-import { AttendeeSections } from './attendee-sections';
+import { AttendeeSections, personLink } from './attendee-sections';
 import {
   CancelEvent,
   ChatLinkForm,
@@ -25,9 +25,10 @@ import {
 } from './controls';
 import { VenueBookingSection } from './venue-booking';
 import { PhotosSwitch } from './photos-switch';
-import { PageTitle, SectionHeading } from '@/components/board';
+import { PageTitle, Paper, SectionHeading, paperStyles } from '@/components/board';
 
 const pad = (n: number) => String(n).padStart(2, '0');
+const REQUEST = 'flex flex-col items-start gap-3 p-4';
 
 export const metadata = { title: t('manage.title') };
 
@@ -94,8 +95,7 @@ export default async function ManagePage({
       )}
 
       <header className="flex flex-col gap-2">
-        <p className="text-sm font-semibold text-text-muted">{t('manage.title')}</p>
-        <PageTitle>
+        <PageTitle kicker={t('manage.title')}>
           <Link href={`/e/${slug}`} className="hover:underline">
             {event.title}
           </Link>
@@ -114,11 +114,43 @@ export default async function ManagePage({
       {isDraft && <PublishButton {...ids} />}
 
       {live && (
-        <section className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
+        <Paper as="section" className="flex flex-col gap-4 p-5">
           <SpotsBar {...event.spots} mode="free" waitlist={!!event.price} />
           <ShareButtons url={shareUrl} title={event.title} />
+        </Paper>
+      )}
+
+      {/* People first: who is waiting for an answer, then who is in. The rest follows. */}
+      {event.visibility === 'approval' && (
+        <section className="flex flex-col gap-3">
+          <SectionHeading>
+            {t('manage.requests')} ({requests.length})
+          </SectionHeading>
+          {requests.length === 0 ? (
+            <p className="text-text-muted">{t('manage.noRequests')}</p>
+          ) : (
+            <ul className="flex flex-col gap-3">
+              {requests.map((r) => (
+                <li key={r.participationId} className={paperStyles('paper', REQUEST)}>
+                  <Link href={`/u/${r.person.username}`} className={personLink}>
+                    <PersonChip
+                      person={{
+                        name: r.person.displayName,
+                        avatarUrl: r.person.avatarUrl ?? undefined,
+                      }}
+                      detail={`@${r.person.username}`}
+                    />
+                  </Link>
+                  {r.note && <p className="wrap-anywhere text-text">&ldquo;{r.note}&rdquo;</p>}
+                  <RequestActions {...ids} participationId={r.participationId} />
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
+
+      <AttendeeSections data={data} ended={ended} final={isFinal(event)} />
 
       <VenueBookingSection
         {...ids}
@@ -130,14 +162,14 @@ export default async function ManagePage({
       />
 
       {event.status !== 'cancelled_by_host' && event.status !== 'not_happening' && (
-        <section className="flex flex-col gap-2">
+        <section className="flex flex-col gap-3">
           <SectionHeading>{t('chatLink.hostTitle')}</SectionHeading>
           <ChatLinkForm {...ids} current={event.chatLink} setBy={event.chatLinkSetBy} />
         </section>
       )}
 
       {event.photos.available && typeof event.photos.allowed === 'boolean' && (
-        <section className="flex flex-col gap-2">
+        <section className="flex flex-col gap-3">
           <SectionHeading>{t('recap.title')}</SectionHeading>
           <PhotosSwitch
             eventId={event.id}
@@ -147,43 +179,6 @@ export default async function ManagePage({
           />
         </section>
       )}
-
-      {event.visibility === 'approval' && (
-        <section className="flex flex-col gap-3">
-          <SectionHeading>
-            {t('manage.requests')} ({requests.length})
-          </SectionHeading>
-          {requests.length === 0 ? (
-            <p className="text-text-muted">{t('manage.noRequests')}</p>
-          ) : (
-            <ul className="flex flex-col gap-3">
-              {requests.map((r) => (
-                <li
-                  key={r.participationId}
-                  className="flex flex-col gap-3 rounded-hand bg-surface p-4 shadow-card"
-                >
-                  <Link
-                    href={`/u/${r.person.username}`}
-                    className="inline-flex self-start rounded-pill"
-                  >
-                    <PersonChip
-                      person={{
-                        name: r.person.displayName,
-                        avatarUrl: r.person.avatarUrl ?? undefined,
-                      }}
-                      detail={`@${r.person.username}`}
-                    />
-                  </Link>
-                  {r.note && <p className="text-text">&ldquo;{r.note}&rdquo;</p>}
-                  <RequestActions {...ids} participationId={r.participationId} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      <AttendeeSections data={data} ended={ended} final={isFinal(event)} />
 
       {event.visibility === 'invite_link' && live && (
         <section className="flex flex-col gap-2">

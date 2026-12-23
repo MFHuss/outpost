@@ -4,7 +4,9 @@ import { useActionState, useEffect, useRef, useState, useTransition } from 'reac
 import { FieldError, Label, TextArea, TextField } from 'react-aria-components';
 import { t, tDynamic } from '@outpost/i18n';
 import { ActionForm, ActionFormError } from '@/components/action-form';
+import { paperStyles } from '@/components/board';
 import { Button } from '@/components/button';
+import { fieldBox } from '@/components/field-styles';
 import { FormError } from '@/components/fields';
 import { useSwapFocus } from '@/components/swap-focus';
 import { venueAsk, withdrawVenueRequest, type VenueAskState } from '../../venue-actions';
@@ -76,7 +78,7 @@ export function AskVenue({ eventId, slug }: { eventId: string; slug: string }) {
       action={action}
       state={state}
       aria-labelledby="venue-ask-title"
-      className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card"
+      className={paperStyles('paper', 'flex flex-col gap-4 p-5')}
     >
       <h3
         ref={panel}
@@ -97,7 +99,7 @@ export function AskVenue({ eventId, slug }: { eventId: string; slug: string }) {
         <Label className="text-sm font-semibold text-text">{t('venueBooking.noteLabel')}</Label>
         <TextArea
           rows={2}
-          className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
+          className={`${fieldBox} py-3`}
         />
         <FieldError className="text-sm font-medium text-danger">
           {noteError ? tDynamic(noteError) : null}
@@ -123,7 +125,7 @@ export function AskVenue({ eventId, slug }: { eventId: string; slug: string }) {
             <p className="text-text-muted">{t('venueBooking.previewLoading')}</p>
           )}
           {preview && !stale && (
-            <div className="flex flex-col gap-1 rounded-md border-2 border-dashed border-border-strong bg-surface-muted p-4 text-sm text-text">
+            <div className="flex flex-col gap-1 rounded-md bg-surface-muted p-4 text-sm text-text forced-colors:border">
               <p className="font-semibold">
                 {t('venueBooking.previewSubject', { subject: preview.subject })}
               </p>
@@ -197,7 +199,7 @@ export function WithdrawVenue({
     );
   }
   return (
-    <div className="flex flex-col gap-3 rounded-hand border-2 border-dashed border-border-strong bg-surface p-4">
+    <div className="flex flex-col gap-3 rounded-md bg-surface-muted p-4 forced-colors:border">
       <p ref={panel} tabIndex={-1} className="font-bold text-text outline-none">
         {t('venueBooking.withdrawConfirm')}
         {tellsVenue && <> {t('venueBooking.withdrawEmail')}</>}

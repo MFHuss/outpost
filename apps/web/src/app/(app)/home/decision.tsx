@@ -30,11 +30,14 @@ export function Decision({
       className={`group flex min-h-11 w-full text-text outline-none focus-visible:outline-solid focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-info ${
         boxed
           ? 'flex-col gap-1.5 rounded-lg bg-signal-surface p-3 forced-colors:border'
-          : 'items-center gap-3.5 rounded-md'
+          : // The words go under the clock when they would have less than 10rem beside it.
+            'flex-wrap items-center gap-x-3.5 gap-y-1.5 rounded-md'
       }`}
     >
       {clock}
-      <span className="flex min-w-0 flex-1 flex-col text-sm wrap-anywhere">
+      <span
+        className={`flex min-w-0 flex-1 flex-col text-sm wrap-anywhere ${boxed ? '' : 'basis-40'}`}
+      >
         <span className="font-bold underline-offset-4 group-hover:underline">
           {t('week.decision', {
             time: formatInZone(at, event.timezone, TIME),

@@ -8,6 +8,10 @@ import { attendeeGroups, hostPaymentKey } from '@/lib/payment-words';
 
 type Manage = Schemas['ManageEventDto'];
 
+/** Round a person's chip: 44 px to press, and a long name shortens instead of overflowing. */
+export const personLink =
+  'inline-flex min-h-11 max-w-full min-w-0 items-center rounded-pill *:min-w-0';
+
 /**
  * Who is going (or went), and for the event's own host on a paid event, where each person's
  * payment stands. After a paid event the API's four lists each get a section. Its own file so the
@@ -56,7 +60,7 @@ export function AttendeeSections({
                       key={a.participationId}
                       className="flex flex-wrap items-center justify-between gap-2"
                     >
-                      <Link href={`/u/${a.person.username}`} className="inline-flex rounded-pill">
+                      <Link href={`/u/${a.person.username}`} className={personLink}>
                         <PersonChip
                           person={{
                             name: a.person.displayName,
