@@ -11,6 +11,16 @@ export const LOCAL_APP_URL = 'http://localhost:3000';
 const LOCAL_MEDIA_PUBLIC_BASE_URL = 'http://localhost:9000/outpost-media/public';
 
 /**
+ * Where photos may be checked: the US regions that offer Rekognition's
+ * DetectModerationLabels. No Canadian region does
+ * (https://docs.aws.amazon.com/general/latest/gr/rekognition.html, read
+ * 2026-12-22), and the owner agreed to the US only (ADR 0063), which is also what
+ * people are told (`dataExport.companies`). The same list as
+ * `media_moderation_region` in infra/modules/environment/variables.tf.
+ */
+const MODERATION_REGIONS = ['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2'] as const;
+
+/**
  * `value` as a URL when it is an origin and nothing more: http(s), a host and
  * an optional port, at most a trailing slash. No user name or password, path,
  * query or fragment, because links are built from it in several ways (B032).
@@ -198,6 +208,14 @@ const schema = z
     /** rekognition in AWS; none only on a developer machine. */
     MEDIA_MODERATION: z.enum(['rekognition', 'none']).default('rekognition'),
     /**
+     * AWS region that checks photos (ADR 0063). It sends them out of Canada, so it
+     * is always set on purpose: no default, and required unless APP_ENV=local.
+     */
+    MEDIA_MODERATION_REGION: z
+      .enum([...MODERATION_REGIONS, ''])
+      .optional()
+      .transform((v) => v || undefined),
+    /**
      * Encrypts private identity interests (ADR 0008): kms in AWS, local on a
      * developer machine. Unset: the private-interests feature is unavailable.
      */
@@ -303,6 +321,13 @@ const schema = z
     }
     if (env.MEDIA_MODERATION === 'none' && env.APP_ENV !== 'local') {
       fail('MEDIA_MODERATION=none is only allowed when APP_ENV=local');
+    }
+    // Without it every upload would wait for a check that can never run (ADR 0063).
+    if (!env.MEDIA_MODERATION_REGION && env.APP_ENV !== 'local') {
+      fail(
+        'MEDIA_MODERATION_REGION is required unless APP_ENV=local: the US region that checks photos, ' +
+          'because no Canadian region offers the check (ADR 0063)',
+      );
     }
     if (env.FIELD_ENCRYPTION === 'local' && env.APP_ENV !== 'local') {
       fail('FIELD_ENCRYPTION=local is only allowed when APP_ENV=local');

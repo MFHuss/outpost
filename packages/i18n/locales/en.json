@@ -1170,8 +1170,8 @@
     },
     "companies": {
       "none": "This is a test system. No outside company has your data.",
-      "aws": "Runs our servers, database, file storage and sign-in, so it holds everything in this file.",
-      "awsEmail": "Runs our servers, database, file storage and sign-in, and sends our emails, so it holds everything in this file.",
+      "aws": "Runs our servers, database, file storage and sign-in, so it holds everything in this file. Photos you upload are sent to its service in the United States to be checked before anyone sees them.",
+      "awsEmail": "Runs our servers, database, file storage and sign-in, and sends our emails, so it holds everything in this file. Photos you upload are sent to its service in the United States to be checked before anyone sees them.",
       "vercel": "Hosts our website, so it sees the pages you open and your address on the internet.",
       "stripe": "Handles card payments and payouts: your cards, payments, refunds and payout account.",
       "phone": "If you turned on phone notifications or used them to sign in, these companies deliver them: your device and the notices we send."

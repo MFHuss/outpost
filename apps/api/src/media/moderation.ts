@@ -1,7 +1,7 @@
 import { DetectModerationLabelsCommand, RekognitionClient } from '@aws-sdk/client-rekognition';
 import { Inject, Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
-import { ENV, type Env } from '../config/env.js';
+import type { Env } from '../config/env.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -13,19 +13,17 @@ import {
   TOO_MANY_PIXELS,
   tooManyPixels,
 } from './image-bytes.js';
-import { MEDIA_STORAGE, MediaStorage, uploadKey } from './storage.js';
+import { CannotCheck, imagesToCheck, plainCopy } from './shrink.js';
+import { MEDIA_STORAGE, MediaStorage } from './storage.js';
 
 export interface ModerationVerdict {
   approved: boolean;
   labels: { name: string; confidence: number }[];
 }
 
-/** The image to check: its bytes, and where the original sits in the bucket. */
+/** The image to check: the exact bytes that will be published. */
 export interface ImageToCheck {
   bytes: Uint8Array;
-  bucket: string;
-  key: string;
-  versionId?: string;
 }
 
 export interface ImageModerator {
@@ -57,10 +55,11 @@ export function verdictFor(labels: ModerationVerdict['labels']): ModerationVerdi
   return { approved: !blocked, labels };
 }
 
-/** Rekognition takes image bytes up to 5 MB (UNVERIFIED); larger ones are read from S3. */
-const REKOGNITION_BYTES_MAX = 5 * 1024 * 1024;
-
-/** Amazon Rekognition content moderation (social-model.md). Availability in ca-west-1 is UNVERIFIED. */
+/**
+ * Amazon Rekognition content moderation (social-model.md), in a region that
+ * offers it (ADR 0063). It is sent the image itself: it can't read a bucket in
+ * another region.
+ */
 export class RekognitionModerator implements ImageModerator {
   private readonly client: RekognitionClient;
 
@@ -69,28 +68,30 @@ export class RekognitionModerator implements ImageModerator {
   }
 
   async check(image: ImageToCheck): Promise<ModerationVerdict> {
-    // Read from S3 only when the version is pinned: the latest object could be
-    // a later upload than the bytes being published.
-    if (image.bytes.length > REKOGNITION_BYTES_MAX && !image.versionId) {
-      return { approved: false, labels: [{ name: 'unpinned_large_upload', confidence: 100 }] };
+    let images: Uint8Array[];
+    try {
+      images = await imagesToCheck(image.bytes);
+    } catch (error) {
+      // Nothing to check, so nothing to publish.
+      if (error instanceof CannotCheck) {
+        return { approved: false, labels: [{ name: error.label, confidence: 100 }] };
+      }
+      throw error;
     }
-    const res = await this.client.send(
-      new DetectModerationLabelsCommand({
-        Image:
-          image.bytes.length <= REKOGNITION_BYTES_MAX
-            ? { Bytes: image.bytes }
-            : {
-                S3Object: { Bucket: image.bucket, Name: image.key, Version: image.versionId },
-              },
-        MinConfidence: 50,
-      }),
-    );
-    return verdictFor(
-      (res.ModerationLabels ?? []).map((l) => ({
-        name: l.ParentName || l.Name || '',
-        confidence: l.Confidence ?? 0,
-      })),
-    );
+    // One verdict over the labels of all of them: any blocked label is enough.
+    const labels: ModerationVerdict['labels'] = [];
+    for (const Bytes of images) {
+      const res = await this.client.send(
+        new DetectModerationLabelsCommand({ Image: { Bytes }, MinConfidence: 50 }),
+      );
+      labels.push(
+        ...(res.ModerationLabels ?? []).map((l) => ({
+          name: l.ParentName || l.Name || '',
+          confidence: l.Confidence ?? 0,
+        })),
+      );
+    }
+    return verdictFor(labels);
   }
 }
 
@@ -104,9 +105,12 @@ export class NoModeration implements ImageModerator {
 export const IMAGE_MODERATOR = Symbol('IMAGE_MODERATOR');
 
 export function createModerator(env: Env): ImageModerator {
-  return env.MEDIA_MODERATION === 'none'
-    ? new NoModeration()
-    : new RekognitionModerator(env.AWS_REGION);
+  if (env.MEDIA_MODERATION === 'none') return new NoModeration();
+  // Config already refuses this outside a developer machine.
+  if (!env.MEDIA_MODERATION_REGION) {
+    throw new Error('MEDIA_MODERATION=rekognition needs MEDIA_MODERATION_REGION (ADR 0063)');
+  }
+  return new RekognitionModerator(env.MEDIA_MODERATION_REGION);
 }
 
 /**
@@ -115,8 +119,10 @@ export function createModerator(env: Env): ImageModerator {
  * 1. read the uploaded bytes once;
  * 2. the bytes must be the declared type (magic bytes, not the client's word);
  * 3. strip camera and location metadata;
- * 4. moderate those bytes;
- * 5. write those same bytes to the public prefix.
+ * 4. redraw a file that could look different from one decoder to the next
+ *    (a colour profile, CMYK, transparency) as a plain one (ADR 0063);
+ * 5. moderate those bytes;
+ * 6. write those same bytes to the public prefix.
  * A row the worker never manages to finish stays `pending` and is rejected by
  * housekeeping after a day.
  */
@@ -126,7 +132,6 @@ export class MediaModeration {
     private readonly prisma: PrismaService,
     @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage,
     @Inject(IMAGE_MODERATOR) private readonly moderator: ImageModerator,
-    @Inject(ENV) private readonly env: Env,
     private readonly logger: PinoLogger,
     private readonly outbox: OutboxService,
   ) {
@@ -154,28 +159,30 @@ export class MediaModeration {
     if (media.moderationStatus !== 'pending') return;
 
     const upload = await this.storage.readUpload(media.id);
-    if (!upload) return this.reject(media.id, 'upload_missing');
+    const reject = (reason: string) => this.reject(media.id, reason, unpublish);
+    if (!upload) return reject('upload_missing');
     const type = sniffImageType(upload.bytes);
-    if (!type || type !== media.mime) return this.reject(media.id, 'type_mismatch');
+    if (!type || type !== media.mime) return reject('type_mismatch');
     let clean: Uint8Array;
     try {
       clean = stripMetadata(upload.bytes, type);
     } catch (error) {
-      if (error instanceof MalformedImage) return this.reject(media.id, 'malformed');
+      if (error instanceof MalformedImage) return reject('malformed');
       throw error;
     }
     // Before the paid check, and before anyone's device has to decode it: a small
     // file can still claim a huge frame (a decompression bomb).
     if (tooManyPixels(dimensionsOf(clean, type))) {
-      return this.reject(media.id, TOO_MANY_PIXELS);
+      return reject(TOO_MANY_PIXELS);
+    }
+    try {
+      clean = await plainCopy(clean);
+    } catch (error) {
+      if (error instanceof CannotCheck) return reject(error.label);
+      throw error;
     }
 
-    const verdict = await this.moderator.check({
-      bytes: clean,
-      bucket: this.env.MEDIA_BUCKET,
-      key: uploadKey(media.id),
-      versionId: upload.versionId,
-    });
+    const verdict = await this.moderator.check({ bytes: clean });
     if (verdict.approved) await put(clean);
     const size = verdict.approved ? dimensionsOf(clean, type) : null;
     // The verdict is recorded before the upload goes (B095): a retry after a
@@ -221,15 +228,24 @@ export class MediaModeration {
     await this.storage.discardUpload(media.id);
   }
 
-  private async reject(mediaId: string, reason: string): Promise<void> {
+  private async reject(
+    mediaId: string,
+    reason: string,
+    unpublish: () => Promise<unknown>,
+  ): Promise<void> {
     this.logger.info({ mediaId, reason }, 'Upload rejected before moderation');
-    await this.prisma.media.updateMany({
+    const { count } = await this.prisma.media.updateMany({
       where: { id: mediaId, moderationStatus: 'pending' },
       data: {
         moderationStatus: 'rejected',
         moderationLabels: [{ name: reason, confidence: 100 }] as Prisma.InputJsonValue,
       },
     });
+    // An earlier run may have published it and failed before saving its verdict
+    // (B135). Not when another run has approved it meanwhile: a second delivery
+    // of the job finds the upload gone, and that photo's copy must stay.
+    const now = count ? null : await this.prisma.media.findUnique({ where: { id: mediaId } });
+    if (now?.moderationStatus !== 'approved') await unpublish();
     await this.storage.discardUpload(mediaId);
   }
 }
