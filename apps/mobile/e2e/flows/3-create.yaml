@@ -39,17 +39,20 @@ appId: app.outpost.mobile
 - takeScreenshot: 308-place-results
 - tapOn: 'Shouldice.*Park.*'
 - extendedWaitUntil: { visible: '1515 Home Rd.*', timeout: 20000 }
-- scrollUntilVisible: { element: '4. Spots.*', timeout: 90000, centerElement: true }
-- tapOn: '4. Spots.*'
-- scrollUntilVisible: { element: 'Room for', timeout: 90000 }
-- tapOn: { text: 'Room for', index: 1 }
-- waitForAnimationToEnd
-- takeScreenshot: 309-spots-keyboard
-- scrollUntilVisible: { element: '5. Who can join.*', timeout: 90000 }
+# Return puts the keyboard away.
+- pressKey: Enter
+- scrollUntilVisible: { element: '5. Who can join.*', timeout: 90000, centerElement: true }
 - tapOn: '5. Who can join.*'
 - scrollUntilVisible: { element: 'People you approve.*', timeout: 90000, centerElement: true }
 - tapOn: 'People you approve.*'
-- takeScreenshot: 310-who-can-join
+- waitForAnimationToEnd
+- takeScreenshot: 309-who-can-join
+- scrollUntilVisible: { element: '4. Spots.*', timeout: 90000, direction: UP, centerElement: true }
+- tapOn: '4. Spots.*'
+- scrollUntilVisible: { element: 'Room for', timeout: 90000, centerElement: true }
+- tapOn: { text: 'Room for', index: 1 }
+- waitForAnimationToEnd
+- takeScreenshot: 310-spots-keyboard
 - tapOn: 'Publish'
 - extendedWaitUntil: { visible: ".*It's live.*", timeout: 30000 }
 - waitForAnimationToEnd
