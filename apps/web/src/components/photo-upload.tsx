@@ -32,7 +32,8 @@ export function PhotoUpload({
   onChange: (value: PhotoValue | null) => void;
   label: string;
   help?: string;
-  shape?: 'round' | 'wide';
+  /** `thumb`: small, beside its button, in a form with much else on it. */
+  shape?: 'round' | 'wide' | 'thumb';
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -109,7 +110,11 @@ export function PhotoUpload({
   }
 
   const frame =
-    shape === 'round' ? 'size-24 rounded-pill' : 'aspect-[16/9] w-full max-w-md rounded-lg';
+    shape === 'round'
+      ? 'size-24 rounded-pill'
+      : shape === 'thumb'
+        ? 'h-22 w-30 rounded-md'
+        : 'aspect-[16/9] w-full max-w-md rounded-lg';
 
   return (
     <div role="group" aria-labelledby={labelId} className="flex flex-col gap-2">

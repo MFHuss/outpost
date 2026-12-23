@@ -2,13 +2,19 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EventFormState } from './actions';
-import { EventForm, type EventFormInitial } from './event-form';
+import { EventForm, type EventFormValues } from './event-form';
+import { hostWeek } from './plan-form';
 
 afterEach(cleanup);
 
-const initial: EventFormInitial = {
+const NOW = new Date('2027-05-12T10:00:00-06:00');
+
+const initial: EventFormValues = {
   title: '',
   description: '',
+  hostNote: '',
+  arrivalNote: '',
+  dayPlan: '',
   tagIds: [],
   date: '2027-01-14',
   time: '19:00',
@@ -30,6 +36,10 @@ const initial: EventFormInitial = {
   goNoGoHoursBefore: 24,
 };
 
+// Wednesday, May 12, 2027.
+const host = { week: hostWeek({ yours: [], events: [] }, NOW), hostName: 'Sam Okafor' };
+const noop = async (s: EventFormState) => s;
+
 describe('EventForm after a refused publish', () => {
   it('keeps the typed values, shows the repeat error and focuses it', async () => {
     const sent: FormData[] = [];
@@ -43,6 +53,7 @@ describe('EventForm after a refused publish', () => {
         tags={[]}
         communities={[]}
         initial={initial}
+        {...host}
         action={refuse}
         publishAction={refuse}
         payments={{ serviceFeeBps: 800, payoutsReady: true, locked: false }}
@@ -72,14 +83,37 @@ describe('EventForm after a refused publish', () => {
     expect(second.get('visibility')).toBe('invite_link');
   });
 
-  it('shows an error carried in the address at the top and focuses it', () => {
-    const noop = async (s: EventFormState) => s;
+  it('keeps every value and says so when the action itself cannot be reached', async () => {
+    const offline = async (): Promise<EventFormState> => {
+      throw new TypeError('Failed to fetch');
+    };
     render(
       <EventForm
         mode="create"
         tags={[]}
         communities={[]}
         initial={initial}
+        {...host}
+        action={offline}
+      />,
+    );
+    const arrival = screen.getByRole('textbox', { name: /when people arrive/i });
+    fireEvent.change(arrival, { target: { value: 'Look for the orange toque.' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    });
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect((arrival as HTMLTextAreaElement).value).toBe('Look for the orange toque.');
+  });
+
+  it('shows an error carried in the address at the top and focuses it', () => {
+    render(
+      <EventForm
+        mode="create"
+        tags={[]}
+        communities={[]}
+        initial={initial}
+        {...host}
         action={noop}
         publishAction={noop}
         initialError="errors.generic"
@@ -95,13 +129,13 @@ describe('EventForm after a refused publish', () => {
 
 describe('EventForm for a host without payouts (D007)', () => {
   it('opens payout setup without leaving the form, so nothing typed is lost', () => {
-    const noop = async (s: EventFormState) => s;
     render(
       <EventForm
         mode="create"
         tags={[]}
         communities={[]}
         initial={initial}
+        {...host}
         action={noop}
         publishAction={noop}
         payments={{ serviceFeeBps: 800, payoutsReady: false, locked: false }}
@@ -111,5 +145,109 @@ describe('EventForm for a host without payouts (D007)', () => {
     expect(link.getAttribute('href')).toBe('/you/settings/payouts');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toContain('noopener');
+  });
+});
+
+describe('EventForm, the three texts and the day', () => {
+  const home: EventFormValues = {
+    ...initial,
+    repeat: 'none',
+    price: '',
+    privateMode: true,
+    privateAddress: '12 Example Lane NE',
+    area: { id: 'area', name: 'Bridgeland', address: '', lat: 51.05, lng: -114.04 },
+    locationReveal: 'after_approval',
+    hostNote: 'Bring slippers.',
+    arrivalNote: 'Buzz 204 and come up.',
+    dayPlan: '7:00 p.m. Tea.\n7:30 p.m. Games.',
+  };
+  const warning = /keep your address out of them/;
+
+  it('sends back what was saved, and shows the error of each text', async () => {
+    const sent: FormData[] = [];
+    const refuse = async (_s: EventFormState, f: FormData): Promise<EventFormState> => {
+      sent.push(f);
+      return {
+        fieldErrors: {
+          hostNote: 'errors.event.noLinks',
+          arrivalNote: 'errors.event.arrivalNoteLong',
+          dayPlan: 'errors.event.dayPlanLong',
+        },
+      };
+    };
+    render(
+      <EventForm mode="edit" tags={[]} communities={[]} initial={home} {...host} action={refuse} />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    });
+    expect(sent[0]!.get('hostNote')).toBe(home.hostNote);
+    expect(sent[0]!.get('arrivalNote')).toBe(home.arrivalNote);
+    // A form sends a textarea's line breaks as \r\n.
+    expect(String(sent[0]!.get('dayPlan')).replace(/\r\n/g, '\n')).toBe(home.dayPlan);
+    const invalid = screen
+      .getAllByRole('textbox')
+      .filter((el) => el.getAttribute('aria-invalid') === 'true');
+    expect(invalid).toHaveLength(3);
+    expect(document.activeElement).toBe(invalid[0]);
+  });
+
+  it('warns to keep the address out of the public texts, only for a private place', () => {
+    render(
+      <EventForm mode="create" tags={[]} communities={[]} initial={home} {...host} action={noop} />,
+    );
+    expect(screen.getAllByText(warning)).toHaveLength(2);
+    fireEvent.click(screen.getByRole('switch', { name: /private address/i }));
+    expect(screen.queryByText(warning)).toBeNull();
+  });
+
+  it('asks the host to check the arrival note when the place changes, and keeps it', () => {
+    render(
+      <EventForm mode="edit" tags={[]} communities={[]} initial={home} {...host} action={noop} />,
+    );
+    const toArrival = { name: 'Go to the arrival note' };
+    expect(screen.queryByRole('button', toArrival)).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Street address' }), {
+      target: { value: '9 Another Street NE' },
+    });
+    fireEvent.click(screen.getByRole('button', toArrival));
+    const arrival = screen.getByRole('textbox', { name: /when people arrive/i });
+    expect(document.activeElement).toBe(arrival);
+    expect((arrival as HTMLTextAreaElement).value).toBe(home.arrivalNote);
+  });
+
+  it('chooses a day from the week, or another one from the date field', async () => {
+    const sent: FormData[] = [];
+    const keep = async (s: EventFormState, f: FormData) => {
+      sent.push(f);
+      return s;
+    };
+    render(
+      <EventForm
+        mode="create"
+        tags={[]}
+        communities={[]}
+        initial={{ ...initial, date: '' }}
+        {...host}
+        action={keep}
+      />,
+    );
+    const saturday = screen.getByRole('button', { name: 'Saturday, May 15' });
+    fireEvent.click(saturday);
+    expect(saturday.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Saturday is clear for you.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pick a later date' }));
+    const date = screen.getByLabelText('Date') as HTMLInputElement;
+    expect(document.activeElement).toBe(date);
+    expect(date.value).toBe('2027-05-15');
+    fireEvent.change(date, { target: { value: '2027-06-19' } });
+    expect(saturday.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByText(/is clear for you/)).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    });
+    expect(sent[0]!.get('date')).toBe('2027-06-19');
+    expect(sent[0]!.get('time')).toBe('19:00');
   });
 });

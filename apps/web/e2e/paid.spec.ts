@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import * as A from './support/api';
 import { eventually, expect, signIn, t, test } from './support/fixtures';
-import { fillDate, pickPlace, tRe } from './support/pages';
+import { pickDate, pickPlace, tRe } from './support/pages';
 
 const token = () => randomUUID().slice(0, 6);
 const ALL_IN = '$16.50';
@@ -33,7 +33,7 @@ test.describe('paid events', () => {
       .getByRole('textbox', { name: t('create.titleLabel') })
       .fill(`Paid court futsal ${token()}`);
     await page.getByRole('gridcell', { name: 'Soccer', exact: true }).click();
-    await fillDate(page, new Date(Date.now() + 8 * 86400e3));
+    await pickDate(page, new Date(Date.now() + 8 * 86400e3));
     await pickPlace(page);
     await page.getByRole('textbox', { name: t('pay.priceLabel') }).fill('15');
     await expect(

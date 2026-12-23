@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import * as A from './support/api';
 import { checkA11yLightDark, eventually, expect, t, test } from './support/fixtures';
-import { fillDate, pickPlace, tRe } from './support/pages';
+import { pickDate, pickPlace, tRe } from './support/pages';
 
 const token = () => randomUUID().slice(0, 6);
 
@@ -21,7 +21,7 @@ test.describe('paid events, host side', () => {
     await hostPage.goto('/create');
     await hostPage.getByRole('textbox', { name: t('create.titleLabel') }).fill(title);
     await hostPage.getByRole('gridcell', { name: 'Soccer', exact: true }).click();
-    await fillDate(hostPage, new Date(Date.now() + 8 * 86400e3));
+    await pickDate(hostPage, new Date(Date.now() + 8 * 86400e3));
     await pickPlace(hostPage);
     await hostPage.getByRole('textbox', { name: t('pay.priceLabel') }).fill('15');
     await hostPage.getByRole('button', { name: t('create.publish') }).click();
@@ -75,7 +75,7 @@ test.describe('paid events, host side', () => {
     await page.goto('/create');
     await page.getByRole('textbox', { name: t('create.titleLabel') }).fill(title);
     await page.getByRole('gridcell', { name: 'Soccer', exact: true }).click();
-    await fillDate(page, new Date(Date.now() + 8 * 86400e3));
+    await pickDate(page, new Date(Date.now() + 8 * 86400e3));
     await pickPlace(page);
     await page.getByRole('textbox', { name: t('pay.priceLabel') }).fill('15');
 

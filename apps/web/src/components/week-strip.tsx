@@ -66,13 +66,17 @@ export function WeekStrip({
   days,
   selected,
   hrefFor = (date) => `#${weekDayId(date)}`,
+  onPick,
 }: {
   days: WeekStripDay[];
   /** The chosen date, on the create form. */
   selected?: string;
   hrefFor?: (date: string) => string;
+  /** On a form: the days are buttons that choose one, and lead nowhere. */
+  onPick?: (date: string) => void;
 }) {
   const shown = new Set(days.map(markOf));
+  const Day = onPick ? 'button' : 'a';
   const key = (['in', 'people', 'decision'] as const).filter((m) => shown.has(m));
 
   return (
@@ -84,10 +88,12 @@ export function WeekStrip({
           const mark = markOf(day);
           return (
             <li key={day.date} className="flex min-w-11 flex-1">
-              <a
-                href={hrefFor(day.date)}
-                aria-label={labelOf(day, chosen)}
-                aria-current={day.isToday ? 'date' : chosen ? 'true' : undefined}
+              <Day
+                {...(onPick
+                  ? { type: 'button', 'aria-pressed': chosen, onClick: () => onPick(day.date) }
+                  : { href: hrefFor(day.date) })}
+                aria-label={labelOf(day, chosen && !onPick)}
+                aria-current={day.isToday ? 'date' : chosen && !onPick ? 'true' : undefined}
                 className={`flex min-h-[66px] w-full flex-col items-center gap-0.5 rounded-md border px-1 pt-2 pb-1.5 ${
                   chosen
                     ? 'border-accent bg-accent text-on-accent'
@@ -107,7 +113,7 @@ export function WeekStrip({
                     <MarkShape mark={mark} chosen={chosen} />
                   </span>
                 )}
-              </a>
+              </Day>
             </li>
           );
         })}

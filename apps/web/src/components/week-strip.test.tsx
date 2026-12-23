@@ -33,4 +33,13 @@ describe('WeekStrip', () => {
     expect(labels(html)[3]).toBe('Saturday, May 15. Chosen day.');
     expect(html).not.toContain('<ul');
   });
+
+  it('has buttons that lead nowhere when a form picks a day with it', () => {
+    const html = renderToStaticMarkup(
+      <WeekStrip days={days()} selected="2027-05-15" onPick={() => {}} />,
+    );
+    expect(html).not.toContain('<a ');
+    expect(html.match(/<button type="button"/g)).toHaveLength(7);
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+  });
 });

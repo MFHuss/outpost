@@ -6,6 +6,7 @@ import { paymentsSetup } from '@/lib/payments';
 import { isActiveBooking } from '@/lib/venue-booking';
 import { updateEvent } from '../../../create/actions';
 import { EventForm } from '../../../create/event-form';
+import { hostWeek } from '../../../create/plan-form';
 import { getEvent } from '../data';
 import { PageTitle } from '@/components/board';
 
@@ -28,18 +29,20 @@ export default async function EditEventPage({
   if (!['draft', 'open', 'confirmed'].includes(event.status)) redirect(`/e/${slug}/manage`);
 
   const api = await serverApi();
-  const [{ data: tags }, { data: hosting }, payments, venueAsked] = await Promise.all([
-    api.GET('/v1/tags'),
-    api.GET('/v1/communities/hosting'),
-    // Price, refund policy and decision time are fixed once it's published.
-    paymentsSetup(api, event.status !== 'draft'),
-    // ADR 0049: only an active venue request gets the warning about what edits do to it.
-    event.status === 'draft'
-      ? Promise.resolve(false)
-      : api
-          .GET('/v1/events/{id}/manage', { params: { path: { id: event.id } } })
-          .then((r) => isActiveBooking(r.data?.venueBooking?.latest)),
-  ]);
+  const [{ data: tags }, { data: hosting }, payments, venueAsked, { data: home }] =
+    await Promise.all([
+      api.GET('/v1/tags'),
+      api.GET('/v1/communities/hosting'),
+      // Price, refund policy and decision time are fixed once it's published.
+      paymentsSetup(api, event.status !== 'draft'),
+      // ADR 0049: only an active venue request gets the warning about what edits do to it.
+      event.status === 'draft'
+        ? Promise.resolve(false)
+        : api
+            .GET('/v1/events/{id}/manage', { params: { path: { id: event.id } } })
+            .then((r) => isActiveBooking(r.data?.venueBooking?.latest)),
+      api.GET('/v1/home'),
+    ]);
   const communities = (hosting ?? []).map((c) => ({ id: c.id, name: c.name }));
   // Keep the current community selectable even if the viewer no longer hosts it.
   if (
@@ -64,7 +67,7 @@ export default async function EditEventPage({
       : null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       <PageTitle>{t('create.editTitle')}</PageTitle>
       {venueAsked && (
         <p className="rounded-md bg-surface-muted px-4 py-3 text-text">
@@ -87,9 +90,14 @@ export default async function EditEventPage({
             : null,
         })}
         initialError={error}
+        week={hostWeek(home, new Date(), event.id)}
+        hostName={event.host.displayName}
         initial={{
           title: event.title,
           description: event.description,
+          hostNote: event.hostNote ?? '',
+          arrivalNote: event.arrivalNote ?? '',
+          dayPlan: (event.dayPlan ?? []).join('\n'),
           tagIds: event.tags.map((tag) => tag.id),
           date: `${w.year}-${pad(w.month)}-${pad(w.day)}`,
           time: `${pad(w.hour)}:${pad(w.minute)}`,
