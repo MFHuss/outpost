@@ -9,7 +9,7 @@ import {
   ShareNetwork,
   UsersThree,
 } from 'phosphor-react-native';
-import { Linking, Pressable, Share, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { t } from '@outpost/i18n';
 import { PersonChip } from '@/components/avatar';
 import { AfterEvent } from '@/components/after-event';
@@ -25,7 +25,7 @@ import { RecapCard } from '@/components/recap-card';
 import { Notice } from '@/components/notice';
 import { ReportButton } from '@/components/report-button';
 import { Screen } from '@/components/screen';
-import { SpotsBar, TearOffProvider } from '@/components/spots-bar';
+import { SpotsBar } from '@/components/spots-bar';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { ApiRequestError } from '@/lib/api';
@@ -36,7 +36,7 @@ import { paidSpotsMode } from '@/lib/paid-state';
 import { refreshPaidEvent } from '@/lib/payments';
 import { useEvent } from '@/lib/queries';
 import { useSessionStatus } from '@/lib/session';
-import { colors, handRadius, radius, shadows, space, tapTarget } from '@/lib/theme';
+import { colors, paper, radius, space, tapTarget } from '@/lib/theme';
 
 /**
  * Screen 4.1, the key screen. Opens from Explore, Plans, the inbox, a push, or
@@ -45,6 +45,7 @@ import { colors, handRadius, radius, shadows, space, tapTarget } from '@/lib/the
  */
 export default function EventPage() {
   const router = useRouter();
+  const { fontScale } = useWindowDimensions();
   const { slug, invite } = useLocalSearchParams<{ slug: string; invite?: string }>();
   const signedIn = useSessionStatus() === 'signedIn';
   const query = useEvent(slug, invite);
@@ -114,122 +115,120 @@ export default function EventPage() {
         />
       )}
 
-      <TearOffProvider>
-        {/* The flyer: date note, title, details and the tear-off tabs at its foot. It
-          sits right above Count me in, so it stays straight (ADR 0028). */}
-        <View style={styles.flyer}>
-          <View style={styles.headRow}>
-            <View
-              style={styles.dateNote}
-              importantForAccessibility="no-hide-descendants"
-              accessibilityElementsHidden
-            >
-              <Text variant="caption">{date.weekday.toUpperCase()}</Text>
-              <Text variant="title">{date.day}</Text>
-              <Text variant="caption">{date.month}</Text>
-            </View>
-            <View style={styles.head}>
-              <Text variant="smallStrong" tone="accent">
-                {eventDay(event.startsAtLocal, event.timezone)}
-              </Text>
-              <Text variant="title">{event.title}</Text>
-              <Text tone="muted">{t('event.hostedBy', { name: event.host.displayName })}</Text>
-            </View>
+      {/* Date, title, details and how full it is, right above Count me in. */}
+      <View style={styles.details}>
+        <View style={styles.headRow}>
+          <View
+            style={styles.date}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+          >
+            <Text variant="caption">{date.weekday.toUpperCase()}</Text>
+            <Text variant="title">{date.day}</Text>
+            <Text variant="caption">{date.month}</Text>
           </View>
-
-          <View style={styles.facts}>
-            <View style={styles.fact}>
-              <Clock size={22} color={colors.accentPressed} />
-              <View style={styles.flex}>
-                <Text
-                  variant="bodyStrong"
-                  accessibilityLabel={`${t('event.when')}: ${eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}`}
-                >
-                  {eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}
-                </Text>
-                {event.repeat !== 'none' && (
-                  <View style={styles.inline}>
-                    <ArrowsClockwise size={16} color={colors.textMuted} />
-                    <Text variant="small" tone="muted">
-                      {event.repeat === 'weekly'
-                        ? t('event.recurring')
-                        : t('event.recurringBiweekly')}
-                    </Text>
-                  </View>
-                )}
-              </View>
-            </View>
-            <View style={styles.fact}>
-              {event.place ? (
-                <MapPin size={22} color={colors.pin} weight="fill" />
-              ) : (
-                <LockSimple size={22} color={colors.accentPressed} />
-              )}
-              <View style={styles.flex}>
-                {event.place ? (
-                  <>
-                    <Text variant="bodyStrong">{event.place.name}</Text>
-                    <Text variant="small" tone="muted">
-                      {event.place.address}
-                    </Text>
-                    <Button
-                      tone="quiet"
-                      label={t('event.openMap')}
-                      onPress={() =>
-                        void Linking.openURL(
-                          `https://www.google.com/maps/search/?api=1&query=${event.place!.lat},${event.place!.lng}`,
-                        )
-                      }
-                    />
-                  </>
-                ) : (
-                  <>
-                    <Text variant="bodyStrong">{event.cityName}</Text>
-                    <Text variant="small" tone="muted">
-                      {t('event.locationHidden')}
-                    </Text>
-                  </>
-                )}
-              </View>
-            </View>
-          </View>
-
-          {!s.calledOff && (
-            <SpotsBar
-              spots={event.spots}
-              mode={paidSpotsMode(event)}
-              waitlist={!!event.price}
-              closed={!s.joinable}
-            />
-          )}
-        </View>
-
-        <View style={styles.section}>
-          {event.visibility === 'approval' && !s.hosting && (
-            <Text variant="small" tone="muted">
-              {t('event.approvalNeeded')}
+          {/* Room for a long word, or the title goes under the date (large text, narrow phone). */}
+          <View style={[styles.head, { minWidth: 120 * Math.min(fontScale, 1.4) }]}>
+            <Text variant="smallStrong" tone="signal">
+              {eventDay(event.startsAtLocal, event.timezone)}
             </Text>
-          )}
-          {event.price && !s.hosting && signedIn ? (
-            <PaidPanel event={event} joinable={s.joinable} invite={invite} />
-          ) : (
-            <>
-              {event.price && !s.hosting && s.joinable && (
-                <PriceBlock
-                  price={event.price}
-                  chargesNow={event.status === 'confirmed'}
-                  waitlist={event.spots.open === 0}
-                />
-              )}
-              <JoinPanel event={event} state={s.panel} invite={invite} shareUrl={shareUrl} />
-            </>
-          )}
-          {social.canGoQuietly && (
-            <GoQuietly eventId={event.id} visibility={event.attendanceVisibility ?? 'friends'} />
-          )}
-          {social.canInvite && <InvitePanel eventId={event.id} />}
+            <Text variant="title">{event.title}</Text>
+            <Text tone="muted">{t('event.hostedBy', { name: event.host.displayName })}</Text>
+          </View>
         </View>
-      </TearOffProvider>
+
+        <View style={styles.facts}>
+          <View style={styles.fact}>
+            <Clock size={22} color={colors.accentPressed} />
+            <View style={styles.flex}>
+              <Text
+                variant="bodyStrong"
+                accessibilityLabel={`${t('event.when')}: ${eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}`}
+              >
+                {eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}
+              </Text>
+              {event.repeat !== 'none' && (
+                <View style={styles.inline}>
+                  <ArrowsClockwise size={16} color={colors.textMuted} />
+                  <Text variant="small" tone="muted">
+                    {event.repeat === 'weekly'
+                      ? t('event.recurring')
+                      : t('event.recurringBiweekly')}
+                  </Text>
+                </View>
+              )}
+            </View>
+          </View>
+          <View style={styles.fact}>
+            {event.place ? (
+              <MapPin size={22} color={colors.brand} weight="fill" />
+            ) : (
+              <LockSimple size={22} color={colors.accentPressed} />
+            )}
+            <View style={styles.flex}>
+              {event.place ? (
+                <>
+                  <Text variant="bodyStrong">{event.place.name}</Text>
+                  <Text variant="small" tone="muted">
+                    {event.place.address}
+                  </Text>
+                  <Button
+                    tone="quiet"
+                    label={t('event.openMap')}
+                    onPress={() =>
+                      void Linking.openURL(
+                        `https://www.google.com/maps/search/?api=1&query=${event.place!.lat},${event.place!.lng}`,
+                      )
+                    }
+                  />
+                </>
+              ) : (
+                <>
+                  <Text variant="bodyStrong">{event.cityName}</Text>
+                  <Text variant="small" tone="muted">
+                    {t('event.locationHidden')}
+                  </Text>
+                </>
+              )}
+            </View>
+          </View>
+        </View>
+
+        {!s.calledOff && (
+          <SpotsBar
+            spots={event.spots}
+            mode={paidSpotsMode(event)}
+            waitlist={!!event.price}
+            closed={!s.joinable}
+          />
+        )}
+      </View>
+
+      <View style={styles.section}>
+        {event.visibility === 'approval' && !s.hosting && (
+          <Text variant="small" tone="muted">
+            {t('event.approvalNeeded')}
+          </Text>
+        )}
+        {event.price && !s.hosting && signedIn ? (
+          <PaidPanel event={event} joinable={s.joinable} invite={invite} />
+        ) : (
+          <>
+            {event.price && !s.hosting && s.joinable && (
+              <PriceBlock
+                price={event.price}
+                chargesNow={event.status === 'confirmed'}
+                waitlist={event.spots.open === 0}
+              />
+            )}
+            <JoinPanel event={event} state={s.panel} invite={invite} shareUrl={shareUrl} />
+          </>
+        )}
+        {social.canGoQuietly && (
+          <GoQuietly eventId={event.id} visibility={event.attendanceVisibility ?? 'friends'} />
+        )}
+        {social.canInvite && <InvitePanel eventId={event.id} />}
+      </View>
 
       {social.wasThere && <AfterEvent eventId={event.id} />}
       {/* ADR 0050: only people who were there and the host team, once the event is over. */}
@@ -328,23 +327,16 @@ export default function EventPage() {
 }
 
 const styles = StyleSheet.create({
-  flyer: {
-    gap: space[5],
-    padding: space[5],
-    ...handRadius,
-    backgroundColor: colors.surface,
-    ...shadows.card,
-  },
-  headRow: { flexDirection: 'row', gap: space[4] },
-  dateNote: {
+  details: { ...paper, gap: space[5], padding: space[5] },
+  headRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space[4] },
+  date: {
     width: 72,
     paddingVertical: space[2],
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'flex-start',
-    borderRadius: radius.sm,
-    backgroundColor: colors.note,
-    ...shadows.card,
+    borderRadius: radius.md,
+    backgroundColor: colors.signalSurface,
   },
   head: { flex: 1, gap: space[2] },
   facts: {

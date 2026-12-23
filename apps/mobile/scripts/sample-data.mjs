@@ -10,8 +10,17 @@ import { Buffer } from 'node:buffer';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 
-const API = process.env.API_URL ?? 'http://localhost:3071';
-const CTL = process.env.CONTROL_URL ?? 'http://127.0.0.1:3072';
+// It creates accounts and events, so it refuses any address that isn't this machine.
+const LOCAL = ['localhost', '127.0.0.1', '[::1]', '10.0.2.2'];
+function local(name, fallback) {
+  const url = process.env[name] ?? fallback;
+  if (LOCAL.includes(new URL(url).hostname)) return url;
+  console.error(`${name} must be a local address (${LOCAL.join(', ')})`);
+  process.exit(1);
+}
+
+const API = local('API_URL', 'http://localhost:3071');
+const CTL = local('CONTROL_URL', 'http://127.0.0.1:3072');
 const STATE = new URL('../.expo/sample-data.json', import.meta.url);
 
 async function call(base, path, { token, method = 'GET', body } = {}) {

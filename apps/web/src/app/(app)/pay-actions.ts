@@ -13,6 +13,7 @@ import {
   type ShownJoin,
   type ShownLeave,
 } from '@/lib/paid-state';
+import { joinedPath } from '@/lib/joined-path';
 import { leaveIfSignedOut } from '@/lib/next-path';
 import { eventReturnPath } from '@/lib/session';
 
@@ -112,6 +113,8 @@ export async function commitPaid(
   const changed = joinChanged(error);
   if (changed) return { changed };
   if (!data) return { error: errorKey(error) };
+  // Going, with nothing to finish at the bank: the page after joining (screen 4.5).
+  if (data.status === 'going' && !data.action) redirect(joinedPath(ids.slug));
   return { done: true, action: data.action };
 }
 

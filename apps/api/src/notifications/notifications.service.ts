@@ -61,6 +61,8 @@ export interface NotificationPayload {
   paymentChecking?: boolean;
   /** "Not charged" because a hold that landed is being cancelled (`checked_hold_cancelled`). */
   paymentHoldCancelled?: boolean;
+  /** The spot went because the card was declined: nothing was held or charged. */
+  paymentDeclined?: boolean;
 }
 
 /**

@@ -55,8 +55,9 @@ function text(n: Notification): string {
       return t('inbox.paymentHoldFailed', { title });
     // While the payment is being checked, nothing is said about money.
     case 'payment_spot_released':
-      return p.paymentChecking
-        ? t('inbox.paymentSpotReleasedChecking', { title })
+      if (p.paymentChecking) return t('inbox.paymentSpotReleasedChecking', { title });
+      return p.paymentDeclined
+        ? t('inbox.paymentSpotDeclined', { title })
         : t('inbox.paymentSpotReleased', { title });
     case 'payment_happening':
       return t('inbox.paymentHappening', { title });

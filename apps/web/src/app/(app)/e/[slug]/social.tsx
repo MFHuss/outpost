@@ -63,7 +63,7 @@ export function InviteFriends({
   }
   return (
     <section
-      className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
+      className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5"
       aria-label={t('invite.title')}
     >
       <h3 ref={panel} tabIndex={-1} className="text-lg font-bold text-text">
@@ -218,7 +218,7 @@ export function AfterEvent({ slug, data }: { slug: string; data: AtEvent }) {
 
   return (
     <section
-      className="flex flex-col gap-5 rounded-hand bg-note p-5 shadow-card"
+      className="flex flex-col gap-5 rounded-lg bg-accent-surface p-5 forced-colors:border"
       aria-label={t('event.howWasIt')}
     >
       {!feedback ? (

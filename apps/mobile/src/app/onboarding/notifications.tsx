@@ -69,12 +69,8 @@ export default function NotificationsStep() {
         </View>
       }
     >
-      <View
-        style={styles.icon}
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-      >
-        <BellRinging size={48} color={colors.accent} weight="duotone" />
+      <View style={styles.icon} importantForAccessibility="no-hide-descendants">
+        <BellRinging size={48} color={colors.onSignalSurface} weight="duotone" />
       </View>
       <Notice message={denied ? t('onboarding.push.denied') : null} />
     </OnboardingShell>
@@ -87,7 +83,7 @@ const styles = StyleSheet.create({
     width: 96,
     height: 96,
     borderRadius: radius.pill,
-    backgroundColor: colors.note,
+    backgroundColor: colors.signalSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },

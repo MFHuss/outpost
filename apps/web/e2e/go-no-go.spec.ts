@@ -25,7 +25,8 @@ test.describe('go/no-go', () => {
 
     await page.goto(`/e/${ev.slug}`);
     await eventually(page, async () => {
-      await expect(page.getByText(t('pay.notHappening'))).toBeVisible();
+      // This guest had a hold, so the page says it was released.
+      await expect(page.getByText(t('pay.notHappeningReleased'))).toBeVisible();
     });
     await expect(page.getByText(t('event.notHappening'))).toBeVisible();
     // Nothing to join, nothing charged.

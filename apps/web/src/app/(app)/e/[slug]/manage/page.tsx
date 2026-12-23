@@ -207,6 +207,9 @@ export default async function ManagePage({
               initial={{
                 title: event.title,
                 description: event.description,
+                hostNote: event.hostNote ?? '',
+                arrivalNote: event.arrivalNote ?? '',
+                dayPlan: (event.dayPlan ?? []).join('\n'),
                 venueId: event.venueId,
                 startTime,
                 durationMinutes: Math.round(

@@ -11,7 +11,7 @@ import { CardSkeletons, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
 import { shortDateTime } from '@/lib/format';
 import { useHome, useMe } from '@/lib/queries';
-import { colors, space } from '@/lib/theme';
+import { colors, paper, space } from '@/lib/theme';
 
 /** Your own plans shown before "See all your plans". */
 const YOURS_SHOWN = 3;
@@ -174,10 +174,9 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   note: {
+    ...paper,
     gap: space[2],
     padding: space[4],
-    borderRadius: 16,
-    backgroundColor: colors.surface,
   },
   noteHead: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   caughtUp: {

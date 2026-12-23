@@ -60,6 +60,26 @@ describe('commitPaid sends what the button showed', () => {
   });
 });
 
+describe('commitPaid after a join that worked', () => {
+  beforeEach(() => redirect.mockReset());
+  const answer = (data: object) => post.mockResolvedValue({ data, response: { status: 201 } });
+
+  it('goes to the page after joining, without the invite in its address', async () => {
+    answer({ status: 'going', paymentState: 'held' });
+    await commitPaid({ ...ids, invite: 'tok3n' }, 'card1', payButton);
+    expect(redirect).toHaveBeenCalledWith('/e/pickup-soccer/in');
+  });
+
+  it('stays while the bank still has a question, and on the waitlist', async () => {
+    const action = { paymentId: 'p1', clientSecret: 's' };
+    answer({ status: 'going', action });
+    expect(await commitPaid(ids, 'card1', payButton)).toEqual({ done: true, action });
+    answer({ status: 'waitlisted' });
+    await commitPaid(ids, 'card1', waitlistButton);
+    expect(redirect).not.toHaveBeenCalled();
+  });
+});
+
 describe('giveUpSpot sends what the leave sheet showed (D001)', () => {
   const shown = { paidCents: 0, refundCents: 0, ifRefilledCents: 0 };
 

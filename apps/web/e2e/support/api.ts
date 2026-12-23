@@ -137,11 +137,17 @@ export interface EventOpts {
   visibility?: 'open' | 'approval' | 'invite_link';
   locationReveal?: 'public' | 'after_approval';
   tag?: string;
+  /** More tags than `tag`, which these replace. */
+  tags?: string[];
   priceCents?: number;
   refundPolicy?: 'none' | 'half' | 'full_until_48h';
   goNoGoHoursBefore?: number;
   privatePlace?: { address: string; areaName: string; lat: number; lng: number };
   communityId?: string;
+  /** The host's three texts (ADR 0062). Day plan: one step per line. */
+  hostNote?: string;
+  arrivalNote?: string;
+  dayPlan?: string;
   /** Free events only: paid events can't repeat yet. */
   repeat?: 'none' | 'weekly' | 'biweekly';
 }
@@ -162,8 +168,11 @@ export async function event(host: Person, o: EventOpts = {}): Promise<CreatedEve
     maxSpots: o.maxSpots ?? 8,
     visibility: o.visibility ?? 'open',
     locationReveal: o.locationReveal ?? 'public',
-    tagIds: await tagIds([o.tag ?? 'pickleball']),
+    tagIds: await tagIds(o.tags ?? [o.tag ?? 'pickleball']),
     repeat: o.repeat ?? 'none',
+    hostNote: o.hostNote,
+    arrivalNote: o.arrivalNote,
+    dayPlan: o.dayPlan,
   };
   if (o.privatePlace) body.privatePlace = o.privatePlace;
   else body.venueId = await venueId(host);

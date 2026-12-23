@@ -30,10 +30,34 @@ describe('withTimeout', () => {
 
   it('passes a timely answer through and leaves no timer behind', async () => {
     vi.useFakeTimers();
-    const ok = new Response('{}', { status: 200 });
+    const ok = Response.json({ id: 1 }, { status: 201, headers: { 'x-request-id': 'r' } });
     const fast = vi.fn(() => Promise.resolve(ok));
-    await expect(withTimeout(fast, 20_000)('https://api.example/v1/me')).resolves.toBe(ok);
+    const answer = await withTimeout(fast, 20_000)('https://api.example/v1/me');
+    expect(answer.status).toBe(201);
+    expect(answer.headers.get('x-request-id')).toBe('r');
+    expect(await answer.json()).toEqual({ id: 1 });
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('passes an answer without a body through', async () => {
+    const empty = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
+    const answer = await withTimeout(empty)('https://api.example/v1/me');
+    expect([answer.status, await answer.text()]).toEqual([204, '']);
+  });
+
+  it('gives up on a body that stalls after the headers arrived', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    const stalled = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return Promise.resolve(new Response(new ReadableStream()));
+    });
+    const settled = expect(
+      withTimeout(stalled, 20_000)('https://api.example/v1/events').then((r) => r.text()),
+    ).rejects.toBeInstanceOf(RequestTimeoutError);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await settled;
+    expect(signal?.aborted).toBe(true);
   });
 
   it('tells no connection apart from an answer', async () => {

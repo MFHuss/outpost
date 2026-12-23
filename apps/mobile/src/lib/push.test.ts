@@ -11,6 +11,7 @@ const dismissAllNotificationsAsync = vi.fn(async () => {});
 vi.mock('expo-notifications', () => ({
   setNotificationHandler: vi.fn(),
   getPermissionsAsync: vi.fn(async () => ({ status: 'granted' })),
+  requestPermissionsAsync: vi.fn(async () => ({ status: 'denied' })),
   setNotificationChannelAsync: vi.fn(),
   AndroidImportance: { DEFAULT: 3 },
   getExpoPushTokenAsync: vi.fn(
@@ -47,8 +48,14 @@ vi.mock('./api', () => ({
 }));
 
 const Notifications = await import('expo-notifications');
-const { isRegistered, permissionState, registerIfPermitted, stopDeviceSide, unregisterThisDevice } =
-  await import('./push');
+const {
+  isRegistered,
+  permissionState,
+  registerIfPermitted,
+  requestAndRegister,
+  stopDeviceSide,
+  unregisterThisDevice,
+} = await import('./push');
 
 describe('permissionState', () => {
   const answer = (status: string, canAskAgain: boolean) =>
@@ -60,6 +67,15 @@ describe('permissionState', () => {
     answer('denied', true);
     expect(await permissionState()).toBe('undetermined');
     answer('denied', false);
+    expect(await permissionState()).toBe('denied');
+    answer('granted', true);
+    expect(await permissionState()).toBe('granted');
+  });
+
+  it("leads to the phone's settings after one no, though Android says it can ask again", async () => {
+    await requestAndRegister();
+    await stopDeviceSide(); // a sign-out does not forget it
+    answer('denied', true);
     expect(await permissionState()).toBe('denied');
     answer('granted', true);
     expect(await permissionState()).toBe('granted');

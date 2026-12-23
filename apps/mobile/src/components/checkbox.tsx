@@ -1,6 +1,6 @@
 import { Check } from 'phosphor-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { colors, radius, space, tapTarget } from '@/lib/theme';
+import { colors, controlBorder, radius, space, tapTarget } from '@/lib/theme';
 import { Text } from './text';
 
 export function Checkbox({
@@ -45,11 +45,11 @@ const styles = StyleSheet.create({
     height: 24,
     marginTop: 2,
     borderRadius: radius.sm,
-    borderWidth: 2,
+    borderWidth: controlBorder,
     borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
   },
   boxOn: { backgroundColor: colors.accent, borderColor: colors.accent },
   text: { flex: 1, gap: space[1] },

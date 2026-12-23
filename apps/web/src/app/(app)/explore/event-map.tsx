@@ -132,7 +132,7 @@ export function EventMap({ events, styleUrl }: { events: MapEvent[]; styleUrl: s
       ref={container}
       role="region"
       aria-label={t('explore.mapLabel')}
-      className="h-[60vh] min-h-80 w-full overflow-hidden rounded-hand border-4 border-surface bg-surface-muted shadow-card"
+      className="h-[60vh] min-h-80 w-full overflow-hidden rounded-lg border border-border bg-surface-muted"
     />
   );
 }

@@ -48,6 +48,7 @@ export function EventSummaryCard({
   when,
   reason,
   action,
+  brief,
   now = new Date(),
 }: {
   event: Summary;
@@ -56,7 +57,7 @@ export function EventSummaryCard({
   /** Show the host's note, if there is one. At most two notes on a screen. */
   showNote?: boolean;
   now?: Date;
-} & Pick<EventCardProps, 'variant' | 'when' | 'reason' | 'action'>) {
+} & Pick<EventCardProps, 'variant' | 'when' | 'reason' | 'action' | 'brief'>) {
   const note = hostNote(event);
   return (
     <EventCard
@@ -82,6 +83,8 @@ export function EventSummaryCard({
       tags={event.tags.filter((tag) => tag.category !== 'activity').map((tag) => tag.label)}
       badge={badgeFor(event, now)}
       paymentNote={paymentNote(event, now)}
+      brief={brief}
+      noChargeLine={!event.viewer.paymentChecking}
       coverUrl={event.coverUrl}
       note={showNote && note ? { text: note, by: event.host.displayName } : null}
       friendsGoing={event.friendsGoing.map(person)}

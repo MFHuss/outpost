@@ -441,7 +441,8 @@ export class FakePaymentProvider implements PaymentProvider {
       status: pi.status,
       amountCents: pi.amountCents,
       clientSecret: pi.status === 'requires_action' ? `${pi.id}_secret_fake` : undefined,
-      captureBefore: pi.captureMethod === 'manual' ? pi.captureBefore : undefined,
+      // Only a hold has a capture deadline: a declined card or an unfinished 3-D Secure step has none.
+      captureBefore: pi.status === 'requires_capture' ? pi.captureBefore : undefined,
       chargeId:
         pi.status === 'succeeded' || pi.status === 'requires_capture' ? pi.chargeId : undefined,
       feeCents: pi.status === 'succeeded' ? pi.feeCents : undefined,

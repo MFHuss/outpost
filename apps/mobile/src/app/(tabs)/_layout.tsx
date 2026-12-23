@@ -119,13 +119,17 @@ export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
-        headerStyle: { backgroundColor: colors.canvas },
+        headerStyle: {
+          backgroundColor: colors.surfaceRaised,
+          borderBottomWidth: 1,
+          borderBottomColor: colors.border,
+        },
         headerShadowVisible: false,
         headerTitleStyle: { fontFamily: fonts.bodyBold, color: colors.text },
         sceneStyle: { backgroundColor: colors.canvas },
-        tabBarActiveTintColor: colors.accentPressed,
+        tabBarActiveTintColor: colors.signal,
         tabBarInactiveTintColor: colors.textMuted,
-        tabBarStyle: { backgroundColor: colors.canvas, borderTopColor: colors.border },
+        tabBarStyle: { backgroundColor: colors.surfaceRaised, borderTopColor: colors.border },
         // Five labels share the width, so they grow by a quarter at most. Above that "Explore" is cut.
         tabBarLabelStyle: {
           fontFamily: fonts.bodySemibold,
@@ -164,6 +168,6 @@ export default function TabsLayout() {
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.canvas },
   center: { justifyContent: 'center', padding: space[5], gap: space[4] },
-  headerLeft: { paddingLeft: space[4] },
-  headerRight: { paddingRight: space[2] },
+  headerLeft: { paddingStart: space[4] },
+  headerRight: { paddingEnd: space[4] },
 });
