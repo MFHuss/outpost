@@ -2,7 +2,7 @@ import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { EventCard, type EventCardProps } from './event-card';
 import { eventDay } from '@/lib/format';
-import { isJoinableNow, isOverStatus, showsNoChargeNotice } from '@/lib/event-status';
+import { isJoinableNow, isOverStatus } from '@/lib/event-status';
 import { isFinal, myPaymentKey } from '@/lib/payment-words';
 
 type Summary = Schemas['EventSummaryDto'];
@@ -13,7 +13,7 @@ export function badgeFor(e: Summary, now = new Date()): EventCardProps['badge'] 
   // Go/no-go said no. People stay `going` on the row, but nothing is happening.
   if (e.status === 'not_happening') return { label: t('plans.notHappening'), tone: 'muted' };
   if (e.status === 'draft') return { label: t('plans.draft'), tone: 'muted' };
-  if (e.viewer.role === 'host') return { label: t('event.youreHosting'), tone: 'accent' };
+  if (e.viewer.role === 'host') return { label: t('event.youreHosting'), tone: 'muted' };
   const status = e.viewer.participationStatus;
   if (!status || status === 'declined' || status === 'cancelled') return undefined;
   // Once it has ended no "in", "waitlisted" or "waiting for the host" is still true. A spot
@@ -36,42 +36,75 @@ export function paymentNote(e: Summary, now = new Date()): string | null {
   return key ? t(key) : null;
 }
 
-export function EventSummaryCard({ event }: { event: Summary }) {
+/** The host's note comes with a later API release, so it may not be there. */
+const hostNote = (e: Summary) => (e as Summary & { hostNote?: string | null }).hostNote;
+
+/** A plan from the API as a card. The lists below use the photo card. */
+export function EventSummaryCard({
+  event,
+  variant,
+  showDate = true,
+  showNote = false,
+  when,
+  reason,
+  action,
+  now = new Date(),
+}: {
+  event: Summary;
+  /** Off where the list is already grouped by day. */
+  showDate?: boolean;
+  /** Show the host's note, if there is one. At most two notes on a screen. */
+  showNote?: boolean;
+  now?: Date;
+} & Pick<EventCardProps, 'variant' | 'when' | 'reason' | 'action'>) {
+  const note = hostNote(event);
   return (
     <EventCard
+      variant={variant}
       href={`/e/${event.slug}`}
       title={event.title}
       startsAt={event.startsAtLocal}
       timeZone={event.timezone}
-      place={event.placeName ?? event.cityName}
+      showDate={showDate}
+      when={when}
+      place={event.placeName}
+      placePrivate={event.placePrivate}
+      host={person(event.host)}
+      hosting={event.viewer.role === 'host'}
+      community={event.community?.name}
       spots={event.spots}
       priceCents={event.price?.allInCents ?? null}
       currency={event.price?.currency}
-      tags={event.tags
-        .filter((tag) => tag.category !== 'activity')
-        .slice(0, 3)
-        .map((tag) => tag.label)}
-      badge={badgeFor(event)}
-      closed={!isJoinableNow(event)}
-      chargeNotice={showsNoChargeNotice(event)}
-      paymentNote={paymentNote(event)}
+      goNoGoAt={event.price?.goNoGoAt}
+      stage={
+        !isJoinableNow(event, now) ? 'closed' : event.status === 'confirmed' ? 'confirmed' : 'open'
+      }
+      tags={event.tags.filter((tag) => tag.category !== 'activity').map((tag) => tag.label)}
+      badge={badgeFor(event, now)}
+      paymentNote={paymentNote(event, now)}
       coverUrl={event.coverUrl}
-      community={event.community?.name}
-      friendsGoing={event.friendsGoing.map((p) => ({
-        name: p.displayName,
-        avatarUrl: p.avatarUrl ?? undefined,
-      }))}
+      note={showNote && note ? { text: note, by: event.host.displayName } : null}
+      friendsGoing={event.friendsGoing.map(person)}
+      reason={reason}
+      action={action}
+      now={now}
     />
   );
 }
 
-export function EventList({ events }: { events: Summary[] }) {
+const person = (p: Summary['host']) => ({
+  name: p.displayName,
+  avatarUrl: p.avatarUrl ?? undefined,
+});
+
+/** Cards in one or two columns. `showDate` is off inside a day. */
+export function EventList({ events, showDate = true }: { events: Summary[]; showDate?: boolean }) {
   return (
     // grid-cols-1 and min-w-0 let a card be narrower than its longest line (320px screens).
-    <ul className="grid grid-cols-1 gap-x-5 gap-y-7 pt-2 sm:grid-cols-2">
+    <ul className="grid grid-cols-1 gap-x-5 gap-y-9 sm:grid-cols-2">
       {events.map((e) => (
         <li key={e.id} className="flex min-w-0">
-          <EventSummaryCard event={e} />
+          <EventSummaryCard event={e} showDate={showDate} />
         </li>
       ))}
     </ul>
@@ -79,9 +112,9 @@ export function EventList({ events }: { events: Summary[] }) {
 }
 
 /**
- * The board, by day: each day gets a marker label, then its cards pinned in a grid.
- * Events arrive soonest first, so days come out in order. `dayHeading` is h2 where the
- * board sits straight under the page title, h3 inside a section with its own heading.
+ * Plans by day: each day is a heading with its cards under it, so the cards leave the date
+ * out. Events arrive soonest first, so days come out in order. `dayHeading` is h2 where the
+ * list sits straight under the page title, h3 inside a section with its own heading.
  */
 export function EventBoard({
   events,
@@ -98,13 +131,11 @@ export function EventBoard({
     else days.push({ day, events: [e] });
   }
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-10">
       {days.map((d) => (
         <section key={d.day} className="flex flex-col gap-4">
-          <DayHeading className="self-start rounded-sm bg-surface-muted px-2.5 py-0.5 text-lg font-bold text-text">
-            {d.day}
-          </DayHeading>
-          <EventList events={d.events} />
+          <DayHeading className="text-lg font-bold text-text">{d.day}</DayHeading>
+          <EventList events={d.events} showDate={false} />
         </section>
       ))}
     </div>

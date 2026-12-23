@@ -345,7 +345,8 @@ variable "cognito_ses_email" {
     from_address     = string
     reply_to_address = optional(string)
   })
-  default = null
+  default   = null
+  sensitive = true # holds email addresses, like email_from, ops_email and alert_email
 }
 
 variable "google_identity_provider" {
@@ -503,7 +504,7 @@ variable "feature_secrets" {
     To stop using one, go back to created, not off: off deletes the secret and its value.
     - visitor_address (off, created, on): VISITOR_ADDRESS_SECRET for the api (ADR 0058).
     - payments (off, created, stripe): STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET for the api and the worker, and PAYMENTS_PROVIDER=stripe (ADR 0030). Otherwise PAYMENTS_PROVIDER=none and paid events are off.
-    - stripe_connect_webhook (off, created, on): STRIPE_CONNECT_WEBHOOK_SECRET for the api, the signing secret of the Stripe endpoint for events on connected accounts. Optional in the app: without it a host presses "Check again" after payout set-up. on needs payments = stripe.
+    - stripe_connect_webhook (off, created, on): STRIPE_CONNECT_WEBHOOK_SECRET for the api, the signing secret of the Stripe endpoint for events on connected accounts. Optional in the app: without it a host presses "Check again" after payout set-up. The api reads it only while payments is stripe, so payments can go back to created without touching this.
     - places (off, created, google): GOOGLE_MAPS_API_KEY for the api (venue search).
   EOT
   type = object({
@@ -535,9 +536,14 @@ variable "feature_secrets" {
     error_message = "feature_secrets.places must be off, created or google."
   }
 
+  # payments = created must always be accepted: it is the emergency stop for
+  # payments (docs/operations/rollback.md), and it must not need a second
+  # line changed first. So on with created is allowed, and the api then does
+  # not read the secret (main.tf). Only on with off, which can do nothing, is
+  # refused.
   validation {
-    condition     = var.feature_secrets.stripe_connect_webhook != "on" || var.feature_secrets.payments == "stripe"
-    error_message = "feature_secrets.stripe_connect_webhook = on needs payments = stripe: the secret is only read when Stripe is the payment provider."
+    condition     = var.feature_secrets.stripe_connect_webhook != "on" || var.feature_secrets.payments != "off"
+    error_message = "feature_secrets.stripe_connect_webhook = on needs payments to be created or stripe: with payments off there is no Stripe set-up for it to belong to."
   }
 }
 

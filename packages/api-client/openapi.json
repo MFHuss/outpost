@@ -5873,6 +5873,11 @@
             "type": "boolean",
             "description": "Part of a recurring series."
           },
+          "hostNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "The host's note: one line in their own words, as public as the title (ADR 0062). Null when there is none. Added in December 2026: older apps ignore it."
+          },
           "viewer": {
             "$ref": "#/components/schemas/ViewerDto"
           }
@@ -6119,11 +6124,28 @@
             "type": "boolean",
             "description": "Part of a recurring series."
           },
+          "hostNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "The host's note: one line in their own words, as public as the title (ADR 0062). Null when there is none. Added in December 2026: older apps ignore it."
+          },
           "viewer": {
             "$ref": "#/components/schemas/ViewerDto"
           },
           "description": {
             "type": "string"
+          },
+          "dayPlan": {
+            "description": "How the day goes, one step per item, up to 6; empty when the host wrote none (ADR 0062). Added in December 2026: older apps ignore it.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "arrivalNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "The host's note for people arriving (ADR 0062). It may describe a private place, so it is returned only where `place` is: to everyone for a venue shown publicly, otherwise to hosts and people who are going. Staff also get it on a reported or removed event. Null for everyone else, and when there is none; the two look the same."
           },
           "place": {
             "nullable": true,
@@ -6322,6 +6344,24 @@
             "type": "string",
             "maxLength": 2000
           },
+          "hostNote": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 80,
+            "description": "The host's note, one line, for everyone who can see the event. No links. Empty or null clears it."
+          },
+          "arrivalNote": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 280,
+            "description": "For people arriving, returned only where the exact place is. No links. Empty or null clears it."
+          },
+          "dayPlan": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 400,
+            "description": "How the day goes: up to 6 lines of up to 60 characters, one step per line, for everyone who can see the event. No links. Empty or null clears it."
+          },
           "venueId": {
             "type": "string",
             "format": "uuid",
@@ -6428,6 +6468,24 @@
           "description": {
             "type": "string",
             "maxLength": 2000
+          },
+          "hostNote": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 80,
+            "description": "The host's note, one line, for everyone who can see the event. No links. Empty or null clears it."
+          },
+          "arrivalNote": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 280,
+            "description": "For people arriving, returned only where the exact place is. No links. Empty or null clears it. Left out of an edit that replaces a private place, or shows a hidden place to everyone, it is cleared."
+          },
+          "dayPlan": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 400,
+            "description": "How the day goes: up to 6 lines of up to 60 characters, one step per line, for everyone who can see the event. No links. Empty or null clears it."
           },
           "venueId": {
             "type": "string",
@@ -7012,6 +7070,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "arrivalNoteKept": {
+            "description": "After a series edit only: dates that did not take the new arrival note, because the series hides its place and that date shows it to everyone. Every other change was applied to them. Added in December 2026: older apps ignore it.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "required": [
@@ -7031,6 +7097,24 @@
           "description": {
             "type": "string",
             "maxLength": 2000
+          },
+          "hostNote": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 80,
+            "description": "The host's note, one line, for everyone who can see the event. No links. Empty or null clears it."
+          },
+          "arrivalNote": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 280,
+            "description": "For people arriving, returned only where the exact place is. No links. Empty or null clears it."
+          },
+          "dayPlan": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 400,
+            "description": "How the day goes: up to 6 lines of up to 60 characters, one step per line, for everyone who can see the event. No links. Empty or null clears it."
           },
           "venueId": {
             "type": "string",
@@ -8321,11 +8405,31 @@
           "until"
         ]
       },
+      "HomePickDto": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/EventSummaryDto"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "for_you",
+              "popular"
+            ],
+            "description": "The Explore list it came from. Never which interest matched: that can be a private one."
+          }
+        },
+        "required": [
+          "event",
+          "reason"
+        ]
+      },
       "HomeDto": {
         "type": "object",
         "properties": {
           "yours": {
-            "description": "Your own upcoming plans.",
+            "description": "Your own plans, soonest first, up to 30: any in progress, and those starting within 30 days that you host, are going to, asked to join or are on the waitlist for.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EventSummaryDto"
@@ -8353,6 +8457,13 @@
           "newHere": {
             "type": "boolean",
             "description": "True when the person has no friends or communities yet."
+          },
+          "picks": {
+            "description": "Up to three open plans from Explore, starting within seven Calgary days, with a spot free. Only for a person with nothing here: newHere is true and `yours` is empty. Empty for everyone else. Show them as coming from Explore. Added in December 2026: older apps ignore it.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomePickDto"
+            }
           }
         },
         "required": [

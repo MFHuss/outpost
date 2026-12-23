@@ -314,8 +314,14 @@ locals {
       consumers   = ["api", "worker"]
       description = "Signing secret of the Stripe webhook endpoint (whsec_...)"
     }
+    # Read only while payments is stripe. With payments back at created (the
+    # emergency stop) an "on" here counts as created: the secret and its value
+    # stay, and no task reads it until payments is stripe again.
     STRIPE_CONNECT_WEBHOOK_SECRET = {
-      switch      = var.feature_secrets.stripe_connect_webhook
+      switch = (
+        var.feature_secrets.stripe_connect_webhook == "on" && var.feature_secrets.payments != "stripe"
+        ? "created" : var.feature_secrets.stripe_connect_webhook
+      )
       on          = "on"
       consumers   = ["api"]
       description = "Signing secret of the Stripe webhook endpoint for connected accounts (whsec_...)"

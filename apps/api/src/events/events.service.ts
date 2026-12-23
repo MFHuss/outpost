@@ -29,23 +29,25 @@ import { TaxonomyService } from '../taxonomy/taxonomy.js';
 import { VenuesService } from '../venues/venues.js';
 import { hostsCommunity } from './community-host.js';
 import { lockEvents } from './event-locks.js';
-import { PrivatePlaces } from './private-place.js';
+import { PrivatePlaces, purgePrivatePlaces } from './private-place.js';
 import type {
   EventDetailDto,
   EventPageDto,
   EventSummaryDto,
   ManageEventDto,
   SeriesDto,
+  ViewerDto,
 } from './dto.js';
 import {
   type ChatLinkOwners,
   afterEventPayment,
   type AfterEventPayment,
-  canSeeAddress,
+  arrivalNoteAfterEdit,
+  canSeeArrivalNote,
   mayViewEvent,
   canSeeChatLink,
   chatLinkSetter,
-  canSeeLocation,
+  canSeeExactPlace,
   countsAsThereWhere,
   eventHasEnded,
   hasOpenInvite,
@@ -78,6 +80,9 @@ const LIVE: Prisma.EventWhereInput['status'] = { in: ['open', 'confirmed'] };
 export interface SeriesTemplate {
   title: string;
   description: string;
+  hostNote: string | null;
+  arrivalNote: string | null;
+  dayPlan: string | null;
   cityId: string;
   venueId: string;
   durationMinutes: number;
@@ -96,6 +101,9 @@ export function seriesTemplateOf(
   event: {
     title: string;
     description: string;
+    hostNote: string | null;
+    arrivalNote: string | null;
+    dayPlan: string | null;
     cityId: string;
     venueId: string | null;
     startsAt: Date;
@@ -113,6 +121,9 @@ export function seriesTemplateOf(
   return {
     title: event.title,
     description: event.description,
+    hostNote: event.hostNote,
+    arrivalNote: event.arrivalNote,
+    dayPlan: event.dayPlan,
     cityId: event.cityId,
     // A series never has a private place (private_place_no_repeat).
     venueId: event.venueId!,
@@ -234,6 +245,9 @@ export class EventsService {
           seriesId: series?.id,
           title: input.title,
           description: input.description,
+          hostNote: input.hostNote ?? null,
+          arrivalNote: input.arrivalNote ?? null,
+          dayPlan: input.dayPlan ?? null,
           cityId: city.id,
           venueId: input.venueId ?? null,
           // A private address is never public: only people who are in see it.
@@ -269,6 +283,9 @@ export class EventsService {
     return {
       title: input.title,
       description: input.description,
+      hostNote: input.hostNote ?? null,
+      arrivalNote: input.arrivalNote ?? null,
+      dayPlan: input.dayPlan ?? null,
       cityId,
       venueId: input.venueId!,
       durationMinutes: input.durationMinutes,
@@ -326,6 +343,7 @@ export class EventsService {
     this.paid.assertEditable(event, input);
     // Stays hidden until people are in, whatever the host sends.
     const private_ = !!input.privatePlace || (event.venueId === null && !input.venueId);
+    const locationReveal = private_ ? 'after_approval' : input.locationReveal;
 
     const startsAt = input.startsAt ? toMinute(new Date(input.startsAt)) : event.startsAt;
     const duration =
@@ -348,6 +366,13 @@ export class EventsService {
     ) {
       throw new BadRequestException({ code: 'starts_too_soon' });
     }
+    // Read only when it decides something: the address has to be decrypted.
+    const newAddress =
+      !!input.privatePlace &&
+      event.arrivalNote !== null &&
+      input.arrivalNote === undefined &&
+      event.venueId === null &&
+      (await this.privatePlaces.address(id, tx)) !== input.privatePlace.address;
     const tagsBefore = input.tagIds
       ? (await tx.eventTag.findMany({ where: { eventId: id }, select: { tagId: true } })).map(
           (t) => t.tagId,
@@ -359,8 +384,14 @@ export class EventsService {
       data: {
         title: input.title,
         description: input.description,
+        hostNote: input.hostNote,
+        arrivalNote: arrivalNoteAfterEdit(event, input, {
+          locationReveal: locationReveal ?? event.locationReveal,
+          newAddress,
+        }),
+        dayPlan: input.dayPlan,
         venueId: input.privatePlace ? null : input.venueId,
-        locationReveal: private_ ? 'after_approval' : input.locationReveal,
+        locationReveal,
         visibility: input.visibility,
         startsAt,
         endsAt,
@@ -396,7 +427,8 @@ export class EventsService {
     }
 
     if (input.privatePlace) await this.privatePlaces.set(tx, id, input.privatePlace);
-    else if (input.venueId) await this.privatePlaces.purge(tx, { eventId: id });
+    // The note was settled with the row above (arrivalNoteAfterEdit).
+    else if (input.venueId) await purgePrivatePlaces(tx, { eventId: id }, 'keep');
     if (input.tagIds?.length) await this.applyQuietCategories(tx, id, input.tagIds, tagsBefore);
 
     if (input.chatLink !== undefined) chatLinkBefore = { value: event.chatLink };
@@ -582,7 +614,7 @@ export class EventsService {
           chatLinkSetByUserId: null,
         },
       });
-      await this.privatePlaces.purge(tx, { eventId: id });
+      await purgePrivatePlaces(tx, { eventId: id }, 'clear');
       await this.jobs.cancelEventJobs(tx, id);
       await this.outbox.add(
         tx,
@@ -714,9 +746,10 @@ export class EventsService {
     ]);
 
     let place: EventDetailDto['place'] = null;
+    const exactPlace = canSeeExactPlace(event, viewer);
     if (event.privatePlace) {
       // The area is public (it's in the summary); the street address needs a host or a confirmed guest.
-      const address = canSeeAddress(viewer) ? await this.privatePlaces.address(id) : null;
+      const address = exactPlace ? await this.privatePlaces.address(id) : null;
       if (address) {
         place = {
           name: 'Private address',
@@ -725,13 +758,15 @@ export class EventsService {
           lng: event.privatePlace.areaLng,
         };
       }
-    } else if (event.venueId && canSeeLocation(event, viewer)) {
+    } else if (event.venueId && exactPlace) {
       const v = await this.venues.byId(event.venueId);
       place = v && { name: v.name, address: v.address, lat: v.lat, lng: v.lng };
     }
     return {
       ...summary,
       description: event.description,
+      dayPlan: event.dayPlan ? event.dayPlan.split('\n') : [],
+      arrivalNote: await this.arrivalNoteFor(event, viewer, user, staff),
       place,
       privateAreaName: manager ? (event.privatePlace?.areaName ?? null) : null,
       locationReveal: event.locationReveal === 'after_approval' ? 'after_approval' : 'public',
@@ -766,6 +801,26 @@ export class EventsService {
       venueConfirmed: await this.vendorBookings.venueConfirmed(id, !!place && !event.privatePlace),
       photos: await this.recaps.eventPhotos(id, user?.id),
     };
+  }
+
+  /**
+   * The arrival note, for whoever may read it (canSeeArrivalNote), and for staff
+   * when the event is removed or has been reported: a report covers all of its text
+   * (ADR 0062). A staff read is audited like any other evidence read; the place
+   * itself stays hidden from them. Null does not say whether there is a note.
+   */
+  private async arrivalNoteFor(
+    event: SummaryEvent,
+    viewer: ViewerDto,
+    user: User | undefined,
+    staff: () => Promise<boolean>,
+  ): Promise<string | null> {
+    if (!event.arrivalNote) return null;
+    if (canSeeArrivalNote(event, viewer)) return event.arrivalNote;
+    if (!user || !(await staff())) return null;
+    if (!event.removedAt && !(await this.isReported(event.id))) return null;
+    await this.auditEvidenceRead(user.id, event.id);
+    return event.arrivalNote;
   }
 
   private async personById(userId: string): Promise<PersonDto | null> {
@@ -1180,7 +1235,7 @@ export class EventsService {
       throw new NotFoundException({ code: 'series_not_found' });
     }
     await this.checkRefs(input);
-    const startTimeKept = await this.prisma.$transaction(
+    const kept = await this.prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM event_series WHERE id = ${seriesId}::uuid FOR UPDATE`;
         const series = await tx.eventSeries.findUniqueOrThrow({ where: { id: seriesId } });
@@ -1188,7 +1243,7 @@ export class EventsService {
       },
       { timeout: 30_000 },
     );
-    return { ...(await this.series(user, seriesId)), startTimeKept };
+    return { ...(await this.series(user, seriesId)), ...kept };
   }
 
   private async applySeriesUpdate(
@@ -1203,6 +1258,11 @@ export class EventsService {
       ...template,
       title: input.title ?? template.title,
       description: input.description ?? template.description,
+      // Null clears one; a template saved before December 2026 has none.
+      hostNote: input.hostNote !== undefined ? input.hostNote : (template.hostNote ?? null),
+      arrivalNote:
+        input.arrivalNote !== undefined ? input.arrivalNote : (template.arrivalNote ?? null),
+      dayPlan: input.dayPlan !== undefined ? input.dayPlan : (template.dayPlan ?? null),
       venueId: input.venueId ?? template.venueId,
       // The column is what the materializer reads; a template saved before the
       // publish fix may hold 0 here.
@@ -1221,6 +1281,7 @@ export class EventsService {
       orderBy: { startsAt: 'asc' },
     });
     const startTimeKept: string[] = [];
+    const arrivalNoteKept: string[] = [];
     // Every date locked before any edit, by id (the one lock order, ADR 0049): each
     // edit then locks venue bookings, and locking dates one at a time between them
     // could deadlock with a venue answering on another date.
@@ -1251,9 +1312,20 @@ export class EventsService {
           startsAt = moved.toISOString();
         }
       }
+      // A note for a series that hides its place is written for the people going. A
+      // date the host has since shown to everyone would give it to strangers, so that
+      // date keeps what it has and is reported back. Clearing the note is always fine.
+      const skipNote =
+        !!input.arrivalNote &&
+        template.locationReveal !== 'public' &&
+        e.locationReveal === 'public';
+      if (skipNote) arrivalNoteKept.push(e.id);
       await this.applyUpdate(tx, user, e.id, {
         title: input.title,
         description: input.description,
+        hostNote: input.hostNote,
+        arrivalNote: skipNote ? undefined : input.arrivalNote,
+        dayPlan: input.dayPlan,
         venueId: input.venueId,
         durationMinutes: input.durationMinutes,
         minSpots: input.minSpots,
@@ -1277,6 +1349,6 @@ export class EventsService {
         materializedUntil,
       },
     });
-    return startTimeKept;
+    return { startTimeKept, arrivalNoteKept };
   }
 }

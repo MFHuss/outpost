@@ -2,6 +2,11 @@
 #   terraform plan -var-file=dev.tfvars
 # app_url is required; the other values have defaults in variables.tf that work
 # for a first apply.
+#
+# Keep every setting on one line, objects and lists included. This file is
+# stored as the TFVARS secret for deploys, and the runner hides each of its
+# lines wherever that line appears in a log: a line that is only "}" or "]"
+# would hide that character everywhere (infra/README.md, TFVARS).
 
 region = "ca-west-1"
 
@@ -30,26 +35,15 @@ cognito_domain_prefix = "outpost-dev-<something-unique>"
 # cognito-idp.ca-west-1.amazonaws.com (infra/modules/cognito/README.md). The
 # worker's own email (email_from below) is sent from ca-west-1, so the same
 # sender is verified in both Regions.
-# cognito_ses_email = {
-#   identity_arn = "arn:aws:ses:ca-central-1:<account-id>:identity/example.com"
-#   from_address = "Outpost <no-reply@example.com>"
-# }
+# cognito_ses_email = { identity_arn = "arn:aws:ses:ca-central-1:<account-id>:identity/example.com", from_address = "Outpost <no-reply@example.com>" }
 
 # After a Google OAuth client exists and its secret is stored in Secrets
 # Manager as plain text:
-# google_identity_provider = {
-#   client_id         = "<client-id>.apps.googleusercontent.com"
-#   client_secret_arn = "arn:aws:secretsmanager:ca-west-1:<account-id>:secret:outpost/dev/idp/google-client-secret-XXXXXX"
-# }
+# google_identity_provider = { client_id = "<client-id>.apps.googleusercontent.com", client_secret_arn = "arn:aws:secretsmanager:ca-west-1:<account-id>:secret:outpost/dev/idp/google-client-secret-XXXXXX" }
 
 # After an Apple developer account exists and the .p8 key is stored in
 # Secrets Manager as plain text:
-# apple_identity_provider = {
-#   services_id            = "com.example.outpost.signin"
-#   team_id                = "<team-id>"
-#   key_id                 = "<key-id>"
-#   private_key_secret_arn = "arn:aws:secretsmanager:ca-west-1:<account-id>:secret:outpost/dev/idp/apple-private-key-XXXXXX"
-# }
+# apple_identity_provider = { services_id = "com.example.outpost.signin", team_id = "<team-id>", key_id = "<key-id>", private_key_secret_arn = "arn:aws:secretsmanager:ca-west-1:<account-id>:secret:outpost/dev/idp/apple-private-key-XXXXXX" }
 
 # certificate_arn = "arn:aws:acm:ca-west-1:<account-id>:certificate/<id>"
 # api_domain_name = "api-dev.example.com" # with certificate_arn
