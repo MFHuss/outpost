@@ -33,7 +33,6 @@ const {
   clearSession,
   currentSession,
   getValidToken,
-  justSignedIn,
   logoutDone,
   logoutOwed,
   onSessionCleared,
@@ -42,8 +41,10 @@ const {
   saveSession,
   sessionMark,
   sessionStillCurrent,
+  startPath,
   webLogoutOwed,
 } = await import('./session');
+const { lastRequestReached, UnreachableError } = await import('./fetch-timeout');
 
 function jwt(expSecondsFromNow: number): string {
   const payload = { exp: Math.floor(Date.now() / 1000) + expSecondsFromNow };
@@ -98,7 +99,7 @@ describe('session cleared listeners', () => {
     const cleared = vi.fn();
     const off = onSessionCleared(cleared);
     refreshAsync.mockRejectedValueOnce(new TypeError('Network request failed'));
-    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    await expect(getValidToken()).rejects.toBeInstanceOf(UnreachableError);
     off();
     expect(cleared).not.toHaveBeenCalled();
     expect(currentSession()?.refreshToken).toBe('r');
@@ -110,6 +111,16 @@ describe('session cleared listeners', () => {
     refreshAsync.mockRejectedValueOnce(new TokenError('temporarily_unavailable'));
     await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
     expect(currentSession()).not.toBeNull();
+  });
+
+  it('blames the connection only when the refresh got no answer', async () => {
+    await saveSession({ idToken: jwt(-60), refreshToken: 'r', localEmail: null });
+    refreshAsync.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await expect(getValidToken()).rejects.toBeInstanceOf(UnreachableError);
+    expect(lastRequestReached()).toBe(false);
+    refreshAsync.mockRejectedValueOnce(new SyntaxError('Unexpected token <')); // a 5xx page
+    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    expect(lastRequestReached()).toBe(true);
   });
 
   it('stops running once unsubscribed, and a throwing listener does not stop the clear', async () => {
@@ -126,12 +137,21 @@ describe('session cleared listeners', () => {
   });
 });
 
-describe('justSignedIn', () => {
-  it('is true only for a sign-in, not for a session restored at start-up', () => {
-    expect(justSignedIn('signedOut', 'signedIn')).toBe(true);
-    expect(justSignedIn('loading', 'signedIn')).toBe(false);
-    expect(justSignedIn('signedIn', 'signedIn')).toBe(false);
-    expect(justSignedIn('signedIn', 'signedOut')).toBe(false);
+describe('startPath', () => {
+  it('is Home only for a sign-in, not for a session restored at start-up', () => {
+    expect(startPath('signedOut', 'signedIn')).toBe('/');
+    expect(startPath('loading', 'signedIn')).toBeNull();
+    expect(startPath('signedIn', 'signedIn')).toBeNull();
+  });
+
+  it('is Welcome when the session was refused, not when the person or the app ended it', async () => {
+    const session = { idToken: jwt(-60), refreshToken: 'r', localEmail: null };
+    await saveSession(session);
+    await getValidToken(); // refused by Cognito
+    expect(startPath('signedIn', 'signedOut')).toBe('/welcome');
+    await saveSession(session);
+    await clearSession();
+    expect(startPath('signedIn', 'signedOut')).toBeNull();
   });
 });
 
@@ -156,7 +176,7 @@ describe('restoreSession', () => {
     store.set('outpost.refreshToken', 'r');
     await restoreSession();
     refreshAsync.mockRejectedValueOnce(new TypeError('Network request failed'));
-    await expect(getValidToken()).rejects.toBeInstanceOf(RefreshUnavailable);
+    await expect(getValidToken()).rejects.toBeInstanceOf(UnreachableError);
     expect(store.get('outpost.refreshToken')).toBe('r');
     await expect(getValidToken()).resolves.toBeUndefined();
     expect(currentSession()).toBeNull();

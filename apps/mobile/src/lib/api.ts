@@ -29,6 +29,7 @@ api.use({
       // Any request can be the first to hear that the account is gone, when the answer to
       // the deletion itself was lost.
       await clearSession({
+        refused: true,
         accountDeleted: (body as { code?: string } | undefined)?.code === 'account_deleted',
       });
     }
