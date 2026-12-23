@@ -471,6 +471,7 @@ describe('event recaps (e2e)', () => {
         description: "Sunday 10K at Prince's Island.",
         tagIds: [tagId],
         joinPolicy: 'open',
+        memberListVisibility: 'public',
       })
       .expect(201);
     const e = await pastEvent(host);
