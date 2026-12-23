@@ -252,9 +252,10 @@ if (mode === 'png') {
   await control('move-event', { eventId: s.events.past.id, startsInHours: -3 });
   await control('run-jobs', { kind: 'event_complete', match: s.events.past.id });
   // Saving needs a shared event, so this comes after it.
+  const met = { metAtEventId: s.events.past.id };
   for (const p of [daniel, amrit]) {
-    await api(`/v1/people/${maya.username}/save`, { token: p.token, method: 'POST' });
-    await api(`/v1/people/${p.username}/save`, { token: maya.token, method: 'POST' });
+    await api(`/v1/people/${maya.username}/save`, { token: p.token, method: 'POST', body: met });
+    await api(`/v1/people/${p.username}/save`, { token: maya.token, method: 'POST', body: met });
   }
   await addPhoto(priya, s.events.past, 40);
   await addPhoto(daniel, s.events.past, 160);
