@@ -124,7 +124,9 @@ export function planCard(
     ? myPaymentKey(event.viewer.paymentState, isFinal(event, now), event.viewer.paymentChecking)
     : null;
   const paymentNote = payKey ? t(payKey) : null;
-  const chargeNotice = undecided && !hosting ? t('event.chargeNotice') : null;
+  // Not promised while a payment of theirs is still being checked: nobody knows yet.
+  const promises = undecided && !hosting && !event.viewer.paymentChecking;
+  const chargeNotice = promises ? t('event.chargeNotice') : null;
 
   return {
     time,

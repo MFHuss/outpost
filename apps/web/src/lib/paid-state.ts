@@ -279,27 +279,43 @@ export function afterEventLines(
 
 /**
  * The sentence about money when nothing was taken: on an event that is not happening (`off`), once
- * it is over unpaid (`over`), or for a spot given up (`history`). While the payment is being checked
- * (`paymentChecking`) nobody knows yet, so it says we're still checking instead. Null when there is
- * nothing to say.
+ * it is over unpaid (`over`), or for a spot given up or an event the host cancelled (`history`).
+ * While the payment is being checked (`paymentChecking`) nobody knows yet, so it says we're still
+ * checking instead. "Your hold was released" is only said when there was one (`holdOutcome`). Null
+ * when there is nothing to say. Same rule as the app's.
  */
 export function unpaidLine(
-  mine: Pick<Mine, 'paymentChecking' | 'paymentState'>,
+  mine: Pick<Mine, 'paymentChecking' | 'paymentState'> &
+    Partial<Pick<Mine, 'holdOutcome' | 'chargedCents' | 'refundedCents' | 'refundPendingCents'>>,
   where: 'off' | 'over' | 'history',
 ):
   | 'pay.notHappening'
+  | 'pay.notHappeningReleased'
   | 'pay.notHappeningChecking'
   | 'pay.checking'
   | 'pay.state_notCharged_over'
   | 'pay.state_released'
+  | 'pay.state_declined'
+  | 'pay.state_nothingCharged'
   | 'pay.state_capture_failed'
   | null {
-  if (where === 'off')
-    return mine.paymentChecking ? 'pay.notHappeningChecking' : 'pay.notHappening';
+  if (where === 'off') {
+    if (mine.paymentChecking) return 'pay.notHappeningChecking';
+    return mine.paymentState === 'released' && mine.holdOutcome === 'placed'
+      ? 'pay.notHappeningReleased'
+      : 'pay.notHappening';
+  }
   if (where === 'over') return mine.paymentChecking ? 'pay.checking' : 'pay.state_notCharged_over';
   if (mine.paymentState !== 'released' && mine.paymentState !== 'capture_failed') return null;
   if (mine.paymentChecking) return 'pay.checking';
-  return mine.paymentState === 'released' ? 'pay.state_released' : 'pay.state_capture_failed';
+  if (mine.paymentState === 'capture_failed') return 'pay.state_capture_failed';
+  if (mine.holdOutcome === 'placed') return 'pay.state_released';
+  if (mine.holdOutcome === 'declined') return 'pay.state_declined';
+  if (mine.holdOutcome === 'open') return 'pay.checking';
+  // Charged for an earlier spot on this event: only the last payment took nothing.
+  const paidBefore =
+    (mine.chargedCents ?? 0) + (mine.refundedCents ?? 0) + (mine.refundPendingCents ?? 0) > 0;
+  return paidBefore ? 'pay.state_notCharged_over' : 'pay.state_nothingCharged';
 }
 
 /**

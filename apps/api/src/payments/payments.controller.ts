@@ -28,6 +28,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CardsService, type CardView } from './cards.js';
 import { PaidCommit } from './commit.js';
 import { isOver, PaymentEngine } from './engine.js';
+import { HOLD_OUTCOMES, holdOutcome, type HoldOutcome } from './hold-outcome.js';
 import { PaidEvents } from './paid-events.js';
 import { Refunds } from './refunds.js';
 import { FakePaymentProvider } from './provider/fake.js';
@@ -113,6 +114,12 @@ class MyPaymentDto {
       'A payment was given up on with no record at the provider and is being checked again (pay_place_recheck), or a hold with no answer is still being placed again (pay_hold_retry): say nothing about money yet.',
   })
   paymentChecking!: boolean;
+  @ApiProperty({
+    enum: HOLD_OUTCOMES,
+    description:
+      'What the newest payment came to, to say what happened once paymentState is `released`: `placed` (there was a hold on the card), `declined` (the card or the bank check failed, and certainly nothing was held or charged), `open` (no answer yet), `none` (no payment, one that ended before it was held, or one that may have been held: say only that nothing was charged).',
+  })
+  holdOutcome!: HoldOutcome;
   @ApiPropertyOptional({ type: PaymentActionDto, description: '3-D Secure still to finish.' })
   action?: PaymentActionDto;
 }
@@ -230,7 +237,7 @@ export class PaymentsController {
     });
     const event = await this.prisma.event.findUnique({
       where: { id: eventId },
-      select: { allInPriceCents: true, priceCents: true, status: true },
+      select: { allInPriceCents: true, priceCents: true, status: true, confirmedAt: true },
     });
     // A spot still `going` once the event is over had no captured payment when
     // it ended (OQ-21). It is no longer a spot to show or act on, as `attended`
@@ -274,6 +281,7 @@ export class PaymentsController {
       ),
       paymentChecking:
         !!part && (await this.engine.checkingPayments(this.prisma, [part.id])).has(part.id),
+      holdOutcome: holdOutcome(part?.payments[0], event),
       action,
     };
   }

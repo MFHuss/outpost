@@ -93,7 +93,7 @@ Privacy defaults (early-Facebook style):
 
 ## Trust and safety (launch)
 
-- Profile photo and first name are required. The full name is optional.
+- A first name is required. The full name and the profile photo are optional: nothing asks for a photo before someone joins an event (as built, 2026-12-23).
 - **ID verification** through Stripe Identity. It's free for hosts and optional for attendees.
 - Reporting and blocking on every profile and event.
 - A tiered rating: a private "would go again" after each event, not public star ratings at launch.

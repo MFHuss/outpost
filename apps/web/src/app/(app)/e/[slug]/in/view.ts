@@ -29,7 +29,10 @@ export function moneyLine(event: EventDetail, mine: MyPayment): string {
   const state = mine.paymentState ?? 'committed';
   const amount = money(joinAmountCents(mine), event.price?.currency);
   if (CHARGED.includes(state)) return t(chargedLine(event.status), { amount });
-  if (mine.paymentChecking) return t('pay.checking');
+  if (mine.paymentChecking) {
+    // The hold there is now is known, whatever became of the earlier payment.
+    return state === 'held' ? t('pay.state_held_checking', { amount }) : t('pay.checking');
+  }
   // Confirmed: "unless it happens" is behind us, and the charge is on its way.
   if (event.status === 'confirmed') return t('pay.state_charge_pending');
   if (state === 'held') return t('pay.state_held', { amount });
