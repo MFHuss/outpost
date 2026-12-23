@@ -4,6 +4,7 @@ import { startTransition, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { Button } from '@/components/button';
+import { reportError } from '@/lib/error-reporting';
 
 /**
  * A page that could not load because of a failure on our side (a 5xx, a rate
@@ -11,6 +12,7 @@ import { Button } from '@/components/button';
  * event or the list is gone or empty, and offers another go.
  */
 export default function AppError({
+  error,
   reset,
 }: {
   error: Error & { digest?: string };
@@ -22,6 +24,7 @@ export default function AppError({
   useEffect(() => {
     heading.current?.focus();
   }, []);
+  useEffect(() => reportError(error), [error]);
   // `reset` alone re-renders with the data that failed: refresh asks the server again first.
   const retry = () =>
     startTransition(() => {

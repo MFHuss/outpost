@@ -1,3 +1,5 @@
+import { reportingOrigin } from '@outpost/error-reporting';
+
 // Content-Security-Policy and HSTS (ADR 0027). Built per request in proxy.ts,
 // because the script nonce changes every time.
 
@@ -15,6 +17,8 @@ export interface CspSettings {
   mapStyleUrl?: string;
   /** Card forms load Stripe.js (set when NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is). */
   stripe?: boolean;
+  /** NEXT_PUBLIC_SENTRY_DSN. Error reports go to its own host and no other (ADR 0065). */
+  errorReportingDsn?: string;
   /**
    * The mobile app's sign-out page only (E015): its button posts, Cognito redirects to the app's
    * own scheme, and browsers apply form-action to that redirect too (UNVERIFIED for a custom
@@ -111,7 +115,13 @@ export function contentSecurityPolicy(settings: CspSettings): string {
     'style-src': ["'self'", "'unsafe-inline'"],
     'img-src': ["'self'", 'data:', 'blob:', ...media, privateMedia, map],
     'font-src': ["'self'"],
-    'connect-src': ["'self'", ...uploads, map, settings.stripe && STRIPE.connect],
+    'connect-src': [
+      "'self'",
+      ...uploads,
+      map,
+      settings.stripe && STRIPE.connect,
+      reportingOrigin(settings.errorReportingDsn),
+    ],
     'frame-src': ["'self'", ...(settings.stripe ? STRIPE.frame : [])],
     // MapLibre runs its worker from our own files or from a blob.
     'worker-src': ["'self'", 'blob:'],

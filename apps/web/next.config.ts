@@ -7,7 +7,12 @@ export const VENUE_ANSWER_HEADERS = [
   { key: 'Cache-Control', value: 'private, no-store' },
 ];
 
+// Source maps are made only to be uploaded to Sentry (ADR 0065). scripts/source-maps.mjs uploads
+// them right after the build and always deletes them, so they are never served.
+const uploadsSourceMaps = !!process.env.SENTRY_AUTH_TOKEN?.trim();
+
 const nextConfig: NextConfig = {
+  productionBrowserSourceMaps: uploadsSourceMaps,
   reactStrictMode: true,
   poweredByHeader: false,
   async headers() {

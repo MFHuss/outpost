@@ -1,6 +1,7 @@
 import { Global, Injectable, Module } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import type { IncomingMessage } from 'node:http';
+import { createErrorReporter, type ErrorReporter } from '@outpost/error-reporting/server';
 import pino from 'pino';
 import type { Env } from '../config/env.js';
 import { clientAddress, VISITOR_HEADER, type ClientRequest } from './client-address.js';
@@ -377,9 +378,31 @@ export function isProbe(url: string | undefined): boolean {
   return path === '/health' || path === '/health/ready';
 }
 
+/**
+ * Also sends the error behind each line at level 50 and above to Sentry (ADR 0065), so its
+ * rule is the error alarm's: something is broken on our side. What a report holds is decided in
+ * `@outpost/error-reporting`; nothing else from the line goes with it.
+ */
+export function reportLoggedErrors(reporter: ErrorReporter) {
+  return function (this: pino.Logger, args: unknown[], method: pino.LogFn, level: number) {
+    const first = args[0] as { err?: unknown; res?: unknown } | undefined;
+    // pino-http's own line about a 5xx (it has `res`) repeats an error Nest already logged.
+    if (level >= 50 && first && !first.res) {
+      reporter.report(first instanceof Error ? first : first.err);
+    }
+    method.apply(this, args as Parameters<pino.LogFn>);
+  };
+}
+
 /** The `pinoHttp` options for both processes. */
-export function pinoHttpOptions(env: Pick<Env, 'LOG_LEVEL'>, prettyLogs: boolean) {
+export function pinoHttpOptions(
+  env: Pick<Env, 'LOG_LEVEL'> & Partial<Pick<Env, 'SENTRY_DSN' | 'APP_ENV'>>,
+  prettyLogs: boolean,
+) {
+  // Undefined while SENTRY_DSN is unset: no hook, nothing sent.
+  const reporter = createErrorReporter({ dsn: env.SENTRY_DSN, environment: env.APP_ENV });
   return {
+    ...(reporter && { hooks: { logMethod: reportLoggedErrors(reporter) } }),
     level: env.LOG_LEVEL,
     redact: { paths: REDACT_PATHS, censor: '[redacted]' },
     formatters: {

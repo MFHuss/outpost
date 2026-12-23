@@ -37,6 +37,23 @@ describe('Content-Security-Policy', () => {
     expect(withStripe['script-src']).toContain("'strict-dynamic'");
   });
 
+  it('lets error reports out to the DSN host only, and only when one is set (ADR 0065)', () => {
+    const connect = (errorReportingDsn?: string) =>
+      directives(
+        contentSecurityPolicy({
+          nonce: 'abc',
+          appUrl: 'https://outpost.example',
+          errorReportingDsn,
+        }),
+      )['connect-src']!;
+    expect(connect().join(' ')).not.toContain('sentry');
+    expect(connect('https://key@*.sentry.io/1')).toEqual(connect());
+    expect(connect('https://key@o1.ingest.de.sentry.io/42')).toEqual([
+      ...connect(),
+      'https://o1.ingest.de.sentry.io',
+    ]);
+  });
+
   it('only runs scripts that carry the nonce', () => {
     expect(deployed['script-src']).toEqual(["'self'", "'nonce-abc'", "'strict-dynamic'"]);
   });
@@ -170,6 +187,14 @@ describe('web settings', () => {
 
   it('refuses an http app URL outside localhost', () => {
     expect(() => parseEnv({ ...cognito, APP_URL: 'http://outpost.example' })).toThrow(/https/);
+  });
+
+  it('refuses a mistyped error reporting DSN instead of leaving reports silently off', () => {
+    const dsn = (NEXT_PUBLIC_SENTRY_DSN: string) =>
+      parseEnv({ ...cognito, NEXT_PUBLIC_SENTRY_DSN });
+    expect(dsn('').NEXT_PUBLIC_SENTRY_DSN).toBeUndefined();
+    expect(dsn('https://key@o1.ingest.de.sentry.io/42').NEXT_PUBLIC_SENTRY_DSN).toBeTruthy();
+    expect(() => dsn('o1.ingest.de.sentry.io')).toThrow(/NEXT_PUBLIC_SENTRY_DSN/);
   });
 
   it('needs the user pool id to check tokens', () => {

@@ -28,6 +28,13 @@ export const COMPANIES: Company[] = [
     applies: (env) => env.PAYMENTS_PROVIDER === 'stripe',
     holds: () => t('dataExport.companies.stripe'),
   },
+  {
+    // Listed for the web's reports too, which bring a browser's address with them: set the web's
+    // DSN and this one together (ADR 0065).
+    name: 'Sentry',
+    applies: (env) => deployed(env) && !!env.SENTRY_DSN,
+    holds: () => t('dataExport.companies.sentry'),
+  },
   { name: 'Expo (EAS)', applies: deployed, holds: () => t('dataExport.companies.phone') },
   { name: 'Google', applies: deployed, holds: () => t('dataExport.companies.phone') },
   { name: 'Apple', applies: deployed, holds: () => t('dataExport.companies.phone') },

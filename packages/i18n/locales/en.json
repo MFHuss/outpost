@@ -1133,6 +1133,7 @@
       "awsEmail": "Runs our servers, database, file storage and sign-in, and sends our emails, so it holds everything in this file.",
       "vercel": "Hosts our website, so it sees the pages you open and your address on the internet.",
       "stripe": "Handles card payments and payouts: your cards, payments, refunds and payout account.",
+      "sentry": "Gets a report when a page or our server breaks: what kind of error and where in our code, without your name, email or what you typed. A report from a page also reaches it with your browser type and your address on the internet.",
       "phone": "If you turned on phone notifications or used them to sign in, these companies deliver them: your device and the notices we send."
     },
     "sections": {
