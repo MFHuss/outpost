@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t, tDynamic } from '@outpost/i18n';
 import { useAnnounceOnIos } from '@/lib/announce';
@@ -68,88 +68,96 @@ export function ReportSheet({
     <Modal visible={visible} animationType="slide" onRequestClose={close} onDismiss={onDismissed}>
       {/* VoiceOver's two-finger scrub closes it, as Android's back button does. */}
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']} onAccessibilityEscape={close}>
-        {/* On iOS the keyboard would cover the details and Send. The field takes new lines, so
-            Return doesn't put the keyboard away: dragging does. */}
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          automaticallyAdjustKeyboardInsets
+        {/* The keyboard would cover the details and Send. iOS makes room inside the scroll view;
+            Android has no such setting, and doesn't resize an edge-to-edge app. The field takes new
+            lines, so Return doesn't put the keyboard away: dragging does. */}
+        <KeyboardAvoidingView
+          style={styles.fill}
+          behavior="padding"
+          enabled={Platform.OS === 'android'}
         >
-          <Text variant="title">{t('report.title')}</Text>
-          {send.isSuccess ? (
-            <>
-              <Notice tone="success" message={t('report.sent')} />
-              <Button label={t('recap.close')} onPress={close} />
-            </>
-          ) : (
-            <>
-              <Text tone="muted">{t('report.body')}</Text>
-              <Text variant="subheading" accessibilityRole="header">
-                {t('report.reasonLabel')}
-              </Text>
-              <View accessibilityRole="radiogroup" style={styles.options}>
-                {reasons.map((r) => (
-                  <OptionRow
-                    key={r}
-                    label={tDynamic(`report.${r}`)}
-                    selected={reason === r}
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            automaticallyAdjustKeyboardInsets
+          >
+            <Text variant="title">{t('report.title')}</Text>
+            {send.isSuccess ? (
+              <>
+                <Notice tone="success" message={t('report.sent')} />
+                <Button label={t('recap.close')} onPress={close} />
+              </>
+            ) : (
+              <>
+                <Text tone="muted">{t('report.body')}</Text>
+                <Text variant="subheading" accessibilityRole="header">
+                  {t('report.reasonLabel')}
+                </Text>
+                <View accessibilityRole="radiogroup" style={styles.options}>
+                  {reasons.map((r) => (
+                    <OptionRow
+                      key={r}
+                      label={tDynamic(`report.${r}`)}
+                      selected={reason === r}
+                      onPress={() => {
+                        setReason(r);
+                        setMissing(false);
+                      }}
+                    />
+                  ))}
+                </View>
+                {missing && <Notice tone="danger" message={t('report.reasonRequired')} />}
+                <TextField
+                  label={t('report.detailsLabel')}
+                  value={details}
+                  onChangeText={setDetails}
+                  maxLength={1000}
+                  multiline
+                />
+                <ErrorNotice error={send.error} />
+                <View style={styles.row}>
+                  <Button
+                    label={t('report.send')}
+                    loading={send.isPending}
                     onPress={() => {
-                      setReason(r);
-                      setMissing(false);
+                      if (!reason) {
+                        setMissing(true);
+                        return;
+                      }
+                      sending
+                        .run(async () => {
+                          await send.mutateAsync({
+                            targetType: target.type,
+                            targetId: target.id,
+                            reason,
+                            ...(details.trim() && { details: details.trim() }),
+                          });
+                          onSent?.();
+                        })
+                        .catch(() => {
+                          // Shown above from send.error.
+                        });
                     }}
                   />
-                ))}
-              </View>
-              {missing && <Notice tone="danger" message={t('report.reasonRequired')} />}
-              <TextField
-                label={t('report.detailsLabel')}
-                value={details}
-                onChangeText={setDetails}
-                maxLength={1000}
-                multiline
-              />
-              <ErrorNotice error={send.error} />
-              <View style={styles.row}>
-                <Button
-                  label={t('report.send')}
-                  loading={send.isPending}
-                  onPress={() => {
-                    if (!reason) {
-                      setMissing(true);
-                      return;
-                    }
-                    sending
-                      .run(async () => {
-                        await send.mutateAsync({
-                          targetType: target.type,
-                          targetId: target.id,
-                          reason,
-                          ...(details.trim() && { details: details.trim() }),
-                        });
-                        onSent?.();
-                      })
-                      .catch(() => {
-                        // Shown above from send.error.
-                      });
-                  }}
-                />
-                <Button
-                  tone="quiet"
-                  label={t('report.cancel')}
-                  disabled={send.isPending}
-                  onPress={close}
-                />
-              </View>
-            </>
-          )}
-        </ScrollView>
+                  <Button
+                    tone="quiet"
+                    label={t('report.cancel')}
+                    disabled={send.isPending}
+                    onPress={close}
+                  />
+                </View>
+              </>
+            )}
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   safe: { flex: 1, backgroundColor: colors.canvas },
   content: { padding: space[5], gap: space[4] },
   options: { gap: space[1] },
