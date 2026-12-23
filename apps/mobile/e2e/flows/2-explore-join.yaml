@@ -13,10 +13,17 @@ appId: app.outpost.mobile
 - tapOn: '.*Thursday pickup pickleball.*'
 - extendedWaitUntil: { visible: 'Hosted by Priya Nair', timeout: 20000 }
 - takeScreenshot: 203-event
-- scrollUntilVisible: { element: 'Count me in', timeout: 90000, centerElement: true }
+# The bar at the foot leads to the join section, which has the button that joins.
 - tapOn: 'Count me in'
-- extendedWaitUntil: { visible: "You're in", timeout: 20000 }
-- takeScreenshot: 204-event-joined
+- waitForAnimationToEnd
+- takeScreenshot: 212-join-section
+- runFlow:
+    when: { visible: 'Count me in' }
+    commands:
+      - tapOn: 'Count me in'
+- extendedWaitUntil: { visible: "You're in, Maya.*", timeout: 20000 }
+- waitForAnimationToEnd
+- takeScreenshot: 204-joined
 - scrollUntilVisible: { element: 'Add to calendar', timeout: 90000, centerElement: true }
 - tapOn: 'Add to calendar'
 - extendedWaitUntil: { visible: 'New Event|New', timeout: 20000, optional: true }
@@ -26,7 +33,11 @@ appId: app.outpost.mobile
 - tapOn: { point: '90%,11%' }
 - extendedWaitUntil: { visible: 'Added to your calendar.', timeout: 20000 }
 - takeScreenshot: 206-after-calendar
-# Back with the edge swipe, the way most people leave a page on an iPhone.
+# Back with the edge swipe, the way most people leave a page on an iPhone: to the event, then
+# to Explore.
+- swipe: { start: '1%,50%', end: '90%,50%', duration: 400 }
+- waitForAnimationToEnd
+- takeScreenshot: 213-event-after-joining
 - swipe: { start: '1%,50%', end: '90%,50%', duration: 400 }
 - extendedWaitUntil: { visible: 'Explore, tab.*', timeout: 10000 }
 - takeScreenshot: 207-after-back-swipe
