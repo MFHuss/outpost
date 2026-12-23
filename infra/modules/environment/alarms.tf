@@ -247,6 +247,10 @@ locals {
       message     = "payment_captured_without_spot"
       description = "A payment was captured for someone who no longer holds a spot."
     }
+    dispute = {
+      message     = "payment_dispute"
+      description = "A cardholder's dispute was opened, took money from the platform's balance, or was decided. The app does nothing about it by itself, and there is a deadline to respond."
+    }
     hold-retry-given-up = {
       message     = "payment_hold_retry_given_up"
       description = "A hold the provider never answered was tried for 12 hours; the person loses the spot at go/no-go."
