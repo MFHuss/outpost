@@ -3,9 +3,10 @@ import type { PoolConfig } from 'pg';
 import type { Env } from '../config/env.js';
 
 /**
- * How the API and worker open database connections (ADR 0022).
+ * How the API, the worker and the operator commands (cli/command.ts) open
+ * database connections (ADR 0022).
  *
- * - `DB_AUTH=master` (the default): one connection URL, built in `loadEnv`
+ * - `DB_AUTH=master` (the default): one connection URL, built in `config/env.ts`
  *   from `DATABASE_URL` or from the RDS-managed secret's parts. Exactly what
  *   the app did before IAM auth existed.
  * - `DB_AUTH=iam`: no password is held. Each new connection asks the AWS SDK

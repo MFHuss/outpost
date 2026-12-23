@@ -64,6 +64,8 @@ export function Button({
         <Text
           variant="bodyStrong"
           tone={tone === 'primary' ? 'onAccent' : tone === 'quiet' ? 'accent' : 'default'}
+          // A long name wraps instead of running off the screen.
+          style={styles.label}
         >
           {label}
         </Text>
@@ -88,4 +90,5 @@ const styles = StyleSheet.create({
   quiet: { backgroundColor: 'transparent', paddingHorizontal: space[2] },
   disabled: { opacity: 0.5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  label: { flexShrink: 1 },
 });

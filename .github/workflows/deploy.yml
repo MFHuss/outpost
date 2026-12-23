@@ -152,13 +152,29 @@ jobs:
           terraform_wrapper: false
 
       # Environment settings (desired counts, CORS origins, Cognito URLs, ...)
-      # come from the TFVARS environment variable: the contents of the
+      # come from the TFVARS environment secret: the contents of the
       # <env>.tfvars file, which is never committed. image_tag is set below
       # and overrides any value in it.
+      #
+      # A secret, not a variable: Actions prints every step's env in the log,
+      # this log is public, and the file holds email addresses and the account
+      # ID. A secret is printed as ***. The runner also hides each line of a
+      # multi-line secret wherever it appears, so keep every setting on one
+      # line: a line that is only "]" or "}" would hide that character
+      # everywhere in the log.
+      - name: Refuse TFVARS as a variable
+        env:
+          TFVARS_IS_A_VARIABLE: ${{ vars.TFVARS != '' }}
+        run: |
+          if [ "$TFVARS_IS_A_VARIABLE" = "true" ]; then
+            echo "::error::TFVARS is set as a variable in $ENVIRONMENT. Variables are printed in this public log. Delete it (gh variable delete TFVARS --env $ENVIRONMENT) and set it as a secret (docs/operations/first-deploy.md)."
+            exit 1
+          fi
+
       - name: Write deploy.tfvars
         working-directory: ${{ env.TF_DIR }}
         env:
-          TFVARS: ${{ vars.TFVARS }}
+          TFVARS: ${{ secrets.TFVARS }}
         run: printf '%s\n' "$TFVARS" > deploy.tfvars
 
       - name: terraform init

@@ -35,7 +35,16 @@ let epoch = 0;
 let status: SessionStatus = 'loading';
 let refreshing: Promise<string | undefined> | null = null;
 const listeners = new Set<() => void>();
-const clearedListeners = new Set<() => void>();
+
+/** How a session ended, for the listeners below. */
+export interface SessionEnd {
+  /**
+   * The account is gone (its deletion was confirmed, or the API answered `account_deleted`).
+   * True once per session, however many requests hear it, so the person is told once.
+   */
+  accountDeleted: boolean;
+}
+const clearedListeners = new Set<(end: SessionEnd) => void>();
 
 /**
  * Runs whenever the session ends: sign-out, a token the API refused (401), a
@@ -43,7 +52,7 @@ const clearedListeners = new Set<() => void>();
  * the query cache here, so the next person to sign in on this phone never sees
  * the last person's data (mobile review MOB-1).
  */
-export function onSessionCleared(listener: () => void) {
+export function onSessionCleared(listener: (end: SessionEnd) => void) {
   clearedListeners.add(listener);
   return () => clearedListeners.delete(listener);
 }
@@ -144,15 +153,18 @@ export async function webLogoutDone(): Promise<void> {
  * the caller has just opened the sign-out page (`loggedOut`); local-mode sessions have no
  * managed login.
  */
-export async function clearSession(options: { loggedOut?: boolean } = {}): Promise<void> {
+export async function clearSession(
+  options: { loggedOut?: boolean; accountDeleted?: boolean } = {},
+): Promise<void> {
   const owe =
     !options.loggedOut && current !== null && !current.localEmail && !!config.cognito.domain;
+  const end: SessionEnd = { accountDeleted: !!options.accountDeleted && current !== null };
   current = null;
   refreshing = null;
   epoch += 1;
   clearedListeners.forEach((l) => {
     try {
-      l();
+      l(end);
     } catch (e) {
       logWarning('A session-cleared listener failed', e);
     }

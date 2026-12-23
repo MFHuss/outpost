@@ -173,7 +173,23 @@ export class StripePaymentProvider implements PaymentProvider {
   }
 
   async detachPaymentMethod(id: string) {
-    await this.call(() => this.stripe.paymentMethods.detach(id));
+    try {
+      await this.call(() => this.stripe.paymentMethods.detach(id));
+    } catch (error) {
+      // Refused. Which code Stripe gives for a card that is not attached is
+      // UNVERIFIED, so the card itself is read rather than the code.
+      if (!(error instanceof ProviderError) || (await this.attached(id))) throw error;
+    }
+  }
+
+  private async attached(paymentMethodId: string) {
+    try {
+      const pm = await this.call(() => this.stripe.paymentMethods.retrieve(paymentMethodId));
+      return pm.customer != null;
+    } catch (error) {
+      if (error instanceof ProviderError && error.code === 'resource_missing') return false;
+      throw error;
+    }
   }
 
   async createPayment(r: PaymentRequest, idempotencyKey: string) {
