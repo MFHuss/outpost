@@ -98,7 +98,7 @@ Open http://localhost:3000, choose **Get started**, and sign in with any email. 
 
 Paid events are off by default (`PAYMENTS_PROVIDER=none`). Set `PAYMENTS_PROVIDER=fake` in `apps/api/.env` to try them with the in-memory fake provider, which is allowed only with `APP_ENV=local`.
 
-Photos are checked by Rekognition in AWS. Locally `MEDIA_MODERATION=none` approves every upload, and the API refuses that setting outside `APP_ENV=local`. The same goes for `FIELD_ENCRYPTION=local`, which encrypts private identity interests with a key from `.env` instead of KMS.
+Photos are checked by Rekognition in AWS, in the region named by `MEDIA_MODERATION_REGION`. Locally `MEDIA_MODERATION=none` approves every upload, and the API refuses that setting outside `APP_ENV=local`. The same goes for `FIELD_ENCRYPTION=local`, which encrypts private identity interests with a key from `.env` instead of KMS.
 
 API docs (Swagger UI) are at http://localhost:3001/docs while the API runs. Without an email service the worker writes each email to `apps/api/.mail/` as an `.eml` file you can open in any mail app.
 

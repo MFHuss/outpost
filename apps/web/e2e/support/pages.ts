@@ -19,6 +19,15 @@ export async function fillDate(page: Page, d: Date, scope = page.locator('body')
   }
 }
 
+/** Picks any date in the create form, through "Pick a later date" and the browser's own field. */
+export async function pickDate(page: Page, d: Date) {
+  await page.getByRole('button', { name: t('createPlan.laterDate') }).click();
+  const field = page.getByLabel(t('create.dateLabel'), { exact: true });
+  await expect(field).toBeFocused();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  await field.fill(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+}
+
 /** Picks a venue in the create form's place search. */
 export async function pickPlace(page: Page, query = 'Shouldice') {
   const place = page.getByRole('combobox', { name: t('create.venueLabel') });

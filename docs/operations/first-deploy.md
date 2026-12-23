@@ -39,7 +39,7 @@ Known limits at the end of stage A, so they are not mistaken for faults:
 - **The API is plain http** until step 18. The web server on Vercel talks to it across the internet, so use only test accounts until then.
 - **A host finds no venue** until step 20. The web form's "my own address" option still works.
 - **Paid events are off** until step 21.
-- **Photos stay "checking"** until step 22: Amazon Rekognition does not offer image moderation in any Canadian Region.
+- **Use only your own test photos** until step 22: each upload is sent to a US Region for the check, and AWS may keep it until you opt out.
 
 ---
 
@@ -479,22 +479,22 @@ The RDS master password rotates on its own (every 7 days, UNVERIFIED) and a runn
   then `payments = "stripe"` and a deploy; then `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` in Vercel and one more deploy. The warning in step 20 applies: paste the values in the Secrets Manager console, or clear the history after the commands.
 - **Worked when:** a host can put a price on an event, a guest can pay with a Stripe test card, and the webhook's page in Stripe shows 200 responses.
 - **Optional, after that: payout accounts.** Stripe sends events about hosts' payout accounts only to a second endpoint, with its own signing secret ([payments.md](../architecture/payments.md)). Without it everything works, but a host who finishes payout set-up must press "Check again". To add it: `stripe_connect_webhook = "created"` and a deploy; register a second endpoint at the same address with "Events from" set to connected accounts; put its `whsec_` value in `outpost/dev/app/stripe-connect-webhook-secret`; then `stripe_connect_webhook = "on"` and a deploy. It needs `payments = "stripe"`.
-- **Not covered here:** disputes need an alarm, which is a separate change.
+- **Disputes** raise the `dispute` alarm; the steps are in the [payments runbook](payments-alarms.md#dispute).
 - **Undo:** `payments = "created"` and a deploy. Paid events switch off and no secret is deleted. `stripe_connect_webhook` can stay `on`: its secret is read only while `payments` is `stripe`. Do this freely while only test payments exist. Once anyone has a payment in flight it has side effects: read [Stopping payments or the worker](rollback.md#stopping-payments-or-the-worker) first.
 
 ### 22. Photos
 
-- **Who:** owner decision, then pipeline.
-- **Do:** nothing on day one. Photo checks need Rekognition's `DetectModerationLabels`, which no Canadian Region offers ([endpoints](https://docs.aws.amazon.com/general/latest/gr/rekognition.html), read 2026-12-22). A separate change adds a setting for the Region the check runs in. Using it sends each uploaded image to a Region outside Canada for the check, which is the owner's decision to make ([open questions](../open-questions.md)).
-- **Before the first real photo, whichever Region checks it:** turn on an AI services opt-out policy for the organization. Without one, AWS may keep and use content sent to its AI services, Rekognition included, to improve them. In the **management** account: AWS Organizations, Policies, AI services opt-out policies, Enable, then "Opt out from all services" ([AWS page](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_ai-opt-out_all.html), read 2026-12-22). That attaches this policy to the root, so it covers every account:
+- **Who:** owner.
+- **What happens already:** no Canadian Region offers Rekognition's `DetectModerationLabels` ([endpoints](https://docs.aws.amazon.com/general/latest/gr/rekognition.html), read 2026-12-22), so the worker sends each uploaded image to `us-west-2` for the check. The owner agreed to a US Region on 2026-12-22 ([ADR 0063](../adr/0063-photo-checks-in-another-region.md)). `media_moderation_region` is set in each environment root, so there is nothing to switch on.
+- **Do, before the first real photo:** turn on an AI services opt-out policy for the organization. Without one, AWS may keep and use content sent to its AI services, Rekognition included, to improve them. In the **management** account: AWS Organizations, Policies, AI services opt-out policies, Enable, then "Opt out from all services" ([AWS page](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_ai-opt-out_all.html), read 2026-12-22). That attaches this policy to the root, so it covers every account:
 
   ```json
   { "services": { "default": { "opt_out_policy": { "@@assign": "optOut" } } } }
   ```
 
   Worked when `aws organizations describe-effective-policy --policy-type AISERVICES_OPT_OUT_POLICY`, run in the dev account, shows `optOut` for `default`. Your own test photos before this are no harm; anyone else's are.
-- **Worked when:** after that change is deployed, an uploaded profile photo appears within a minute.
-- **Until then:** uploads stay "checking", the worker retries, and the media dead-letter alarm fires. That alarm is expected on dev for this reason only.
+- **Worked when:** an uploaded profile photo appears within a minute (UNVERIFIED: the call to another Region has not run against AWS yet).
+- **If uploads stay "checking":** the worker is retrying a failed call and the media dead-letter alarm will fire. Read the worker's log for the Rekognition error.
 
 ### 23. Automatic deploys and pull request plans
 

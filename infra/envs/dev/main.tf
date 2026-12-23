@@ -47,6 +47,9 @@ module "outpost" {
   enable_map_tiles       = var.enable_map_tiles
   map_tiles_cors_origins = var.map_tiles_cors_origins
 
+  # Photos leave Canada for this check; agreed by the owner on 2026-12-22 (ADR 0063).
+  media_moderation_region = "us-west-2"
+
   data_export_retention_hours = var.data_export_retention_hours
   data_export_paused          = var.data_export_paused
 

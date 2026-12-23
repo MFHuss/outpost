@@ -17,10 +17,10 @@ describe('week strip', () => {
     expect(markOf(busy)).toBe('in');
     expect(markOf(day())).toBeNull();
     expect(marksIn([day(), day({ decisions: 1 }), busy])).toEqual(['in', 'decision']);
-    expect(dayLabel(busy, false)).toBe(
-      "Thursday, May 13. You're in for 1 plan. 2 plans from your people. 1 go or no-go.",
+    expect(dayLabel(busy)).toBe(
+      "Thu 13. You're in for 1 plan. 2 plans from your people. 1 go or no-go",
     );
-    expect(dayLabel(day({ isToday: true }), true)).toBe('Today, Thursday, May 13. Chosen day.');
+    expect(dayLabel(day({ isToday: true }))).toBe('Thu 13. Today');
   });
 
   it('fits seven finger-wide days on a 360-point phone and leaves wider ones alone', () => {

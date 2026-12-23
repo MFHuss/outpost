@@ -1,10 +1,11 @@
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { t } from '@outpost/i18n';
-import { formatWeekDate, type WeekStripDay } from '@outpost/validation';
+import type { WeekStripDay } from '@outpost/validation';
 import { colors, fonts, fontSize, radius, space } from '@/lib/theme';
 import {
   DAY_WIDTH,
   dayLabel,
+  dayText,
   MARK_KEY,
   markOf,
   marksIn,
@@ -56,11 +57,12 @@ export function WeekStrip({
         {days.map((day) => {
           const chosen = day.date === selected;
           const mark = markOf(day);
+          const words = dayText(day.date);
           return (
             <Pressable
               key={day.date}
               accessibilityRole="button"
-              accessibilityLabel={dayLabel(day, chosen)}
+              accessibilityLabel={dayLabel(day)}
               accessibilityState={selected === undefined ? undefined : { selected: chosen }}
               onPress={() => onPick(day.date)}
               style={({ pressed }) => [
@@ -70,11 +72,9 @@ export function WeekStrip({
                 chosen && styles.chosen,
               ]}
             >
-              <Text style={[styles.weekday, chosen && styles.onChosen]}>
-                {formatWeekDate(day.date, { weekday: 'short' }).replace('.', '')}
-              </Text>
+              <Text style={[styles.weekday, chosen && styles.onChosen]}>{words.weekday}</Text>
               <Text variant="subheading" style={chosen && styles.onChosen}>
-                {formatWeekDate(day.date, { day: 'numeric' })}
+                {words.number}
               </Text>
               <View style={styles.markRow}>{mark && <Mark mark={mark} chosen={chosen} />}</View>
             </Pressable>

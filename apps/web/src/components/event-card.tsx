@@ -2,7 +2,9 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Check, Info } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
-import { formatInZone, todayIn, weekDays } from '@outpost/validation';
+import { formatInZone } from '@outpost/validation';
+import { deadline } from '@/lib/format';
+import { shortMoney } from '@/lib/money';
 import { Note } from './board';
 import { tagStyles } from './chip-styles';
 import { Avatar, AvatarStack, type Person } from './person-chip';
@@ -64,25 +66,6 @@ export interface EventCardProps {
 
 const TIME = { hour: 'numeric', minute: '2-digit' } as const;
 const SHORT_DATE = { weekday: 'short', month: 'short', day: 'numeric' } as const;
-
-/** "$33", or "$12.50" when there are cents. */
-function price(cents: number, currency: string): string {
-  return new Intl.NumberFormat('en-CA', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
-  }).format(cents / 100);
-}
-
-/** "Thu, 7:00 p.m." this week, "Thu, May 27, 7:00 p.m." after it, or null once it has passed. */
-function deadline(at: string | null | undefined, timeZone: string, now: Date): string | null {
-  if (!at || new Date(at) <= now) return null;
-  const thisWeek = weekDays(now).includes(todayIn(timeZone, new Date(at)));
-  return t('planCard.dateTime', {
-    date: formatInZone(at, timeZone, thisWeek ? { weekday: 'short' } : SHORT_DATE),
-    time: formatInZone(at, timeZone, TIME),
-  });
-}
 
 /**
  * A plan: when, what, who is in, and whether it happens (ADR 0062). Everything on it is
@@ -161,7 +144,7 @@ export function EventCard({
     variant === 'row' && from && `${from.line}.`,
     free
       ? t('planCard.metaFree', count)
-      : t('planCard.metaPaid', { ...count, price: price(priceCents, currency) }),
+      : t('planCard.metaPaid', { ...count, price: shortMoney(priceCents, currency) }),
     // Only a paid plan has a waitlist, and only someone without a place is offered it.
     joinable && spots.open <= 0 && `${t(free || badge ? 'event.fullFree' : 'event.full')}.`,
     joinable &&
@@ -232,7 +215,8 @@ export function EventCard({
   return (
     <article
       className={`relative flex w-full min-w-0 rounded-lg has-[h3_a:focus-visible]:outline-3 has-[h3_a:focus-visible]:outline-offset-4 has-[h3_a:focus-visible]:outline-info ${
-        variant === 'row' ? 'gap-3.5' : 'flex-col gap-2.5'
+        // A row whose words have no room beside the picture (large text) puts them under it.
+        variant === 'row' ? 'flex-wrap gap-3.5' : 'flex-col gap-2.5'
       }`}
     >
       {picture}
@@ -241,7 +225,11 @@ export function EventCard({
           <Note by={note.by}>{note.text}</Note>
         </div>
       )}
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-1 wrap-anywhere">
+      <div
+        className={`flex min-w-0 flex-col items-start gap-1 wrap-anywhere ${
+          variant === 'row' ? 'flex-[1_1_8rem]' : 'flex-1'
+        }`}
+      >
         {variant === 'column' && fromLine && (
           <p className="flex max-w-full items-center gap-2 text-caption font-bold text-text">
             {fromLine}

@@ -10,6 +10,7 @@ import * as AuthSession from 'expo-auth-session';
 import { useSyncExternalStore } from 'react';
 import { cognitoDiscovery } from './cognito';
 import { config } from './config';
+import { noteReached, REQUEST_TIMEOUT_MS, UnreachableError } from './fetch-timeout';
 import { needsRefresh, secondsUntilExpiry } from './jwt';
 import { logWarning } from './log';
 import { deleteSecure, readSecure, writeSecure } from './secure-store';
@@ -30,10 +31,14 @@ const KEYS = {
 } as const;
 
 let current: Session | null = null;
+let lastEndRefused = false;
 /** Counts session ends, so slow work can tell the session it started under has gone. */
 let epoch = 0;
 let status: SessionStatus = 'loading';
 let refreshing: Promise<string | undefined> | null = null;
+let refreshingSince = 0;
+/** A refresh unanswered for this long no longer keeps a new one from starting. */
+const REFRESH_STALE_MS = 60_000;
 const listeners = new Set<() => void>();
 
 /** How a session ended, for the listeners below. */
@@ -72,12 +77,15 @@ export function useSessionStatus(): SessionStatus {
 }
 
 /**
- * True when the person has just signed in (signed out before), as opposed to a session
- * restored at start-up (loading before). Only a real sign-in resets navigation, so a
- * link opened from cold while signed in still lands on its own screen.
+ * Where to start again after the status changed, or null to leave the screens alone.
+ * Home once the person has just signed in (signed out before), as opposed to a session
+ * restored at start-up (loading before): a link opened from cold while signed in still lands
+ * on its own screen. Welcome once the session was refused, or an event page would stay
+ * readable. The other ways out (sign-out, under 18) choose their own screen.
  */
-export function justSignedIn(previous: SessionStatus, next: SessionStatus): boolean {
-  return previous === 'signedOut' && next === 'signedIn';
+export function startPath(previous: SessionStatus, next: SessionStatus): '/' | '/welcome' | null {
+  if (previous === 'signedOut' && next === 'signedIn') return '/';
+  return previous === 'signedIn' && next === 'signedOut' && lastEndRefused ? '/welcome' : null;
 }
 
 export function hasSession(): boolean {
@@ -116,7 +124,8 @@ export async function saveSession(session: Session): Promise<void> {
       ? writeSecure(KEYS.localEmail, session.localEmail)
       : deleteSecure(KEYS.localEmail),
   ]);
-  emit('signedIn');
+  // Ended or replaced while it was being written: that change sets the status.
+  if (current === session) emit('signedIn');
 }
 
 // Set when a Cognito session ended without the managed login's /logout page having been
@@ -151,14 +160,15 @@ export async function webLogoutDone(): Promise<void> {
 /**
  * Ends the session. A Cognito session leaves a logout owed (managed login and website) unless
  * the caller has just opened the sign-out page (`loggedOut`); local-mode sessions have no
- * managed login.
+ * managed login. `refused`: the API or Cognito ended it, not the person.
  */
 export async function clearSession(
-  options: { loggedOut?: boolean; accountDeleted?: boolean } = {},
+  options: { loggedOut?: boolean; accountDeleted?: boolean; refused?: boolean } = {},
 ): Promise<void> {
   const owe =
     !options.loggedOut && current !== null && !current.localEmail && !!config.cognito.domain;
   const end: SessionEnd = { accountDeleted: !!options.accountDeleted && current !== null };
+  if (current) lastEndRefused = !!options.refused;
   current = null;
   refreshing = null;
   epoch += 1;
@@ -214,20 +224,24 @@ export async function fetchLocalToken(email: string): Promise<string> {
   });
   if (res.status >= 400 && res.status < 500)
     throw new RefreshRefused(`local-auth/token ${res.status}`);
-  if (!res.ok) throw new Error(`local-auth/token returned ${res.status}`);
+  if (!res.ok) throw new RefreshNoToken(`local-auth/token returned ${res.status}`);
   const body = (await res.json()) as { idToken?: string };
-  if (!body.idToken) throw new Error('local-auth/token returned no token');
+  if (!body.idToken) throw new RefreshNoToken('local-auth/token returned no token');
   return body.idToken;
 }
 
 async function refresh(session: Session): Promise<string | undefined> {
-  // The network call can outlast the session (sign-out, another sign-in). Its answer is
-  // stored, or ends the session, only while the session it started from is still current.
+  // The network call can outlast the session (sign-out, another sign-in) or a newer refresh.
+  // Its answer is stored, or ends the session, only while `current` is still the very object
+  // it started from. Otherwise a newer token of the same session is the answer, if there is one.
   const mark = sessionMark();
+  const newer = () => (sessionStillCurrent(mark) ? current?.idToken : undefined);
+  let answered = false;
   try {
     if (session.localEmail) {
       const idToken = await fetchLocalToken(session.localEmail);
-      if (!sessionStillCurrent(mark)) return undefined;
+      answered = true;
+      if (current !== session) return newer();
       await saveSession({ ...session, idToken });
       return idToken;
     }
@@ -236,7 +250,8 @@ async function refresh(session: Session): Promise<string | undefined> {
         { clientId: config.cognito.clientId, refreshToken: session.refreshToken },
         cognitoDiscovery(config.cognito.domain),
       );
-      if (!sessionStillCurrent(mark)) return undefined;
+      answered = true;
+      if (current !== session) return newer();
       // expo-auth-session never checks the HTTP status, so a 5xx or 429 with a JSON body
       // and no `error` key arrives here as a token answer. Only an answer that looks like
       // a real one (an access token but no ID token) is a refusal, so an expired session
@@ -255,17 +270,24 @@ async function refresh(session: Session): Promise<string | undefined> {
     }
   } catch (e) {
     logWarning('Token refresh failed', e);
-    // The session has gone meanwhile: a refusal now says nothing about the current one.
-    if (!sessionStillCurrent(mark)) return undefined;
+    // The session has moved on meanwhile: a refusal now says nothing about the current one.
+    if (current !== session) return newer();
     // Offline or a blip: keep using the old token while it still works.
     if (secondsUntilExpiry(session.idToken) > 0) return session.idToken;
     // Only a refusal ends the session. Offline, a 5xx or a throttle keeps the stored
     // refresh token, and the request fails with a retryable error instead.
     if (refreshRefused(e)) {
-      await clearSession();
+      await clearSession({ refused: true });
       return undefined;
     }
-    throw new RefreshUnavailable();
+    // Only without any answer is it the connection. These errors are answers too: a 5xx page,
+    // for one, is not JSON.
+    answered ||=
+      e instanceof RefreshNoToken ||
+      e instanceof AuthSession.TokenError ||
+      e instanceof SyntaxError;
+    noteReached(answered);
+    throw answered ? new RefreshUnavailable() : new UnreachableError(e);
   }
   return secondsUntilExpiry(session.idToken) > 0 ? session.idToken : undefined;
 }
@@ -273,7 +295,10 @@ async function refresh(session: Session): Promise<string | undefined> {
 /** The token endpoint refused the refresh token (revoked, expired, wrong client). */
 export class RefreshRefused extends Error {}
 
-/** The refresh could not reach an answer (offline, 5xx): the session is kept. */
+/** Local sign-in answered without a token, but refused nothing (a 5xx). */
+class RefreshNoToken extends Error {}
+
+/** The refresh got no usable answer (a 5xx, a throttle): the session is kept. */
 export class RefreshUnavailable extends Error {
   constructor() {
     super('Could not renew the session; try again');
@@ -299,12 +324,31 @@ export async function getValidToken(): Promise<string | undefined> {
   const session = current;
   if (!session) return undefined;
   if (!needsRefresh(session.idToken)) return session.idToken;
-  if (!refreshing) {
+  if (!refreshing || Date.now() - refreshingSince >= REFRESH_STALE_MS) {
     const attempt: Promise<string | undefined> = refresh(session).finally(() => {
       // A later session may have started its own refresh since this one was dropped.
       if (refreshing === attempt) refreshing = null;
     });
     refreshing = attempt;
+    refreshingSince = Date.now();
   }
-  return refreshing;
+  return waitFor(refreshing);
+}
+
+/**
+ * Waits for a refresh as long as for any request. Giving up cancels nothing: the refresh goes
+ * on, still stores a late answer (it may carry a new refresh token), and later requests join it.
+ */
+function waitFor(attempt: Promise<string | undefined>): Promise<string | undefined> {
+  const mark = sessionMark();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (!sessionStillCurrent(mark)) return resolve(undefined);
+      // As after a failed refresh: the token at hand is used while it still works.
+      if (current && secondsUntilExpiry(current.idToken) > 0) return resolve(current.idToken);
+      noteReached(false);
+      reject(new UnreachableError('The token refresh got no answer in time'));
+    }, REQUEST_TIMEOUT_MS);
+    attempt.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
 }

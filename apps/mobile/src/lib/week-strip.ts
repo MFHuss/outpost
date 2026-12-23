@@ -24,17 +24,27 @@ export const MARK_KEY = {
   decision: 'weekStrip.keyDecision',
 } as const;
 
-/** "Thursday, May 13. You're in for 1 plan. 1 go or no-go." */
-export function dayLabel(day: WeekStripDay, chosen: boolean): string {
-  const date = formatWeekDate(day.date, { weekday: 'long', month: 'long', day: 'numeric' });
-  const said = [
-    day.isToday ? `${t('weekStrip.today')}, ${date}` : date,
-    chosen && t('weekStrip.selected'),
+/** The two lines everyone sees: "Thu" and "13". */
+export const dayText = (date: string) => ({
+  weekday: formatWeekDate(date, { weekday: 'short' }).replace('.', ''),
+  number: formatWeekDate(date, { day: 'numeric' }),
+});
+
+/**
+ * "Thu 13. You're in for 1 plan. 1 go or no-go". It starts with the words on the screen, so the
+ * day can be spoken to. The chosen day is announced from its selected state.
+ */
+export function dayLabel(day: WeekStripDay): string {
+  const { weekday, number } = dayText(day.date);
+  return [
+    `${weekday} ${number}`,
+    day.isToday && t('weekStrip.today'),
     day.in > 0 && t('weekStrip.in', { count: day.in }),
     day.people > 0 && t('weekStrip.people', { count: day.people }),
     day.decisions > 0 && t('weekStrip.decision', { count: day.decisions }),
-  ].filter(Boolean);
-  return said.length > 1 ? `${said.join('. ')}.` : said.join('');
+  ]
+    .filter(Boolean)
+    .join('. ');
 }
 
 /** A day is never narrower than Android's smallest touch target; iOS asks for 44. */

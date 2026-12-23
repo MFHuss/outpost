@@ -86,7 +86,7 @@ function CardPicker({
             <Radio
               key={c.id}
               value={c.id}
-              className="flex min-h-14 cursor-pointer items-center rounded-md border-2 border-border bg-surface px-4 outline-none data-[selected]:border-accent data-[focus-visible]:outline-solid data-[focus-visible]:outline-3data-[focus-visible]:outline-info"
+              className="flex min-h-14 cursor-pointer items-center rounded-md border-2 border-border-strong bg-surface px-4 outline-none data-[selected]:border-accent data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-offset-2 data-[focus-visible]:outline-info"
             >
               <CardLine card={c} />
             </Radio>

@@ -1315,8 +1315,11 @@ export class EventsService {
       // A note for a series that hides its place is written for the people going. A
       // date the host has since shown to everyone would give it to strangers, so that
       // date keeps what it has and is reported back. Clearing the note is always fine.
+      // Not a draft: publishing makes the template from it, place and note alike, so
+      // there the series itself is about to show its place.
       const skipNote =
         !!input.arrivalNote &&
+        status !== 'draft' &&
         template.locationReveal !== 'public' &&
         e.locationReveal === 'public';
       if (skipNote) arrivalNoteKept.push(e.id);
