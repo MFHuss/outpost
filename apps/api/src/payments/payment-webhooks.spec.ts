@@ -79,14 +79,18 @@ describe('dispute webhooks', () => {
     },
   );
 
-  it.each(['updated', 'funds_reinstated'])(
-    'notes charge.dispute.%s without an alarm',
-    async (step) => {
-      const { lines, send } = setup();
-      await send(`charge.dispute.${step}`);
-      expect(lines.map((l) => l.level)).toEqual(['info']);
-    },
-  );
+  it.each([
+    ['updated', 'needs_response', 'error'],
+    ['updated', 'warning_needs_response', 'error'],
+    ['updated', 'appeal_needs_response', 'error'],
+    ['updated', 'under_review', 'info'],
+    ['updated', 'appeal_under_review', 'info'],
+    ['funds_reinstated', 'won', 'info'],
+  ])('logs charge.dispute.%s with status %s at %s level', async (step, status, level) => {
+    const { lines, send } = setup();
+    await send(`charge.dispute.${step}`, { ...object, status });
+    expect(lines.map((l) => l.level)).toEqual([level]);
+  });
 
   it('finds the payment by its charge when there is no payment intent', async () => {
     const { lines, send } = setup('charge');

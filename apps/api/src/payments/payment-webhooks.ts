@@ -35,13 +35,21 @@ export function intentFromWebhook(type: string, o: Record<string, unknown>): Pay
  * Dispute events a person must see: one opened, the money left, one was decided.
  * An inquiry may open without taking money and turn into a dispute later (which
  * events report that is UNVERIFIED), so the money leaving alarms by itself. The
- * others (evidence updated, money returned) are only noted.
+ * others (evidence updated, money returned) are only noted, unless the dispute
+ * is waiting for a response: an appeal brings a new deadline in an `updated`.
  */
 const DISPUTE_ALARMS = new Set([
   'charge.dispute.created',
   'charge.dispute.funds_withdrawn',
   'charge.dispute.closed',
 ]);
+
+/**
+ * `needs_response`, `warning_needs_response` or `appeal_needs_response`
+ * (https://docs.stripe.com/api/disputes/object, read 2026-12-22).
+ */
+const awaitsResponse = (status: unknown) =>
+  typeof status === 'string' && status.endsWith('needs_response');
 
 /** The id of something Stripe sends either as an id or as the whole object. */
 function idOf(v: unknown): string | undefined {
@@ -120,7 +128,10 @@ export class PaymentWebhooks implements OnModuleInit {
       eventId: payment?.eventId ?? null,
       providerPaymentIntentId: piId,
     };
-    if (DISPUTE_ALARMS.has(event.type)) {
+    if (
+      DISPUTE_ALARMS.has(event.type) ||
+      (event.type === 'charge.dispute.updated' && awaitsResponse(o.status))
+    ) {
       this.logger.error(line, 'payment_dispute');
     } else {
       this.logger.info(line, 'payment_dispute');
