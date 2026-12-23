@@ -25,3 +25,12 @@
 Definitions, UNVERIFIED against the two forms themselves until the accounts exist: [Apple, app privacy details](https://developer.apple.com/app-store/app-privacy-details/) and [Google, Data safety](https://support.google.com/googleplay/android-developer/answer/10787469).
 
 **Export compliance.** The app answers "no non-exempt encryption" (`ITSAppUsesNonExemptEncryption` is false), so App Store Connect does not ask at each upload. It uses HTTPS, the system keychain and Stripe's card encryption, and has no encryption of its own. Apple treats the operating system's encryption as [typically exempt](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) and says a yearly self-classification report to the U.S. government may still be needed. Whether it is needed here is the owner's to check.
+
+## Account deletion (Play Console, "Data deletion")
+
+*Checked against [Google's requirements](https://support.google.com/googleplay/android-developer/answer/13327111) on 2026-12-23.* An app that lets people make an account needs a way to delete it in the app **and** a web address where they can ask for the same without installing the app again. The page has to load, name the app or developer as the store listing does, make the way to delete easy to find, and say what is kept and for how long.
+
+- **Web address to enter:** `<APP_URL>/help/delete-account` for production (the web app's public origin, once there is a domain). It works signed out and without JavaScript, and its button leads through sign-in to Delete account in Settings, which does need JavaScript.
+- **"Do you let users delete some data without deleting the account?"** Yes: photos, private interests and the profile's own fields can be removed in the app and on the web. The question's exact wording is UNVERIFIED until the form can be opened.
+- **Before submitting:** set `SUPPORT_EMAIL` (the page then says where to write when someone can't sign in or is suspended), and decide the retention periods in OQ-5. Until then the page says that payment, report and security records have no end date yet.
+- When what deletion does changes (`ACCOUNT_DELETION_COVERAGE` in `apps/api/src/identity/account.ts`) or a retention period is set, change the page's text in `en.json` (`deletePage` and `account`) in the same pull request.
