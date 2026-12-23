@@ -223,7 +223,7 @@ Take a restore point: a manual RDS snapshot of `db_instance_identifier` plus a g
 | Secrets Manager (about 4 secrets), CloudWatch logs and alarms | 5 to 10 |
 | SQS, Scheduler, S3, CloudFront, Cognito (Essentials tier under its free threshold) at low volume | 0 to 10 |
 | KMS customer managed key for field encryption (about US$1 per key per month plus per-request charges, UNVERIFIED) | about 1 |
-| Rekognition image moderation, charged per image checked, one call per upload (per-image price UNVERIFIED) | 0 to 5 at early volume |
+| Rekognition image moderation, charged per image checked, one call per upload and two for a PNG with transparency (per-image price UNVERIFIED) | 0 to 5 at early volume |
 | WAF (on in staging and prod) | 0 in dev, about 10 when on |
 | GuardDuty, state KMS key, VPC flow logs | 3 to 10 |
 
