@@ -75,7 +75,7 @@ export function PersonChip({ person, detail }: { person: Person; detail?: string
 /** Overlapping faces, e.g. friends who are going. */
 export function AvatarStack({ people, max = 3 }: { people: Person[]; max?: number }) {
   return (
-    <span className="flex shrink-0 -space-x-2">
+    <span className="flex shrink-0 -space-x-1">
       {people.slice(0, max).map((p, i) => (
         // Two friends can have the same name.
         <Avatar key={`${i}:${p.name}`} person={p} size="sm" />

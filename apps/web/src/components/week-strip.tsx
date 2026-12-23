@@ -83,12 +83,12 @@ export function WeekStrip({
           const chosen = day.date === selected;
           const mark = markOf(day);
           return (
-            <li key={day.date} className="min-w-11 flex-1">
+            <li key={day.date} className="flex min-w-11 flex-1">
               <a
                 href={hrefFor(day.date)}
                 aria-label={labelOf(day, chosen)}
                 aria-current={day.isToday ? 'date' : chosen ? 'true' : undefined}
-                className={`flex min-h-[66px] flex-col items-center gap-0.5 rounded-md border px-1 pt-2 pb-1.5 ${
+                className={`flex min-h-[66px] w-full flex-col items-center gap-0.5 rounded-md border px-1 pt-2 pb-1.5 ${
                   chosen
                     ? 'border-accent bg-accent text-on-accent'
                     : day.isToday

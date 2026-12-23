@@ -121,6 +121,8 @@ export function EventCard({
   const day = part({ weekday: 'long' });
   const joinable = stage !== 'closed';
   const free = priceCents === null;
+  const photo = variant === 'photo';
+  const small = photo ? 'text-sm' : 'text-caption';
   const needed = Math.max(spots.min - spots.taken, 0);
 
   const fullTime = showDate
@@ -149,7 +151,7 @@ export function EventCard({
   const fromLine = from && (
     <>
       <Avatar person={from} size="sm" square={!!community} />
-      <span className="truncate">{from.line}</span>
+      <span className={photo ? 'truncate' : 'min-w-0'}>{from.line}</span>
     </>
   );
 
@@ -184,8 +186,6 @@ export function EventCard({
         : undecided && decidedAt && t('planCard.enoughIn', { when: decidedAt });
 
   const [firstFriend] = friendsGoing;
-  const photo = variant === 'photo';
-  const small = photo ? 'text-sm' : 'text-caption';
 
   const picture =
     variant === 'row' ? (
@@ -252,7 +252,7 @@ export function EventCard({
             className={`mb-0.5 inline-flex min-h-6 items-center gap-1 rounded-pill px-2.5 text-caption font-semibold forced-colors:border ${
               badge.tone === 'success'
                 ? 'bg-accent-surface text-accent-pressed'
-                : 'bg-surface-muted text-text-muted'
+                : 'border border-border bg-surface-muted text-text-muted'
             }`}
           >
             {badge.tone === 'success' && (
@@ -289,7 +289,9 @@ export function EventCard({
           </p>
         )}
         {firstFriend && (
-          <div className={`mt-1 flex items-center gap-2 text-text-muted ${small}`}>
+          <div
+            className={`mt-1 flex items-center gap-x-2 gap-y-1 text-text-muted ${small} ${photo ? '' : 'flex-wrap'}`}
+          >
             <AvatarStack people={friendsGoing} />
             <span>
               {t('event.friendsGoing', { name: firstFriend.name, count: friendsGoing.length - 1 })}
