@@ -24,9 +24,10 @@ appId: app.outpost.mobile
 - takeScreenshot: 704-explore-large
 - scrollUntilVisible: { element: '.*Board games in Kensington.*', timeout: 90000 }
 - tapOn: '.*Board games in Kensington.*'
-- extendedWaitUntil: { visible: 'Hosted by Daniel Okafor', timeout: 20000 }
+- extendedWaitUntil: { visible: 'Board games in Kensington', timeout: 20000 }
 - takeScreenshot: 705-event-large
-- scrollUntilVisible: { element: 'Send request', timeout: 90000, centerElement: true }
+- scrollUntilVisible:
+    { element: 'A note for the host .optional.', timeout: 90000, centerElement: true }
 - tapOn: { text: 'A note for the host .optional.', index: 1 }
 - inputText: First time, looking forward to it
 - takeScreenshot: 706-request-keyboard-large
