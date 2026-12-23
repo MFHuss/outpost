@@ -3,6 +3,8 @@ import { t } from '@outpost/i18n';
 import { Paper } from '@/components/board';
 import { buttonStyles } from '@/components/button-styles';
 import { Wordmark } from '@/components/wordmark';
+import { SupportContact } from '@/components/support-contact';
+import { env } from '@/lib/env';
 import { eventDay, eventTimes, shortDateTime } from '@/lib/format';
 import { publicApi, VENUE_TOKEN } from '@/lib/public-api';
 import { groupSize } from '@/lib/venue-booking';
@@ -99,6 +101,7 @@ export default async function VenueAnswerPage({
           </p>
         </Paper>
       )}
+      <SupportContact email={env().SUPPORT_EMAIL} />
     </main>
   );
 }

@@ -177,9 +177,17 @@ export async function unregisterThisDevice(settleMs = 3000): Promise<PushTokenRe
  * Also forgets the stored token: it was taken for the session that has just ended, so
  * `isRegistered()` must not report it for the next one (a failed or refused unregister
  * used to leave it behind, and the next sign-in then never retried).
+ *
+ * And clears the notices already in the phone's tray: they name people and events, and the
+ * next person on this phone must not read them.
  */
 export async function stopDeviceSide(): Promise<void> {
   await deleteSecure(TOKEN_KEY).catch(() => {});
+  try {
+    await Notifications.dismissAllNotificationsAsync();
+  } catch (e) {
+    logWarning('Could not clear the notices on this device', e);
+  }
   try {
     await Notifications.unregisterForNotificationsAsync();
   } catch (e) {
