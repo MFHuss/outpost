@@ -4,7 +4,8 @@
  * - `sniffImageType` reads the file's magic bytes, so a file is what it says;
  * - `stripMetadata` removes the parts of a JPEG or PNG that carry camera,
  *   location and editing data (EXIF with GPS, XMP, IPTC, comments, text
- *   chunks) and keeps the image itself byte for byte;
+ *   chunks) and keeps the image data itself byte for byte;
+ * - `isPlain` says whether what is left looks the same in every decoder;
  * - it also keeps only the first image: what is moderated is what people see
  *   (no second JPEG after the first, no animation frames in a PNG).
  * Anything that doesn't parse cleanly throws, and the photo is rejected.
@@ -61,31 +62,73 @@ export function dimensionsOf(
     const height = u32(20);
     return width > 0 && height > 0 ? { width, height } : null;
   }
+  for (const { marker, at } of jpegHeader(bytes)) {
+    if (!isFrame(marker)) continue;
+    if (at + 9 > bytes.length) return null;
+    const height = u16(at + 5);
+    const width = u16(at + 7);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  return null;
+}
+
+/** SOF0 to SOF15, except DHT (C4), JPG (C8) and DAC (CC). */
+const isFrame = (marker: number) =>
+  marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
+
+/** The segments of a JPEG before its first scan, by the offset of their marker. */
+function* jpegHeader(bytes: Uint8Array): Generator<{ marker: number; at: number }> {
   let i = 2;
   while (i + 4 <= bytes.length) {
-    if (bytes[i] !== 0xff) return null;
+    if (bytes[i] !== 0xff) return;
     const marker = bytes[i + 1]!;
     if (marker === 0xff) {
       i += 1; // fill byte
       continue;
     }
-    if (marker === 0xd9 || marker === 0xda) return null; // end, or scan data before a frame
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+    if (marker === 0xd9 || marker === 0xda) return; // the end, or scan data
+    if (marker === 0x01 || isRst(marker)) {
       i += 2;
       continue;
     }
-    const length = u16(i + 2);
-    if (length < 2) return null;
-    // SOF0 to SOF15, except DHT (C4), JPG (C8) and DAC (CC).
-    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-      if (i + 9 > bytes.length) return null;
-      const height = u16(i + 5);
-      const width = u16(i + 7);
-      return width > 0 && height > 0 ? { width, height } : null;
-    }
+    const length = (bytes[i + 2]! << 8) | bytes[i + 3]!;
+    if (length < 2) return;
+    yield { marker, at: i };
     i += 2 + length;
   }
-  return null;
+}
+
+/**
+ * Whether every decoder shows these bytes (from stripMetadata) in the same
+ * colours: 8 or 16-bit grey, RGB or palette PNG with nothing but the picture, or
+ * an 8-bit grey or YCbCr JPEG with no colour profile and no Adobe marker (which
+ * can say the channels mean something else). An allow-list: what isn't known to
+ * be plain is not. A file with no frame header counts as plain; nothing can show
+ * it, and the check refuses it.
+ */
+export function isPlain(bytes: Uint8Array, type: ImageType): boolean {
+  if (type === 'image/png') {
+    // Colour type: 0 grey, 2 RGB, 3 palette. 4 and 6 have an alpha channel.
+    if (![0, 2, 3].includes(bytes[25]!)) return false;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let i = 8; i + 12 <= bytes.length; i += 12 + view.getUint32(i)) {
+      const chunk = String.fromCharCode(...bytes.subarray(i + 4, i + 8));
+      if (!PNG_PLAIN.has(chunk)) return false;
+    }
+    return true;
+  }
+  for (const { marker, at } of jpegHeader(bytes)) {
+    // Any APPn but JFIF: a colour profile (APP2) or Adobe's (APP14).
+    if (marker > 0xe0 && marker <= 0xef) return false;
+    if (isFrame(marker)) {
+      // Precision, height (2), width (2), then the count and 3 bytes for each
+      // component, its id first. Ids 1, 2, 3 are YCbCr; "R", "G", "B" are not.
+      const ids = Array.from({ length: bytes[at + 9]! }, (_, k) => bytes[at + 10 + k * 3]);
+      const known = ids.length === 1 || (ids.length === 3 && ids.every((id, k) => id === k + 1));
+      if (bytes[at + 4] !== 8 || !known) return false;
+    }
+  }
+  return true;
 }
 
 export function stripMetadata(bytes: Uint8Array, type: ImageType): Uint8Array {
@@ -96,8 +139,10 @@ export function stripMetadata(bytes: Uint8Array, type: ImageType): Uint8Array {
  * JPEG segments kept: an allow-list, so a vendor block nobody listed (GoPro's
  * APP6 GPS track, APP2 multi-picture data) can't slip through. Kept: APP0
  * (JFIF), APP2 only when it is an ICC colour profile, APP14 (Adobe colour
- * transform), and every non-APP segment the decoder needs. Dropped: every other
- * APPn (EXIF and XMP in APP1, IPTC in APP13) and COM. The file ends at the
+ * transform), both only before the first scan, and every non-APP segment the
+ * decoder needs. A file with a profile or an Adobe marker is redrawn before it is
+ * checked (plainCopy). Dropped: every other APPn (EXIF, XMP and HDR gain map data
+ * in APP1, gain maps in APP2, IPTC in APP13) and COM. The file ends at the
  * first EOI: anything after it (a phone's second image or motion-photo video,
  * each with its own metadata, or an appended payload) is cut, since moderation
  * only sees the first image.
@@ -121,6 +166,7 @@ const isRst = (m: number) => m >= 0xd0 && m <= 0xd7;
 function stripJpeg(bytes: Uint8Array): Uint8Array {
   const out: Uint8Array[] = [bytes.subarray(0, 2)];
   let i = 2;
+  let scanned = false;
   while (i < bytes.length) {
     if (bytes[i] !== 0xff) throw new MalformedImage('JPEG marker expected');
     // Fill bytes: a marker may be preceded by any number of 0xFF.
@@ -142,9 +188,13 @@ function stripJpeg(bytes: Uint8Array): Uint8Array {
     if (length < 2) throw new MalformedImage('JPEG segment too short');
     const end = m + 1 + length;
     if (end > bytes.length) throw new MalformedImage('JPEG segment runs past the end');
-    if (keepJpegSegment(marker, bytes, m + 3, end)) out.push(bytes.subarray(i, end));
+    // A profile or colour marker belongs before the first scan; one after it is
+    // read by some decoders and not by others.
+    const late = scanned && marker >= 0xe0 && marker <= 0xef;
+    if (!late && keepJpegSegment(marker, bytes, m + 3, end)) out.push(bytes.subarray(i, end));
     i = end;
     if (marker === 0xda) {
+      scanned = true;
       // Entropy-coded data follows the scan header, up to the next real marker.
       // Inside it, FF 00 is an escaped FF byte and FF D0..D7 are restart markers.
       let j = i;
@@ -172,28 +222,20 @@ function stripJpeg(bytes: Uint8Array): Uint8Array {
 
 /**
  * PNG chunks kept: an allow-list, as for JPEG. Kept: the critical chunks (IHDR,
- * PLTE, IDAT, IEND) and the ancillary ones that change how the image looks
- * (transparency, gamma, colour space and profile, significant bits, pixel size,
- * background). Dropped: text of every kind, EXIF, the modification time, private
- * vendor chunks, and the animation chunks (acTL, fcTL, fdAT). Dropping those
- * flattens an animated PNG to its default image, the one moderation checks: a
- * browser would otherwise play frames moderation never saw. A critical chunk
- * not on the list (one a browser can't skip) makes the file malformed.
+ * PLTE, IDAT, IEND), transparency (tRNS) and the colour profile (iCCP); a file
+ * with either of those two is redrawn before it is checked (plainCopy). Dropped:
+ * everything else that can change the colours (gAMA, cHRM, sRGB, cICP, sBIT,
+ * bKGD and the HDR chunks), because browsers apply some of it and the check does
+ * not: a gamma of 0.003 turned a near-white picture into a full one. Without
+ * them a PNG is sRGB everywhere. Also dropped: text of every kind, EXIF, the
+ * modification time, private vendor chunks, and the animation chunks (acTL,
+ * fcTL, fdAT). Dropping those flattens an animated PNG to its default image, the
+ * one moderation checks: a browser would otherwise play frames moderation never
+ * saw. A critical chunk not on the list (one a browser can't skip) makes the
+ * file malformed.
  */
-const PNG_KEEP = new Set([
-  'IHDR',
-  'PLTE',
-  'IDAT',
-  'IEND',
-  'tRNS',
-  'gAMA',
-  'cHRM',
-  'sRGB',
-  'iCCP',
-  'sBIT',
-  'pHYs',
-  'bKGD',
-]);
+const PNG_PLAIN = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND']);
+const PNG_KEEP = new Set([...PNG_PLAIN, 'tRNS', 'iCCP']);
 
 const isCritical = (type: string) => type.charCodeAt(0) >= 0x41 && type.charCodeAt(0) <= 0x5a;
 

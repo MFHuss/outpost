@@ -11,7 +11,7 @@ Private S3 bucket for user media (event images, avatars):
 
 | Prefix | Written by | Read by | Served |
 |---|---|---|---|
-| `uploads/<id>` | the browser, with a presigned URL from the API | API (size check), worker and Rekognition (moderation) | never |
+| `uploads/<id>` | the browser, with a presigned URL from the API | API (size check), worker (moderation; it sends the image to Rekognition, [ADR 0063](../../../docs/adr/0063-photo-checks-in-another-region.md)) | never |
 | `public/<id>.<ext>` | the worker, copying an approved upload | CloudFront | yes |
 | `recaps/<id>.<ext>` | the worker, writing an approved event recap photo (ADR 0050) | the API, through presigned GET links valid 15 minutes | never |
 
