@@ -4,6 +4,7 @@ import { buildWeek, formatWeekDate, stripDays } from '@outpost/validation';
 import { PageTitle, Paper } from '@/components/board';
 import { LinkButton } from '@/components/link-button';
 import { WeekStrip, weekDayId } from '@/components/week-strip';
+import { joinFromHome } from '../e/actions';
 import { Agenda, Picks } from './agenda';
 import { Announcements, Communities, Later, OpenToPlans } from './below';
 import { Board } from './board';
@@ -62,10 +63,10 @@ export function YourWeek({
                 </div>
                 {/* One of the two is shown. The other is display: none, so it is not read out. */}
                 <div className="@min-[74rem]:hidden">
-                  <Agenda days={week.days} now={now} />
+                  <Agenda days={week.days} join={joinFromHome} now={now} />
                 </div>
                 <div className="hidden @min-[74rem]:block">
-                  <Board days={week.days} now={now} />
+                  <Board days={week.days} join={joinFromHome} now={now} />
                 </div>
               </div>
               <Later events={week.later} now={now} />

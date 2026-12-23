@@ -8,9 +8,11 @@ import { YourWeek } from './your-week';
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
+  join: vi.fn(async () => {}),
   follow: vi.fn<(...a: unknown[]) => Promise<{ error?: string }>>(async () => ({})),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
+vi.mock('../e/actions', () => ({ joinFromHome: mocks.join }));
 vi.mock('@/app/(app)/social-actions', () => ({ followCommunity: mocks.follow }));
 
 beforeEach(() => {
@@ -79,6 +81,49 @@ describe('a week with plans', () => {
     expect(titles(folded)).toEqual(['Plan 4', 'Plan 5', 'Plan 6']);
     // The list shows them all.
     expect(titles(day('2027-05-14'))).toHaveLength(6);
+  });
+});
+
+describe('the button on a plan from your people', () => {
+  const button = (title: string) =>
+    within(document.getElementById('day-2027-05-14')!).queryByRole('button', {
+      name: `${t('planCard.inToo')}: ${title}`,
+    });
+  const link = (title: string) =>
+    within(document.getElementById('day-2027-05-14')!).queryByRole('link', {
+      name: `${t('planCard.seePlan')}: ${title}`,
+    });
+  const friday = (title: string, o: object = {}) =>
+    S.plan(title, '2027-05-14T18:00:00-06:00', { visibility: 'open', ...o });
+
+  it('joins a free, open plan with room; every other plan is a link', async () => {
+    view(
+      S.home({
+        events: [
+          friday('Frisbee'),
+          friday('Pottery', { visibility: 'approval' }),
+          friday('Trivia', { spots: { taken: 8, min: 1, max: 8, open: 0 } }),
+          friday('Skiing', { price: S.ski.price }),
+        ],
+      }),
+    );
+    for (const title of ['Pottery', 'Trivia', 'Skiing']) {
+      expect(button(title), title).toBeNull();
+      expect(link(title), title).toBeTruthy();
+    }
+    expect(link('Frisbee')).toBeNull();
+    await act(async () => fireEvent.click(button('Frisbee')!));
+    expect(mocks.join).toHaveBeenCalledWith(
+      { eventId: 'frisbee', slug: 'frisbee' },
+      expect.any(FormData),
+    );
+  });
+
+  it('is a link on a first plan from Explore: "too" is about people you know', () => {
+    const picks: Schemas['HomePickDto'][] = [{ event: friday('Frisbee'), reason: 'popular' }];
+    view(S.home({ newHere: true, picks }));
+    expect(button('Frisbee')).toBeNull();
+    expect(link('Frisbee')).toBeTruthy();
   });
 });
 
