@@ -151,6 +151,7 @@
     "youreIn": "You're in",
     "youreInBody": "Add it to your calendar so you don't miss it.",
     "addToCalendar": "Add to calendar",
+    "tags": "Tags",
     "leave": "I can't make it",
     "leaveConfirm": "Give up your spot? Someone else can take it.",
     "leaveYes": "Give up my spot",
@@ -830,6 +831,7 @@
     }
   },
   "nav": {
+    "main": "Main",
     "home": "Home",
     "explore": "Explore",
     "create": "Create",

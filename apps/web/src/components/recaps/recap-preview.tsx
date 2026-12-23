@@ -47,7 +47,7 @@ export function RecapPreview({
           photos.length > 0 && (
             <Link
               href={href}
-              className="text-sm font-semibold text-accent-pressed underline-offset-4 hover:underline"
+              className="tap-link text-sm font-semibold text-accent-pressed underline-offset-4 hover:underline"
             >
               {t('recap.seeAll')}
             </Link>
@@ -72,6 +72,7 @@ export function RecapPreview({
                   src={r.url!}
                   pinKey={r.id}
                   aspect="square"
+                  lazy
                   alt={altText(t, eventTitle, r)}
                   onError={() => void renew()}
                 />
