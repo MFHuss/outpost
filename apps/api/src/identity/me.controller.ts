@@ -24,6 +24,7 @@ import {
 } from './dto.js';
 import { MediaUrls } from '../media/media.js';
 import { IdentityService } from './identity.service.js';
+import { PoliciesService } from './policies.service.js';
 
 @ApiTags('me')
 @ApiBearerAuth()
@@ -32,6 +33,7 @@ export class MeController {
   constructor(
     private readonly identity: IdentityService,
     private readonly urls: MediaUrls,
+    private readonly policies: PoliciesService,
   ) {}
 
   /** Clients call this after sign-in to learn which onboarding step comes next. */
@@ -48,6 +50,7 @@ export class MeController {
       profile: me.profile && toProfileDto(me.profile, this.urls),
       interestIds: me.interests.map((i) => i.tagId),
       roles: me.roles.map((r) => r.role),
+      policies: await this.policies.statusFor(user.id),
     };
   }
 

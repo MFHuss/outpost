@@ -56,6 +56,18 @@ resource "aws_cloudwatch_log_metric_filter" "role_changes" {
 
 Not added yet: nobody is deployed, and a sensible threshold (any role change at all, since the first admin is made by hand) is a decision for the on-call setup in [ADR 0043](../adr/0043-alarms-and-on-call-routing.md). The same pattern works for a spike in `auth.token_invalid` or `throttle.limited`.
 
+## Audit lines
+
+*As of 2026-12-16 ([ADR 0057](../adr/0057-audit-log-copy-outside-the-database.md), Proposed). These are not security events and are not in `SECURITY_EVENTS`; they are a copy of the `audit_log` table.*
+
+The worker's audit shipper (`apps/api/src/worker/audit-shipper.ts`) writes one info line per audit row, with `event: 'audit'` and these fields: `auditId`, `at`, `action`, `actorId`, `subjectType`, `subjectId`, `meta`, and `metaDropped: true` when something was left out.
+
+- **Delivery is at least once.** A batch that fails after some lines were written is tried again, so a reader must de-duplicate on `auditId`.
+- **Only listed metadata leaves the database.** `apps/api/src/worker/audit-meta.ts` lists the keys copied for each action. Free text (`reason`, the search text `q`) and anything not listed are dropped, and the line says so with `metaDropped: true`. An action that is not listed gets `metaDropped: true` even with no metadata, so it gets noticed. A unit test fails when an action written in `apps/api/src` has no entry.
+- **Needs info level.** If `LOG_LEVEL` hides info lines the shipper does not start, because it would delete queue rows whose lines were never written. Outside `APP_ENV=local` it logs one error saying so. The rows wait in `audit_log_unshipped`; nothing is lost.
+- **Stale queue.** It warns when the oldest queued row is over 10 minutes old, at most once per 10 minutes. No alarm uses this yet.
+- **Not checked:** that the lines arrive in CloudWatch Logs, what retention they get (they share the worker's log group, 90 days in staging and prod, 14 in dev, until OQ-5 decides a separate group), and a real worker process running the shipper. The tests use a fake sink.
+
 ## What stays out of logs
 
 Checked 2026-12-11 for the API, the worker and the web server.
