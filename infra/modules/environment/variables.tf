@@ -459,10 +459,12 @@ variable "app_secrets" {
     description = string
     consumers   = list(string)
   }))
-  # None until a milestone needs one: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET
-  # arrive in M3, SENTRY_DSN when Sentry is set up, EXPO_ACCESS_TOKEN (api and
-  # worker; required in staging and prod, declared by those two envs). An empty secret stops tasks from
-  # starting, so don't declare one before its value exists.
+  # For secrets whose value exists before the apply: EXPO_ACCESS_TOKEN (api and
+  # worker; required in staging and prod, declared by those two envs),
+  # SENTRY_DSN when Sentry is set up. An empty secret stops tasks from
+  # starting, so don't declare one here before its value exists. Secrets that
+  # are turned on in steps (Stripe, Places, the visitor address) are in
+  # feature_secrets below.
   default = {}
 
   validation {
@@ -471,24 +473,59 @@ variable "app_secrets" {
     ]))
     error_message = "Secret consumers must be api or worker."
   }
+
+  # Declared here as well, one would silently replace the other and skip the
+  # created step.
+  validation {
+    condition = length(setintersection(keys(var.app_secrets), [
+      "VISITOR_ADDRESS_SECRET", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_CONNECT_WEBHOOK_SECRET", "GOOGLE_MAPS_API_KEY",
+    ])) == 0
+    error_message = "app_secrets must not declare a secret that feature_secrets manages (VISITOR_ADDRESS_SECRET, the STRIPE_ secrets, GOOGLE_MAPS_API_KEY)."
+  }
 }
 
-variable "payments_provider" {
-  description = "PAYMENTS_PROVIDER for the API and the worker (ADR 0030). \"none\" (default): paid events are off. \"stripe\": both processes read STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET and refuse to start without them, so app_secrets must declare both for the api and the worker, and both must already hold a value (a task does not start while a secret it references is empty). The env roots turn this on in steps with their payments variable."
-  type        = string
-  default     = "none"
+variable "feature_secrets" {
+  description = <<-EOT
+    Features that need a secret someone puts in by hand, each turned on in three applies, because a task does not start while a secret it references is empty:
+    off (no secret), created (Terraform makes the empty secret outpost/<env>/app/<name> and no task reads it; put the value in), then the last step (the tasks read it).
+    To stop using one, go back to created, not off: off deletes the secret and its value.
+    - visitor_address (off, created, on): VISITOR_ADDRESS_SECRET for the api (ADR 0058).
+    - payments (off, created, stripe): STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET for the api and the worker, and PAYMENTS_PROVIDER=stripe (ADR 0030). Otherwise PAYMENTS_PROVIDER=none and paid events are off.
+    - stripe_connect_webhook (off, created, on): STRIPE_CONNECT_WEBHOOK_SECRET for the api, the signing secret of the Stripe endpoint for events on connected accounts. Optional in the app: without it a host presses "Check again" after payout set-up. on needs payments = stripe.
+    - places (off, created, google): GOOGLE_MAPS_API_KEY for the api (venue search).
+  EOT
+  type = object({
+    visitor_address        = optional(string, "off")
+    payments               = optional(string, "off")
+    stripe_connect_webhook = optional(string, "off")
+    places                 = optional(string, "off")
+  })
+  default  = {}
+  nullable = false
 
   validation {
-    condition     = contains(["none", "stripe"], var.payments_provider)
-    error_message = "payments_provider must be none or stripe (fake is only for a developer machine)."
+    condition     = contains(["off", "created", "on"], var.feature_secrets.visitor_address)
+    error_message = "feature_secrets.visitor_address must be off, created or on."
   }
 
   validation {
-    condition = var.payments_provider != "stripe" || alltrue([
-      for k in ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"] :
-      try(contains(var.app_secrets[k].consumers, "api") && contains(var.app_secrets[k].consumers, "worker"), false)
-    ])
-    error_message = "payments_provider = stripe needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in app_secrets, each with consumers api and worker: both refuse to start on stripe without them."
+    condition     = contains(["off", "created", "stripe"], var.feature_secrets.payments)
+    error_message = "feature_secrets.payments must be off, created or stripe."
+  }
+
+  validation {
+    condition     = contains(["off", "created", "on"], var.feature_secrets.stripe_connect_webhook)
+    error_message = "feature_secrets.stripe_connect_webhook must be off, created or on."
+  }
+
+  validation {
+    condition     = contains(["off", "created", "google"], var.feature_secrets.places)
+    error_message = "feature_secrets.places must be off, created or google."
+  }
+
+  validation {
+    condition     = var.feature_secrets.stripe_connect_webhook != "on" || var.feature_secrets.payments == "stripe"
+    error_message = "feature_secrets.stripe_connect_webhook = on needs payments = stripe: the secret is only read when Stripe is the payment provider."
   }
 }
 

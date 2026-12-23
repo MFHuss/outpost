@@ -185,6 +185,17 @@ variable "payments" {
   }
 }
 
+variable "stripe_connect_webhook" {
+  description = "STRIPE_CONNECT_WEBHOOK_SECRET, the signing secret of the Stripe endpoint for events on connected accounts (account.updated), in three steps like visitor_address_secret: off (no secret; a host presses \"Check again\" after payout set-up), created (the empty secret outpost/<env>/app/stripe-connect-webhook-secret exists and no task reads it; put the value in), on (the API reads it; needs payments = stripe). Optional. Never set on before the value exists. To stop using it, go back to created, not off."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "created", "on"], var.stripe_connect_webhook)
+    error_message = "stripe_connect_webhook must be off, created or on."
+  }
+}
+
 variable "payment_settings" {
   description = "Fee and payout settings for paid events. Leave a value out to keep the app's default (apps/api/src/config/env.ts): service_fee_bps (the app's 1000, 10%, is a placeholder until the fee is decided), payout_early_share_bps, payout_early_cap_cents, payout_early_min_events, payout_funds_delay_business_days, payout_dispute_buffer_days."
   type = object({

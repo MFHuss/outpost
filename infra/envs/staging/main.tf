@@ -72,44 +72,22 @@ module "outpost" {
   # The API and the worker refuse to start in staging without a push token
   # (mobile review MOB-9). Terraform creates the secret empty: put the value
   # in Secrets Manager by hand before the first task starts (README step 7).
-  app_secrets = merge(
-    {
-      EXPO_ACCESS_TOKEN = {
-        description = "Expo push access token (api sends, worker sends)"
-        consumers   = ["api", "worker"]
-      }
-    },
-    # Optional (ADR 0058). Created without consumers first, so an empty secret
-    # never blocks a task; handed to the API only once its value is set.
-    var.visitor_address_secret == "off" ? {} : {
-      VISITOR_ADDRESS_SECRET = {
-        description = "Signs visitor addresses from the web server to the API (same value in Vercel)"
-        consumers   = var.visitor_address_secret == "on" ? ["api"] : []
-      }
-    },
-    # Paid events (ADR 0030), in the same three steps: the secrets are created
-    # without consumers first, so an empty one never blocks a task.
-    var.payments == "off" ? {} : {
-      STRIPE_SECRET_KEY = {
-        description = "Stripe secret API key (sk_test_... outside prod)"
-        consumers   = var.payments == "stripe" ? ["api", "worker"] : []
-      }
-      STRIPE_WEBHOOK_SECRET = {
-        description = "Signing secret of the Stripe webhook endpoint (whsec_...)"
-        consumers   = var.payments == "stripe" ? ["api", "worker"] : []
-      }
-    },
-    # Venue search (Google Places), in the same three steps. Without the key
-    # the API searches only the venues already in its database, and a deploy
-    # seeds none, so hosts find no venue at all.
-    var.places == "off" ? {} : {
-      GOOGLE_MAPS_API_KEY = {
-        description = "Google Maps Platform API key for Places search (server side only)"
-        consumers   = var.places == "google" ? ["api"] : []
-      }
-    },
-  )
+  app_secrets = {
+    EXPO_ACCESS_TOKEN = {
+      description = "Expo push access token (api sends, worker sends)"
+      consumers   = ["api", "worker"]
+    }
+  }
 
-  payments_provider = var.payments == "stripe" ? "stripe" : "none"
-  payment_settings  = var.payment_settings
+  # Secrets a person fills in by hand, each turned on in three applies. The
+  # rule (off, created, then on) lives in modules/environment and is tested
+  # there.
+  feature_secrets = {
+    visitor_address        = var.visitor_address_secret
+    payments               = var.payments
+    stripe_connect_webhook = var.stripe_connect_webhook
+    places                 = var.places
+  }
+
+  payment_settings = var.payment_settings
 }

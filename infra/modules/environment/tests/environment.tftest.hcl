@@ -897,81 +897,169 @@ run "payment_alarms_are_wired" {
   }
 }
 
-# Paid events (ADR 0030): off unless the env root says stripe, and then both
-# processes must get both secrets, or they refuse to start.
-run "payments_are_off_by_default" {
+# Secrets that are turned on in steps (feature_secrets): off, created, then
+# the last step. The rule lives in this module so the three env roots cannot
+# drift apart; they only pass their variables through.
+run "feature_secrets_are_off_by_default" {
   command = plan
 
   assert {
     condition     = local.shared_config["PAYMENTS_PROVIDER"] == "none"
-    error_message = "PAYMENTS_PROVIDER must be none unless payments_provider is set."
+    error_message = "PAYMENTS_PROVIDER must be none unless payments is stripe."
+  }
+
+  assert {
+    condition     = length(aws_secretsmanager_secret.app) == 0
+    error_message = "No app secret may be created while every feature is off."
+  }
+
+  assert {
+    condition = alltrue([
+      for doc in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      length([for s in doc.statement : s if s.sid == "ReadSecrets"]) == 1
+    ])
+    error_message = "With db_auth = master both task roles must be allowed to read the database secret."
   }
 }
 
-run "stripe_needs_both_secrets" {
+# "created": the secret exists so its value can be put in, and no task reads
+# it, or an empty one would stop the task starting.
+run "a_created_secret_is_read_by_no_task" {
   command = plan
 
   variables {
-    payments_provider = "stripe"
-    app_secrets = {
-      STRIPE_SECRET_KEY = {
-        description = "Stripe secret API key"
-        consumers   = ["api", "worker"]
-      }
+    feature_secrets = {
+      visitor_address        = "created"
+      payments               = "created"
+      stripe_connect_webhook = "created"
+      places                 = "created"
     }
   }
 
-  expect_failures = [var.payments_provider]
-}
-
-run "stripe_needs_the_worker_to_read_the_secrets" {
-  command = plan
-
-  variables {
-    payments_provider = "stripe"
-    app_secrets = {
-      STRIPE_SECRET_KEY = {
-        description = "Stripe secret API key"
-        consumers   = ["api"]
-      }
-      STRIPE_WEBHOOK_SECRET = {
-        description = "Stripe webhook signing secret"
-        consumers   = ["api"]
-      }
-    }
+  assert {
+    condition     = join(" ", sort(keys(aws_secretsmanager_secret.app))) == "GOOGLE_MAPS_API_KEY STRIPE_CONNECT_WEBHOOK_SECRET STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET VISITOR_ADDRESS_SECRET"
+    error_message = "Every secret at the created step must exist so its value can be put in."
   }
 
-  expect_failures = [var.payments_provider]
+  assert {
+    condition     = length(local.secrets_for.api) == 0 && length(local.secrets_for.worker) == 0
+    error_message = "A secret at the created step must not be injected into any task."
+  }
+
+  assert {
+    condition     = local.shared_config["PAYMENTS_PROVIDER"] == "none"
+    error_message = "PAYMENTS_PROVIDER must stay none until payments is stripe."
+  }
 }
 
-run "stripe_reaches_the_api_and_the_worker" {
+run "feature_secrets_reach_their_consumers_at_the_last_step" {
   command = plan
 
   variables {
-    payments_provider = "stripe"
-    app_secrets = {
-      STRIPE_SECRET_KEY = {
-        description = "Stripe secret API key"
-        consumers   = ["api", "worker"]
-      }
-      STRIPE_WEBHOOK_SECRET = {
-        description = "Stripe webhook signing secret"
-        consumers   = ["api", "worker"]
-      }
+    feature_secrets = {
+      visitor_address        = "on"
+      payments               = "stripe"
+      stripe_connect_webhook = "on"
+      places                 = "google"
     }
   }
 
   assert {
     condition     = local.shared_config["PAYMENTS_PROVIDER"] == "stripe"
-    error_message = "PAYMENTS_PROVIDER must be stripe when payments_provider is stripe."
+    error_message = "PAYMENTS_PROVIDER must be stripe when payments is stripe."
+  }
+
+  assert {
+    condition     = join(" ", sort(keys(local.secrets_for.api))) == "GOOGLE_MAPS_API_KEY STRIPE_CONNECT_WEBHOOK_SECRET STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET VISITOR_ADDRESS_SECRET"
+    error_message = "The api must read all five secrets at the last step."
+  }
+
+  # The worker refuses to start on stripe without both; the other three are
+  # read by the api alone.
+  assert {
+    condition     = join(" ", sort(keys(local.secrets_for.worker))) == "STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET"
+    error_message = "The worker must read the two Stripe secrets and nothing else."
+  }
+}
+
+run "the_connect_webhook_secret_needs_stripe" {
+  command = plan
+
+  variables {
+    feature_secrets = {
+      payments               = "created"
+      stripe_connect_webhook = "on"
+    }
+  }
+
+  expect_failures = [var.feature_secrets]
+}
+
+run "a_feature_secret_rejects_a_step_it_does_not_have" {
+  command = plan
+
+  variables {
+    feature_secrets = {
+      payments = "on"
+    }
+  }
+
+  expect_failures = [var.feature_secrets]
+}
+
+run "a_feature_secret_cannot_also_be_an_app_secret" {
+  command = plan
+
+  variables {
+    app_secrets = {
+      STRIPE_SECRET_KEY = {
+        description = "Stripe secret API key"
+        consumers   = ["api", "worker"]
+      }
+    }
+  }
+
+  expect_failures = [var.app_secrets]
+}
+
+# IAM refuses a policy statement with no Resource, and the apply then stops
+# part-way. These look at the statements Terraform builds, not at the policy
+# JSON (the mocked provider does not render it), so they show the statement
+# is left out, not what IAM accepts.
+run "no_secret_statement_when_there_is_no_secret_to_read" {
+  command = plan
+
+  variables {
+    db_auth = "iam"
   }
 
   assert {
     condition = alltrue([
-      for k in ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"] :
-      contains(keys(local.secrets_for.api), k) && contains(keys(local.secrets_for.worker), k)
+      for doc in [data.aws_iam_policy_document.api, data.aws_iam_policy_document.worker] :
+      length([for s in doc.statement : s if s.sid == "ReadSecrets"]) == 0
     ])
-    error_message = "Both Stripe secrets must be injected into the api and the worker tasks."
+    error_message = "With db_auth = iam and no app secret, neither task role may carry a ReadSecrets statement: it would have no Resource."
+  }
+}
+
+run "only_the_api_gets_a_secret_statement_for_the_places_key" {
+  command = plan
+
+  variables {
+    db_auth = "iam"
+    feature_secrets = {
+      places = "google"
+    }
+  }
+
+  assert {
+    condition     = length([for s in data.aws_iam_policy_document.api.statement : s if s.sid == "ReadSecrets"]) == 1
+    error_message = "The api must be allowed to read the Places key."
+  }
+
+  assert {
+    condition     = length([for s in data.aws_iam_policy_document.worker.statement : s if s.sid == "ReadSecrets"]) == 0
+    error_message = "The worker has no secret to read, so it must carry no ReadSecrets statement."
   }
 }
 
@@ -1036,49 +1124,6 @@ run "payment_settings_reject_a_fraction" {
   }
 
   expect_failures = [var.payment_settings]
-}
-
-# A secret with no consumers yet (the "created" step of the env roots) must
-# exist without any task reading it, or an empty one stops the task starting.
-run "a_created_secret_is_read_by_no_task" {
-  command = plan
-
-  variables {
-    app_secrets = {
-      GOOGLE_MAPS_API_KEY = {
-        description = "Google Maps Platform API key"
-        consumers   = []
-      }
-    }
-  }
-
-  assert {
-    condition     = contains(keys(aws_secretsmanager_secret.app), "GOOGLE_MAPS_API_KEY")
-    error_message = "The secret must be created so its value can be put in."
-  }
-
-  assert {
-    condition     = !contains(keys(local.secrets_for.api), "GOOGLE_MAPS_API_KEY") && !contains(keys(local.secrets_for.worker), "GOOGLE_MAPS_API_KEY")
-    error_message = "A secret without consumers must not be injected into any task."
-  }
-}
-
-run "the_places_key_reaches_only_the_api" {
-  command = plan
-
-  variables {
-    app_secrets = {
-      GOOGLE_MAPS_API_KEY = {
-        description = "Google Maps Platform API key"
-        consumers   = ["api"]
-      }
-    }
-  }
-
-  assert {
-    condition     = contains(keys(local.secrets_for.api), "GOOGLE_MAPS_API_KEY") && !contains(keys(local.secrets_for.worker), "GOOGLE_MAPS_API_KEY")
-    error_message = "GOOGLE_MAPS_API_KEY is for the api only."
-  }
 }
 
 run "the_worker_can_run_a_one_off_command" {

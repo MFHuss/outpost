@@ -66,11 +66,17 @@ db_auth = "master"
 # webhook, so set certificate_arn and api_domain_name first.
 payments = "off"
 
-# Fee and payout settings. Leave a line out to keep the app's default. The
-# app's fee, 1000 (10%), is a placeholder until the fee is decided.
-# payment_settings = {
-#   service_fee_bps = 1000
-# }
+# Optional, once payments is "stripe": the signing secret of the second Stripe
+# endpoint, for events of hosts' payout accounts, in three applies ("created"
+# makes the empty secret outpost/dev/app/stripe-connect-webhook-secret; put
+# the value in; then "on"). Without it a host presses "Check again" after
+# payout set-up.
+stripe_connect_webhook = "off"
+
+# Fee and payout settings. Leave a value out to keep the app's default. The
+# app's fee, 1000 (10%), is a placeholder until the fee is decided. Keep it on
+# one line (infra/README.md, TFVARS).
+# payment_settings = { service_fee_bps = 1000 }
 
 # Venue search through Google Places, in three applies: "created" makes the
 # empty secret outpost/dev/app/google-maps-api-key; put the key in; then
