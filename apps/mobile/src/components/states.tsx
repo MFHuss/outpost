@@ -51,7 +51,7 @@ export function EmptyCard({ message, children }: { message: string; children?: R
 const styles = StyleSheet.create({
   list: { gap: space[8] },
   skeleton: { gap: space[3] },
-  photo: { height: 150, borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
-  line: { height: 12, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted },
+  photo: { height: 150, borderRadius: radius.lg, backgroundColor: colors.border },
+  line: { height: 12, borderRadius: radius.pill, backgroundColor: colors.border },
   card: { ...paper, gap: space[4], padding: space[6], alignItems: 'flex-start' },
 });
