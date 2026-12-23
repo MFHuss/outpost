@@ -24,6 +24,7 @@ import { eventReturnPath } from '@/lib/session';
 import { finishSetup } from '../actions';
 import { Arrival } from './arrival';
 import { CommitBar } from './commit-bar';
+import { FocusOnArrival } from './focus-on-arrival';
 import { getEvent, getInviteOptions, getPaidState, getPeopleAtEvent } from './data';
 import { JoinPanel } from './join-panel';
 import { PaidPanel } from './paid-panel';
@@ -100,7 +101,7 @@ function around(text: string, marker: string): [string, string] {
 
 type Props = {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ invite?: string }>;
+  searchParams: Promise<{ invite?: string; join?: string }>;
 };
 
 /**
@@ -128,7 +129,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
 /** Screens 4.1 and 11.2: the page a shared link opens, signed in or not. */
 export default async function EventPage({ params, searchParams }: Props) {
-  const [{ slug }, { invite }] = await Promise.all([params, searchParams]);
+  const [{ slug }, { invite, join }] = await Promise.all([params, searchParams]);
   const [event, viewer] = await Promise.all([getEvent(slug, invite), viewerKind()]);
   if (!event) notFound();
   const signedIn = viewer === 'member';
@@ -170,6 +171,10 @@ export default async function EventPage({ params, searchParams }: Props) {
   const bar = commitBarText(event, who, now, !!mine);
   const leaving = leavingLine(event, mine, now);
   const { spots } = event;
+  // "I'm in too" on Home ended here without a spot (joinFromHome). The page says why when it can;
+  // this is for the rest, and only while it is still true.
+  const notIn = join === 'no' && !!bar;
+  const filled = join === 'no' && !event.price && joinable && spots.open <= 0 && !status;
   const placeName =
     event.place && !event.placePrivate ? event.place.name : (event.placeName ?? event.place?.name);
 
@@ -294,6 +299,16 @@ export default async function EventPage({ params, searchParams }: Props) {
             aria-label={t('event.spots', { count: event.spots.taken, max: event.spots.max })}
             className="flex min-w-0 flex-col gap-5"
           >
+            {(notIn || filled) && (
+              <FocusOnArrival
+                as="p"
+                scroll
+                forget="join"
+                className="rounded-md bg-surface-muted px-4 py-3 text-base font-semibold text-text"
+              >
+                {t(filled ? 'errors.api.event_full' : 'joined.notYet')}
+              </FocusOnArrival>
+            )}
             {event.visibility === 'approval' && !hosting && !calledOff && !ended && (
               <p className="text-sm text-text-muted">{t('event.approvalNeeded')}</p>
             )}

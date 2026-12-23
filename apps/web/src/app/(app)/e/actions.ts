@@ -1,9 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { redirect } from 'next/navigation';
-import { eventChatLinkSchema, joinEventSchema } from '@outpost/validation';
+import { redirect, unstable_rethrow } from 'next/navigation';
+import { eventChatLinkSchema, joinEventSchema, joinsInOneStep } from '@outpost/validation';
 import { errorKey, serverApi } from '@/lib/api';
+import { joinedPath } from '@/lib/joined-path';
 import { goAndComeBack, leaveIfSignedOut } from '@/lib/next-path';
 import { cancelChanged, shownImpact } from '@/lib/paid-state';
 import { eventReturnPath } from '@/lib/session';
@@ -40,7 +41,7 @@ export async function joinEvent(
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'errors.generic' };
   const api = await serverApi();
-  const { error, response } = await api.POST('/v1/events/{id}/participation', {
+  const { data, error, response } = await api.POST('/v1/events/{id}/participation', {
     params: { path: { id: ids.eventId } },
     body: parsed.data,
   });
@@ -48,7 +49,35 @@ export async function joinEvent(
   await leaveIfSignedOut(response.status, error, eventReturnPath(ids.slug, ids.invite));
   if (error) return { error: errorKey(error) };
   refresh(ids.slug);
+  // Going: the page after joining (screen 4.5). A request stays on the event page.
+  if (data?.status === 'going') redirect(joinedPath(ids.slug));
   return { done: true };
+}
+
+/**
+ * "I'm in too" on Home: joins, and always leaves Home. It ends on the page after joining, or on
+ * the event page, which says why not (`?join=no` when it takes a sentence of its own).
+ */
+export async function joinFromHome(ids: { eventId: string; slug: string }): Promise<void> {
+  const plan = `/e/${ids.slug}`;
+  let refused = true;
+  try {
+    const api = await serverApi();
+    const { data: event } = await api.GET('/v1/events/by-slug/{slug}', {
+      params: { path: { slug: ids.slug } },
+    });
+    // Home may have been open for a while. A plan that now costs money, or asks the host first,
+    // is never joined by a button that said neither.
+    if (event && !joinsInOneStep(event, new Date())) {
+      refused = event.viewer.participationStatus !== 'going';
+    } else if (event) {
+      await joinEvent(ids, {}, new FormData());
+    }
+  } catch (e) {
+    // The redirects of joinEvent. Anything else has no known answer: the event page reads it.
+    unstable_rethrow(e);
+  }
+  redirect(refused ? `${plan}?join=no#join` : joinedPath(ids.slug));
 }
 
 /**

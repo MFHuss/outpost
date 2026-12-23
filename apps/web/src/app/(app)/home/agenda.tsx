@@ -89,7 +89,8 @@ export function Picks({
   );
 }
 
-function DayRow({ day, children }: { day: Day; children: ReactNode }) {
+/** One day: its date on the rail, and beside it what is on. */
+export function DayRow({ day, children }: { day: Day; children: ReactNode }) {
   return (
     <section id={weekDayId(day.date)} className="group/day grid grid-cols-[2.875rem_minmax(0,1fr)]">
       <h2

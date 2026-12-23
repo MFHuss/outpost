@@ -6,10 +6,13 @@ import {
   formatWeekDate,
   isEmptyDay,
   isOnNow,
+  joinsInOneStep,
   type WeekDay,
 } from '@outpost/validation';
 import { EventSummaryCard } from '@/components/event-summary-card';
 import { LinkButton } from '@/components/link-button';
+import { joinFromHome } from '../e/actions';
+import { InToo } from './in-too';
 
 export type Plan = Schemas['EventSummaryDto'];
 export type Day = WeekDay<Plan>;
@@ -79,14 +82,21 @@ export function PeoplesPlan({
       reason={reason}
       now={now}
       action={
-        // Joining, with all its states, is on the plan's page.
-        <LinkButton
-          href={`/e/${event.slug}`}
-          tone="secondary"
-          aria-label={`${t('planCard.seePlan')}: ${event.title}`}
-        >
-          {t('planCard.seePlan')}
-        </LinkButton>
+        // "Too" is about the person's people, so a first plan from Explore keeps the link.
+        !reason && joinsInOneStep(event, now) ? (
+          <form action={joinFromHome.bind(null, { eventId: event.id, slug: event.slug })}>
+            <InToo title={event.title} />
+          </form>
+        ) : (
+          // Joining, with all its other states, is on the plan's page.
+          <LinkButton
+            href={`/e/${event.slug}`}
+            tone="secondary"
+            aria-label={`${t('planCard.seePlan')}: ${event.title}`}
+          >
+            {t('planCard.seePlan')}
+          </LinkButton>
+        )
       }
     />
   );
