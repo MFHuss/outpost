@@ -61,17 +61,44 @@ const pick = (
   return row ? (final ? row.final : row.live) : null;
 };
 
+/**
+ * While a payment is still being checked (`paymentChecking`) nobody knows whether it went through,
+ * so "Not charged" and "Not charged yet" become "still being checked" (Fahad, 2026-12-22). Any
+ * other state is known, or asks the person to do something, and keeps its words.
+ */
+const whileChecking = (
+  key: MessageKey | null,
+  checking: boolean | undefined,
+  unsure: MessageKey[],
+  words: MessageKey,
+) => (checking && key && unsure.includes(key) ? words : key);
+
 /** The host's words for one person's payment; null for a missing or unknown state. */
 export function hostPaymentKey(
   state: string | null | undefined,
   final: boolean,
+  checking?: boolean,
 ): MessageKey | null {
-  return pick(HOST, state, final);
+  return whileChecking(
+    pick(HOST, state, final),
+    checking,
+    ['manage.pay_notCharged', 'manage.pay_committed'],
+    'manage.pay_checking',
+  );
 }
 
 /** A person's words for their own payment on a card (Plans); null for a missing or unknown state. */
-export function myPaymentKey(state: string | null | undefined, final: boolean): MessageKey | null {
-  return pick(MINE, state, final);
+export function myPaymentKey(
+  state: string | null | undefined,
+  final: boolean,
+  checking?: boolean,
+): MessageKey | null {
+  return whileChecking(
+    pick(MINE, state, final),
+    checking,
+    ['plans.pay_notCharged', 'plans.pay_committed'],
+    'plans.pay_checking',
+  );
 }
 
 export interface AttendeeGroup {

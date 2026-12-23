@@ -30,7 +30,7 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0024](0024-self-hosted-map-tiles.md) | Map tiles: a Calgary PMTiles extract on S3 behind CloudFront | Accepted |
 | [0025](0025-ci-roles-detection-and-database-roles.md) | Scoped CI roles, account detection, perimeter and database roles | Accepted |
 | [0027](0027-web-session-and-browser-hardening.md) | Web hardening: nonce CSP, prefixed cookies, verified and revocable sessions | Accepted (extends 0016) |
-| [0028](0028-corkboard-visual-direction.md) | Corkboard visual direction, with Trailhead's map | Accepted |
+| [0028](0028-corkboard-visual-direction.md) | Corkboard visual direction, with Trailhead's map | Superseded by 0062 (the map style carries over) |
 | [0029](0029-photo-checks-in-the-worker.md) | Photo checks in the worker: real type, no metadata, the checked bytes are the published bytes | Accepted (supersedes part of 0018) |
 | [0030](0030-paid-participation-model.md) | Paid participation: a spot and a payment state, fee on top, go/no-go locked at publish | Accepted (refines 0005) |
 | [0031](0031-payments-ledger.md) | The payments ledger: accounts, postings and database guarantees | Accepted |
@@ -51,11 +51,14 @@ One file per decision: `NNNN-kebab-title.md`, with the sections Context / Decisi
 | [0049](0049-venue-booking-requests.md) | Venue booking requests by email, with a manual connector | Proposed |
 | [0050](0050-event-recap-photos.md) | Event recap photos: who sees them, private storage, take-down instead of tagging | Proposed (refines 0018, 0029) |
 | [0051](0051-data-export.md) | Personal data export: private bucket, one copy a day, off until the owner sets a retention | Proposed |
+| [0052](0052-policy-acceptance-records.md) | Policy acceptance records, dormant until a policy is published | Proposed |
 | [0053](0053-web-browser-tests-playwright.md) | Web browser tests with Playwright against the real stack | Proposed |
 | [0054](0054-staff-session-limits-and-recent-sign-in.md) | Staff session limits: console idle timeout and a recent sign-in for destructive actions | Proposed (extends 0016, 0027) |
 | [0055](0055-shallow-liveness-check-for-the-load-balancer.md) | The load balancer checks liveness only; readiness keeps the database check | Accepted (refines 0043) |
 | [0056](0056-removing-a-reported-event.md) | What "Remove" does to a reported event and its series | Proposed (refines 0019) |
+| [0057](0057-audit-log-copy-outside-the-database.md) | Audit log copy outside the database, and TRUNCATE refused | Proposed |
 | [0058](0058-visitor-address-behind-the-web-server.md) | The visitor's address behind the web server, signed with a shared secret | Proposed |
 | [0059](0059-photo-reports-in-the-app.md) | Reports on photos are filed in the app | Proposed (changes 0021 in part) |
+| [0062](0062-your-week-and-plain-look.md) | Home is "Your week", on a plain look with one type family | Accepted (supersedes 0028) |
 
-Numbers 0026, 0037 to 0039, 0052 and 0057 have no ADR file on `main` as of 2026-12-16.
+Numbers 0026 and 0037 to 0039 have no ADR file as of 2026-12-22.

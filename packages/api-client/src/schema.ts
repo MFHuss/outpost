@@ -148,6 +148,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PoliciesController_get"];
+        put?: never;
+        post: operations["PoliciesController_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tags": {
         parameters: {
             query?: never;
@@ -1802,6 +1818,16 @@ export interface components {
             /** @enum {string} */
             verificationStatus: "none" | "pending" | "verified" | "failed";
         };
+        PolicyStatusDto: {
+            /** @enum {string} */
+            document: "terms" | "privacy_notice";
+            /** @example 2027-01-15 */
+            version: string;
+            /** @description What changed; empty for the first version. */
+            summary: string;
+            /** @description Newest version agreed to. */
+            acceptedVersion: string | null;
+        };
         MeDto: {
             /** Format: uuid */
             id: string;
@@ -1813,6 +1839,8 @@ export interface components {
             /** @description Public interests (screen 1.7). */
             interestIds: string[];
             roles: ("moderator" | "admin")[];
+            /** @description One per published policy (ADR 0052); empty while nothing is published. */
+            policies: components["schemas"]["PolicyStatusDto"][];
         };
         ProfileSetupDto: {
             /** @example Amara */
@@ -1852,12 +1880,20 @@ export interface components {
             };
             weeklyDigestOptIn?: boolean;
         };
+        PolicyAcceptanceDto: {
+            /** @enum {string} */
+            document: "terms" | "privacy_notice";
+            /** @example 2027-01-15 */
+            version: string;
+        };
         DateOfBirthDto: {
             /**
              * Format: date
              * @example 1994-07-08
              */
             dateOfBirth: string;
+            /** @description The current version of every published policy (GET /v1/me, policies). Required only once one is published. */
+            acceptedPolicies?: components["schemas"]["PolicyAcceptanceDto"][];
         };
         DateOfBirthResultDto: {
             /**
@@ -1884,6 +1920,23 @@ export interface components {
             token: string;
             /** @enum {string} */
             platform: "ios" | "android";
+        };
+        PolicyHistoryDto: {
+            /** @enum {string} */
+            document: "terms" | "privacy_notice";
+            /** @example 2027-01-15 */
+            version: string;
+            /** Format: date-time */
+            acceptedAt: string;
+        };
+        PoliciesOverviewDto: {
+            /** @description Empty while nothing is published. */
+            current: components["schemas"]["PolicyStatusDto"][];
+            /** @description Newest first. */
+            history: components["schemas"]["PolicyHistoryDto"][];
+        };
+        AcceptPoliciesDto: {
+            accept: components["schemas"]["PolicyAcceptanceDto"][];
         };
         TagDto: {
             /** Format: uuid */
@@ -1999,6 +2052,8 @@ export interface components {
              * @enum {string|null}
              */
             paymentState: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
+            /** @description True while a payment of the viewer's that ended without an answer is being checked again: say so instead of "not charged". Left out otherwise. */
+            paymentChecking?: boolean;
         };
         EventSummaryDto: {
             /** Format: uuid */
@@ -2280,6 +2335,8 @@ export interface components {
              * @enum {string|null}
              */
             paymentState: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
+            /** @description The event's own host only: true while a payment of this person's that ended without an answer is being checked again, so nobody knows yet whether they were charged. Say so instead of "not charged". Left out otherwise. */
+            paymentChecking?: boolean;
         };
         VenueBookingDto: {
             /** Format: uuid */
@@ -2324,9 +2381,9 @@ export interface components {
             requests: components["schemas"]["JoinRequestDto"][];
             /** @description After a paid event ends, for its own host, attendees holds only the people who paid (captured). Everyone who held a spot at the end is in exactly one of attendees, unpaid, pending and refunded. */
             attendees: components["schemas"]["AttendeeDto"][];
-            /** @description Didn't pay: after a paid event ends, the people who held a spot and whose payment is known not to have gone through (capture_failed, hold_failed, released, committed). The event's own host only; empty for co-hosts, before the end and on free events. */
+            /** @description Didn't pay: after a paid event ends, the people who held a spot and whose payment is known not to have gone through (capture_failed, hold_failed, released, committed), except while it is still being checked (paymentChecking), when they are in pending. The event's own host only; empty for co-hosts, before the end and on free events. */
             unpaid: components["schemas"]["AttendeeDto"][];
-            /** @description After a paid event ends, the people whose payment is still open (held, hold_pending) and can still be charged. Never counted as unpaid. Same audience as unpaid. */
+            /** @description After a paid event ends, the people whose payment is still open (held, hold_pending) and can still be charged, or is still being checked (paymentChecking). Never counted as unpaid. Same audience as unpaid. */
             pending: components["schemas"]["AttendeeDto"][];
             /** @description After a paid event ends, the people who paid and were then refunded in full or in part, or whose refund is on its way (refunded, partially_refunded, refund_pending). Same audience as unpaid. */
             refunded: components["schemas"]["AttendeeDto"][];
@@ -3608,6 +3665,55 @@ export interface operations {
         requestBody?: never;
         responses: {
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PoliciesController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoliciesOverviewDto"];
+                };
+            };
+        };
+    };
+    PoliciesController_accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptPoliciesDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoliciesOverviewDto"];
+                };
+            };
+            /** @description policy_changed: a version is not the current one. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

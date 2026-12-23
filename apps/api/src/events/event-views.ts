@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import type { User } from '../generated/prisma/client.js';
 import { MediaUrls } from '../media/media.js';
+import { PaymentEngine } from '../payments/engine.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SocialGraph } from '../social/graph.js';
 import { personSelect, toPerson, type PersonDto } from '../social/person.js';
 import type { EventSummaryDto, GoingDto } from './dto.js';
 import {
+  afterEventPayment,
   canSeeLocation,
   countsAsThere,
   countsAsThereWhere,
@@ -39,6 +41,7 @@ export class EventViews {
     private readonly prisma: PrismaService,
     private readonly graph: SocialGraph,
     private readonly urls: MediaUrls,
+    private readonly engine: PaymentEngine,
   ) {}
 
   private async coordinates(venueIds: string[]) {
@@ -58,7 +61,13 @@ export class EventViews {
       user && ids.length
         ? this.prisma.participation.findMany({
             where: { userId: user.id, eventId: { in: ids } },
-            select: { eventId: true, status: true, paymentState: true, offerExpiresAt: true },
+            select: {
+              id: true,
+              eventId: true,
+              status: true,
+              paymentState: true,
+              offerExpiresAt: true,
+            },
           })
         : [],
       this.coordinates([...new Set(events.map((e) => e.venueId).filter((v): v is string => !!v))]),
@@ -71,7 +80,14 @@ export class EventViews {
           })
         : [],
     ]);
-    const spots = new Map(own.map((r) => [r.eventId, r]));
+    // Only a state that would read as "not charged" is worth asking about.
+    const checking = await this.engine.checkingPayments(
+      this.prisma,
+      own.filter((r) => afterEventPayment(r.paymentState) === 'unpaid').map((r) => r.id),
+    );
+    const spots = new Map(
+      own.map((r) => [r.eventId, { ...r, paymentChecking: checking.has(r.id) }]),
+    );
     const offers = new Map(offerCounts.map((r) => [r.eventId, r._count._all]));
     const byId = new Map(events.map((e) => [e.id, e]));
 

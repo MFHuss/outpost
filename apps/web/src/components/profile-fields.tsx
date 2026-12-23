@@ -8,13 +8,13 @@ import {
   ListBox,
   ListBoxItem,
   Popover,
-  Tag,
   TagGroup,
   TagList,
 } from 'react-aria-components';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { CALGARY_NEIGHBOURHOODS } from '@outpost/validation';
+import { ChoiceTag } from './choice-tag';
 import { Checkbox } from './fields';
 
 const items = CALGARY_NEIGHBOURHOODS.map((name) => ({ id: name, name }));
@@ -117,13 +117,7 @@ export function InterestsPicker({
             {g.title && <Label className="text-sm font-semibold text-text">{g.title}</Label>}
             <TagList className="flex flex-wrap gap-2">
               {g.tags.map((tg) => (
-                <Tag
-                  key={tg.id}
-                  id={tg.id}
-                  className="min-h-10 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-4 py-1.5 text-sm font-medium text-text outline-none data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
-                >
-                  {tg.label}
-                </Tag>
+                <ChoiceTag key={tg.id} id={tg.id} label={tg.label} />
               ))}
             </TagList>
           </TagGroup>
