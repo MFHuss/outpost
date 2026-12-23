@@ -2,6 +2,9 @@
 // are unit-tested rather than buried in JSX. Mirrors apps/web's event page.
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
+import { isCalledOff } from '@outpost/validation';
+
+export { isCalledOff, isJoinableNow, showsNoChargeNotice } from '@outpost/validation';
 
 type Detail = Schemas['EventDetailDto'];
 type Summary = Schemas['EventSummaryDto'];
@@ -15,29 +18,6 @@ export type JoinPanelState =
   | { kind: 'full' }
   | { kind: 'join'; mode: 'open' | 'approval' }
   | { kind: 'none' };
-
-/** The host called it off, or go/no-go said no: nothing about it is still on offer. */
-export function isCalledOff(status: string): boolean {
-  return status === 'cancelled_by_host' || status === 'not_happening';
-}
-
-/** Whether a person can still take a spot or join the waitlist. Same rule as the web. */
-export function isJoinableNow(
-  event: { status: string; startsAt: string | Date },
-  now = new Date(),
-): boolean {
-  return (
-    (event.status === 'open' || event.status === 'confirmed') && new Date(event.startsAt) > now
-  );
-}
-
-/** "You won't be charged unless it happens" is only true while the event is open. */
-export function showsNoChargeNotice(
-  event: { status: string; startsAt: string | Date },
-  now = new Date(),
-): boolean {
-  return event.status === 'open' && isJoinableNow(event, now);
-}
 
 export function eventState(event: Detail, signedIn: boolean, now = new Date()) {
   const live = event.status === 'open' || event.status === 'confirmed';
