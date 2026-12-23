@@ -12,3 +12,6 @@ export * from './text.js';
 export * from './venues.js';
 export * from './week.js';
 export * from './joined.js';
+export * from './event-status.js';
+export * from './event-words.js';
+export * from './event-page.js';

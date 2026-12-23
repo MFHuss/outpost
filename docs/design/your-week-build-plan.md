@@ -580,7 +580,7 @@ A pass over notifications, profile, You and settings, onboarding, help, the venu
 - The header's avatar link is named "Your profile, JM" while it shows initials. Tags on an Explore row are inside the card, so tapping one opens the plan.
 - At 320 px with 200% text no page here scrolls sideways. On Home the cause was the start time on a plan with no photo; it now shrinks with its card.
 - No story named the old look, so only the workflow's job and artifact were renamed.
-- Not done here: the manage page (`e/[slug]/manage/**`) and the join panels still have old fields and panels.
+- The manage page (`e/[slug]/manage/**`) and the join panels followed in a pull request of their own. The host's page now starts with the count and the share buttons, then requests waiting, then who is in, then the venue, the group chat, photos, the invite link, the series and cancelling. It has never said when a paid plan is decided or how many it still needs; the event page tells the host that. Adding it here is new content, so it was left out.
 
 ### M1 to M4. The Expo app
 
@@ -611,9 +611,20 @@ States, copy keys and tests are those of the matching web pull request. Each scr
 
 - The rules and words of Home are in `lib/home-week.ts`, without React Native, so they are unit-tested.
 - A day of the strip scrolls to that day and takes the screen reader to its heading. With reduced motion on, the page jumps instead.
-- "I'm in too" follows `joinFromHome` on the web. Where it leads is one function, `pathAfterJoin` in `lib/home-join.ts`: the event page, until M3 has the screen after joining. A refused join opens the event page with `join=no`, for M3 to put into words as the web does. With no connection the person stays on Home and the reason is above the button. Someone who went to another screen meanwhile is not pulled back.
+- "I'm in too" follows `joinFromHome` on the web. Where it leads is one function, `pathAfterJoin` in `lib/home-join.ts`: the screen after joining (M3). A refused join opens the event page with `join=no`, which says why above the join section, as on the web. With no connection the person stays on Home and the reason is above the button. Someone who went to another screen meanwhile is not pulled back.
 - Home reads the time again at Calgary's midnight, when the app comes back to the front and when the person returns to the tab. A new date also loads Home again.
 - The pull spinner shows for a pull only. When Home can't load again, what was there stays, with the error above it.
+
+**Settled while building M3 (2026-12-23).**
+
+- The rules for what both pages say are in `packages/validation/src/event-page.ts`, used by the web and the app: the lines under the count, the promise about the card, the steps, the bar, what leaving costs, the money line after joining. So `@outpost/validation` now depends on `@outpost/i18n`. The days, prices and status questions they need moved there too, one copy instead of two.
+- The bar is the screen's footer, above the home indicator and the keyboard. It goes while at least 48 points of the join section are on screen, and jumps there without a slide when pressed. At twice the text size, or in a window under 480 points high, it is the last thing on the page. The app is portrait only, so the second is for split screen.
+- While the payment of someone who has had a spot has not been read, or can't be, neither page says "You won't be charged unless it happens" or that leaving is free. The event's own `viewer.paymentChecking` can't decide it: the API leaves it out for a hold.
+- There is no map in the app: "Where" has the place line and "Open in maps". A private place is looked up by its address, because its point is only the area.
+- The host, the people who are in and the community open their pages for someone signed in. Those screens need a session, so a visitor sees plain names.
+- Joining opens `/e/[slug]/in` over the event page only when the payment, just read again, says the person is in and still on this screen. Back returns to the event page. Someone who isn't going is taken to the event page, and so is a visitor.
+- After joining, each day is a heading with the go/no-go or the plan under it, in and beyond the week. The strip's days go back to the Home that is already open.
+- The screen after joining has the phone's own share sheet beside WhatsApp and Telegram, where the web has "Copy link".
 
 ### X1. Clean up
 

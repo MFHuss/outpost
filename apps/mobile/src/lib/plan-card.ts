@@ -3,7 +3,7 @@
 // with nothing to say is left out.
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
-import { formatInZone, todayIn, weekDays } from '@outpost/validation';
+import { deadline, formatInZone } from '@outpost/validation';
 import { badgeFor, isJoinableNow } from './event-state';
 import { money } from './money';
 import { isFinal, myPaymentKey } from './payment-words';
@@ -20,16 +20,8 @@ export interface PlanCardOptions {
   when?: string;
   /** Why it is here, e.g. "Popular in Calgary this week". */
   reason?: string | null;
-}
-
-/** "Thu, 7:00 p.m." this week, "Thu, May 27, 7:00 p.m." after it, or null once it has passed. */
-function deadline(at: string | null | undefined, timeZone: string, now: Date): string | null {
-  if (!at || new Date(at) <= now) return null;
-  const thisWeek = weekDays(now).includes(todayIn(timeZone, new Date(at)));
-  return t('planCard.dateTime', {
-    date: formatInZone(at, timeZone, thisWeek ? { weekday: 'short' } : SHORT_DATE),
-    time: formatInZone(at, timeZone, TIME),
-  });
+  /** The page around the card says whether it happens and what it costs, so the card doesn't. */
+  brief?: boolean;
 }
 
 /** The lines as one text for a screen reader, each ending in a full stop. */
@@ -42,7 +34,7 @@ export function spoken(lines: (string | null | undefined | false)[]): string {
 
 export function planCard(
   event: Summary,
-  { showDate = false, when, reason }: PlanCardOptions = {},
+  { showDate = false, when, reason, brief = false }: PlanCardOptions = {},
   now = new Date(),
 ) {
   const { timezone, spots, price, placeName: place, placePrivate } = event;
@@ -120,12 +112,13 @@ export function planCard(
     : null;
 
   // The viewer's own payment, when there is something to say (the API sends null for hosts).
-  const payKey = price
-    ? myPaymentKey(event.viewer.paymentState, isFinal(event, now), event.viewer.paymentChecking)
-    : null;
+  const payKey =
+    price && !brief
+      ? myPaymentKey(event.viewer.paymentState, isFinal(event, now), event.viewer.paymentChecking)
+      : null;
   const paymentNote = payKey ? t(payKey) : null;
   // Not promised while a payment of theirs is still being checked: nobody knows yet.
-  const promises = undecided && !hosting && !event.viewer.paymentChecking;
+  const promises = undecided && !hosting && !brief && !event.viewer.paymentChecking;
   const chargeNotice = promises ? t('event.chargeNotice') : null;
 
   return {
@@ -136,7 +129,7 @@ export function planCard(
     /** The when line is orange while it still matters. */
     ahead: joinable || !!when,
     meta,
-    fate,
+    fate: brief ? null : fate,
     friends,
     tags: event.tags.filter((tag) => tag.category !== 'activity').slice(0, 3),
     paymentNote,
@@ -149,7 +142,7 @@ export function planCard(
       whenLine,
       from?.line,
       meta,
-      fate?.line,
+      !brief && fate?.line,
       friends,
       reason,
       paymentNote,

@@ -3,6 +3,16 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowsClockwise, Info, LockSimple, MapPin } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
+import {
+  commitBarText,
+  countLines,
+  hasEnded,
+  leavingLine,
+  noPhotoText,
+  priceText,
+  promisesNoCharge,
+  timelineSteps,
+} from '@outpost/validation';
 import { Note, SectionHeading } from '@/components/board';
 import { ChatLinkButton } from '@/components/chat-link';
 import { Button } from '@/components/button';
@@ -31,17 +41,7 @@ import { PaidPanel } from './paid-panel';
 import { AfterEvent, GoQuietly, InviteFriends } from './social';
 import { SummaryBox } from './summary-box';
 import { Timeline } from './timeline';
-import {
-  commitBarText,
-  countLines,
-  hasEnded,
-  leavingLine,
-  noPhotoText,
-  priceText,
-  promisesNoCharge,
-  timelineSteps,
-  type EventDetail,
-} from './view';
+import type { EventDetail } from './view';
 import { RecapPreview } from '@/components/recaps/recap-preview';
 
 /** The Photos section (ADR 0050), for people who were there and the hosts. */

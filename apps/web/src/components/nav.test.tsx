@@ -56,11 +56,19 @@ describe('the header', () => {
     expect(currentTab('/you')).toBeUndefined();
   });
 
-  it('says how many notifications are unread, in full, and shows at most 99+', () => {
+  it('says how many notifications are unread, and above 99 what it shows and the exact number', () => {
     expect(header()).toContain(`aria-label="${t('nav.notifications')}"`);
+    const some = header('/home', { unread: 99 });
+    expect(some).toContain('>99<');
+    expect(some).toContain(
+      `aria-label="${t('nav.notifications')}, ${t('nav.unread', { count: 99 })}"`,
+    );
+    // WCAG 2.5.3: the name contains the words on the button.
     const html = header('/home', { unread: 120 });
-    expect(html).toContain(t('nav.unread', { count: 120 }));
     expect(html).toContain('>99+<');
+    expect(html).toContain(
+      `aria-label="${t('nav.notifications')}, 99+, ${t('nav.unread', { count: 120 })}"`,
+    );
   });
 
   it('shows initials without a photo, and still links to the account while it is being set up', () => {

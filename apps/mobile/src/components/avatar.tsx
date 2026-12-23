@@ -89,10 +89,10 @@ export function AvatarStack({
   );
 }
 
-export function PersonChip({ name }: { name: string }) {
+export function PersonChip({ name, url }: { name: string; url?: string | null }) {
   return (
     <View style={styles.chip} accessible accessibilityLabel={name}>
-      <Avatar name={name} size={28} />
+      <Avatar name={name} url={url} size={28} />
       <Text variant="smallStrong" style={styles.name}>
         {name}
       </Text>

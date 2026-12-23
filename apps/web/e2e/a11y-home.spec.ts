@@ -59,6 +59,13 @@ test('the week as a list, on a small phone and by keyboard', async ({ page, me }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
   expect(await sideways(page), 'at twice the text size').toBe(0);
+  // Go/no-go: the words have the whole line, not one letter's width beside the clock.
+  await page.setViewportSize({ width: 320, height: 700 });
+  const share = await page
+    .getByRole('link', { name: /Go or no-go for Ski day at Sunshine/ })
+    .evaluate((el) => el.lastElementChild!.clientWidth / el.clientWidth);
+  expect(share).toBeGreaterThan(0.95);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => (document.documentElement.style.fontSize = ''));
 
   // The strip leads to its day, and the next Tab goes on from there.
