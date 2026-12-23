@@ -70,6 +70,7 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 | `GET /v1/me/payouts` | signed in (active account) |
 | `GET /v1/me/people` | signed in (active account) |
 | `GET /v1/me/plans` | signed in (active account) |
+| `GET /v1/me/policies` | signed in (active account) |
 | `GET /v1/me/privacy` | signed in (active account) |
 | `GET /v1/me/private-interests` | signed in (active account) |
 | `GET /v1/me/recaps` | signed in (active account) |
@@ -127,6 +128,7 @@ Every HTTP route the API serves and who may call it. The table is compared with 
 | `POST /v1/me/payment-methods/setup` | signed in (active account) |
 | `POST /v1/me/payout-account/onboarding` | signed in (active account) |
 | `POST /v1/me/payout-account/refresh` | signed in (active account) |
+| `POST /v1/me/policies` | signed in (active account) |
 | `POST /v1/me/push-tokens` | signed in (active account) |
 | `POST /v1/media` | signed in (active account) |
 | `POST /v1/media/:id/complete` | signed in (active account) |

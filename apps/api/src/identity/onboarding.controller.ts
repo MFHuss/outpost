@@ -35,7 +35,14 @@ export class OnboardingController {
     @CurrentIdentity() identity: VerifiedIdentity,
     @Body(new ZodBody(dateOfBirthSchema)) dto: DateOfBirthDto,
   ): Promise<DateOfBirthResultDto> {
-    return this.identity.submitDateOfBirth(user, identity, (dto as DateOfBirthInput).dateOfBirth);
+    const body = dto as DateOfBirthInput;
+    return this.identity.submitDateOfBirth(
+      user,
+      identity,
+      body.dateOfBirth,
+      undefined,
+      body.acceptedPolicies,
+    );
   }
 
   /** Screen 1.4, "not yet" branch. Public: the account no longer exists. */
