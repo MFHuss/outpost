@@ -5,7 +5,9 @@ import { FieldError, Input, Label, TextArea, TextField } from 'react-aria-compon
 import { t, tDynamic } from '@outpost/i18n';
 import type { Schemas } from '@outpost/api-client';
 import { ActionForm } from '@/components/action-form';
+import { Paper, paperStyles } from '@/components/board';
 import { Button } from '@/components/button';
+import { fieldBox } from '@/components/field-styles';
 import { PersonChip } from '@/components/person-chip';
 import { shortDateTime } from '@/lib/format';
 import { lookupUser, setUserSuspended } from './actions';
@@ -22,15 +24,15 @@ export function UserLookup() {
       <ActionForm
         action={action}
         state={state}
-        className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card"
+        className={paperStyles('paper', 'flex flex-col gap-3 p-5')}
       >
-        <p className="rounded-hand bg-surface-muted px-4 py-3 shadow-card text-sm text-text">
+        <Paper as="p" tone="slip" className="px-4 py-3 text-sm">
           {t('admin.lookupLogged')}
-        </p>
+        </Paper>
         <StaffMessageLine message={state.error ? { key: state.error, error: true } : undefined} />
         <TextField name="q" isRequired maxLength={200} className="flex flex-col gap-1.5">
           <Label className="text-sm font-semibold text-text">{t('admin.lookup')}</Label>
-          <Input className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger" />
+          <Input className={fieldBox} />
           {/* React Aria holds back the browser's own message, so say it here. */}
           <FieldError className="text-sm font-medium text-danger">
             {t('admin.lookupRequired')}
@@ -42,7 +44,7 @@ export function UserLookup() {
       </ActionForm>
 
       {state.done && state.users?.length === 0 && (
-        <p role="status" className="rounded-hand bg-surface p-5 text-text-muted shadow-card">
+        <p role="status" className="text-text-muted">
           {t('admin.noUsers')}
         </p>
       )}
@@ -82,7 +84,7 @@ function UserCard({ user }: { user: User }) {
   };
 
   return (
-    <li className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
+    <li className={paperStyles('paper', 'flex flex-col gap-3 p-5 wrap-anywhere')}>
       <PersonChip
         person={{ name: user.person.displayName, avatarUrl: user.person.avatarUrl ?? undefined }}
         detail={`@${user.person.username}`}
@@ -111,10 +113,7 @@ function UserCard({ user }: { user: User }) {
             className="flex flex-col gap-1.5"
           >
             <Label className="text-sm font-semibold text-text">{t('admin.reasonLabel')}</Label>
-            <TextArea
-              rows={2}
-              className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
-            />
+            <TextArea rows={2} className={`${fieldBox} py-3`} />
           </TextField>
           <Button tone="secondary" isDisabled={pending} onPress={run} className="self-start">
             {suspended ? t('admin.restoreUser') : t('admin.suspendUser')}

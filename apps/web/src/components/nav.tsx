@@ -46,8 +46,11 @@ export function currentTab(pathname: string): string | undefined {
  *   46rem  one row, tabs with words
  *   62rem  the search field
  *   70rem  "Make a plan" in words
+ * Under 16rem (a 320 px phone at twice the text size) the sides and gaps shrink so that the three
+ * round buttons still fit.
  */
-const ROW = 'mx-auto flex w-full max-w-[90rem] items-center px-4 @min-[62rem]:px-8';
+const ROW =
+  'mx-auto flex w-full max-w-[90rem] items-center px-2 @min-[16rem]:px-4 @min-[62rem]:px-8';
 
 /**
  * Sticks to the top on every page. On a phone it is two rows; when the window is short as well (a
@@ -86,7 +89,7 @@ export function SignedInHeader({
         >
           <Tabs />
         </nav>
-        <div className="ms-auto flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-1 @min-[16rem]:gap-2">
           <BellLink unread={unread} />
           <MakePlanLink />
           <ProfileLink person={person} />
@@ -246,10 +249,12 @@ function MakePlanLink() {
 function ProfileLink({ person }: { person: HeaderPerson | null }) {
   const pathname = usePathname();
   const on = within(pathname, '/you') && !currentTab(pathname);
+  const letters = person?.avatarUrl ? '' : initials(person?.name);
   return (
     <Link
       href="/you"
-      aria-label={t('shell.yourProfile')}
+      // The name holds the letters on screen, so "click J M" finds it by voice (WCAG 2.5.3).
+      aria-label={[t('shell.yourProfile'), letters].filter(Boolean).join(', ')}
       aria-current={on ? 'page' : undefined}
       title={t('shell.yourProfile')}
       className={`${ROUND} bg-signal-surface text-base font-bold text-on-signal-surface ${
@@ -260,7 +265,7 @@ function ProfileLink({ person }: { person: HeaderPerson | null }) {
         // eslint-disable-next-line @next/next/no-img-element -- uploads come from our own CDN
         <img src={person.avatarUrl} alt="" className="size-full rounded-pill object-cover" />
       ) : (
-        initials(person?.name) || <User aria-hidden weight="bold" className="size-5" />
+        letters || <User aria-hidden weight="bold" className="size-5" />
       )}
     </Link>
   );

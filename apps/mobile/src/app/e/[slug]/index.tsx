@@ -27,7 +27,14 @@ import { Button } from '@/components/button';
 import { SectionTitle } from '@/components/card';
 import { ChatLinkButton } from '@/components/chat-link';
 import { Tag } from '@/components/chip';
-import { Arrival, CommitBar, EventCover, SummaryBox, Timeline } from '@/components/event-page';
+import {
+  Arrival,
+  CommitBar,
+  EventCover,
+  JoinRefused,
+  SummaryBox,
+  Timeline,
+} from '@/components/event-page';
 import { GoQuietly } from '@/components/go-quietly';
 import { InvitePanel } from '@/components/invite-panel';
 import { JoinPanel } from '@/components/join-panel';
@@ -43,7 +50,7 @@ import { Text } from '@/components/text';
 import { focusOn } from '@/lib/announce';
 import { ApiRequestError } from '@/lib/api';
 import { config } from '@/lib/config';
-import { barSticks, joinOnScreen } from '@/lib/event-page';
+import { barSticks, joinOnScreen, refusedJoinKey } from '@/lib/event-page';
 import { eventShareUrl, eventState, socialState } from '@/lib/event-state';
 import { eventDay, eventTimes } from '@/lib/format';
 import { refreshPaidEvent, usePaidStanding } from '@/lib/payments';
@@ -58,7 +65,11 @@ import { colors, radius, space, tapTarget } from '@/lib/theme';
  */
 export default function EventPage() {
   const router = useRouter();
-  const { slug, invite } = useLocalSearchParams<{ slug: string; invite?: string }>();
+  const {
+    slug,
+    invite,
+    join: answer,
+  } = useLocalSearchParams<{ slug: string; invite?: string; join?: string }>();
   const signedIn = useSessionStatus() === 'signedIn';
   const query = useEvent(slug, invite);
   const qc = useQueryClient();
@@ -134,6 +145,9 @@ export default function EventPage() {
   const steps = timelineSteps(event, { kind: signedIn ? 'member' : 'visitor', mine }, now);
   const leaving = leavingLine(event, mine, now);
   const bar = commitBarText(event, { kind: signedIn ? 'member' : 'visitor', mine }, now, !!mine);
+  // "I'm in too" on Home ended here without a spot.
+  const refused =
+    answer === 'no' ? refusedJoinKey(event, { joinable: s.joinable, bar: !!bar }) : null;
   const commitBar = bar && (
     <CommitBar
       {...bar}
@@ -260,6 +274,7 @@ export default function EventPage() {
         style={styles.section}
         onLayout={(e) => look({ join: e.nativeEvent.layout })}
       >
+        {refused && <JoinRefused key={refused} words={t(refused)} page={page} />}
         {event.visibility === 'approval' && !s.hosting && upcoming && (
           <Text ref={startRef} variant="small" tone="muted">
             {t('event.approvalNeeded')}

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Label, Radio, RadioGroup, Text } from 'react-aria-components';
 import { Camera } from '@phosphor-icons/react';
 import { t, tDynamic } from '@outpost/i18n';
-import { Paper } from '@/components/board';
+import { Paper, paperStyles } from '@/components/board';
 import { Button } from '@/components/button';
 import { ReportButton } from '@/components/report-button';
 import { useSwapFocus } from '@/components/swap-focus';
@@ -321,7 +321,7 @@ export function RecapGallery({
                 tabIndex={-1}
                 role="group"
                 aria-labelledby={`${rulesId}-intro`}
-                className="flex flex-col gap-3 rounded-hand bg-note p-4"
+                className={paperStyles('note', 'flex flex-col gap-3 p-4')}
               >
                 <p id={`${rulesId}-intro`} className="text-lg font-bold text-text">
                   {t('recap.introTitle')}
@@ -443,7 +443,7 @@ function AudienceRadio({ value, children }: { value: string; children: React.Rea
   return (
     <Radio
       value={value}
-      className="group flex min-h-10 cursor-pointer items-center gap-3 text-sm text-text"
+      className="group flex min-h-11 cursor-pointer items-center gap-3 text-sm text-text"
     >
       <span
         aria-hidden

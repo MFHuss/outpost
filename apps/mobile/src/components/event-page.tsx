@@ -2,14 +2,17 @@
 // say comes from @outpost/validation (event-page.ts), the same rules as the web's page.
 import { Image } from 'expo-image';
 import { ShieldCheck } from 'phosphor-react-native';
+import { useEffect, useRef, type RefObject } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { noPhotoText, type CommitBarText, type CountLine, type Step } from '@outpost/validation';
+import { focusOn } from '@/lib/announce';
 import { colors, fonts, paper, radius, space } from '@/lib/theme';
 import { Button } from './button';
 import { Card, SectionTitle } from './card';
 import { Note } from './note';
+import type { ScreenHandle } from './screen';
 import { Text, type TextTone } from './text';
 
 type Detail = Schemas['EventDetailDto'];
@@ -45,6 +48,33 @@ export function EventCover({ event, first }: { event: Detail; first: boolean }) 
       accessible={false}
       style={[styles.cover, bleed]}
     />
+  );
+}
+
+/**
+ * Why "I'm in too" on Home led here. The page opens at it, and a screen reader starts there: the
+ * button they pressed is on another screen. The focus reads it, so it is not announced as well.
+ */
+export function JoinRefused({
+  words,
+  page,
+}: {
+  words: string;
+  page: RefObject<ScreenHandle | null>;
+}) {
+  const box = useRef<View>(null);
+  useEffect(() => {
+    // Once the screen has slid in and been laid out.
+    const timer = setTimeout(() => {
+      if (box.current) page.current?.jumpTo(box.current);
+      focusOn(box.current);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [page]);
+  return (
+    <View ref={box} accessible accessibilityLabel={words} style={styles.refused}>
+      <Text variant="bodyStrong">{words}</Text>
+    </View>
   );
 }
 
@@ -197,6 +227,13 @@ export function CommitBar({
 }
 
 const styles = StyleSheet.create({
+  refused: {
+    width: '100%',
+    paddingHorizontal: space[4],
+    paddingVertical: space[3],
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+  },
   flex: { flex: 1 },
   section: { gap: space[4] },
   bleed: { marginHorizontal: -space[5] },

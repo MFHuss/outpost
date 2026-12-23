@@ -1,4 +1,5 @@
 import { t, type MessageKey } from '@outpost/i18n';
+import { EMAIL_COLORS } from '../notifications/email-layout.js';
 import { escapeHtml } from '../notifications/email-templates.js';
 
 /**
@@ -81,11 +82,16 @@ function pairs(obj: Record<string, unknown>): string {
   return `<table class="pairs"><tbody>\n${rows}\n</tbody></table>`;
 }
 
+/** The emails' colours. A link keeps the browser's own, which follows color-scheme too. */
+const vars = (c: (typeof EMAIL_COLORS)['light']) =>
+  `--canvas:${c.canvas};--surface:${c.surface};--border:${c.border};--text:${c.text};--muted:${c.muted}`;
 const STYLE =
-  'body{font-family:Helvetica,Arial,sans-serif;color:#2D1608;background:#FFF8F4;margin:0;padding:24px;line-height:1.45}' +
-  'h1{font-size:24px}h2{font-size:19px;margin-top:32px;border-bottom:1px solid #E8D5CA;padding-bottom:4px}' +
-  'table{border-collapse:collapse;margin:8px 0;font-size:14px}th,td{border:1px solid #E8D5CA;padding:4px 8px;text-align:left;vertical-align:top}' +
-  'th{background:#FBEDE4}.pairs th{width:14em}.none{color:#7A4030}';
+  `:root{color-scheme:light dark;${vars(EMAIL_COLORS.light)}}` +
+  `@media (prefers-color-scheme:dark){:root{${vars(EMAIL_COLORS.dark)}}}` +
+  'body{font-family:Helvetica,Arial,sans-serif;color:var(--text);background:var(--canvas);margin:0;padding:24px;line-height:1.45}' +
+  'h1{font-size:24px}h2{font-size:19px;margin-top:32px;border-bottom:1px solid var(--border);padding-bottom:4px}' +
+  'table{border-collapse:collapse;margin:8px 0;font-size:14px}th,td{border:1px solid var(--border);padding:4px 8px;text-align:left;vertical-align:top}' +
+  'th{background:var(--surface)}.pairs th{width:14em}.none{color:var(--muted)}';
 
 export function renderExportHtml(doc: Record<string, unknown>): string {
   const generatedAt = typeof doc.generatedAt === 'string' ? doc.generatedAt : '';

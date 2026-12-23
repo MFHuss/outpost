@@ -56,7 +56,7 @@ export function CommunityCard({ community: c }: { community: Summary }) {
           {c.neighbourhood && ` · ${c.neighbourhood}`}
         </span>
         {friends && (
-          <span className="flex items-center gap-2 text-sm text-text">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text">
             <AvatarStack
               people={c.friendsInIt.map((p) => ({
                 name: p.displayName,

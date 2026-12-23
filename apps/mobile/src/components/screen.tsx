@@ -10,6 +10,8 @@ import {
   type Ref,
 } from 'react';
 import {
+  AccessibilityInfo,
+  findNodeHandle,
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
@@ -39,6 +41,20 @@ export function useRevealWhen(showing: boolean) {
 export interface ScreenHandle {
   /** Puts something in the page at the top of it, at once: nothing slides. */
   jumpTo: (view: View) => void;
+}
+
+/** For a control that leads to another part of the page: scrolls there, and takes a screen reader along. */
+export function useGoTo() {
+  const reveal = useContext(RevealContext);
+  return useCallback(
+    (view: View | null) => {
+      if (!view) return;
+      reveal(view);
+      const node = findNodeHandle(view);
+      if (node) AccessibilityInfo.setAccessibilityFocus(node);
+    },
+    [reveal],
+  );
 }
 
 /**
@@ -80,7 +96,13 @@ export function Screen({
   const content = useRef<View>(null!); // null only until mounted; the prop's type wants no null
   const reveal = useCallback((view: View) => {
     if (!content.current) return;
-    view.measureLayout(content.current, (_x, y) => scroll.current?.scrollTo({ y: y - space[3] }));
+    view.measureLayout(content.current, (_x, y) => {
+      const go = (animated: boolean) => scroll.current?.scrollTo({ y: y - space[3], animated });
+      AccessibilityInfo.isReduceMotionEnabled().then(
+        (reduced) => go(!reduced),
+        () => go(false),
+      );
+    });
   }, []);
   useImperativeHandle(handle, () => ({
     jumpTo: (view) =>

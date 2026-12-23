@@ -44,7 +44,7 @@ export function RecapViewer({
       // The tokens reset Tailwind's colours (no `black`), so the scrim is the ink colour by value.
       className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(20_16_12/0.72)] pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]"
     >
-      <Modal className="max-h-full w-full max-w-3xl overflow-y-auto rounded-hand bg-surface shadow-card">
+      <Modal className="max-h-full w-full max-w-3xl overflow-y-auto rounded-lg bg-surface shadow-raised">
         <Dialog className="outline-none">
           {/* Arrow keys move between photos; the dialog itself takes no key handler. */}
           <div

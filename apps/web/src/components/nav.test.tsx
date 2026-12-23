@@ -70,6 +70,14 @@ describe('the header', () => {
     expect(header('/home', { person: null })).toMatch(/href="\/you"/);
   });
 
+  it('names the profile link with the initials it shows, and without them beside a photo', () => {
+    expect(header()).toContain(`aria-label="${t('shell.yourProfile')}, JM"`);
+    const withPhoto = { name: 'Jasmeet Mann', avatarUrl: 'https://media.example/j.jpg' };
+    expect(header('/home', { person: withPhoto })).toContain(
+      `aria-label="${t('shell.yourProfile')}"`,
+    );
+  });
+
   it('repeats the search only on Explore', () => {
     at.query = 'q=pottery';
     expect(header('/explore')).toContain('value="pottery"');

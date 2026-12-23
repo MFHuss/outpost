@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barSticks, isOverEventPage, joinOnScreen } from './event-page';
+import { barSticks, isOverEventPage, joinOnScreen, refusedJoinKey } from './event-page';
 
 describe('the bar at the foot of the event page', () => {
   const join = { y: 700, height: 300 };
@@ -42,5 +42,26 @@ describe('leaving the screen after joining', () => {
     expect(isOverEventPage({ index: 1, routes: [page, joined] }, 'run')).toBe(false);
     expect(isOverEventPage({ index: 0, routes: [joined] }, 'ski')).toBe(false);
     expect(isOverEventPage(undefined, 'ski')).toBe(false);
+  });
+});
+
+describe('a join from Home that was refused', () => {
+  const plan = (over: object = {}) => ({
+    price: null,
+    spots: { open: 3 },
+    viewer: { participationStatus: null },
+    ...over,
+  });
+
+  it('says the plan filled up, or that they are not in yet while they can still try', () => {
+    const full = plan({ spots: { open: 0 } });
+    expect(refusedJoinKey(full, { joinable: true, bar: false })).toBe('errors.api.event_full');
+    expect(refusedJoinKey(plan(), { joinable: true, bar: true })).toBe('joined.notYet');
+  });
+
+  it('says nothing once they are in, or when the page says why itself', () => {
+    const going = plan({ spots: { open: 0 }, viewer: { participationStatus: 'going' } });
+    expect(refusedJoinKey(going, { joinable: true, bar: false })).toBeNull();
+    expect(refusedJoinKey(plan(), { joinable: false, bar: false })).toBeNull();
   });
 });

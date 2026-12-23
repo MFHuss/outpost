@@ -21,6 +21,26 @@ export function joinOnScreen(
 export const barSticks = (window: { height: number; fontScale: number }): boolean =>
   window.height >= 480 && window.fontScale < 1.9;
 
+/**
+ * Why "I'm in too" on Home ended on the event page (`join=no`), only while it is still true: the
+ * free plan filled up, or joining is still offered here (`bar`). Otherwise the page itself says
+ * why (cancelled, over, for people who were invited). The same rule as the web's page.
+ */
+export function refusedJoinKey(
+  event: {
+    price: unknown;
+    spots: { open: number };
+    viewer: { participationStatus?: string | null };
+  },
+  { joinable, bar }: { joinable: boolean; bar: boolean },
+): 'errors.api.event_full' | 'joined.notYet' | null {
+  const { price, spots, viewer } = event;
+  if (!price && joinable && spots.open <= 0 && !viewer.participationStatus) {
+    return 'errors.api.event_full';
+  }
+  return bar ? 'joined.notYet' : null;
+}
+
 /** The part of a navigation state this file reads. */
 interface Stack {
   index?: number;

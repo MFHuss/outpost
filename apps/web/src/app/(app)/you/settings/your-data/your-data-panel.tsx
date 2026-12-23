@@ -194,7 +194,7 @@ function Body({
     case 'ready':
       return (
         <>
-          <h2 className="font-body text-lg font-bold text-text">{t('yourData.readyTitle')}</h2>
+          <h2 className="text-lg font-bold text-text">{t('yourData.readyTitle')}</h2>
           <p className="text-text">
             {t('yourData.readyUntil', { date: exportDate(screen.expiresAt) })}
           </p>
@@ -214,6 +214,7 @@ function Body({
                 action={del}
                 args={[]}
                 tone="quiet"
+                className="self-start px-0"
                 confirm={
                   screen.askAgainAfter
                     ? t('yourData.deleteConfirm', { date: exportDate(screen.askAgainAfter) })

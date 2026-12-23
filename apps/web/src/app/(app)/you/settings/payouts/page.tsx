@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { t, tDynamic } from '@outpost/i18n';
 import { ActionButton } from '@/components/action-button';
 import { EmptyNote, PageTitle, Paper, SectionHeading } from '@/components/board';
+import { badgeStyles, titleLink } from '@/components/chip-styles';
 import { currentMe, serverApi } from '@/lib/api';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
@@ -56,7 +57,7 @@ export default async function PayoutsPage({
       <Paper className="flex flex-col gap-4 p-5">
         {status === 'active' ? (
           <>
-            <p className="font-body text-lg font-bold text-success">{t('pay.payoutsActive')}</p>
+            <p className="text-lg font-bold text-success">{t('pay.payoutsActive')}</p>
             <p className="text-sm text-text-muted">
               {account?.trusted
                 ? t('pay.payoutsTrusted', {
@@ -99,24 +100,19 @@ export default async function PayoutsPage({
           <Paper as="ul" className="flex flex-col divide-y divide-border px-5 py-2">
             {payouts.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <span className="flex flex-col">
-                  <Link
-                    href={`/e/${p.event.slug}`}
-                    className="font-semibold text-text underline-offset-4 hover:underline"
-                  >
+                <span className="flex min-w-0 flex-col wrap-anywhere">
+                  <Link href={`/e/${p.event.slug}`} className={titleLink}>
                     {p.event.title}
                   </Link>
                   <span className="text-sm text-text-muted">
                     {tDynamic(`pay.payoutPart_${p.part}`)} · {shortDateTime(p.createdAt)}
                   </span>
                 </span>
-                <span className="flex items-center gap-2">
-                  <span className="font-body font-bold text-text">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-text">
                     {money(p.amountCents - p.reversedCents, p.currency)}
                   </span>
-                  <span
-                    className={`rounded-sm px-2 py-0.5 text-sm font-semibold ${STATUS_TONE[p.status]}`}
-                  >
+                  <span className={`${badgeStyles} ${STATUS_TONE[p.status]}`}>
                     {tDynamic(`pay.payoutStatus_${p.status}`)}
                   </span>
                 </span>

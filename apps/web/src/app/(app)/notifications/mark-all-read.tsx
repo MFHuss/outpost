@@ -8,7 +8,12 @@ import { markAllRead } from './actions';
 export function MarkAllRead() {
   const [pending, start] = useTransition();
   return (
-    <Button tone="quiet" isDisabled={pending} onPress={() => start(() => markAllRead())}>
+    <Button
+      tone="quiet"
+      className="px-0"
+      isDisabled={pending}
+      onPress={() => start(() => markAllRead())}
+    >
       {t('inbox.markAllRead')}
     </Button>
   );

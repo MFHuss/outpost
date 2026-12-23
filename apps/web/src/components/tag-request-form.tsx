@@ -5,6 +5,7 @@ import { Label, Radio, RadioGroup } from 'react-aria-components';
 import { t, tDynamic, type MessageKey } from '@outpost/i18n';
 import { requestTag, type Result } from '@/app/(app)/social-actions';
 import { ActionForm } from './action-form';
+import { paperStyles } from './board';
 import { Button } from './button';
 import { FormError, TextField } from './fields';
 
@@ -28,10 +29,7 @@ export function TagRequestForm() {
 
   if (state.done) {
     return (
-      <p
-        role="status"
-        className="rounded-hand bg-surface-muted px-4 py-3 shadow-card text-sm text-text"
-      >
+      <p role="status" className={paperStyles('slip', 'px-4 py-3 text-sm')}>
         {t('tagRequest.sent')}
       </p>
     );
@@ -60,7 +58,7 @@ export function TagRequestForm() {
           <Radio
             key={c}
             value={c}
-            className="group flex min-h-10 cursor-pointer items-center gap-3 text-sm text-text"
+            className="group flex min-h-11 cursor-pointer items-center gap-3 text-sm text-text"
           >
             <span
               aria-hidden

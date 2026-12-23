@@ -1,6 +1,6 @@
 import { t } from '@outpost/i18n';
 
-const link = 'font-semibold break-words text-accent-pressed underline underline-offset-4';
+const link = 'font-semibold wrap-anywhere text-accent-pressed underline underline-offset-4';
 
 /** "Questions? Write to us:" with the support address, or nothing while none is set. */
 export function SupportContact({ email }: { email: string | undefined }) {
@@ -19,7 +19,7 @@ export function SupportContact({ email }: { email: string | undefined }) {
 export function AppealContact({ email }: { email: string | undefined }) {
   if (!email) return null;
   return (
-    <a href={`mailto:${email}`} className={`${link} self-start`}>
+    <a href={`mailto:${email}`} className={`${link} tap-link self-start`}>
       {t('suspended.appeal', { email })}
     </a>
   );
