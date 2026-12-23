@@ -6,11 +6,13 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useRef } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { t } from '@outpost/i18n';
 import { BuildProblemScreen } from '@/components/build-problem-screen';
 import { connectAppFocus } from '@/lib/app-focus';
+// Registers its sign-out cleanup at start-up.
+import '@/lib/chat-links-seen';
 import { PolicyPrompt } from '@/components/policy-prompt';
 import { config } from '@/lib/config';
 import { fontAssets } from '@/lib/fonts';
@@ -43,6 +45,11 @@ onSessionCleared(() => queryClient.clear());
 // And stop this phone's side of push, since the API call that removes the token
 // cannot run once the session is gone (or is refused for a suspended account).
 onSessionCleared(() => void stopDeviceSide());
+// The screen they were on closes with the session, so a system alert says the account is gone
+// (9.8): right after they deleted it, or later, when the answer to the deletion was lost.
+onSessionCleared(({ accountDeleted }) => {
+  if (accountDeleted) Alert.alert(t('account.deletedTitle'), t('account.deletedBody'));
+});
 
 /** Opens the screen a tapped push notification points at. */
 function useNotificationTaps(enabled: boolean) {
@@ -117,6 +124,7 @@ export default function RootLayout() {
             <Stack.Screen name="payment-methods" options={{ title: t('pay.methodsTitle') }} />
             <Stack.Screen name="payouts" options={{ title: t('pay.payoutsTitle') }} />
             <Stack.Screen name="your-data" options={{ title: t('yourData.title') }} />
+            <Stack.Screen name="delete-account" options={{ title: t('account.deleteTitle') }} />
             <Stack.Screen name="people" options={{ title: t('people.title') }} />
             <Stack.Screen name="crews/index" options={{ title: t('crews.title') }} />
             <Stack.Screen name="crews/[id]" options={{ title: t('crews.title') }} />

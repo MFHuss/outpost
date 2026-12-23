@@ -35,8 +35,8 @@ import {
   goNoGoLine,
   isLive,
   isLiveNow,
+  manageNotice,
   payoutRows,
-  safeErrorCode,
   webRows,
   webRowUrl,
   type Line,
@@ -114,9 +114,7 @@ export default function Manage() {
   const refresh = () => refreshManaged(qc, event.id, slug);
   // The API says whether this viewer is the event's own host (the one paid), not a co-host.
   const primaryHost = detail.viewer.primaryHost;
-  const notice =
-    published === '1' ? t('create.published') : saved === 'draft' ? t('create.draftSaved') : null;
-  const failed = safeErrorCode(errorParam);
+  const notice = manageNotice({ published, saved, error: errorParam }, detail);
   // Once it's over the list is who went: on a paid event, the people who paid (OQ-21).
   const ended =
     detail.status === 'completed' ||
@@ -135,8 +133,11 @@ export default function Manage() {
       onRefresh={() => void refresh()}
       body={
         <>
-          <Notice tone="success" message={notice} />
-          <Notice tone="danger" message={failed ? tDynamic(`errors.api.${failed}`) : null} />
+          <Notice tone="success" message={notice?.tone === 'success' ? t(notice.key) : null} />
+          <Notice
+            tone="danger"
+            message={notice?.tone === 'danger' ? tDynamic(`errors.api.${notice.code}`) : null}
+          />
           <View style={styles.head}>
             <Pressable
               accessibilityRole="link"

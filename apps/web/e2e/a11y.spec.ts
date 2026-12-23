@@ -18,6 +18,7 @@ test.describe('accessibility @phone', () => {
       ['sign-in', '/auth/local'],
       ['event-signed-out', `/e/${ev.slug}`],
       ['help', '/help'],
+      ['deleting an account', '/help/delete-account'],
     ] as const) {
       await visit(page, url);
       await checkA11y(page, label);
