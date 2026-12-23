@@ -89,6 +89,12 @@ describe('what it says about money', () => {
       detail(),
       t('pay.checking'),
     ],
+    [
+      'held, an earlier payment being checked',
+      { paymentState: 'held', paymentChecking: true },
+      detail(),
+      t('pay.state_held_checking', { amount }),
+    ],
   ] as const)('%s', (_, m, event, words) => {
     expect(moneyLine(event, mine(m as Partial<MyPayment>))).toBe(words);
   });
