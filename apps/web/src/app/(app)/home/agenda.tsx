@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { dayItems, dayWords, formatWeekDate, isEmptyDay, notedPlans } from '@outpost/validation';
-import { SectionHeading } from '@/components/board';
+import { SectionHeading } from '@/components/surfaces';
 import { weekDayId } from '@/components/week-strip';
 import { Decision } from './decision';
 import {

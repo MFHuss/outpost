@@ -13,7 +13,7 @@ import { DeleteAccount } from './delete-account';
 import { EmailPrefs } from './email-prefs';
 import { PolicyRecord } from './policy-record';
 import { PrivacySettings, PrivateFollows } from './privacy-settings';
-import { PageTitle, Paper, SectionHeading } from '@/components/board';
+import { PageTitle, Paper, SectionHeading } from '@/components/surfaces';
 
 export const metadata = { title: t('you.settings') };
 

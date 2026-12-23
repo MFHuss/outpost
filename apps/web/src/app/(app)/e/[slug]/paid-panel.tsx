@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, useTransition, type Ref, type RefObject } from 'react';
+import { useId, useRef, useState, useTransition, type Ref, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import { Label, Radio, RadioGroup } from 'react-aria-components';
 import { CheckCircle, Hourglass, WarningCircle } from '@phosphor-icons/react';
@@ -15,7 +15,6 @@ import {
   type CardProvider,
   type SavedCard,
 } from '@/components/payments/card-form';
-import { useTearOff } from '@/components/spots-bar';
 import { useOutcomeFocus, useSwapFocus, type Acted } from '@/components/swap-focus';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
@@ -350,11 +349,6 @@ export function PaidPanel(props: PaidPanelProps) {
     </p>
   );
   const ids = { eventId: props.eventId, slug: props.slug, invite: props.invite };
-  const { setTearing } = useTearOff();
-  useEffect(
-    () => setTearing(pending && mine.status === 'none'),
-    [pending, mine.status, setTearing],
-  );
 
   // After go/no-go said no (4.6).
   if (props.eventStatus === 'not_happening') {

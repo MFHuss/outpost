@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
-import { EmptyNote, PageTitle, Paper, SectionHeading } from '@/components/board';
+import { EmptyNote, PageTitle, Paper, SectionHeading } from '@/components/surfaces';
 import { tagStyles } from '@/components/chip-styles';
 import { currentMe, serverApi } from '@/lib/api';
 import { exportScreen } from '@/lib/data-export';

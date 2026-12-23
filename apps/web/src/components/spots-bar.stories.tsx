@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { Paper } from './board';
+import { Paper } from './surfaces';
 import { SpotsBar } from './spots-bar';
 
 const meta = {

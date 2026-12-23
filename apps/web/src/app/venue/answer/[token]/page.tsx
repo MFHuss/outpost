@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { t } from '@outpost/i18n';
-import { Paper, paperStyles } from '@/components/board';
+import { Paper, paperStyles } from '@/components/surfaces';
 import { buttonStyles } from '@/components/button-styles';
 import { fieldBox } from '@/components/field-styles';
 import { Wordmark } from '@/components/wordmark';

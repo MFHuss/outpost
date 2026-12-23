@@ -7,7 +7,7 @@ import { currentMe, serverApi } from '@/lib/api';
 import { listOrLeave } from '@/lib/found-or-throw';
 import { CreateCrewForm } from './create-crew-form';
 import { PeopleHub } from '../people/people-hub';
-import { EmptyNote, PageTitle, Paper, SectionHeading, paperStyles } from '@/components/board';
+import { EmptyNote, PageTitle, Paper, SectionHeading, paperStyles } from '@/components/surfaces';
 
 export const metadata = { title: t('crews.title') };
 

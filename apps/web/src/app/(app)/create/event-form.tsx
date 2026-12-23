@@ -41,7 +41,7 @@ import {
   usedLength,
   type HostWeek,
 } from '@outpost/validation';
-import { Paper } from '@/components/board';
+import { Paper } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { ChoiceTag } from '@/components/choice-tag';
 import { ActionForm, ActionFormError } from '@/components/action-form';
@@ -777,7 +777,7 @@ export function EventForm({
           className="flex flex-col gap-1.5"
         >
           <Label className={label}>{t('createPlan.note')}</Label>
-          {/* Drawn as the plan will show it (components/board.tsx, Note). */}
+          {/* Drawn as the plan will show it (components/surfaces.tsx, Note). */}
           <div className="my-1.5 max-w-sm rotate-(--rotate-note) bg-note px-3.5 pt-2.5 pb-3 text-on-note shadow-note forced-colors:border">
             <TextArea
               rows={2}

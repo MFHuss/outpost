@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { SealCheck } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 import { ProfileAvatar } from './profile-avatar';
 
 /**

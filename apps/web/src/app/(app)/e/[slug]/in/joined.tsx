@@ -13,7 +13,7 @@ import {
   noPhotoText,
   stripDays,
 } from '@outpost/validation';
-import { Paper, SectionHeading } from '@/components/board';
+import { Paper, SectionHeading } from '@/components/surfaces';
 import { buttonStyles } from '@/components/button-styles';
 import { EventSummaryCard } from '@/components/event-summary-card';
 import type { CardProvider } from '@/components/payments/card-form';

@@ -6,7 +6,7 @@ import { Flag } from '@phosphor-icons/react';
 import { t, type MessageKey } from '@outpost/i18n';
 import { sendReport, type Result } from '@/app/(app)/social-actions';
 import { ActionForm, ActionFormError } from './action-form';
-import { paperStyles } from './board';
+import { paperStyles } from './surfaces';
 import { Button } from './button';
 import { fieldBox } from './field-styles';
 import { useSwapFocus } from './swap-focus';

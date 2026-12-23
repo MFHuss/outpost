@@ -13,7 +13,7 @@ import {
   promisesNoCharge,
   timelineSteps,
 } from '@outpost/validation';
-import { Note, SectionHeading } from '@/components/board';
+import { Note, SectionHeading } from '@/components/surfaces';
 import { ChatLinkButton } from '@/components/chat-link';
 import { Button } from '@/components/button';
 import { tagStyles } from '@/components/chip-styles';

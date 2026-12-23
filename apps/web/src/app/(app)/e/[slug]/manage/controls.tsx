@@ -21,7 +21,7 @@ import {
 } from '@outpost/validation';
 import { ActionButton } from '@/components/action-button';
 import { ActionForm, ActionFormError } from '@/components/action-form';
-import { paperStyles } from '@/components/board';
+import { paperStyles } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { fieldBox } from '@/components/field-styles';
 import { FormError, wholeNumber } from '@/components/fields';

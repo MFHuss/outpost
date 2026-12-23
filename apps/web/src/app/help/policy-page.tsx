@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { t } from '@outpost/i18n';
-import { PageTitle, Paper } from '@/components/board';
+import { PageTitle, Paper } from '@/components/surfaces';
 import type { PolicyText } from '@/content/policies';
 
 /** The full text of one published version (ADR 0052). The wording is the owner's, shown as given. */

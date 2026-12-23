@@ -7,7 +7,7 @@ import { paymentsSetup } from '@/lib/payments';
 import { createEvent } from './actions';
 import { EventForm } from './event-form';
 import { preselectedCommunity } from './preselect';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 
 export const metadata = { title: t('shell.makePlan') };
 
