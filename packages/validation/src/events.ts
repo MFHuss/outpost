@@ -62,6 +62,7 @@ function hostText(max: number, tooLong: string) {
     .optional();
 }
 
+// eslint-disable-next-line no-control-regex
 const LINE_BREAK = /\r\n|[\n\r\u000b\u000c\u0085\u2028\u2029]/;
 
 /** One step per line: each tidied like a title, empty ones dropped, joined by `\n`. */

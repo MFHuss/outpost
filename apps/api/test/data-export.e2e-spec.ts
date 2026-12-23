@@ -403,7 +403,7 @@ describe('Data export (e2e)', () => {
         removedAt: new Date(),
         hostNote: 'First time? Come anyway.',
         arrivalNote: 'I am at the red canoe.',
-        dayPlan: 'Meet\nPaddle',
+        dayPlan: 'Meet, then paddle.',
         chatLink: 'https://chat.whatsapp.com/qrstuvwxyzabcdef',
         chatLinkSetByUserId: a.id,
         goNoGoAt: new Date(Date.now() + 48 * H),
