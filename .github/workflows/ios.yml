@@ -142,7 +142,8 @@ jobs:
         env:
           AUTH_MODE: local
           PORT: '3001'
-          LOG_LEVEL: warn
+          # Every request, so a step that fails shows what the API did or didn't answer.
+          LOG_LEVEL: info
           APP_URL: http://localhost:3000
           CORS_ORIGINS: http://localhost:3000
           FIELD_ENCRYPTION: local
