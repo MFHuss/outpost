@@ -12,6 +12,7 @@ import { CommunityList } from '../c/community-card';
 import { groupByArea } from './areas';
 import { EventMap } from './event-map';
 import { NearMe } from './near-me';
+import { resultsLine } from './results';
 
 export const metadata = { title: t('nav.explore') };
 
@@ -91,6 +92,8 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
   const filtered = !!(sp.q || sp.tag || sp.lat || when !== 'any');
   const items = page?.items ?? [];
   const pinned = items.filter((e) => e.location);
+  const results = resultsLine(items.length, { more: !!page?.nextCursor, later: !!sp.cursor });
+  const resultsText = t(results.key, { count: results.count });
 
   const href = (change: Partial<Search>) => {
     const next = new URLSearchParams(
@@ -200,12 +203,12 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
         </h2>
         {/* Only the count is announced when a filter changes, not the whole list. */}
         <p role="status" className="sr-only">
-          {filtered ? t('explore.results', { count: items.length }) : ''}
+          {filtered ? resultsText : ''}
         </p>
         {filtered && (
           <div className="flex items-center justify-between gap-3">
             <p aria-hidden className="text-sm font-semibold text-text-muted">
-              {t('explore.results', { count: items.length })}
+              {resultsText}
             </p>
             <Link
               href="/explore"

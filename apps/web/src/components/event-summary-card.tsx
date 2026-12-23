@@ -32,7 +32,7 @@ export function badgeFor(e: Summary, now = new Date()): EventCardProps['badge'] 
 
 /** The viewer's own payment, when there is something to say (the API sends null for hosts). */
 export function paymentNote(e: Summary, now = new Date()): string | null {
-  const key = myPaymentKey(e.viewer.paymentState, isFinal(e, now));
+  const key = myPaymentKey(e.viewer.paymentState, isFinal(e, now), e.viewer.paymentChecking);
   return key ? t(key) : null;
 }
 

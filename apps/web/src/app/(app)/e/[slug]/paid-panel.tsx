@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useRef, useState, useTransition, type Ref, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import { Label, Radio, RadioGroup } from 'react-aria-components';
 import { CheckCircle, Hourglass, WarningCircle } from '@phosphor-icons/react';
@@ -16,6 +16,7 @@ import {
   type SavedCard,
 } from '@/components/payments/card-form';
 import { useTearOff } from '@/components/spots-bar';
+import { useOutcomeFocus, useSwapFocus, type Acted } from '@/components/swap-focus';
 import { shortDateTime } from '@/lib/format';
 import { money } from '@/lib/money';
 import {
@@ -85,7 +86,7 @@ function CardPicker({
             <Radio
               key={c.id}
               value={c.id}
-              className="flex min-h-14 cursor-pointer items-center rounded-md border-2 border-border bg-surface px-4 outline-none data-[selected]:border-accent data-[focus-visible]:outline-3 data-[focus-visible]:outline-info"
+              className="flex min-h-14 cursor-pointer items-center rounded-md border-2 border-border bg-surface px-4 outline-none data-[selected]:border-accent data-[focus-visible]:outline-solid data-[focus-visible]:outline-3data-[focus-visible]:outline-info"
             >
               <CardLine card={c} />
             </Radio>
@@ -112,19 +113,35 @@ function CardPicker({
   );
 }
 
-function Status({ tone, children }: { tone: 'ok' | 'wait' | 'warn'; children: React.ReactNode }) {
+function Status({
+  tone,
+  ref,
+  children,
+}: {
+  tone: 'ok' | 'wait' | 'warn';
+  ref?: Ref<HTMLParagraphElement>;
+  children: React.ReactNode;
+}) {
   const Icon = tone === 'ok' ? CheckCircle : tone === 'wait' ? Hourglass : WarningCircle;
   const color = tone === 'ok' ? 'text-success' : tone === 'warn' ? 'text-danger' : 'text-text';
   return (
-    <p role="status" className={`flex items-start gap-2 text-base font-semibold ${color}`}>
+    <p
+      ref={ref}
+      tabIndex={-1}
+      role="status"
+      className={`flex items-start gap-2 text-base font-semibold ${color}`}
+    >
       <Icon aria-hidden weight="fill" className="mt-0.5 size-5 shrink-0" />
       <span>{children}</span>
     </p>
   );
 }
 
-/** Runs a payment action, then 3-D Secure if the bank asks for it. */
-function usePay(provider: CardProvider, slug: string) {
+/**
+ * Runs a payment action, then 3-D Secure if the bank asks for it. `actedRef` tells the panel
+ * that the next screen is this person's doing, so focus follows it there.
+ */
+function usePay(provider: CardProvider, slug: string, actedRef: RefObject<Acted>) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
   // What changed since the button was drawn; the page has been read again by then.
@@ -134,24 +151,31 @@ function usePay(provider: CardProvider, slug: string) {
     start(async () => {
       setError(undefined);
       setNotice(undefined);
+      actedRef.current = 'running';
       const res = await fn();
       if (res.changed && shown) {
+        actedRef.current = false;
         setNotice(changedNotice(shown, res.changed));
         return router.refresh();
       }
-      if (res.error) return setError(tDynamic(res.error));
+      if (res.error) {
+        actedRef.current = false;
+        return setError(tDynamic(res.error));
+      }
       if (res.action) {
         const failed = await finishAction(provider, slug, res.action);
         if (failed) setError(failed);
       }
+      actedRef.current = 'done';
       router.refresh();
     });
   return { pending, error, notice, run };
 }
 
 /** Screen 4.9: what giving up the spot gives back, read again each time the sheet opens. */
-function CancelSpot({ props }: { props: PaidPanelProps }) {
+function CancelSpot({ props, actedRef }: { props: PaidPanelProps; actedRef: RefObject<Acted> }) {
   const [asking, setAsking] = useState(false);
+  const { trigger, panel } = useSwapFocus(asking);
   const [preview, setPreview] = useState<
     { state: 'loading' } | { state: 'failed' } | { state: 'ready'; data: Preview }
   >({ state: 'loading' });
@@ -159,7 +183,7 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
   const asked = useRef(0);
   // The API refused the leave because the figures changed: the new ones are on screen now.
   const [changed, setChanged] = useState(false);
-  const { pending, error, run } = usePay(props.provider, props.slug);
+  const { pending, error, run } = usePay(props.provider, props.slug, actedRef);
 
   /**
    * "Give up my spot" with the figures on screen. If leaving now does something else (go/no-go
@@ -206,7 +230,7 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
 
   if (!asking) {
     return (
-      <Button tone="quiet" className="self-start px-0" onPress={open}>
+      <Button ref={trigger} tone="quiet" className="self-start px-0" onPress={open}>
         {t('event.leave')}
       </Button>
     );
@@ -214,6 +238,8 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
   const p = preview.state === 'ready' ? preview.data : null;
   return (
     <div
+      ref={panel}
+      tabIndex={-1}
       role="group"
       aria-label={t('pay.cancelTitle')}
       className="flex flex-col gap-3 rounded-md bg-surface-muted p-4"
@@ -226,7 +252,15 @@ function CancelSpot({ props }: { props: PaidPanelProps }) {
       ) : preview.state === 'failed' ? (
         <>
           <FormError message={t('errors.generic')} />
-          <Button tone="secondary" className="self-start" onPress={load}>
+          <Button
+            tone="secondary"
+            className="self-start"
+            onPress={() => {
+              // This button goes while the figures load again.
+              panel.current?.focus();
+              load();
+            }}
+          >
             {t('common.retry')}
           </Button>
         </>
@@ -285,7 +319,15 @@ export function PaidPanel(props: PaidPanelProps) {
   const cards = withAdded(props.cards, added);
   const card = chosenCard(cards, picked, mine.paymentMethodId);
   const addCard = (c: SavedCard) => setAdded((was) => withAdded(was, [c]));
-  const { pending, error, notice, run } = usePay(props.provider, props.slug);
+  const actedRef = useRef<Acted>(false);
+  const { pending, error, notice, run } = usePay(props.provider, props.slug, actedRef);
+  // The button pressed goes when the state changes, so focus follows to what replaced it.
+  const outcomeRef = useOutcomeFocus(
+    [mine.status, !!mine.action, mine.paymentState === 'hold_failed', !!mine.offerExpiresAt].join(),
+    actedRef,
+    pending,
+  );
+  const joinedId = useId();
   const shown: ShownJoin = { waitlist: view.waitlist, amountCents: view.amountCents };
   const noticeLine = notice && (
     <p role="status" className="text-sm font-semibold text-text">
@@ -336,7 +378,9 @@ export function PaidPanel(props: PaidPanelProps) {
       const action = mine.action;
       return (
         <div className="flex flex-col gap-3">
-          <Status tone="warn">{t('pay.verifyTitle')}</Status>
+          <Status tone="warn" ref={outcomeRef}>
+            {t('pay.verifyTitle')}
+          </Status>
           <FormError message={error} />
           <Button
             size="lg"
@@ -346,7 +390,7 @@ export function PaidPanel(props: PaidPanelProps) {
           >
             {props.provider.provider === 'fake' ? t('pay.verifyTest') : t('pay.verifyButton')}
           </Button>
-          <CancelSpot props={props} />
+          <CancelSpot props={props} actedRef={actedRef} />
         </div>
       );
     }
@@ -354,7 +398,7 @@ export function PaidPanel(props: PaidPanelProps) {
     if (mine.paymentState === 'hold_failed') {
       return (
         <div className="flex flex-col gap-4">
-          <Status tone="warn">
+          <Status tone="warn" ref={outcomeRef}>
             {t('pay.holdFailed', {
               deadline: mine.holdFixBy ? shortDateTime(String(mine.holdFixBy)) : '',
             })}
@@ -377,7 +421,7 @@ export function PaidPanel(props: PaidPanelProps) {
           >
             {t('pay.fixTry')}
           </Button>
-          <CancelSpot props={props} />
+          <CancelSpot props={props} actedRef={actedRef} />
         </div>
       );
     }
@@ -387,11 +431,19 @@ export function PaidPanel(props: PaidPanelProps) {
     );
     return (
       <div className="flex flex-col gap-3">
-        <p className="flex items-center gap-2 text-lg font-bold text-success">
+        {/* Named by both lines, so "You're in" and what happens to the card are read together. */}
+        <p
+          ref={outcomeRef}
+          tabIndex={-1}
+          role="group"
+          aria-labelledby={`${joinedId}-in ${joinedId}-money`}
+          id={`${joinedId}-in`}
+          className="flex items-center gap-2 text-lg font-bold text-success"
+        >
           <CheckCircle aria-hidden weight="fill" className="size-6" />
           {t('event.youreIn')}
         </p>
-        <p className="text-sm text-text">
+        <p id={`${joinedId}-money`} className="text-sm text-text">
           {captured
             ? t(chargedLine(props.eventStatus), { amount })
             : state === 'held'
@@ -410,7 +462,9 @@ export function PaidPanel(props: PaidPanelProps) {
           </p>
         )}
         {refundBlock}
-        {props.joinable || props.eventStatus === 'confirmed' ? <CancelSpot props={props} /> : null}
+        {props.joinable || props.eventStatus === 'confirmed' ? (
+          <CancelSpot props={props} actedRef={actedRef} />
+        ) : null}
       </div>
     );
   }
@@ -420,7 +474,7 @@ export function PaidPanel(props: PaidPanelProps) {
     if (mine.offerExpiresAt) {
       return (
         <div className="flex flex-col gap-3">
-          <Status tone="ok">
+          <Status tone="ok" ref={outcomeRef}>
             {t('pay.offerTitle', { time: shortDateTime(String(mine.offerExpiresAt)) })}
           </Status>
           {props.eventStatus === 'confirmed' && (
@@ -456,7 +510,9 @@ export function PaidPanel(props: PaidPanelProps) {
     }
     return (
       <div className="flex flex-col gap-3">
-        <Status tone="wait">{t('pay.onWaitlist')}</Status>
+        <Status tone="wait" ref={outcomeRef}>
+          {t('pay.onWaitlist')}
+        </Status>
         {mine.waitlistPosition && (
           <p className="text-sm text-text-muted">
             {t('pay.onWaitlistBody', { position: mine.waitlistPosition })}
@@ -495,7 +551,13 @@ export function PaidPanel(props: PaidPanelProps) {
   const unpaid = unpaidLine(mine, 'history');
   const history =
     mine.status === 'cancelled' && mine.paymentState ? (
-      <div className="flex flex-col gap-1">
+      // Focus goes to the join button after leaving, or here when there is no way back in.
+      <div
+        ref={props.joinable ? undefined : outcomeRef}
+        tabIndex={-1}
+        role="status"
+        className="flex flex-col gap-1"
+      >
         {unpaid && <p className="text-sm text-text">{t(unpaid)}</p>}
         {refundBlock}
       </div>
@@ -523,6 +585,7 @@ export function PaidPanel(props: PaidPanelProps) {
         onAdded={addCard}
       />
       <Button
+        ref={outcomeRef}
         size="lg"
         block
         isDisabled={pending || !card}
