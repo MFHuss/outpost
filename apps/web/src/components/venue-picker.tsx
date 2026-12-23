@@ -159,7 +159,7 @@ export function VenuePicker({
       </Label>
       <Input
         placeholder={t('create.venuePlaceholder')}
-        className="min-h-12 w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger"
+        className="min-h-12 w-full rounded-md border-[1.5px] border-border-strong bg-surface-raised px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger"
       />
       {value ? (
         <Text slot="description" className="flex items-center gap-1 text-sm text-text-muted">
