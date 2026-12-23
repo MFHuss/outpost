@@ -575,7 +575,7 @@ A pass over notifications, profile, You and settings, onboarding, help, the venu
 
 - Shared classes: `fieldBox` (`components/field-styles.ts`) for every plain field, `badgeStyles` for a short state ("Default", "Paid"), `titleLink` for a title in a list that may take two lines.
 - Yellow is gone from Outpost's own words: the welcome promise, the draft notice on legal pages and "open to plans" are green hint panels.
-- A root `not-found.tsx` replaces Next's bare white page. The staff console shows the same page to anyone who isn't staff. New section `notFoundPage`, after `exploreList`.
+- Two `not-found.tsx` files, one at the root and one under the header, replace Next's bare white page. The staff console shows the second to anyone who isn't staff, and no longer names itself in the tab's title. New section `notFoundPage`, after `exploreList`.
 - Emails have one layout, `apps/api/src/notifications/email-layout.ts`, with the light and dark values of the roles written out: inline for light, a `prefers-color-scheme` rule for apps that support it. The data export's page uses the same colours. The words are unchanged.
 - The header's avatar link is named "Your profile, JM" while it shows initials. Tags on an Explore row are inside the card, so tapping one opens the plan.
 - At 320 px with 200% text no page here scrolls sideways. On Home the cause was the start time on a plan with no photo; it now shrinks with its card.

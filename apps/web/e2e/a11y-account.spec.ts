@@ -86,8 +86,10 @@ test('the staff console, which looks like a missing page to anyone else', async 
   pageFor,
 }) => {
   void me;
-  await page.goto('/admin');
+  await check(page, '/admin');
   await expect(page.getByRole('heading', { name: t('notFoundPage.title') })).toBeVisible();
+  await expect(page).not.toHaveTitle(new RegExp(t('admin.title')));
+  await expect(page.getByRole('main')).toHaveCount(1);
 
   const admin = await A.person('Morgan Reyes');
   await grantRole(admin, 'admin');

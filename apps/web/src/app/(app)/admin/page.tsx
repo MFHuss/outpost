@@ -14,7 +14,11 @@ import { VenuesTab } from './venues';
 import { EmptyNote, PageTitle, paperStyles } from '@/components/board';
 import { badgeStyles, chipStyles, titleLink } from '@/components/chip-styles';
 
-export const metadata = { title: t('admin.title') };
+/** The tab's title must not name the console to someone who gets the 404 below. */
+export async function generateMetadata() {
+  const me = await currentMe();
+  return { title: t(me && isStaff(me.roles) ? 'admin.title' : 'notFoundPage.title') };
+}
 
 const TABS = [
   { id: 'reports', label: t('admin.reports') },
