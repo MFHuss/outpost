@@ -4,6 +4,7 @@
 //   node scripts/sample-data.mjs maya   once maya@example.com has finished onboarding in the
 //                                       app: friends, a past event with photos, notifications
 // API_URL and CONTROL_URL say where the stack is.
+import { Buffer } from 'node:buffer';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 
