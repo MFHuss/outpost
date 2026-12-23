@@ -45,9 +45,19 @@ describe('badgeFor', () => {
   });
 
   it('labels a waitlisted event, and only a live going spot is "in"', () => {
-    expect(badgeFor(card('open', 'waitlisted'), live)?.label).toBe("You're on the waitlist");
+    const full = { ...card('open', 'waitlisted'), spots: { ...base.spots, open: 0 } } as Summary;
+    expect(badgeFor(full, live)?.label).toBe("You're on the waitlist");
     expect(badgeFor(card('confirmed', 'going'), live)?.label).toBe("You're in");
     expect(badgeFor(card('open', 'requested'), live)?.label).toBe('Waiting for the host');
+  });
+
+  it('says a spot opened to someone waiting who can take one now', () => {
+    const waiting = card('open', 'waitlisted');
+    const full = { ...waiting, spots: { taken: 14, min: 10, max: 14, open: 0 } } as Summary;
+    // `open` counts the spot held for this viewer's own offer.
+    const offered = { ...waiting, spots: { taken: 13, min: 10, max: 14, open: 1 } } as Summary;
+    expect(badgeFor(full, live)?.label).toBe("You're on the waitlist");
+    expect(badgeFor(offered, live)?.label).toBe('A spot opened');
   });
 
   it('after it ends, says went or ended and never a live status', () => {

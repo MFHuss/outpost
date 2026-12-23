@@ -25,7 +25,12 @@ export function badgeFor(e: Summary, now = new Date()): EventCardProps['badge'] 
   if (status === 'going' || status === 'attended') {
     return { label: t('event.youreIn'), tone: 'success' };
   }
-  if (status === 'waitlisted') return { label: t('pay.onWaitlist'), tone: 'muted' };
+  // `open` counts the spot held for this viewer's own offer, which lasts two hours: say so.
+  if (status === 'waitlisted') {
+    return e.spots.open > 0
+      ? { label: t('plans.spotOpened'), tone: 'success' }
+      : { label: t('pay.onWaitlist'), tone: 'muted' };
+  }
   return { label: t('plans.requested'), tone: 'muted' };
 }
 

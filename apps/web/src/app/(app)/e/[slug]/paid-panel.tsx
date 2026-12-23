@@ -471,7 +471,11 @@ export function PaidPanel(props: PaidPanelProps) {
         </p>
         {goNoGo && (
           <p className="text-sm text-text-muted">
-            {t('pay.happensIf', { min: goNoGo.min, when: shortDateTime(goNoGo.when) })}
+            {t('pay.happensIf', {
+              count: goNoGo.min,
+              min: goNoGo.min,
+              when: shortDateTime(goNoGo.when),
+            })}
           </p>
         )}
         {refundBlock}

@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { AvatarPhoto } from './avatar-photo';
 
 // Role pairs from the contrast test, so initials stay readable in light and dark.
@@ -54,6 +56,24 @@ export function Avatar({
       className={`${box} object-cover ring-2 ring-surface`}
       initials={letters}
     />
+  );
+}
+
+/** To someone's profile. Someone who deleted their account has no username and no page. */
+export function ProfileLink({
+  username,
+  className,
+  children,
+}: {
+  username: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  if (!username) return <span className={className}>{children}</span>;
+  return (
+    <Link href={`/u/${username}`} className={className}>
+      {children}
+    </Link>
   );
 }
 

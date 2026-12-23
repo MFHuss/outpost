@@ -49,7 +49,11 @@ export function PriceLines({
       ) : (
         price.goNoGoAt && (
           <p className="text-sm text-text-muted">
-            {t('pay.happensIf', { min: minSpots, when: shortDateTime(price.goNoGoAt) })}
+            {t('pay.happensIf', {
+              count: minSpots,
+              min: minSpots,
+              when: shortDateTime(price.goNoGoAt),
+            })}
           </p>
         )
       )}

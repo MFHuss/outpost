@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { t } from '@outpost/i18n';
 import type { Media, Profile } from '../generated/prisma/client.js';
 import type { MediaUrls } from '../media/media.js';
 
@@ -31,9 +32,12 @@ type PersonProfile = Pick<Profile, 'displayName' | 'username'> & {
   avatarMedia: Pick<Media, 'id' | 'mime' | 'moderationStatus'> | null;
 };
 
-/** A person whose profile is gone (deleted account) shows as "Former member". */
+/**
+ * A person whose profile is gone (deleted account) shows as "Former member". The empty username
+ * tells the apps there is no profile page to link to.
+ */
 export function toPerson(profile: PersonProfile | null | undefined, urls: MediaUrls): PersonDto {
-  if (!profile) return { displayName: '', username: '', avatarUrl: null };
+  if (!profile) return { displayName: t('account.formerMember'), username: '', avatarUrl: null };
   return {
     displayName: profile.displayName,
     username: profile.username,

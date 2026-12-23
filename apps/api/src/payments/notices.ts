@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { t, type MessageKey } from '@outpost/i18n';
+import { formatInZone } from '@outpost/validation';
 import { ENV, type Env } from '../config/env.js';
 import { EMAIL_SENDER, type EmailSender } from '../notifications/email.js';
 import { eventEmail, plainEmail } from '../notifications/email-templates.js';
@@ -24,6 +25,11 @@ import { holdOutcome } from './hold-outcome.js';
 /** CAD amounts in emails: "$22.00". */
 export function money(cents: number, currency = 'CAD'): string {
   return new Intl.NumberFormat('en-CA', { style: 'currency', currency }).format(cents / 100);
+}
+
+/** "Thu 7:00 p.m.", by the same Calgary rule as the pages (ADR 0035). */
+export function noticeTime(at: Date, timeZone: string): string {
+  return formatInZone(at, timeZone, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
 interface NoticeCopy {
@@ -329,22 +335,8 @@ export class PaymentNotices {
       ),
       refund: money(refundCents, event.currency),
       name: part.user.profile?.displayName ?? '',
-      deadline: part.holdFixBy
-        ? new Intl.DateTimeFormat('en-CA', {
-            timeZone: event.timezone,
-            weekday: 'short',
-            hour: 'numeric',
-            minute: '2-digit',
-          }).format(part.holdFixBy)
-        : '',
-      offerUntil: part.offerExpiresAt
-        ? new Intl.DateTimeFormat('en-CA', {
-            timeZone: event.timezone,
-            weekday: 'short',
-            hour: 'numeric',
-            minute: '2-digit',
-          }).format(part.offerExpiresAt)
-        : '',
+      deadline: part.holdFixBy ? noticeTime(part.holdFixBy, event.timezone) : '',
+      offerUntil: part.offerExpiresAt ? noticeTime(part.offerExpiresAt, event.timezone) : '',
     };
     const own = copy.to === 'host' ? null : part;
     const opens = await this.mayOpenPage(event, userId, own);

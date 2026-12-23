@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
-import { wallTimeIn } from '@outpost/validation';
+import { decisionLine, wallTimeIn } from '@outpost/validation';
 import { LinkButton } from '@/components/link-button';
 import { PersonChip } from '@/components/person-chip';
 import { ShareButtons } from '@/components/share-buttons';
@@ -9,7 +9,7 @@ import { SpotsBar } from '@/components/spots-bar';
 import { serverApi } from '@/lib/api';
 import { foundOrThrow } from '@/lib/found-or-throw';
 import { env } from '@/lib/env';
-import { isLiveNow, isOverStatus } from '@/lib/event-status';
+import { eventBannerKey, isLiveNow, isOverStatus } from '@/lib/event-status';
 import { eventDay, eventTimes } from '@/lib/format';
 import { isFinal } from '@/lib/payment-words';
 import { getEvent } from '../data';
@@ -65,6 +65,13 @@ export default async function ManagePage({
     isOverStatus(event.status) ||
     (['open', 'confirmed'].includes(event.status) && new Date(event.endsAt) <= new Date());
   const isDraft = event.status === 'draft';
+  // The same words as the event page, so the two never disagree.
+  const now = new Date();
+  const bannerKey = eventBannerKey(
+    ended ? 'completed' : event.status,
+    new Date(event.startsAt) <= now,
+  );
+  const decision = decisionLine(event, now);
   const base = env().APP_URL;
   const publicUrl = new URL(`/e/${slug}`, base).toString();
   const inviteUrl = event.inviteLinkToken
@@ -94,6 +101,12 @@ export default async function ManagePage({
         </p>
       )}
 
+      {bannerKey && !isDraft && (
+        <p role="status" className="rounded-lg bg-surface-muted px-4 py-3 font-bold text-text">
+          {t(bannerKey)}
+        </p>
+      )}
+
       <header className="flex flex-col gap-2">
         <PageTitle kicker={t('manage.title')}>
           <Link href={`/e/${slug}`} className="hover:underline">
@@ -116,7 +129,8 @@ export default async function ManagePage({
       {live && (
         <section className="flex flex-col gap-4">
           <Paper>
-            <SpotsBar {...event.spots} mode="free" waitlist={!!event.price} />
+            <SpotsBar {...event.spots} mode="free" />
+            {decision && <p className="mt-2 font-semibold text-text">{decision.text}</p>}
           </Paper>
           {/* Not in the card: at twice the text size a button is as wide as a phone's page. */}
           <ShareButtons url={shareUrl} title={event.title} />
