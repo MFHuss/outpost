@@ -24,6 +24,9 @@ install() { # log name
   xcrun simctl spawn "$udid" log stream --predicate \
     'process == "Outpost" AND (messageType == error OR messageType == fault OR subsystem BEGINSWITH "com.facebook.react")' \
     > "$OUT/app-$1.log" 2>&1 &
+  # iOS shows this keyboard tip once, in place of the keys.
+  xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences \
+    DidShowContinuousPathIntroduction -bool true
   xcrun simctl install "$udid" "$APP" || exit 1
 }
 

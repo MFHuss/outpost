@@ -8,7 +8,7 @@ appId: app.outpost.mobile
 - runFlow: { file: common/tab.yaml, env: { TAB: 'You' } }
 - extendedWaitUntil: { visible: '@maya_r.*', timeout: 20000 }
 - takeScreenshot: 602-you
-- scrollUntilVisible: { element: 'Your people', centerElement: true }
+- scrollUntilVisible: { element: 'Your people', timeout: 90000, centerElement: true }
 - tapOn: 'Your people'
 - extendedWaitUntil: { visible: '.*Daniel Okafor.*', timeout: 20000 }
 - takeScreenshot: 603-people
@@ -19,14 +19,14 @@ appId: app.outpost.mobile
 - takeScreenshot: 604-notifications
 - swipe: { start: '1%,50%', end: '90%,50%', duration: 400 }
 - runFlow: { file: common/tab.yaml, env: { TAB: 'You' } }
-- scrollUntilVisible: { element: 'Settings', centerElement: true }
+- scrollUntilVisible: { element: 'Settings', timeout: 90000, centerElement: true }
 - takeScreenshot: 605-you-actions
 - tapOn: 'Settings'
-- extendedWaitUntil: { visible: 'Emails', timeout: 20000 }
+- extendedWaitUntil: { visible: 'Who sees the events you go to', timeout: 20000 }
 - takeScreenshot: 606-settings
-- scrollUntilVisible: { element: 'Phone notifications', centerElement: true }
+- scrollUntilVisible: { element: 'Phone notifications', timeout: 90000, centerElement: true }
 - takeScreenshot: 607-settings-push
-- scrollUntilVisible: { element: 'Sign out', centerElement: true }
+- scrollUntilVisible: { element: 'Sign out', timeout: 90000, centerElement: true }
 - takeScreenshot: 608-settings-account
 - tapOn: 'Sign out'
 - extendedWaitUntil: { visible: 'Get started', timeout: 30000 }

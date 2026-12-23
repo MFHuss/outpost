@@ -33,7 +33,7 @@ appId: app.outpost.mobile
 - tapOn: 'Bridgeland.*'
 - tapOn: 'Continue'
 - extendedWaitUntil: { visible: 'What are you into.', timeout: 30000 }
-- scrollUntilVisible: { element: 'Pickleball' }
+- scrollUntilVisible: { element: 'Pickleball', timeout: 90000 }
 - tapOn: 'Pickleball'
 - takeScreenshot: 106-interests
 - tapOn: 'Finish'

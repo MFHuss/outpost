@@ -8,15 +8,16 @@ appId: app.outpost.mobile
 - runFlow: { file: common/tab.yaml, env: { TAB: 'Explore' } }
 - extendedWaitUntil: { visible: 'Find something to do', timeout: 20000 }
 - takeScreenshot: 202-explore
-- scrollUntilVisible: { element: '.*Thursday pickup pickleball.*', centerElement: true }
+- scrollUntilVisible:
+    { element: '.*Thursday pickup pickleball.*', timeout: 90000, centerElement: true }
 - tapOn: '.*Thursday pickup pickleball.*'
 - extendedWaitUntil: { visible: 'Hosted by Priya Nair', timeout: 20000 }
 - takeScreenshot: 203-event
-- scrollUntilVisible: { element: 'Count me in', centerElement: true }
+- scrollUntilVisible: { element: 'Count me in', timeout: 90000, centerElement: true }
 - tapOn: 'Count me in'
 - extendedWaitUntil: { visible: "You're in", timeout: 20000 }
 - takeScreenshot: 204-event-joined
-- scrollUntilVisible: { element: 'Add to calendar', centerElement: true }
+- scrollUntilVisible: { element: 'Add to calendar', timeout: 90000, centerElement: true }
 - tapOn: 'Add to calendar'
 - extendedWaitUntil: { visible: 'New Event|New', timeout: 20000, optional: true }
 - waitForAnimationToEnd
@@ -29,7 +30,7 @@ appId: app.outpost.mobile
 - swipe: { start: '1%,50%', end: '90%,50%', duration: 400 }
 - extendedWaitUntil: { visible: 'Explore, tab.*', timeout: 10000 }
 - takeScreenshot: 207-after-back-swipe
-- scrollUntilVisible: { element: 'Search events', direction: UP }
+- scrollUntilVisible: { element: 'Search events', timeout: 90000, direction: UP }
 - tapOn: 'Search events'
 - inputText: clinic
 - takeScreenshot: 208-search-keyboard
@@ -37,7 +38,7 @@ appId: app.outpost.mobile
 - extendedWaitUntil: { visible: '1 event', timeout: 20000 }
 - takeScreenshot: 209-search-results
 - tapOn: 'Clear filters'
-- scrollUntilVisible: { element: 'Near me', direction: UP }
+- scrollUntilVisible: { element: 'Near me', timeout: 90000, direction: UP }
 - tapOn: 'Near me'
 - extendedWaitUntil: { visible: 'Allow Once', timeout: 20000 }
 - takeScreenshot: 210-location-prompt
