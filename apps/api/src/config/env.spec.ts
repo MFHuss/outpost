@@ -194,7 +194,7 @@ describe('loadEnv', () => {
     });
   });
 
-  // ADR 0063: no Canadian region checks photos, and nothing picks another one by itself.
+  // ADR 0063: photos are checked in the US, never by a silent default.
   describe('MEDIA_MODERATION_REGION', () => {
     const deployed = {
       ...base,
@@ -219,11 +219,14 @@ describe('loadEnv', () => {
       ).toBe('us-west-2');
     });
 
-    it.each(['ca-west-1', 'ca-central-1', 'Oregon'])('refuses %s', (MEDIA_MODERATION_REGION) => {
-      expect(() => loadEnv({ ...deployed, APP_ENV: 'prod', MEDIA_MODERATION_REGION })).toThrow(
-        /MEDIA_MODERATION_REGION/,
-      );
-    });
+    it.each(['ca-west-1', 'ca-central-1', 'eu-west-1', 'Oregon'])(
+      'refuses %s',
+      (MEDIA_MODERATION_REGION) => {
+        expect(() => loadEnv({ ...deployed, APP_ENV: 'prod', MEDIA_MODERATION_REGION })).toThrow(
+          /MEDIA_MODERATION_REGION/,
+        );
+      },
+    );
 
     it('is optional on a developer machine', () => {
       expect(

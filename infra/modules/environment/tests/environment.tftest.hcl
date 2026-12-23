@@ -121,7 +121,6 @@ variables {
   cors_origins          = ["http://localhost:3000"]
   cognito_callback_urls = ["http://localhost:3000/auth/callback"]
 
-  # A test value, not a decision (ADR 0063).
   media_moderation_region = "us-west-2"
 }
 

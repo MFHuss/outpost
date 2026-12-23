@@ -1,7 +1,7 @@
 # Copy to dev.tfvars (ignored by git) and adjust:
 #   terraform plan -var-file=dev.tfvars
-# app_url and media_moderation_region are required; the other values have
-# defaults in variables.tf that work for a first apply.
+# app_url is required; the other values have defaults in variables.tf that work
+# for a first apply.
 
 region = "ca-west-1"
 
@@ -56,11 +56,6 @@ db_auth = "master"
 
 # Self-hosted map tiles; then run scripts/maps/publish-calgary-tiles.sh.
 enable_map_tiles = false
-
-# Required, and left out here on purpose: the region that checks photos (ADR
-# 0063). No Canadian region offers the check, so the owner decides first whether
-# photos may leave Canada for it (docs/open-questions.md). Plans fail until set.
-# media_moderation_region = "<region>"
 
 # Personal data export (ADR 0051). Left unset, the feature is off: no bucket,
 # and the API answers 503. Set it only once the owner has chosen how long a copy

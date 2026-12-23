@@ -434,20 +434,15 @@ variable "media_moderation" {
   }
 }
 
-# The refused regions are the ones in apps/api/src/config/env.ts.
+# The same list as MODERATION_REGIONS in apps/api/src/config/env.ts.
 variable "media_moderation_region" {
-  description = "AWS region that checks photos with Rekognition (MEDIA_MODERATION_REGION, ADR 0063). No default on purpose: no Canadian region offers DetectModerationLabels, so any value sends photos out of Canada for the check, and the owner decides that first (docs/open-questions.md)."
+  description = "US region that checks photos with Rekognition (MEDIA_MODERATION_REGION, ADR 0063). No default on purpose: it sends photos out of Canada, so every environment names it."
   type        = string
   nullable    = false
 
   validation {
-    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]$", var.media_moderation_region))
-    error_message = "media_moderation_region must be an AWS region name."
-  }
-
-  validation {
-    condition     = !contains(["ca-west-1", "ca-central-1"], var.media_moderation_region)
-    error_message = "Rekognition does not offer DetectModerationLabels in ca-west-1 or ca-central-1 (ADR 0063)."
+    condition     = contains(["us-east-1", "us-east-2", "us-west-1", "us-west-2"], var.media_moderation_region)
+    error_message = "media_moderation_region must be a US region that offers DetectModerationLabels. No Canadian region does (ADR 0063)."
   }
 }
 

@@ -147,13 +147,12 @@ jobs:
       # printed: only the action and address of each changed resource. This
       # plan runs without the deployed settings (TFVARS and image tag), so it
       # also lists differences that are not real; it checks that the
-      # configuration plans, not what the next deploy will change. app_url
-      # and media_moderation_region (ADR 0063) are the dev inputs without a
-      # default, so they get placeholders. Nothing is applied with them.
+      # configuration plans, not what the next deploy will change. app_url is
+      # the only dev input without a default, so it gets an obvious placeholder.
       - name: plan
         shell: bash # -eo pipefail
         run: |
-          terraform plan -no-color -input=false -var app_url=https://dev.example.com -var media_moderation_region=us-west-2 -out=tfplan > /dev/null
+          terraform plan -no-color -input=false -var app_url=https://dev.example.com -out=tfplan > /dev/null
           terraform show -json tfplan > plan.json
           {
             echo '### terraform plan (envs/dev): resources with changes'
