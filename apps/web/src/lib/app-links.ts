@@ -63,3 +63,30 @@ export function appleAppSiteAssociation(source: {
     },
   };
 }
+
+// Android's counterpart. The app's own link filter decides which paths open it, so this
+// file only names the app and its signing keys: Play's app signing key, and the upload key
+// for builds installed outside Play. https://developer.android.com/training/app-links/configure-assetlinks
+const PACKAGE = /^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/;
+const FINGERPRINT = /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/;
+
+/** Null (no file) until the package and every fingerprint are well formed. */
+export function androidAssetLinks(source: {
+  ANDROID_PACKAGE?: string;
+  /** SHA-256 fingerprints as Play Console shows them, comma separated. */
+  ANDROID_CERT_SHA256?: string;
+}) {
+  const packageName = source.ANDROID_PACKAGE?.trim() ?? '';
+  const keys = (source.ANDROID_CERT_SHA256 ?? '').split(',').map((k) => k.trim().toUpperCase());
+  if (!PACKAGE.test(packageName) || !keys.every((k) => FINGERPRINT.test(k))) return null;
+  return [
+    {
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: {
+        namespace: 'android_app',
+        package_name: packageName,
+        sha256_cert_fingerprints: keys,
+      },
+    },
+  ];
+}

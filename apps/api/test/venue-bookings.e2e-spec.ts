@@ -644,14 +644,15 @@ describe('venue booking requests (e2e)', () => {
     for (const d of dates) tokens.push(await asked(host, d.id, v.contact));
     for (const token of tokens) await link('answer', { token, answer: 'yes' }).expect(200);
     await relay();
-    // The first date starts in about 20 minutes, its booking agreed for that time.
+    // The first date starts in about 20 minutes, its booking agreed for that time. From
+    // 23:40 to 23:50 both times move to before midnight, so they stay on one local day.
     const tz = dates[0]!.timezone;
     let soon = new Date(Math.floor((Date.now() + 20 * 60_000) / 60_000) * 60_000);
     let back = 10;
     const w = wallTimeIn(soon, tz);
     if (w.hour * 60 + w.minute < back) {
-      soon = new Date(soon.getTime() + 10 * 60_000);
-      back = 20;
+      soon = new Date(soon.getTime() - 10 * 60_000);
+      back = 5;
     }
     const length = dates[0]!.endsAt.getTime() - dates[0]!.startsAt.getTime();
     const times = { startsAt: soon, endsAt: new Date(soon.getTime() + length) };

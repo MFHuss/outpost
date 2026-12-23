@@ -21,6 +21,37 @@ test.describe('free events', () => {
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
   });
 
+  test('the place search says when it failed, and a failed pick can be made again', async ({
+    page,
+    me,
+  }) => {
+    void me;
+    const down: Record<string, boolean> = { GET: true, POST: true };
+    await page.route('**/api/venues/search**', (route) =>
+      down[route.request().method()]
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: '[]' })
+        : route.continue(),
+    );
+    await page.goto('/create');
+    const place = page.getByRole('combobox', { name: t('create.venueLabel') });
+    const alert = page.getByRole('main').getByRole('alert');
+    await place.click();
+    await place.pressSequentially('Shouldic');
+    await expect(alert).toHaveText(t('create.venueSearchFailed'));
+    await expect(page.getByText(t('create.venueEmpty'))).toHaveCount(0);
+
+    down.GET = false;
+    await place.press('e');
+    const option = page.getByRole('option', { name: /Shouldice/ }).first();
+    await option.click();
+    await expect(alert).toHaveText(t('create.venuePickFailed'));
+
+    down.POST = false;
+    await place.fill('');
+    await pickPlace(page);
+    await expect(alert).toHaveCount(0);
+  });
+
   test('someone joins and leaves an open event @phone', async ({ page, me }) => {
     void me;
     const host = await A.person('Dana');

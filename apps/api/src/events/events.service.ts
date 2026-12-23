@@ -925,6 +925,14 @@ export class EventsService {
         })
       ).map((u) => [u.id, toPerson(u.profile, this.urls)]),
     );
+    const checking = seesMoney
+      ? await this.paid.checkingPayments(
+          this.prisma,
+          participations
+            .filter((p) => afterEventPayment(p.paymentState) === 'unpaid')
+            .map((p) => p.id),
+        )
+      : new Set<string>();
     const person = (p: (typeof participations)[number]) => toPerson(p.user.profile, this.urls);
     const attendee = (p: (typeof participations)[number]) => ({
       participationId: p.id,
@@ -932,10 +940,11 @@ export class EventsService {
       joinedAt: (p.committedAt ?? p.createdAt).toISOString(),
       invitedBy: p.invitedByUserId ? (inviters.get(p.invitedByUserId) ?? null) : null,
       paymentState: seesMoney ? p.paymentState : null,
+      ...(checking.has(p.id) && { paymentChecking: true }),
     });
     const spots = participations.filter((p) => p.status !== 'requested');
     const group = (p: (typeof participations)[number]) =>
-      split ? afterEventPayment(p.paymentState) : 'paid';
+      split ? afterEventPayment(p.paymentState, checking.has(p.id)) : 'paid';
     const inGroup = (g: AfterEventPayment) => spots.filter((p) => group(p) === g).map(attendee);
     return {
       event,

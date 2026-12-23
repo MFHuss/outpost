@@ -2,11 +2,12 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import { Label, Tag, TagGroup, TagList } from 'react-aria-components';
+import { Label, TagGroup, TagList } from 'react-aria-components';
 import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic, type MessageKey } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
 import { Button } from '@/components/button';
+import { ChoiceTag } from '@/components/choice-tag';
 import { Checkbox, FormError } from '@/components/fields';
 import { deletePrivateInterests, setPrivateInterests } from '../../../social-actions';
 import { leaveOnboarding } from '../../actions';
@@ -119,13 +120,7 @@ export function PrivateInterestsForm({
               {g.title && <Label className="text-sm font-semibold text-text">{g.title}</Label>}
               <TagList className="flex flex-wrap gap-2">
                 {g.tags.map((tag) => (
-                  <Tag
-                    key={tag.id}
-                    id={tag.id}
-                    className="min-h-10 cursor-pointer rounded-md border-2 border-border-strong bg-surface px-4 py-1.5 text-sm font-medium text-text outline-none data-[focus-visible]:outline-solid data-[focus-visible]:outline-3 data-[focus-visible]:outline-info data-[selected]:border-accent data-[selected]:bg-accent-surface data-[selected]:text-accent-pressed"
-                  >
-                    {tag.label}
-                  </Tag>
+                  <ChoiceTag key={tag.id} id={tag.id} label={tag.label} />
                 ))}
               </TagList>
             </TagGroup>
