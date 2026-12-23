@@ -81,7 +81,7 @@ sequenceDiagram
 
 ## Money movement: separate charges and transfers (Stripe Connect)
 
-- Charges are created on the **platform** account. After the event (plus a dispute buffer), **Transfers** move the host's or venue's share to their **Connect Express** account.
+- Charges are created on the **platform** account. After the event (plus a dispute buffer), **Transfers** move the host's or venue's share to their **Connect** account. It has the Express dashboard and Stripe-hosted onboarding, and is created with [controller properties](https://docs.stripe.com/connect/migrate-to-controller-properties) rather than `type: 'express'`, which Stripe keeps for platforms that already use it (2026-12-22). The platform pays Stripe's fees and carries the losses, as before.
 - Why this model:
   - It supports every payout target (host bank, integrated vendor, and later a virtual card) with one flow.
   - It keeps money available for the refund window.
@@ -200,3 +200,12 @@ As registered in `apps/api/src/payments/payment-webhooks.ts` (as of 2026-12-16):
 Not handled yet: `charge.dispute.*` (see the Disputes item in [open-questions.md](../open-questions.md)) and `identity.verification_session.*`. They are acknowledged and recorded in the inbox, but nothing acts on them.
 
 Each handled event is signature-checked, written to the `webhook_inbox` table (unique on the event id), acknowledged with 200, and then processed by a worker.
+
+**Two endpoints in Stripe, one address** (added 2026-12-22). Stripe sends events of hosts' payout accounts only to an endpoint whose "Events from" is **Connected accounts**, and signs them with that endpoint's own secret ([Connect webhooks](https://docs.stripe.com/connect/webhooks?accounts-namespace=v1), read 2026-12-22). So create two endpoints, both with the address `https://<api>/v1/payments/webhook`:
+
+| Events from | Events | Secret goes in |
+|---|---|---|
+| Your account | everything in the list above except `account.updated` | `STRIPE_WEBHOOK_SECRET` (required) |
+| Connected accounts | `account.updated` only | `STRIPE_CONNECT_WEBHOOK_SECRET` |
+
+The API accepts a request signed with either secret and refuses the rest. Without the second secret paid events still work, but `account.updated` is refused, and a host who finishes payout set-up sees "not set up" until they press "Check again".
