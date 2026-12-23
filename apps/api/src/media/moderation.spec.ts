@@ -51,7 +51,7 @@ describe('RekognitionModerator', () => {
     const alpha = randomBytes(side * side);
     for (let i = 0; i < alpha.length; i += 1) raw[i * 4 + 3] = alpha[i]!;
     return sharp(raw, { raw: { width: side, height: side, channels: 4 } })
-      .png()
+      .png({ compressionLevel: 0 }) // quick, and large
       .toBuffer();
   }
 
@@ -60,10 +60,10 @@ describe('RekognitionModerator', () => {
       [0, 200],
       [128, 200],
       [255, 200],
-      [128, 2500], // over 5 MB
+      [128, 1200], // over 5 MB
     ] as const) {
       const bytes = await hiddenInAlpha(grey, side);
-      expect(bytes.length > LIMIT).toBe(side === 2500);
+      expect(bytes.length > LIMIT).toBe(side === 1200);
       expect((await moderator().m.check({ bytes })).approved).toBe(false);
     }
   });
@@ -126,13 +126,7 @@ describe('imagesToCheck (ADR 0063)', () => {
   });
 
   it('makes a smaller copy of a photo over the byte limit', async () => {
-    const [width, height] = [2400, 1200];
-    // Noise does not compress.
-    const bytes = await sharp(randomBytes(width * height * 3), {
-      raw: { width, height, channels: 3 },
-    })
-      .png()
-      .toBuffer();
+    const bytes = await flat(2400, 1200).png({ compressionLevel: 0 }).toBuffer();
     expect(bytes.length).toBeGreaterThan(LIMIT);
     const copies = await imagesToCheck(bytes);
     expect(copies).toHaveLength(1);
@@ -175,7 +169,9 @@ describe('imagesToCheck (ADR 0063)', () => {
   });
 
   it('refuses a transparent file it would decode whole, or that is too thin once smaller', async () => {
-    const interlaced = await flat(5000, 4000, 0.5).png({ progressive: true }).toBuffer();
+    const interlaced = await flat(4200, 4000, 0.5)
+      .png({ progressive: true, compressionLevel: 1 })
+      .toBuffer();
     expect(interlaced.length).toBeLessThan(LIMIT);
     await expect(imagesToCheck(interlaced)).rejects.toMatchObject({ label: 'too_many_pixels' });
     const thin = await flat(9000, 100, 0.5).png().toBuffer();
