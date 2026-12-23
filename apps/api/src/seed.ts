@@ -1,17 +1,12 @@
 // Idempotent seed. Reference data (city, tags) in every environment; sample
 // venues only with --dev. Run with `pnpm --filter @outpost/api db:seed [--dev]`.
-import './load-env.js';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { v7 as uuidv7 } from 'uuid';
-import { PrismaClient } from './generated/prisma/client.js';
-import { databaseUrlFromEnv } from './config/env.js';
+import { openDatabase } from './cli/command.js';
 import { CALGARY, DEV_VENUES } from './seed/calgary.js';
 import { SENSITIVE_CATEGORIES, TAGS } from './seed/taxonomy.js';
 
 // Database settings only: the seed runs on the migrate task, which has no app config.
-const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: databaseUrlFromEnv() }),
-});
+const prisma = openDatabase();
 const dev = process.argv.includes('--dev');
 
 async function seedCity() {

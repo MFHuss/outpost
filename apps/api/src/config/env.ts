@@ -41,26 +41,72 @@ export function isPublicHost(hostname: string): boolean {
   return !host.startsWith('[') && !/^[0-9.]+$/.test(host);
 }
 
+/** The database settings, shared by `loadEnv` and `databaseEnv`. */
+const databaseFields = {
+  // Either a full URL (local) or parts injected from the RDS managed secret (AWS).
+  DATABASE_URL: optional,
+  DB_HOST: optional,
+  DB_PORT: z.coerce.number().int().default(5432),
+  DB_NAME: optional,
+  DB_USER: optional,
+  DB_PASSWORD: optional,
+  /**
+   * How the API and worker sign in to Postgres (ADR 0022). `master`: the URL
+   * or password above. `iam`: no password; each connection gets an RDS IAM
+   * token for DB_USER, signed for DB_REGION.
+   */
+  DB_AUTH: z.enum(['master', 'iam']).default('master'),
+  DB_REGION: optional,
+};
+
+type DatabaseSettings = z.infer<z.ZodObject<typeof databaseFields>>;
+
+function checkDatabase(env: DatabaseSettings, fail: (message: string) => void) {
+  if (env.DB_AUTH === 'iam') {
+    if (!(env.DB_HOST && env.DB_NAME && env.DB_USER && env.DB_REGION)) {
+      fail('DB_AUTH=iam needs DB_HOST, DB_NAME, DB_USER and DB_REGION');
+    }
+    // Refuse a mix rather than guess which one wins.
+    if (env.DATABASE_URL || env.DB_PASSWORD) {
+      fail('DB_AUTH=iam does not use DATABASE_URL or DB_PASSWORD; unset them');
+    }
+  } else if (!env.DATABASE_URL && !(env.DB_HOST && env.DB_NAME && env.DB_USER && env.DB_PASSWORD)) {
+    fail('Set DATABASE_URL, or DB_HOST, DB_NAME, DB_USER and DB_PASSWORD');
+  }
+}
+
+/** Undefined when DB_AUTH=iam: there is no URL to build without a password. */
+function databaseUrlOf(env: DatabaseSettings): string | undefined {
+  if (env.DB_AUTH === 'iam') return undefined;
+  return (
+    env.DATABASE_URL ??
+    `postgresql://${encodeURIComponent(env.DB_USER!)}:${encodeURIComponent(env.DB_PASSWORD!)}` +
+      // The image trusts the RDS CA bundle through NODE_EXTRA_CA_CERTS (see Dockerfile).
+      `@${env.DB_HOST}:${env.DB_PORT}/${env.DB_NAME}?sslmode=verify-full`
+  );
+}
+
+const databaseSchema = z
+  .object(databaseFields)
+  .superRefine((env, ctx) =>
+    checkDatabase(env, (message) => ctx.addIssue({ code: 'custom', message })),
+  );
+
+export type DatabaseEnv = DatabaseSettings & { databaseUrl: string | undefined };
+
+/** Names the settings that are wrong, never their values. */
+function invalidEnvironment(error: z.ZodError): Error {
+  const issues = error.issues.map((i) => `  ${i.path.join('.') || 'env'}: ${i.message}`);
+  return new Error(`Invalid environment:\n${issues.join('\n')}`);
+}
+
 const schema = z
   .object({
     APP_ENV: z.enum(['local', 'dev', 'staging', 'prod']),
     PORT: z.coerce.number().int().default(3001),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
-    // Either a full URL (local) or parts injected from the RDS managed secret (AWS).
-    DATABASE_URL: optional,
-    DB_HOST: optional,
-    DB_PORT: z.coerce.number().int().default(5432),
-    DB_NAME: optional,
-    DB_USER: optional,
-    DB_PASSWORD: optional,
-    /**
-     * How the API and worker sign in to Postgres (ADR 0022). `master`: the URL
-     * or password above. `iam`: no password; each connection gets an RDS IAM
-     * token for DB_USER, signed for DB_REGION.
-     */
-    DB_AUTH: z.enum(['master', 'iam']).default('master'),
-    DB_REGION: optional,
+    ...databaseFields,
 
     /**
      * Proxies in front of the API whose X-Forwarded-For entries are trusted for
@@ -278,20 +324,7 @@ const schema = z
     if (env.STRIPE_API_BASE && env.APP_ENV !== 'local') {
       fail('STRIPE_API_BASE (stripe-mock) is only allowed when APP_ENV=local');
     }
-    if (env.DB_AUTH === 'iam') {
-      if (!(env.DB_HOST && env.DB_NAME && env.DB_USER && env.DB_REGION)) {
-        fail('DB_AUTH=iam needs DB_HOST, DB_NAME, DB_USER and DB_REGION');
-      }
-      // Refuse a mix rather than guess which one wins.
-      if (env.DATABASE_URL || env.DB_PASSWORD) {
-        fail('DB_AUTH=iam does not use DATABASE_URL or DB_PASSWORD; unset them');
-      }
-    } else if (
-      !env.DATABASE_URL &&
-      !(env.DB_HOST && env.DB_NAME && env.DB_USER && env.DB_PASSWORD)
-    ) {
-      fail('Set DATABASE_URL, or DB_HOST, DB_NAME, DB_USER and DB_PASSWORD');
-    }
+    checkDatabase(env, fail);
   });
 
 /** `databaseUrl` is undefined when DB_AUTH=iam: there is no URL to build without a password. */
@@ -303,10 +336,7 @@ export type Env = Omit<z.infer<typeof schema>, 'APP_URL' | 'VENUE_REQUESTS'> & {
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = schema.safeParse(source);
-  if (!parsed.success) {
-    const issues = parsed.error.issues.map((i) => `  ${i.path.join('.') || 'env'}: ${i.message}`);
-    throw new Error(`Invalid environment:\n${issues.join('\n')}`);
-  }
+  if (!parsed.success) throw invalidEnvironment(parsed.error);
   const env = {
     ...parsed.data,
     // Only APP_ENV=local gets here without APP_URL (see the refinement above).
@@ -314,29 +344,18 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     APP_URL: parsed.data.APP_URL ? parseOrigin(parsed.data.APP_URL)!.origin : LOCAL_APP_URL,
     VENUE_REQUESTS: parsed.data.VENUE_REQUESTS ?? (parsed.data.APP_ENV === 'local' ? 'on' : 'off'),
   } as const;
-  if (env.DB_AUTH === 'iam') return { ...env, databaseUrl: undefined };
-  const databaseUrl =
-    env.DATABASE_URL ??
-    `postgresql://${encodeURIComponent(env.DB_USER!)}:${encodeURIComponent(env.DB_PASSWORD!)}` +
-      // The image trusts the RDS CA bundle through NODE_EXTRA_CA_CERTS (see Dockerfile).
-      `@${env.DB_HOST}:${env.DB_PORT}/${env.DB_NAME}?sslmode=verify-full`;
-  return { ...env, databaseUrl };
+  return { ...env, databaseUrl: databaseUrlOf(env) };
 }
 
 /**
- * For one-off scripts (seed, operator CLI) that only talk to the database: they
- * don't need auth, queues or media settings, so they don't validate them.
+ * For one-off scripts (seed, operator commands) that only talk to the database:
+ * the database settings under the same rules as `loadEnv`, and nothing else, so
+ * they run where auth, queues and media are not configured (the migrate task).
  */
-export function databaseUrlFromEnv(source: NodeJS.ProcessEnv = process.env): string {
-  if (source.DATABASE_URL) return source.DATABASE_URL;
-  const { DB_HOST, DB_PORT = '5432', DB_NAME, DB_USER, DB_PASSWORD } = source;
-  if (!DB_HOST || !DB_NAME || !DB_USER || !DB_PASSWORD) {
-    throw new Error('Set DATABASE_URL, or DB_HOST, DB_NAME, DB_USER and DB_PASSWORD');
-  }
-  return (
-    `postgresql://${encodeURIComponent(DB_USER)}:${encodeURIComponent(DB_PASSWORD)}` +
-    `@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=verify-full`
-  );
+export function databaseEnv(source: NodeJS.ProcessEnv = process.env): DatabaseEnv {
+  const parsed = databaseSchema.safeParse(source);
+  if (!parsed.success) throw invalidEnvironment(parsed.error);
+  return { ...parsed.data, databaseUrl: databaseUrlOf(parsed.data) };
 }
 
 export const ENV = Symbol('ENV');
