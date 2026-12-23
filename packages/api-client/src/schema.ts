@@ -1999,6 +1999,8 @@ export interface components {
              * @enum {string|null}
              */
             paymentState: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
+            /** @description True while a payment of the viewer's that ended without an answer is being checked again: say so instead of "not charged". Left out otherwise. */
+            paymentChecking?: boolean;
         };
         EventSummaryDto: {
             /** Format: uuid */
@@ -2280,6 +2282,8 @@ export interface components {
              * @enum {string|null}
              */
             paymentState: "committed" | "hold_pending" | "held" | "hold_failed" | "captured" | "released" | "refund_pending" | "refunded" | "partially_refunded" | "capture_failed" | null;
+            /** @description The event's own host only: true while a payment of this person's that ended without an answer is being checked again, so nobody knows yet whether they were charged. Say so instead of "not charged". Left out otherwise. */
+            paymentChecking?: boolean;
         };
         VenueBookingDto: {
             /** Format: uuid */
@@ -2324,9 +2328,9 @@ export interface components {
             requests: components["schemas"]["JoinRequestDto"][];
             /** @description After a paid event ends, for its own host, attendees holds only the people who paid (captured). Everyone who held a spot at the end is in exactly one of attendees, unpaid, pending and refunded. */
             attendees: components["schemas"]["AttendeeDto"][];
-            /** @description Didn't pay: after a paid event ends, the people who held a spot and whose payment is known not to have gone through (capture_failed, hold_failed, released, committed). The event's own host only; empty for co-hosts, before the end and on free events. */
+            /** @description Didn't pay: after a paid event ends, the people who held a spot and whose payment is known not to have gone through (capture_failed, hold_failed, released, committed), except while it is still being checked (paymentChecking), when they are in pending. The event's own host only; empty for co-hosts, before the end and on free events. */
             unpaid: components["schemas"]["AttendeeDto"][];
-            /** @description After a paid event ends, the people whose payment is still open (held, hold_pending) and can still be charged. Never counted as unpaid. Same audience as unpaid. */
+            /** @description After a paid event ends, the people whose payment is still open (held, hold_pending) and can still be charged, or is still being checked (paymentChecking). Never counted as unpaid. Same audience as unpaid. */
             pending: components["schemas"]["AttendeeDto"][];
             /** @description After a paid event ends, the people who paid and were then refunded in full or in part, or whose refund is on its way (refunded, partially_refunded, refund_pending). Same audience as unpaid. */
             refunded: components["schemas"]["AttendeeDto"][];

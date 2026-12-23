@@ -224,7 +224,7 @@ describe('Payment messages (e2e)', () => {
       const notice = NOTICE[when];
 
       it(`${notice}: says "still checking" at once, then "not charged" once the lookup finds nothing`, async () => {
-        const { event, p, pay, row } = await givenUp(`Dee ${when}`, when, false);
+        const { hostP, event, p, pay, row } = await givenUp(`Dee ${when}`, when, false);
         const first = (await sent(row.id)).filter((m) => m.notice === notice);
         expect(first).toEqual([{ participationId: row.id, notice, checking: [pay.id] }]);
         const [mail] = (await mailTo(p)).slice(-1);
@@ -236,6 +236,29 @@ describe('Payment messages (e2e)', () => {
           orderBy: { createdAt: 'desc' },
         });
         expect(inbox.payload).toMatchObject({ paymentChecking: true });
+        // Nor "Not charged" on the host's list or the person's own card (only after
+        // the event: before it the spot is gone, so neither shows a payment).
+        const shown = async () => {
+          const { body: list } = await h
+            .api()
+            .get(`/v1/events/${event.id}/manage`)
+            .set(hostP.auth)
+            .expect(200);
+          const { body: page } = await h
+            .api()
+            .get(`/v1/events/by-slug/${list.event.slug}`)
+            .set(p.auth)
+            .expect(200);
+          const find = (g: 'pending' | 'unpaid') =>
+            list[g].find((a: { participationId: string }) => a.participationId === row.id);
+          return { pending: find('pending'), unpaid: find('unpaid'), viewer: page.viewer };
+        };
+        if (when === 'after') {
+          const during = await shown();
+          expect(during.pending).toMatchObject({ paymentChecking: true });
+          expect(during.unpaid).toBeUndefined();
+          expect(during.viewer).toMatchObject({ paymentChecking: true });
+        }
 
         await runJob('pay_place_recheck', pay.id);
         await h.relay();
@@ -243,6 +266,13 @@ describe('Payment messages (e2e)', () => {
         expect(answers.map((m) => m.notice)).toEqual(['checked_not_charged']);
         expect((await mailTo(p)).at(-1)!.text).toContain("you weren't charged");
         expect((await panel(p, event.id)).paymentChecking).toBe(false);
+        if (when === 'after') {
+          const settled = await shown();
+          expect(settled.pending).toBeUndefined();
+          expect(settled.unpaid).toMatchObject({ paymentState: 'capture_failed' });
+          expect(settled.unpaid.paymentChecking).toBeUndefined();
+          expect(settled.viewer.paymentChecking).toBeUndefined();
+        }
         // The host's notices are as before, with nothing held back.
         if (when === 'after') {
           expect((await sent(row.id)).map((m) => m.notice)).toContain('capture_failed_host_after');
