@@ -1,0 +1,598 @@
+# "Your week": build plan
+
+*Written 2026-12-22. Status: **plan, nothing built yet**. The decision is [ADR 0062](../adr/0062-your-week-and-plain-look.md), chosen by Fahad on 2026-12-22. Progress is tracked in [build-plan.md](../build-plan.md#progress), not here.*
+
+This cuts the redesign into pull requests an engineer can take as written. Every one leaves `main` working: there is no flag and no long branch. The first pull request changes the tokens and the shared pieces **in place, keeping their names**, so the 50 or so files that use `rounded-hand`, `shadow-card`, `pinning()`, `Paper` or `font-heading` pick up the new look without being edited. Screens are then rebuilt one at a time.
+
+## Contents
+
+- [Order, sizes and what can run together](#order-sizes-and-what-can-run-together)
+- [The cut line](#the-cut-line)
+- [Rules for every pull request](#rules-for-every-pull-request)
+- [Tokens](#tokens)
+- [Shared pieces](#shared-pieces)
+- [The pull requests](#the-pull-requests): [W1](#w1-tokens-type-and-shared-pieces-web) · [A1](#a1-api-and-database) · [W2](#w2-header-and-tabs-web) · [W3](#w3-plan-card-week-strip-and-week-maths-web) · [W4](#w4-home-your-week-web) · [W5](#w5-event-page-web) · [W6](#w6-after-joining-web) · [W7](#w7-make-a-plan-web) · [W8](#w8-explore-plans-and-people-web) · [W9](#w9-the-other-web-screens) · [M1 to M4](#m1-to-m4-the-expo-app) · [X1](#x1-clean-up)
+- [Decisions the screens depend on](#decisions-the-screens-depend-on)
+- [States every screen covers](#states-every-screen-covers)
+- [Accessibility that must survive](#accessibility-that-must-survive)
+
+## Order, sizes and what can run together
+
+Sizes count hand-written lines changed, without generated files and snapshots: **S** under 200, **M** 200 to 600, **L** 600 to 1,200.
+
+| # | Pull request | Size | Needs | Can run beside |
+|---|---|---|---|---|
+| W1 | Tokens, type and shared pieces (web) | L | nothing | A1 |
+| A1 | API and database: three text fields, Home picks, one migration | L | nothing | W1, W2, W3 |
+| W2 | Header and tabs (web) | M | W1 | A1, W3 |
+| W3 | Plan card, week strip and week maths (web) | M | W1 | A1, W2 |
+| W4 | Home, "Your week" (web) | L | W2, W3, A1 | W5, W7 |
+| W5 | Event page (web) | L | W2, W3, A1, and open PRs #141 and #143 merged | W4 |
+| W6 | After joining, and "I'm in too" on Home (web) | M | W4, W5 | W7, W8 |
+| W7 | Make a plan (web) | M | W3, W5, A1 | W4, W6, W8 |
+| W8 | Explore, Plans and People (web) | M | W2, W3 | W4 to W7 |
+| W9 | The other web screens | M | W1 | anything but W2 |
+| M1 | Look and shared pieces (Expo) | M | W1, and open PR #140 merged | any web PR |
+| M2 | Home (Expo) | M | M1, A1 | M3, M4 |
+| M3 | Event page and after joining (Expo) | L | M1, A1 | M2, M4 |
+| M4 | Make a plan, Explore and Plans (Expo) | M | M1, A1 | M2, M3 |
+| X1 | Clean up: remove the names kept for the change-over | S | everything above | nothing |
+
+**Who owns which files.** Two pull requests that can run together never edit the same file, with one exception handled by a rule: the strings file.
+
+| Files | Owner |
+|---|---|
+| `packages/design-tokens/**`, `apps/web/src/app/globals.css`, `apps/web/src/app/fonts.ts`, `components/board.tsx`, `pinning.tsx`, `button-styles.ts`, `chip-styles.ts`, `spots-bar.tsx`, `apps/mobile/app.config.ts` (two colour constants) | W1 |
+| `apps/api/**`, `packages/validation/src/events.ts`, `packages/api-client/**`, `docs/architecture/data-model.md` | A1 |
+| `components/app-shell.tsx`, `nav.tsx`, `sign-in-button.tsx`, `wordmark.tsx`, and the header's selectors wherever they are in `apps/web/e2e/**` (W2 merges before any screen pull request starts on a spec) | W2 |
+| `components/event-card.tsx`, `event-summary-card.tsx`, `person-chip.tsx`, new `week-strip.tsx`, new `packages/validation/src/week.ts` (and its one export line in `index.ts`) | W3 |
+| `app/(app)/home/**` | W4, then W6 for the button |
+| `app/(app)/e/[slug]/page.tsx`, `join-panel.tsx`, `paid-panel.tsx`, `price-lines.tsx`, `social.tsx`, `opengraph-image.tsx`, `app/(app)/e/actions.ts`, new files beside them | W5, then W6 |
+| `apps/web/e2e/*.spec.ts` | the pull request whose screen the spec covers. Accessibility checks for a new screen go in a **new** file, `e2e/a11y-<screen>.spec.ts`, never in the shared `a11y.spec.ts` |
+| `app/(app)/create/**`, `app/(app)/e/[slug]/edit/**` | W7 |
+| `app/(app)/explore/**`, `plans/**`, `you/people/**`, `you/crews/**`, `c/**` | W8 |
+| everything else under `apps/web/src/app` | W9 |
+| `apps/mobile/**` (but the two constants above) | M1 to M4, split below |
+
+## The cut line
+
+The owner sets up the accounts from Friday 2026-12-25. What must be merged by **Thursday 2026-12-24, evening**:
+
+- **Must:** W1, A1, W2, W3, W4, W5, W6. After these the web has the new look everywhere, the new Home, the new event page and the moment after joining.
+- **Should, and safe to slip:** W7. Until it merges, the create form is the old form in the new colours, and it works. Hosts cannot yet write the three new texts, and every screen that shows them leaves the space out when they are empty.
+- **Can follow:** W8, W9, M1 to M4, X1. Explore, Plans and the rest already carry the new look from W1 and W3. The Expo app has no store build, so nobody sees it between W1 and M1.
+
+If Thursday runs short, stop at a merged pull request. Never merge half of one, and never start W5 if it cannot finish: the event page is the page people land on from a shared link.
+
+**Suggested order.** Tuesday night: W1 and A1. Wednesday: W2 and W3 together, then W4 and W5 together. Thursday: W6 and W7 together, W8 if there is time. From Friday: W9, M1 to M4, X1.
+
+## Rules for every pull request
+
+1. **Strings.** All copy goes in `packages/i18n/locales/en.json`. Each pull request adds its keys as **one new top-level section** with the name given below, placed after the section named there. Do not reorder, reformat or delete existing keys: unused ones are removed in X1. This keeps parallel pull requests from conflicting in the one shared file.
+2. **Roles only.** No hex colour and no raw scale in a component. If a pairing is new, add its line to `packages/design-tokens/test/contrast.test.mjs`.
+3. **Never show what is not known.** If a value is missing, leave its line out. Do not invent a default sentence. The list is in [ADR 0062, section 5](../adr/0062-your-week-and-plain-look.md).
+4. **Copy rules.** No em dashes, none of the banned words, sentence case, real Calgary content in stories and tests. `pnpm check:copy` and Vale run in CI.
+5. **Checks before asking for review:** `pnpm format:check`, lint, typecheck, unit tests, `pnpm check:copy`, the token tests if tokens changed, Storybook builds, and for a screen the Playwright specs that touch it, including `e2e/a11y.spec.ts`. A1 also runs the OpenAPI check and the database end-to-end tests.
+6. **Screenshots in the pull request:** 320 px, 390 px and 1440 px, light and dark, for each screen touched.
+7. **Do not edit accepted ADRs.** If something here turns out wrong, say so in the pull request and fix this file.
+
+## Tokens
+
+W1 sets these. Names in the last column are the constants in the mockup's generator, for anyone comparing.
+
+### Colour roles
+
+| Role | Light | Dark | Used for | Mockup |
+|---|---|---|---|---|
+| `canvas` | `#F4EADA` | `#151C17` | page | BG |
+| `surface` | `#FFFDF6` | `#1F2822` | cards, the selected radio | CARD |
+| `surface-raised` (new) | `#FFFFFF` | `#26302A` | header, inputs, secondary buttons, commit bar | white |
+| `surface-muted` | `#EFE9DC` | `#2B352E` | round header buttons, quiet slips | `#EFE9DC` |
+| `border` | `#E0D4BE` | `#36423A` | card edges, rules, the day rail | LINE |
+| `border-strong` | `#857F6F` | `#7D8A80` | inputs, radios, checkboxes, secondary buttons | see note |
+| `text` | `#1E2B22` | `#F1ECE0` | text | INK |
+| `text-muted` | `#556057` | `#B9C2B8` | secondary text, tabs not chosen | SUB |
+| `accent` | `#2E6B3C` | `#8FD19E` | primary button, "you're in" dot | GREEN |
+| `accent-pressed` | `#1F4E2B` | `#A8DDB3` | green text, pressed button | TAGTXT |
+| `accent-surface` | `#E1EBDF` | `#22392A` | tags, hint panels, the "You're in" chip | TINT |
+| `on-accent` | `#FFFFFF` | `#16261A` | text on the primary button | white |
+| `signal` (new) | `#A8420F` | `#F0A070` | times, today, deadlines, the chosen tab (text) | ORANGE |
+| `signal-line` (new) | `#D9622B` | `#E0763F` | tab underline, strip marks, timeline dots (not text) | OLINE |
+| `signal-surface` (new) | `#F0D3BA` | `#4A2E1C` | the no-photo block, the clock icon, initials avatars | PEACH |
+| `on-signal-surface` (new) | `#8A3608` | `#F6C9A8` | icon and small text on `signal-surface` | RUST |
+| `note` | `#FFF0A8` | `#4A4120` | the note | NOTE |
+| `on-note` (new) | `#2B2620` | `#F5EEE1` | text on the note | `#2B2620` |
+| `on-note-muted` (new) | `#6B4E12` | `#E3D08F` | the name under a note | `#6B4E12` |
+| `inverse`, `on-inverse` | `#1E2B22`, `#FFFDF6` | `#F1ECE0`, `#151C17` | kept; no new use | |
+| `brand` | `#B83A2A` | `#E0705E` | the logo's red, map pins | |
+| `success`, `success-surface`, `info`, `danger`, `danger-surface`, `text-disabled` | unchanged | unchanged | as today; `info` stays the focus ring | |
+| `pin`, `tape`, `highlight`, `on-highlight` | unchanged | unchanged | kept until X1 so the app and old classes build | |
+
+Every value above was checked with the formula in `contrast.test.mjs` on 2026-12-22: text pairs are 4.5:1 or better and non-text pairs 3:1 or better on `canvas`, `surface` and `surface-raised`, in both themes. The tightest are `signal-line` on `canvas` (3.08:1, light) and `signal` on `canvas` (5.11:1, light).
+
+**Note on `border-strong`.** The mockup draws inputs with `#B9B2A3`, which is 2.11:1 on white. Use `border-strong` for every control edge.
+
+New pairs to add to the contrast test (each on `canvas`, `surface` and `surface-raised` unless it names its own background): `text`, `text-muted`, `accent-pressed`, `signal`, `danger`, `info` as text; `signal-line`, `border-strong`, `accent` as non-text; `text` and `text-muted` on `accent-surface`; `text` on `signal-surface`; `on-signal-surface` on `signal-surface`; `on-note` and `on-note-muted` on `note`. Remove the pairs that name `note` with `text`, `text-muted` and `accent-pressed`: nothing puts those on a note any more.
+
+### Type
+
+| Token | Value | Was | Used for |
+|---|---|---|---|
+| `font.heading` | the same stack as `font.body` | Shantell Sans | kept as a name until X1 |
+| `text.xs` | 0.75rem (12) | same | weekday labels in the strip and rail |
+| `text.caption` (new) | 0.8125rem (13) | | tags, reasons, help under a field |
+| `text.sm` | 0.875rem (14) | same | meta lines, the "when" line |
+| `text.base` | 1rem (16) | same | body, inputs |
+| `text.lg` | 1.1875rem (19) | 18 | h3: plan titles, the strip's day number |
+| `text.xl` | 1.375rem (22) | same | h2 |
+| `text.2xl` | 1.9375rem (31) | 28 | h1 on a phone |
+| `text.3xl` | 2.5rem (40) | 36 | h1 from 768 px, the time on a no-photo block |
+| `text.4xl` | 3rem | same | not used |
+
+Headings: weight 700, letter spacing -0.015em, line height 1.1 for h1 and 1.2 for h2 and h3, `text-wrap: balance`. Body: 16 px on 1.5. The "when" line: `text-sm font-bold text-signal`.
+
+### Shape, shadow, motion
+
+| Token | Value | Was |
+|---|---|---|
+| `radius.md` | 12px | 10px. Inputs, thumbnails, strip days |
+| `radius.lg` | 16px | same. Cards, photos |
+| `radius.hand` | `16px 16px 16px 16px` | uneven. Kept until X1 |
+| `rotate.card-1` to `card-4` | `0deg` | tilts. Kept until X1 |
+| `rotate.note` (new) | `-1.4deg` | |
+| `shadow.card` | `0 1px 2px 0 #3C280A1A` | flat 2px offset |
+| `shadow.note` (new) | `0 8px 12px -8px #3C280A59` | |
+| `shadow.raised` | `0 10px 30px -18px #3C280A59` | `0 8px 24px` |
+| dark `shadow.*` | the same shapes in `#00000066` (card) and `#00000080` | |
+| `motion.duration.tear` | kept until X1 | |
+
+Spacing, `size.tap-target` (44px), `radius.sm`, `radius.xl`, `radius.pill` and the map tokens do not change.
+
+## Shared pieces
+
+Built in W1 (first five) and W3 (the rest). Each has Storybook stories in light and dark.
+
+| Piece | Where | What it is |
+|---|---|---|
+| `Paper` | `board.tsx` | A card: `rounded-lg border border-border bg-surface`, no shadow. Tone `note` becomes a hint panel (`bg-accent-surface`, no border); tone `slip` is `bg-surface-muted`. Same props as today. |
+| `PageTitle`, `SectionHeading` | `board.tsx` | Kicker `text-sm font-semibold text-text-muted`; h1 `text-2xl md:text-3xl`; h2 `text-xl`. No highlighter stroke, no dashed rule. |
+| `Note` (new) | `board.tsx` | The yellow note: `bg-note text-on-note shadow-note`, rotated by `rotate.note`, 15 px text, `max-w-[236px]`, the writer's name under it in `text-caption font-bold text-on-note-muted`. Props: `children`, `by`. Only for words a person wrote. At most two on a screen. |
+| `Polaroid`, `EmptyNote` | `board.tsx` | A plain photo with `rounded-lg`; a plain muted sentence. Same props. |
+| buttons, chips, tags | `button-styles.ts`, `chip-styles.ts` | Pills. `primary`: `bg-accent text-on-accent`. `secondary`: `border-[1.5px] border-border-strong bg-surface-raised text-text`. New tone `line`: `border-[1.5px] border-accent bg-surface text-accent-pressed` ("I'm in too", "Count me in" on a card). `quiet`: bold underlined `text-accent-pressed`. Sizes `md` 44 px and `lg` 52 px. No shadow, no press shift. Filter chips are 44 px high (they are 40 today); the chosen one is `border-accent bg-accent-surface text-accent-pressed`. `tagStyles`: 28 px pill, `bg-accent-surface text-accent-pressed text-caption font-semibold`. The focus classes do not change. |
+| `SpotsBar` | `spots-bar.tsx` | A sentence and a plain 6 px meter with a mark at the minimum. No tabs, no tear. `TearOffProvider` and `useTearOff` stay as exports that do nothing until X1. The `role="meter"` and its label stay. |
+| `EventCard` | `event-card.tsx` | The plan card, three variants: `photo` (default), `row`, `column`. Details in W3. |
+| `WeekStrip` (new) | `week-strip.tsx` | Seven days as an ordered list of links. Details in W3. |
+| `week.ts` (new) | `packages/validation/src` | Pure functions that turn Home's data into days, shared by the web and the Expo app. Details in W3. |
+
+## The pull requests
+
+### W1. Tokens, type and shared pieces (web)
+
+**Scope.** The new values and roles in [Tokens](#tokens); the first five rows of [Shared pieces](#shared-pieces), plus buttons, chips and `SpotsBar`; `globals.css` without the speckle and without the `tear-off` and `settle` keyframes, with headings pointing at the body face; `fonts.ts` without Shantell Sans; `pinning()` returning no tilt and `Fastener` rendering nothing. After this every web screen is flat, sand and green, with its old layout.
+
+**Files.** `packages/design-tokens/tokens/{color,type,space}.json`, `test/contrast.test.mjs`, `tokens.d.ts` if it lists roles; `apps/web/src/app/{globals.css,fonts.ts}`; `apps/web/src/components/{board,pinning,spots-bar}.tsx`, `{button-styles,chip-styles}.ts` and their stories and tests; `apps/mobile/app.config.ts` (`CANVAS` becomes `#f4eada`; `theme.test.ts` checks it).
+
+**Do not** rename or remove any role, class or export. The Expo app reads `role.pin`, `role.tape`, `radius.hand` and `rotate.card-*` and throws on a missing token.
+
+**States.** Stories for `Paper` (three tones), `Note` (short, 80 characters, Arabic text), buttons (four tones, two sizes, disabled, focused), chips (on, off, focused), `SpotsBar` (empty, short of the minimum, at the minimum, full, closed), each in light and dark.
+
+**Copy.** None.
+
+**Tests.** Contrast test with the new pairs; "dark defines every light role"; `focus-ring.test.ts` unchanged and green; `spots-bar.test.tsx` updated for the plain meter; the mobile `theme.test.ts`; `e2e/a11y.spec.ts` green on every page it visits.
+
+**Check by eye.** Home, Explore, an event page (free and paid), Create, Plans and Settings at 320 px and 1440 px, light and dark: nothing overlaps, nothing is tilted, no heading is in the old face.
+
+### A1. API and database
+
+**Scope.** One migration and everything in the API that the screens need.
+
+1. **Migration `20261223090000_event_notes`:** `events.host_note VARCHAR(80)`, `events.arrival_note VARCHAR(280)`, `events.day_plan VARCHAR(400)`, all nullable, no default, no index. Additive, so no restore point is needed and the code can be rolled back without touching the schema.
+2. **Validation** (`packages/validation/src/events.ts`, using `text()`, `singleLine` and `containsLink` from `text.ts`): `hostNote` one line, trimmed, at most 80; `arrivalNote` trimmed, line breaks folded to spaces, at most 280; `dayPlan` split on line breaks, each line trimmed, empty lines dropped, at most 6 lines of at most 60 characters, stored joined by `\n`. An empty value is stored as null. A link in any of them is refused. Error keys: `errors.event.hostNoteLong`, `errors.event.arrivalNoteLong`, `errors.event.dayPlanLong`, `errors.event.noLinks`.
+3. **Input:** `EventInputDto`, `EventUpdateDto` and `SeriesUpdateDto` take `hostNote`, `arrivalNote` and `dayPlan` (string or null). None is a locked field, and changing one does not send "time or place changed". A series keeps them in its template and copies them to each date.
+4. **Output:** `EventSummaryDto.hostNote` (string or null). `EventDetailDto.dayPlan` (array of strings, empty when none) and `EventDetailDto.arrivalNote` (string or null).
+5. **Who gets `arrivalNote`:** the host and co-hosts; a viewer for whom `place` is returned, which is `canSeeLocation` and, for a private place, `canSeeAddress` (`event-view.ts`); staff with the moderation role. Everyone else gets null. It is never in a summary, the Open Graph image, page metadata, the calendar file, an email or a push message.
+6. **Home** (`apps/api/src/home/home.ts`): `yours` returns up to 30 plans starting within 30 days, plus any in progress, where it returned 5. New `picks`: an array of `{ event: EventSummaryDto, reason: 'for_you' | 'popular' }`, at most three. It is filled only when `newHere` is true and `yours` is empty: take `forYou(user)` then `popular(user)`, keep events with `visibility` `open`, starting within seven Calgary days, with `spots.open` above 0, drop duplicates, take three. Otherwise it is an empty array.
+7. **Life cycle of the three texts:**
+
+| When | `host_note` | `arrival_note` | `day_plan` |
+|---|---|---|---|
+| Host cancels the event | kept | cleared, with the private place | kept |
+| Host is suspended and the event is cancelled | kept | cleared | kept |
+| Staff remove the event ([ADR 0056](../adr/0056-removing-a-reported-event.md)) | kept, hidden with the event | kept, staff only | kept, hidden with the event |
+| Staff restore it | shown again | shown again by the rule in 5 | shown again |
+| Host deletes their account | cleared on every event they hosted, past ones included | cleared on every event they hosted | kept, with the description |
+| Data export of the host | included | included | included |
+| A report on the event | covered: the report is about the event and all its text. No new report target. | | |
+
+**Files.** `apps/api/prisma/schema.prisma` and the migration; `apps/api/src/events/{dto,event-view,events.service,series-materializer}.ts`; `apps/api/src/home/home.ts`; `apps/api/src/identity/account.ts`; `apps/api/src/moderation/moderation.service.ts` (the two cancel paths); `apps/api/src/data-rights/{export-content,export-coverage}.ts`; `packages/validation/src/events.ts`; `packages/api-client/{openapi.json,src/schema.ts}` (generated); `docs/architecture/data-model.md`; the four `errors.event.*` keys in `en.json` (the one edit to an existing section this plan allows).
+
+**Tests.** Validation unit tests (limits, bidi characters stripped, links refused, six-line limit). Database end-to-end: the privacy table of [ADR 0023](../adr/0023-private-places.md) extended with `arrivalNote` (absent for signed out, stranger, pending, declined and blocked viewers on a private place and on an `after_approval` venue; present for the host and people going; present for everyone on a public venue); absent from every list response; cleared on cancel, suspension and account deletion; kept on removal and visible to staff; `picks` filled for a new person, empty after following a community, after joining, and after hosting; `yours` returns more than five. Export coverage test. OpenAPI document check.
+
+**Size.** L. One engineer who knows the events module. This is the only pull request in the plan that touches `apps/api/prisma`.
+
+### W2. Header and tabs (web)
+
+**Scope.** `AppShell` and `nav.tsx` become a top header. The sidebar and the bottom tab bar go.
+
+- **Phone (under 768 px).** A sticky header on `bg-surface-raised` with a 1 px `border-border` under it. Row one, 52 px: the wordmark, then three round 44 px buttons: notifications (`bg-surface-muted`, the unread count as today), make a plan (`bg-accent text-on-accent`, a plus, links to `/create`), and the person's avatar (links to `/you`). Row two: four tabs of equal width, 48 px high, icon only at 26 px with `aria-label` and `title`: Home, Explore, Plans, People. The current tab is `text-signal` with a 3 px `border-signal-line` under it; the others are `text-text-muted`.
+- **Wide (768 px and up).** One row, 68 px: wordmark; from 1024 px a search field (a `GET` form to `/explore` with `q`, 280 px, `bg-surface-muted`, pill); the four tabs with icon and label; notifications; a "Make a plan" button; the avatar.
+- **Signed out.** The wordmark and "Sign in" only, as today, in the new colours.
+- **People** links to `/you/people` and is current for `/you/people`, `/you/crews` and `/c`. The avatar gets a 2 px `signal-line` ring on the other `/you` pages.
+- **Page width.** `main` keeps `max-w-3xl` and gains `has-[[data-page=wide]]:max-w-[90rem]`, so a page opts in to the wide layout with `data-page="wide"` on its root. Only Home and the event page do.
+- The skip link stays first. The footer stays, without the padding that cleared the bottom bar.
+
+**Why the mockup's search button is not on the phone header.** The mockup has search, plus and avatar, and no notifications. Go/no-go results arrive as notifications, so that button stays. Four 44 px buttons and the wordmark do not fit in 320 px. Search is the first field on Explore, one tab away.
+
+**Files.** `components/{app-shell,nav,sign-in-button,wordmark}.tsx`; header selectors in `apps/web/e2e/**` ("Create" becomes "Make a plan", "You" becomes "Your profile").
+
+**States.** Signed in with and without unread notifications, with and without an avatar photo (initials on `signal-surface`); signed out; a suspended or half-set-up account (whatever `AppShell` does today); 320 px (row one adds up to 292 px); dark.
+
+**Copy.** New section `shell`, after `nav`.
+
+| Key | English |
+|---|---|
+| `shell.makePlan` | Make a plan |
+| `shell.yourProfile` | Your profile |
+| `shell.people` | People |
+| `shell.searchPlaceholder` | Search plans in Calgary |
+
+Reused: `nav.home`, `nav.explore`, `nav.plans`, `nav.notifications`, `nav.unread_one` and `nav.unread_other`, `nav.signIn`, `nav.skipToContent`, `explore.searchLabel`.
+
+**Tests.** A component test for the current tab on each route, including `/c` and `/you/crews`; the unread label; `a11y.spec.ts`; every Playwright spec that used the old navigation.
+
+### W3. Plan card, week strip and week maths (web)
+
+**Scope.** `EventCard` rebuilt in place with three variants, used through `EventSummaryCard`, so Explore, Plans, community pages and profiles change with it. `WeekStrip` and `week.ts` are added but not yet used by a page.
+
+**`EventCard` variants.** All take the same data. Everything shown is real: a line with no value is left out.
+
+- **`photo`** (default). The cover at 150 px high with `rounded-lg`. Over its top left, a white chip with the host's avatar and "Dev is hosting", or the community's name for a community plan. Under the photo: the "when" line, the title as an h3 link that covers the card, one meta line, one line in `text-signal font-bold` while a paid plan is short, the friends line with faces, up to three tags, an optional reason line with an info icon, an optional button. With `note` set, a `Note` overlaps the bottom right of the photo.
+- **No cover.** The photo's place is a `bg-signal-surface` block with the start time at `text-3xl` and "Sunday at Prince's Island Park" under it. Never a stock photo.
+- **`row`.** A 76 px thumbnail (or the time on `signal-surface`), then status chip, "when" line at 13 px, title, meta, optional button. For plans the person is in, and for the second and later plans of a day.
+- **`column`.** For the seven-column board: photo at 116 px, the same text, a full-width button.
+
+**What the old card showed and where it goes.** The badge ("You're in", "You're hosting", "Cancelled by the host", "Waiting for the host", "You're on the waitlist", "Draft") is a chip above the "when" line: `bg-accent-surface text-accent-pressed` with a check for "You're in", `bg-surface-muted text-text-muted` for the rest. "Full" and "Full, join the waitlist" replace the count's second half. The payment note and "You won't be charged unless it happens." stay as the last lines. The date block goes: lists are grouped by day, and an ungrouped list puts the date in the "when" line.
+
+**`WeekStrip`.** An `<ol aria-label>` of seven links, each at least 44 px wide and 66 px high: weekday at `text-xs`, day number at `text-lg font-bold`, and one mark. Marks: a filled `accent` dot (you're in), a `signal-line` ring (from your people), a `signal-line` diamond (go or no-go). One mark shows, in that order of priority; the link's label says all of them ("Thursday, May 13. You're in for 1 plan. 1 go or no-go."). Today has `bg-surface-raised` and a border and `aria-current="date"`. A `selected` day (the create form) is `bg-accent text-on-accent`. Under 360 px the strip scrolls sideways so each day keeps 44 px. A key under it names the marks in use.
+
+**`week.ts`** (in `packages/validation/src`, beside `startOfLocalDay` and `formatInZone`, which it uses, so the Expo app can import it in M2). It takes the few fields it reads as a structural type and does not import the API client. `weekDays(now)` gives seven Calgary dates from today. `buildWeek({ yours, events, now })` returns, per day: `mine`, `decisions`, `people`; plus `later` and the count of people's plans in the week. The rules are in [Decisions](#decisions-the-screens-depend-on).
+
+**Files.** `components/{event-card,event-summary-card,person-chip}.tsx` and their stories and tests; new `components/week-strip.tsx` and story; new `packages/validation/src/week.ts` and `week.test.ts`, exported from the package's `index.ts`.
+
+**States.** Each variant: with and without a cover, free and paid, short, at the minimum, confirmed, full, cancelled, ended, with a note, a title of 80 characters, a place name of 60 characters, an Arabic title, a community plan, friends going (one, three, eight), at 320 px, in dark.
+
+**Copy.** New sections `planCard` and `weekStrip`, after `event`.
+
+| Key | English |
+|---|---|
+| `planCard.isHosting` | {{name}} is hosting |
+| `planCard.timeAt` | {{time}} at {{place}} |
+| `planCard.timePlaceHidden` | {{time}}. The place is shared once you're in. |
+| `planCard.dateTimeAt` | {{date}}, {{time}} at {{place}} |
+| `planCard.metaFree` | Free. {{count}} of {{max}} in. |
+| `planCard.metaPaid` | {{price}} all in. {{count}} of {{max}} in. |
+| `planCard.hopingFor` | {{name}} is hoping for {{min}}. |
+| `planCard.happensIf_one` | Happens if {{count}} more is in by {{when}}. |
+| `planCard.happensIf_other` | Happens if {{count}} more are in by {{when}}. |
+| `planCard.enoughIn` | Enough people are in. It's decided {{when}}. |
+| `planCard.seePlan` | See the plan |
+| `planCard.inToo` | I'm in too |
+| `weekStrip.label` | The next seven days |
+| `weekStrip.today` | Today |
+| `weekStrip.in_one` / `_other` | You're in for {{count}} plan / You're in for {{count}} plans |
+| `weekStrip.people_one` / `_other` | {{count}} plan from your people / {{count}} plans from your people |
+| `weekStrip.decision_one` / `_other` | {{count}} go or no-go / {{count}} go or no-go decisions |
+| `weekStrip.keyIn` | You're in |
+| `weekStrip.keyPeople` | From your people |
+| `weekStrip.keyDecision` | Go or no-go |
+
+Reused: `event.free`, `event.fullFree`, `event.full`, `event.happening`, `event.friendsGoing_*`, `event.youreIn`, `event.youreHosting`, `event.cancelled`, `event.chargeNotice`, `plans.*`, `pay.onWaitlist`.
+
+**Tests.** `week.test.ts`: a plan at 11:30 p.m. and one at 12:30 a.m. land on different days; a device set to another time zone gets the same days; a plan in progress since yesterday is under today; a go/no-go whose plan is beyond the week still shows on its deadline day; a passed go/no-go is dropped; a confirmed plan has no decision; day eight goes to `later`; empty input gives seven empty days. `event-summary-card.test.tsx` updated. Stories build.
+
+### W4. Home, "Your week" (web)
+
+**Scope.** `/home` rebuilt on `buildWeek`. The root has `data-page="wide"`.
+
+**Layout.**
+
+1. The date as a kicker and the h1 "Your week".
+2. `WeekStrip` and its key (under 1280 px).
+3. **Under 1280 px, the agenda:** one `<section>` per day with a 46 px rail (weekday at `text-xs` uppercase, day number at 24 px; today in `text-signal`) and a 2 px `border-border` line. The h2 of each day is the rail, with the full date ("Thursday, May 13") for screen readers. In each day: the person's plans as `row` cards; go/no-go moments (a 40 px clock on `signal-surface`, two lines, the whole thing a link to the plan); then people's plans, the first as a `photo` card and the rest as `row` cards. A `Note` shows on the first two photo cards of the page that have a host's note, and on no others.
+4. **From 1280 px, the board:** seven columns of `column` cards with the same content; each column shows three cards and puts the rest in a "Show more" disclosure.
+5. "Later": plans beyond the seven days, the person's first, as `row` cards with the date, at most ten, with a link to Plans.
+6. "Friends open to plans": rows with the avatar, the name, the text in quotes and "Until Sat 9:00 p.m.". Not placed on a day.
+7. Announcements from followed communities: the three most recent, each a `Paper` with the community's name as a link.
+8. The end line and a link to Explore.
+
+**The button on a plan from your people.** In this pull request every plan gets "See the plan" (tone `secondary`), a link to the event page, where the join panel and all its states live. W6 then turns it into "I'm in too" for plans that can be joined in one step. A label that says "I'm in" must join, so it does not ship before the join does.
+
+**Day one.** When `newHere` is true: the strip with no marks, the paragraph, then `picks` if there are any, each on its day with "From Explore" over the list and its reason under the card; then up to three communities from `GET /v1/communities` as rows that link to the community, with a "Follow" button only when its join policy is open; then a link to Explore. With no picks and no communities, today's note and its two buttons (`home.newHere`) show.
+
+**States.** New person with picks, with communities only, with nothing; one plan; a busy day (six plans, two decisions); an empty week with plans later; today with a plan in progress; a paid plan short, at its number, confirmed; a plan with no cover; a requested spot; a hosted plan; a cancelled plan the person was in (as the API returns it today); a title of 80 characters; loading (a new `loading.tsx`: the strip and three day rows as skeletons); error (the existing `(app)/error.tsx`); signed out (the existing redirect); 320 px; dark.
+
+**Files.** `app/(app)/home/page.tsx`, new `home/loading.tsx`, new `home/{agenda,board,decision,later}.tsx`, and their tests and stories.
+
+**Copy.** New section `week`, after `home`.
+
+| Key | English |
+|---|---|
+| `week.title` | Your week |
+| `week.nothingOn` | Nothing on. |
+| `week.open` | Open. |
+| `week.nothingFromPeople` | Nothing yet from your people. |
+| `week.onNow` | On now, until {{time}} |
+| `week.decision` | {{time}}. Go or no-go for {{title}}. |
+| `week.decisionNeeds_one` / `_other` | Needs {{count}} more by then. / Needs {{count}} more by then. |
+| `week.decisionEnough` | Enough people are in so far. |
+| `week.showMore_one` / `_other` | Show {{count}} more / Show {{count}} more |
+| `week.later` | Later |
+| `week.end` | That's your week. |
+| `week.endCount_one` / `_other` | That's your week. {{count}} plan from your people. / That's your week. {{count}} plans from your people. |
+| `week.dayOne` | Nothing in it yet, which is normal on day one. Plans from friends and from communities you follow land on their day here. |
+| `week.picksTitle` | A few plans to start with |
+| `week.picksBody` | From Explore. All of them are on this week. |
+| `week.communitiesTitle` | Or start with a regular thing |
+| `week.communitiesBody` | Follow a community and its plans show up in your week. |
+| `week.seeExplore` | See everything in Explore |
+
+Reused: `weekStrip.*`, `planCard.*`, `explore.forYou` and `explore.popular` (the reason under a pick), `home.openToPlans`, `home.openUntil`, `home.announcement`, `community.announcements`, `home.explore`, `home.newHere`, `home.findCommunities`, `home.seeYourPlans`, `shell.makePlan`, and the community follow keys already used on `/c`.
+
+**Tests.** Component tests for the day order, the two-note limit and day one; a new `e2e/a11y-home.spec.ts` with Home at 320 px and in dark; the Home parts of the Playwright specs.
+
+### W5. Event page (web)
+
+**Wait for** #141 and #143 to merge: both edit `paid-panel.tsx`. Do not change what the join panels do, only where they sit and how they look.
+
+**Layout on a phone**, top to bottom. Existing pieces are named so none is lost.
+
+1. Status banner, when there is one (cancelled, not happening, ended, draft, started).
+2. The cover at 270 px, edge to edge, or the no-photo block.
+3. "When" line, with the repeat label when the plan repeats; the title (h1, 33 px); "Hosted by" with the avatar, and "Posted in" for a community plan.
+4. The host's note as a `Note`, when there is one.
+5. Tags.
+6. **The summary box** (`Paper`): two cells, the price ("$33 all in", or "Free") and the count ("6 of 11 in"), with one line under the count: "Needs 2 more by Thu, 7:00 p.m." in `text-signal` while a paid plan is short, "It's happening" once confirmed, "Sam is hoping for 6." for a free plan under its minimum. Under both, for a paid plan that is open: a shield and "You won't be charged unless it happens." Under 360 px the cells stack.
+7. **`#join`: the join section.** The existing `JoinPanel` or `PaidPanel`, the host's buttons (Manage, Edit), "Sign in to join", "Finish setting up to join", the suspended line, "Paid events aren't available yet.", then `GoQuietly` and `InviteFriends`. Rendered once.
+8. "What happens, in order" (see below).
+9. "Coming on your own?", when `arrivalNote` is returned: the heading, one sentence, and the note signed "Sam, your host".
+10. "Who's in": faces and names from `going.named`, "N more going" and "N more going quietly" by the existing `goingRest`, and "8 makes it happen. Room for 11." for a paid plan or "Room for 11." for a free one.
+11. Where: the place line, the venue-confirmed label, "Open in maps", the Trailhead map for a public place, or "The place is shared once you're in."
+12. About (the description), then what leaving costs.
+13. After the event: `AfterEvent`, the recap section, the chat link.
+14. Share, then Report.
+15. For a signed-out viewer: "New to Outpost?".
+
+**The commit bar.** On a phone, when the viewer has no spot and the plan can be joined, a bar is fixed to the foot of the screen (`bg-surface-raised`, a border on top, safe-area padding): the price and "No charge unless it happens." on the left, a "Count me in" button on the right that scrolls to `#join` and moves focus to its first control. It hides while `#join` is on screen. It is a link, not a second copy of the join logic. The page gets bottom padding equal to the bar.
+
+**Wide (1024 px and up).** Two columns, `minmax(0,1fr)` and 384 px, 56 px apart, in a 1168 px frame (`data-page="wide"`). The right column is a sticky `Paper` (`rounded-[20px] shadow-raised`) holding the summary box's content and the join section. There is no bar. The join section is still rendered once: the right column is the same element, placed by the grid.
+
+**"What happens, in order".** An ordered list with a dot per step: `signal-line` for money steps, `accent` for the day.
+
+| Step | Shown when | Text |
+|---|---|---|
+| Say you're in | paid, open, viewer not in | "Today" over "Say you're in", then "You add a card. Nothing is charged unless it happens." |
+| Go or no-go | paid, not yet decided | the go/no-go date over "Go or no-go", then "If 8 people are in, it's on and your card is charged $33.00. If not, nobody pays." |
+| Meet | always | the start date and time over "Meet at Sunalta LRT station", or over "Meet up" with "The place is shared once you're in." |
+| The day | one per line of `dayPlan` | the line as written |
+
+A free plan with no `dayPlan` would have one step, so the section is left out.
+
+**Files.** `app/(app)/e/[slug]/{page,join-panel,paid-panel,price-lines,social,opengraph-image}.tsx`; new `summary-box.tsx`, `timeline.tsx`, `commit-bar.tsx`, `arrival.tsx` beside them; stories and tests.
+
+**States.** Every state in screen 4.1 of the [screen inventory](../product/screen-inventory.md): open, filling, confirmed, full and waitlist, not happening, cancelled, completed, approval required, invite only, place hidden, you're in, you're hosting, after the event. Then: signed out, half set up, suspended; free and paid; payments off; a 3-D Secure step, a failed hold, a waitlist offer; no cover; no note, no arrival note, no day plan (each alone and all together); a private place seen by a stranger and by someone going; 80-character title, 2,000-character description, six day steps of 60 characters; loading and error as today; 320 px; dark.
+
+**Copy.** New section `eventPage`, after `planCard`.
+
+| Key | English |
+|---|---|
+| `eventPage.order` | What happens, in order |
+| `eventPage.today` | Today |
+| `eventPage.sayIn` | Say you're in |
+| `eventPage.sayInBody` | You add a card. Nothing is charged unless it happens. |
+| `eventPage.decision` | Go or no-go |
+| `eventPage.decisionBody` | If {{min}} people are in, it's on and your card is charged {{amount}}. If not, nobody pays. |
+| `eventPage.meetAt` | Meet at {{place}} |
+| `eventPage.meetUp` | Meet up |
+| `eventPage.needs_one` / `_other` | Needs {{count}} more by {{when}}. / Needs {{count}} more by {{when}}. |
+| `eventPage.alone` | Coming on your own? |
+| `eventPage.aloneBody` | Here is what happens when you get there. |
+| `eventPage.yourHost` | {{name}}, your host |
+| `eventPage.whosIn` | Who's in |
+| `eventPage.makesIt` | {{min}} makes it happen. Room for {{max}}. |
+| `eventPage.roomFor` | Room for {{max}}. |
+| `eventPage.leaveFree` | Change of plans? Leaving is free until {{when}}. |
+| `eventPage.newHere` | New to Outpost? |
+| `eventPage.newHereBody` | It's a Calgary app for plans in real life. A paid plan happens when enough people are in, or nobody pays. |
+| `eventPage.howItWorks` | How go/no-go works |
+| `eventPage.noAccount` | No account yet? You make one on the way. |
+
+Reused: everything in `event.*` and `pay.*` the page uses today, `planCard.hopingFor`, `pay.allIn`, `pay.noChargeUnless`, `pay.policy_*`. "How go/no-go works" links to `/help#go-no-go`.
+
+**Tests.** `join-panel.test.tsx` and `social.test.tsx` stay green without loosening. New tests: the timeline's steps for free, paid open, paid confirmed and no day plan; the arrival section absent when the API sends null; the bar absent for a viewer with a spot, a host and a plan that cannot be joined. A new `e2e/a11y-event.spec.ts` with a free and a paid page at 320 px and in dark. All of `events-free`, `paid`, `paid-guest`, `paid-host`, `go-no-go`, `requests-and-places`, `privacy` and `public` specs.
+
+### W6. After joining (web)
+
+**Scope.** A page at `/e/[slug]/in`, screen 4.5. Joining with the result `going` goes there: from the join panels, after a 3-D Secure step that ends well, and from "I'm in too" on Home. A request, a waitlist place and a failed hold stay on the event page as today. A viewer who is not going is sent back to the event page.
+
+**"I'm in too" on Home.** A plan from your people that is free, open to anyone and has room gets "I'm in too" (tone `line`) in place of "See the plan". It posts the existing `joinEvent` action and goes to the new page. If the join is refused (the plan filled up, a block, the account is half set up), the person lands on the event page, which shows why. Paid, approval, full and invite-only plans keep "See the plan".
+
+**Two forms.**
+
+- **Paid, open and still short of its minimum after this person joined:** "You're in, Noor." as a kicker, then the h1 "That makes 7. One more and it's on." (or "3 more and it's on."), then "Ski day at Sunshine needs 1 more by Thursday, 7:00 p.m.". Then "Know someone who'd come?" with the link card (cover, title, date, count) and the existing `ShareButtons`. Then the money card, the go/no-go line, "Add to calendar".
+- **Every other case** (free, or paid and at its number, or confirmed): a check in a green circle, the h1 "You're in, Noor.", "Ski day at Sunshine is in your week." (or "is in your plans." beyond seven days). A `WeekStrip` with this plan's marks only, shown when the plan is within the seven days. The go/no-go row for a paid plan not yet decided, and the plan as a `row` card. Then the money card for a paid plan, "Add to calendar" (primary) and "Share the plan" (secondary).
+
+Both end with the existing `GoQuietly` switch and "I can't make it" with what leaving costs now, using the existing leave flow.
+
+**The money card** uses the existing words for the person's payment state: `pay.state_held`, `pay.state_committed`, `pay.state_captured`, and `pay.checking` while a check is still running. It never says "Not charged" for a payment still being checked.
+
+**Not built:** the line about an email with a calendar file. No such email is sent when someone joins (as of 2026-12-22).
+
+**Files.** New `app/(app)/e/[slug]/in/page.tsx` and its pieces; the success paths in `join-panel.tsx`, `paid-panel.tsx` and `app/(app)/e/actions.ts`; the button in `app/(app)/home/{agenda,board}.tsx`.
+
+**States.** Free; paid with a hold; paid with a saved card; paid and charged now (already confirmed); payment still being checked; one short, several short, exactly at the minimum; beyond seven days; no cover; opened by someone not going; opened again later (it still works, as a summary); 320 px; dark. Focus lands on the h1, which the page announces once.
+
+**Copy.** New section `joined`, after `eventPage`.
+
+| Key | English |
+|---|---|
+| `joined.title` | You're in, {{name}}. |
+| `joined.inWeek` | {{title}} is in your week. |
+| `joined.inPlans` | {{title}} is in your plans. |
+| `joined.oneMore` | That makes {{count}}. One more and it's on. |
+| `joined.moreNeeded` | That makes {{count}}. {{need}} more and it's on. |
+| `joined.needsBy_one` / `_other` | {{title}} needs {{count}} more by {{when}}. / {{title}} needs {{count}} more by {{when}}. |
+| `joined.knowSomeone` | Know someone who'd come? |
+| `joined.preview` | This is what they see when you send the link. |
+| `joined.decision` | Go or no-go |
+| `joined.decisionBody` | {{count}} of the {{min}} needed are in. You get a notification either way. |
+| `joined.share` | Share the plan |
+| `joined.freeUntil` | Free until {{when}}. |
+
+Reused: `event.addToCalendar`, `event.goQuietly`, `event.goQuietlyHelp`, `event.leave`, `event.shareWhatsApp`, `event.copyLink`, `pay.state_*`, `pay.checking`, `weekStrip.*`.
+
+**Tests.** Which form shows for each case above; the redirect for someone not going; the button rule on Home (free and open with room joins; everything else links); `events-free` and `paid-guest` specs follow the new page; a new `e2e/a11y-joined.spec.ts`.
+
+### W7. Make a plan (web)
+
+**Wait for** W5, so that anything a host writes is visible on the page staff open from a report.
+
+**Scope.** The create and edit form reordered to start with the day, and the three new fields. The server action and its validation keep their shape; the three fields are added to it.
+
+**Order.**
+
+1. **Which day?** A `WeekStrip` of the host's own week with `selected`, "Pick a later date" opening the existing date picker, a hint panel ("Saturday is clear for you." or "You're in for 1 plan on Saturday."), then start time and duration, then repeat.
+2. **What and where.** Title, place (the venue picker, the private-place switch and its fields as today), cover photo, "A note in your own words" drawn as a `Note` with a counter, description, tags.
+3. **How it goes.** "What happens when people arrive?" and "How the day goes", both optional.
+4. **Spots and money.** Minimum and maximum, price with the all-in preview, go/no-go hours with the date it works out to, refund policy, the payout line. As today, hidden when payments are off.
+5. **Who can join.** As today, with the place-reveal choice, guests can invite, and the community choice.
+
+With a private place chosen, a line under the note and the day's steps says they are public.
+
+**Files.** `app/(app)/create/{page,event-form}.tsx`, `app/(app)/e/[slug]/edit/page.tsx`, `create/event-form.test.tsx`, and `components/forms-keep-input.test.tsx` where it names the form's fields.
+
+**States.** New, edit, edit with locked fields, a draft, a repeating plan, a private place, payments off, no payout account, a validation error on each new field, a server error with every value kept (`forms-keep-input`), 320 px, dark.
+
+**Copy.** New section `createPlan`, after `create`.
+
+| Key | English |
+|---|---|
+| `createPlan.intro` | Start with the day. The rest follows. |
+| `createPlan.stepDay` | 1. Which day? |
+| `createPlan.stepWhat` | 2. What and where |
+| `createPlan.stepHow` | 3. How it goes |
+| `createPlan.stepSpots` | 4. Spots and money |
+| `createPlan.stepWho` | 5. Who can join |
+| `createPlan.laterDate` | Pick a later date |
+| `createPlan.dayClear` | {{day}} is clear for you. |
+| `createPlan.dayBusy_one` / `_other` | You're in for {{count}} plan on {{day}}. / You're in for {{count}} plans on {{day}}. |
+| `createPlan.note` | A note in your own words (optional) |
+| `createPlan.noteHelp` | Shows on the plan as a note from you. Anyone can read it. |
+| `createPlan.count` | {{used}} of {{max}} characters |
+| `createPlan.arrival` | What happens when people arrive? (optional) |
+| `createPlan.arrivalHelp` | People coming on their own read this first. Only people who can see the place can read it. |
+| `createPlan.dayPlan` | How the day goes (optional) |
+| `createPlan.dayPlanHelp` | One step per line, up to 6. For example: 9:00 a.m. First runs. |
+| `createPlan.keepAddressOut` | Anyone can read the note and the day's steps, so keep your address out of them. |
+| `createPlan.goNoGoDate` | That is {{when}}. |
+
+Reused: every `create.*` and `pay.*` key the form uses today, `shell.makePlan` as the title.
+
+**Tests.** The form sends the three fields and shows their errors; the day hint; the private-place warning; edit round-trips the three fields; `paid-host` and `series-and-session` specs.
+
+### W8. Explore, Plans and People (web)
+
+**Scope.** These already carry the new look. This pull request fixes what the in-place change left odd.
+
+- **Explore:** the search field on `surface-raised` with `border-strong`; day headings in the plain style; the "Find your people" block as a hint panel; nothing else moves.
+- **Plans:** the three tabs become a row of filter chips (`aria-current` as today); the empty state is a sentence and a button.
+- **People:** a row of three chips at the top of `/you/people`, `/you/crews` and `/c` (Friends, Crews, Communities), so the People tab reaches all three.
+- Community cards: flat, the cover with `rounded-lg`.
+
+**Files.** `app/(app)/{explore,plans}/**`, `you/people/**`, `you/crews/**`, `c/**`.
+
+**Copy.** New section `peopleHub`, after `shell` (a `people` section already exists and is not touched): `peopleHub.friends` "Friends", `peopleHub.crews` "Crews", `peopleHub.communities` "Communities".
+
+**Tests.** `explore` and `communities` specs; the existing `a11y.spec.ts` stays green.
+
+### W9. The other web screens
+
+A pass over notifications, profile, You and settings, onboarding, help, the venue answer page, the admin console, error and not-found pages: remove the leftovers of the old look (a heading that relied on the dashed rule, a panel that relied on tilt for separation, the highlighter mark), check each at 320 px and in dark. Rename the `screenshots.yml` job and its script labels, and the stories that name the old look. No behaviour changes. Size M, mostly small edits in many files, which is why it runs beside anything except W2.
+
+### M1 to M4. The Expo app
+
+The app keeps its five bottom tabs (Home, Explore, Create, Plans, You) and its header with the wordmark and the bell, as settled on 2026-12-11. It takes the look, the Home, the event page, the moment after joining and the create order. It stays light only.
+
+| # | Scope | Files |
+|---|---|---|
+| **M1** | Wait for #140. `fonts.ts` and `theme.ts` without Shantell Sans (`fonts.heading` points at the bold body face until X1); new roles in `colors` (`surfaceRaised`, `signal`, `signalLine`, `signalSurface`, `onSignalSurface`, `onNote`, `onNoteMuted`); `Card`, `Button`, `Chip`, `SpotsBar`, `EventCard` as on the web; `pinning.tsx` with no tilt; tab bar tint `signal`; a `Note` component. `docs/architecture/mobile.md` fonts row. Needs a new development build. | `src/lib/{theme,fonts}.ts`, `src/components/{text,card,button,chip,spots-bar,event-card,pinning,wordmark}.tsx`, `src/app/(tabs)/_layout.tsx` |
+| **M2** | Home as the agenda list (no board). A horizontal `WeekStrip`. `buildWeek` comes from `@outpost/validation`, where W3 put it. Day one shows the picks and the communities as on the web. Buttons follow the W6 rule. | `src/app/(tabs)/index.tsx`, new `src/components/{week-strip,agenda}.tsx` |
+| **M3** | The event page in the W5 order with the join section in the flow and a bottom bar; the after-joining screen as a route. | `src/app/e/[slug]/index.tsx`, new `src/app/e/[slug]/in.tsx`, `src/components/{join-panel,paid-panel,go-quietly,invite-panel}.tsx` |
+| **M4** | The create form in the W7 order with the three fields; Explore and Plans checked. | `src/app/(tabs)/{create,explore,plans}.tsx`, `src/lib/create-event.ts` |
+
+States, copy keys and tests are those of the matching web pull request. Each screen keeps its screen-reader announcements (`lib/announce.ts`) and its 44-point targets. The app has not run on a phone yet, so M1 to M4 are checked by type-check, lint, unit tests and the bundle, as today.
+
+### X1. Clean up
+
+After everything else. Remove: roles `pin`, `tape`, `highlight`, `on-highlight`; `radius.hand`; `rotate.card-*`; `motion.duration.tear`; `font.heading`; `pinning.tsx` and `Fastener` on web and mobile; `TearOffProvider` and `useTearOff`; the classes `rounded-hand` and `font-heading`; strings no longer used. Rename `board.tsx` to `surfaces.tsx`. Remove the old pairs from the contrast test. Size S in lines of logic, wide in files: do it alone, with nothing else open.
+
+## Decisions the screens depend on
+
+These are settled for the build. The reasons are in [ADR 0062](../adr/0062-your-week-and-plain-look.md).
+
+**The week.**
+
+- Seven days from today, in Calgary time (`America/Edmonton`, [ADR 0035](../adr/0035-calgary-time-and-stale-time-zone-data.md)). The day of a plan is the date part of its `startsAtLocal`. The viewer's device time zone is never used to choose a day.
+- A plan after midnight belongs to the day it starts on. No "late Friday night" wording.
+- Today shows what the API still returns: the person's plans that have not ended, and people's plans that have not started. A plan of the person's that started before today and is still running is under today with "On now, until 2:00 a.m.".
+- Order inside a day: the person's plans and go/no-go moments together by time, then people's plans by time.
+- A go/no-go moment is shown for a paid plan with status `open` and a `goNoGoAt` still ahead and inside the seven days, whether or not the person is in. It says how many more are needed, or that enough are in so far. It is on the deadline's day even if the plan itself is later.
+- Strip marks: the dot means going or hosting. A requested spot or a waitlist place shows in the day with its chip and does not count for the dot.
+- Beyond seven days: the "Later" list. The strip never scrolls to another week.
+- The end line counts people's plans inside the seven days.
+
+**What Home keeps from before.** Friends open to plans and community announcements stay, below the week, only when they have content. "Your plans" as its own section goes: those plans are now in their days and in "Later". Recap photos were never returned by `GET /v1/home` and are not added.
+
+**The Explore plans for a new person.** Returned only while all of these hold: no friends, no active community membership, no upcoming spot or request, no upcoming hosted plan. Any one of them ending the condition empties the list on the next load. They can come back if the person returns to that state. Each shows `explore.forYou` or `explore.popular` as its reason. No distance and no interest name.
+
+**The host and the count.** `spots.taken` counts guests. The host cannot join and is never in it. "8 makes it happen" and "Room for 11" are about guests. "That makes 7" after joining is `spots.taken` read after the join.
+
+**The moment after joining.** The "one more and it's on" form is for paid plans only. A free plan has no go/no-go and happens whatever the count, so it never says "and it's on".
+
+**The arrival note and private places.** Shown only where the exact place is shown. For a private place, or a venue revealed after approval, that is hosts and people going. See A1, point 5.
+
+**Open to plans.** A note has text and an expiry, not a day. It is not put on a day, and the create form does not say who is free.
+
+**Names of people going.** As today: `going.named` holds only the people this viewer may see. A signed-out viewer usually sees counts only.
+
+**Dark mode.** On the web, complete, following the system, with the values in [Tokens](#tokens). The white chip over a photo uses `bg-surface-raised` at 95%. Photos are not dimmed. The Expo app stays light.
+
+**The note.** Yellow, tilted 1.4 degrees, static. At most two on a screen. Only for words a person wrote: the host's note, the arrival note. Hints from Outpost use the green hint panel.
+
+## States every screen covers
+
+Each screen pull request lists its own. The common set, to tick in the pull request:
+
+- [ ] empty, and empty for a new person
+- [ ] loading (a skeleton shaped like the content) and error (the existing error page)
+- [ ] long text: an 80-character title, a 60-character place, the longest value of each new field, an Arabic title
+- [ ] no photo
+- [ ] signed out, half set up, suspended
+- [ ] free and paid, and for paid: open and short, at its number, confirmed, not happening, payments off
+- [ ] dark mode
+- [ ] 320 px with no sideways scroll of the page
+- [ ] keyboard only, with a visible focus ring on every control
+
+## Accessibility that must survive
+
+Work already done that a restyle can undo without anyone noticing:
+
+1. **Focus rings.** The global `:focus-visible` outline (3 px, `info`) and the `outline-solid` classes in `buttonStyles` and `chipStyles`. `apps/web/src/lib/focus-ring.test.ts` reads every class list: keep it green and do not weaken it. A card whose title link covers it keeps `has-[a:focus-visible]:outline-3`.
+2. **Announcements.** The `role="status"` lines in `join-panel.tsx` and `paid-panel.tsx`, the result count on Explore, and `components/swap-focus.ts`. The join section must exist once in the page: a second copy for the wide layout would announce twice and repeat ids.
+3. **Touch targets.** 44 px for every control. The four tabs are 48 px. Strip days are at least 44 px wide (the strip scrolls under 360 px). Filter chips rise from 40 to 44 px.
+4. **320 px.** The header's first row is 292 px. The agenda's content column is 228 px at 320 px: titles wrap, nothing is truncated to one line except the place in a `row` card. The summary box stacks under 360 px.
+5. **Not colour alone.** The three strip marks differ in shape and each has words in the link's label and in the key. Today is marked by `aria-current="date"` and the word, not only by orange. A deadline line is bold as well as orange.
+6. **Headings.** One h1 a page. On Home each day is an h2 whose accessible name is the full date. Plan titles are h3.
+7. **Reduced motion.** Nothing animates but colour changes on buttons. The commit bar appears and hides without a transition.
+8. **Forced colours.** Marks, chips and the note keep a border or an outline so they survive when backgrounds are removed.
+9. **Right to left.** Use logical properties (`ps-`, `border-s`) for the rail and the timeline so an Arabic or Urdu page can mirror later. The Noto Naskh Arabic fallback stays in both font stacks.
+10. **The axe run.** Home, a free event page, a paid event page and the after-joining page are each checked at 320 px and in dark, in the new `e2e/a11y-<screen>.spec.ts` files named above. The existing `e2e/a11y.spec.ts` stays green. Do not add to `e2e/support/axe-allowlist.ts` to get a pass.
