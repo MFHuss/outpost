@@ -42,7 +42,7 @@ export function RecapViewer({
       isDismissable
       onOpenChange={(open) => !open && onClose()}
       // The tokens reset Tailwind's colours (no `black`), so the scrim is the ink colour by value.
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(20_16_12/0.72)] p-3"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(20_16_12/0.72)] pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]"
     >
       <Modal className="max-h-full w-full max-w-3xl overflow-y-auto rounded-hand bg-surface shadow-card">
         <Dialog className="outline-none">

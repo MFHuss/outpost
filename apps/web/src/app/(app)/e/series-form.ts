@@ -2,14 +2,16 @@ import type { Schemas } from '@outpost/api-client';
 import { formatInZone, seriesUpdateSchema, type SeriesUpdate } from '@outpost/validation';
 
 /**
- * The dates a series edit left at their old time (`startTimeKept`: the new time
- * was too close to their start), as "Thursday, December 17, 6:30 p.m." in each
- * event's own time zone. Empty when every date moved.
+ * The dates a series edit left alone in one way, as "Thursday, December 17, 6:30 p.m." in
+ * each event's own time zone: at their old time (`startTimeKept`: the new time was too close
+ * to their start), or with their old arrival note (`arrivalNoteKept`: they show their place
+ * to everyone and the series doesn't). Empty when every date took the edit.
  */
-export function keptTimeDates(
-  series: Pick<Schemas['SeriesDto'], 'upcoming' | 'startTimeKept'>,
+export function keptDates(
+  series: Pick<Schemas['SeriesDto'], 'upcoming'>,
+  ids: string[] | undefined,
 ): string[] {
-  const kept = new Set(series.startTimeKept ?? []);
+  const kept = new Set(ids ?? []);
   return series.upcoming
     .filter((e) => kept.has(e.id))
     .map((e) =>
@@ -27,6 +29,10 @@ export function keptTimeDates(
 export interface SeriesInitial {
   title: string;
   description: string;
+  hostNote: string;
+  arrivalNote: string;
+  /** One step per line. */
+  dayPlan: string;
   venueId: string | null;
   startTime: string;
   durationMinutes: number;
@@ -57,6 +63,11 @@ export function readSeriesForm(formData: FormData, initial: SeriesInitial): Seri
     next.tagIds.length === initial.tagIds.length &&
     next.tagIds.every((id) => initial.tagIds.includes(id));
   const changed: Record<string, unknown> = {};
+  // The browser sends line breaks as \r\n; what loaded has \n.
+  for (const key of ['hostNote', 'arrivalNote', 'dayPlan'] as const) {
+    const typed = text(formData, key).replace(/\r\n/g, '\n').trim();
+    if (formData.has(key) && typed !== initial[key]) changed[key] = typed;
+  }
   if (next.title !== initial.title) changed.title = next.title;
   if (next.description !== initial.description) changed.description = next.description;
   // An empty venue is sent as-is so validation asks for one.

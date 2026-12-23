@@ -79,6 +79,6 @@ describe('the API client', () => {
     );
     await api.GET('/v1/me');
     expect(clearSession).toHaveBeenCalledTimes(1);
-    expect(clearSession).toHaveBeenCalledWith({ accountDeleted: gone });
+    expect(clearSession).toHaveBeenCalledWith({ refused: true, accountDeleted: gone });
   });
 });

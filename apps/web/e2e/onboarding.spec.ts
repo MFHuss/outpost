@@ -10,6 +10,9 @@ test.describe('onboarding', () => {
     await checkA11y(page, 'onboarding-age');
 
     await fillDate(page, yearsAgo(30));
+    // This date is typed in segments, so the focus ring goes round the whole field.
+    const group = page.getByRole('group').filter({ has: page.locator('[role=spinbutton]:focus') });
+    await expect(group.last()).toHaveCSS('outline-style', 'solid');
     await page.getByRole('button', { name: t('onboarding.age.submit') }).click();
 
     await expect(page.getByRole('heading', { name: t('onboarding.profile.title') })).toBeVisible();

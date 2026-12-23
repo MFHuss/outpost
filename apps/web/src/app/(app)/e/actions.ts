@@ -7,7 +7,7 @@ import { errorKey, serverApi } from '@/lib/api';
 import { goAndComeBack, leaveIfSignedOut } from '@/lib/next-path';
 import { cancelChanged, shownImpact } from '@/lib/paid-state';
 import { eventReturnPath } from '@/lib/session';
-import { keptTimeDates, parseSeriesForm, type SeriesInitial } from './series-form';
+import { keptDates, parseSeriesForm, type SeriesInitial } from './series-form';
 
 export interface ActionState {
   error?: string;
@@ -16,8 +16,9 @@ export interface ActionState {
   chatLink?: string | null;
   /** Who the server says set that link (setChatLink); null when none is recorded. */
   chatLinkSetBy?: { displayName: string } | null;
-  /** A series edit: dates that kept their old time (keptTimeDates). */
+  /** A series edit: dates that kept their old time, or their old arrival note (keptDates). */
   keptTime?: string[];
+  keptNote?: string[];
   /** A refused paid cancel (409 `cancel_changed`): the refunds cancelling gives now. */
   cancelImpact?: { refunded: number; refundCents: number; released: number };
 }
@@ -157,7 +158,7 @@ export async function setSeriesPaused(
   refresh(ids.slug);
 }
 
-/** Screen 5.12: change the time, length, title, description, venue, spots or tags of every upcoming date. */
+/** Screen 5.12: change the time, length, title, texts, venue, spots or tags of every upcoming date. */
 export async function updateSeries(
   ids: { seriesId: string; slug: string; initial: SeriesInitial },
   _prev: ActionState,
@@ -173,6 +174,9 @@ export async function updateSeries(
   });
   if (!response.ok || !data) return { error: errorKey(error) };
   refresh(ids.slug);
-  const keptTime = keptTimeDates(data);
-  return keptTime.length ? { done: true, keptTime } : { done: true };
+  return {
+    done: true,
+    keptTime: keptDates(data, data.startTimeKept),
+    keptNote: keptDates(data, data.arrivalNoteKept),
+  };
 }
