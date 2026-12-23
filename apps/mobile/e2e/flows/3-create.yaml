@@ -1,47 +1,56 @@
-# Creating a free event: text with the keyboard up, tags, the system date and time pickers,
-# the place search, publishing.
+# Make a plan: a refused save, the system date and time pickers, typing with the keyboard up,
+# the place search, the folded parts, publishing.
 appId: app.outpost.mobile
 ---
 - runFlow: common/open.yaml
 - runFlow: { file: common/tab.yaml, env: { TAB: 'Create' } }
-- extendedWaitUntil: { visible: 'The basics', timeout: 20000 }
+- extendedWaitUntil: { visible: '1. Which day.', timeout: 20000 }
 - takeScreenshot: 301-create
 - tapOn: 'Publish'
 - waitForAnimationToEnd
 - takeScreenshot: 302-create-errors
-- tapOn: { text: 'Title', index: 1 }
-- inputText: Sunday coffee and cards
-- takeScreenshot: 303-title-keyboard
-- tapOn: { text: 'Description', index: 1 }
-- inputText: Cribbage and rummy at the big table. Bring a deck if you have one.
-- takeScreenshot: 304-description-keyboard
-- scrollUntilVisible: { element: '.*Pick a date', timeout: 90000, centerElement: true }
-- takeScreenshot: 305-tags-and-date
-- tapOn: '.*Pick a date'
+- tapOn: 'Pick a later date'
 - waitForAnimationToEnd
-- takeScreenshot: 306-date-first-tap
-- tapOn: '.*Pick a time'
-- waitForAnimationToEnd
-- takeScreenshot: 307-time-first-tap
+- takeScreenshot: 303-later-date
 - tapOn: { text: 'Date', index: 1, optional: true }
 - waitForAnimationToEnd
-- takeScreenshot: 308-date-open
+- takeScreenshot: 304-date-open
 # Outside the calendar closes it.
-- tapOn: { point: '50%,12%' }
-- scrollUntilVisible: { element: 'Place', timeout: 90000, centerElement: true }
+- tapOn: { point: '50%,8%' }
+- waitForAnimationToEnd
+- scrollUntilVisible: { element: 'Time and length.*', timeout: 90000, centerElement: true }
+- tapOn: 'Time and length.*'
+- tapOn: { text: 'Start time', index: 1, optional: true }
+- waitForAnimationToEnd
+- takeScreenshot: 305-time-open
+- tapOn: { point: '50%,8%' }
+- waitForAnimationToEnd
+- scrollUntilVisible: { element: 'Title', timeout: 90000, centerElement: true }
+- tapOn: { text: 'Title', index: 1 }
+- inputText: Sunday coffee and cards
+- takeScreenshot: 306-title-keyboard
+- scrollUntilVisible: { element: 'Place', timeout: 90000 }
 - tapOn: { text: 'Place', index: 1 }
+- waitForAnimationToEnd
+- takeScreenshot: 307-place-focused
 - inputText: Shouldice
 - extendedWaitUntil: { visible: 'Shouldice.*Park.*', timeout: 20000 }
-- takeScreenshot: 309-place-keyboard
+- waitForAnimationToEnd
+- takeScreenshot: 308-place-results
 - tapOn: 'Shouldice.*Park.*'
-- extendedWaitUntil: { visible: 'Change place', timeout: 20000 }
-- scrollUntilVisible: { element: 'Room for', timeout: 90000, centerElement: true }
+- extendedWaitUntil: { visible: '1515 Home Rd.*', timeout: 20000 }
+- scrollUntilVisible: { element: '4. Spots.*', timeout: 90000, centerElement: true }
+- tapOn: '4. Spots.*'
+- scrollUntilVisible: { element: 'Room for', timeout: 90000 }
 - tapOn: { text: 'Room for', index: 1 }
-- takeScreenshot: 310-spots-keyboard
+- waitForAnimationToEnd
+- takeScreenshot: 309-spots-keyboard
+- scrollUntilVisible: { element: '5. Who can join.*', timeout: 90000 }
+- tapOn: '5. Who can join.*'
 - scrollUntilVisible: { element: 'People you approve.*', timeout: 90000, centerElement: true }
 - tapOn: 'People you approve.*'
-- takeScreenshot: 311-who-can-join
+- takeScreenshot: 310-who-can-join
 - tapOn: 'Publish'
 - extendedWaitUntil: { visible: ".*It's live.*", timeout: 30000 }
 - waitForAnimationToEnd
-- takeScreenshot: 312-published
+- takeScreenshot: 311-published
