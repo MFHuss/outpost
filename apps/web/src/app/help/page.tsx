@@ -69,6 +69,16 @@ export default async function HelpPage() {
         )}
       </Section>
 
+      <Section id="delete-account" title={t('account.deleteTitle')}>
+        <p className="text-text">{t('account.deleteHelp')}</p>
+        <Link
+          href="/help/delete-account"
+          className="tap-link self-start font-semibold text-accent-pressed underline underline-offset-4"
+        >
+          {t('help.deleteLink')}
+        </Link>
+      </Section>
+
       <Section id="contact" title={t('help.contactTitle')}>
         <p className="text-text">{t('help.contact')}</p>
         {supportEmail ? (
