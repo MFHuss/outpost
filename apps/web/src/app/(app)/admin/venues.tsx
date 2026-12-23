@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { t } from '@outpost/i18n';
-import { paperStyles } from '@/components/board';
+import { paperStyles } from '@/components/surfaces';
 import { buttonStyles } from '@/components/button-styles';
 import { fieldBox } from '@/components/field-styles';
 import { serverApi } from '@/lib/api';

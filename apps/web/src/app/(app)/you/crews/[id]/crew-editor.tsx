@@ -8,7 +8,7 @@ import { Button } from '@/components/button';
 import { Avatar } from '@/components/person-chip';
 import { useKeepFocusInList, useSwapFocus } from '@/components/swap-focus';
 import { deleteCrew, setCrewMember } from '../../../social-actions';
-import { SectionHeading, paperStyles } from '@/components/board';
+import { SectionHeading, paperStyles } from '@/components/surfaces';
 
 type Person = Schemas['PersonDto'];
 

@@ -3,18 +3,56 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const setAttendanceVisibility = vi.fn();
+const sendInvites = vi.fn();
 vi.mock('../../social-actions', () => ({
   savePerson: vi.fn(),
   sendFeedback: vi.fn(),
-  sendInvites: vi.fn(),
+  sendInvites: (...args: unknown[]) => sendInvites(...args),
   setAttendanceVisibility: (...args: unknown[]) => setAttendanceVisibility(...args),
 }));
 
-const { GoQuietly } = await import('./social');
+const { GoQuietly, InviteFriends } = await import('./social');
 
 afterEach(() => {
   cleanup();
   setAttendanceVisibility.mockReset();
+  sendInvites.mockReset();
+});
+
+const press = async (name: RegExp) => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name }));
+  });
+};
+
+describe('InviteFriends', () => {
+  const friend = (displayName: string, state: 'can_invite' | 'going') => ({
+    person: { displayName, username: displayName.toLowerCase(), avatarUrl: null },
+    state,
+  });
+
+  it('inviting a whole crew marks the people in it, and nobody else, as invited', async () => {
+    sendInvites.mockResolvedValue({ done: true, sent: 1 });
+    render(
+      <InviteFriends
+        eventId="e1"
+        friends={[
+          friend('Eli', 'can_invite'),
+          friend('Noor', 'going'),
+          friend('Sam', 'can_invite'),
+        ]}
+        crews={[{ id: 'c1', name: 'Sunday soccer', usernames: ['eli', 'noor'] }]}
+      />,
+    );
+    await press(/invite friends/i);
+    await press(/invite all of sunday soccer/i);
+
+    expect(sendInvites).toHaveBeenCalledWith('e1', { crewId: 'c1' });
+    expect(screen.queryByRole('button', { name: 'Eli' })).toBeNull();
+    expect(screen.getAllByText('Invited')).toHaveLength(1);
+    expect(screen.getByText('Going')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sam' })).toBeTruthy();
+  });
 });
 
 const toggle = async () => {

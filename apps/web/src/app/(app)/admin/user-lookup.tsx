@@ -5,7 +5,7 @@ import { FieldError, Input, Label, TextArea, TextField } from 'react-aria-compon
 import { t, tDynamic } from '@outpost/i18n';
 import type { Schemas } from '@outpost/api-client';
 import { ActionForm } from '@/components/action-form';
-import { Paper, paperStyles } from '@/components/board';
+import { Paper, paperStyles } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { fieldBox } from '@/components/field-styles';
 import { PersonChip } from '@/components/person-chip';

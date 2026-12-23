@@ -4,7 +4,8 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Label, Radio, RadioGroup, Text } from 'react-aria-components';
 import { Camera } from '@phosphor-icons/react';
 import { t, tDynamic } from '@outpost/i18n';
-import { Paper, paperStyles } from '@/components/board';
+import { formatInZone } from '@outpost/validation';
+import { Paper, paperStyles } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { ReportButton } from '@/components/report-button';
 import { useSwapFocus } from '@/components/swap-focus';
@@ -296,10 +297,9 @@ export function RecapGallery({
             <p className="text-sm text-text-muted">
               {t('recap.remaining', {
                 count: gallery.remaining,
-                date: new Date(gallery.addClosesAt).toLocaleDateString('en-CA', {
+                date: formatInZone(gallery.addClosesAt, 'America/Edmonton', {
                   month: 'long',
                   day: 'numeric',
-                  timeZone: 'America/Edmonton',
                 }),
               })}
             </p>

@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { t, tDynamic } from '@outpost/i18n';
-import { paperStyles, Polaroid } from '@/components/board';
+import { paperStyles, Polaroid } from '@/components/surfaces';
 import { Button } from '@/components/button';
 import { useSwapFocus } from '@/components/swap-focus';
 import {
@@ -102,7 +102,7 @@ export function PhotoActions({
   );
 }
 
-/** One photo in the gallery: a polaroid that opens the viewer, or a slip saying its state. */
+/** One photo in the gallery: a button that opens the viewer, or a slip saying its state. */
 export function RecapTile({
   recap,
   eventTitle,
@@ -153,7 +153,6 @@ export function RecapTile({
       >
         <Polaroid
           src={recap.url}
-          pinKey={recap.id}
           aspect="square"
           lazy
           alt={altText(t, eventTitle, recap)}

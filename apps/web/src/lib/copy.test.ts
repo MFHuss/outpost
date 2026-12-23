@@ -23,6 +23,16 @@ describe('a sentence that ends on a time', () => {
   });
 });
 
+describe('the "happens if" line', () => {
+  it('says "1 person is in", and still reads without a count (the mobile app passes none)', () => {
+    const line = (min: number) =>
+      t('pay.happensIf', { count: min, min, when: 'Dec 15, 6:30 p.m.' });
+    expect(line(1)).toBe('Happens if 1 person is in by Dec 15, 6:30 p.m.');
+    expect(line(4)).toBe('Happens if 4 are in by Dec 15, 6:30 p.m.');
+    expect(t('pay.happensIf', { min: 4, when: 'Dec 15' })).toBe('Happens if 4 are in by Dec 15.');
+  });
+});
+
 describe('the cancel impact line', () => {
   const impact = (refunded: number) =>
     t('pay.cancelImpact', { count: refunded, refunded, amount: '$13.20' });

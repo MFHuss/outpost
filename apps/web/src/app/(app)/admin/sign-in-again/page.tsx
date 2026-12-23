@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { t } from '@outpost/i18n';
-import { PageTitle } from '@/components/board';
+import { PageTitle } from '@/components/surfaces';
 import { buttonStyles } from '@/components/button-styles';
 import { currentMe } from '@/lib/api';
 import { freshSignInHref, isStaff } from '@/lib/staff-session';

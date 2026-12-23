@@ -11,5 +11,5 @@ appId: app.outpost.mobile
 - waitForAnimationToEnd
 - takeScreenshot: 907-deleted-alert-settled
 - tapOn: 'OK'
-- extendedWaitUntil: { visible: 'Get started', timeout: 20000 }
+- extendedWaitUntil: { visible: 'Post up. Go out.', timeout: 20000 }
 - takeScreenshot: 908-after-deletion

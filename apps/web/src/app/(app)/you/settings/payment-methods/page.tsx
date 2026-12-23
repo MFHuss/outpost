@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
-import { EmptyNote, PageTitle, Paper } from '@/components/board';
+import { EmptyNote, PageTitle, Paper } from '@/components/surfaces';
 import { currentMe, serverApi } from '@/lib/api';
 import { listOrLeave } from '@/lib/found-or-throw';
 import { cardProvider } from '@/lib/payments';

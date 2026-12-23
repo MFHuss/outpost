@@ -3,7 +3,7 @@ import { ListBullets, MapTrifold } from '@phosphor-icons/react/dist/ssr';
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
 import { localWeekday, startOfLocalDay } from '@outpost/validation';
-import { EmptyNote, PageTitle, Paper, SectionHeading } from '@/components/board';
+import { EmptyNote, PageTitle, Paper, SectionHeading } from '@/components/surfaces';
 import { buttonStyles } from '@/components/button-styles';
 import { chipStyles } from '@/components/chip-styles';
 import { EventSummaryCard } from '@/components/event-summary-card';

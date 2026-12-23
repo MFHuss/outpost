@@ -2,8 +2,7 @@ import type { ElementType, ReactNode } from 'react';
 
 /**
  * The building blocks for screens (ADR 0062): a sand page, flat warm-white cards with
- * a hairline edge, photos with rounded corners. The file keeps its old name until the
- * clean-up (X1).
+ * a hairline edge, photos with rounded corners, one yellow note.
  */
 
 const PAPER_TONES = {
@@ -127,8 +126,6 @@ export function Polaroid({
   onError,
 }: {
   src: string;
-  /** Not used since photos are straight; goes in the clean-up (X1). */
-  pinKey?: string;
   caption?: ReactNode;
   className?: string;
   /** Empty (decorative) unless the photo says something the page doesn't. */

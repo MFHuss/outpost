@@ -8,7 +8,7 @@ import { ReportButton } from '@/components/report-button';
 import { currentMe, errorCode, serverApi } from '@/lib/api';
 import { ProfileHeader } from '../profile-header';
 import { BlockedActions, RelationshipActions } from './relationship-actions';
-import { EmptyNote, Paper, SectionHeading } from '@/components/board';
+import { EmptyNote, Paper, SectionHeading } from '@/components/surfaces';
 import { badgeStyles, chipStyles, tagStyles } from '@/components/chip-styles';
 
 export async function generateMetadata({ params }: { params: Promise<{ username: string }> }) {

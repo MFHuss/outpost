@@ -247,7 +247,7 @@ const styles = StyleSheet.create({
     paddingVertical: space[4],
     backgroundColor: colors.signalSurface,
   },
-  bigTime: { fontFamily: fonts.heading, fontSize: 40, lineHeight: 48, letterSpacing: -0.6 },
+  bigTime: { fontFamily: fonts.bodyBold, fontSize: 40, lineHeight: 48, letterSpacing: -0.6 },
   box: { ...paper, padding: space[4], gap: space[3] },
   cells: { flexDirection: 'row' },
   stackedCells: { gap: space[3] },

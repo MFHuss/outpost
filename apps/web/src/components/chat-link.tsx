@@ -5,7 +5,7 @@ import { ChatsCircle } from '@phosphor-icons/react';
 import { t } from '@outpost/i18n';
 import { chatLinkType, type ChatLinkType } from '@outpost/validation';
 import { safeExternalHref } from '@/lib/safe-href';
-import { paperStyles } from './board';
+import { paperStyles } from './surfaces';
 import { Button } from './button';
 import { buttonStyles } from './button-styles';
 import { useSwapFocus } from './swap-focus';

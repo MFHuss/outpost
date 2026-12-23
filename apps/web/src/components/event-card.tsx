@@ -5,7 +5,7 @@ import { t } from '@outpost/i18n';
 import { formatInZone } from '@outpost/validation';
 import { deadline } from '@/lib/format';
 import { shortMoney } from '@/lib/money';
-import { Note } from './board';
+import { Note } from './surfaces';
 import { tagStyles } from './chip-styles';
 import { Avatar, AvatarStack, type Person } from './person-chip';
 
