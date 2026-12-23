@@ -1,77 +1,76 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { t } from '@outpost/i18n';
 import { Button } from '@/components/button';
-import { EventList } from '@/components/event-card';
-import { Screen } from '@/components/screen';
+import { FilterChip } from '@/components/chip';
+import { ErrorNotice } from '@/components/notice';
+import { PlanDays } from '@/components/plan-list';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
-import { Text } from '@/components/text';
 import { usePlans, type PlansTab } from '@/lib/queries';
-import { colors } from '@/lib/theme';
+import { space } from '@/lib/theme';
 
 const TABS: PlansTab[] = ['going', 'hosting', 'past'];
+const EMPTY = {
+  going: 'plans.empty',
+  hosting: 'plans.emptyHosting',
+  past: 'plans.emptyPast',
+} as const;
 
 /** Screen 8.1. */
 export default function Plans() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<PlansTab>(TABS.find((x) => x === params.tab) ?? 'going');
+  // A link to another tab can arrive while this screen is already open.
+  const [seen, setSeen] = useState(params.tab);
+  if (params.tab !== seen) {
+    setSeen(params.tab);
+    const asked = TABS.find((x) => x === params.tab);
+    if (asked) setTab(asked);
+  }
   const plans = usePlans(tab);
-  const empty =
-    tab === 'going'
-      ? t('plans.empty')
-      : tab === 'hosting'
-        ? t('plans.emptyHosting')
-        : t('plans.emptyPast');
 
   return (
-    <Screen edges={[]} refreshing={plans.isRefetching} onRefresh={() => void plans.refetch()}>
-      <View style={styles.tabs} accessibilityRole="tablist">
-        {TABS.map((x) => (
-          <Pressable
-            key={x}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: x === tab }}
-            onPress={() => setTab(x)}
-            style={[styles.tab, x === tab && styles.tabOn]}
-          >
-            <Text variant="smallStrong" tone={x === tab ? 'signal' : 'muted'}>
-              {t(`plans.${x}`)}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      {plans.isPending ? (
-        <CardSkeletons />
-      ) : plans.isLoadingError ? (
-        <ErrorState onRetry={() => void plans.refetch()} />
-      ) : plans.data.length === 0 ? (
-        <EmptyCard message={empty}>
-          <Button
-            tone="secondary"
-            label={tab === 'hosting' ? t('create.title') : t('home.explore')}
-            onPress={() => router.navigate(tab === 'hosting' ? '/create' : '/explore')}
-          />
-        </EmptyCard>
-      ) : (
-        <EventList events={plans.data} />
-      )}
-    </Screen>
+    <PlanDays
+      events={plans.data ?? []}
+      header={
+        <View style={styles.header}>
+          <View style={styles.tabs}>
+            {TABS.map((x) => (
+              <FilterChip
+                key={x}
+                label={t(`plans.${x}`)}
+                selected={x === tab}
+                onPress={() => setTab(x)}
+              />
+            ))}
+          </View>
+          {/* What was there stays when it can't be loaded again. */}
+          <ErrorNotice error={plans.isRefetchError ? plans.error : null} />
+        </View>
+      }
+      empty={
+        plans.isPending ? (
+          <CardSkeletons rows />
+        ) : plans.isLoadingError ? (
+          <ErrorState onRetry={() => void plans.refetch()} />
+        ) : (
+          <EmptyCard message={t(EMPTY[tab])}>
+            <Button
+              tone="secondary"
+              label={tab === 'hosting' ? t('create.title') : t('home.explore')}
+              onPress={() => router.navigate(tab === 'hosting' ? '/create' : '/explore')}
+            />
+          </EmptyCard>
+        )
+      }
+      onRefresh={() => plans.refetch()}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  // The chosen tab is orange with a line under it, like the web's header.
-  tabs: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border },
-  tab: {
-    flex: 1,
-    minHeight: 48,
-    marginBottom: -1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderBottomWidth: 3,
-    borderBottomColor: 'transparent',
-  },
-  tabOn: { borderBottomColor: colors.signalLine },
+  header: { gap: space[4] },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
 });

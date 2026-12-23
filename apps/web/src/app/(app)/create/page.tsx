@@ -1,11 +1,11 @@
 import { t } from '@outpost/i18n';
+import { hostWeek } from '@outpost/validation';
 import { currentMe, serverApi, viewerKind } from '@/lib/api';
 import { redirectIfSuspended } from '@/lib/suspended';
 import { FinishSetupFirst } from '../finish-setup-first';
 import { paymentsSetup } from '@/lib/payments';
 import { createEvent } from './actions';
 import { EventForm } from './event-form';
-import { hostWeek } from './plan-form';
 import { preselectedCommunity } from './preselect';
 import { PageTitle } from '@/components/board';
 

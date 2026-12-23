@@ -12,6 +12,9 @@ export const keys = {
   me: ['me'] as const,
   tags: ['tags'] as const,
   explore: (q: ReturnType<typeof exploreQuery>) => ['explore', q] as const,
+  // Under 'explore', so whatever refreshes the list refreshes these.
+  popular: ['explore', 'popular'] as const,
+  forYou: ['explore', 'for-you'] as const,
   event: (slug: string) => ['event', slug] as const,
   plans: ['plans'] as const,
   plansTab: (tab: PlansTab) => ['plans', tab] as const,
@@ -54,6 +57,24 @@ export function useExplore(filters: ExploreFilters, now: Date) {
         }),
       ),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+}
+
+/** Screen 3.1's shelves. Only wanted on the plain, unfiltered page. */
+export function usePopular(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.popular,
+    queryFn: () => unwrap(api.GET('/v1/explore/popular')),
+    enabled,
+  });
+}
+
+export function useForYou(enabled: boolean) {
+  const signedIn = useSignedIn();
+  return useQuery({
+    queryKey: keys.forYou,
+    queryFn: () => unwrap(api.GET('/v1/explore/for-you')),
+    enabled: enabled && signedIn,
   });
 }
 
@@ -193,6 +214,7 @@ export const socialKeys = {
   privacy: ['privacy'] as const,
   communities: (q: string, tag: string) => ['communities', 'list', q, tag] as const,
   myCommunities: ['communities', 'mine'] as const,
+  hostedCommunities: ['communities', 'hosting'] as const,
   community: (slug: string) => ['communities', 'one', slug] as const,
   related: (slug: string) => ['communities', 'related', slug] as const,
   members: (slug: string) => ['communities', 'members', slug] as const,
@@ -287,6 +309,15 @@ export function useMyCommunities() {
   return useQuery({
     queryKey: socialKeys.myCommunities,
     queryFn: () => unwrap(api.GET('/v1/communities/mine')),
+    enabled: useSignedIn(),
+  });
+}
+
+/** Communities the person can post an event in. */
+export function useHostedCommunities() {
+  return useQuery({
+    queryKey: socialKeys.hostedCommunities,
+    queryFn: () => unwrap(api.GET('/v1/communities/hosting')),
     enabled: useSignedIn(),
   });
 }

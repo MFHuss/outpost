@@ -19,6 +19,8 @@ import { Wordmark } from '@/components/wordmark';
 import { errorCode } from '@/lib/api';
 import { startAgainFrom } from '@/lib/start-again';
 import { signOutOffline, takePendingPath } from '@/lib/auth';
+// Here for its own sake: signing out clears a kept plan even if Create was never opened.
+import '@/lib/create-draft';
 import { meErrorScreen } from '@/lib/me-error';
 import { registerIfNotYet, registerIfPermitted } from '@/lib/push';
 import { useMe } from '@/lib/queries';
@@ -148,7 +150,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="create"
         options={{
-          title: t('create.title'),
+          title: t('shell.makePlan'),
           tabBarLabel: t('nav.create'),
           tabBarIcon: tabIcon(PlusCircle),
         }}
