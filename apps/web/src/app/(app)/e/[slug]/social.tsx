@@ -66,9 +66,9 @@ export function InviteFriends({
       className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5"
       aria-label={t('invite.title')}
     >
-      <h3 ref={panel} tabIndex={-1} className="text-lg font-bold text-text">
+      <h2 ref={panel} tabIndex={-1} className="text-lg font-bold text-text">
         {t('invite.title')}
-      </h3>
+      </h2>
       <p className="text-sm text-text-muted">{t('invite.body')}</p>
       {friends.length === 0 ? (
         <p className="text-sm text-text-muted">{t('invite.noFriends')}</p>
@@ -78,8 +78,11 @@ export function InviteFriends({
             const state = states.get(f.person.username) ?? f.state;
             const on = picked.includes(f.person.username);
             return (
-              <li key={f.person.username} className="flex items-center justify-between gap-3 py-1">
-                <span className="flex items-center gap-2">
+              <li
+                key={f.person.username}
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1 wrap-anywhere *:max-w-full"
+              >
+                <span className="flex min-w-0 items-center gap-2">
                   <Avatar
                     person={{
                       name: f.person.displayName,
@@ -135,7 +138,7 @@ export function InviteFriends({
           {message}
         </p>
       )}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           isDisabled={pending || picked.length === 0}
           onPress={() => send({ usernames: picked })}
@@ -193,7 +196,7 @@ export function GoQuietly({
           aria-hidden
           className="flex h-7 w-12 shrink-0 items-center rounded-pill bg-border-strong p-0.5 transition-colors group-data-[selected]:bg-accent group-data-[focus-visible]:outline-3 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-info"
         >
-          <span className="size-6 rounded-pill bg-surface shadow-card transition-transform group-data-[selected]:translate-x-5" />
+          <span className="size-6 rounded-pill bg-surface transition-transform group-data-[selected]:translate-x-5" />
         </span>
       </Switch>
       <p className="text-sm text-text-muted">{t('event.goQuietlyHelp')}</p>

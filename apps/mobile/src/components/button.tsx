@@ -10,6 +10,8 @@ export interface ButtonProps extends Omit<PressableProps, 'children' | 'style'> 
   tone?: ButtonTone;
   size?: 'md' | 'lg';
   block?: boolean;
+  /** A quiet button in a column of text: its words line up with the text, not its padding. */
+  flush?: boolean;
   loading?: boolean;
   icon?: ReactNode;
   ref?: Ref<View>;
@@ -31,6 +33,7 @@ export function Button({
   tone = 'primary',
   size = 'md',
   block,
+  flush,
   loading,
   icon,
   disabled,
@@ -51,6 +54,7 @@ export function Button({
         size === 'lg' && styles.lg,
         block ? styles.block : styles.inline,
         styles[tone],
+        flush && styles.flush,
         pressed && PRESSED[tone],
         off && styles.disabled,
       ]}
@@ -99,6 +103,7 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
   },
   quiet: { paddingHorizontal: space[2] },
+  flush: { marginLeft: -space[2] },
   disabled: { opacity: 0.5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   label: { flexShrink: 1 },

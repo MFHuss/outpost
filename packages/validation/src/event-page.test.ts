@@ -2,23 +2,26 @@ import { describe, expect, it } from 'vitest';
 import { t } from '@outpost/i18n';
 import {
   commitBarText,
+  confirmsJoin,
   countLines,
+  leaveCost,
   leavingLine,
+  moneyLine,
   priceText,
   promisesNoCharge,
   timelineSteps,
-  type EventDetail,
-  type MyPayment,
+  type PageEvent,
+  type PagePayment,
   type Viewer,
-} from './view';
+} from './event-page.js';
 
 const NOW = new Date('2027-05-12T18:00:00Z');
 // The locale file folds "p.m.." into one full stop.
 const DECIDED = 'Thu, 7:00 p.m.';
 
-type Over = Omit<Partial<EventDetail>, 'viewer' | 'spots'> & {
-  viewer?: Partial<EventDetail['viewer']>;
-  spots?: Partial<EventDetail['spots']>;
+type Over = Omit<Partial<PageEvent>, 'viewer' | 'spots'> & {
+  viewer?: Partial<PageEvent['viewer']>;
+  spots?: Partial<PageEvent['spots']>;
 };
 
 /** Sam's ski day: $33 all in, 6 of 11 in, happens with 8, decided Thursday at 7. */
@@ -48,16 +51,16 @@ const paid = ({ viewer, spots, ...over }: Over = {}) =>
     spots: { taken: 6, min: 8, max: 11, open: 5, ...spots },
     viewer: { role: 'none', participationStatus: null, ...viewer },
     ...over,
-  }) as unknown as EventDetail;
+  }) as unknown as PageEvent;
 const free = (over: Over = {}) => paid({ price: null, ...over });
 
-const mine = (m: Partial<MyPayment> = {}) =>
-  ({ status: 'none', joinPriceCents: 3300, paymentChecking: false, ...m }) as MyPayment;
+const mine = (m: Partial<PagePayment> = {}) =>
+  ({ status: 'none', joinPriceCents: 3300, paymentChecking: false, ...m }) as PagePayment;
 const visitor: Viewer = { kind: 'visitor', mine: null };
-const member = (m?: Partial<MyPayment>): Viewer => ({ kind: 'member', mine: m ? mine(m) : null });
+const member = (m?: Partial<PagePayment>): Viewer => ({ kind: 'member', mine: m ? mine(m) : null });
 
-const keys = (e: EventDetail, v: Viewer = visitor) => timelineSteps(e, v, NOW).map((s) => s.key);
-const texts = (e: EventDetail, m: MyPayment | null = null) =>
+const keys = (e: PageEvent, v: Viewer = visitor) => timelineSteps(e, v, NOW).map((s) => s.key);
+const texts = (e: PageEvent, m: PagePayment | null = null) =>
   countLines(e, m, NOW).map((l) => l.text);
 
 describe('what happens, in order', () => {
@@ -85,7 +88,7 @@ describe('what happens, in order', () => {
   });
 
   it('says "your card" only to someone it would be charged to', () => {
-    const body = (e: EventDetail, v: Viewer) =>
+    const body = (e: PageEvent, v: Viewer) =>
       timelineSteps(e, v, NOW).find((s) => s.key === 'decision')!.body;
     const yours = t('eventPage.decisionBody', { count: 8, amount: '$33.00' });
     const others = t('eventPage.decisionBodyOthers', { count: 8, amount: '$33.00' });
@@ -97,10 +100,10 @@ describe('what happens, in order', () => {
   });
 
   it('names a private place by its address, and a hidden one not at all', () => {
-    const meet = (e: EventDetail) => timelineSteps(e, visitor, NOW).find((s) => s.key === 'meet')!;
+    const meet = (e: PageEvent) => timelineSteps(e, visitor, NOW).find((s) => s.key === 'meet')!;
     expect(meet(paid()).title).toBe('Meet at Sunalta LRT station');
     const priv = { placePrivate: true, placeName: 'Near Bridgeland' };
-    const place = { name: 'Private place', address: '12 Example St NE' } as EventDetail['place'];
+    const place = { name: 'Private place', address: '12 Example St NE' } as PageEvent['place'];
     expect(meet(paid({ ...priv, place })).title).toBe('Meet at 12 Example St NE');
     expect(meet(paid({ ...priv, place: null }))).toMatchObject({
       title: t('eventPage.meetUp'),
@@ -144,11 +147,23 @@ describe('"You won\'t be charged unless it happens"', () => {
     expect(promisesNoCharge(paid({ viewer: { role: 'host' } }), null, NOW)).toBe(false);
     expect(promisesNoCharge(free(), null, NOW)).toBe(false);
   });
+
+  // The event alone can't tell: the API leaves viewer.paymentChecking out for a hold.
+  it.each(['going', 'waitlisted', 'cancelled'] as const)(
+    'is not said to someone %s whose payment has not been read, here, in the bar or in the steps',
+    (participationStatus) => {
+      const event = paid({ viewer: { role: 'participant', participationStatus } });
+      expect(promisesNoCharge(event, null, NOW)).toBe(false);
+      expect(keys(event, member())).not.toContain('in');
+      expect(commitBarText(event, member(), NOW)?.note).not.toBe(t('pay.noChargeUnless'));
+      // Read, with nothing being checked: it is true again.
+      expect(promisesNoCharge(event, mine({ status: participationStatus }), NOW)).toBe(true);
+    },
+  );
 });
 
 describe('the commit bar', () => {
-  const bar = (e: EventDetail, v: Viewer = visitor, ready = true) =>
-    commitBarText(e, v, NOW, ready);
+  const bar = (e: PageEvent, v: Viewer = visitor, ready = true) => commitBarText(e, v, NOW, ready);
 
   it('has the price, what it means now, and the way in', () => {
     expect(bar(paid())).toEqual({
@@ -203,6 +218,18 @@ describe('what leaving costs', () => {
   });
 });
 
+describe('what leaving costs while a payment is being checked', () => {
+  const event = paid({ viewer: { role: 'participant', participationStatus: 'going' } });
+
+  it('is not called free, on the event page or after joining, nor before the payment is read', () => {
+    const checking = mine({ status: 'going', paymentState: 'held', paymentChecking: true });
+    expect(leavingLine(event, checking, NOW)).toBeNull();
+    expect(leaveCost(event, checking, NOW)).toBeNull();
+    expect(leavingLine(event, null, NOW)).toBeNull();
+    expect(leavingLine(event, mine({ status: 'going' }), NOW)).toContain(DECIDED);
+  });
+});
+
 describe('the price in the box', () => {
   it('is what this person would pay: no second fee for someone rejoining', () => {
     const on = paid({ status: 'confirmed' });
@@ -234,5 +261,80 @@ describe('someone who left an invite-only plan and needs the invite again', () =
       spots: { taken: 11, open: 0 },
     });
     expect(texts(full, left)).toEqual([t('event.happening'), t('event.fullFree')]);
+  });
+});
+
+// The page after joining: the same ski day once one more person is in.
+const going = { role: 'participant', participationStatus: 'going' } as const;
+const joined = (over: Over = {}) => paid({ spots: { taken: 7, open: 4 }, viewer: going, ...over });
+const joinedFree = (over: Over = {}) => joined({ price: null, ...over });
+const held = (m: Partial<PagePayment> = {}) =>
+  mine({ status: 'going', paymentState: 'held', amountCents: 3300, ...m });
+
+describe('confirmsJoin', () => {
+  it('is true for someone going, free or with their card settled or being checked', () => {
+    expect(confirmsJoin(joinedFree(), null, NOW)).toBe(true);
+    for (const paymentState of ['committed', 'hold_pending', 'held', 'captured'] as const) {
+      expect(confirmsJoin(joined(), held({ paymentState }), NOW), paymentState).toBe(true);
+    }
+    expect(confirmsJoin(joined(), held({ paymentChecking: true }), NOW)).toBe(true);
+  });
+
+  it.each([
+    ['not in it', joinedFree({ viewer: { role: 'none', participationStatus: null } }), null],
+    ['asked to join', joinedFree({ viewer: { ...going, participationStatus: 'requested' } }), null],
+    ['left', joinedFree({ viewer: { ...going, participationStatus: 'cancelled' } }), null],
+    ['hosting', joinedFree({ viewer: { role: 'host', participationStatus: null } }), null],
+    ['on the waitlist', joined(), held({ status: 'waitlisted' })],
+    ['a bank check to finish', joined(), held({ action: { paymentId: 'p', clientSecret: 's' } })],
+    ['a card that failed', joined(), held({ paymentState: 'hold_failed' })],
+    ['payments unreadable', joined(), null],
+    ['called off', joinedFree({ status: 'cancelled_by_host' }), null],
+    ['not happening', joined({ status: 'not_happening' }), held()],
+    ['over', joinedFree({ endsAt: NOW.toISOString() }), null],
+  ])('sends the person to the event page: %s', (_, event, m) => {
+    expect(confirmsJoin(event, m, NOW)).toBe(false);
+  });
+});
+
+describe('what it says about money', () => {
+  const amount = '$33.00';
+  it.each([
+    ['held', {}, joined(), t('pay.state_held', { amount })],
+    ['saved card', { paymentState: 'committed' }, joined(), t('pay.state_committed')],
+    ['hold on its way', { paymentState: 'hold_pending' }, joined(), t('pay.state_hold_pending')],
+    [
+      'charge on its way',
+      { paymentState: 'held' },
+      joined({ status: 'confirmed' }),
+      t('pay.state_charge_pending'),
+    ],
+    [
+      'charged',
+      { paymentState: 'captured' },
+      joined({ status: 'confirmed' }),
+      t('pay.state_captured', { amount }),
+    ],
+    [
+      'being checked',
+      { paymentState: 'hold_pending', paymentChecking: true },
+      joined(),
+      t('pay.checking'),
+    ],
+    [
+      'held, an earlier payment being checked',
+      { paymentState: 'held', paymentChecking: true },
+      joined(),
+      t('pay.state_held_checking', { amount }),
+    ],
+  ] as const)('%s', (_, m, event, words) => {
+    expect(moneyLine(event, held(m as Partial<PagePayment>))).toBe(words);
+  });
+
+  it('gives the time leaving is free until, then the refund policy, and nothing while checking', () => {
+    expect(leaveCost(joined(), held(), NOW)).toBe('Free until Thu, 7:00 p.m.');
+    expect(leaveCost(joined({ status: 'confirmed' }), held(), NOW)).toContain(t('pay.policy_half'));
+    expect(leaveCost(joined(), held({ paymentChecking: true }), NOW)).toBeNull();
+    expect(leaveCost(joinedFree(), null, NOW)).toBeNull();
   });
 });

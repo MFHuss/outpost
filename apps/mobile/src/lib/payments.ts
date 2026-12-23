@@ -2,6 +2,7 @@
 // TanStack Query over the typed client, like queries.ts. Nothing here invents an
 // amount, a card or a state: every value comes from the API.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Schemas } from '@outpost/api-client';
 import { api, unwrap } from './api';
 import { config } from './config';
 import {
@@ -37,8 +38,8 @@ export const payKeys = {
 
 const useSignedIn = () => useSessionStatus() === 'signedIn';
 
-export function usePaymentsConfig() {
-  const enabled = useSignedIn();
+export function usePaymentsConfig(wanted = true) {
+  const enabled = useSignedIn() && wanted;
   return useQuery({
     queryKey: payKeys.config,
     queryFn: () => unwrap(api.GET('/v1/payments/config')),
@@ -73,6 +74,22 @@ export function useMyPayment(eventId: string, enabled: boolean) {
       unwrap(api.GET('/v1/events/{id}/payment/me', { params: { path: { id: eventId } } })),
     enabled,
   });
+}
+
+/**
+ * This guest's place and money on a plan, for what the page says around the panel. The same
+ * answer as the panel's own. `mine` is null on a free plan, for a host, for a visitor and while
+ * it can't be read; `reading` is true while a newer answer is on its way.
+ */
+export function usePaidStanding(event?: Schemas['EventDetailDto']) {
+  const guest = useSignedIn() && !!event?.price && event.viewer.role !== 'host';
+  const config = usePaymentsConfig(guest);
+  const configured = guest && !!config.data?.enabled && config.data.provider !== 'none';
+  const mine = useMyPayment(event?.id ?? '', configured);
+  return {
+    mine: (configured && mine.data) || null,
+    reading: (guest && config.isFetching) || mine.isFetching,
+  };
 }
 
 /** What leaving would give back (4.9). Only asked for when the person is in. */

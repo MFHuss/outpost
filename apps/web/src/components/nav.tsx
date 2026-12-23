@@ -202,9 +202,12 @@ const ROUND = 'relative inline-flex size-11 shrink-0 items-center justify-center
 
 function BellLink({ unread }: { unread: number }) {
   const on = within(usePathname(), '/notifications');
+  const shown = unread > 99 ? '99+' : String(unread);
+  const exact = t('nav.unread', { count: unread });
+  // The name has what is shown in it, for someone who says "click 99+", and then the real number.
   const label =
     unread > 0
-      ? `${t('nav.notifications')}, ${t('nav.unread', { count: unread })}`
+      ? `${t('nav.notifications')}, ${unread > 99 ? `${shown}, ${exact}` : exact}`
       : t('nav.notifications');
   return (
     <Link
@@ -220,7 +223,7 @@ function BellLink({ unread }: { unread: number }) {
           aria-hidden
           className="absolute -end-1 -top-0.5 min-w-5 rounded-pill border border-surface-raised bg-signal px-1 text-center text-xs leading-4.5 font-bold text-surface-raised"
         >
-          {unread > 99 ? '99+' : unread}
+          {shown}
         </span>
       )}
     </Link>

@@ -22,7 +22,8 @@ export function ShareButtons({ url, title }: { url: string; title: string }) {
   const text = t('event.shareText', { title });
 
   return (
-    <div className="flex flex-wrap gap-2">
+    // max-w-full: at twice the text size "Send on WhatsApp" is 2px wider than a 320px page.
+    <div className="flex flex-wrap gap-2 *:max-w-full [&_svg]:shrink-0">
       {canShare && (
         <Button
           tone="secondary"
