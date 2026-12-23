@@ -82,6 +82,7 @@ Name per-environment files after the environment (`.env.development`, `.env.stag
 | `/payment-methods` | Saved cards (9.4): list, make default, remove, add a card |
 | `/payouts` | Payouts (9.6), read only: status, early-payout terms, history; setup opens the web |
 | `/notifications` | Inbox (8.2), opened from the bell in the Home and Explore headers |
+| `/agree` | The terms or privacy notice to accept, over the screen someone is going to (ADR 0052). Only once a version is published; see [Accepting policies](#accepting-policies-adr-0052) |
 | `/edit-profile`, `/settings` | Edit profile (9.1); privacy, private interests (view and delete), blocked and muted, email toggles, phone notifications and sign out (9.2, 9.7, 9.3, 9.8) |
 | `/u/[username]` | Person (7.1): save, save back, remove, mute invites, block and unblock (10.2) |
 | `/people` | Friends, people who saved you, people you met (7.3) |
@@ -144,6 +145,16 @@ The app has no chat link field (ADR 0047's host field is web only), so `chatLink
 - **Inbox.** `recap_photos` opens the event's photos; `recap_removed` opens Your photos, which works even after the person lost access to the event. Both are inbox only (no push), but a push path of `/e/<slug>/photos` or `/you/photos` would open the same screens.
 - **Permissions.** iOS gets `NSPhotoLibraryUsageDescription` ("Outpost opens your photos only to add the ones you choose to an event."); the system picker on iOS 14 and later and Android's photo picker need no permission (UNVERIFIED on a device). Android blocks `CAMERA`, `RECORD_AUDIO` and `ACCESS_NETWORK_STATE` (from `expo-image`'s Glide set-up) on top of the storage and media permissions already blocked. If the picker still reports a refused permission, the screen says so and offers the phone's settings.
 - **Only on a phone:** a portrait photo stays upright after the redraw (the API does not apply EXIF orientation), HEIC photos from an iPhone convert, multi-select limits, the Android picker on Android 12 and older without the storage permission, that `cachePolicy="memory"` writes nothing to disk on iOS, an expired link is fetched again, where the picker really writes its copies and that the sweep finds and deletes them, the app switcher's picture with the gallery or viewer open, the "Photo n of m" announcement, and one full run from picking to the photo showing for another guest.
+
+## Accepting policies (ADR 0052)
+
+As of 2026-12-22 no policy is published, so none of this shows.
+
+- **What is asked.** `GET /v1/me` lists the published versions. `components/policy-prompt.tsx`, mounted once next to the navigator, opens `/agree` over the next screen when one is not accepted, so a shared link or a tapped notification is still there underneath. A screen that is already open is left alone (someone may be filling in a form).
+- **Answers.** "I agree" sends exactly the versions on screen. "Not now", or going back, lasts until the app starts again, the person signs out, or a newer version is published (`lib/policy-later.ts`, in memory only). Nothing is locked: Settings and the copy of your data never bring up the question, and `/agree` has Sign out and a way to Settings, which can also take the answer and lists what was agreed to.
+- **Sign-up.** The age step shows the links and an empty checkbox, and sends `acceptedPolicies`. The API refuses the date of birth without them once something is published.
+- **Failures.** If the account can't be read, nobody is asked. If agreeing fails, the screen says so and stays.
+- **The text** opens in the browser from the web (`/help/terms/<version>`), so the web has to be deployed with a version before the API asks about it.
 
 ## Auth flow
 
