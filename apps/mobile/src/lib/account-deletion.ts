@@ -4,9 +4,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { api, ApiRequestError, unwrap } from './api';
 import { sessionRevocation, signOutOffline } from './auth';
-import { clearNoticesOnPhone } from './push';
-import { deleteSecure } from './secure-store';
-import { CHAT_LINKS_SEEN_KEY } from './storage-keys';
 
 /** Whether what was typed is the person's username, with or without the @, as on the web. */
 export function confirmsDeletion(typed: string, username: string): boolean {
@@ -30,11 +27,13 @@ export function outcomeOfError(error: unknown): DeletionOutcome {
 }
 
 /**
- * Deletes the account, then leaves this phone signed out with nothing of theirs on it. The
- * API drops every push token in the same transaction; ending the session forgets this
- * phone's copy and its registration. Local state goes at once and the refresh token is
- * revoked after, without the browser step, as on the under-18 path: a slow network must
- * not keep a deleted account on the phone. The next sign-in opens the sign-out page first.
+ * Deletes the account, then leaves this phone signed out. The API drops every push token in
+ * the same transaction. Ending the session is what clears the phone and tells the person
+ * (`onSessionCleared`, listeners in the root layout), so a deletion whose answer was lost
+ * ends the same way once any later request hears `account_deleted`. Local state goes at once
+ * and the refresh token is revoked after, without the browser step, as on the under-18 path:
+ * a slow network must not keep a deleted account on the phone. The next sign-in opens the
+ * sign-out page first.
  */
 export async function deleteAccount(
   queryClient: QueryClient,
@@ -47,7 +46,6 @@ export async function deleteAccount(
     const outcome = outcomeOfError(error);
     if (outcome !== 'deleted') return { outcome, error };
   }
-  await signOutOffline(queryClient, revoke);
-  await Promise.all([clearNoticesOnPhone(), deleteSecure(CHAT_LINKS_SEEN_KEY).catch(() => {})]);
+  await signOutOffline(queryClient, { revoke, accountDeleted: true });
   return { outcome: 'deleted' };
 }

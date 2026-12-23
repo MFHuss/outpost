@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { t, tDynamic } from '@outpost/i18n';
 import { Button } from '@/components/button';
@@ -14,6 +14,7 @@ import { confirmsDeletion, deleteAccount } from '@/lib/account-deletion';
 import { useAnnounceOnIos } from '@/lib/announce';
 import { errorKey } from '@/lib/api';
 import { useDataExport } from '@/lib/data-export-api';
+import { holdBack } from '@/lib/hold-back';
 import { useMe } from '@/lib/queries';
 import { space } from '@/lib/theme';
 
@@ -66,6 +67,12 @@ function Confirm({ username }: { username: string }) {
   const problem = unknown ? t('account.deleteUnknown') : error ? tDynamic(errorKey(error)) : null;
   useAnnounceOnIos(problem);
 
+  // No way back while it runs: leaving would look like stopping it, and a refusal or a lost
+  // answer is said on this screen. The header's button and the swipe are turned off below.
+  useEffect(() => {
+    if (pending) return holdBack();
+  }, [pending]);
+
   async function confirm() {
     if (running.current) return;
     running.current = true;
@@ -74,11 +81,9 @@ function Confirm({ username }: { username: string }) {
     setError(null);
     const result = await deleteAccount(queryClient);
     running.current = false;
-    // These two end the session, which closes this screen, so a system alert says it.
-    if (result.outcome === 'deleted') {
-      Alert.alert(t('account.deletedTitle'), t('account.deletedBody'));
-      return;
-    }
+    // Both of these end the session, which closes this screen. The root layout has said that
+    // the account is deleted; a session that ended first is said here, in a system alert.
+    if (result.outcome === 'deleted') return;
     if (result.outcome === 'signedOut') {
       Alert.alert(t('account.signedOutTitle'), t('account.signedOutBody'));
       return;
@@ -90,7 +95,6 @@ function Confirm({ username }: { username: string }) {
 
   return (
     <Card title={t('account.confirmTitle')}>
-      {/* No way back while it runs: leaving would look like stopping it. */}
       <Stack.Screen options={{ headerBackVisible: !pending, gestureEnabled: !pending }} />
       <Text>{t('account.cannotUndo')}</Text>
       {/* Hidden while copies are switched off (OQ-5), as in Settings. */}

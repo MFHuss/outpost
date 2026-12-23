@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Deleting the account (9.8): the phone is left signed out and empty only once the account
-// is known to be gone, including when the first answer was lost and a second try says so.
+// Deleting the account (9.8): the session is ended as deleted only once the account is known
+// to be gone, including when the first answer was lost and a second try says so. What ending
+// it clears is tested with each listener (session, push, chat-links-seen).
 const steps: string[] = [];
 let answer: { status: number; code?: string } | 'offline' = { status: 204 };
 const revocation = { token: 'refresh-1', clientId: 'client', domain: 'https://auth.example' };
@@ -33,10 +34,6 @@ vi.mock('./auth', () => ({
   },
   signOutOffline,
 }));
-vi.mock('./push', () => ({ clearNoticesOnPhone: async () => void steps.push('tray cleared') }));
-vi.mock('./secure-store', () => ({
-  deleteSecure: async (key: string) => void steps.push(`deleted ${key}`),
-}));
 
 const { confirmsDeletion, deleteAccount } = await import('./account-deletion');
 const queryClient = {} as never;
@@ -48,22 +45,22 @@ describe('deleteAccount', () => {
     vi.clearAllMocks();
   });
 
-  it('signs out and clears the phone once the account is gone', async () => {
+  it('ends the session as deleted once the account is gone', async () => {
     await expect(deleteAccount(queryClient)).resolves.toEqual({ outcome: 'deleted' });
-    expect(steps).toEqual([
-      'captured',
-      '/v1/me/delete-account',
-      'signed out',
-      'tray cleared',
-      'deleted chatLinkNoticeSeen',
-    ]);
-    expect(signOutOffline).toHaveBeenCalledWith(queryClient, revocation);
+    expect(steps).toEqual(['captured', '/v1/me/delete-account', 'signed out']);
+    expect(signOutOffline).toHaveBeenCalledWith(queryClient, {
+      revoke: revocation,
+      accountDeleted: true,
+    });
   });
 
   it('counts account_deleted as done: the first answer was lost', async () => {
     answer = { status: 401, code: 'account_deleted' };
     await expect(deleteAccount(queryClient)).resolves.toEqual({ outcome: 'deleted' });
-    expect(signOutOffline).toHaveBeenCalledWith(queryClient, revocation);
+    expect(signOutOffline).toHaveBeenCalledWith(queryClient, {
+      revoke: revocation,
+      accountDeleted: true,
+    });
   });
 
   it.each([
