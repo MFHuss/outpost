@@ -152,7 +152,7 @@ export function payoutRows(
   return { rows, unknown: rows.length === 0 && payouts.length >= PAYOUT_HISTORY_LIMIT };
 }
 
-export type WebRowKind = 'edit' | 'publish' | 'deleteDraft' | 'requests' | 'inviteLink' | 'series';
+export type WebRowKind = 'edit' | 'deleteDraft' | 'inviteLink' | 'series';
 
 export interface WebRow {
   kind: WebRowKind;
@@ -165,20 +165,12 @@ export interface WebRow {
  */
 export function webRows(
   event: Pick<Detail, 'status' | 'endsAt' | 'visibility' | 'seriesId'>,
-  requestCount: number,
   now = new Date(),
 ): WebRow[] {
   const live = isLiveNow(event, now);
   const draft = event.status === 'draft';
   const rows: WebRow[] = [];
-  if (draft) rows.push({ kind: 'publish', label: { key: 'create.publish' } });
   if (live || draft) rows.push({ kind: 'edit', label: { key: 'event.edit' } });
-  if (event.visibility === 'approval' && (live || requestCount > 0)) {
-    rows.push({
-      kind: 'requests',
-      label: { key: 'manage.requests' },
-    });
-  }
   if (event.visibility === 'invite_link' && live) {
     rows.push({ kind: 'inviteLink', label: { key: 'manage.inviteLink' } });
   }
@@ -199,6 +191,28 @@ export function webRowUrl(kind: WebRowKind, webUrl: string, slug: string): strin
 /** Only error codes shaped like the API's reach `tDynamic` from a link's query string. */
 export function safeErrorCode(raw: string | undefined): string | null {
   return raw && /^[a-z0-9_]{1,64}$/.test(raw) ? raw : null;
+}
+
+/**
+ * The line above the event after creating or publishing it. The create screen's word on it
+ * travels in the link and stays there, so the event's real status decides whether it is still
+ * true: a draft since published (here with the answer lost, or on the web) is live, neither
+ * "Draft saved" nor refused, and one that is over or cancelled needs no line.
+ */
+export function manageNotice(
+  link: { published?: string; saved?: string; error?: string },
+  event: Pick<Detail, 'status' | 'endsAt'>,
+  now = new Date(),
+): { tone: 'success'; key: MessageKey } | { tone: 'danger'; code: string } | null {
+  const code = safeErrorCode(link.error);
+  const published = link.published === '1';
+  const saved = link.saved === 'draft';
+  const live = { tone: 'success', key: 'create.published' } as const;
+  if (isLiveNow(event, now)) return published || saved || code ? live : null;
+  if (event.status !== 'draft') return null;
+  if (code) return { tone: 'danger', code };
+  if (published) return live; // Published, but the refresh after it failed.
+  return saved ? { tone: 'success', key: 'create.draftSaved' } : null;
 }
 
 /**

@@ -20,6 +20,7 @@ export function Screen({
   refreshing,
   onRefresh,
   footer,
+  scrollToInput = false,
 }: {
   children: ReactNode;
   edges?: Edge[];
@@ -27,15 +28,23 @@ export function Screen({
   onRefresh?: () => void;
   /** Pinned below the scroll area, e.g. a primary button in a form. */
   footer?: ReactNode;
+  /**
+   * For a text field far down a page under a navigation header. On iOS the scroll view then
+   * makes room for the keyboard itself and scrolls to the field; the padding used otherwise
+   * is short by the header's height there and never scrolls. No change on Android.
+   */
+  scrollToInput?: boolean;
 }) {
   return (
     <SafeAreaView edges={edges} style={styles.safe}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        enabled={!scrollToInput}
       >
         <ScrollView
           style={styles.flex}
+          automaticallyAdjustKeyboardInsets={scrollToInput}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           refreshControl={

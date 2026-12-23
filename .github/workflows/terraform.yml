@@ -66,6 +66,7 @@ jobs:
         dir:
           [
             bootstrap,
+            modules/cognito,
             modules/environment,
             modules/github-oidc,
             modules/map-tiles,

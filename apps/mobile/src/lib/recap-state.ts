@@ -299,4 +299,3 @@ export const PHOTO_REPORT_REASONS = [
   'spam',
   'other',
 ] as const;
-export type ReportReason = Schemas['ReportBody']['reason'];

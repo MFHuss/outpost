@@ -19,7 +19,7 @@ locals {
 # ---------------------------------------------------------------------------
 
 # The endpoint URL usually carries an integration key, so it comes from
-# Secrets Manager instead of TFVARS (a GitHub variable). It still ends up in
+# Secrets Manager instead of TFVARS (settings, not credentials). It still ends up in
 # state, which is KMS encrypted and has its reads recorded by CloudTrail.
 data "aws_secretsmanager_secret_version" "oncall" {
   count = var.oncall_endpoint_secret_arn == null ? 0 : 1
@@ -247,6 +247,10 @@ locals {
       message     = "payment_captured_without_spot"
       description = "A payment was captured for someone who no longer holds a spot."
     }
+    dispute = {
+      message     = "payment_dispute"
+      description = "A cardholder's dispute was opened, took money from the platform's balance, or was decided. The app does nothing about it by itself, and there is a deadline to respond."
+    }
     hold-retry-given-up = {
       message     = "payment_hold_retry_given_up"
       description = "A hold the provider never answered was tried for 12 hours; the person loses the spot at go/no-go."
@@ -310,6 +314,10 @@ locals {
     cancel-given-up = {
       message     = "payment_cancel_given_up"
       description = "Cancelling a payment at the provider was refused too many times, so the app stopped trying."
+    }
+    card-detach-given-up = {
+      message     = "payment_card_detach_given_up"
+      description = "The saved card of a deleted account could not be detached at the provider; it is still attached there."
     }
   }
 

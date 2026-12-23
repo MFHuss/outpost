@@ -8,6 +8,9 @@ vi.mock('@/lib/public-api', () => ({
   VENUE_TOKEN: /^[A-Za-z0-9_-]{43}$/,
 }));
 
+const settings: { SUPPORT_EMAIL?: string } = {};
+vi.mock('@/lib/env', () => ({ env: () => settings }));
+
 const { default: Page, metadata } = await import('./page');
 const { shortDateTime } = await import('@/lib/format');
 
@@ -61,6 +64,15 @@ describe('venue answer page', () => {
     await html({ a: 'yes' });
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith('/v1/venue-links/view', { body: { token: TOKEN } });
+  });
+
+  it('shows the support address only when one is set, on a dead link too', async () => {
+    reply(null, 404);
+    expect(await html()).not.toContain('mailto:');
+    settings.SUPPORT_EMAIL = 'help@outpost.example';
+    const page = await html();
+    delete settings.SUPPORT_EMAIL;
+    expect(page).toContain('href="mailto:help@outpost.example"');
   });
 
   it('shows the request and posts a plain form to the submit route', async () => {

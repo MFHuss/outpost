@@ -15,12 +15,10 @@
 // --paid-by says who gave the attendee the money: a host who did is owed it back
 // with their next payout. Nothing is sent from here. Every use is audited; the
 // reason is kept, so leave names and bank details out of it.
-import '../load-env.js';
+// On AWS, run it on the worker's task: a pending refund needs the worker's whole
+// configuration. A failed one needs the database settings only.
 import type { INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client.js';
-import { databaseUrlFromEnv } from '../config/env.js';
 import { Ledger } from '../payments/ledger.js';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../payments/provider/types.js';
 import { Refunds } from '../payments/refunds.js';
@@ -32,7 +30,7 @@ import {
   SettleRefundError,
   settleRefundOutside,
 } from '../payments/settle-refund.js';
-import { WorkerModule } from '../worker/worker.module.js';
+import { CommandRefused, runCommand } from './command.js';
 
 const input = parseSettleRefundArgs(process.argv.slice(2));
 if (!input) {
@@ -40,44 +38,46 @@ if (!input) {
   process.exit(2);
 }
 
-const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: databaseUrlFromEnv() }),
-});
-let app: INestApplicationContext | undefined;
-try {
-  // A pending refund the app gave up on is looked up at the provider first, and
-  // what it finds is recorded the way the webhook would. Only that needs the
-  // full environment and the worker's services; a failed refund needs neither.
-  const row = await prisma.refund.findUnique({
-    where: { id: input.refundId },
-    select: { status: true },
-  });
-  let pending: PendingLookup | null = null;
-  if (row?.status === 'pending') {
-    app = await NestFactory.createApplicationContext(WorkerModule, { logger: ['error', 'warn'] });
-    const provider = app.get<PaymentProvider | null>(PAYMENT_PROVIDER);
-    if (!provider)
-      throw new SettleRefundError('No payment provider is configured. Nothing was settled.');
-    pending = { provider, refunds: await app.resolve(Refunds) };
-  }
-  if ('checkOnly' in input) {
-    console.warn((await checkRefundOutside(prisma, input.refundId, pending)).message);
-  } else {
+await runCommand(async (prisma) => {
+  let app: INestApplicationContext | undefined;
+  try {
+    // A pending refund the app gave up on is looked up at the provider first, and
+    // what it finds is recorded the way the webhook would. Only that needs the
+    // full environment and the worker's services; a failed refund needs neither.
+    const row = await prisma.refund.findUnique({
+      where: { id: input.refundId },
+      select: { status: true },
+    });
+    let pending: PendingLookup | null = null;
+    if (row?.status === 'pending') {
+      // Imported here because the module reads the full environment as it loads.
+      const { WorkerModule } = await import('../worker/worker.module.js');
+      app = await NestFactory.createApplicationContext(WorkerModule, {
+        logger: ['error', 'warn'],
+        // Throw instead of ending the process, so the connections are closed.
+        abortOnError: false,
+      });
+      const provider = app.get<PaymentProvider | null>(PAYMENT_PROVIDER);
+      if (!provider)
+        throw new CommandRefused('No payment provider is configured. Nothing was settled.');
+      pending = { provider, refunds: await app.resolve(Refunds) };
+    }
+    if ('checkOnly' in input) {
+      console.warn((await checkRefundOutside(prisma, input.refundId, pending)).message);
+      return;
+    }
     const result = await settleRefundOutside(prisma, new Ledger(), input, pending);
     if (result.outcome === 'found') {
       console.warn(result.message);
-    } else {
-      console.warn(
-        `Settled refund ${input.refundId} (${result.amountCents} cents, event ${result.eventId}), paid by ${input.paidBy}. ` +
-          "Anything the host is due now goes out with this event's final payout, or their next one if that already went.",
-      );
+      return;
     }
+    console.warn(
+      `Settled refund ${input.refundId} (${result.amountCents} cents, event ${result.eventId}), paid by ${input.paidBy}. ` +
+        "Anything the host is due now goes out with this event's final payout, or their next one if that already went.",
+    );
+  } catch (error) {
+    throw error instanceof SettleRefundError ? new CommandRefused(error.message) : error;
+  } finally {
+    await app?.close();
   }
-} catch (error) {
-  if (!(error instanceof SettleRefundError)) throw error;
-  console.error(error.message);
-  process.exitCode = 1;
-} finally {
-  await app?.close();
-  await prisma.$disconnect();
-}
+});

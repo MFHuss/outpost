@@ -11,6 +11,7 @@ import { Tag } from '@/components/chip';
 import { ConfirmButton } from '@/components/confirm-button';
 import { EventList } from '@/components/event-card';
 import { ErrorNotice, Notice } from '@/components/notice';
+import { ReportButton } from '@/components/report-button';
 import { Screen } from '@/components/screen';
 import { CardSkeletons, EmptyCard, ErrorState } from '@/components/states';
 import { Text } from '@/components/text';
@@ -293,6 +294,13 @@ function Profile({
           <EventList events={plans} />
         )}
       </View>
+
+      {!rel.self && (
+        <ReportButton
+          target={{ type: 'user', id: person.id }}
+          label={t('people.report', { name })}
+        />
+      )}
     </Screen>
   );
 }

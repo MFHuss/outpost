@@ -36,7 +36,7 @@ const PREFS: { key: string; label: MessageKey }[] = [
   { key: 'after_event', label: 'you.prefAfterEvent' },
 ];
 
-/** Screens 9.2 privacy, 9.3 notifications, 9.7 blocked and muted, 9.8 account. Account deletion arrives with the retention work. */
+/** Screens 9.2 privacy, 9.3 notifications, 9.7 blocked and muted, 9.8 account (deletion is its own screen). */
 export default function Settings() {
   const qc = useQueryClient();
   const me = useMe();
@@ -191,6 +191,17 @@ export default function Settings() {
             }}
           />
         )}
+        <View style={styles.linkRow}>
+          <Text variant="small" tone="muted">
+            {t('account.deleteHelp')}
+          </Text>
+          <Button
+            tone="secondary"
+            label={t('account.deleteButton')}
+            disabled={signingOut}
+            onPress={() => router.push('/delete-account')}
+          />
+        </View>
       </View>
 
       <View style={styles.card}>

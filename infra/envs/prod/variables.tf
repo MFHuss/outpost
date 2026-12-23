@@ -171,3 +171,50 @@ variable "visitor_address_secret" {
     error_message = "visitor_address_secret must be off, created or on."
   }
 }
+
+variable "payments" {
+  description = "Paid events through Stripe (ADR 0030), in three steps like visitor_address_secret: off (PAYMENTS_PROVIDER=none, no secrets), created (the two empty secrets outpost/<env>/app/stripe-secret-key and stripe-webhook-secret exist and no task reads them; put the values in), stripe (the API and worker read them and PAYMENTS_PROVIDER=stripe). Never set stripe before both values exist: a task does not start while a secret it references is empty. To stop taking payments, go back to created, not off."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "created", "stripe"], var.payments)
+    error_message = "payments must be off, created or stripe."
+  }
+}
+
+variable "stripe_connect_webhook" {
+  description = "STRIPE_CONNECT_WEBHOOK_SECRET, the signing secret of the Stripe endpoint for events on connected accounts (account.updated), in three steps like visitor_address_secret: off (no secret; a host presses \"Check again\" after payout set-up), created (the empty secret outpost/<env>/app/stripe-connect-webhook-secret exists and no task reads it; put the value in), on (the API reads it; needs payments = stripe). Optional. Never set on before the value exists. To stop using it, go back to created, not off."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "created", "on"], var.stripe_connect_webhook)
+    error_message = "stripe_connect_webhook must be off, created or on."
+  }
+}
+
+variable "payment_settings" {
+  description = "Fee and payout settings for paid events. Leave a value out to keep the app's default (apps/api/src/config/env.ts): service_fee_bps (the app's 1000, 10%, is a placeholder until the fee is decided), payout_early_share_bps, payout_early_cap_cents, payout_early_min_events, payout_funds_delay_business_days, payout_dispute_buffer_days."
+  type = object({
+    service_fee_bps                  = optional(number)
+    payout_early_share_bps           = optional(number)
+    payout_early_cap_cents           = optional(number)
+    payout_early_min_events          = optional(number)
+    payout_funds_delay_business_days = optional(number)
+    payout_dispute_buffer_days       = optional(number)
+  })
+  default  = {}
+  nullable = false
+}
+
+variable "places" {
+  description = "Venue search through Google Places, in three steps like visitor_address_secret: off (no secret; the API searches only venues already in its database, and a deploy seeds none), created (the empty secret outpost/<env>/app/google-maps-api-key exists and no task reads it; put the key in), google (the API reads it). Never set google before the value exists: a task does not start while a secret it references is empty. To stop using it, go back to created, not off."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "created", "google"], var.places)
+    error_message = "places must be off, created or google."
+  }
+}

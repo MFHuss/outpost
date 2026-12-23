@@ -1,4 +1,5 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CardsService } from './cards.js';
 import { PaymentEngine } from './engine.js';
@@ -31,6 +32,31 @@ export function intentFromWebhook(type: string, o: Record<string, unknown>): Pay
 }
 
 /**
+ * Dispute events a person must see: one opened, the money left, one was decided.
+ * An inquiry may open without taking money and turn into a dispute later (which
+ * events report that is UNVERIFIED), so the money leaving alarms by itself. The
+ * others (evidence updated, money returned) are only noted, unless the dispute
+ * is waiting for a response: an appeal brings a new deadline in an `updated`.
+ */
+const DISPUTE_ALARMS = new Set([
+  'charge.dispute.created',
+  'charge.dispute.funds_withdrawn',
+  'charge.dispute.closed',
+]);
+
+/**
+ * `needs_response`, `warning_needs_response` or `appeal_needs_response`
+ * (https://docs.stripe.com/api/disputes/object, read 2026-12-22).
+ */
+const awaitsResponse = (status: unknown) =>
+  typeof status === 'string' && status.endsWith('needs_response');
+
+/** The id of something Stripe sends either as an id or as the whole object. */
+function idOf(v: unknown): string | undefined {
+  return typeof v === 'string' ? v : ((v as { id?: string } | null | undefined)?.id ?? undefined);
+}
+
+/**
  * Stripe's payment webhooks (payments.md, "Webhooks handled"). Each finds our
  * payments row (by PaymentIntent id, or by the payment_id in its metadata when
  * we crashed before storing the id) and records the status through the same
@@ -46,7 +72,10 @@ export class PaymentWebhooks implements OnModuleInit {
     private readonly cards: CardsService,
     private readonly refunds: Refunds,
     private readonly payouts: Payouts,
-  ) {}
+    private readonly logger: PinoLogger,
+  ) {
+    logger.setContext(PaymentWebhooks.name);
+  }
 
   onModuleInit() {
     for (const type of [
@@ -65,6 +94,48 @@ export class PaymentWebhooks implements OnModuleInit {
     this.processor.on('charge.refund.updated', (e) => this.refundObject(e.object));
     this.processor.on('refund.updated', (e) => this.refundObject(e.object));
     this.processor.on('refund.failed', (e) => this.refundObject(e.object));
+    this.processor.on('charge.dispute.*', (e) => this.dispute(e));
+  }
+
+  /**
+   * A cardholder disputed a charge with their bank. Nothing is moved or posted:
+   * the line tells a person (docs/operations/payments-alarms.md#dispute). It
+   * carries ids, amounts and Stripe's own codes, never the evidence, which holds
+   * the cardholder's name, email and address.
+   */
+  private async dispute(event: ProviderEvent) {
+    const o = event.object;
+    const piId = idOf(o.payment_intent);
+    const chargeId = idOf(o.charge);
+    const payment =
+      (piId
+        ? await this.prisma.payment.findUnique({ where: { providerPaymentIntentId: piId } })
+        : null) ??
+      (chargeId
+        ? await this.prisma.payment.findFirst({ where: { providerChargeId: chargeId } })
+        : null);
+    const dueBy = (o.evidence_details as { due_by?: number | null } | null | undefined)?.due_by;
+    const line = {
+      type: event.type,
+      disputeId: idOf(o.id),
+      status: o.status,
+      reason: o.reason,
+      amountCents: o.amount,
+      currency: o.currency,
+      respondBy: dueBy ? new Date(dueBy * 1000).toISOString() : undefined,
+      // Null when the charge is not one of ours: the money is still taken from our balance.
+      paymentId: payment?.id ?? null,
+      eventId: payment?.eventId ?? null,
+      providerPaymentIntentId: piId,
+    };
+    if (
+      DISPUTE_ALARMS.has(event.type) ||
+      (event.type === 'charge.dispute.updated' && awaitsResponse(o.status))
+    ) {
+      this.logger.error(line, 'payment_dispute');
+    } else {
+      this.logger.info(line, 'payment_dispute');
+    }
   }
 
   private async paymentIntent(event: ProviderEvent) {
