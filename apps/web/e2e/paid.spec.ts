@@ -56,7 +56,7 @@ test.describe('paid events', () => {
       maxSpots: 6,
     });
     await page.goto(`/e/${ev.slug}`);
-    await expect(page.locator('#join').getByText(t('pay.noChargeUnless'))).toBeVisible();
+    await expect(page.getByText(t('event.chargeNotice'))).toBeVisible();
 
     await saveTestCard(page);
     await page.getByRole('button', { name: t('pay.commitPaid', { amount: ALL_IN }) }).click();

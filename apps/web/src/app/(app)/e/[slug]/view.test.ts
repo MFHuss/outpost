@@ -4,6 +4,7 @@ import {
   commitBarText,
   countLines,
   leavingLine,
+  priceText,
   promisesNoCharge,
   timelineSteps,
   type EventDetail,
@@ -191,13 +192,47 @@ describe('the commit bar', () => {
 
 describe('what leaving costs', () => {
   it('is free until go or no-go, then the policy, and never the fee back', () => {
-    expect(leavingLine(paid(), NOW)).toBe(
+    expect(leavingLine(paid(), null, NOW)).toBe(
       `Change of plans? Leaving is free until ${DECIDED} After that, the refund policy is: Half back once it's confirmed. The Outpost fee isn't refunded.`,
     );
-    expect(leavingLine(paid({ status: 'confirmed' }), NOW)).toBe(
+    expect(leavingLine(paid({ status: 'confirmed' }), null, NOW)).toBe(
       `Refund policy: Half back once it's confirmed. ${t('pay.feeNotRefunded')}`,
     );
-    expect(leavingLine(free(), NOW)).toBeNull();
-    expect(leavingLine(paid({ status: 'cancelled_by_host' }), NOW)).toBeNull();
+    expect(leavingLine(free(), null, NOW)).toBeNull();
+    expect(leavingLine(paid({ status: 'cancelled_by_host' }), null, NOW)).toBeNull();
+  });
+});
+
+describe('the price in the box', () => {
+  it('is what this person would pay: no second fee for someone rejoining', () => {
+    const on = paid({ status: 'confirmed' });
+    expect(priceText(on, null, NOW)).toBe('$33 all in');
+    expect(priceText(on, mine({ status: 'cancelled', joinPriceCents: 3000 }), NOW)).toBe(
+      '$30 all in',
+    );
+    expect(priceText(on, mine({ status: 'going', amountCents: 3000 }), NOW)).toBe('$30 all in');
+    // Joining is over: the plan's price, not what rejoining would have cost.
+    const over = paid({ status: 'completed', startsAt: '2027-05-10T13:00:00Z' });
+    expect(priceText(over, mine({ joinPriceCents: 3000 }), NOW)).toBe('$33 all in');
+    expect(priceText(free(), null, NOW)).toBe(t('event.free'));
+  });
+});
+
+describe('someone who left an invite-only plan and needs the invite again', () => {
+  const left = mine({ status: 'cancelled' });
+  const viewer: Viewer = { kind: 'member', mine: left };
+
+  it('reads nothing about their own card, the waitlist or leaving', () => {
+    const plan = paid({ joinNeedsInvite: true });
+    const decision = timelineSteps(plan, viewer, NOW).find((s) => s.key === 'decision')!;
+    expect(decision.body).toBe(t('eventPage.decisionBodyOthers', { count: 8, amount: '$33.00' }));
+    expect(promisesNoCharge(plan, left, NOW)).toBe(false);
+    expect(leavingLine(plan, left, NOW)).toBeNull();
+    const full = paid({
+      joinNeedsInvite: true,
+      status: 'confirmed',
+      spots: { taken: 11, open: 0 },
+    });
+    expect(texts(full, left)).toEqual([t('event.happening'), t('event.fullFree')]);
   });
 });

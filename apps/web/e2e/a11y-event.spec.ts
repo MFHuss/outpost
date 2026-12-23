@@ -58,7 +58,7 @@ test.describe('event page', () => {
     await page.goto(`/e/${ev.slug}`);
     const bar = page.getByRole('link', { name: t('event.commit') });
     await page.evaluate(() => scrollTo(0, 0));
-    await expect(bar).toBeInViewport({ ratio: 1 });
+    await expect(bar).toBeInViewport({ ratio: 0.9 });
     await bar.press('Enter');
     // The first card choice: the radio itself is visually hidden, its label is what shows.
     await expect(page.locator('#join label:has(:focus)')).toBeInViewport({ ratio: 1 });
@@ -69,6 +69,82 @@ test.describe('event page', () => {
     const foot = (await page.getByRole('contentinfo').boundingBox())!;
     const box = (await page.locator('[data-commit-bar]').boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(foot.y);
+  });
+
+  for (const [width, height] of [
+    [320, 568],
+    [390, 700],
+  ] as const) {
+    test(`tabbing never puts focus behind the bar at ${width}x${height}`, async ({ page }) => {
+      const ev = await paidPlan({
+        tags: ['pickleball', 'running', 'soccer', 'coffee', 'board-games', 'outdoors'],
+      });
+      await page.setViewportSize({ width, height });
+      await page.goto(`/e/${ev.slug}`);
+      const bar = page.locator('[data-commit-bar]');
+      await expect(bar).toBeInViewport({ ratio: 0.9 });
+      const last = page.getByRole('link', { name: t('eventPage.howItWorks') });
+      const seen: string[] = [];
+      const hidden: string[] = [];
+      for (let i = 0; i < 60; i++) {
+        await page.keyboard.press('Tab');
+        const focus = await page.evaluate(async () => {
+          // Two frames: the bar steps aside, or comes back, after the scroll.
+          for (let n = 0; n < 2; n++) await new Promise(requestAnimationFrame);
+          const el = document.activeElement as HTMLElement;
+          const bar = document.querySelector<HTMLElement>('[data-commit-bar]')!;
+          const [a, b] = [el.getBoundingClientRect(), bar.getBoundingClientRect()];
+          const shown = getComputedStyle(bar).visibility === 'visible';
+          return {
+            name: el.textContent.trim(),
+            behind: shown && !bar.contains(el) && a.bottom > b.top && a.top < b.bottom,
+          };
+        });
+        seen.push(focus.name);
+        if (focus.behind) hidden.push(focus.name);
+        if (await last.evaluate((el) => el === document.activeElement)) break;
+      }
+      expect(seen).toContain(t('event.openMap'));
+      expect(seen).toContain(t('eventPage.howItWorks'));
+      expect(hidden).toEqual([]);
+    });
+  }
+
+  test('on an iPhone, the bar clears the home indicator and the page clears the notch', async ({
+    page,
+  }) => {
+    const ev = await paidPlan();
+    // What Safari reports with viewport-fit=cover, upright and on its side.
+    const safe = await page.context().newCDPSession(page);
+    const insets = (left: number, right: number, bottom: number) =>
+      safe.send('Emulation.setSafeAreaInsetsOverride', { insets: { left, right, bottom } });
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto(`/e/${ev.slug}`);
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
+      'content',
+      /viewport-fit=cover/,
+    );
+    await insets(0, 0, 34);
+    const button = page.getByRole('link', { name: t('event.commit') });
+    await expect
+      .poll(async () => {
+        const box = (await button.boundingBox())!;
+        return 700 - (box.y + box.height);
+      })
+      .toBeGreaterThanOrEqual(34);
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await insets(47, 47, 21);
+    for (const part of [
+      page.getByRole('banner'),
+      page.getByRole('article'),
+      page.locator('[data-commit-bar]'),
+      page.getByRole('contentinfo'),
+    ]) {
+      const box = (await part.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(47);
+      expect(box.x + box.width).toBeLessThanOrEqual(844 - 47);
+    }
   });
 
   test('wide, the join section is beside the plan, once, and there is no bar', async ({

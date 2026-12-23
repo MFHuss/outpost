@@ -137,6 +137,8 @@ export interface EventOpts {
   visibility?: 'open' | 'approval' | 'invite_link';
   locationReveal?: 'public' | 'after_approval';
   tag?: string;
+  /** More tags than `tag`, which these replace. */
+  tags?: string[];
   priceCents?: number;
   refundPolicy?: 'none' | 'half' | 'full_until_48h';
   goNoGoHoursBefore?: number;
@@ -166,7 +168,7 @@ export async function event(host: Person, o: EventOpts = {}): Promise<CreatedEve
     maxSpots: o.maxSpots ?? 8,
     visibility: o.visibility ?? 'open',
     locationReveal: o.locationReveal ?? 'public',
-    tagIds: await tagIds([o.tag ?? 'pickleball']),
+    tagIds: await tagIds(o.tags ?? [o.tag ?? 'pickleball']),
     repeat: o.repeat ?? 'none',
     hostNote: o.hostNote,
     arrivalNote: o.arrivalNote,

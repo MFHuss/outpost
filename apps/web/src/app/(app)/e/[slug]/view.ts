@@ -32,6 +32,21 @@ export function standingOf(event: EventDetail, mine: MyPayment | null): Standing
 
 const isHosting = (event: EventDetail) => event.viewer.role === 'host';
 
+/** Reads an invite-only plan they are not in, without the invite: what joining does isn't theirs. */
+const lacksInvite = (event: EventDetail, mine: MyPayment | null) =>
+  event.joinNeedsInvite && standingOf(event, mine) === 'none';
+
+/**
+ * The all-in price as this person would pay it, or did: someone rejoining after go/no-go already
+ * paid the Outpost fee. The plan's own price for everyone else, and once joining is over.
+ */
+export function priceCents(event: EventDetail, mine: MyPayment | null, now: Date): number | null {
+  if (!event.price) return null;
+  const theirs =
+    mine && (mine.status === 'going' || (isJoinableNow(event, now) && !lacksInvite(event, mine)));
+  return theirs ? joinAmountCents(mine) : event.price.allInCents;
+}
+
 /** Over by its status, or by the clock before the job that completes it has run. */
 export function hasEnded(event: Pick<EventDetail, 'status' | 'endsAt'>, now: Date): boolean {
   return (
@@ -74,7 +89,8 @@ export function countLines(event: EventDetail, mine: MyPayment | null, now: Date
   }
   if (spots.open <= 0) {
     // Only someone with no place yet is told about the waitlist.
-    const canWait = !isHosting(event) && standingOf(event, mine) === 'none';
+    const canWait =
+      !isHosting(event) && !event.joinNeedsInvite && standingOf(event, mine) === 'none';
     lines.push({ text: t(canWait ? 'event.full' : 'event.fullFree'), tone: 'plain' });
   }
   return lines;
@@ -86,7 +102,11 @@ export function countLines(event: EventDetail, mine: MyPayment | null, now: Date
  */
 export function promisesNoCharge(event: EventDetail, mine: MyPayment | null, now: Date): boolean {
   return (
-    !!event.price && !isHosting(event) && !mine?.paymentChecking && showsNoChargeNotice(event, now)
+    !!event.price &&
+    !isHosting(event) &&
+    !lacksInvite(event, mine) &&
+    !mine?.paymentChecking &&
+    showsNoChargeNotice(event, now)
   );
 }
 
@@ -131,8 +151,9 @@ export function timelineSteps(event: EventDetail, viewer: Viewer, now: Date): St
       !isHosting(event) &&
       (standing === 'going'
         ? mine?.paymentState !== 'hold_failed'
-        : standing === 'none' && spots.open > 0);
-    const amount = money(mine ? joinAmountCents(mine) : price.allInCents, price.currency);
+        : standing === 'none' && canJoin && spots.open > 0);
+    const cents = theirs && mine ? joinAmountCents(mine) : price.allInCents;
+    const amount = money(cents, price.currency);
     steps.push({
       key: 'decision',
       tone: 'money',
@@ -155,6 +176,14 @@ export function timelineSteps(event: EventDetail, viewer: Viewer, now: Date): St
     body: place ? undefined : t('event.locationHidden'),
   });
   return [...steps, ...day];
+}
+
+/** "$33 all in", or "Free". */
+export function priceText(event: EventDetail, mine: MyPayment | null, now: Date): string {
+  const cents = priceCents(event, mine, now);
+  return cents === null
+    ? t('event.free')
+    : t('pay.allIn', { amount: shortMoney(cents, event.price?.currency) });
 }
 
 export interface CommitBarText {
@@ -187,9 +216,8 @@ export function commitBarText(
     };
   }
   const full = spots.open <= 0;
-  const cents = mine ? joinAmountCents(mine) : price.allInCents;
   return {
-    price: t('pay.allIn', { amount: shortMoney(cents, price.currency) }),
+    price: priceText(event, mine, now),
     note: full
       ? t('event.fullFree')
       : event.status === 'confirmed'
@@ -202,9 +230,10 @@ export function commitBarText(
 }
 
 /** What leaving costs, for a guest of a paid event that has not started. */
-export function leavingLine(event: EventDetail, now: Date): string | null {
+export function leavingLine(event: EventDetail, mine: MyPayment | null, now: Date): string | null {
   const { price } = event;
   if (!price || isHosting(event) || !isJoinableNow(event, now)) return null;
+  if (lacksInvite(event, mine)) return null;
   const policy = t(`pay.policy_${price.refundPolicy}`);
   if (event.status === 'confirmed') {
     return `${t('pay.policyLabel')}: ${policy}. ${t('pay.feeNotRefunded')}`;

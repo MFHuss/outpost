@@ -6,9 +6,10 @@ import { money } from '@/lib/money';
 type Price = Schemas['PriceDto'];
 
 /**
- * The price block on the commit sheet (4.2): one all-in price, nothing added later. Before
- * go/no-go it says nothing is charged unless the event happens. On a confirmed event joining
- * charges the card straight away, so it says that instead, with the refund policy from here.
+ * What the price is made of and when it is charged, above the button on the commit sheet (4.2).
+ * The all-in price, and "You won't be charged unless it happens", are in the box right above it
+ * (summary-box.tsx), and the button has the exact amount: each is said once. On a confirmed event
+ * joining charges the card straight away, so it says that, with the refund policy from here.
  */
 export function PriceLines({
   price,
@@ -31,9 +32,6 @@ export function PriceLines({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-lg font-bold text-text">
-        {t('pay.allIn', { amount: money(amountCents, price.currency) })}
-      </p>
       <p className="text-sm text-text-muted">
         {feePaid
           ? t('pay.feePaidEarlier', { price: money(price.priceCents, price.currency) })
@@ -49,14 +47,11 @@ export function PriceLines({
           })}
         </p>
       ) : (
-        <>
-          <p className="text-sm font-semibold text-text">{t('pay.noChargeUnless')}</p>
-          {price.goNoGoAt && (
-            <p className="text-sm text-text-muted">
-              {t('pay.happensIf', { min: minSpots, when: shortDateTime(price.goNoGoAt) })}
-            </p>
-          )}
-        </>
+        price.goNoGoAt && (
+          <p className="text-sm text-text-muted">
+            {t('pay.happensIf', { min: minSpots, when: shortDateTime(price.goNoGoAt) })}
+          </p>
+        )
       )}
       <p className="text-sm text-text-muted">
         {t('pay.policyLabel')}: {tDynamic(`pay.policy_${price.refundPolicy}`)}

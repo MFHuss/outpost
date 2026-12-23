@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowsClockwise, Info, LockSimple, MapPin } from '@phosphor-icons/react/dist/ssr';
@@ -19,7 +19,7 @@ import { env } from '@/lib/env';
 import { eventBannerKey, isCalledOff } from '@/lib/event-status';
 import { eventDay, eventTimes } from '@/lib/format';
 import { goingRest } from '@/lib/going';
-import { money, shortMoney } from '@/lib/money';
+import { money } from '@/lib/money';
 import { eventReturnPath } from '@/lib/session';
 import { finishSetup } from '../actions';
 import { Arrival } from './arrival';
@@ -36,6 +36,7 @@ import {
   hasEnded,
   leavingLine,
   noPhotoText,
+  priceText,
   promisesNoCharge,
   timelineSteps,
   type EventDetail,
@@ -102,6 +103,13 @@ type Props = {
   searchParams: Promise<{ invite?: string }>;
 };
 
+/**
+ * Lets the join bar reach the foot of an iPhone's screen with its padding clear of the home
+ * indicator: without `cover` the safe-area insets are all zero. The body keeps the page out of the
+ * notch when the phone is on its side (globals.css).
+ */
+export const viewport: Viewport = { viewportFit: 'cover' };
+
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const [{ slug }, { invite }] = await Promise.all([params, searchParams]);
   const event = await getEvent(slug, invite);
@@ -160,7 +168,7 @@ export default async function EventPage({ params, searchParams }: Props) {
   const mine = paid && typeof paid === 'object' ? paid.mine : null;
   const who = { kind: viewer, mine };
   const bar = commitBarText(event, who, now, !!mine);
-  const leaving = leavingLine(event, now);
+  const leaving = leavingLine(event, mine, now);
   const { spots } = event;
   const placeName =
     event.place && !event.placePrivate ? event.place.name : (event.placeName ?? event.place?.name);
@@ -267,16 +275,13 @@ export default async function EventPage({ params, searchParams }: Props) {
 
         {/* The join card. In a tall enough window it stays in view, and scrolls inside itself if
             it grows past the window (an open card form, a long list of friends). */}
-        <div className="flex min-w-0 flex-col gap-6 has-[>#join:only-child:empty]:hidden @min-[58rem]:col-start-2 @min-[58rem]:row-span-2 @min-[58rem]:row-start-1 @min-[58rem]:self-start @min-[58rem]:rounded-[20px] @min-[58rem]:border @min-[58rem]:border-border @min-[58rem]:bg-surface @min-[58rem]:p-6 @min-[58rem]:shadow-raised @min-[58rem]:[@media(min-height:44rem)]:sticky @min-[58rem]:[@media(min-height:44rem)]:top-[5.25rem] @min-[58rem]:[@media(min-height:44rem)]:max-h-[calc(100dvh-6.25rem)] @min-[58rem]:[@media(min-height:44rem)]:overflow-y-auto">
+        <div
+          data-join-card
+          className="flex min-w-0 flex-col gap-6 has-[>#join:only-child:empty]:hidden @min-[58rem]:col-start-2 @min-[58rem]:row-span-2 @min-[58rem]:row-start-1 @min-[58rem]:self-start @min-[58rem]:rounded-[20px] @min-[58rem]:border @min-[58rem]:border-border @min-[58rem]:bg-surface @min-[58rem]:p-6 @min-[58rem]:shadow-raised @min-[58rem]:[@media(min-height:44rem)]:sticky @min-[58rem]:[@media(min-height:44rem)]:top-[5.25rem] @min-[58rem]:[@media(min-height:44rem)]:max-h-[calc(100dvh-6.25rem)] @min-[58rem]:[@media(min-height:44rem)]:overflow-y-auto"
+        >
           {!calledOff && (
             <SummaryBox
-              price={
-                event.price
-                  ? t('pay.allIn', {
-                      amount: shortMoney(event.price.allInCents, event.price.currency),
-                    })
-                  : t('event.free')
-              }
+              price={priceText(event, mine, now)}
               count={t('event.spots', { count: spots.taken, max: spots.max })}
               lines={countLines(event, mine, now)}
               promise={promisesNoCharge(event, mine, now)}

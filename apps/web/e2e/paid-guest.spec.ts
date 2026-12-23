@@ -38,12 +38,17 @@ test.describe('paid events, guest side', () => {
     await page.goto(`/e/${ev.slug}`);
 
     // One all-in price, what it is made of, and that nothing is charged unless it happens.
-    const join = page.locator('#join');
-    await expect(join.getByText(t('pay.allIn', { amount: ALL_IN }))).toBeVisible();
+    // Each is said once in the join card, and the button repeats the exact amount.
+    const card = page.locator('[data-join-card]');
+    await expect(card.getByText(t('pay.allIn', { amount: ALL_IN }))).toBeVisible();
     await expect(
       page.getByText(t('pay.breakdown', { price: '$15.00', fee: '$1.50' })),
     ).toBeVisible();
-    await expect(join.getByText(t('pay.noChargeUnless'))).toBeVisible();
+    await expect(card.getByText(t('event.chargeNotice'))).toBeVisible();
+    await expect(card.getByText(t('pay.noChargeUnless'))).toHaveCount(0);
+    await expect(
+      card.getByRole('button', { name: t('pay.commitPaid', { amount: ALL_IN }) }),
+    ).toBeVisible();
     await checkA11yLightDark(page, 'paid-before-join');
 
     // A card the bank declines: the guest is told, and nothing says they are in.
