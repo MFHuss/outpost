@@ -11,9 +11,14 @@ import { CoverPhotos, StaffPhoto } from './recap-report';
 import { ReportActions } from './report-actions';
 import { UserLookup } from './user-lookup';
 import { VenuesTab } from './venues';
-import { PageTitle } from '@/components/board';
+import { EmptyNote, PageTitle, paperStyles } from '@/components/board';
+import { badgeStyles, chipStyles, titleLink } from '@/components/chip-styles';
 
-export const metadata = { title: t('admin.title') };
+/** The tab's title must not name the console to someone who gets the 404 below. */
+export async function generateMetadata() {
+  const me = await currentMe();
+  return { title: t(me && isStaff(me.roles) ? 'admin.title' : 'notFoundPage.title') };
+}
 
 const TABS = [
   { id: 'reports', label: t('admin.reports') },
@@ -55,7 +60,7 @@ export default async function AdminPage({
 
       <nav aria-label={t('admin.title')}>
         {/* Wraps: with the Venues tab the row is wider than a phone. */}
-        <ul className="flex flex-wrap gap-1 border-b border-border">
+        <ul className="flex flex-wrap gap-2">
           {tabs.map(({ id, label }) => {
             const on = id === tab;
             return (
@@ -63,11 +68,7 @@ export default async function AdminPage({
                 <Link
                   href={id === 'reports' ? '/admin' : `/admin?tab=${id}`}
                   aria-current={on ? 'page' : undefined}
-                  className={`-mb-px inline-flex min-h-11 items-center border-b-3 px-3 text-base font-semibold ${
-                    on
-                      ? 'border-accent text-accent-pressed'
-                      : 'border-transparent text-text-muted hover:text-text'
-                  }`}
+                  className={chipStyles(on)}
                 >
                   {label}
                 </Link>
@@ -111,9 +112,7 @@ async function ReportsQueue({ status }: { status: 'open' | 'actioned' | 'dismiss
   const reports = data ?? [];
 
   if (reports.length === 0) {
-    return (
-      <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">{t(EMPTY[status])}</p>
-    );
+    return <EmptyNote>{t(EMPTY[status])}</EmptyNote>;
   }
 
   // The API already sorts by priority (hate, safety and consent first), then oldest first.
@@ -127,10 +126,10 @@ async function ReportsQueue({ status }: { status: 'open' | 'actioned' | 'dismiss
       )}
       <ol className="flex flex-col gap-4">
         {reports.map((r) => (
-          <li key={r.id} className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
+          <li key={r.id} className={paperStyles('paper', 'flex flex-col gap-3 p-5 wrap-anywhere')}>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               {r.priority === 0 && (
-                <span className="rounded-sm bg-danger-surface px-2.5 py-0.5 font-bold text-danger">
+                <span className={`${badgeStyles} bg-danger-surface text-danger`}>
                   {t('admin.highPriority')}
                 </span>
               )}
@@ -143,14 +142,11 @@ async function ReportsQueue({ status }: { status: 'open' | 'actioned' | 'dismiss
             </div>
 
             <div className="flex flex-col gap-1">
-              <span className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+              <span className="text-sm font-semibold text-text-muted">
                 {t(`admin.target.${r.targetType}` as MessageKey)}
               </span>
               {safeNextPath(r.target.link) ? (
-                <Link
-                  href={safeNextPath(r.target.link)!}
-                  className="text-lg font-bold text-text underline-offset-4 hover:underline"
-                >
+                <Link href={safeNextPath(r.target.link)!} className={`${titleLink} text-lg`}>
                   {r.target.label}
                 </Link>
               ) : (
@@ -211,13 +207,14 @@ async function TagRequests({ isAdmin }: { isAdmin: boolean }) {
     <div className="flex flex-col gap-4">
       {!isAdmin && <p className="text-sm text-text-muted">{t('admin.tagsAdminOnly')}</p>}
       {requests.length === 0 ? (
-        <p className="rounded-hand bg-surface p-5 text-text-muted shadow-card">
-          {t('admin.noTags')}
-        </p>
+        <EmptyNote>{t('admin.noTags')}</EmptyNote>
       ) : (
         <ul className="flex flex-col gap-3">
           {requests.map((r) => (
-            <li key={r.id} className="flex flex-col gap-2 rounded-hand bg-surface p-5 shadow-card">
+            <li
+              key={r.id}
+              className={paperStyles('paper', 'flex flex-col gap-2 p-5 wrap-anywhere')}
+            >
               <p className="text-lg font-bold text-text">{r.label}</p>
               <p className="text-sm text-text-muted">
                 {t(`tagRequest.category.${r.category}` as MessageKey)} ·{' '}

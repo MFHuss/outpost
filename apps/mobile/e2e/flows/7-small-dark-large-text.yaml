@@ -16,7 +16,7 @@ appId: app.outpost.mobile
 - inputText: maya@example.com
 - takeScreenshot: 702-sign-in-large
 - pressKey: Enter
-- extendedWaitUntil: { visible: 'Hi, Maya', timeout: 30000 }
+- extendedWaitUntil: { visible: 'Your week', timeout: 30000 }
 - waitForAnimationToEnd
 - takeScreenshot: 703-home-large
 - runFlow: { file: common/tab.yaml, env: { TAB: 'Explore' } }

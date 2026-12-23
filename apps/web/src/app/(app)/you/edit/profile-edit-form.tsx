@@ -6,11 +6,9 @@ import type { Schemas } from '@outpost/api-client';
 import { t, tDynamic } from '@outpost/i18n';
 import { ActionForm, ActionFormError } from '@/components/action-form';
 import { Button } from '@/components/button';
+import { fieldBox } from '@/components/field-styles';
 import { InterestsPicker, NeighbourhoodField, NewToCityField } from '@/components/profile-fields';
 import { saveProfile } from '../actions';
-
-const box =
-  'w-full rounded-md border-2 border-border-strong bg-surface px-4 text-base text-text outline-none data-[focused]:border-info data-[invalid]:border-danger';
 
 export function ProfileEditForm({
   profile,
@@ -62,7 +60,7 @@ export function ProfileEditForm({
         <Label className="text-sm font-semibold text-text">
           {t('onboarding.profile.displayNameLabel')}
         </Label>
-        <Input className={`${box} min-h-12`} />
+        <Input className={fieldBox} />
         <FieldError className="text-sm text-danger">{err('displayName')}</FieldError>
       </TextField>
 
@@ -74,7 +72,7 @@ export function ProfileEditForm({
         className="flex flex-col gap-1.5"
       >
         <Label className="text-sm font-semibold text-text">{t('you.pronounsLabel')}</Label>
-        <Input className={`${box} min-h-12`} />
+        <Input className={fieldBox} />
       </TextField>
 
       <TextField
@@ -86,7 +84,7 @@ export function ProfileEditForm({
         className="flex flex-col gap-1.5"
       >
         <Label className="text-sm font-semibold text-text">{t('you.bioLabel')}</Label>
-        <TextArea rows={3} className={`${box} py-3`} />
+        <TextArea rows={3} className={`${fieldBox} py-3`} />
         <Text slot="description" className="text-sm text-text-muted">
           {t('you.bioHelp')} ({v.bio.length} / 200)
         </Text>
@@ -101,7 +99,7 @@ export function ProfileEditForm({
       <NewToCityField value={v.newToCity} onChange={(x) => set('newToCity', x)} />
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-bold text-text">{t('onboarding.interests.title')}</h2>
+        <h2 className="text-xl font-bold text-text">{t('onboarding.interests.title')}</h2>
         <InterestsPicker tags={tags} selected={v.tagIds} onChange={(x) => set('tagIds', x)} />
       </section>
 

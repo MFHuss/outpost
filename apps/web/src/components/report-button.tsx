@@ -6,7 +6,9 @@ import { Flag } from '@phosphor-icons/react';
 import { t, type MessageKey } from '@outpost/i18n';
 import { sendReport, type Result } from '@/app/(app)/social-actions';
 import { ActionForm, ActionFormError } from './action-form';
+import { paperStyles } from './board';
 import { Button } from './button';
+import { fieldBox } from './field-styles';
 import { useSwapFocus } from './swap-focus';
 
 const REASONS = ['safety', 'hate', 'harassment', 'fraud', 'spam', 'tag_misuse', 'other'] as const;
@@ -40,10 +42,7 @@ export function ReportButton({
 
   if (state.done) {
     return (
-      <p
-        role="status"
-        className="rounded-hand bg-surface-muted px-4 py-3 shadow-card text-sm text-text"
-      >
+      <p role="status" className={paperStyles('slip', 'px-4 py-3 text-sm')}>
         {t('report.sent')}
       </p>
     );
@@ -53,10 +52,10 @@ export function ReportButton({
       <Button
         ref={trigger}
         tone="quiet"
-        className="self-start px-0 text-text-muted"
+        className="self-start px-0 text-start wrap-anywhere text-text-muted"
         onPress={() => setOpen(true)}
       >
-        <Flag aria-hidden className="size-4" />
+        <Flag aria-hidden className="size-4 shrink-0" />
         {label}
       </Button>
     );
@@ -66,7 +65,7 @@ export function ReportButton({
       action={action}
       state={state}
       aria-labelledby={titleId}
-      className="flex flex-col gap-4 rounded-hand bg-surface p-5 shadow-card"
+      className={paperStyles('paper', 'flex flex-col gap-4 p-5')}
     >
       <p ref={panel} id={titleId} tabIndex={-1} className="text-lg font-bold text-text">
         {t('report.title')}
@@ -83,7 +82,7 @@ export function ReportButton({
           <Radio
             key={r}
             value={r}
-            className="group flex min-h-10 cursor-pointer items-center gap-3 text-sm text-text"
+            className="group flex min-h-11 cursor-pointer items-center gap-3 text-sm text-text"
           >
             <span
               aria-hidden
@@ -99,10 +98,7 @@ export function ReportButton({
       </RadioGroup>
       <TextField name="details" maxLength={1000} className="flex flex-col gap-1.5">
         <Label className="text-sm font-semibold text-text">{t('report.detailsLabel')}</Label>
-        <TextArea
-          rows={3}
-          className="w-full rounded-md border-2 border-border-strong bg-surface px-4 py-3 text-base text-text outline-none data-[focused]:border-info"
-        />
+        <TextArea rows={3} className={`${fieldBox} py-3`} />
       </TextField>
       <ActionFormError state={state} />
       <div className="flex flex-wrap gap-2">

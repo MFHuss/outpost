@@ -52,7 +52,8 @@ export function PageTitle({
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
       {kicker && <p className="text-sm font-semibold text-text-muted">{kicker}</p>}
-      <h1 className="text-2xl font-bold text-text md:text-3xl">{children}</h1>
+      {/* wrap-anywhere: at twice the text size "Notifications" alone is wider than a phone. */}
+      <h1 className="text-2xl font-bold wrap-anywhere text-text md:text-3xl">{children}</h1>
     </div>
   );
 }

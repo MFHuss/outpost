@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   shoot:
-    name: Corkboard screenshots
+    name: Web screenshots
     runs-on: ubuntu-24.04 # Playwright 1.55 does not support ubuntu-latest (26.04)
     timeout-minutes: 30
     services:
@@ -88,6 +88,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: corkboard-screenshots
+          name: web-screenshots
           path: screenshots/*.png
           if-no-files-found: error

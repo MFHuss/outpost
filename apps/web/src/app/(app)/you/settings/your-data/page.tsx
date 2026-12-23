@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { EmptyNote, PageTitle, Paper, SectionHeading } from '@/components/board';
+import { tagStyles } from '@/components/chip-styles';
 import { currentMe, serverApi } from '@/lib/api';
 import { exportScreen } from '@/lib/data-export';
 import { YourDataPanel } from './your-data-panel';
@@ -44,7 +45,7 @@ export default async function YourDataPage() {
         <Paper className="flex flex-col gap-3 p-5">
           <ul className="flex flex-wrap gap-2">
             {state.contents.sections.map((s) => (
-              <li key={s} className="rounded-sm bg-surface-muted px-2 py-0.5 text-sm text-text">
+              <li key={s} className={tagStyles}>
                 {s}
               </li>
             ))}

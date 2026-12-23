@@ -2,8 +2,9 @@ import { redirect } from 'next/navigation';
 import { t } from '@outpost/i18n';
 import { LinkButton } from '@/components/link-button';
 import { currentMe, serverApi } from '@/lib/api';
-import { ProfileAvatar } from '../u/profile-avatar';
-import { PageTitle } from '@/components/board';
+import { ProfileHeader } from '../u/profile-header';
+import { Paper } from '@/components/board';
+import { badgeStyles, tagStyles } from '@/components/chip-styles';
 
 export const metadata = { title: t('you.title') };
 
@@ -35,47 +36,40 @@ export default async function YouPage({
           {t('you.saved')}
         </p>
       )}
-      <header className="flex items-center gap-4">
-        <ProfileAvatar name={p.displayName} avatarUrl={p.avatarUrl} />
-        <div className="flex flex-col">
-          <PageTitle>{p.displayName}</PageTitle>
-          <p className="text-text-muted">
-            @{p.username}
-            {p.pronouns && ` · ${p.pronouns}`}
-            {p.neighbourhood && ` · ${p.neighbourhood}`}
-          </p>
-        </div>
-      </header>
+      <ProfileHeader name={p.displayName} avatarUrl={p.avatarUrl}>
+        @{p.username}
+        {p.pronouns && ` · ${p.pronouns}`}
+        {p.neighbourhood && ` · ${p.neighbourhood}`}
+      </ProfileHeader>
       {p.newToCity && (
-        <span className="self-start rounded-sm border border-border-strong bg-surface-muted px-2.5 py-0.5 text-sm font-bold text-info">
+        <span
+          className={`${badgeStyles} self-start border border-border bg-surface-muted text-text`}
+        >
           {t('you.newToCity')}
         </span>
       )}
       {p.bio && <p className="text-text">{p.bio}</p>}
       {interests.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="font-body text-sm font-bold text-text-muted">{t('you.interests')}</h2>
+          <h2 className="text-sm font-bold text-text-muted">{t('you.interests')}</h2>
           <ul className="flex flex-wrap gap-2">
             {interests.map((tag) => (
-              <li
-                key={tag.id}
-                className="rounded-sm border border-border-strong bg-surface-muted px-2.5 py-1 text-sm font-bold text-text"
-              >
+              <li key={tag.id} className={tagStyles}>
                 {tag.label}
               </li>
             ))}
           </ul>
         </section>
       )}
-      <section className="flex flex-col gap-3 rounded-hand bg-surface p-5 shadow-card">
+      <Paper as="section" className="flex flex-col gap-3 p-5">
         <h2 className="text-lg font-bold text-text">{t('openToPlans.title')}</h2>
-        <p className="text-sm text-text-muted">
+        <p className="text-sm wrap-anywhere text-text-muted">
           {openToPlans ? t('openToPlans.yours', { text: openToPlans.text }) : t('openToPlans.body')}
         </p>
         <LinkButton href="/you/open-to-plans" tone="secondary" className="self-start">
           {t('openToPlans.title')}
         </LinkButton>
-      </section>
+      </Paper>
       <nav aria-label={t('you.title')} className="flex flex-wrap gap-2">
         <LinkButton href="/you/edit" tone="secondary">
           {t('you.editProfile')}
@@ -86,7 +80,7 @@ export default async function YouPage({
         <LinkButton href="/you/crews" tone="secondary">
           {t('you.crews')}
         </LinkButton>
-        <LinkButton href={`/u/${p.username}`} tone="secondary">
+        <LinkButton href={`/u/${p.username}`} tone="secondary" className="min-w-0 wrap-anywhere">
           @{p.username}
         </LinkButton>
         <LinkButton href="/you/settings" tone="secondary">

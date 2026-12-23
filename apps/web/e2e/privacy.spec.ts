@@ -66,7 +66,7 @@ test.describe('privacy', () => {
     await expect(page.getByText(t('event.youreIn'))).toBeVisible();
 
     const stranger = await pageFor(await A.person('Eli'));
-    // Nobody else here is called Maya; the first match is enough to see the name.
+    // Nobody else here is called Maya Lin; the first match is enough to see the name.
     const myName = stranger.getByRole('link', { name: new RegExp(me.name) });
     await stranger.goto(`/e/${ev.slug}`);
     await expect(myName.first()).toBeVisible();

@@ -43,6 +43,6 @@ appId: app.outpost.mobile
 - extendedWaitUntil: { visible: 'Allow', timeout: 20000 }
 - takeScreenshot: 108-push-system-prompt
 - tapOn: 'Allow'
-- extendedWaitUntil: { visible: 'Hi, Maya', timeout: 30000 }
+- extendedWaitUntil: { visible: 'Your week', timeout: 30000 }
 - waitForAnimationToEnd
 - takeScreenshot: 109-home-new

@@ -35,7 +35,7 @@ export function PrivacyContact({ email }: { email: string | undefined }) {
       {t('legal.privacyContact')}{' '}
       <a
         href={`mailto:${email}`}
-        className="font-semibold text-accent-pressed underline underline-offset-4"
+        className="font-semibold wrap-anywhere text-accent-pressed underline underline-offset-4"
       >
         {email}
       </a>

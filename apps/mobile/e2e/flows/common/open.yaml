@@ -2,6 +2,6 @@ appId: app.outpost.mobile
 ---
 - launchApp:
     permissions: { all: unset }
-- extendedWaitUntil: { visible: 'Hi, Maya', timeout: 90000 }
+- extendedWaitUntil: { visible: 'Your week', timeout: 90000 }
 - waitForAnimationToEnd: { timeout: 5000 }
 - runFlow: clear-warning.yaml
