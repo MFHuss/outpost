@@ -28,6 +28,12 @@ const boxClass = [
   'data-[invalid]:border-danger',
 ].join(' ');
 /**
+ * For every NumberField that takes whole numbers (spots, hours). Without it React Aria
+ * allows decimals, and asks Android for another keyboard than the one in the server's
+ * HTML (inputMode), which React reports as a hydration mismatch.
+ */
+export const wholeNumber: Intl.NumberFormatOptions = { maximumFractionDigits: 0 };
+/**
  * One part of a date or time (day, month, hour). The invisible ::after makes the tap
  * target as tall as the field without changing how the part looks.
  */
