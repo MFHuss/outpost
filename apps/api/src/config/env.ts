@@ -178,8 +178,14 @@ const schema = z
     VENUE_REQUESTS: z.enum(['on', 'off']).optional(),
     /** Secret API key (sk_test_... in test mode). Never logged. */
     STRIPE_SECRET_KEY: optional,
-    /** Signing secret of the webhook endpoint (whsec_...). */
+    /** Signing secret of the webhook endpoint for our own account's events (whsec_...). Never logged. */
     STRIPE_WEBHOOK_SECRET: optional,
+    /**
+     * Signing secret of the second endpoint, for events of hosts' payout accounts
+     * ("Connected accounts" in Stripe). Without it `account.updated` is refused,
+     * and a host's status changes only when they press "Check again". Never logged.
+     */
+    STRIPE_CONNECT_WEBHOOK_SECRET: optional,
     /** Only for stripe-mock in CI, e.g. http://localhost:12111. Unset: Stripe's API. */
     STRIPE_API_BASE: optional,
     /** Signs the fake provider's webhooks, so they go through the same check. Local only. */

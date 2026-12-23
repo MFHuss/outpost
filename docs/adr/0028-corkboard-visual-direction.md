@@ -1,6 +1,6 @@
 # ADR 0028: Corkboard visual direction, with Trailhead's map
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR 0062](0062-your-week-and-plain-look.md) on 2026-12-22. The map style (Trailhead's warm topo) carries over into 0062; the rest of the look is replaced.
 - **Date:** 2026-12-11 (chosen by Fahad on 2026-12-11)
 - **Related:** [directions-2026-12.md](../design/directions-2026-12.md), [design-system.md](../design/design-system.md), [ADR 0009](0009-ui-foundation.md) (UI foundation, unchanged), [ADR 0024](0024-self-hosted-map-tiles.md) (map tiles)
 

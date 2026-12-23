@@ -30,7 +30,9 @@ export function EventCard({ event }: { event: Summary }) {
   const d = dateBlock(event.startsAtLocal, event.timezone);
   const badge = badgeFor(event);
   // The viewer's own payment, when there is something to say (the API sends null for hosts).
-  const payKey = event.price ? myPaymentKey(event.viewer.paymentState, isFinal(event)) : null;
+  const payKey = event.price
+    ? myPaymentKey(event.viewer.paymentState, isFinal(event), event.viewer.paymentChecking)
+    : null;
   const payNote = payKey ? t(payKey) : null;
   const place = event.placeName ?? event.cityName;
   const tags = event.tags.filter((tag) => tag.category !== 'activity').slice(0, 3);
