@@ -5,7 +5,6 @@ import { t } from '@outpost/i18n';
 import type { EventDetail, MyPayment } from '../view';
 import * as S from '../../../home/sample';
 import { Joined, type JoinedProps } from './joined';
-import { confirmsJoin, leaveCost, moneyLine } from './view';
 
 vi.mock('../../actions', () => ({}));
 vi.mock('../../../pay-actions', () => ({}));
@@ -38,68 +37,6 @@ const mine = (over: Partial<MyPayment> = {}) =>
   }) as MyPayment;
 const free = (over: object = {}) => detail({ price: null, ...over });
 const enough = { taken: 8, min: 8, max: 11, open: 3 };
-
-describe('confirmsJoin', () => {
-  it('is true for someone going, free or with their card settled or being checked', () => {
-    expect(confirmsJoin(free(), null, NOW)).toBe(true);
-    for (const paymentState of ['committed', 'hold_pending', 'held', 'captured'] as const) {
-      expect(confirmsJoin(detail(), mine({ paymentState }), NOW), paymentState).toBe(true);
-    }
-    expect(confirmsJoin(detail(), mine({ paymentChecking: true }), NOW)).toBe(true);
-  });
-
-  it.each([
-    ['not in it', free({ viewer: { role: 'none', participationStatus: null } }), null],
-    ['asked to join', free({ viewer: { ...going, participationStatus: 'requested' } }), null],
-    ['left', free({ viewer: { ...going, participationStatus: 'cancelled' } }), null],
-    ['hosting', free({ viewer: { role: 'host', participationStatus: null } }), null],
-    ['on the waitlist', detail(), mine({ status: 'waitlisted' })],
-    ['a bank check to finish', detail(), mine({ action: { paymentId: 'p', clientSecret: 's' } })],
-    ['a card that failed', detail(), mine({ paymentState: 'hold_failed' })],
-    ['payments unreadable', detail(), null],
-    ['called off', free({ status: 'cancelled_by_host' }), null],
-    ['not happening', detail({ status: 'not_happening' }), mine()],
-    ['over', free({ endsAt: NOW.toISOString() }), null],
-  ])('sends the person to the event page: %s', (_, event, m) => {
-    expect(confirmsJoin(event, m, NOW)).toBe(false);
-  });
-});
-
-describe('what it says about money', () => {
-  const amount = '$33.00';
-  it.each([
-    ['held', {}, detail(), t('pay.state_held', { amount })],
-    ['saved card', { paymentState: 'committed' }, detail(), t('pay.state_committed')],
-    ['hold on its way', { paymentState: 'hold_pending' }, detail(), t('pay.state_hold_pending')],
-    [
-      'charge on its way',
-      { paymentState: 'held' },
-      detail({ status: 'confirmed' }),
-      t('pay.state_charge_pending'),
-    ],
-    [
-      'charged',
-      { paymentState: 'captured' },
-      detail({ status: 'confirmed' }),
-      t('pay.state_captured', { amount }),
-    ],
-    [
-      'being checked',
-      { paymentState: 'hold_pending', paymentChecking: true },
-      detail(),
-      t('pay.checking'),
-    ],
-  ] as const)('%s', (_, m, event, words) => {
-    expect(moneyLine(event, mine(m as Partial<MyPayment>))).toBe(words);
-  });
-
-  it('gives the time leaving is free until, then the refund policy, and nothing while checking', () => {
-    expect(leaveCost(detail(), mine(), NOW)).toBe('Free until Thu, 7:00 p.m.');
-    expect(leaveCost(detail({ status: 'confirmed' }), mine(), NOW)).toContain(t('pay.policy_half'));
-    expect(leaveCost(detail(), mine({ paymentChecking: true }), NOW)).toBeNull();
-    expect(leaveCost(free(), null, NOW)).toBeNull();
-  });
-});
 
 describe('the page', () => {
   const show = (event: EventDetail, m: MyPayment | null, over: Partial<JoinedProps> = {}) =>

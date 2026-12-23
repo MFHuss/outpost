@@ -5,6 +5,8 @@ import type { Schemas } from '@outpost/api-client';
 import { eventShareUrl } from './event-state';
 import { safeExternalUrl } from './safe-url';
 
+export { chargedLine } from '@outpost/validation';
+
 type Mine = Schemas['MyPaymentDto'];
 export type Preview = Schemas['CancelPreviewDto'];
 type Config = Schemas['PaymentsConfigDto'];
@@ -120,16 +122,6 @@ export function refundLines(
         : null,
     refunded: mine.refundedCents > 0,
   };
-}
-
-/**
- * Which "you were charged" sentence a going person reads. Once the event is over, "It's
- * happening" is stale: they were charged and it is done.
- */
-export function chargedLine(eventStatus: string): 'pay.state_captured' | 'pay.state_captured_over' {
-  return eventStatus === 'completed' || eventStatus === 'paid_out'
-    ? 'pay.state_captured_over'
-    : 'pay.state_captured';
 }
 
 /**

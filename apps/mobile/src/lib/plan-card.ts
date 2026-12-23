@@ -3,7 +3,7 @@
 // with nothing to say is left out.
 import type { Schemas } from '@outpost/api-client';
 import { t } from '@outpost/i18n';
-import { formatInZone, todayIn, weekDays } from '@outpost/validation';
+import { deadline, formatInZone } from '@outpost/validation';
 import { badgeFor, isJoinableNow } from './event-state';
 import { money } from './money';
 import { isFinal, myPaymentKey } from './payment-words';
@@ -20,16 +20,6 @@ export interface PlanCardOptions {
   when?: string;
   /** Why it is here, e.g. "Popular in Calgary this week". */
   reason?: string | null;
-}
-
-/** "Thu, 7:00 p.m." this week, "Thu, May 27, 7:00 p.m." after it, or null once it has passed. */
-function deadline(at: string | null | undefined, timeZone: string, now: Date): string | null {
-  if (!at || new Date(at) <= now) return null;
-  const thisWeek = weekDays(now).includes(todayIn(timeZone, new Date(at)));
-  return t('planCard.dateTime', {
-    date: formatInZone(at, timeZone, thisWeek ? { weekday: 'short' } : SHORT_DATE),
-    time: formatInZone(at, timeZone, TIME),
-  });
 }
 
 /** The lines as one text for a screen reader, each ending in a full stop. */

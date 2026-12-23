@@ -2,7 +2,9 @@
 // Mirrors apps/mobile/src/lib/paid-state.ts: the two screens say the same things for the same
 // state, and the shared wording lives in @outpost/i18n (pay.*).
 import type { Schemas } from '@outpost/api-client';
-import { isOverStatus } from './event-status';
+import { isOverStatus, joinAmountCents } from '@outpost/validation';
+
+export { chargedLine, joinAmountCents } from '@outpost/validation';
 
 type Mine = Schemas['MyPaymentDto'];
 
@@ -27,13 +29,6 @@ export function chosenCard(
  */
 export function withAdded<C extends { id: string }>(cards: readonly C[], added: readonly C[]): C[] {
   return [...cards, ...added.filter((a) => !cards.some((c) => c.id === a.id))];
-}
-
-/** What the button charges. Going: the price frozen at commit. Otherwise what joining charges now. */
-export function joinAmountCents(
-  mine: Pick<Mine, 'status' | 'amountCents' | 'joinPriceCents'>,
-): number {
-  return mine.status === 'going' ? (mine.amountCents ?? mine.joinPriceCents) : mine.joinPriceCents;
 }
 
 /**
@@ -300,14 +295,4 @@ export function unpaidLine(
   if (mine.paymentState !== 'released' && mine.paymentState !== 'capture_failed') return null;
   if (mine.paymentChecking) return 'pay.checking';
   return mine.paymentState === 'released' ? 'pay.state_released' : 'pay.state_capture_failed';
-}
-
-/**
- * Which "you were charged" sentence a going person reads. Once the event is over, "It's
- * happening" is stale: they were charged and it is done.
- */
-export function chargedLine(eventStatus: string): 'pay.state_captured' | 'pay.state_captured_over' {
-  return eventStatus === 'completed' || eventStatus === 'paid_out'
-    ? 'pay.state_captured_over'
-    : 'pay.state_captured';
 }

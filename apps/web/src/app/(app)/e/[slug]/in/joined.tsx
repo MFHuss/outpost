@@ -8,6 +8,9 @@ import {
   formatInZone,
   isEmptyDay,
   joinedMoment,
+  leaveCost,
+  moneyLine,
+  noPhotoText,
   stripDays,
 } from '@outpost/validation';
 import { Paper, SectionHeading } from '@/components/board';
@@ -20,11 +23,10 @@ import { deadline, eventDay, eventDayTime } from '@/lib/format';
 import { DayRow } from '../../../home/agenda';
 import { FocusOnArrival } from '../focus-on-arrival';
 import { InviteFriends, GoQuietly } from '../social';
-import { noPhotoText, type EventDetail, type MyPayment } from '../view';
+import { type EventDetail, type MyPayment } from '../view';
 import { CardName } from './card-name';
 import { Leave } from './leave';
 import { SharePlan } from './share-plan';
-import { leaveCost, moneyLine } from './view';
 
 const H1 = 'text-2xl font-bold text-text wrap-anywhere md:text-3xl';
 const CIRCLE =

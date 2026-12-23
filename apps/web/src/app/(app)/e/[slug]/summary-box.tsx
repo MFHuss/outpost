@@ -1,6 +1,6 @@
 import { ShieldCheck } from '@phosphor-icons/react/dist/ssr';
 import { t } from '@outpost/i18n';
-import type { CountLine } from './view';
+import type { CountLine } from '@outpost/validation';
 
 const TONES: Record<CountLine['tone'], string> = {
   signal: 'font-bold text-signal',

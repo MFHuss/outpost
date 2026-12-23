@@ -3,15 +3,12 @@
 
 import { formatInZone } from '@outpost/validation';
 
+export { eventDay } from '@outpost/validation';
+
 export const CITY_TIME_ZONE = 'America/Edmonton';
 
 // An event's `startsAtLocal` and `endsAtLocal` are shown as the API wrote them,
 // so an out-of-date phone can't shift the time (ADR 0035).
-
-/** "Thursday, October 8" */
-export function eventDay(startsAt: string, timeZone: string): string {
-  return formatInZone(startsAt, timeZone, { weekday: 'long', month: 'long', day: 'numeric' });
-}
 
 /** "6:30 p.m. to 8:00 p.m." */
 export function eventTimes(startsAt: string, endsAt: string, timeZone: string): string {
