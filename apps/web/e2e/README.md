@@ -18,7 +18,7 @@ docker run -d --name outpost-e2e-db -e POSTGRES_USER=outpost -e POSTGRES_PASSWOR
   -e POSTGRES_DB=outpost -p 55441:5432 postgis/postgis:17-3.5
 export DATABASE_URL=postgresql://outpost:outpost@localhost:55441/outpost
 pnpm --filter @outpost/api db:deploy
-pnpm --filter @outpost/api db:seed --dev   # --dev adds the sample venues the tests use
+APP_ENV=local pnpm --filter @outpost/api db:seed --dev   # --dev adds the sample venues the tests use
 
 pnpm --filter @outpost/web e2e                       # everything
 pnpm --filter @outpost/web e2e paid --project=desktop # one file, one project

@@ -1,20 +1,13 @@
 // Idempotent seed. Reference data (city, tags) in every environment; sample
-// venues only with --dev. Run with `pnpm --filter @outpost/api db:seed [--dev]`.
-import './load-env.js';
-import { PrismaPg } from '@prisma/adapter-pg';
+// venues only with --dev, which needs APP_ENV=local or dev. Run with
+// `pnpm --filter @outpost/api db:seed [--dev]`.
 import { v7 as uuidv7 } from 'uuid';
-import { PrismaClient } from './generated/prisma/client.js';
-import { databaseUrlFromEnv } from './config/env.js';
+import { runCommand } from './cli/command.js';
+import type { PrismaClient } from './generated/prisma/client.js';
 import { CALGARY, DEV_VENUES } from './seed/calgary.js';
 import { SENSITIVE_CATEGORIES, TAGS } from './seed/taxonomy.js';
 
-// Database settings only: the seed runs on the migrate task, which has no app config.
-const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: databaseUrlFromEnv() }),
-});
-const dev = process.argv.includes('--dev');
-
-async function seedCity() {
+async function seedCity(prisma: PrismaClient) {
   const city = await prisma.city.upsert({
     where: { slug: CALGARY.slug },
     update: { name: CALGARY.name, timezone: CALGARY.timezone },
@@ -32,7 +25,7 @@ async function seedCity() {
   return city;
 }
 
-async function seedTags() {
+async function seedTags(prisma: PrismaClient) {
   // Parents first, so children can point at them.
   const ordered = [...TAGS.filter((t) => !t.parent), ...TAGS.filter((t) => t.parent)];
   const ids = new Map<string, string>();
@@ -54,7 +47,7 @@ async function seedTags() {
   return ids.size;
 }
 
-async function seedDevVenues(cityId: string) {
+async function seedDevVenues(prisma: PrismaClient, cityId: string) {
   for (const v of DEV_VENUES) {
     await prisma.$executeRaw`
       INSERT INTO venues (id, name, address, city_id, location, is_public_place, google_place_id)
@@ -67,8 +60,23 @@ async function seedDevVenues(cityId: string) {
   return DEV_VENUES.length;
 }
 
-const city = await seedCity();
-const tagCount = await seedTags();
-const venueCount = dev ? await seedDevVenues(city.id) : 0;
-console.warn(`Seeded ${city.name}, ${tagCount} tags${dev ? `, ${venueCount} sample venues` : ''}.`);
-await prisma.$disconnect();
+const dev = process.argv.includes('--dev');
+const appEnv = process.env.APP_ENV;
+
+if (dev && appEnv !== 'local' && appEnv !== 'dev') {
+  // Sample venues would show up as real places in venue search.
+  console.error(
+    `--dev adds sample venues and is only allowed when APP_ENV is local or dev (it is ${appEnv || 'not set'}). Nothing was changed.`,
+  );
+  process.exitCode = 1;
+} else {
+  // Database settings only: the seed runs on the migrate task, which has no app config.
+  await runCommand(async (prisma) => {
+    const city = await seedCity(prisma);
+    const tagCount = await seedTags(prisma);
+    const venueCount = dev ? await seedDevVenues(prisma, city.id) : 0;
+    console.warn(
+      `Seeded ${city.name}, ${tagCount} tags${dev ? `, ${venueCount} sample venues` : ''}.`,
+    );
+  });
+}
