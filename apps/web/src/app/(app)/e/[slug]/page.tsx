@@ -185,7 +185,7 @@ export default async function EventPage({ params, searchParams }: Props) {
           <header className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <p
-                className={`text-sm font-bold ${live && !ended ? 'text-signal' : 'text-text-muted'}`}
+                className={`text-sm font-bold text-balance ${live && !ended ? 'text-signal' : 'text-text-muted'}`}
               >
                 {t('planCard.dateTime', {
                   date: eventDay(event.startsAtLocal, event.timezone),
@@ -394,7 +394,7 @@ export default async function EventPage({ params, searchParams }: Props) {
           </section>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-10 @min-[58rem]:max-w-[43rem]">
+        <div className="flex min-w-0 flex-col gap-10 @max-[58rem]:mt-4 @min-[58rem]:max-w-[43rem]">
           <Timeline steps={timelineSteps(event, who, now)} />
 
           <Arrival

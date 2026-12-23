@@ -14,6 +14,8 @@ export const contentType = 'image/png';
 
 const role = (name: string) => (tokens.role as Record<string, string>)[name]!;
 
+const COLUMN = { display: 'flex', flexDirection: 'column', gap: 20 } as const;
+
 /** The app's own faces (SIL Open Font License, beside the files). next/og's default is Geist. */
 const font = (file: string) => readFile(join(process.cwd(), 'assets/og-fonts', file));
 
@@ -89,11 +91,11 @@ export default async function Image({ params }: { params: Promise<{ slug: string
           flexGrow: 1,
           justifyContent: 'center',
           padding: '0 64px',
-          gap: 20,
         }}
       >
         {event ? (
-          <>
+          // Not a fragment: next/og lays one out as a row.
+          <div style={COLUMN}>
             <div style={{ fontSize: 38, fontWeight: 700, color: role('signal') }}>
               {eventDay(event.startsAtLocal, event.timezone)}
             </div>
@@ -110,7 +112,10 @@ export default async function Image({ params }: { params: Promise<{ slug: string
               {event.title}
             </div>
             <div style={{ fontSize: 34, color: role('text-muted') }}>
-              {`${eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone)}. ${event.placeName ?? event.cityName}`}
+              {t('planCard.timeNear', {
+                time: eventTimes(event.startsAtLocal, event.endsAtLocal, event.timezone),
+                place: event.placeName ?? event.cityName,
+              })}
             </div>
             {price && (
               <div style={{ display: 'flex' }}>
@@ -128,14 +133,15 @@ export default async function Image({ params }: { params: Promise<{ slug: string
                 </div>
               </div>
             )}
-          </>
+          </div>
         ) : (
-          <>
+          // Not a fragment: next/og lays one out as a row.
+          <div style={COLUMN}>
             <div style={{ fontSize: 80, fontWeight: 700, lineHeight: 1.1 }}>
               {t('welcome.title')}
             </div>
             <div style={{ fontSize: 36, color: role('text-muted') }}>{t('brand.tagline')}</div>
-          </>
+          </div>
         )}
       </div>
     </div>,

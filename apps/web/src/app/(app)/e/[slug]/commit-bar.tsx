@@ -52,14 +52,14 @@ export function CommitBar({ price, note, label }: CommitBarText) {
         joinShown ? 'invisible' : ''
       }`}
     >
-      <p className="flex max-w-[9.5rem] min-w-0 flex-col">
+      <p className="flex max-w-[7.5rem] sm:max-w-none min-w-0 flex-col">
         <span className="text-lg leading-tight font-bold text-text">{price}</span>
         <span className="text-caption leading-snug text-text-muted">{note}</span>
       </p>
       <a
         href="#join"
         onClick={goToJoin}
-        className={buttonStyles({ size: 'lg', className: 'min-w-0 flex-1 basis-36 text-center' })}
+        className={buttonStyles({ size: 'lg', className: 'min-w-0 flex-1 basis-34 text-center' })}
       >
         {label}
       </a>

@@ -54,7 +54,8 @@ test.describe('paid events, guest side', () => {
     await expect(commit).toBeEnabled();
     await commit.click();
     await expect(page.getByText(t('errors.api.card_declined'))).toBeVisible();
-    await expect(page.getByText(t('event.youreIn'))).toHaveCount(0);
+    // Exact: the plan's own steps start with "Say you're in".
+    await expect(page.getByText(t('event.youreIn'), { exact: true })).toHaveCount(0);
     await checkA11yLightDark(page, 'paid-declined');
 
     // A second try with a card that works: the hold goes on.

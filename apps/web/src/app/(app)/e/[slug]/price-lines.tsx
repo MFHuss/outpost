@@ -31,7 +31,7 @@ export function PriceLines({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <p className="font-heading text-2xl font-bold text-text">
+      <p className="text-lg font-bold text-text">
         {t('pay.allIn', { amount: money(amountCents, price.currency) })}
       </p>
       <p className="text-sm text-text-muted">

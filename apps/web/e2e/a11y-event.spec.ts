@@ -60,7 +60,8 @@ test.describe('event page', () => {
     await page.evaluate(() => scrollTo(0, 0));
     await expect(bar).toBeInViewport({ ratio: 1 });
     await bar.press('Enter');
-    await expect(page.locator('#join :focus')).toBeInViewport();
+    // The first card choice: the radio itself is visually hidden, its label is what shows.
+    await expect(page.locator('#join label:has(:focus)')).toBeInViewport({ ratio: 1 });
     await expect(bar).toBeHidden();
     // Past the join section it is back, and it rests above the footer without covering it.
     await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
@@ -114,21 +115,39 @@ test.describe('event page', () => {
     await expect(page.getByText('1207 Sample').first()).toBeVisible();
   });
 
-  test("a private event's link picture is the plain card, even for its host", async ({ page }) => {
+  test("a private event's link picture is the plain card, even for its host", async ({
+    page,
+    browser,
+  }) => {
     const host = await A.person('Dana');
-    const ev = await A.event(host, {
-      title: `Housewarming ${token()}`,
-      visibility: 'invite_link',
-    });
+    const make = (visibility: 'open' | 'invite_link') =>
+      A.event(host, { title: `Housewarming ${token()}`, visibility });
+    const [one, two, open] = [
+      await make('invite_link'),
+      await make('invite_link'),
+      await make('open'),
+    ];
     await signIn(page, host.email);
-    const picture = async (slug: string) => {
-      const res = await page.request.get(`/e/${slug}/opengraph-image`);
+    // Its address has a suffix Next adds, so it is read from the page, which the host can open.
+    const address = async (slug: string) => {
+      await page.goto(`/e/${slug}`);
+      const image = await page.locator('meta[property="og:image"]').first().getAttribute('content');
+      return new URL(image!).pathname;
+    };
+    const visitor = await browser.newContext({ baseURL: new URL(page.url()).origin });
+    const picture = async (from: typeof page.request, path: string) => {
+      const res = await from.get(path);
       expect(res.headers()['content-type']).toBe('image/png');
       return (await res.body()).toString('base64');
     };
-    const plain = await picture('no-such-event');
-    expect(await picture(ev.slug)).toBe(plain);
-    const open = await A.event(host, { title: `Sunday run club ${token()}` });
-    expect(await picture(open.slug)).not.toBe(plain);
+    const paths = [await address(one.slug), await address(two.slug), await address(open.slug)];
+    const forHost = [];
+    for (const path of paths) forHost.push(await picture(page.request, path));
+    // Two private events look the same, so nothing of either is in the picture.
+    expect(forHost[0] === forHost[1]).toBe(true);
+    expect(forHost[0] === forHost[2]).toBe(false);
+    expect((await picture(visitor.request, paths[0]!)) === forHost[0]).toBe(true);
+    expect((await picture(visitor.request, paths[2]!)) === forHost[2]).toBe(true);
+    await visitor.close();
   });
 });
